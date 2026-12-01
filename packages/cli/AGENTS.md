@@ -60,6 +60,10 @@ The `hollware` command. Boundary rules for this package:
 - An upgrade migrates the remote database before `wrangler deploy` (migrations only add, so the
   old Worker keeps working); a first deploy has no remote database yet and migrates after. Bound by
   `tests/deploy.test.ts`.
+- `deploy` builds the project with its `vp` before each `wrangler deploy` when it has a Vite config:
+  `vp build` leaves `.wrangler/deploy/config.json`, which sends `wrangler deploy` to `dist/`, so an
+  old build deployed the old Hollware and missed the edits to `wrangler.jsonc`. A failed build
+  deploys nothing. Bound by `tests/deploy.test.ts`.
 - `deploy` edits `wrangler.jsonc` as text (`withPublicUrl`, `withCustomDomain`): the user's
   comments, order and spacing stay. It gives the Worker `HOLLWARE_SECRET` only when it has none: a
   new one would leave what the old one sealed unopenable.

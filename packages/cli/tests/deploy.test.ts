@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
+  buildsWithVite,
   customDomainOf,
   deadLetterQueuesOf,
   withCustomDomain,
@@ -10,6 +11,7 @@ import {
   workersDevUrlOf,
 } from '../src/commands/deploy.ts'
 import { d1, failed, fakeWrangler, ok, type FakeWrangler } from './support/fake-wrangler.ts'
+import type { RunWrangler } from '../src/index.ts'
 import { run } from './support/io.ts'
 import { tempDirs } from './support/project.ts'
 
@@ -465,5 +467,77 @@ describe('the helpers of deploy', () => {
     expect(() => withCustomDomain('{ "name": "x" }', 'cms.example.com')).toThrow(
       'wrangler.jsonc has no "name" at its top.',
     )
+  })
+})
+
+describe('hollware deploy, in a project that builds with Vite', () => {
+  function viteProject(url: string) {
+    return temp.make({
+      'wrangler.jsonc': wranglerJsonc(url),
+      'vite.config.ts': 'export default {}\n',
+    })
+  }
+
+  function recording(wrangler: FakeWrangler, built: (args: readonly string[]) => number) {
+    const order: string[] = []
+    const vp: RunWrangler = (args) => {
+      order.push(`vp ${args.join(' ')}`)
+      const code = built(args)
+      return Promise.resolve(
+        code === 0 ? ok() : failed('✘ [ERROR] Could not resolve "./src/worker.ts"', '', code),
+      )
+    }
+    const wranglerRun: RunWrangler = (args) => {
+      order.push(`wrangler ${args.join(' ')}`)
+      return wrangler.run(args)
+    }
+    return { order, vp, wrangler: wranglerRun }
+  }
+
+  it('builds before each deploy, so dist/ never holds an older Worker', async () => {
+    const wrangler = fakeWrangler(
+      ok(DEPLOYED),
+      ok(DEPLOYED),
+      ok(HAS_MASTER),
+      ok(LIST_ALL_PENDING),
+      ok(APPLIED),
+      d1([{ id: 'usr_1', site: 'blog' }]),
+    )
+    const cwd = viteProject('http://localhost:5199')
+    const io = recording(wrangler, () => 0)
+
+    const { code, err } = await run(['deploy'], { cwd, wrangler: io.wrangler, vp: io.vp })
+
+    expect(err).toEqual([])
+    expect(code).toBe(0)
+    expect(io.order.slice(0, 4)).toEqual([
+      'vp build',
+      'wrangler deploy',
+      'vp build',
+      'wrangler deploy',
+    ])
+  })
+
+  it('deploys nothing when the build fails', async () => {
+    const wrangler = fakeWrangler(
+      ok('✅ No migrations to apply!'),
+      ok('✅ No migrations to apply!'),
+    )
+    const cwd = viteProject('https://cms.example.com')
+    const io = recording(wrangler, () => 1)
+
+    const { code, err } = await run(['deploy'], { cwd, wrangler: io.wrangler, vp: io.vp })
+
+    expect(code).toBe(1)
+    expect(err.join('\n')).toContain(
+      'vp could not build the Worker: Could not resolve "./src/worker.ts"',
+    )
+    expect(io.order.filter((call) => call.startsWith('wrangler deploy'))).toEqual([])
+  })
+
+  it('builds only a project with a Vite config', () => {
+    expect(buildsWithVite(temp.make({ 'vite.config.ts': '' }))).toBe(true)
+    expect(buildsWithVite(temp.make({ 'vite.config.mjs': '' }))).toBe(true)
+    expect(buildsWithVite(temp.make({ 'wrangler.jsonc': '{}' }))).toBe(false)
   })
 })
