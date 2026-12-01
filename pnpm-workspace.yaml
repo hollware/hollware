@@ -105,16 +105,6 @@ peerDependencyRules:
     vite: '*'
 
 minimumReleaseAge: 1440
-minimumReleaseAgeExclude:
-  - '@axe-core/playwright@4.14.1' # the latest release on 2026-11-25, taken the day it came out; expires 2026-11-27
-  - '@cloudflare/vite-plugin@1.70.2' # the latest release on 2026-11-25, taken the day it came out; expires 2026-11-27
-  - '@codemirror/commands@6.11.2' # the latest release on 2026-11-25, taken the day it came out; expires 2026-11-27
-  - '@codemirror/merge@6.13.0' # the latest release on 2026-11-25, taken the day it came out; expires 2026-11-27
-  - '@codemirror/view@6.44.0' # the latest release on 2026-11-25, taken the day it came out; expires 2026-11-27
-  - '@react-router/dev@8.5.3' # the latest release on 2026-11-25, taken the day it came out; expires 2026-11-27
-  - '@react-router/node@8.5.3' # the latest release on 2026-11-25, taken the day it came out; expires 2026-11-27
-  - '@types/react@19.3.3' # the latest release on 2026-11-25, taken the day it came out; expires 2026-11-27
-  - 'react-router@8.5.3' # the latest release on 2026-11-25, taken the day it came out; expires 2026-11-27
 trustPolicy: no-downgrade
 auditConfig:
   ignoreGhsas:
