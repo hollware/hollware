@@ -1,6 +1,6 @@
 {
   "name": "@hollware/nuxt",
-  "version": "1.13.3",
+  "version": "1.13.4",
   "description": "Read Hollware from a Nuxt site, over a service binding or HTTP.",
   "homepage": "https://hollware.com",
   "bugs": {
