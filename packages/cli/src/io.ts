@@ -22,6 +22,8 @@ export interface Io {
   readStdin: () => Promise<string | undefined>
   /** Runs the project's wrangler with these arguments. */
   wrangler: RunWrangler
+  /** Runs the project's `vp` with these arguments: `deploy` builds the Worker with it. */
+  vp?: RunWrangler
   /** A new empty directory for temporary files. Whoever asks for it removes it. */
   tempDir: () => string
   /** What `hollware dev` needs of the machine: processes, signals and the health check. */

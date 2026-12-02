@@ -30,15 +30,25 @@ export function findBin(cwd: string, name: string): string | undefined {
 }
 
 export function createWranglerRunner(cwd: string): RunWrangler {
+  return createBinRunner(
+    cwd,
+    'wrangler',
+    `wrangler is not installed in ${cwd} or any directory above it. Install it in the project (for example "pnpm add -D wrangler") and run hollware from the project directory.`,
+  )
+}
+
+export function createVpRunner(cwd: string): RunWrangler {
+  return createBinRunner(
+    cwd,
+    'vp',
+    `vp is not installed in ${cwd} or any directory above it. Install the dependencies of the project (for example "pnpm install") and run hollware from the project directory.`,
+  )
+}
+
+function createBinRunner(cwd: string, name: string, missing: string): RunWrangler {
   return (args) => {
-    const bin = findWrangler(cwd)
-    if (bin === undefined) {
-      return Promise.reject(
-        new CliError(
-          `wrangler is not installed in ${cwd} or any directory above it. Install it in the project (for example "pnpm add -D wrangler") and run hollware from the project directory.`,
-        ),
-      )
-    }
+    const bin = findBin(cwd, name)
+    if (bin === undefined) return Promise.reject(new CliError(missing))
     return new Promise<WranglerResult>((resolve, reject) => {
       const child = spawn(bin, [...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
       let stdout = ''
@@ -55,7 +65,7 @@ export function createWranglerRunner(cwd: string): RunWrangler {
         reject(new CliError(`could not run ${bin}: ${error.message}`))
       })
       child.on('close', (code, signal) => {
-        if (signal !== null) stderr += `\nwrangler was stopped by ${signal}`
+        if (signal !== null) stderr += `\n${name} was stopped by ${signal}`
         resolve({ code: code ?? 1, stdout, stderr })
       })
     })

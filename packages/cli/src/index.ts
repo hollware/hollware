@@ -10,7 +10,7 @@ import { CliError, UsageError } from './errors.ts'
 import { printable } from './format.ts'
 import type { Io } from './io.ts'
 import { readVersion } from './version.ts'
-import { createWranglerRunner } from './wrangler.ts'
+import { createVpRunner, createWranglerRunner } from './wrangler.ts'
 
 export type { Io } from './io.ts'
 export type { RunWrangler, WranglerResult } from './wrangler.ts'
@@ -169,6 +169,7 @@ function processIo(): Io {
     randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
     readStdin,
     wrangler: createWranglerRunner(cwd),
+    vp: createVpRunner(cwd),
     tempDir: () => mkdtempSync(join(tmpdir(), 'hollware-')),
     dev: processDevHost(),
   }

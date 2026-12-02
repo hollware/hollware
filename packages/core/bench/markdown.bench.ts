@@ -44,11 +44,11 @@ test('formatMarkdown writes the 2,027-word post within the budget, warm, in the 
       },
     },
     async () => {
-      const usage = process.cpuUsage()
+      const usage = process.threadCpuUsage()
       const start = performance.now()
       await formatMarkdown(post, OPTIONS)
       const elapsed = performance.now() - start
-      const used = process.cpuUsage(usage)
+      const used = process.threadCpuUsage(usage)
       if (measuring) {
         wall.push(elapsed)
         cpu.push((used.user + used.system) / 1000)

@@ -14,7 +14,8 @@ export const DEPLOY_USAGE = [
   'Usage: hollware deploy [--url <url>]',
   '',
   'Deploys the project to Cloudflare with its wrangler, and applies the migrations to the remote',
-  'database. The first deploy creates the D1 database, the KV namespace, the queues (the',
+  'database. A project with a Vite config is built with its vp first, so what is deployed is the',
+  'project as it is now, never an older dist/. The first deploy creates the D1 database, the KV namespace, the queues (the',
   'dead-letter queue included) and the buckets that wrangler.jsonc names, then migrates. A',
   'project deployed before is migrated first, while its Worker still serves, so the new Worker',
   'never serves a database without its tables.',
@@ -131,7 +132,22 @@ async function migrateIfThere(io: Io, database: string): Promise<boolean> {
   return true
 }
 
+const VITE_CONFIGS = ['vite.config.ts', 'vite.config.mts', 'vite.config.js', 'vite.config.mjs']
+
+export function buildsWithVite(cwd: string): boolean {
+  return VITE_CONFIGS.some((name) => existsSync(join(cwd, name)))
+}
+
+async function build(io: Io): Promise<void> {
+  if (io.vp === undefined || !buildsWithVite(io.cwd)) return
+  const built = await io.vp(['build'])
+  if (built.code !== 0) {
+    throw new CliError(`vp could not build the Worker: ${failureReason(built)}`)
+  }
+}
+
 async function wranglerDeploy(io: Io): Promise<string> {
+  await build(io)
   const deployed = await io.wrangler(['deploy'])
   if (deployed.code !== 0) {
     throw new CliError(
