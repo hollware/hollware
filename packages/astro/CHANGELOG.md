@@ -1,5 +1,13 @@
 # @hollware/astro
 
+## 1.13.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @hollware/client@1.13.3
+  - @hollware/core@1.13.3
+
 ## 1.13.2
 
 ### Patch Changes
