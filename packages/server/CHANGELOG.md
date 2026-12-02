@@ -1,5 +1,13 @@
 # @hollware/server
 
+## 1.13.4
+
+### Patch Changes
+
+- [`861ca7b`](https://github.com/hollware/hollware/commit/861ca7bedeedab6ef6e331081333f8fd4372a9e8) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Dependencies up to date: `@cfworker/json-schema` 4.1.7 in `@hollware/core`, `@cloudflare/workers-oauth-provider` 1.4.0 in `@hollware/server`, and `cross-spawn` 7.1.2 under the `hollware` CLI, past GHSA-ghv9-86vm-4v8m.
+- Updated dependencies [[`861ca7b`](https://github.com/hollware/hollware/commit/861ca7bedeedab6ef6e331081333f8fd4372a9e8)]:
+  - @hollware/core@1.13.4
+
 ## 1.13.3
 
 ### Patch Changes
