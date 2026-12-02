@@ -1,5 +1,13 @@
 # hollware
 
+## 1.13.3
+
+### Patch Changes
+
+- [#132](https://github.com/hollware/hollware/pull/132) [`6c9f15b`](https://github.com/hollware/hollware/commit/6c9f15b00f2f66543b4399cf4837a2d71d010011) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `hollware deploy` builds the project with its `vp` before deploying it. After a `vp build`, wrangler deploys what is in `dist/`, so a deploy after an upgrade of Hollware could put the older version back in production, and miss the public URL and the route that `deploy` writes into `wrangler.jsonc`. If you upgraded and deployed with an earlier `hollware`, deploy again.
+- Updated dependencies []:
+  - @hollware/core@1.13.3
+
 ## 1.13.2
 
 ### Patch Changes
