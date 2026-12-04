@@ -70,6 +70,7 @@ describe('the handler table', () => {
           defaultLocale: context.site.defaultLocale,
           url: context.site.url,
           styleGuide: context.site.styleGuide,
+          contracts: [],
           collections: [],
         },
       }

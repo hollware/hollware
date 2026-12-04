@@ -357,6 +357,7 @@ export const CANNED: Canned = {
         defaultLocale: 'en',
         url: null,
         styleGuide: null,
+        contracts: [],
         collections: [],
       },
     },

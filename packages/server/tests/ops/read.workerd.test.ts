@@ -41,19 +41,22 @@ describe('describe_site', () => {
       styleGuide: 'Short paragraphs, one idea per section, and an example for every claim.',
     })
     expect(blog?.components.map((component) => component.name)).toEqual(['callout', 'youtube'])
-    expect(blog?.contracts.map((contract) => contract.id)).toEqual([
+    expect(site.contracts.map((contract) => contract.id)).toEqual([
       'schema',
       'components',
       'raw-html',
       'unknown-component',
       'disallowed-attribute',
       'unsafe-url',
+      'asset-exists',
       'size-limit',
       'frontmatter-syntax',
       'comark-parse',
       'unique-slug',
       'unique-translation',
       'entry-parent',
+    ])
+    expect(blog?.contracts.map((contract) => contract.id)).toEqual([
       'translation-pair',
       'internal-links-resolve',
       'images-have-alt',
@@ -81,6 +84,20 @@ describe('describe_site', () => {
     })
   })
 
+  it('describes one collection, with the contracts of the site, when collection names it', async () => {
+    const { agent } = await newWorld(env.DB, 'describe')
+
+    const whole = await agent.describeSite()
+    const { site } = await agent.describeSite({ collection: 'notes' })
+
+    expect(site.collections.map((collection) => collection.name)).toEqual(['notes'])
+    expect(site.collections[0]).toEqual(whole.site.collections[1])
+    expect(site.contracts).toEqual(whole.site.contracts)
+    await expect(agent.describeSite({ collection: 'pages' })).rejects.toMatchObject({
+      code: 'unknown_collection',
+    })
+  })
+
   it('answers with the same description every time, which is frozen because every call shares it', async () => {
     const { agent } = await newWorld(env.DB, 'describe')
 
@@ -89,6 +106,29 @@ describe('describe_site', () => {
 
     expect(second.site).toBe(first.site)
     expect(Object.isFrozen(first.site)).toBe(true)
+  })
+})
+
+describe('fields', () => {
+  it('answers only the asked fields of the frontmatter, in list_entries and in search', async () => {
+    const world = await newWorld(env.DB, 'fields')
+    const post = await createPost(world, { slug: 'edge-caching', title: 'Edge caching' })
+    await createPost(world, { slug: 'cache-en-el-borde', locale: 'es', group: 'edge-caching' })
+    await publishPost(world, post)
+
+    const listed = await world.agent.listEntries({
+      collection: 'blog',
+      locale: 'en',
+      fields: ['title', 'missing'],
+    })
+    const found = await world.reader.search({ query: 'edge', fields: ['date'] })
+
+    expect(listed.entries.map((entry) => entry.frontmatter)).toStrictEqual([
+      { title: 'Edge caching' },
+    ])
+    expect(found.results.map((result) => result.entry.frontmatter)).toEqual([
+      { date: '2026-10-01' },
+    ])
   })
 })
 

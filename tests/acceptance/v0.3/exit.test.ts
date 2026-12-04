@@ -79,6 +79,7 @@ describe('AC-0.3-2: an author writes through an agent, and the owner approves in
       locale: 'es',
       slug: 'escrito-por-un-agente',
       markdown: POST('Escrito por un agente', 'written-by-an-agent'),
+      id: entry.id,
     })
     const asked = await agent.call('publish', { id: entry.id, version: entry.version })
     const queue = await adminCall(server, owner.admin, '/v1/ops/list_reviews', {})

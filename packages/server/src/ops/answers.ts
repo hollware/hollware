@@ -121,3 +121,15 @@ export function reviewCommentView(comment: StoredReviewComment) {
     lines: comment.lines === null ? null : { from: comment.lines.from, to: comment.lines.to },
   }
 }
+
+export function withFields<
+  Summary extends { readonly frontmatter: Readonly<Record<string, unknown>> },
+>(summary: Summary, fields: readonly string[] | undefined): Summary {
+  if (fields === undefined) return summary
+  const frontmatter = Object.fromEntries(
+    fields.flatMap((field) =>
+      Object.hasOwn(summary.frontmatter, field) ? [[field, summary.frontmatter[field]]] : [],
+    ),
+  )
+  return { ...summary, frontmatter }
+}

@@ -18,6 +18,8 @@ import type { Contract } from './types.ts'
  *   `entry-parent` (made when a nested entry cannot go under the parent it names). A
  *   write with one of them is `refused`, so no verdict is made for it: they are
  *   `REFUSAL_CONTRACT_IDS`.
+ * - Always on, found by the server after the contracts run, as it knows the site's assets:
+ *   `asset-exists`.
  */
 export const BUILT_IN_CONTRACT_IDS = [
   'schema',
@@ -26,6 +28,7 @@ export const BUILT_IN_CONTRACT_IDS = [
   'unknown-component',
   'disallowed-attribute',
   'unsafe-url',
+  'asset-exists',
   'translation-pair',
   'internal-links-resolve',
   'images-have-alt',
@@ -70,6 +73,15 @@ export const ALWAYS_ON_CONTRACTS: readonly Contract<unknown>[] = [
   UNSAFE_URL,
 ]
 
+const SERVER_CONTRACTS: readonly Omit<Contract<unknown>, 'check'>[] = [
+  {
+    id: 'asset-exists',
+    severity: 'error',
+    description:
+      'Every asset:ast_… reference of the frontmatter and the body names an asset of the site, as upload_asset answered it.',
+  },
+]
+
 const PIPELINE_CONTRACTS: readonly Omit<Contract<unknown>, 'check'>[] = [
   {
     id: 'size-limit',
@@ -109,7 +121,7 @@ const PIPELINE_CONTRACTS: readonly Omit<Contract<unknown>, 'check'>[] = [
  * opt-in ones are not here: a collection that uses one lists it in its own `contracts`.
  */
 export function describeBuiltInContracts(): ContractDescription[] {
-  return [SCHEMA_CONTRACT, ...ALWAYS_ON_CONTRACTS, ...PIPELINE_CONTRACTS].map((contract) =>
-    describeContract(contract),
+  return [SCHEMA_CONTRACT, ...ALWAYS_ON_CONTRACTS, ...SERVER_CONTRACTS, ...PIPELINE_CONTRACTS].map(
+    (contract) => describeContract(contract),
   )
 }

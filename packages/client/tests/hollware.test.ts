@@ -49,6 +49,7 @@ const SITE: Described = {
   defaultLocale: 'en',
   url: null,
   styleGuide: null,
+  contracts: [],
   collections: [],
 }
 

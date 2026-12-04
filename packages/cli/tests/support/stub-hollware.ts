@@ -492,6 +492,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
               defaultLocale: site.locales[0] ?? 'en',
               url: null,
               styleGuide: null,
+              contracts: [],
               collections: site.collections.map((name) => ({
                 name,
                 schema: {},

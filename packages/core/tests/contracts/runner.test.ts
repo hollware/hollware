@@ -7,6 +7,7 @@ import { RAW_HTML } from '../../src/contracts/safety.ts'
 import {
   BUILT_IN_CONTRACT_IDS,
   REFUSAL_CONTRACT_IDS,
+  missingAssetViolation,
   contracts,
   type Contract,
   type ContractContext,
@@ -658,7 +659,11 @@ describe('every built-in contract', () => {
       }),
       entries: lookup,
     })
-    const violations = [...verdict.errors, ...pair.errors]
+    const violations = [
+      ...verdict.errors,
+      ...pair.errors,
+      missingAssetViolation({ id: 'ast_0123456789abcdef0123456789', path: '/body' }),
+    ]
 
     const ids = new Set(violations.map((violation) => violation.contract))
     expect([...ids].toSorted()).toStrictEqual(

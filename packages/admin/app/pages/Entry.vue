@@ -521,7 +521,10 @@ watch(text, (markdown) => {
 })
 
 async function validate(markdown: string) {
-  const answer = await validations.run(() => api.call('validate', { ...ref_.value, markdown }))
+  const id = entry.value?.id
+  const answer = await validations.run(() =>
+    api.call('validate', { ...ref_.value, markdown, ...(id === undefined ? {} : { id }) }),
+  )
   if (answer !== null) verdict.value = answer.value.verdict
 }
 
