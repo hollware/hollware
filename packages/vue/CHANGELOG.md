@@ -1,5 +1,12 @@
 # @hollware/vue
 
+## 1.14.0
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @hollware/client@1.14.0
+
 ## 1.13.4
 
 ### Patch Changes
