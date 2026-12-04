@@ -1,5 +1,16 @@
 # @hollware/admin
 
+## 1.14.0
+
+### Patch Changes
+
+- [#136](https://github.com/hollware/hollware/pull/136) [`46c9fab`](https://github.com/hollware/hollware/commit/46c9fabc910c2e99a783a50ea0b88ad5c5b65369) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Checks an agent can trust, and answers that cost fewer tokens.
+
+  - `validate` checks a file without `id` as a new entry, so a slug or a translation group another entry holds is an error (`unique-slug`, `unique-translation`), as `create_draft` would refuse it; with `id`, as a change to that entry. The admin, the auditor and `hollware import` pass the id.
+  - A new always-on contract, `asset-exists`: an `asset:ast_…` reference of the frontmatter or the body that names no asset of the site is an error, with its path and line.
+  - `describe_site` lists the contracts every collection has once, in `site.contracts`; a collection's `contracts` holds only its own. With `collection`, it describes that collection alone.
+  - `list_entries` and `search` take `fields`, to answer only those fields of each entry's frontmatter.
+
 ## 1.13.4
 
 No changes in this release.
