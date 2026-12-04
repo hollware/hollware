@@ -197,6 +197,7 @@ describe('an entry in the trash', () => {
         { translationGroup: 'edge-caching-guide' },
         '\nSee [the guide](/blog/guia-de-cache/).\n',
       ),
+      id: en.id,
     })
 
     expect(blocked.outcome).toBe('blocked')

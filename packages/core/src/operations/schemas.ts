@@ -329,7 +329,11 @@ export const collectionDescription = z.object({
       'The fields Hollware fills itself, by name, and how: firstPublished, lastModified, readingTime or wordCount. Do not write them: a site reads them filled.',
     ),
   components: z.array(componentDescription),
-  contracts: z.array(contractDescription),
+  contracts: z
+    .array(contractDescription)
+    .describe(
+      "The collection's own contracts, checked besides the contracts of the site that every collection has.",
+    ),
   maxMarkdownBytes: z.number().int(),
   styleGuide: z.string().nullable(),
   navigation: z
@@ -359,5 +363,17 @@ export const siteDescription = z.object({
     .nullable()
     .describe('The public origin of the site, which starts the URL of each entry, or null.'),
   styleGuide: z.string().nullable(),
+  contracts: z
+    .array(contractDescription)
+    .describe('The contracts every collection is checked against, before its own.'),
   collections: z.array(collectionDescription),
 })
+
+export const frontmatterFields = z
+  .array(z.string().min(1))
+  .min(1)
+  .max(50)
+  .optional()
+  .describe(
+    'Answer only these fields of the frontmatter of each entry, to read less; every field when not given. A field an entry has not is left out.',
+  )

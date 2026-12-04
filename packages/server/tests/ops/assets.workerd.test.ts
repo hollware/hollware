@@ -913,3 +913,49 @@ describe('uploadStream', () => {
     expect((await env.MEDIA.list({ prefix: `uploads/${world.tenant.key}/` })).objects).toEqual([])
   })
 })
+
+describe('asset-exists', () => {
+  it('reports each asset reference the site does not have, where the file names it', async () => {
+    const world = await newWorld(env.DB, 'missing')
+    const media = mediaWith(fakeImages({ format: 'image/png', width: 4, height: 4 }).images)
+    const context = withMedia(world.context(), media)
+    const uploaded = await uploadAsset(
+      { filename: 'k.png', alt: 'Kept', data: base64(new Uint8Array([...PNG, 43])) },
+      context,
+    )
+    const kept = uploaded.asset?.id ?? ''
+    const gone = 'ast_0123456789abcdef0123456789'
+    const other = 'ast_fedcba9876543210fedcba9876'
+    const markdown = blogPost(
+      { cover: `asset:${gone}` },
+      `\n![Kept](asset:${kept})\n\n![](asset:${other})\n\n[The PDF](asset:${gone})\n`,
+    )
+
+    const checked = await agent(context).validate({
+      collection: 'blog',
+      locale: 'en',
+      slug: 'missing-assets',
+      markdown,
+    })
+
+    expect(checked.verdict.errors.filter((error) => error.contract === 'asset-exists')).toEqual([
+      {
+        contract: 'asset-exists',
+        severity: 'error',
+        path: '/frontmatter/cover',
+        message: `The site has no asset ${gone}.`,
+        fix: 'Use the asset:ast_… reference that upload_asset or list_assets answered, or upload the file with upload_asset first.',
+        params: { asset: gone },
+      },
+      {
+        contract: 'asset-exists',
+        severity: 'error',
+        path: '/body',
+        message: `The site has no asset ${other}.`,
+        fix: 'Use the asset:ast_… reference that upload_asset or list_assets answered, or upload the file with upload_asset first.',
+        params: { asset: other },
+        line: 14,
+      },
+    ])
+  })
+})

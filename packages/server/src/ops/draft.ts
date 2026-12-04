@@ -1,5 +1,7 @@
 import {
+  assetReferencesOf,
   formatMarkdown,
+  missingAssetViolation,
   type FormattedMarkdown,
   processMarkdown,
   type EntryLookup,
@@ -12,6 +14,7 @@ import {
   type ResolvedCollection,
   type ResolvedSite,
   type Verdict,
+  type Violation,
 } from '@hollware/core'
 import type { Actor, NewRevision } from '../ports.ts'
 import type { OperationContext } from './types.ts'
@@ -85,18 +88,36 @@ export async function judge(
     entries,
   })
   const parent = phase === 'publish' ? await unpublishedAncestor(collection, target, entries) : null
-  if (parent === null) return verdict
-  return {
-    ...verdict,
-    ok: false,
-    errors: [
-      ...verdict.errors,
-      parentViolation('unpublished', {
-        parent,
-        maxDepth: collection.nesting?.maxDepth ?? null,
-      }),
-    ],
-  }
+  const found = [
+    ...(await missingAssets(context, markdown)),
+    ...(parent === null
+      ? []
+      : [
+          parentViolation('unpublished', {
+            parent,
+            maxDepth: collection.nesting?.maxDepth ?? null,
+          }),
+        ]),
+  ]
+  if (found.length === 0) return verdict
+  return { ...verdict, ok: false, errors: [...verdict.errors, ...found] }
+}
+
+async function missingAssets(
+  context: OperationContext,
+  markdown: ProcessedMarkdown,
+): Promise<Violation[]> {
+  const media = context.media ?? null
+  const references = media === null ? [] : assetReferencesOf(markdown)
+  if (media === null || references.length === 0) return []
+  const rows = await media.catalog.byIds(
+    context.site.key,
+    references.map((reference) => reference.id),
+  )
+  const known = new Set(rows.map((row) => row.id))
+  return references
+    .filter((reference) => !known.has(reference.id))
+    .map((reference) => missingAssetViolation(reference))
 }
 
 type Frontmatter = Readonly<Record<string, unknown>>

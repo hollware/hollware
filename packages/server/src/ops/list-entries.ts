@@ -1,3 +1,4 @@
+import { withFields } from './answers.ts'
 import { summaryFor } from './automatic.ts'
 import { forReaders, imagesNamed, readsUrls, summaryImages } from './assets.ts'
 import { requireCollection, requireLocale } from './collections.ts'
@@ -20,7 +21,7 @@ export const listEntries: OperationHandler<'list_entries'> = async (input, conte
     cursor: input.cursor,
   })
   const outdated = await translationOutdated(context, page.entries)
-  const summaries = page.entries.map((view) => summaryFor(context, view))
+  const summaries = page.entries.map((view) => withFields(summaryFor(context, view), input.fields))
   const images = readsUrls(context)
     ? await imagesNamed(
         context,

@@ -133,13 +133,15 @@ export async function auditStep(
   for (let step = 0; step < count; step++) {
     const ref = refs[(state.offset + step) % refs.length]
     if (ref === undefined) continue
-    const markdown = text(
-      record((await deps.hollware.call('get_entry', { ...ref, published: true }))['entry'])[
-        'markdown'
-      ],
+    const entry = record(
+      (await deps.hollware.call('get_entry', { ...ref, published: true }))['entry'],
     )
-    if (markdown === null) continue
-    const verdict = record((await deps.hollware.call('validate', { ...ref, markdown }))['verdict'])
+    const markdown = text(entry['markdown'])
+    const id = text(entry['id'])
+    if (markdown === null || id === null) continue
+    const verdict = record(
+      (await deps.hollware.call('validate', { ...ref, markdown, id }))['verdict'],
+    )
     found[`${ref.collection}/${ref.locale}/${ref.slug}`] = {
       problems: problemsOf(verdict),
       at: options.now,

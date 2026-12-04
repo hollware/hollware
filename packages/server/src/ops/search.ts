@@ -1,5 +1,6 @@
 import { chunksOf, type Chunk } from '@hollware/core'
 import type { SearchHit } from '../ports.ts'
+import { withFields } from './answers.ts'
 import { summaryFor } from './automatic.ts'
 import { forReaders } from './assets.ts'
 import { collectionOfEntry, requireCollection, requireLocale } from './collections.ts'
@@ -43,7 +44,7 @@ export const search: OperationHandler<'search'> = async (input, context) => {
     results: hits.map((hit, place) => {
       const passage = passages[place]
       return {
-        entry: forReaders(context, summaryFor(context, hit.entry)),
+        entry: forReaders(context, withFields(summaryFor(context, hit.entry), input.fields)),
         snippet: hit.snippet,
         score: hit.score,
         ...(passage === undefined ? {} : { passage }),

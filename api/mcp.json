@@ -2368,7 +2368,13 @@
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "collection": {
+            "description": "Describe this collection only, instead of every collection of the site.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "name": "describe_site",
@@ -2426,6 +2432,7 @@
                       "type": "array"
                     },
                     "contracts": {
+                      "description": "The collection's own contracts, checked besides the contracts of the site that every collection has.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -2554,6 +2561,34 @@
                 },
                 "type": "array"
               },
+              "contracts": {
+                "description": "The contracts every collection is checked against, before its own.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "phases": {
+                      "items": {
+                        "enum": ["write", "publish"],
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "severity", "phases", "description"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "defaultLocale": {
                 "type": "string"
               },
@@ -2574,7 +2609,15 @@
                 "type": ["string", "null"]
               }
             },
-            "required": ["key", "locales", "defaultLocale", "url", "styleGuide", "collections"],
+            "required": [
+              "key",
+              "locales",
+              "defaultLocale",
+              "url",
+              "styleGuide",
+              "contracts",
+              "collections"
+            ],
             "type": "object"
           }
         },
@@ -5390,6 +5433,16 @@
           "cursor": {
             "minLength": 1,
             "type": "string"
+          },
+          "fields": {
+            "description": "Answer only these fields of the frontmatter of each entry, to read less; every field when not given. A field an entry has not is left out.",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
           },
           "limit": {
             "default": 20,
@@ -8531,6 +8584,16 @@
             "minLength": 1,
             "type": "string"
           },
+          "fields": {
+            "description": "Answer only these fields of the frontmatter of each entry, to read less; every field when not given. A field an entry has not is left out.",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          },
           "limit": {
             "default": 10,
             "maximum": 50,
@@ -10953,6 +11016,11 @@
           "collection": {
             "description": "A collection of the site, as describe_site lists it.",
             "minLength": 1,
+            "type": "string"
+          },
+          "id": {
+            "description": "The entry the file would change, as update_draft would: its own slug and translation group are not taken. Leave it out for a file create_draft would make.",
+            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
           },
           "locale": {

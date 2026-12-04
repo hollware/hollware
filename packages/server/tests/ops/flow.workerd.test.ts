@@ -122,7 +122,7 @@ describe('an agent writes and publishes a post, from an invalid draft to a publi
     expect((await entryColumns(db, id))?.head_rev).toBe(head)
     expect(await revisionsOf(db, id)).toHaveLength(2)
 
-    const validated = await agent.validate({ ...english, markdown: FIXED_DRAFT })
+    const validated = await agent.validate({ ...english, markdown: FIXED_DRAFT, id })
     expect(validated).toEqual({
       outcome: 'ok',
       verdict: {

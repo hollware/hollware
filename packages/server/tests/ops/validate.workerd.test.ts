@@ -107,7 +107,11 @@ describe('validate', () => {
     )
     const created = await world.agent.createDraft({ ...english, markdown })
 
-    const validated = await world.agent.validate({ ...english, markdown })
+    const validated = await world.agent.validate({
+      ...english,
+      markdown,
+      id: created.entry?.id ?? '',
+    })
     const published = await world.agent.publish({ id: created.entry?.id ?? '', version: 1 })
 
     expect(validated.verdict.errors.map((error) => error.contract)).toEqual([
@@ -123,7 +127,11 @@ describe('validate', () => {
     const existing = await createPost(world, { slug: 'edge-caching-guide', group: 'guide' })
     const before = await snapshotOf(world.db, world.tenant.key)
 
-    await world.agent.validate({ ...english, markdown: blogPost({ title: 'Another title' }) })
+    await world.agent.validate({
+      ...english,
+      markdown: blogPost({ title: 'Another title' }),
+      id: existing.id,
+    })
     await world.agent.validate({
       collection: 'blog',
       locale: 'es',
@@ -162,15 +170,60 @@ describe('validate', () => {
     })
   })
 
-  it('tells the contracts the id of the entry it checks when it exists, and none when it does not', async () => {
+  it('tells the contracts the id of the entry it changes, and none for a new one', async () => {
     const world = await newWorld(env.DB, 'probe')
     const markdown = '---\ntitle: A note\nprobe: true\n---\n\nText\n'
     const note = { collection: 'notes', locale: 'en', slug: 'a-note', markdown }
-    const messages = async () =>
-      (await world.agent.validate(note)).verdict.warnings.map((warning) => warning.message)
+    const messages = async (id?: string) =>
+      (await world.agent.validate(id === undefined ? note : { ...note, id })).verdict.warnings.map(
+        (warning) => warning.message,
+      )
 
     expect(await messages()).toEqual(['Run for the entry null.'])
     const created = await world.agent.createDraft(note)
-    expect(await messages()).toEqual([`Run for the entry ${created.entry?.id}.`])
+    expect(await messages(created.entry?.id)).toEqual([`Run for the entry ${created.entry?.id}.`])
+  })
+
+  it('refuses, as create_draft would, a new file whose slug or translation group another entry holds', async () => {
+    const world = await newWorld(env.DB, 'taken')
+    const held = await createPost(world, { slug: 'edge-caching-guide', group: 'guide' })
+
+    const slug = await world.agent.validate({ ...english, markdown: blogPost() })
+    const group = await world.agent.validate({
+      ...english,
+      slug: 'another-guide',
+      markdown: blogPost({ translationGroup: 'guide' }),
+    })
+    const own = await world.agent.validate({
+      ...english,
+      markdown: blogPost({ translationGroup: 'guide' }),
+      id: held.id,
+    })
+
+    expect(slug.verdict).toEqual({
+      ok: false,
+      phase: 'publish',
+      errors: [expect.objectContaining({ contract: 'unique-slug', params: { holder: held.id } })],
+      warnings: [],
+      contractsHash: '',
+    })
+    expect(group.verdict.errors).toEqual([
+      expect.objectContaining({
+        contract: 'unique-translation',
+        path: '/frontmatter/translationGroup',
+        params: { holder: held.id, field: 'translationGroup' },
+      }),
+    ])
+    expect(own.verdict.errors.map((error) => error.contract)).not.toContain('unique-slug')
+    expect(own.verdict.errors.map((error) => error.contract)).not.toContain('unique-translation')
+  })
+
+  it('refuses, with id, a change to an entry of another collection or locale', async () => {
+    const world = await newWorld(env.DB, 'elsewhere')
+    const held = await createPost(world, { slug: 'guia', locale: 'es', group: 'guide' })
+
+    await expect(
+      world.agent.validate({ ...english, markdown: blogPost(), id: held.id }),
+    ).rejects.toMatchObject({ code: 'invalid_input' })
   })
 })

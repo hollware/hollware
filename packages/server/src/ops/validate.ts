@@ -1,6 +1,7 @@
+import { HollwareError, uniqueSlugViolation, uniqueTranslationViolation } from '@hollware/core'
 import { refusalVerdict, verdictView } from './answers.ts'
 import { requireCollection, requireLocale } from './collections.ts'
-import { judge, processFor } from './draft.ts'
+import { judge, processFor, translationGroupOf } from './draft.ts'
 import type { OperationHandler } from './types.ts'
 
 export const validate: OperationHandler<'validate'> = async (input, context) => {
@@ -10,19 +11,59 @@ export const validate: OperationHandler<'validate'> = async (input, context) => 
   if (!processed.ok) {
     return { outcome: 'ok', verdict: refusalVerdict('publish', processed.violations) }
   }
-  const existing = await context.store.findEntry(
-    context.site.key,
-    { collection: input.collection, locale: input.locale, slug: input.slug },
-    'head',
-  )
+  const ref = { collection: input.collection, locale: input.locale, slug: input.slug }
+  const changed =
+    input.id === undefined
+      ? null
+      : await context.store.findEntryById(context.site.key, input.id, 'head')
+  if (input.id !== undefined) {
+    const entry = changed?.entry
+    if (entry === undefined || entry.collection !== ref.collection || entry.locale !== ref.locale) {
+      throw new HollwareError(
+        'invalid_input',
+        `The ${ref.collection} collection has no entry ${input.id} in ${ref.locale}.`,
+        'Give the id get_entry or list_entries answered for an entry of this collection and locale, or leave id out to check a new entry.',
+      )
+    }
+  }
+  const holder =
+    changed?.entry.slug === ref.slug
+      ? null
+      : await context.store.findEntry(context.site.key, ref, 'head')
+  if (holder !== null) {
+    return {
+      outcome: 'ok',
+      verdict: refusalVerdict('publish', [uniqueSlugViolation(holder.entry.id)]),
+    }
+  }
+  const entryId = changed?.entry.id ?? null
+  const group = translationGroupOf(collection, processed.value.frontmatter)
+  const field = collection.translationGroupField
+  if (group !== null && field !== null) {
+    const translations = await context.store.listTranslations(
+      context.site.key,
+      ref.collection,
+      group,
+      'head',
+    )
+    const taken = translations.find(
+      (other) => other.entry.locale === ref.locale && other.entry.id !== entryId,
+    )
+    if (taken !== undefined) {
+      return {
+        outcome: 'ok',
+        verdict: refusalVerdict('publish', [uniqueTranslationViolation(taken.entry.id, field)]),
+      }
+    }
+  }
   const verdict = await judge(
     context,
     collection,
     {
-      locale: input.locale,
-      slug: input.slug,
-      entryId: existing?.entry.id ?? null,
-      ...(existing === null ? {} : { slugPath: existing.entry.slugPath }),
+      locale: ref.locale,
+      slug: ref.slug,
+      entryId,
+      ...(changed === null ? {} : { slugPath: changed.entry.slugPath }),
     },
     processed.value,
     'publish',

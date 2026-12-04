@@ -862,13 +862,14 @@ describe.each(['home', 'stranger'] as const)(
 
     it(COVERED_ABOVE.validate, async () => {
       const { caller, mine } = await seedPair(callerIs)
-      const checks = async (group: string, locale: string, body: string) =>
+      const checks = async (group: string, locale: string, body: string, id?: string) =>
         (
           await caller.validate({
             collection: 'blog',
             locale,
             slug: 'a-post-to-check',
             markdown: blogPost({ translationGroup: group }, body),
+            ...(id === undefined ? {} : { id }),
           })
         ).verdict.errors.map((error) => [error.contract, error.message])
 
@@ -878,7 +879,7 @@ describe.each(['home', 'stranger'] as const)(
         'en',
         '\nSee [a post](/en/blog/only-in-the-other-site/).\n',
       )
-      const pairOwn = await checks('edge-caching', 'es', '\nText.\n')
+      const pairOwn = await checks('edge-caching', 'es', '\nText.\n', mine.spanish.id)
       const pairForeign = await checks('only-there', 'es', '\nText.\n')
 
       expect(mine.english.slug).toBe('edge-caching-basics')

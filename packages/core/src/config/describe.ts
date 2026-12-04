@@ -11,7 +11,6 @@ const NO_BUILT_IN: readonly ContractDescription[] = []
 
 function describeCollection(
   collection: ResolvedCollection,
-  builtIn: readonly ContractDescription[],
 ): SiteDescription['collections'][number] {
   return {
     name: collection.name,
@@ -34,7 +33,7 @@ function describeCollection(
       example: component.example ?? null,
       props: toJsonSchema(component.props),
     })),
-    contracts: [...builtIn, ...collection.contracts].map((contract) => describeContract(contract)),
+    contracts: collection.contracts.map((contract) => describeContract(contract)),
     maxMarkdownBytes: collection.maxMarkdownBytes,
     styleGuide: collection.styleGuide,
     ...(collection.navigation === null
@@ -68,7 +67,7 @@ const descriptions = new WeakMap<
  * What an agent reads before it writes: for each collection, the JSON Schema of the frontmatter
  * (draft 2020-12, as the schema accepts it) and of each component's props, the routes, the
  * fields (the translation group, the tags and the sorting field), the contracts and the style
- * guides. `builtInContracts` are described before the collection's own ones.
+ * guides. `builtInContracts` are described once, for the site, apart from each collection's own.
  *
  * Converting the schemas costs about 1.4 ms for a realistic site, so the description is made once
  * per site and per array of built-in contracts (pass the same array every time), and every call
@@ -93,8 +92,9 @@ export function describeResolvedSite(
       defaultLocale: site.defaultLocale,
       url: site.url,
       styleGuide: site.styleGuide,
+      contracts: builtIn.map((contract) => describeContract(contract)),
       collections: [...site.collections.values()].map((collection) =>
-        describeCollection(collection, builtIn),
+        describeCollection(collection),
       ),
     })
     bySite.set(builtIn, description)

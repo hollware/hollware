@@ -730,23 +730,37 @@ export function redact(text: string, secret: string): string {
 
 interface Check {
   file: ContentFile
+  found: Awaited<ReturnType<typeof findEntry>> | undefined
   verdict: Verdict | undefined
   refusals: Violation[]
   failure: string | undefined
+}
+
+function findEntry(session: Session, file: ContentFile) {
+  return session.call(getEntry, {
+    collection: file.collection,
+    locale: file.locale,
+    slug: file.slug,
+    formats: ['markdown'],
+  })
 }
 
 async function validateAll(session: Session, files: readonly ContentFile[]): Promise<Check[]> {
   const checks: Check[] = []
   for (const file of files) {
     try {
+      const found = await findEntry(session, file)
+      const id = found.entry?.id
       const answer = await session.call(validate, {
         collection: file.collection,
         locale: file.locale,
         slug: file.slug,
         markdown: file.markdown,
+        ...(id === undefined ? {} : { id }),
       })
       checks.push({
         file,
+        found,
         verdict: answer.verdict,
         refusals: answer.verdict.errors.filter((violation) =>
           REFUSAL_CONTRACT_IDS.includes(violation.contract),
@@ -755,7 +769,13 @@ async function validateAll(session: Session, files: readonly ContentFile[]): Pro
       })
     } catch (error) {
       if (!(error instanceof ToolFailure)) throw error
-      checks.push({ file, verdict: undefined, refusals: [], failure: error.message })
+      checks.push({
+        file,
+        found: undefined,
+        verdict: undefined,
+        refusals: [],
+        failure: error.message,
+      })
     }
   }
   return checks
@@ -815,15 +835,11 @@ async function writeDrafts(
 ): Promise<Drafts> {
   const drafts: Drafts = { created: 0, updated: 0, unchanged: 0, failed: 0, entries: [] }
   const fresh = new Map(checks.map((check) => [check.file, check.verdict]))
+  const known = new Map(checks.map((check) => [check.file, check.found]))
   for (const file of files) {
     const label = printable(file.path.replace(/\.md$/, ''))
     try {
-      const found = await session.call(getEntry, {
-        collection: file.collection,
-        locale: file.locale,
-        slug: file.slug,
-        formats: ['markdown'],
-      })
+      const found = known.get(file) ?? (await findEntry(session, file))
       if (found.outcome === 'not_found' || found.entry === undefined) {
         const created = await session.call(createDraft, {
           collection: file.collection,

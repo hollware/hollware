@@ -8,6 +8,7 @@ import {
   entryStatus,
   entrySummary,
   format,
+  frontmatterFields,
   locale,
   markdown,
   review,
@@ -39,8 +40,12 @@ export const describeSite = defineOperation({
   name: 'describe_site',
   title: 'Describe the site',
   description:
-    'Describes the site: its locales, and for each collection the JSON Schema of the frontmatter, the components the body may use, the contracts that writes and publishes are checked against, and the style guides. Read it before writing.',
-  input: z.strictObject({}),
+    'Describes the site: its locales, the contracts every collection is checked against, and for each collection the JSON Schema of the frontmatter, the components the body may use, its own contracts and the style guides. Read it before writing; with collection, only that collection is described.',
+  input: z.strictObject({
+    collection: collectionName
+      .optional()
+      .describe('Describe this collection only, instead of every collection of the site.'),
+  }),
   output: z.object({ outcome: z.enum(['ok']), site: siteDescription }),
   scopes: ['content:read'],
   effect: 'read',
@@ -71,6 +76,7 @@ export const listEntries = defineOperation({
       ),
     limit: z.number().int().min(1).max(100).default(20),
     cursor: z.string().min(1).optional(),
+    fields: frontmatterFields,
   }),
   output: z.object({
     outcome: z.enum(['ok']),
@@ -116,6 +122,7 @@ export const search = defineOperation({
       .describe(
         'Leave out what matches by meaning less than this (0 to 1), so a question nothing answers finds nothing. Full text matches are kept.',
       ),
+    fields: frontmatterFields,
   }),
   output: z.object({
     outcome: z.enum(['ok']),
@@ -357,8 +364,18 @@ export const validate = defineOperation({
   name: 'validate',
   title: 'Validate a Markdown file',
   description:
-    'Checks a Markdown file against every contract of the collection, as publish would, without saving anything: the verdict lists each problem with its fix.',
-  input: z.strictObject({ collection: collectionName, locale, slug, markdown }),
+    'Checks a Markdown file against every contract of the collection, as publish would, without saving anything: the verdict lists each problem with its fix. Without id the file is checked as a new entry, so a slug or a translation group another entry holds is an error; with id, as a change to that entry.',
+  input: z.strictObject({
+    collection: collectionName,
+    locale,
+    slug,
+    markdown,
+    id: entryId
+      .optional()
+      .describe(
+        'The entry the file would change, as update_draft would: its own slug and translation group are not taken. Leave it out for a file create_draft would make.',
+      ),
+  }),
   output: z.object({ outcome: z.enum(['ok']), verdict }),
   scopes: ['content:read'],
   effect: 'read',

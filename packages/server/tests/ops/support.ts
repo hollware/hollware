@@ -275,7 +275,8 @@ export function agent(context: OperationContext) {
       call(moveEntrySpec, handlers.move_entry, input, context),
     listRedirects: (input: z.input<typeof listRedirectsSpec.input> = {}) =>
       call(listRedirectsSpec, handlers.list_redirects, input, context),
-    describeSite: () => call(describeSiteSpec, handlers.describe_site, {}, context),
+    describeSite: (input: z.input<typeof describeSiteSpec.input> = {}) =>
+      call(describeSiteSpec, handlers.describe_site, input, context),
     getEntry: (input: z.input<typeof getEntrySpec.input>) =>
       call(getEntrySpec, handlers.get_entry, input, context),
     getTranslations: (input: z.input<typeof getTranslationsSpec.input>) =>

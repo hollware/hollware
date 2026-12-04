@@ -158,6 +158,7 @@ async function writeAsAnAgent(agent: Agent, slug: string, group: string) {
     locale: 'en',
     slug,
     markdown: fixedMarkdown,
+    id,
   })
   expect([validated.isError, validated.output['outcome']]).toEqual([false, 'ok'])
   const verdict = record(validated.output['verdict'], 'the verdict')

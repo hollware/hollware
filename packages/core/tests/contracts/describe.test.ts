@@ -26,6 +26,7 @@ describe('BUILT_IN_CONTRACT_IDS', () => {
       'unknown-component',
       'disallowed-attribute',
       'unsafe-url',
+      'asset-exists',
       'translation-pair',
       'internal-links-resolve',
       'images-have-alt',
@@ -62,6 +63,7 @@ describe('REFUSAL_CONTRACT_IDS', () => {
       'unknown-component',
       'disallowed-attribute',
       'unsafe-url',
+      'asset-exists',
       ...REFUSAL_CONTRACT_IDS,
     ])
   })
@@ -113,6 +115,13 @@ describe('describeBuiltInContracts', () => {
         phases: BOTH,
         description:
           'Links and images use an https: or http: URL, an asset: reference, a path of the site or an anchor; links may also use mailto:.',
+      },
+      {
+        id: 'asset-exists',
+        severity: 'error',
+        phases: BOTH,
+        description:
+          'Every asset:ast_… reference of the frontmatter and the body names an asset of the site, as upload_asset answered it.',
       },
       {
         id: 'size-limit',
@@ -169,7 +178,7 @@ describe('describeBuiltInContracts', () => {
   it('answers with a new list each time', () => {
     const first = describeBuiltInContracts()
     first.pop()
-    expect(describeBuiltInContracts()).toHaveLength(12)
+    expect(describeBuiltInContracts()).toHaveLength(13)
   })
 })
 
@@ -276,6 +285,7 @@ describe('the module', () => {
       'BUILT_IN_CONTRACT_IDS',
       'CATALOG',
       'REFUSAL_CONTRACT_IDS',
+      'assetReferencesOf',
       'canonicalJson',
       'catalogRule',
       'childrenViolation',
@@ -284,6 +294,7 @@ describe('the module', () => {
       'describeCatalog',
       'describeContract',
       'isBuiltInContract',
+      'missingAssetViolation',
       'parentViolation',
       'referencedSlugs',
       'runContracts',

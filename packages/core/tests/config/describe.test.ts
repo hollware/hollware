@@ -81,6 +81,14 @@ describe('describeResolvedSite', () => {
       defaultLocale: 'en',
       url: 'https://docs.example.com',
       styleGuide: 'Write for beginners.',
+      contracts: [
+        {
+          id: 'schema',
+          severity: 'error',
+          phases: ['write', 'publish'],
+          description: 'It matches the schema.',
+        },
+      ],
       collections: [
         {
           name: 'guides',
@@ -125,12 +133,6 @@ describe('describeResolvedSite', () => {
           ],
           contracts: [
             {
-              id: 'schema',
-              severity: 'error',
-              phases: ['write', 'publish'],
-              description: 'It matches the schema.',
-            },
-            {
               id: 'title-length',
               severity: 'warning',
               phases: ['write', 'publish'],
@@ -173,6 +175,7 @@ describe('describeResolvedSite', () => {
       defaultLocale: 'en',
       url: null,
       styleGuide: null,
+      contracts: [],
       collections: [
         {
           name: 'posts',
@@ -306,9 +309,13 @@ describe('describeResolvedSite', () => {
     const builtIn: readonly ContractDescription[] = [
       { id: 'schema', severity: 'error', phases: ['publish', 'write'], description: 'x' },
     ]
-    const described = describeResolvedSite(site, { builtInContracts: builtIn }).collections[0]
-      ?.contracts
-    expect(described?.map((contract) => [contract.id, contract.phases])).toEqual([
+    const described = describeResolvedSite(site, { builtInContracts: builtIn })
+    expect(
+      [...described.contracts, ...(described.collections[0]?.contracts ?? [])].map((contract) => [
+        contract.id,
+        contract.phases,
+      ]),
+    ).toEqual([
       ['schema', ['write', 'publish']],
       ['late', ['write', 'publish']],
       ['translation-pair', ['publish']],
@@ -323,8 +330,7 @@ describe('describeResolvedSite', () => {
       description: 'The file is small enough.',
       implementation: 'a detail that agents have no use for',
     }
-    const contracts = describeResolvedSite(siteOfDocs(), { builtInContracts: [richer] })
-      .collections[0]?.contracts
+    const { contracts } = describeResolvedSite(siteOfDocs(), { builtInContracts: [richer] })
     expect(contracts?.[0]).toStrictEqual({
       id: 'size-limit',
       severity: 'error',
@@ -376,7 +382,7 @@ describe('describeResolvedSite memoization', () => {
 
   it('makes one description for each list of built-in contracts, and none is stale', () => {
     const ids = (description: ReturnType<typeof describeResolvedSite>) =>
-      description.collections[0]?.contracts.map((contract) => contract.id)
+      description.contracts.map((contract) => contract.id)
     const without = describeResolvedSite(site)
     const withA = describeResolvedSite(site, { builtInContracts: builtInA })
     const withB = describeResolvedSite(site, { builtInContracts: builtInB })
