@@ -7,6 +7,10 @@ import {
   type Pointer,
   type ReleaseStore,
   type Sealed,
+  bodyOf,
+  chunks,
+  pathOf,
+  SEED_RELEASE,
 } from './store.ts'
 
 export class SiteStore extends DurableObject<Env> {
@@ -16,6 +20,11 @@ export class SiteStore extends DurableObject<Env> {
     super(ctx, env)
     this.sql = ctx.storage.sql
     for (const statement of SCHEMA) this.sql.exec(statement)
+  }
+
+  async colo(): Promise<string> {
+    const trace = await (await fetch('https://www.cloudflare.com/cdn-cgi/trace')).text()
+    return /colo=(\w+)/.exec(trace)?.[1] ?? 'unknown'
   }
 
   ensureSite(site: string): void {
@@ -211,6 +220,36 @@ export class SiteStore extends DurableObject<Env> {
       .exec<{ n: number }>(`SELECT count(*) AS n FROM outbox WHERE site_id = ?`, site)
       .one().n
   }
+
+  async seed(site: string, from: number, count: number): Promise<void> {
+    const rows = await Promise.all(
+      Array.from({ length: count }, async (_, offset) => {
+        const body = bodyOf(from + offset)
+        return { path: pathOf(from + offset), body, hash: await sha256(body) }
+      }),
+    )
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        `UPDATE channel SET release_id = ? WHERE site_id = ? AND seq = 0`,
+        SEED_RELEASE,
+        site,
+      )
+      for (const part of chunks(rows, 25)) {
+        this.sql.exec(
+          `INSERT OR IGNORE INTO blobs (hash, body) VALUES ${part.map(() => '(?, ?)').join(', ')}`,
+          ...part.flatMap((row) => [row.hash, row.body]),
+        )
+        this.sql.exec(
+          `INSERT OR REPLACE INTO published (site_id, path, blob_hash, release_id) VALUES ${part.map(() => '(?, ?, ?, ?)').join(', ')}`,
+          ...part.flatMap((row) => [site, row.path, row.hash, SEED_RELEASE]),
+        )
+      }
+    })
+  }
+
+  size(): number {
+    return this.sql.databaseSize
+  }
 }
 
 export class DurableObjectStore implements ReleaseStore {
@@ -221,7 +260,7 @@ export class DurableObjectStore implements ReleaseStore {
   }
 
   private stub(site: string): DurableObjectStub<SiteStore> {
-    return this.namespace.get(this.namespace.idFromName(site))
+    return this.namespace.get(this.namespace.idFromName(site), { locationHint: 'enam' })
   }
 
   async ensureSite(site: string): Promise<void> {
@@ -255,5 +294,13 @@ export class DurableObjectStore implements ReleaseStore {
 
   async events(site: string): Promise<number> {
     return this.stub(site).events(site)
+  }
+
+  async seed(site: string, from: number, count: number): Promise<void> {
+    await this.stub(site).seed(site, from, count)
+  }
+
+  async size(site: string): Promise<number> {
+    return this.stub(site).size()
   }
 }

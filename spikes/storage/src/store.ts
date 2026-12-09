@@ -25,6 +25,8 @@ export interface ReleaseStore {
   readPublished(site: string, path: string): Promise<string | null>
   pointer(site: string): Promise<Pointer>
   events(site: string): Promise<number>
+  seed(site: string, from: number, count: number): Promise<void>
+  size(site: string): Promise<number>
 }
 
 const encoder = new TextEncoder()
@@ -36,4 +38,24 @@ export async function sha256(text: string): Promise<string> {
 
 export function rootText(items: readonly { path: string; blob_hash: string | null }[]): string {
   return items.map((item) => `${item.path}\u0000${item.blob_hash ?? '-'}\n`).join('')
+}
+
+export const SEED_RELEASE = 'genesis'
+
+export function pathOf(index: number): string {
+  return `/pages/${index}`
+}
+
+const FILLER =
+  'Hollware keeps every published page in a release, and a release only moves when an approved generation wins the pointer. '
+
+export function bodyOf(index: number, salt = ''): string {
+  return `# Page ${index}${salt}\n\n${FILLER.repeat(16)}`
+}
+
+export function chunks<Item>(items: readonly Item[], size: number): Item[][] {
+  const out: Item[][] = []
+  for (let start = 0; start < items.length; start += size)
+    out.push(items.slice(start, start + size))
+  return out
 }

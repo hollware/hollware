@@ -1,3 +1,5 @@
+import { DurableObject } from 'cloudflare:workers'
+import { bench } from './bench.ts'
 import { D1Store } from './d1-store.ts'
 import { DurableObjectStore } from './do-store.ts'
 import type { ReleaseStore } from './store.ts'
@@ -31,8 +33,14 @@ export async function migrate(env: Env): Promise<void> {
   for (const db of [env.SHARED_DB, ...siteDatabases(env)]) await D1Store.migrate(db)
 }
 
+export class Runner extends DurableObject<Env> {
+  override fetch(request: Request): Promise<Response> {
+    return bench(request, this.env)
+  }
+}
+
 export default {
-  fetch(): Response {
-    return new Response('not found', { status: 404 })
+  fetch(request, env): Promise<Response> {
+    return env.RUNNER.get(env.RUNNER.idFromName('runner'), { locationHint: 'enam' }).fetch(request)
   },
 } satisfies ExportedHandler<Env>

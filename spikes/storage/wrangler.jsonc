@@ -32,6 +32,14 @@
       "database_id": "00000000-0000-0000-0000-000000000013",
     },
   ],
-  "durable_objects": { "bindings": [{ "name": "SITE", "class_name": "SiteStore" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "SITE", "class_name": "SiteStore" },
+      { "name": "RUNNER", "class_name": "Runner" },
+    ],
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["SiteStore"] },
+    { "tag": "v2", "new_sqlite_classes": ["Runner"] },
+  ],
 }

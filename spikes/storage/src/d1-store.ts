@@ -6,6 +6,10 @@ import {
   type Pointer,
   type ReleaseStore,
   type Sealed,
+  bodyOf,
+  chunks,
+  pathOf,
+  SEED_RELEASE,
 } from './store.ts'
 
 function lostGuard(error: unknown): boolean {
@@ -14,6 +18,7 @@ function lostGuard(error: unknown): boolean {
 
 export class D1Store implements ReleaseStore {
   private readonly databaseOf: (site: string) => D1Database
+  lastBatchMs = 0
 
   constructor(databaseOf: (site: string) => D1Database) {
     this.databaseOf = databaseOf
@@ -110,7 +115,7 @@ export class D1Store implements ReleaseStore {
     const releaseId = crypto.randomUUID()
     const seq = expected.seq + 1
     try {
-      await db.batch([
+      const results = await db.batch([
         db
           .prepare(
             `INSERT INTO cas_guard (fail) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM channel WHERE site_id = ? AND release_id IS ? AND seq = ?)`,
@@ -154,6 +159,10 @@ export class D1Store implements ReleaseStore {
           .prepare(`INSERT INTO outbox (site_id, seq, release_id) VALUES (?, ?, ?)`)
           .bind(site, seq, releaseId),
       ])
+      this.lastBatchMs = results.reduce(
+        (sum, result) => sum + (result.meta.timings?.sql_duration_ms ?? 0),
+        0,
+      )
     } catch (error) {
       if (lostGuard(error)) return { ok: false }
       throw error
@@ -186,5 +195,40 @@ export class D1Store implements ReleaseStore {
       .bind(site)
       .first<{ n: number }>()
     return row?.n ?? 0
+  }
+
+  async seed(site: string, from: number, count: number): Promise<void> {
+    const db = this.databaseOf(site)
+    const rows = await Promise.all(
+      Array.from({ length: count }, async (_, offset) => {
+        const body = bodyOf(from + offset)
+        return { path: pathOf(from + offset), body, hash: await sha256(body) }
+      }),
+    )
+    const statements: D1PreparedStatement[] = [
+      db
+        .prepare(`UPDATE channel SET release_id = ? WHERE site_id = ? AND seq = 0`)
+        .bind(SEED_RELEASE, site),
+    ]
+    for (const part of chunks(rows, 25)) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO blobs (hash, body) VALUES ${part.map(() => '(?, ?)').join(', ')}`,
+          )
+          .bind(...part.flatMap((row) => [row.hash, row.body])),
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO published (site_id, path, blob_hash, release_id) VALUES ${part.map(() => '(?, ?, ?, ?)').join(', ')}`,
+          )
+          .bind(...part.flatMap((row) => [site, row.path, row.hash, SEED_RELEASE])),
+      )
+    }
+    await db.batch(statements)
+  }
+
+  async size(site: string): Promise<number> {
+    const result = await this.databaseOf(site).prepare(`SELECT 1`).run()
+    return result.meta.size_after
   }
 }
