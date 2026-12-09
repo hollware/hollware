@@ -19,6 +19,7 @@ describe('wrangler compatibility dates', () => {
       'examples/react-router-blog/wrangler.jsonc',
       'examples/worker-site/wrangler.jsonc',
       'packages/server/wrangler.jsonc',
+      'spikes/storage/wrangler.jsonc',
       'templates/starter/wrangler.jsonc',
       'tests/conformance/worker/wrangler.jsonc',
     ])

@@ -103,8 +103,9 @@ new process group, so the child outlives its supervisor.
 - `examples/nuxt-blog` — a Nuxt blog on a Worker that reads Hollware through `@hollware/nuxt`.
 - `examples/astro-blog` — an Astro blog on a Worker, through `@hollware/astro`.
 - `examples/react-router-blog` — a React Router blog.
-- `examples/agents-worker` — the Worker of `@hollware/agents` for the playground's blog.
-- `tests/conformance/worker` — the Hollware Worker that the MCP conformance suite runs against.
+- `examples/agents-worker` — the Worker of `@hollware/agents` for the playground.
+- `tests/conformance/worker` — the Worker of the MCP conformance suite.
+- `spikes/storage` — the phase 0 storage spike.
 
 ## Conventions
 

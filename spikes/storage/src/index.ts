@@ -22,13 +22,13 @@ function databaseForSite(env: Env, site: string): D1Database {
 }
 
 export function storeFor(env: Env, backend: Backend): ReleaseStore {
-  if (backend === 'd1-shared') return new D1Store(() => env.DB)
+  if (backend === 'd1-shared') return new D1Store(() => env.SHARED_DB)
   if (backend === 'd1-per-site') return new D1Store((site) => databaseForSite(env, site))
   return new DurableObjectStore(env.SITE)
 }
 
 export async function migrate(env: Env): Promise<void> {
-  for (const db of [env.DB, ...siteDatabases(env)]) await D1Store.migrate(db)
+  for (const db of [env.SHARED_DB, ...siteDatabases(env)]) await D1Store.migrate(db)
 }
 
 export default {
