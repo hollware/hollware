@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hollware-spike-storage",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-06",
+  "compatibility_flags": ["no_nodejs_compat", "no_nodejs_compat_v2"],
+  "send_metrics": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "spike-shared",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+    {
+      "binding": "SITE_DB_0",
+      "database_name": "spike-site-0",
+      "database_id": "00000000-0000-0000-0000-000000000010",
+    },
+    {
+      "binding": "SITE_DB_1",
+      "database_name": "spike-site-1",
+      "database_id": "00000000-0000-0000-0000-000000000011",
+    },
+    {
+      "binding": "SITE_DB_2",
+      "database_name": "spike-site-2",
+      "database_id": "00000000-0000-0000-0000-000000000012",
+    },
+    {
+      "binding": "SITE_DB_3",
+      "database_name": "spike-site-3",
+      "database_id": "00000000-0000-0000-0000-000000000013",
+    },
+  ],
+  "durable_objects": { "bindings": [{ "name": "SITE", "class_name": "SiteStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }],
+}

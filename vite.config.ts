@@ -60,6 +60,7 @@ export default defineConfig({
       'apps/*/vitest.*.config.ts',
       'templates/*/vitest.config.ts',
       'examples/*/vitest.config.ts',
+      'spikes/*/vitest.config.ts',
       {
         test: {
           name: 'repo',
