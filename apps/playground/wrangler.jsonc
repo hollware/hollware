@@ -59,7 +59,7 @@
     "demo": {
       "name": "hollware-demo",
       "secrets": { "required": ["HOLLWARE_SECRET"] },
-      "placement": { "mode": "smart", "hint": "enam" },
+      "placement": { "mode": "smart" },
       "vars": {
         "HOLLWARE_PUBLIC_URL": "https://cms.demo.hollware.com",
         "HOLLWARE_EMBEDDING_MODEL": "@cf/baai/bge-m3",
@@ -108,7 +108,7 @@
       "name": "hollware-staging",
       "secrets": { "required": ["HOLLWARE_SECRET"] },
       "workers_dev": true,
-      "placement": { "mode": "smart", "hint": "enam" },
+      "placement": { "mode": "smart" },
       "vars": {
         "HOLLWARE_PUBLIC_URL": "https://hollware-staging.sergioazoc.workers.dev",
         "HOLLWARE_EMBEDDING_MODEL": "@cf/baai/bge-m3",
