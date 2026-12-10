@@ -1,4 +1,5 @@
 import { COMARK_VERSION, PIPELINE_VERSION, type ResolvedSite } from '@hollware/core'
+import type { D1Like } from '../db/d1.ts'
 import { processFor } from '../ops/draft.ts'
 
 export const REPARSE_BATCH = 20
@@ -10,7 +11,7 @@ interface Stale {
 }
 
 export async function reparseRevisions(
-  db: D1Database,
+  db: D1Like,
   site: ResolvedSite,
   now: string,
   log: (entry: object) => void,

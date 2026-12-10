@@ -37,19 +37,19 @@ describe('the daily backup', () => {
     await env.MEDIA.put(backupKey(site, '2026-09-20'), '{}')
 
     const early = await backUpSite(
-      env.DB,
+      world.db,
       env.MEDIA,
       world.tenant.site,
       at('2026-10-18T02:59:00.000Z'),
     )
     const made = await backUpSite(
-      env.DB,
+      world.db,
       env.MEDIA,
       world.tenant.site,
       at('2026-10-18T03:00:00.000Z'),
     )
     const again = await backUpSite(
-      env.DB,
+      world.db,
       env.MEDIA,
       world.tenant.site,
       at('2026-10-18T09:00:00.000Z'),
@@ -90,11 +90,11 @@ describe('the daily backup', () => {
         object.key.slice(-15, -5),
       )
 
-    const made = await backUpSite(env.DB, env.MEDIA, week, at('2026-10-18T03:00:00.000Z'))
+    const made = await backUpSite(world.db, env.MEDIA, week, at('2026-10-18T03:00:00.000Z'))
     const kept = await dates()
-    const none = await backUpSite(env.DB, env.MEDIA, off, at('2026-10-20T04:00:00.000Z'))
+    const none = await backUpSite(world.db, env.MEDIA, off, at('2026-10-20T04:00:00.000Z'))
     const later = await dates()
-    const dropped = await backUpSite(env.DB, env.MEDIA, off, at('2026-10-21T03:02:00.000Z'))
+    const dropped = await backUpSite(world.db, env.MEDIA, off, at('2026-10-21T03:02:00.000Z'))
 
     expect([made, none, dropped]).toEqual(['made', 'off', 'off'])
     expect(kept).toEqual(['2026-10-12', '2026-10-18'])
@@ -104,8 +104,8 @@ describe('the daily backup', () => {
 
   it('is listed newest first, and is unavailable without the bucket', async () => {
     const world = await newWorld(env.DB, 'backup-list')
-    await backUpSite(env.DB, env.MEDIA, world.tenant.site, at('2026-10-16T05:00:00.000Z'))
-    await backUpSite(env.DB, env.MEDIA, world.tenant.site, at('2026-10-17T05:00:00.000Z'))
+    await backUpSite(world.db, env.MEDIA, world.tenant.site, at('2026-10-16T05:00:00.000Z'))
+    await backUpSite(world.db, env.MEDIA, world.tenant.site, at('2026-10-17T05:00:00.000Z'))
 
     const listed = await listBackups({}, { ...world.context(), backups: backupsIn(env.MEDIA) })
     const none = await listBackups({}, { ...world.context(), backups: null })
@@ -135,10 +135,11 @@ describe('a site rebuilt from its backup', () => {
     })
     await createPost(world, { slug: 'un-borrador', locale: 'es', group: 'draft' })
     const asset = `ast_${'a'.repeat(26)}`
-    await env.DB.prepare(
-      `INSERT INTO assets (id, site_id, sha256, format, width, height, bytes, widths, original_format, original_bytes, alt, filename, created_by, created_at, updated_at)
+    await world.db
+      .prepare(
+        `INSERT INTO assets (id, site_id, sha256, format, width, height, bytes, widths, original_format, original_bytes, alt, filename, created_by, created_at, updated_at)
        VALUES (?1, ?2, ?3, 'image/webp', 640, 480, 1234, '[640]', 'image/png', 2345, 'A diagram', 'diagram.png', ?4, ?5, ?5)`,
-    )
+      )
       .bind(
         asset,
         world.tenant.key,
@@ -149,11 +150,12 @@ describe('a site rebuilt from its backup', () => {
       .run()
 
     const definition = { locales: ['en', 'es'], defaultLocale: 'en', collections: {} }
-    await env.DB.prepare('UPDATE sites SET definition = ?1 WHERE id = ?2')
+    await world.db
+      .prepare('UPDATE sites SET definition = ?1 WHERE id = ?2')
       .bind(JSON.stringify(definition), world.tenant.key)
       .run()
 
-    await backUpSite(env.DB, env.BACKUPS, world.tenant.site, at('2026-10-18T03:00:00.000Z'))
+    await backUpSite(world.db, env.BACKUPS, world.tenant.site, at('2026-10-18T03:00:00.000Z'))
     const object = await env.BACKUPS.get(backupKey(world.tenant.key, '2026-10-18'))
     const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
     const rebuilt = await newWorld(env.DB, 'backup-rebuilt')

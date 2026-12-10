@@ -147,20 +147,21 @@ export function createHollwareWith(
         await runDueSchedules(due)
         await runDueUnpublishes(due)
         await dropExpiredLines(env.DB, site, clock.now())
+        const content = siteDb(env, registry.placement(site.key), site.key)
         const media = mediaOfEnv(env)
         if (media !== null) await abortExpiredUploads(media, site.key, clock.now())
         const backups = backupBucketOf(env)
         if (backups !== undefined) {
-          const backup = await backUpSite(env.DB, backups, site, clock.now())
+          const backup = await backUpSite(content, backups, site, clock.now())
           if (backup === 'made') writeLog({ kind: 'backup', site: site.key, outcome: backup })
         }
-        await reparseRevisions(env.DB, site, clock.now().toISOString(), writeLog)
+        await reparseRevisions(content, site, clock.now().toISOString(), writeLog)
         await sweepOutbox({ queue: env.EVENTS, deps: deliveryDeps(env, site) })
         const semantic = semanticOfEnv(env)
         if (semantic !== null) {
           const now = clock.now().toISOString()
-          await healVectors(connect(env.DB), semantic, { site: site.key, now })
-          await refreshRelated(connect(env.DB), semantic, { site: site.key, now })
+          await healVectors(connect(content), semantic, { site: site.key, now })
+          await refreshRelated(connect(content), semantic, { site: site.key, now })
         }
       }
       const agents: unknown = env.AGENTS
