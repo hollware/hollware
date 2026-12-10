@@ -1037,12 +1037,16 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
       async (c, person, note) => {
         const id = c.req.param('id') ?? ''
         note.target = { type: 'entry', id }
-        const outcome = await purgeEntry(c.env.DB, {
-          site: person.site,
-          entryId: id,
-          purgedBy: person.userId,
-          now: options.clock.now().toISOString(),
-        })
+        const outcome = await purgeEntry(
+          siteDb(c.env, options.placement(person.site), person.site),
+          c.env.DB,
+          {
+            site: person.site,
+            entryId: id,
+            purgedBy: person.userId,
+            now: options.clock.now().toISOString(),
+          },
+        )
         if (outcome === 'not_found') {
           return refused('This site has no entry with that id.', 'Pick an entry of its trash.', 404)
         }

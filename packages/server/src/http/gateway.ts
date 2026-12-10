@@ -79,6 +79,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     dynamicClientRegistration: auth.dynamicClientRegistration,
     adminPath: options.admin?.path ?? '/admin',
     log,
+    placement: options.placement,
   })
 
   const { placement } = options

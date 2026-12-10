@@ -55,6 +55,14 @@ describe('the purge of an entry', () => {
       .bind(site, post.id)
       .first<string>('id')
     const user = world.tenant.userId
+    const grant = (id: string, review: string) =>
+      env.DB.prepare(
+        "INSERT INTO agent_grants (id, site_id, user_id, agent, review_id, hash, scopes, expires_at, created_at, updated_at) VALUES (?1, ?2, ?3, 'reviewer', ?4, ?1, '[]', ?5, ?5, ?5)",
+      ).bind(`agt_${id}`, site, user, review, NOW)
+    await env.DB.batch([
+      grant(`purged${site}`, asked.review?.id ?? ''),
+      grant(`kept${site}`, 'rvw_another_review'),
+    ])
     await content.batch([
       content
         .prepare(
@@ -92,19 +100,19 @@ describe('the purge of an entry', () => {
         .all<{ id: string }>()
     ).results.map((row) => row.id)
 
-    const outcome = await purgeEntry(content, {
+    const outcome = await purgeEntry(content, env.DB, {
       site,
       entryId: post.id,
       purgedBy: world.tenant.userId,
       now: NOW,
     })
-    const again = await purgeEntry(content, {
+    const again = await purgeEntry(content, env.DB, {
       site,
       entryId: post.id,
       purgedBy: world.tenant.userId,
       now: NOW,
     })
-    const live2 = await purgeEntry(content, {
+    const live2 = await purgeEntry(content, env.DB, {
       site,
       entryId: kept.id,
       purgedBy: world.tenant.userId,
@@ -115,6 +123,13 @@ describe('the purge of an entry', () => {
     expect(asked.outcome).toBe('pending_review')
     expect(before).toEqual([1, 2, 1, 5, 1, 1, 1, 1, 1])
     expect([outcome, again, live2]).toEqual(['purged', 'not_found', 'not_in_trash'])
+    expect(
+      (
+        await env.DB.prepare('SELECT id FROM agent_grants WHERE site_id = ?1 ORDER BY id')
+          .bind(site)
+          .all<{ id: string }>()
+      ).results,
+    ).toEqual([{ id: `agt_kept${site}` }])
     expect(await Promise.all(TABLES.map((table) => count(table, post.id)))).toEqual(
       TABLES.map(() => 0),
     )

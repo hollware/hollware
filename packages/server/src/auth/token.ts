@@ -6,6 +6,7 @@ import {
   isScope,
   type Scope,
 } from '@hollware/core'
+import type { D1Like } from '../db/d1.ts'
 import { checkAgentGrant } from './grant.ts'
 import { effectiveScopes } from './roles.ts'
 import type { Principal } from './types.ts'
@@ -25,6 +26,7 @@ export type TokenCheck =
 export interface TokenCheckOptions {
   readonly sites: ReadonlySet<string>
   readonly now: Date
+  readonly contentOf: (site: string) => D1Like
 }
 
 const TOUCH_INTERVAL_MS = 60 * 60 * 1000

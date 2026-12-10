@@ -17,6 +17,7 @@ import type { RequestPrincipal } from '../auth/types.ts'
 import type { OAuthErrorLog } from '../http/types.ts'
 import type { HollwareEnv } from '../index.ts'
 import type { Clock } from '../ports.ts'
+import { siteDb, type PlacementOf } from '../site/content.ts'
 
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 60
 const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
@@ -45,6 +46,7 @@ export interface OAuthOptions {
   readonly dynamicClientRegistration: boolean
   readonly adminPath: AdminPath
   readonly log: (entry: OAuthErrorLog) => void
+  readonly placement: PlacementOf
 }
 
 export interface OAuth {
@@ -131,6 +133,7 @@ function build(issuer: string, options: OAuthOptions): OAuth {
       const check = await checkPersonalToken(env.DB, token, {
         sites: options.sites,
         now: options.clock.now(),
+        contentOf: (site) => siteDb(env, options.placement(site), site),
       })
       if (!check.ok) return refuse(check.reason)
       if (check.touch !== null) {

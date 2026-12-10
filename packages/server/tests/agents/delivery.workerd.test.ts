@@ -106,6 +106,7 @@ async function principalOf(world: World, grant: AgentGrant, now = START): Promis
   const check = await checkPersonalToken(world.db, grant.token, {
     sites: new Set([world.tenant.key]),
     now: new Date(now),
+    contentOf: () => world.db,
   })
   if (!check.ok) throw new Error(`the grant was refused: ${check.reason}`)
   return check.principal
@@ -195,6 +196,7 @@ describe('an agent subscribed by webhook', () => {
       checkPersonalToken(world.db, delivery.grant.token, {
         sites: new Set([world.tenant.key]),
         now: new Date(now),
+        contentOf: () => world.db,
       })
 
     const before = await check('2026-10-13T10:59:59.000Z')
@@ -238,6 +240,7 @@ describe('an agent subscribed by service binding', () => {
         const check = await checkPersonalToken(world.db, grant.token, {
           sites: new Set([world.tenant.key]),
           now: new Date(START),
+          contentOf: () => world.db,
         })
         calls.push({ kind: payload.kind, grant, live: check.ok })
         if (failing) throw new Error('the agent is busy')
