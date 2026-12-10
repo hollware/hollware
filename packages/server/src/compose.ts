@@ -231,7 +231,10 @@ export function createHollwareWith(
       clock,
       placement: registry.placement,
       log: writeLog,
-      reads: { cache: createReadCache(), tag: (db, site) => registry.readTag(db, site) },
+      reads: {
+        cache: createReadCache(),
+        tag: (db, content, site) => registry.readTag(db, content, site),
+      },
     }),
     HollwareOps: createOpsEntrypoint({
       sites,

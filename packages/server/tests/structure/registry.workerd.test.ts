@@ -151,14 +151,14 @@ describe('the registry of sites', () => {
     await write(site, BLOG, 1)
     const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
     await registry.refresh(env.DB)
-    const first = await registry.readTag(env.DB, site)
+    const first = await registry.readTag(env.DB, env.DB, site)
 
     await env.DB.prepare('UPDATE sites SET content_version = content_version + 1 WHERE id = ?')
       .bind(site)
       .run()
 
     expect(first).toBe('1.0')
-    expect(await registry.readTag(env.DB, site)).toBe('1.1')
+    expect(await registry.readTag(env.DB, env.DB, site)).toBe('1.1')
   })
 
   it('gives no tag to a site whose definition moved since its last refresh, nor to one it does not serve', async () => {
@@ -170,7 +170,7 @@ describe('the registry of sites', () => {
 
     await write(moved, withStyle('Two.'), 2)
 
-    expect(await registry.readTag(env.DB, moved)).toBeUndefined()
-    expect(await registry.readTag(env.DB, bare)).toBeUndefined()
+    expect(await registry.readTag(env.DB, env.DB, moved)).toBeUndefined()
+    expect(await registry.readTag(env.DB, env.DB, bare)).toBeUndefined()
   })
 })

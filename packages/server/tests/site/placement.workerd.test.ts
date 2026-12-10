@@ -445,6 +445,32 @@ describe('a site whose store is its object', () => {
     expect(await statusIn('purged-there')).toEqual({ d1: [], object: [] })
   })
 
+  it('reads over RPC what it published last, not what the cache kept', async () => {
+    const { worker, token } = await onItsObject()
+    const created = await draft(worker, token, 'cached-there')
+    const first = await op(worker, 'publish', token, {
+      id: created.entry.id,
+      version: created.entry.version,
+    })
+    const published = (await first.json<{ entry: { version: number } }>()).entry
+    const rpc = new worker.worker.Hollware(worker.ctx, worker.env)
+    const before = await rpc.getEntry(SITE_KEY, 'blog', 'cached-there', 'en')
+    const updated = await op(worker, 'update_draft', token, {
+      id: created.entry.id,
+      version: published.version,
+      markdown: MARKDOWN.replace('On its object', 'Changed on its object'),
+    })
+    const changed = (await updated.json<{ entry: { version: number } }>()).entry
+    await op(worker, 'publish', token, { id: created.entry.id, version: changed.version })
+
+    const after = await rpc.getEntry(SITE_KEY, 'blog', 'cached-there', 'en')
+
+    expect([before.entry?.frontmatter['title'], after.entry?.frontmatter['title']]).toEqual([
+      'On its object',
+      'Changed on its object',
+    ])
+  })
+
   it('is refused by a Worker that binds no SITES, rather than read from D1', () => {
     expect(() => contentStore({ DB: env.DB }, 'site')).toThrow(
       'A site keeps its content in a SiteStore, and this Worker binds no SITES',
