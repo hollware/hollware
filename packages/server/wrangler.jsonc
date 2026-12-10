@@ -22,4 +22,6 @@
       "migrations_dir": "migrations",
     },
   ],
+  "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }],
 }

@@ -1,10 +1,9 @@
 import type { schemas } from '@hollware/core'
 import type * as z from 'zod'
-import { createD1Store } from '../../src/db/index.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import type { ContentStore } from '../../src/ports.ts'
 import { fixedClock } from '../db/support.ts'
-import { siteOnly } from '../support/site-only.ts'
+import { routed, storeOf } from '../support/store.ts'
 import {
   agent,
   BINDING,
@@ -30,11 +29,11 @@ export const START = '2026-10-13T10:00:00.000Z'
 export async function newWorld(db: D1Database, label: string): Promise<World> {
   const tenant = await newTenant(db, label)
   const time = fixedClock(START)
-  const store = createD1Store(siteOnly(db), { clock: time.clock, people: db })
+  const store = await storeOf(db, tenant.key, time.clock)
   const context = (options: Partial<ContextOptions> = {}, over: ContentStore = store) =>
     contextFor(tenant, over, { clock: time.clock, ...options })
   return {
-    db,
+    db: routed(db, tenant.key),
     tenant,
     store,
     time,

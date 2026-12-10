@@ -31,9 +31,12 @@ export const deleteEntry: OperationHandler<'delete_entry'> = async (input, conte
 }
 
 export const restoreEntry: OperationHandler<'restore_entry'> = async (input, context) => {
-  const written = await context.store.restoreEntry(context.site.key, input.id, (ref) =>
-    treeOf(context.site, ref.collection, ref.locale),
+  const depths = Object.fromEntries(
+    [...context.site.collections].flatMap(([name, collection]) =>
+      collection.nesting === null ? [] : [[name, collection.nesting.maxDepth]],
+    ),
   )
+  const written = await context.store.restoreEntry(context.site.key, input.id, depths)
   switch (written.outcome) {
     case 'restored':
     case 'not_trashed':

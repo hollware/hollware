@@ -12,16 +12,20 @@ export interface StoreOptions {
   readonly people?: D1Like
 }
 
+type ReviewRequest = Parameters<ContentStore['requestReview']>[1]
+
+export type SiteContent = Omit<ContentStore, 'requestReview'> & {
+  requestReview(
+    site: string,
+    write: ReviewRequest & { readonly requesterName: string | null },
+  ): ReturnType<ContentStore['requestReview']>
+}
+
 const systemClock: Clock = { now: () => new Date() }
 
-export function createD1Store(db: D1Like, options: StoreOptions = {}): ContentStore {
+export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } = {}): SiteContent {
   const database = connect(db)
   const clock = options.clock ?? systemClock
-  const people = new People(connect(options.people ?? db))
-  const named = async <Result extends object>(result: Result): Promise<Result> =>
-    'review' in result && isReview(result.review)
-      ? { ...result, review: await people.review(result.review) }
-      : result
   return {
     findEntry: (site, ref, view) => reads.findEntry(database, site, ref, view),
     findEntryById: (site, id, view) => reads.findEntryById(database, site, id, view),
@@ -39,12 +43,9 @@ export function createD1Store(db: D1Like, options: StoreOptions = {}): ContentSt
       reads.listTranslations(database, site, collection, translationGroup, view),
     lookup: (site) => reads.lookup(database, site),
     lastPublication: (site, entryId) => reads.lastPublication(database, site, entryId),
-    listRevisions: async (site, entryId, limit, cursor) =>
-      people.revisions(await history.listRevisions(database, site, entryId, limit, cursor)),
-    findRevision: async (site, id) => {
-      const revision = await history.findRevision(database, site, id)
-      return revision === null ? null : ((await people.revisions([revision]))[0] ?? null)
-    },
+    listRevisions: (site, entryId, limit, cursor) =>
+      history.listRevisions(database, site, entryId, limit, cursor),
+    findRevision: (site, id) => history.findRevision(database, site, id),
     sourceHeadTimes: (site, sourceLocale, pairs) =>
       history.sourceHeadTimes(database, site, sourceLocale, pairs),
     revisionTimes: (site, ids) => history.revisionTimes(database, site, ids),
@@ -65,46 +66,21 @@ export function createD1Store(db: D1Like, options: StoreOptions = {}): ContentSt
     trashEntry: (site, write) => writes.trashEntry(database, clock, site, write),
     moveEntry: (site, write) => writes.moveEntry(database, clock, site, write),
     listRedirects: (site, query) => writes.listRedirects(database, site, query),
-    restoreEntry: (site, entryId, treeOf) =>
-      writes.restoreEntry(database, clock, site, entryId, treeOf),
-    requestReview: async (site, write) =>
-      named(
-        await reviews.requestReview(
-          database,
-          clock,
-          site,
-          { ...write, requesterName: await people.nameOf(write.actor.userId) },
-          (entryId) => writes.whyNothingChanged(database, site, entryId),
-        ),
+    restoreEntry: (site, entryId, depths) =>
+      writes.restoreEntry(database, clock, site, entryId, depths),
+    requestReview: (site, write) =>
+      reviews.requestReview(database, clock, site, write, (entryId) =>
+        writes.whyNothingChanged(database, site, entryId),
       ),
     reviewItems: (site, reviewIds) => reviews.reviewItemsOf(database, site, reviewIds),
     revisionMarkdown: (site, ids) => reviews.revisionMarkdown(database, site, ids),
-    approveReview: async (site, write) =>
-      named(await writes.approveReview(database, clock, site, write)),
-    findReview: async (site, id) => {
-      const review = await reviews.findReview(database, site, id)
-      return review === null ? null : people.review(review)
-    },
-    listReviews: async (site, query) =>
-      people.reviews(await reviews.listReviews(database, site, query)),
-    requestChanges: async (site, write) =>
-      named(await reviews.requestChanges(database, clock, site, write)),
-    rejectReview: async (site, write) =>
-      named(await reviews.rejectReview(database, clock, site, write)),
-    commentReview: async (site, write) => {
-      const result = await reviews.commentReview(database, clock, site, write)
-      if (result.outcome !== 'commented') return result
-      const [comment] = await people.comments([result.comment])
-      return comment === undefined ? result : { ...result, comment }
-    },
-    reviewComments: async (site, reviewIds) => {
-      const byReview = await reviews.reviewCommentsOf(database, site, reviewIds)
-      const all = await people.comments([...byReview.values()].flat())
-      const named = new Map<string, StoredReviewComment[]>()
-      for (const comment of all)
-        named.set(comment.reviewId, [...(named.get(comment.reviewId) ?? []), comment])
-      return named
-    },
+    approveReview: (site, write) => writes.approveReview(database, clock, site, write),
+    findReview: (site, id) => reviews.findReview(database, site, id),
+    listReviews: (site, query) => reviews.listReviews(database, site, query),
+    requestChanges: (site, write) => reviews.requestChanges(database, clock, site, write),
+    rejectReview: (site, write) => reviews.rejectReview(database, clock, site, write),
+    commentReview: (site, write) => reviews.commentReview(database, clock, site, write),
+    reviewComments: (site, reviewIds) => reviews.reviewCommentsOf(database, site, reviewIds),
     reviewAgentRuns: (site, reviewIds) => reviews.agentRunsOf(database, site, reviewIds),
     markAgentRun: (site, run) => reviews.markAgentRun(database, clock, site, run),
   }
@@ -112,4 +88,54 @@ export function createD1Store(db: D1Like, options: StoreOptions = {}): ContentSt
 
 function isReview(value: unknown): value is StoredReview {
   return typeof value === 'object' && value !== null && 'requestedBy' in value
+}
+
+export function withPeople(store: SiteContent, db: D1Like): ContentStore {
+  const people = new People(connect(db))
+  const named = async <Result extends object>(result: Result): Promise<Result> =>
+    'review' in result && isReview(result.review)
+      ? { ...result, review: await people.review(result.review) }
+      : result
+  return {
+    ...store,
+    listRevisions: async (site, entryId, limit, cursor) =>
+      people.revisions(await store.listRevisions(site, entryId, limit, cursor)),
+    findRevision: async (site, id) => {
+      const revision = await store.findRevision(site, id)
+      return revision === null ? null : ((await people.revisions([revision]))[0] ?? null)
+    },
+    requestReview: async (site, write) =>
+      named(
+        await store.requestReview(site, {
+          ...write,
+          requesterName: await people.nameOf(write.actor.userId),
+        }),
+      ),
+    approveReview: async (site, write) => named(await store.approveReview(site, write)),
+    findReview: async (site, id) => {
+      const review = await store.findReview(site, id)
+      return review === null ? null : people.review(review)
+    },
+    listReviews: async (site, query) => people.reviews(await store.listReviews(site, query)),
+    requestChanges: async (site, write) => named(await store.requestChanges(site, write)),
+    rejectReview: async (site, write) => named(await store.rejectReview(site, write)),
+    commentReview: async (site, write) => {
+      const result = await store.commentReview(site, write)
+      if (result.outcome !== 'commented') return result
+      const [comment] = await people.comments([result.comment])
+      return comment === undefined ? result : { ...result, comment }
+    },
+    reviewComments: async (site, reviewIds) => {
+      const byReview = await store.reviewComments(site, reviewIds)
+      const named = new Map<string, StoredReviewComment[]>()
+      for (const comment of await people.comments([...byReview.values()].flat())) {
+        named.set(comment.reviewId, [...(named.get(comment.reviewId) ?? []), comment])
+      }
+      return named
+    },
+  }
+}
+
+export function createD1Store(db: D1Like, options: StoreOptions = {}): ContentStore {
+  return withPeople(createSiteStore(db, options), options.people ?? db)
 }

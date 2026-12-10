@@ -42,9 +42,10 @@ describe('move_entry', () => {
       },
     ])
     expect(moved.redirect?.fromPath).toBe('/en/blog/edge-caching/')
-    const { results } = await env.DB.prepare(
-      "SELECT payload FROM outbox WHERE site_id = ?1 AND entry_id = ?2 AND kind = 'entry.published' ORDER BY created_at DESC, rowid DESC LIMIT 1",
-    )
+    const { results } = await world.db
+      .prepare(
+        "SELECT payload FROM outbox WHERE site_id = ?1 AND entry_id = ?2 AND kind = 'entry.published' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+      )
       .bind(world.tenant.key, entry.id)
       .all<{ payload: string }>()
     expect(JSON.parse(results[0]?.payload ?? '{}').path).toBe('/en/blog/caching-at-the-edge/')

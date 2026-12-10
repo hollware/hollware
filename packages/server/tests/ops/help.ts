@@ -2,10 +2,9 @@ import { defineCollection, defineConfig, resolveConfig, type ResolvedSite } from
 import { env } from 'cloudflare:workers'
 import * as z from 'zod'
 
-import { createD1Store } from '../../src/db/index.ts'
 import type { ContentStore } from '../../src/ports.ts'
 import { fixedClock } from '../db/support.ts'
-import { siteOnly } from '../support/site-only.ts'
+import { routed, storeOf } from '../support/store.ts'
 import { agent, BINDING, contextFor, newTenant, type ContextOptions } from './support.ts'
 import { START } from './world.ts'
 
@@ -39,7 +38,7 @@ export async function newHelp(
   const owner = await newTenant(env.DB, label)
   const tenant = { ...owner, site: helpSite(owner.key) }
   const time = fixedClock(START)
-  const plain = createD1Store(siteOnly(env.DB), { clock: time.clock, people: env.DB })
+  const plain = await storeOf(env.DB, owner.key, time.clock)
   const store = wrap(plain)
   const context = (options: Partial<ContextOptions> = {}, over: ContentStore = store) =>
     contextFor(tenant, over, { clock: time.clock, ...options })
@@ -85,11 +84,12 @@ export async function newHelp(
 }
 
 export async function rowsOf(site: string) {
-  const { results } = await env.DB.prepare(
-    `SELECT e.slug, e.slug_path, e.position, p.slug AS parent, p.slug_path AS parent_path
+  const { results } = await routed(env.DB, site)
+    .prepare(
+      `SELECT e.slug, e.slug_path, e.position, p.slug AS parent, p.slug_path AS parent_path
        FROM entries AS e LEFT JOIN entries AS p ON p.id = e.parent_id
       WHERE e.site_id = ?1 ORDER BY e.slug_path`,
-  )
+    )
     .bind(site)
     .all<{
       slug: string

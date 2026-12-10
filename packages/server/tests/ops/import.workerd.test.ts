@@ -50,19 +50,19 @@ describe('importing the files of a site', () => {
       })
       expect(translations.entries?.map((entry) => entry.locale)).toEqual(['en', 'es'])
     }
-    expect(await countRows(env.DB, 'revision_tags', world.tenant.key)).toBe(18)
+    expect(await countRows(world.db, 'revision_tags', world.tenant.key)).toBe(18)
   })
 
   it('answers unchanged to every file the second time, and no version moves', async () => {
     const world = await newWorld(env.DB, 'import')
     await importCorpus(world.agent)
-    const before = await snapshotOf(env.DB, world.tenant.key)
+    const before = await snapshotOf(world.db, world.tenant.key)
     world.time.set('2026-10-14T10:00:00.000Z')
 
     const outcomes = await importCorpus(world.agent)
 
     expect(outcomes).toEqual(Array.from({ length: 10 }, () => 'unchanged'))
-    expect(await snapshotOf(env.DB, world.tenant.key)).toEqual(before)
+    expect(await snapshotOf(world.db, world.tenant.key)).toEqual(before)
     expect(before.counts).toEqual({ revisions: 10, revision_tags: 18, publications: 0 })
   })
 
@@ -86,6 +86,6 @@ describe('importing the files of a site', () => {
       slug: 'edge-caching-basics',
     })
     expect(edited.entry?.version).toBe(2)
-    expect(await countRows(env.DB, 'revisions', world.tenant.key)).toBe(11)
+    expect(await countRows(world.db, 'revisions', world.tenant.key)).toBe(11)
   })
 })

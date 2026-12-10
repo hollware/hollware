@@ -763,17 +763,18 @@ export async function restoreEntry(
   clock: Clock,
   site: string,
   entryId: string,
-  treeOf: (ref: {
-    readonly collection: string
-    readonly locale: string
-  }) => TreeScope | null = () => null,
+  depths: Readonly<Record<string, number>> = {},
 ): Promise<
   | { readonly outcome: 'restored' | 'not_trashed' | 'parent_in_trash'; readonly view: EntryView }
   | { readonly outcome: 'not_found' }
 > {
   const now = clock.now().toISOString()
   const inTrash = await findTrashed(db, site, entryId)
-  const tree = inTrash === null ? null : treeOf(inTrash.entry)
+  const maxDepth = inTrash === null ? undefined : depths[inTrash.entry.collection]
+  const tree: TreeScope | null =
+    inTrash === null || maxDepth === undefined
+      ? null
+      : { collection: inTrash.entry.collection, locale: inTrash.entry.locale, maxDepth }
   const done = await guarded(
     db.batch([
       db
