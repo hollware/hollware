@@ -1,4 +1,5 @@
 import type { Conversion } from '@hollware/core'
+import type { D1Like } from '../db/d1.ts'
 import type {
   AssetCatalog,
   AssetFiles,
@@ -189,7 +190,7 @@ const rowOf = (row: Row): AssetRow => ({
   createdAt: row.created_at,
 })
 
-export function d1Catalog(db: D1Database): AssetCatalog {
+export function d1Catalog(db: D1Like): AssetCatalog {
   const byId = async (site: string, id: string) => {
     const row = await db
       .prepare('SELECT * FROM assets WHERE site_id = ? AND id = ?')
@@ -314,7 +315,7 @@ const uploadOf = (row: UploadRecord): UploadRow => ({
   createdAt: row.created_at,
 })
 
-export function d1Uploads(db: D1Database): UploadCatalog {
+export function d1Uploads(db: D1Like): UploadCatalog {
   return {
     async insert(upload, most) {
       const result = await db
@@ -382,19 +383,18 @@ export function d1Uploads(db: D1Database): UploadCatalog {
 }
 
 export interface MediaEnv {
-  readonly DB: D1Database
   readonly HOLLWARE_PUBLIC_URL?: string
   readonly MEDIA?: R2Bucket
   readonly IMAGES?: ImagesBinding
 }
 
-export function mediaOfEnv(env: MediaEnv): Media | null {
+export function mediaOfEnv(env: MediaEnv, db: D1Like): Media | null {
   if (env.MEDIA === undefined || env.HOLLWARE_PUBLIC_URL === undefined) return null
   return {
     files: r2Files(env.MEDIA),
     images: env.IMAGES === undefined ? null : imagesConverter(env.IMAGES),
-    catalog: d1Catalog(env.DB),
-    uploads: d1Uploads(env.DB),
+    catalog: d1Catalog(db),
+    uploads: d1Uploads(db),
     baseUrl: `${env.HOLLWARE_PUBLIC_URL.replace(/\/$/, '')}/assets/`,
     download: (url) => fetch(url, { redirect: 'manual', headers: { accept: 'image/*' } }),
   }

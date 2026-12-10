@@ -21,7 +21,7 @@ import { installAdmin } from './admin.ts'
 import { installAdminApi } from './admin-api.ts'
 import { installOpsApi } from './ops-api.ts'
 import { installAssetUpload } from './asset-upload.ts'
-import type { PlacementOf } from '../site/content.ts'
+import { siteDb, type PlacementOf } from '../site/content.ts'
 import { operationContext, type OperationContextDeps } from './operation-context.ts'
 import { installReadApi } from './read-api.ts'
 import type { Handlers } from '../ops/types.ts'
@@ -379,7 +379,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     keyOf: (site: string, id: string) => string | null,
   ) => {
     const { site = '', id = '' } = c.req.param()
-    const media = mediaOfEnv(c.env)
+    const media = mediaOfEnv(c.env, c.env.DB)
     const key = media === null || !isSiteKey(site) || !ASSET_ID.test(id) ? null : keyOf(site, id)
     const ranged = c.req.header('range') !== undefined
     let file: StoredFile | null
@@ -466,7 +466,10 @@ export function createGateway(options: GatewayOptions): Gateway {
         return insufficientScope(['content:read'], oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls.v1)
       }
       const id = c.req.param('id')
-      const media = mediaOfEnv(c.env)
+      const media = mediaOfEnv(
+        c.env,
+        siteDb(c.env, options.placement(principal.site), principal.site),
+      )
       const row =
         media === null || !ASSET_ID.test(id) ? null : await media.catalog.byId(principal.site, id)
       const file =

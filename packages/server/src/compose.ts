@@ -148,7 +148,7 @@ export function createHollwareWith(
         await runDueUnpublishes(due)
         await dropExpiredLines(env.DB, site, clock.now())
         const content = siteDb(env, registry.placement(site.key), site.key)
-        const media = mediaOfEnv(env)
+        const media = mediaOfEnv(env, content)
         if (media !== null) await abortExpiredUploads(media, site.key, clock.now())
         const backups = backupBucketOf(env)
         if (backups !== undefined) {
