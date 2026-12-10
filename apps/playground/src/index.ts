@@ -12,4 +12,6 @@ export default {
 export class Hollware extends hollware.Hollware {}
 export class HollwareOps extends hollware.HollwareOps {}
 
+export { SiteStore } from '@hollware/server'
+
 export { Probe } from './probe.ts'

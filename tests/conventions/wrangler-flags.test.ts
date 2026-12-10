@@ -100,18 +100,21 @@ describe('wrangler flags', () => {
     const database = '"d1_databases": [{ "binding": "DB" }]'
     const secret = '"secrets": { "required": ["HOLLWARE_SECRET"] }'
     const db = `${database}, ${secret}`
-    const kv = '"kv_namespaces": [{ "binding": "OAUTH_KV" }]'
+    const sites =
+      '"durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] }'
+    const kv = `"kv_namespaces": [{ "binding": "OAUTH_KV" }], ${sites}`
+    const migrations = '"migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }]'
     const cron = '"triggers": { "crons": ["* * * * *"] }'
     const consumer =
       '"queues": { "consumers": [{ "queue": "e", "dead_letter_queue": "e-dlq" }, { "queue": "e-dlq" }] }'
     const worker = (top: string, demo: string) =>
-      `{ ${hollwareFlags}, "send_metrics": false, ${top}, "env": { "demo": { ${demo} } } }`
+      `{ ${hollwareFlags}, "send_metrics": false, ${migrations}, ${top}, "env": { "demo": { ${demo} } } }`
 
     it('holds a Worker of Hollware to the OAuth server: the flag, and OAUTH_KV in every environment', () => {
       expect(
         check(
           'apps/x/wrangler.jsonc',
-          `{ ${flags}, "send_metrics": false, ${db}, ${kv}, ${cron}, ${consumer}, "env": { "demo": { ${db}, ${cron}, ${consumer} } } }`,
+          `{ ${flags}, "send_metrics": false, ${migrations}, ${db}, ${kv}, ${cron}, ${consumer}, "env": { "demo": { ${db}, ${sites}, ${cron}, ${consumer} } } }`,
         ),
       ).toEqual([
         {
@@ -157,7 +160,7 @@ describe('wrangler flags', () => {
       expect(
         check(
           'apps/x/wrangler.jsonc',
-          `{ ${hollwareFlags}, "send_metrics": false, ${db}, ${kv}, ${consumer} }`,
+          `{ ${hollwareFlags}, "send_metrics": false, ${migrations}, ${db}, ${kv}, ${consumer} }`,
         ).map((violation) => violation.message),
       ).toEqual([
         'the top of the config must declare a cron trigger: it publishes the scheduled entries whose time has come',
@@ -186,7 +189,7 @@ describe('wrangler flags', () => {
       expect(
         check(
           'apps/x/wrangler.jsonc',
-          `{ ${hollwareFlags}, "send_metrics": false, ${database}, ${all} }`,
+          `{ ${hollwareFlags}, "send_metrics": false, ${migrations}, ${database}, ${all} }`,
         ),
       ).toEqual([])
     })
@@ -208,7 +211,7 @@ describe('wrangler flags', () => {
     })
 
     it('excuses a Worker of WORKERS_WITHOUT_EVENTS, and reports the exception once it no longer applies', () => {
-      const bare = `{ ${hollwareFlags}, "send_metrics": false, ${db}, ${kv} }`
+      const bare = `{ ${hollwareFlags}, "send_metrics": false, ${migrations}, ${db}, ${kv} }`
       expect(check('tests/x/wrangler.jsonc', bare, ['tests/x/wrangler.jsonc'])).toEqual([])
       const all = `${db}, ${kv}, ${cron}, ${consumer}`
       expect(
@@ -228,6 +231,40 @@ describe('wrangler flags', () => {
           file: 'tests/guards/exceptions.ts',
           message:
             'WORKERS_WITHOUT_EVENTS names gone/wrangler.jsonc, which is no Worker of Hollware without its cron trigger or dead-letter queue: remove it',
+        },
+      ])
+    })
+
+    it('holds a Worker of Hollware to SITES, its own SiteStore, in every environment, and to the SQLite migration of the class', () => {
+      const all = `${db}, ${kv}, ${cron}, ${consumer}`
+      const elsewhere = all.replace(
+        '"class_name": "SiteStore"',
+        '"class_name": "SiteStore", "script_name": "x"',
+      )
+      const otherClass = all.replace('"class_name": "SiteStore"', '"class_name": "Other"')
+      expect(
+        check(
+          'apps/x/wrangler.jsonc',
+          `{ ${hollwareFlags}, "send_metrics": false, "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Other"] }, { "tag": "v2", "new_classes": ["SiteStore"] }], ${otherClass}, "env": { "demo": { ${elsewhere} } } }`,
+        ),
+      ).toEqual([
+        {
+          rule: 'wrangler-flags/sites',
+          file: 'apps/x/wrangler.jsonc',
+          message:
+            '"migrations" must make SiteStore a class with SQLite storage ("new_sqlite_classes"): each site keeps its content in a SiteStore',
+        },
+        {
+          rule: 'wrangler-flags/sites',
+          file: 'apps/x/wrangler.jsonc',
+          message:
+            'the top of the config must bind the Durable Object class SiteStore of its own script as "SITES": each site keeps its content in one',
+        },
+        {
+          rule: 'wrangler-flags/sites',
+          file: 'apps/x/wrangler.jsonc',
+          message:
+            'env.demo must bind the Durable Object class SiteStore of its own script as "SITES": each site keeps its content in one',
         },
       ])
     })

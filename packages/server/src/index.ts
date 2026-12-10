@@ -14,6 +14,7 @@ import type {
 import type { WorkerEntrypoint } from 'cloudflare:workers'
 import type * as z from 'zod'
 import { createHollwareWith } from './compose.ts'
+import type { SiteStore } from './site/object.ts'
 import type { EventDelivery, EventQueue } from './events/run.ts'
 import { handlers } from './ops/index.ts'
 
@@ -24,11 +25,17 @@ export type { Principal } from './auth/types.ts'
 export { MAX_ROW_BYTES, OPEN_WORLD_TIMEOUT_MS } from './limits.ts'
 export type * from './ports.ts'
 export type { EventMessage } from './events/run.ts'
+export { SiteStore } from './site/object.ts'
 
 /** The bindings and variables of the Worker, as its `wrangler.jsonc` declares them. */
 export interface HollwareEnv {
   /** The D1 database, with the migrations of this package applied. */
   readonly DB: D1Database
+  /**
+   * The Durable Object namespace of `SiteStore`, which the main module exports: each site keeps its
+   * content in an object of its own, named by its id.
+   */
+  readonly SITES?: DurableObjectNamespace<SiteStore>
   /**
    * The public URL of the Worker, such as `https://cms.example.com`. It is the only Host and
    * Origin the Worker answers; without it, every request fails.

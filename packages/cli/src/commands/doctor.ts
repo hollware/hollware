@@ -117,6 +117,30 @@ export function checkConfig(cwd: string, config: Json): Finding[] {
         ),
   )
 
+  const objects = isRecord(config['durable_objects']) ? config['durable_objects'] : {}
+  const sites = records(objects['bindings']).some(
+    (entry) =>
+      entry['name'] === 'SITES' &&
+      entry['class_name'] === 'SiteStore' &&
+      entry['script_name'] === undefined,
+  )
+  const sqlite = records(config['migrations']).some(
+    (entry) =>
+      Array.isArray(entry['new_sqlite_classes']) &&
+      entry['new_sqlite_classes'].includes('SiteStore'),
+  )
+  findings.push(
+    sites && sqlite
+      ? pass('sites-binding', 'the Durable Object binding "SITES" holds a SiteStore for each site')
+      : fail(
+          'sites-binding',
+          sites
+            ? 'no migration of wrangler.jsonc makes SiteStore a class with SQLite storage'
+            : 'there is no Durable Object binding "SITES" of the class SiteStore, where each site keeps its content',
+          'Add "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] } and "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }] to wrangler.jsonc, and export { SiteStore } from \'@hollware/server\' in the main module, as the starter has them.',
+        ),
+  )
+
   const buckets = records(config['r2_buckets'])
   const media = buckets.some((entry) => entry['binding'] === 'MEDIA')
   findings.push(
