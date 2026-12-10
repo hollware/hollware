@@ -33,9 +33,10 @@ it('names the people of a site from where they live, apart from its content', as
     .bind(world.tenant.userId)
     .run()
 
-  const event = await env.DB.prepare(
-    "SELECT json_extract(payload, '$.review.requestedBy') AS name FROM outbox WHERE site_id = ?1 AND kind = 'review.requested'",
-  )
+  const event = await world.db
+    .prepare(
+      "SELECT json_extract(payload, '$.review.requestedBy') AS name FROM outbox WHERE site_id = ?1 AND kind = 'review.requested'",
+    )
     .bind(world.tenant.key)
     .first<{ name: string }>()
   const found = await world.store.findReview(world.tenant.key, review.id)

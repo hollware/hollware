@@ -2,7 +2,6 @@ import { env } from 'cloudflare:workers'
 import { COMARK_VERSION, PIPELINE_VERSION } from '@hollware/core'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { createD1Store } from '../../src/db/index.ts'
 import { countRows, newRevision, storedTags } from '../db/support.ts'
 import { agent as agentFor, blogPost, NO_ENTRY, warmUpComark } from './support.ts'
 import {
@@ -664,8 +663,7 @@ describe('update_draft', () => {
 
   it('cannot write an entry whose collection the config no longer declares, and says whom to ask', async () => {
     const world = await newWorld(env.DB, 'legacy')
-    const store = createD1Store(env.DB, { clock: world.time.clock })
-    const stored = await store.createEntry(world.tenant.key, {
+    const stored = await world.store.createEntry(world.tenant.key, {
       collection: 'legacy',
       locale: 'en',
       slug: 'an-old-post',

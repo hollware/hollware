@@ -3,7 +3,7 @@ import { SQLiteTable } from 'drizzle-orm/sqlite-core'
 
 import type { D1Like } from '../../src/db/index.ts'
 import * as schema from '../../src/db/schema.ts'
-import { SITE_TABLES } from '../../src/db/site.ts'
+import { SITE_TABLES } from '../../src/site/tables.ts'
 
 const ELSEWHERE = new Set<string>(
   Object.values(schema)

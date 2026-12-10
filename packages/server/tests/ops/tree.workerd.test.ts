@@ -5,6 +5,7 @@ import { getNavigation } from '../../src/ops/navigation.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
 import { newHelp, rowsOf } from './help.ts'
 import { agent, warmUpComark } from './support.ts'
+import { routed } from '../support/store.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -151,9 +152,10 @@ describe('move_entry in a nested collection', () => {
       ['/ayuda/facturacion/pagos/', '/ayuda/cobros/pagos/'],
       ['/ayuda/facturacion/pagos/reembolsos/', '/ayuda/cobros/pagos/reembolsos/'],
     ])
-    const { results } = await env.DB.prepare(
-      "SELECT payload FROM outbox WHERE site_id = ?1 AND kind = 'entry.published' AND json_extract(payload, '$.path') LIKE '/ayuda/cobros%' ORDER BY json_extract(payload, '$.path')",
-    )
+    const { results } = await routed(env.DB, world.tenant.key)
+      .prepare(
+        "SELECT payload FROM outbox WHERE site_id = ?1 AND kind = 'entry.published' AND json_extract(payload, '$.path') LIKE '/ayuda/cobros%' ORDER BY json_extract(payload, '$.path')",
+      )
       .bind(world.tenant.key)
       .all<{ payload: string }>()
     expect(results.map((row) => JSON.parse(row.payload).path)).toEqual([

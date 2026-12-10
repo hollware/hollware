@@ -515,7 +515,7 @@ export interface ContentStore {
   restoreEntry(
     site: string,
     entryId: string,
-    treeOf?: (ref: { readonly collection: string; readonly locale: string }) => TreeScope | null,
+    depths?: Readonly<Record<string, number>>,
   ): Promise<
     | { readonly outcome: 'restored'; readonly view: EntryView }
     | { readonly outcome: 'not_trashed' | 'parent_in_trash'; readonly view: EntryView }

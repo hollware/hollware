@@ -1,0 +1,44 @@
+import { runInDurableObject } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
+import { expect, it } from 'vitest'
+
+import type { SiteStore } from '../../src/site/object.ts'
+import { migrateSite } from '../../src/site/migrate.ts'
+
+const T = '2026-12-10T10:00:00.000Z'
+
+function siteRow(id: string) {
+  return { id, definition: null, version: 0, deletedAt: null, createdAt: T, updatedAt: T }
+}
+
+it('answers only about the site it holds', async () => {
+  const stub = env.SITES.get(env.SITES.idFromName('object-held'))
+  const asked = (site: string) =>
+    runInDurableObject(stub, (store: SiteStore) =>
+      store.call('findEntryById', [site, 'ent_none', 'draft'], T),
+    )
+  const held = (site: string) =>
+    runInDurableObject(stub, (store: SiteStore) => store.putSite(siteRow(site)))
+
+  await expect(asked('object-held')).rejects.toThrow(
+    'The store of the site none is asked about object-held',
+  )
+  await held('object-held')
+  await expect(held('object-other')).rejects.toThrow(
+    'The store of the site object-held is asked to hold the site object-other',
+  )
+  await expect(asked('object-other')).rejects.toThrow(
+    'The store of the site object-held is asked about object-other',
+  )
+  await expect(asked('object-held')).resolves.toBeNull()
+})
+
+it('builds the schema of a site once, however often it starts', async () => {
+  const stub = env.SITES.get(env.SITES.idFromName('object-schema'))
+  const versions = await runInDurableObject(stub, async (_: SiteStore, state) => {
+    await migrateSite(state.storage)
+    await migrateSite(state.storage)
+    return state.storage.sql.exec('SELECT version FROM site_schema').toArray()
+  })
+  expect(versions).toEqual([{ version: 1 }])
+})

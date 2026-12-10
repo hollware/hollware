@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
 
-import { SITE_TABLES } from '../src/db/site.ts'
+import { SITE_TABLES } from '../src/site/tables.ts'
 import { outsideTheSite, tablesNamedIn } from './support/site-only.ts'
 
 it('names the tables a statement reads and writes', () => {

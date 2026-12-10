@@ -7,6 +7,7 @@ import type { ContentStore } from '../../src/ports.ts'
 import { runDueUnpublishes } from '../../src/schedule/run.ts'
 import { newHelp, rowsOf } from './help.ts'
 import { agent, warmUpComark } from './support.ts'
+import { routed } from '../support/store.ts'
 
 vi.setConfig({ testTimeout: 120_000 })
 beforeAll(warmUpComark, 120_000)
@@ -150,9 +151,10 @@ describe('the tree under writes at the same time', () => {
 
     await world.writer.moveEntry({ id: padre.id, version: padre.version, slug: 'madre' })
 
-    const { results } = await env.DB.prepare(
-      "SELECT json_extract(payload, '$.path') AS path FROM outbox WHERE site_id = ?1 AND kind = 'entry.published' ORDER BY path",
-    )
+    const { results } = await routed(env.DB, world.tenant.key)
+      .prepare(
+        "SELECT json_extract(payload, '$.path') AS path FROM outbox WHERE site_id = ?1 AND kind = 'entry.published' ORDER BY path",
+      )
       .bind(world.tenant.key)
       .all<{ path: string }>()
     expect(results.map((row) => row.path)).toContain('/ayuda/madre/hija/')
@@ -162,7 +164,8 @@ describe('the tree under writes at the same time', () => {
     const world = await newHelp('race-definition')
     await world.page('a')
     await world.page('b', 'a')
-    await env.DB.prepare('UPDATE sites SET definition = ?1 WHERE id = ?2')
+    await routed(env.DB, world.tenant.key)
+      .prepare('UPDATE sites SET definition = ?1 WHERE id = ?2')
       .bind(
         JSON.stringify({ collections: { help: { nesting: { maxDepth: 2 } } } }),
         world.tenant.key,
@@ -337,6 +340,31 @@ describe('reviews, schedules and the trash of a nested collection', () => {
       ['a', 1],
       ['b', 2],
     ])
+  })
+
+  it('keeps in the trash an entry deeper than the depth the definition of the site has now', async () => {
+    const world = await newHelp('restore-depth')
+    await world.page('a')
+    await world.page('b', 'a')
+    const b = await world.current('b')
+    await world.writer.deleteEntry({ id: b.id, version: b.version })
+    await routed(env.DB, world.tenant.key)
+      .prepare('UPDATE sites SET definition = ?1 WHERE id = ?2')
+      .bind(
+        JSON.stringify({ collections: { help: { nesting: { maxDepth: 1 } } } }),
+        world.tenant.key,
+      )
+      .run()
+
+    const answer = await world.writer.restoreEntry({ id: b.id })
+
+    expect(answer.outcome).not.toBe('restored')
+    expect(
+      await routed(env.DB, world.tenant.key)
+        .prepare('SELECT deleted_at IS NOT NULL AS trashed FROM entries WHERE id = ?1')
+        .bind(b.id)
+        .first(),
+    ).toEqual({ trashed: 1 })
   })
 
   it('renumbers a parent of fifty children in statements under the limit of D1', async () => {
