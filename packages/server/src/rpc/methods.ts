@@ -14,7 +14,7 @@ import {
 } from '@hollware/core'
 import type * as z from 'zod'
 import type { Principal } from '../auth/types.ts'
-import { createD1Store } from '../db/index.ts'
+import { contentStore, type PlacementOf } from '../site/content.ts'
 import type { HollwareEnv, HollwareRpc } from '../index.ts'
 import { describeError } from '../mcp/errors.ts'
 import { getNavigation } from '../ops/navigation.ts'
@@ -38,6 +38,7 @@ export interface RpcDeps {
   readonly refresh?: (db: D1Database) => Promise<void>
   readonly handlers: Handlers
   readonly clock: Clock
+  readonly placement: PlacementOf
   readonly log: (entry: RpcLogEntry) => void
   readonly reads?: {
     readonly cache: ReadCache
@@ -197,7 +198,7 @@ async function run<Schema extends z.ZodType, Output>(
     site: served,
     principal: BINDING_PRINCIPAL,
     view,
-    store: createD1Store(env.DB.withSession('first-unconstrained')),
+    store: contentStore(env, deps.placement(site), { session: true }),
     clock: deps.clock,
     client: null,
     requestId,

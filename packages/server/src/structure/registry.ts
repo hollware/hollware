@@ -7,6 +7,7 @@ import {
   type SiteDefinitionInput,
 } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
+import type { Placement } from '../site/content.ts'
 
 export const POLL_MS = 1_000
 
@@ -19,6 +20,7 @@ interface VersionRow {
   readonly id: string
   readonly version: number
   readonly served: number
+  readonly store: Placement
 }
 
 interface TagRow {
@@ -36,6 +38,7 @@ export interface SiteRegistryOptions {
 export interface SiteRegistry {
   readonly sites: ReadonlyMap<string, ResolvedSite>
   readonly keys: ReadonlySet<string>
+  readonly placement: (site: string) => Placement
   refresh(db: D1Like, options?: { readonly force?: boolean }): Promise<void>
   readTag(db: D1Like, site: string): Promise<string | undefined>
 }
@@ -70,6 +73,7 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
   const pollMs = options.pollMs ?? POLL_MS
   const sites = new Map<string, ResolvedSite>()
   const keys = new Set<string>()
+  let placements = new Map<string, Placement>()
   let compiled = new Map<string, Compiled>()
   let polledAt = Number.NEGATIVE_INFINITY
   let moved = options.seed === undefined
@@ -83,7 +87,7 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
     }
     const { results: versions } = await db
       .prepare(
-        'SELECT id, version, (definition IS NOT NULL AND deleted_at IS NULL) AS served FROM sites',
+        'SELECT id, version, (definition IS NOT NULL AND deleted_at IS NULL) AS served, store FROM sites',
       )
       .all<VersionRow>()
     const stale = versions.filter(
@@ -125,6 +129,7 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
       }
     }
     compiled = next
+    placements = new Map(versions.map((row) => [row.id, row.store]))
     sites.clear()
     keys.clear()
     for (const [key, value] of next) {
@@ -143,7 +148,9 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
     return `${row.version}.${row.content_version}`
   }
 
-  return { sites, keys, refresh, readTag }
+  const placement = (site: string): Placement => placements.get(site) ?? 'd1'
+
+  return { sites, keys, placement, refresh, readTag }
 }
 
 export function withoutStaleIndexNow(

@@ -1,0 +1,1 @@
+ALTER TABLE `sites` ADD `store` text DEFAULT 'd1' NOT NULL;

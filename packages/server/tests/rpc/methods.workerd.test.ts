@@ -7,6 +7,7 @@ import { createReadCache, createRpc, type RpcLogEntry } from '../../src/rpc/inde
 import { failure, onlyCall, SITE, SITE_KEY, testClock, watchDb } from '../http/support.ts'
 import { CANNED, ENTRY_ID, fakeHandlers, type Overrides } from '../mcp/support.ts'
 import { CALLS } from './support.ts'
+import { ALL_IN_D1 } from '../../src/site/content.ts'
 
 const STRANGER = 'a-stranger-site'
 const WRONG_SITE = [
@@ -28,7 +29,13 @@ function rpcOver(overrides: Overrides = {}) {
   const logs: RpcLogEntry[] = []
   const watched = watchDb(env.DB)
   const rpc = createRpc(
-    { sites: new Map([[SITE.key, SITE]]), handlers, clock, log: (entry) => void logs.push(entry) },
+    {
+      placement: ALL_IN_D1,
+      sites: new Map([[SITE.key, SITE]]),
+      handlers,
+      clock,
+      log: (entry) => void logs.push(entry),
+    },
     { DB: watched.db },
   )
   return { rpc, seen, clock, logs, ...watched }
@@ -438,6 +445,7 @@ function cachedRpc() {
   const tag: { value: string | undefined } = { value: '1.1' }
   const rpc = createRpc(
     {
+      placement: ALL_IN_D1,
       sites: new Map([[SITE.key, SITE]]),
       handlers,
       clock: testClock(),
