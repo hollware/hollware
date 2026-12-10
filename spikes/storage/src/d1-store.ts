@@ -77,17 +77,24 @@ export class D1Store implements ReleaseStore {
 
   async seal(site: string, changeset: string): Promise<Sealed> {
     const db = this.databaseOf(site)
-    const head = await db
-      .prepare(`SELECT generation FROM changesets WHERE site_id = ? AND id = ? AND state = 'open'`)
-      .bind(site, changeset)
-      .first<{ generation: number }>()
-    if (head === null) throw new Error(`the changeset ${changeset} is not open`)
-    const items = await db
-      .prepare(
-        `SELECT path, blob_hash FROM changeset_items WHERE site_id = ? AND changeset_id = ? ORDER BY path`,
-      )
-      .bind(site, changeset)
-      .all<{ path: string; blob_hash: string | null }>()
+    const [heads, items] = await db.batch<
+      { generation: number } & { path: string; blob_hash: string | null }
+    >([
+      db
+        .prepare(
+          `SELECT generation FROM changesets WHERE site_id = ? AND id = ? AND state = 'open'`,
+        )
+        .bind(site, changeset),
+      db
+        .prepare(
+          `SELECT path, blob_hash FROM changeset_items WHERE site_id = ? AND changeset_id = ? ORDER BY path`,
+        )
+        .bind(site, changeset),
+    ])
+    const head = heads?.results[0]
+    if (head === undefined || items === undefined) {
+      throw new Error(`the changeset ${changeset} is not open`)
+    }
     const root = await sha256(rootText(items.results))
     await db.batch([
       db

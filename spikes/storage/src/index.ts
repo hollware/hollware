@@ -41,6 +41,7 @@ export class Runner extends DurableObject<Env> {
 
 export default {
   fetch(request, env): Promise<Response> {
+    if (new URL(request.url).pathname.startsWith('/direct/')) return bench(request, env)
     return env.RUNNER.get(env.RUNNER.idFromName('runner'), { locationHint: 'enam' }).fetch(request)
   },
 } satisfies ExportedHandler<Env>

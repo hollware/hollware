@@ -49,6 +49,28 @@ interface Samples {
   readonly pointer: number[]
   readonly activate: number[]
   readonly read: number[]
+  readonly cachedRead: number[]
+}
+
+const pointers = new Map<string, { releaseId: string | null; at: number }>()
+
+async function cachedRead(store: ReleaseStore, site: string, path: string): Promise<string | null> {
+  let pointer = pointers.get(site)
+  if (pointer === undefined || Date.now() - pointer.at > 1000) {
+    pointer = { releaseId: (await store.pointer(site)).releaseId, at: Date.now() }
+    pointers.set(site, pointer)
+  }
+  const key = new Request(`https://release.cache/${site}/${pointer.releaseId}${path}`)
+  const cache = await caches.open('releases')
+  const hit = await cache.match(key)
+  if (hit !== undefined) return hit.text()
+  const body = await store.readPublished(site, path)
+  if (body === null) return null
+  await cache.put(
+    key,
+    new Response(body, { headers: { 'cache-control': 'max-age=31536000, immutable' } }),
+  )
+  return body
 }
 
 async function run(store: ReleaseStore, request: Request): Promise<Samples> {
@@ -58,6 +80,7 @@ async function run(store: ReleaseStore, request: Request): Promise<Samples> {
     pointer: [],
     activate: [],
     read: [],
+    cachedRead: [],
   }
   for (let index = 0; index < request.iterations; index += 1) {
     const site = request.sites.at(index % request.sites.length) ?? request.site
@@ -73,9 +96,10 @@ async function run(store: ReleaseStore, request: Request): Promise<Samples> {
       store.activate(site, changeset, sealed.generation, pointer),
     )
     if (!outcome.ok) throw new Error('an activation without contention lost')
-    await timed(samples.read, () =>
-      store.readPublished(site, pathOf(Math.floor(Math.random() * request.entries))),
-    )
+    const readPath = pathOf(Math.floor(Math.random() * request.entries))
+    await timed(samples.read, () => store.readPublished(site, readPath))
+    await cachedRead(store, site, readPath)
+    await timed(samples.cachedRead, () => cachedRead(store, site, readPath))
   }
   return samples
 }
@@ -118,7 +142,7 @@ export async function bench(request: globalThis.Request, env: Env): Promise<Resp
   if (typeof token === 'string' && request.headers.get('authorization') !== `Bearer ${token}`) {
     return new Response('forbidden', { status: 403 })
   }
-  const action = new URL(request.url).pathname
+  const action = new URL(request.url).pathname.replace(/^\/direct/, '')
   if (request.method !== 'POST') return new Response('not found', { status: 404 })
   if (action === '/where') {
     const colo = async () => {

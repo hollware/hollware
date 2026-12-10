@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util'
 const { values } = parseArgs({
   options: {
     url: { type: 'string' },
+    prefix: { type: 'string', default: '' },
     token: { type: 'string' },
     'solo-entries': { type: 'string', default: '10000' },
     sites: { type: 'string', default: '50' },
@@ -13,7 +14,7 @@ const { values } = parseArgs({
   },
 })
 if (values.url === undefined) throw new Error('--url is required')
-const base = values.url.replace(/\/$/, '')
+const base = values.url.replace(/\/$/, '') + values.prefix
 const soloEntries = Number(values['solo-entries'])
 const siteCount = Number(values.sites)
 const siteEntries = Number(values['site-entries'])
@@ -49,10 +50,10 @@ function percentile(samples: readonly number[], p: number): number {
   return sorted.at(Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))) ?? NaN
 }
 
-type Samples = Record<'write' | 'seal' | 'pointer' | 'activate' | 'read', number[]>
+type Samples = Record<'write' | 'seal' | 'pointer' | 'activate' | 'read' | 'cachedRead', number[]>
 
 async function runs(backend: string, sites: string[], entries: number): Promise<Samples> {
-  const all: Samples = { write: [], seal: [], pointer: [], activate: [], read: [] }
+  const all: Samples = { write: [], seal: [], pointer: [], activate: [], read: [], cachedRead: [] }
   for (let done = 0; done < iterations; done += 25) {
     const part = await call<Samples>('/run', {
       backend,
