@@ -1,11 +1,11 @@
 import { newId } from '@hollware/core'
+import type { D1Like } from './d1.ts'
 
 const PURGED = 'EXISTS (SELECT 1 FROM entry_purges WHERE site_id = ?1 AND entry_id = ?2)'
 
 const CHILDREN = [
   `DELETE FROM review_comments WHERE site_id = ?1 AND (entry_id = ?2 OR review_id IN (SELECT id FROM reviews WHERE site_id = ?1 AND entry_id = ?2)) AND ${PURGED}`,
   `DELETE FROM review_items WHERE site_id = ?1 AND (entry_id = ?2 OR review_id IN (SELECT id FROM reviews WHERE site_id = ?1 AND entry_id = ?2)) AND ${PURGED}`,
-  `DELETE FROM agent_grants WHERE site_id = ?1 AND review_id IN (SELECT id FROM reviews WHERE site_id = ?1 AND entry_id = ?2) AND ${PURGED}`,
   `DELETE FROM review_agent_runs WHERE site_id = ?1 AND review_id IN (SELECT id FROM reviews WHERE site_id = ?1 AND entry_id = ?2) AND ${PURGED}`,
   `DELETE FROM reviews WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
   `DELETE FROM deliveries WHERE site_id = ?1 AND event_id IN (SELECT id FROM outbox WHERE site_id = ?1 AND entry_id = ?2) AND ${PURGED}`,
@@ -21,7 +21,8 @@ const CHILDREN = [
 ]
 
 export async function purgeEntry(
-  db: D1Database,
+  db: D1Like,
+  people: D1Like,
   input: {
     readonly site: string
     readonly entryId: string
@@ -37,6 +38,10 @@ export async function purgeEntry(
     .first<{ deleted_at: string | null; has_children: number }>()
   if (found === null) return 'not_found'
   if (found.has_children === 1) return 'has_children'
+  const { results: reviews } = await db
+    .prepare('SELECT id FROM reviews WHERE site_id = ?1 AND entry_id = ?2')
+    .bind(input.site, input.entryId)
+    .all<{ id: string }>()
   const [recorded] = await db.batch([
     db
       .prepare(
@@ -45,5 +50,14 @@ export async function purgeEntry(
       .bind(input.site, input.entryId, newId('prg'), input.purgedBy, input.now),
     ...CHILDREN.map((statement) => db.prepare(statement).bind(input.site, input.entryId)),
   ])
-  return (recorded?.meta.changes ?? 0) === 1 ? 'purged' : 'not_in_trash'
+  if ((recorded?.meta.changes ?? 0) !== 1) return 'not_in_trash'
+  if (reviews.length > 0) {
+    await people
+      .prepare(
+        'DELETE FROM agent_grants WHERE site_id = ?1 AND review_id IN (SELECT value FROM json_each(?2))',
+      )
+      .bind(input.site, JSON.stringify(reviews.map((review) => review.id)))
+      .run()
+  }
+  return 'purged'
 }

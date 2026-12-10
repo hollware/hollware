@@ -23,6 +23,7 @@ import type { AuditLogFor, McpEndpoint } from '../mcp/types.ts'
 import { invoke } from '../ops/invoke.ts'
 import type { Handlers, OperationContext } from '../ops/types.ts'
 import { forCaller, type RpcLogEntry } from './methods.ts'
+import { siteDb } from '../site/content.ts'
 
 export type OpsLogEntry = RpcLogEntry | AuthRefusedLog | EnqueueFailedLog | AuditLogEntry
 
@@ -63,6 +64,7 @@ export function createOpsEntrypoint(deps: OpsDeps): HollwareWorker['HollwareOps'
     const check = await checkPersonalToken(env.DB, token, {
       sites: deps.siteKeys,
       now: deps.clock.now(),
+      contentOf: (site) => siteDb(env, deps.placement(site), site),
     })
     if (!check.ok) {
       deps.log({ kind: 'auth_refused', requestId, reason: check.reason })

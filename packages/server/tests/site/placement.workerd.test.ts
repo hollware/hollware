@@ -425,6 +425,26 @@ describe('a site whose store is its object', () => {
     expect(JSON.stringify(read.entry?.document)).toContain('"width":"640"')
   })
 
+  it('deletes for ever there an entry of its trash, from the admin', async () => {
+    const { worker, token } = await onItsObject()
+    const created = await draft(worker, token, 'purged-there')
+    await op(worker, 'delete_entry', token, {
+      id: created.entry.id,
+      version: created.entry.version,
+    })
+    const person = await adminPerson(worker, 'owner')
+
+    const purged = await call(
+      worker,
+      person.access,
+      `/v1/admin/entries/${created.entry.id}/purge`,
+      {},
+    )
+
+    expect(purged.status).toBe(200)
+    expect(await statusIn('purged-there')).toEqual({ d1: [], object: [] })
+  })
+
   it('is refused by a Worker that binds no SITES, rather than read from D1', () => {
     expect(() => contentStore({ DB: env.DB }, 'site')).toThrow(
       'A site keeps its content in a SiteStore, and this Worker binds no SITES',
@@ -485,11 +505,14 @@ describe('a site whose store is its object', () => {
     expect(await env.DB.prepare('SELECT count(*) AS n FROM outbox').first<number>('n')).toBe(0)
   })
 
-  it('delivers to its agents with a grant kept in D1, and records the delivery there', async () => {
+  it('delivers to its agents with a grant kept in D1 that lets them in, and records the delivery there', async () => {
     const agent = newId('usr')
-    const handled: unknown[] = []
+    const handled: string[] = []
     const { worker, token } = await onItsObject(withReviewer(agent, 'AGENTS'), {
-      AGENTS: { handle: async (payload: unknown) => void handled.push(payload) },
+      AGENTS: {
+        handle: async (_payload: unknown, grant: { readonly token: string }) =>
+          void handled.push(grant.token),
+      },
     })
     await seedReviewer(agent)
     const { events } = await askReview(worker, token, 'delivered-there')
@@ -499,8 +522,17 @@ describe('a site whose store is its object', () => {
       worker.env,
       worker.ctx,
     )
+    const grant = handled[0] ?? ''
+    const listed = await op(worker, 'list_entries', grant, { collection: 'blog' })
+    const bound = await new worker.worker.HollwareOps(worker.ctx, worker.env).ops(
+      'list_entries',
+      { collection: 'blog' },
+      { token: grant },
+    )
 
     expect(handled).toHaveLength(1)
+    expect(listed.status).toBe(200)
+    expect(bound).toMatchObject({ entries: expect.any(Array) })
     expect(
       await env.DB.prepare('SELECT count(*) AS n FROM agent_grants WHERE user_id = ?1')
         .bind(agent)

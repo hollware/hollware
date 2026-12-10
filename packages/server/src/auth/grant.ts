@@ -4,11 +4,10 @@ import { hasExpired, parseTokenScopes, type TokenCheck, type TokenCheckOptions }
 
 const LOOKUP = `SELECT g.id AS grant_id, g.site_id AS site_id, g.user_id AS user_id, g.agent AS agent,
     g.review_id AS review_id, g.scopes AS scopes, g.expires_at AS expires_at,
-    g.revoked_at AS revoked_at, m.role AS role, u.kind AS user_kind, r.status AS review_status
+    g.revoked_at AS revoked_at, m.role AS role, u.kind AS user_kind
   FROM agent_grants AS g
   JOIN members AS m ON m.user_id = g.user_id AND m.site_id = g.site_id
   JOIN users AS u ON u.id = g.user_id
-  LEFT JOIN reviews AS r ON r.id = g.review_id AND r.site_id = g.site_id
   WHERE g.hash = ?1`
 
 interface GrantRow {
@@ -22,7 +21,6 @@ interface GrantRow {
   readonly revoked_at: string | null
   readonly role: string
   readonly user_kind: string
-  readonly review_status: string | null
 }
 
 export async function checkAgentGrant(
@@ -38,8 +36,13 @@ export async function checkAgentGrant(
     return { ok: false, reason: 'unknown' }
   }
   if (row.revoked_at !== null) return { ok: false, reason: 'revoked' }
-  if (row.review_id !== null && row.review_status !== 'pending') {
-    return { ok: false, reason: 'revoked' }
+  if (row.review_id !== null) {
+    const status = await options
+      .contentOf(row.site_id)
+      .prepare('SELECT status FROM reviews WHERE site_id = ?1 AND id = ?2')
+      .bind(row.site_id, row.review_id)
+      .first<string>('status')
+    if (status !== 'pending') return { ok: false, reason: 'revoked' }
   }
   if (hasExpired(row.expires_at, options.now)) return { ok: false, reason: 'expired' }
   return {

@@ -8,7 +8,7 @@ import { newSite, readUse, seedToken } from './support.ts'
 const NOW = new Date('2026-10-12T18:30:00.000Z')
 
 function at(site: string, now: Date = NOW) {
-  return { sites: new Set([site]), now }
+  return { sites: new Set([site]), now, contentOf: () => env.DB }
 }
 
 async function settle(check: TokenCheck): Promise<void> {
@@ -267,7 +267,11 @@ describe('checkPersonalToken: last_used_at', () => {
     const site = newSite()
     const seeded = await seedToken(env.DB, site)
     const checkAt = (iso: string) =>
-      checkPersonalToken(env.DB, seeded.token, { sites: new Set([site]), now: new Date(iso) })
+      checkPersonalToken(env.DB, seeded.token, {
+        sites: new Set([site]),
+        now: new Date(iso),
+        contentOf: () => env.DB,
+      })
     const lastUsed = async () => (await readUse(env.DB, seeded.tokenId))?.last_used_at
 
     const first = await checkAt('2026-10-12T18:30:00.000Z')
