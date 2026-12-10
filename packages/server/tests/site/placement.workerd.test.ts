@@ -68,6 +68,40 @@ function op(worker: Booted, name: string, token: string, body: unknown) {
   })
 }
 
+function memoryBucket() {
+  const objects = new Map<string, string>()
+  return {
+    objects,
+    head: async (key: string) => (objects.has(key) ? { key } : null),
+    put: async (key: string, value: string) => {
+      objects.set(key, value)
+    },
+    list: async ({ prefix }: { readonly prefix: string }) => ({
+      objects: [...objects.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, value]) => ({ key, size: value.length, uploaded: new Date(NOW) })),
+      truncated: false,
+    }),
+    delete: async (keys: string | string[]) => {
+      for (const key of [keys].flat()) objects.delete(key)
+    },
+  }
+}
+
+const embeddingsOf = {
+  AI: {
+    run: async (_model: string, input: { text: string[] }) => ({
+      data: input.text.map(() => [0.6, 0.8]),
+    }),
+  },
+  VECTORIZE: {
+    upsert: async () => ({}),
+    deleteByIds: async () => ({}),
+    getByIds: async (ids: string[]) => ids.map((id) => ({ id, values: [0.6, 0.8] })),
+    query: async () => ({ matches: [] }),
+  },
+}
+
 async function draft(worker: Booted, token: string, slug: string) {
   const response = await op(worker, 'create_draft', token, {
     collection: 'blog',
@@ -209,6 +243,63 @@ describe('a site whose store is its object', () => {
     }
 
     expect(answers).toEqual([200, 200, 200])
+  })
+
+  it('runs the work of its cron there: reparses, backs up and indexes what it keeps', async () => {
+    const backups = memoryBucket()
+    const { worker, token } = await onItsObject(CONFIG, { BACKUPS: backups, ...embeddingsOf })
+    const created = await draft(worker, token, 'cron-there')
+    await op(worker, 'publish', token, { id: created.entry.id, version: created.entry.version })
+    await worker.settle()
+    const related = await draft(worker, token, 'related-there')
+    await op(worker, 'publish', token, { id: related.entry.id, version: related.entry.version })
+    await worker.settle()
+    const cron = async () => {
+      await worker.worker.scheduled(
+        { scheduledTime: Date.parse(LATER), cron: '* * * * *', noRetry: () => undefined },
+        worker.env,
+        worker.ctx,
+      )
+      await worker.settle()
+    }
+    await cron()
+    backups.objects.clear()
+    await siteSql(SITE_KEY)
+      .prepare(
+        "UPDATE entry_embeddings SET related = '[]', updated_at = '2026-10-01T00:00:00.000Z' WHERE entry_id = ?1",
+      )
+      .bind(related.entry.id)
+      .run()
+    await siteSql(SITE_KEY)
+      .prepare("UPDATE revisions SET pipeline_version = '1' WHERE entry_id = ?1")
+      .bind(created.entry.id)
+      .run()
+    await siteSql(SITE_KEY)
+      .prepare('DELETE FROM entry_embeddings WHERE entry_id = ?1')
+      .bind(created.entry.id)
+      .run()
+
+    await cron()
+
+    expect(
+      await siteSql(SITE_KEY)
+        .prepare('SELECT DISTINCT pipeline_version AS v FROM revisions WHERE entry_id = ?1')
+        .bind(created.entry.id)
+        .all(),
+    ).toMatchObject({ results: [{ v: '3' }] })
+    expect(
+      await siteSql(SITE_KEY)
+        .prepare('SELECT count(*) AS n FROM entry_embeddings WHERE entry_id = ?1')
+        .bind(created.entry.id)
+        .first<number>('n'),
+    ).toBe(1)
+    expect(
+      await siteSql(SITE_KEY)
+        .prepare('SELECT updated_at AS at FROM entry_embeddings WHERE entry_id = ?1')
+        .bind(related.entry.id)
+        .first<string>('at'),
+    ).toBe('2026-10-13T12:00:00.000Z')
+    expect(backups.objects.get(`backups/${SITE_KEY}/2026-10-13.json`)).toContain('cron-there')
   })
 
   it('is refused by a Worker that binds no SITES, rather than read from D1', () => {

@@ -29,18 +29,20 @@ async function draft(world: World, slug: string) {
   return created.entry.id
 }
 
-async function age(entryId: string) {
-  await env.DB.prepare(
-    "UPDATE revisions SET pipeline_version = '1', document = '{}', word_count = 0, code_words = 0 WHERE entry_id = ?1",
-  )
+async function age(world: World, entryId: string) {
+  await world.db
+    .prepare(
+      "UPDATE revisions SET pipeline_version = '1', document = '{}', word_count = 0, code_words = 0 WHERE entry_id = ?1",
+    )
     .bind(entryId)
     .run()
 }
 
-const columns = (entryId: string) =>
-  env.DB.prepare(
-    'SELECT pipeline_version, document, word_count, code_words FROM revisions WHERE entry_id = ?1',
-  )
+const columns = (world: World, entryId: string) =>
+  world.db
+    .prepare(
+      'SELECT pipeline_version, document, word_count, code_words FROM revisions WHERE entry_id = ?1',
+    )
     .bind(entryId)
     .first<{ pipeline_version: string; document: string; word_count: number; code_words: number }>()
 
@@ -50,34 +52,34 @@ describe('the reparse of the cron', () => {
     const other = await newWorld(env.DB, 'reparse-other')
     const mine = await draft(world, 'parsed-again')
     const theirs = await draft(other, 'parsed-again')
-    const fresh = await columns(mine)
-    await age(mine)
-    await age(theirs)
+    const fresh = await columns(world, mine)
+    await age(world, mine)
+    await age(other, theirs)
 
-    const looked = await reparseRevisions(env.DB, world.tenant.site, AT, () => {})
+    const looked = await reparseRevisions(world.db, world.tenant.site, AT, () => {})
 
     expect(looked).toBe(1)
-    expect(await columns(mine)).toEqual(fresh)
+    expect(await columns(world, mine)).toEqual(fresh)
     expect(fresh?.code_words).toBe(3)
-    expect(await columns(theirs)).toEqual({
+    expect(await columns(other, theirs)).toEqual({
       pipeline_version: '1',
       document: '{}',
       word_count: 0,
       code_words: 0,
     })
-    expect(await reparseRevisions(env.DB, world.tenant.site, AT, () => {})).toBe(0)
+    expect(await reparseRevisions(world.db, world.tenant.site, AT, () => {})).toBe(0)
   })
 
   it('keeps the document of a revision it cannot rebuild, and does not try it again', async () => {
     const world = await newWorld(env.DB, 'reparse-gone')
     const id = await draft(world, 'in-a-gone-collection')
-    await age(id)
-    await env.DB.prepare("UPDATE entries SET collection = 'gone' WHERE id = ?1").bind(id).run()
+    await age(world, id)
+    await world.db.prepare("UPDATE entries SET collection = 'gone' WHERE id = ?1").bind(id).run()
     const logged: object[] = []
 
-    await reparseRevisions(env.DB, world.tenant.site, AT, (entry) => logged.push(entry))
+    await reparseRevisions(world.db, world.tenant.site, AT, (entry) => logged.push(entry))
 
-    expect(await columns(id)).toEqual({
+    expect(await columns(world, id)).toEqual({
       pipeline_version: '3',
       document: '{}',
       word_count: 0,
@@ -91,14 +93,14 @@ describe('the reparse of the cron', () => {
         outcome: 'kept',
       },
     ])
-    expect(await reparseRevisions(env.DB, world.tenant.site, AT, () => {})).toBe(0)
+    expect(await reparseRevisions(world.db, world.tenant.site, AT, () => {})).toBe(0)
   })
 
   it('takes at most its batch in one run', async () => {
     const world = await newWorld(env.DB, 'reparse-batch')
-    for (const slug of ['one', 'two', 'three']) await age(await draft(world, slug))
+    for (const slug of ['one', 'two', 'three']) await age(world, await draft(world, slug))
 
-    expect(await reparseRevisions(env.DB, world.tenant.site, AT, () => {}, 2)).toBe(2)
-    expect(await reparseRevisions(env.DB, world.tenant.site, AT, () => {}, 2)).toBe(1)
+    expect(await reparseRevisions(world.db, world.tenant.site, AT, () => {}, 2)).toBe(2)
+    expect(await reparseRevisions(world.db, world.tenant.site, AT, () => {}, 2)).toBe(1)
   })
 })

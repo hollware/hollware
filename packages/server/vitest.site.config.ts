@@ -18,7 +18,13 @@ export default defineConfig({
   ],
   test: {
     name: 'server:site',
-    include: ['tests/ops/*.workerd.test.ts', 'tests/db/*.workerd.test.ts'],
+    include: [
+      'tests/ops/*.workerd.test.ts',
+      'tests/db/*.workerd.test.ts',
+      'tests/backup/*.workerd.test.ts',
+      'tests/derived/*.workerd.test.ts',
+      'tests/semantic/*.workerd.test.ts',
+    ],
     exclude: ['tests/db/session.workerd.test.ts'],
     setupFiles: ['tests/apply-migrations.ts'],
     fsModuleCache: false,

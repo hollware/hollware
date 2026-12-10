@@ -1,4 +1,5 @@
 import type { ResolvedSite } from '@hollware/core'
+import type { D1Like } from '../db/d1.ts'
 import { widthsOf } from '../media/cloudflare.ts'
 import { entryPath } from '../ops/event.ts'
 import type { Backups } from '../ports.ts'
@@ -124,7 +125,7 @@ async function dropOld(
 }
 
 export async function backUpSite(
-  db: D1Database,
+  db: D1Like,
   bucket: BackupBucket,
   site: Pick<ResolvedSite, 'key' | 'backups' | 'collections'>,
   now: Date,
@@ -139,7 +140,7 @@ export async function backUpSite(
 }
 
 async function redirectsOf(
-  db: D1Database,
+  db: D1Like,
   site: Pick<ResolvedSite, 'key' | 'collections'>,
 ): Promise<BackupRedirect[]> {
   const { results } = await db
@@ -168,7 +169,7 @@ async function redirectsOf(
   })
 }
 
-async function assetsOf(db: D1Database, site: string): Promise<BackupAsset[]> {
+async function assetsOf(db: D1Like, site: string): Promise<BackupAsset[]> {
   const { results } = await db
     .prepare(
       `SELECT id, sha256, format, width, height, bytes, widths, original_format AS originalFormat,
@@ -181,7 +182,7 @@ async function assetsOf(db: D1Database, site: string): Promise<BackupAsset[]> {
 }
 
 async function backUp(
-  db: D1Database,
+  db: D1Like,
   bucket: BackupBucket,
   resolved: Pick<ResolvedSite, 'key' | 'backups' | 'collections'>,
   now: Date,
