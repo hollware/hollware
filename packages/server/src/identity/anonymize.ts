@@ -15,7 +15,7 @@ const IN_SITE = [
     (table) =>
       `UPDATE ${table} SET actor_user_id = ${FORMER}, actor_token_id = NULL, actor_meta = NULL WHERE site_id = ?1 AND actor_user_id = ?2 AND ${OPEN}`,
   ),
-  `UPDATE reviews SET requested_by = ${FORMER}, requested_meta = NULL WHERE site_id = ?1 AND requested_by = ?2 AND ${OPEN}`,
+  `UPDATE reviews SET requested_by = ${FORMER}, requested_by_name = NULL, requested_meta = NULL WHERE site_id = ?1 AND requested_by = ?2 AND ${OPEN}`,
   `UPDATE reviews SET decided_by = ${FORMER} WHERE site_id = ?1 AND decided_by = ?2 AND ${OPEN}`,
   `UPDATE review_comments SET author_id = ${FORMER}, author_meta = NULL WHERE site_id = ?1 AND author_id = ?2 AND ${OPEN}`,
   `UPDATE site_changes SET actor_user_id = ${FORMER}, actor_meta = NULL WHERE site_id = ?1 AND actor_user_id = ?2 AND ${OPEN}`,

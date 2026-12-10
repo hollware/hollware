@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, isNull, or, lt, sql } from 'drizzle-orm'
 
 import type { HistoryRevision } from '../ports.ts'
 import type { Db } from './d1.ts'
-import { entries, publications, revisions, users } from './schema.ts'
+import { entries, publications, revisions } from './schema.ts'
 
 const COLUMNS = {
   id: revisions.id,
@@ -15,7 +15,6 @@ const COLUMNS = {
   frontmatter: revisions.frontmatter,
   wordCount: revisions.wordCount,
   verdict: revisions.verdict,
-  authorName: users.name,
   published: sql<number>`exists (select 1 from ${publications} where ${and(
     eq(publications.revisionId, revisions.id),
     eq(publications.siteId, revisions.siteId),
@@ -33,7 +32,6 @@ type Row = {
   frontmatter: string
   wordCount: number
   verdict: string
-  authorName: string | null
   published: number
 }
 
@@ -50,7 +48,7 @@ function toHistory(row: Row): HistoryRevision {
       row.actorKind === 'token' || row.actorKind === 'oauth_client' ? row.actorKind : 'user',
     actorUserId: row.actorUserId,
     actorMeta: meta,
-    authorName: row.authorName,
+    authorName: null,
     frontmatter,
     wordCount: row.wordCount,
     verdict,
@@ -68,7 +66,6 @@ export async function listRevisions(
   const rows = await db
     .select(COLUMNS)
     .from(revisions)
-    .leftJoin(users, eq(users.id, revisions.actorUserId))
     .where(
       and(
         eq(revisions.siteId, site),
@@ -94,7 +91,6 @@ export async function findRevision(
   const [row] = await db
     .select({ ...COLUMNS, markdown: revisions.markdown })
     .from(revisions)
-    .leftJoin(users, eq(users.id, revisions.actorUserId))
     .where(and(eq(revisions.siteId, site), eq(revisions.id, id)))
     .limit(1)
   return row === undefined ? null : { ...toHistory(row), markdown: row.markdown }
