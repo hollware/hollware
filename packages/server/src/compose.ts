@@ -15,7 +15,7 @@ import type { McpEndpoint } from './mcp/types.ts'
 import type { Handlers } from './ops/types.ts'
 import type { Actor, Clock } from './ports.ts'
 import { connect } from './db/d1.ts'
-import { createD1Store } from './db/index.ts'
+import { contentStore } from './site/content.ts'
 import { dropExpired } from './identity/store.ts'
 import { createAuditLog, dropExpiredLines, systemActor, type AuditActor } from './audit/log.ts'
 import type { DeliveryDeps } from './events/deliver.ts'
@@ -114,8 +114,10 @@ export function createHollwareWith(
       refresh,
       mcp,
       clock,
+      placement: registry.placement,
       log: writeLog,
-      read: (env) => createRpc({ sites, handlers, clock, log: writeLog }, env),
+      read: (env) =>
+        createRpc({ sites, handlers, clock, placement: registry.placement, log: writeLog }, env),
       auth,
       admin,
       handlers,
@@ -124,7 +126,7 @@ export function createHollwareWith(
       const each = async (site: ResolvedSite) => {
         const due = {
           site,
-          store: createD1Store(env.DB, { clock }),
+          store: contentStore(env, registry.placement(site.key), { clock }),
           handlers,
           clock,
           log: writeLog,
@@ -220,6 +222,7 @@ export function createHollwareWith(
       refresh,
       handlers,
       clock,
+      placement: registry.placement,
       log: writeLog,
       reads: { cache: createReadCache(), tag: (db, site) => registry.readTag(db, site) },
     }),
@@ -230,6 +233,7 @@ export function createHollwareWith(
       handlers,
       mcp,
       clock,
+      placement: registry.placement,
       log: writeLog,
     }),
   }

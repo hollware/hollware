@@ -2,7 +2,7 @@ import type { ResolvedSite } from '@hollware/core'
 import { analyticsSourcesOf } from '../analytics/env.ts'
 import { backupsOf } from '../backup/run.ts'
 import { connect } from '../db/d1.ts'
-import { createD1Store } from '../db/index.ts'
+import { contentStore, type PlacementOf } from '../site/content.ts'
 import { enqueue } from '../events/run.ts'
 import type { HollwareEnv } from '../index.ts'
 import type { McpCall } from '../mcp/types.ts'
@@ -15,6 +15,7 @@ import type { EnqueueFailedLog } from './types.ts'
 
 export interface OperationContextDeps {
   readonly clock: Clock
+  readonly placement: PlacementOf
   readonly log: (entry: EnqueueFailedLog) => void
   readonly refresh?: (db: D1Database, options?: { readonly force?: boolean }) => Promise<void>
 }
@@ -53,7 +54,7 @@ export function operationContext(
   const { clock, log } = deps
   return {
     site,
-    store: createD1Store(env.DB, { clock }),
+    store: contentStore(env, deps.placement(site.key), { clock }),
     clock,
     notify: (ids) => {
       executionCtx.waitUntil(

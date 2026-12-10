@@ -21,6 +21,7 @@ import { installAdmin } from './admin.ts'
 import { installAdminApi } from './admin-api.ts'
 import { installOpsApi } from './ops-api.ts'
 import { installAssetUpload } from './asset-upload.ts'
+import type { PlacementOf } from '../site/content.ts'
 import { operationContext, type OperationContextDeps } from './operation-context.ts'
 import { installReadApi } from './read-api.ts'
 import type { Handlers } from '../ops/types.ts'
@@ -37,6 +38,7 @@ export interface GatewayOptions {
   readonly refresh?: (db: D1Database, options?: { readonly force?: boolean }) => Promise<void>
   readonly mcp: McpEndpoint
   readonly clock: Clock
+  readonly placement: PlacementOf
   readonly log: (entry: GatewayLogEntry) => void
   readonly read?: (env: HollwareEnv) => HollwareRpc
   readonly auth?: ResolvedAuth
@@ -79,8 +81,10 @@ export function createGateway(options: GatewayOptions): Gateway {
     log,
   })
 
+  const { placement } = options
   const contextDeps: OperationContextDeps = {
     clock,
+    placement,
     log,
     ...(options.refresh === undefined ? {} : { refresh: options.refresh }),
   }
@@ -342,6 +346,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     auth,
     sites: siteKeys,
     site: (key) => sites.get(key),
+    placement,
     audit: async (c, principal) =>
       auditOf(c, principal, (await adminClient(oauth(c.env.HOLLWARE_PUBLIC_URL), c.env)).clientId),
     clock,

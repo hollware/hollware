@@ -6,6 +6,7 @@ import { createReadCache, createRpc } from '../../src/rpc/index.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { SITE, SITE_KEY, testClock } from '../http/support.ts'
 import { seedSite } from '../support/sites.ts'
+import { ALL_IN_D1 } from '../../src/site/content.ts'
 
 const SECRET = 'p'.repeat(32)
 const DRAFT = 'from-draft-to-published'
@@ -19,7 +20,14 @@ async function world(secret: string | null = SECRET, { cached = false } = {}) {
     ? { cache: createReadCache(), tag: () => Promise.resolve<string | undefined>('1.1') }
     : undefined
   const rpc = createRpc(
-    { sites: new Map([[SITE.key, SITE]]), handlers, clock, log: () => {}, reads },
+    {
+      placement: ALL_IN_D1,
+      sites: new Map([[SITE.key, SITE]]),
+      handlers,
+      clock,
+      log: () => {},
+      reads,
+    },
     secret === null ? { DB: env.DB } : { DB: env.DB, HOLLWARE_SECRET: secret },
   )
   const idOf = (slug: string) => {

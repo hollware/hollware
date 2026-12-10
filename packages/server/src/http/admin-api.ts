@@ -34,7 +34,7 @@ import { failedDeliveries, sendAgain, type FailedDelivery } from '../db/events.t
 import { purgeEntry } from '../db/purge.ts'
 import { entryPath } from '../ops/event.ts'
 import { enqueue } from '../events/run.ts'
-import { createD1Store } from '../db/index.ts'
+import { contentStore, type PlacementOf } from '../site/content.ts'
 import { editorById, leavePresence, touchPresence } from '../db/presence.ts'
 import { collectionOfEntry } from '../ops/collections.ts'
 import { processFor } from '../ops/draft.ts'
@@ -83,6 +83,7 @@ export interface AdminApiOptions {
   readonly auth?: ResolvedAuth
   readonly sites: ReadonlySet<string>
   readonly site: (key: string) => ResolvedSite | undefined
+  readonly placement: PlacementOf
   readonly audit: (c: Context<GatewayEnv>, principal: RequestPrincipal) => Promise<AuditLogFor>
   readonly clock: Clock
   readonly oauth: (publicUrl: string) => OAuth
@@ -381,7 +382,11 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           )
         }
         const site = options.site(person.site)
-        const found = await createD1Store(c.env.DB).findEntryById(person.site, entryId, 'head')
+        const found = await contentStore(c.env, options.placement(person.site)).findEntryById(
+          person.site,
+          entryId,
+          'head',
+        )
         if (site === undefined || found === null) {
           return refused(
             'This site has no such entry.',
@@ -424,7 +429,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           )
         }
         const site = options.site(person.site)
-        const store = createD1Store(c.env.DB)
+        const store = contentStore(c.env, options.placement(person.site))
         const found = await store.findEntryById(person.site, entryId, 'head')
         if (site === undefined || found === null) {
           return refused(
@@ -497,7 +502,11 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           await leavePresence(c.env.DB, place)
           return json({ editors: [] })
         }
-        const found = await createD1Store(c.env.DB).findEntryById(person.site, entryId, 'head')
+        const found = await contentStore(c.env, options.placement(person.site)).findEntryById(
+          person.site,
+          entryId,
+          'head',
+        )
         if (found === null) {
           return refused(
             'This site has no such entry.',
