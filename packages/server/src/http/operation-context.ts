@@ -2,6 +2,7 @@ import type { ResolvedSite } from '@hollware/core'
 import { analyticsSourcesOf } from '../analytics/env.ts'
 import { backupsOf } from '../backup/run.ts'
 import { connect } from '../db/d1.ts'
+import type { D1Like } from '../db/d1.ts'
 import { contentStore, siteDb, type PlacementOf } from '../site/content.ts'
 import { enqueue } from '../events/run.ts'
 import type { HollwareEnv } from '../index.ts'
@@ -26,9 +27,10 @@ export function structureOf(
   deps: OperationContextDeps,
   db: D1Database,
   master?: string,
+  contentOf?: (site: string) => D1Like,
 ): Structure {
   return {
-    store: createStructureStore(db, () => deps.clock.now()),
+    store: createStructureStore(db, () => deps.clock.now(), contentOf),
     changed: async () => {
       await deps.refresh?.(db, { force: true })
     },
@@ -71,7 +73,9 @@ export function operationContext(
     },
     semantic: semanticOfEnv(env),
     analytics: analyticsSourcesOf(env, () => clock.now()),
-    structure: structureOf(deps, env.DB, env.HOLLWARE_SECRET),
+    structure: structureOf(deps, env.DB, env.HOLLWARE_SECRET, (key) =>
+      siteDb(env, deps.placement(key), key),
+    ),
     media: mediaOfEnv(env, siteDb(env, deps.placement(site.key), site.key)),
     backups: backupsOf(env),
   }
