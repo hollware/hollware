@@ -196,9 +196,9 @@ it('runs every migration after 0003 over the content of a deployment, and keeps 
   expect(
     db
       .prepare(
-        "SELECT json_extract(payload, '$.items') AS items FROM outbox WHERE kind = 'review.decided'",
+        "SELECT json_extract(payload, '$.items') AS items, json_extract(payload, '$.review.requestedBy') AS requestedBy FROM outbox WHERE kind = 'review.decided'",
       )
       .all(),
-  ).toEqual([{ items: `[{"entryId":"${ID('ent')}","action":"publish"}]` }])
+  ).toEqual([{ items: `[{"entryId":"${ID('ent')}","action":"publish"}]`, requestedBy: 'Owner' }])
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
 })

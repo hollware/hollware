@@ -26,7 +26,6 @@ import {
   reviews,
   revisions,
   sites,
-  users,
 } from './schema.ts'
 import { valuesOf } from './statements.ts'
 
@@ -44,11 +43,9 @@ function statusOf(value: string): ReviewStatus {
   return status
 }
 
-const COLUMNS = { ...getTableColumns(reviews), requestedByName: users.name }
+const COLUMNS = getTableColumns(reviews)
 
-function toReview(
-  row: typeof reviews.$inferSelect & { requestedByName: string | null },
-): StoredReview {
+function toReview(row: typeof reviews.$inferSelect): StoredReview {
   return {
     id: row.id,
     entryId: row.entryId,
@@ -56,7 +53,7 @@ function toReview(
     status: statusOf(row.status),
     acknowledged: parseAcknowledged(row.acknowledged),
     requestedBy: row.requestedBy,
-    requestedByName: row.requestedByName,
+    requestedByName: null,
     requestedAt: row.createdAt,
     decidedBy: row.decidedBy,
     decidedAt: row.decidedAt,
@@ -139,7 +136,6 @@ async function pendingOf(db: Db, site: string, entryId: string): Promise<StoredR
   const [row] = await db
     .select(COLUMNS)
     .from(reviews)
-    .innerJoin(users, eq(users.id, reviews.requestedBy))
     .where(
       and(eq(reviews.siteId, site), eq(reviews.entryId, entryId), eq(reviews.status, 'pending')),
     )
@@ -176,6 +172,7 @@ export async function requestReview(
     }[]
     readonly acknowledged: readonly { readonly contract: string; readonly path: string }[]
     readonly actor: Actor
+    readonly requesterName: string | null
   },
   whyNothingChanged: (entryId: string) => Promise<WriteRefusal>,
 ): Promise<
@@ -202,6 +199,7 @@ export async function requestReview(
     status: 'pending',
     acknowledged: JSON.stringify(write.acknowledged),
     requestedBy: write.actor.userId,
+    requestedByName: write.requesterName,
     requestedMeta: write.actor.meta === null ? null : JSON.stringify(write.actor.meta),
     decidedBy: null,
     decidedAt: null,
@@ -339,7 +337,6 @@ export async function findReview(db: Db, site: string, id: string): Promise<Stor
   const [row] = await db
     .select(COLUMNS)
     .from(reviews)
-    .innerJoin(users, eq(users.id, reviews.requestedBy))
     .where(and(eq(reviews.siteId, site), eq(reviews.id, id)))
     .limit(1)
   return row === undefined ? null : toReview(row)
@@ -353,7 +350,6 @@ export async function listReviews(
   const rows = await db
     .select(COLUMNS)
     .from(reviews)
-    .innerJoin(users, eq(users.id, reviews.requestedBy))
     .where(
       and(
         eq(reviews.siteId, site),
@@ -419,24 +415,15 @@ function metaOf(text: string | null): Readonly<Record<string, unknown>> | null {
     : null
 }
 
-const COMMENT_COLUMNS = {
-  ...getTableColumns(reviewComments),
-  authorName: users.name,
-  authorKind: users.kind,
-}
+const COMMENT_COLUMNS = getTableColumns(reviewComments)
 
-function toComment(
-  row: typeof reviewComments.$inferSelect & {
-    authorName: string | null
-    authorKind: 'person' | 'agent'
-  },
-): StoredReviewComment {
+function toComment(row: typeof reviewComments.$inferSelect): StoredReviewComment {
   return {
     id: row.id,
     reviewId: row.reviewId,
     authorId: row.authorId,
-    authorName: row.authorName,
-    authorKind: row.authorKind === 'agent' ? 'agent' : 'person',
+    authorName: null,
+    authorKind: 'person',
     authorMeta: metaOf(row.authorMeta),
     body: row.body,
     entryId: row.entryId,
@@ -483,7 +470,6 @@ export async function commentReview(
   const [row] = await db
     .select(COMMENT_COLUMNS)
     .from(reviewComments)
-    .innerJoin(users, eq(users.id, reviewComments.authorId))
     .where(and(eq(reviewComments.siteId, site), eq(reviewComments.id, id)))
     .limit(1)
   if (row === undefined) throw new Error(`The comment ${id} that was just written is not there`)
@@ -500,7 +486,6 @@ export async function reviewCommentsOf(
   const rows = await db
     .select(COMMENT_COLUMNS)
     .from(reviewComments)
-    .innerJoin(users, eq(users.id, reviewComments.authorId))
     .where(and(eq(reviewComments.siteId, site), inArray(reviewComments.reviewId, [...reviewIds])))
     .orderBy(asc(reviewComments.createdAt), asc(reviewComments.id))
   for (const row of rows) {

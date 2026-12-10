@@ -5,6 +5,7 @@ import * as z from 'zod'
 import { createD1Store } from '../../src/db/index.ts'
 import type { ContentStore } from '../../src/ports.ts'
 import { fixedClock } from '../db/support.ts'
+import { siteOnly } from '../support/site-only.ts'
 import { agent, BINDING, contextFor, newTenant, type ContextOptions } from './support.ts'
 import { START } from './world.ts'
 
@@ -38,7 +39,7 @@ export async function newHelp(
   const owner = await newTenant(env.DB, label)
   const tenant = { ...owner, site: helpSite(owner.key) }
   const time = fixedClock(START)
-  const plain = createD1Store(env.DB, { clock: time.clock })
+  const plain = createD1Store(siteOnly(env.DB), { clock: time.clock, people: env.DB })
   const store = wrap(plain)
   const context = (options: Partial<ContextOptions> = {}, over: ContentStore = store) =>
     contextFor(tenant, over, { clock: time.clock, ...options })

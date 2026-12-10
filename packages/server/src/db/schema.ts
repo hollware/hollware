@@ -549,6 +549,7 @@ export const reviews = sqliteTable(
     status: text('status').notNull(),
     acknowledged: text('acknowledged').notNull(),
     requestedBy: text('requested_by').notNull(),
+    requestedByName: text('requested_by_name'),
     requestedMeta: text('requested_meta'),
     decidedBy: text('decided_by'),
     decidedAt: text('decided_at'),
