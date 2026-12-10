@@ -2,11 +2,13 @@ import { newId } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
+import { d1Catalog, d1Uploads } from '../../src/media/cloudflare.ts'
 import { handlers } from '../../src/ops/index.ts'
+import { createRpc } from '../../src/rpc/methods.ts'
 import { contentStore, siteDb } from '../../src/site/content.ts'
 import { seedToken } from '../auth/support.ts'
 import { adminPerson, call } from '../http/admin-session.ts'
-import { boot, CONFIG, NOW, SITE_KEY } from '../http/support.ts'
+import { boot, CONFIG, NOW, SITE, SITE_KEY, testClock } from '../http/support.ts'
 import { siteSql } from '../support/store.ts'
 
 const LATER = '2026-10-13T12:05:00.000Z'
@@ -100,6 +102,35 @@ const embeddingsOf = {
     getByIds: async (ids: string[]) => ids.map((id) => ({ id, values: [0.6, 0.8] })),
     query: async () => ({ matches: [] }),
   },
+}
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1])
+
+async function seedImage(userId: string): Promise<string> {
+  const id = `ast_${crypto.randomUUID().replaceAll('-', '').slice(0, 26)}`
+  await env.MEDIA.put(`sites/${SITE_KEY}/${id}`, PNG, {
+    httpMetadata: { contentType: 'image/png' },
+  })
+  await env.MEDIA.put(`originals/${SITE_KEY}/${id}`, PNG, {
+    httpMetadata: { contentType: 'image/png' },
+  })
+  await d1Catalog(siteSql(SITE_KEY)).insert({
+    id,
+    site: SITE_KEY,
+    sha256: id.slice(4).padEnd(64, '0'),
+    format: 'image/png',
+    width: 640,
+    height: 480,
+    bytes: PNG.length,
+    widths: [],
+    originalFormat: 'image/png',
+    originalBytes: PNG.length,
+    alt: 'Kept by the site',
+    filename: 'kept.png',
+    createdBy: userId,
+    createdAt: NOW,
+  })
+  return id
 }
 
 async function draft(worker: Booted, token: string, slug: string) {
@@ -300,6 +331,98 @@ describe('a site whose store is its object', () => {
         .first<string>('at'),
     ).toBe('2026-10-13T12:00:00.000Z')
     expect(backups.objects.get(`backups/${SITE_KEY}/2026-10-13.json`)).toContain('cron-there')
+  })
+
+  it('keeps its images there, for the operations, the original and the preview of the admin', async () => {
+    const { worker, token } = await onItsObject(CONFIG, { MEDIA: env.MEDIA })
+    const person = await adminPerson(worker, 'owner')
+    const id = await seedImage(person.userId)
+    const created = await draft(worker, token, 'pictured-there')
+
+    const got = await op(worker, 'get_asset', token, { id })
+    const original = await worker.send(`/v1/assets/${id}/original`, { token })
+    const previewed = await call(worker, person.access, '/v1/admin/preview/document', {
+      entryId: created.entry.id,
+      markdown: `${MARKDOWN}\n![Kept](asset:${id})\n`,
+    })
+
+    expect(got.status).toBe(200)
+    expect(await got.json()).toMatchObject({ asset: { id, alt: 'Kept by the site' } })
+    expect(original.status).toBe(200)
+    expect(previewed.status).toBe(200)
+    expect(JSON.stringify(await previewed.json())).toContain('"width":"640"')
+  })
+
+  it('aborts there an upload that expired, when the cron runs', async () => {
+    const { worker } = await onItsObject(CONFIG, { MEDIA: env.MEDIA })
+    const uploads = d1Uploads(siteSql(SITE_KEY))
+    const id = newId('upl')
+    const key = `uploads/${SITE_KEY}/${crypto.randomUUID()}`
+    const { uploadId } = await env.MEDIA.createMultipartUpload(key)
+    const started = await uploads.insert(
+      {
+        id,
+        site: SITE_KEY,
+        key,
+        multipartId: uploadId,
+        filename: 'late.mp4',
+        alt: 'Never finished',
+        bytes: 10,
+        partBytes: 5_242_880,
+        createdBy: newId('usr'),
+        expiresAt: '2026-10-12T00:00:00.000Z',
+        claimedAt: null,
+        createdAt: '2026-10-11T00:00:00.000Z',
+      },
+      5,
+    )
+
+    await worker.worker.scheduled(
+      { scheduledTime: Date.parse(LATER), cron: '* * * * *', noRetry: () => undefined },
+      worker.env,
+      worker.ctx,
+    )
+    await worker.settle()
+
+    expect(started).toBe(true)
+    expect(await uploads.byId(SITE_KEY, id)).toBeNull()
+  })
+
+  it('reads its images there for a site over RPC', async () => {
+    const { worker, token } = await onItsObject(CONFIG, { MEDIA: env.MEDIA })
+    const person = await adminPerson(worker, 'owner')
+    const id = await seedImage(person.userId)
+    const created = await op(worker, 'create_draft', token, {
+      collection: 'blog',
+      locale: 'en',
+      slug: 'pictured-over-rpc',
+      markdown: `${MARKDOWN}\n![Kept](asset:${id})\n`,
+    })
+    const entry = (await created.json<{ entry: { id: string; version: number } }>()).entry
+    await op(worker, 'publish', token, { id: entry.id, version: entry.version })
+    await worker.settle()
+    const rpc = createRpc(
+      {
+        placement: () => 'site',
+        sites: new Map([[SITE_KEY, SITE]]),
+        handlers,
+        clock: testClock(),
+        log: () => {},
+      },
+      {
+        DB: env.DB,
+        SITES: env.SITES,
+        MEDIA: env.MEDIA,
+        HOLLWARE_SECRET: 's'.repeat(32),
+        HOLLWARE_PUBLIC_URL: 'https://cms.example.com',
+      },
+    )
+
+    const read = await rpc.getEntry(SITE_KEY, 'blog', 'pictured-over-rpc', 'en', {
+      formats: ['document'],
+    })
+
+    expect(JSON.stringify(read.entry?.document)).toContain('"width":"640"')
   })
 
   it('is refused by a Worker that binds no SITES, rather than read from D1', () => {

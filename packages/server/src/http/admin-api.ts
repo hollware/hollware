@@ -468,7 +468,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
             clock: options.clock,
             client: null,
             requestId: crypto.randomUUID(),
-            media: mediaOfEnv(c.env),
+            media: mediaOfEnv(c.env, siteDb(c.env, options.placement(person.site), person.site)),
             reader: true,
           },
           {

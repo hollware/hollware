@@ -72,7 +72,7 @@ export function operationContext(
     semantic: semanticOfEnv(env),
     analytics: analyticsSourcesOf(env, () => clock.now()),
     structure: structureOf(deps, env.DB, env.HOLLWARE_SECRET),
-    media: mediaOfEnv(env),
+    media: mediaOfEnv(env, siteDb(env, deps.placement(site.key), site.key)),
     backups: backupsOf(env),
   }
 }

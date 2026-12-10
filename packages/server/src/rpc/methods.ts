@@ -14,7 +14,7 @@ import {
 } from '@hollware/core'
 import type * as z from 'zod'
 import type { Principal } from '../auth/types.ts'
-import { contentStore, type PlacementOf } from '../site/content.ts'
+import { contentStore, siteDb, type PlacementOf } from '../site/content.ts'
 import type { HollwareEnv, HollwareRpc } from '../index.ts'
 import { describeError } from '../mcp/errors.ts'
 import { getNavigation } from '../ops/navigation.ts'
@@ -203,7 +203,7 @@ async function run<Schema extends z.ZodType, Output>(
     client: null,
     requestId,
     semantic: semanticOfEnv(env),
-    media: mediaOfEnv(env),
+    media: mediaOfEnv(env, siteDb(env, deps.placement(site), site)),
     reader: true,
   }
   const answer = () => handler(input, context)
