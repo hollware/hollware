@@ -40,7 +40,7 @@ export interface SiteRegistry {
   readonly keys: ReadonlySet<string>
   readonly placement: (site: string) => Placement
   refresh(db: D1Like, options?: { readonly force?: boolean }): Promise<void>
-  readTag(db: D1Like, site: string): Promise<string | undefined>
+  readTag(db: D1Like, content: D1Like, site: string): Promise<string | undefined>
 }
 
 async function moveConfig(
@@ -139,13 +139,25 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
     polledAt = now.getTime()
   }
 
-  const readTag = async (db: D1Like, site: string): Promise<string | undefined> => {
-    const row = await db
-      .prepare('SELECT version, content_version FROM sites WHERE id = ?1 AND deleted_at IS NULL')
-      .bind(site)
-      .first<TagRow>()
+  const readTag = async (
+    db: D1Like,
+    content: D1Like,
+    site: string,
+  ): Promise<string | undefined> => {
+    const [row, held] = await Promise.all([
+      db
+        .prepare('SELECT version, content_version FROM sites WHERE id = ?1 AND deleted_at IS NULL')
+        .bind(site)
+        .first<TagRow>(),
+      content === db
+        ? Promise.resolve(null)
+        : content
+            .prepare('SELECT content_version FROM sites WHERE id = ?1')
+            .bind(site)
+            .first<number>('content_version'),
+    ])
     if (row === null || compiled.get(site)?.version !== row.version) return undefined
-    return `${row.version}.${row.content_version}`
+    return `${row.version}.${held ?? row.content_version}`
   }
 
   const placement = (site: string): Placement => placements.get(site) ?? 'd1'

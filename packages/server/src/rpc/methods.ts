@@ -14,6 +14,7 @@ import {
 } from '@hollware/core'
 import type * as z from 'zod'
 import type { Principal } from '../auth/types.ts'
+import type { D1Like } from '../db/d1.ts'
 import { contentStore, siteDb, type PlacementOf } from '../site/content.ts'
 import type { HollwareEnv, HollwareRpc } from '../index.ts'
 import { describeError } from '../mcp/errors.ts'
@@ -42,7 +43,7 @@ export interface RpcDeps {
   readonly log: (entry: RpcLogEntry) => void
   readonly reads?: {
     readonly cache: ReadCache
-    readonly tag: (db: D1Database, site: string) => Promise<string | undefined>
+    readonly tag: (db: D1Database, content: D1Like, site: string) => Promise<string | undefined>
   }
 }
 
@@ -178,7 +179,9 @@ async function run<Schema extends z.ZodType, Output>(
   viewOf: (site: string) => Promise<OperationContext['view']> = () => Promise.resolve('published'),
 ): Promise<Output> {
   const requestId = crypto.randomUUID()
-  const reading = UNCACHED_METHODS.has(method) ? undefined : deps.reads?.tag(env.DB, site)
+  const reading = UNCACHED_METHODS.has(method)
+    ? undefined
+    : deps.reads?.tag(env.DB, siteDb(env, deps.placement(site), site), site)
   reading?.catch(() => undefined)
   try {
     await deps.refresh?.(env.DB)
