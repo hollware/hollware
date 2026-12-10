@@ -4,7 +4,7 @@ The Hollware Worker: one handler per operation spec of `packages/core`, and the 
 serve them. Boundary rules for this package:
 
 - It owns the D1 migrations in `migrations/` and ships them (`files` in `package.json`).
-- A shipped migration is never edited or removed: fix forward with a new migration.
+- A shipped migration is never edited or removed: fix forward.
   The guard `shipped-migrations` compares `migrations/` with every `@hollware/server@*` tag.
 - `src/db/schema.ts` is the schema. To change it, edit it and run
   `pnpm exec drizzle-kit generate --name <what>` here (`drizzle.config.ts`), then commit the SQL
@@ -51,11 +51,11 @@ serve them. Boundary rules for this package:
   `MAX_ROW_BYTES`, refused as `too_large` before they are written: Miniflare does not enforce
   D1's 2 MB.
 - Listings read summaries (the revision's id, frontmatter and tags) from an index of `entries`
-  and sort nothing: the published view names the literal `'published'`, and the cursor is the
+  and sort nothing: the published view names the literal `'published'`; the cursor is the
   row value `(sort key, id) < (?, ?)` (`tests/db/list-plans.workerd.test.ts` reads
   `EXPLAIN QUERY PLAN`).
-- `tests/support/sites.ts` seeds a whole site with SQL, with the same natural keys every
-  time; the tests that check one site cannot reach another seed two.
+- `tests/support/sites.ts` seeds a whole site with SQL, the same natural keys every time; the
+  tests that check one site cannot reach another seed two.
 - `src/mcp/annotations.ts` maps each effect to its MCP hints, and `src/limits.ts` holds the output
   cap, the timeouts (10 s, and 30 s for the open-world tools of the same file) and the store's
   limits under D1's.
@@ -121,15 +121,17 @@ serve them. Boundary rules for this package:
 
 ## Decisions
 
-- Effects of a change (events, webhooks) go through the outbox, written in the batch of the
-  change; never in `waitUntil`, which a Worker may cancel.
-- The operation registry is the only schema: no `@hono/zod-openapi`. No Better Auth (four times
-  the bundle, and `nodejs_compat`) and no Agents SDK (its own copy of the MCP SDK).
+- Effects of a change (events, webhooks) go through the outbox, in the change's batch; never in
+  `waitUntil`, which a Worker may cancel.
+- The operation registry is the only schema: no `@hono/zod-openapi`. No Better Auth (4× the
+  bundle, `nodejs_compat`), no Agents SDK (its own MCP SDK).
 - An IP address is kept only as an HMAC under the site's key: a plain hash of one is reversible.
 - An SVG is refused, never rewritten. Hollware never instruments a site's frontend: it reads the
-  analytics the site already has. Semantic search is optional: without its bindings, full text.
+  site's own analytics. Semantic search is optional: without its bindings, full text.
 - `HOLLWARE_EMBEDDING_MODEL` can change: the cron re-embeds what another model embedded. A model
-  of other dimensions needs a Vectorize index of its own.
+  of other dimensions needs its own Vectorize index.
+- A site's content, ChangeSets and Releases move to a SQLite Durable Object per site (#138);
+  D1 keeps what spans sites.
 
 ## Accepted on purpose
 
@@ -139,12 +141,12 @@ Do not "fix" these: each is a decision of the maintainer.
 - A read token is public once a browser has it: it reads only what the site publishes.
 - A personal token may never expire, when its maker asks for that; given no days, it lasts 90.
 - `GET /authorize` with a URL `client_id` fetches that URL: public addresses only, cached, capped.
-- OAuth lifetimes are sized to the 1,000 KV writes a day of the Free plan.
+- OAuth lifetimes fit the Free plan's 1,000 KV writes a day.
 - A draft's preview loads its images from their hosts (sandboxed, no referrer, no cookie).
 - A site that renders Markdown with its own pipeline sanitizes it itself.
 - An owner may point an analytics credential at a host of their choosing (`https://`, public).
-- A translation or a comment of an agent reaches readers only through a person's approval, and
-  any MCP client named `hollware-agents` is trusted as the agents.
+- An agent's translation or comment reaches readers only through a person's approval; any MCP
+  client named `hollware-agents` is trusted as the agents.
 - A holder of `schema:admin` creates sites without a cap.
 - A push to `release` publishes with no second approval.
 - Any Worker of the account with the service binding may read any site it names.
