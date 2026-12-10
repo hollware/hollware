@@ -1,6 +1,5 @@
 import { isId } from '@hollware/core'
 import type { AcknowledgedWarning, Verdict } from '@hollware/core'
-import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { createD1Store } from '../../src/db/index.ts'
@@ -16,6 +15,9 @@ import {
   siteKey,
   type Owner,
 } from './support.ts'
+import { contentDb } from '../support/store.ts'
+
+const content = contentDb()
 
 const T1 = '2026-10-12T10:00:00.000Z'
 const T2 = '2026-10-12T11:00:00.000Z'
@@ -45,9 +47,9 @@ const ACKNOWLEDGED: AcknowledgedWarning[] = [
 const ENTRY = { collection: 'blog', locale: 'en', slug: 'a' }
 
 async function seedDraft(label: string) {
-  const owner = await seedOwner(env.DB, siteKey(label))
+  const owner = await seedOwner(content, siteKey(label))
   const id = idFactory()
-  await insertEntries(env.DB, owner, [
+  await insertEntries(content, owner, [
     {
       id: id('ent_a'),
       ...ENTRY,
@@ -57,7 +59,7 @@ async function seedDraft(label: string) {
     },
   ])
   const time = fixedClock(T2)
-  const store = createD1Store(env.DB, { clock: time.clock })
+  const store = createD1Store(content, { clock: time.clock })
   return { owner, id, entryId: id('ent_a'), time, store }
 }
 
@@ -79,9 +81,8 @@ function publishInput(
 }
 
 async function publicationRows(entryId: string) {
-  const { results } = await env.DB.prepare(
-    'SELECT * FROM publications WHERE entry_id = ? ORDER BY rowid',
-  )
+  const { results } = await content
+    .prepare('SELECT * FROM publications WHERE entry_id = ? ORDER BY rowid')
     .bind(entryId)
     .all()
   return results
@@ -124,7 +125,7 @@ describe('publish', () => {
       markdown: 'first',
       tags: ['t'],
     })
-    expect(await entryRow(env.DB, entryId)).toEqual({
+    expect(await entryRow(content, entryId)).toEqual({
       id: entryId,
       site_id: owner.site,
       collection: 'blog',
@@ -243,7 +244,7 @@ describe('publish', () => {
 
     if (again.outcome !== 'published') throw new Error(`Not published: ${JSON.stringify(again)}`)
     expect(again.view.entry).toMatchObject({ version: 4, publishedAt: T1, updatedAt: T3 })
-    expect(await entryRow(env.DB, entryId)).toMatchObject({
+    expect(await entryRow(content, entryId)).toMatchObject({
       status: 'published',
       version: 4,
       published_rev: edited.view.revision.id,
@@ -269,7 +270,7 @@ describe('publish', () => {
       revision: newRevision(owner.actor, { markdown: 'second' }),
     })
     if (edited.outcome !== 'saved') throw new Error('The edit was not saved')
-    const before = await entryRow(env.DB, entryId)
+    const before = await entryRow(content, entryId)
 
     time.set(T3)
     const stale = await store.publish(owner.site, publishInput(owner, entryId, 1))
@@ -279,7 +280,7 @@ describe('publish', () => {
       currentVersion: 2,
       headRevision: edited.view.revision.id,
     })
-    expect(await entryRow(env.DB, entryId)).toEqual(before)
+    expect(await entryRow(content, entryId)).toEqual(before)
     expect(await publicationRows(entryId)).toEqual([])
     expect(await store.findEntry(owner.site, ENTRY, 'published')).toBeNull()
   })
@@ -290,7 +291,7 @@ describe('publish', () => {
     const answer = await store.publish(owner.site, publishInput(owner, id('ent_missing'), 1))
 
     expect(answer).toEqual({ outcome: 'not_found' })
-    expect(await countRows(env.DB, 'publications', owner.site)).toBe(0)
+    expect(await countRows(content, 'publications', owner.site)).toBe(0)
   })
 
   it.each([2, 8])(
@@ -311,15 +312,15 @@ describe('publish', () => {
       for (const loser of losers) {
         expect(loser).toEqual({ outcome: 'conflict', currentVersion: 2, headRevision: id('rev_a') })
       }
-      expect(await countRows(env.DB, 'publications', owner.site)).toBe(1)
-      expect(await entryRow(env.DB, entryId)).toMatchObject({ status: 'published', version: 2 })
+      expect(await countRows(content, 'publications', owner.site)).toBe(1)
+      expect(await entryRow(content, entryId)).toMatchObject({ status: 'published', version: 2 })
     },
   )
 
   it('refuses a publication that would be over the size of a row, and writes nothing', async () => {
     const { owner, entryId, store } = await seedDraft('publish-large')
     const huge: AcknowledgedWarning[] = [{ contract: 'x'.repeat(1_950_000), path: '/frontmatter' }]
-    const before = await entryRow(env.DB, entryId)
+    const before = await entryRow(content, entryId)
 
     const answer = await store.publish(
       owner.site,
@@ -328,8 +329,8 @@ describe('publish', () => {
 
     expect(answer).toMatchObject({ outcome: 'too_large', limit: 1_900_000 })
     expect(answer.outcome === 'too_large' && answer.bytes).toBeGreaterThan(1_950_000)
-    expect(await entryRow(env.DB, entryId)).toEqual(before)
-    expect(await countRows(env.DB, 'publications', owner.site)).toBe(0)
+    expect(await entryRow(content, entryId)).toEqual(before)
+    expect(await countRows(content, 'publications', owner.site)).toBe(0)
   })
 })
 
@@ -374,7 +375,7 @@ describe('unpublish', () => {
       updatedAt: T3,
     })
     expect(result.view.revision.id).toBe(id('rev_a'))
-    expect(await entryRow(env.DB, entryId)).toMatchObject({
+    expect(await entryRow(content, entryId)).toMatchObject({
       status: 'draft',
       version: 3,
       head_rev: id('rev_a'),
@@ -418,7 +419,7 @@ describe('unpublish', () => {
 
   it('leaves an entry that is not published as it is, and still answers with its current view', async () => {
     const { owner, id, entryId, store } = await seedDraft('unpublish-draft')
-    const before = await entryRow(env.DB, entryId)
+    const before = await entryRow(content, entryId)
 
     const result = await store.unpublish(owner.site, { entryId, actor: owner.actor })
 
@@ -426,19 +427,19 @@ describe('unpublish', () => {
       throw new Error(`Not unpublished: ${JSON.stringify(result)}`)
     expect(result.view.entry).toMatchObject({ status: 'draft', version: 1, updatedAt: T1 })
     expect(result.view.revision.id).toBe(id('rev_a'))
-    expect(await entryRow(env.DB, entryId)).toEqual(before)
-    expect(await countRows(env.DB, 'publications', owner.site)).toBe(0)
+    expect(await entryRow(content, entryId)).toEqual(before)
+    expect(await countRows(content, 'publications', owner.site)).toBe(0)
   })
 
   it('takes an entry off once: unpublishing it again changes nothing and appends nothing', async () => {
     const { owner, entryId, store } = await seedPublished('unpublish-twice')
     await store.unpublish(owner.site, { entryId, actor: owner.actor })
-    const afterFirst = await entryRow(env.DB, entryId)
+    const afterFirst = await entryRow(content, entryId)
 
     const second = await store.unpublish(owner.site, { entryId, actor: owner.actor })
 
     expect(second).toMatchObject({ outcome: 'unpublished', view: { entry: { version: 3 } } })
-    expect(await entryRow(env.DB, entryId)).toEqual(afterFirst)
+    expect(await entryRow(content, entryId)).toEqual(afterFirst)
     expect(await publicationRows(entryId)).toHaveLength(2)
   })
 
@@ -451,7 +452,7 @@ describe('unpublish', () => {
     })
 
     expect(answer).toEqual({ outcome: 'not_found' })
-    expect(await countRows(env.DB, 'publications', owner.site)).toBe(0)
+    expect(await countRows(content, 'publications', owner.site)).toBe(0)
   })
 
   it('appends one unpublish, and bumps the version once, when two unpublishes race', async () => {
@@ -467,7 +468,7 @@ describe('unpublish', () => {
       'publish',
       'unpublish',
     ])
-    expect(await entryRow(env.DB, entryId)).toMatchObject({ status: 'draft', version: 3 })
+    expect(await entryRow(content, entryId)).toMatchObject({ status: 'draft', version: 3 })
   })
 
   it('keeps the first publication time through publish, unpublish and publish again', async () => {
@@ -483,7 +484,7 @@ describe('unpublish', () => {
 
     if (again.outcome !== 'published') throw new Error(`Not published: ${JSON.stringify(again)}`)
     expect(again.view.entry).toMatchObject({ status: 'published', version: 4, publishedAt: T1 })
-    expect(await entryRow(env.DB, entryId)).toMatchObject({
+    expect(await entryRow(content, entryId)).toMatchObject({
       published_at: T1,
       published_sort_key: 'k9',
       updated_at: T4,
@@ -492,7 +493,7 @@ describe('unpublish', () => {
 
   it('refuses an unpublish that would be over the size of a row, and writes nothing', async () => {
     const { owner, entryId, store } = await seedPublished('unpublish-large')
-    const before = await entryRow(env.DB, entryId)
+    const before = await entryRow(content, entryId)
 
     const answer = await store.unpublish(owner.site, {
       entryId,
@@ -500,7 +501,7 @@ describe('unpublish', () => {
     })
 
     expect(answer).toMatchObject({ outcome: 'too_large', limit: 1_900_000 })
-    expect(await entryRow(env.DB, entryId)).toEqual(before)
+    expect(await entryRow(content, entryId)).toEqual(before)
     expect(await publicationRows(entryId)).toHaveLength(1)
   })
 })
@@ -518,11 +519,12 @@ describe('lastPublication', () => {
       readonly acknowledged?: string
     },
   ) {
-    await env.DB.prepare(
-      `INSERT INTO publications (id, site_id, entry_id, action, revision_id, verdict, acknowledged,
+    await content
+      .prepare(
+        `INSERT INTO publications (id, site_id, entry_id, action, revision_id, verdict, acknowledged,
         actor_kind, actor_user_id, actor_token_id, actor_meta, created_at, updated_at)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'token', ?8, ?9, ?10, ?11, ?11)`,
-    )
+      )
       .bind(
         spec.id,
         owner.site,

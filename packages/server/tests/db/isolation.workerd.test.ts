@@ -1,10 +1,12 @@
-import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { createD1Store } from '../../src/db/index.ts'
 import type { Actor } from '../../src/ports.ts'
 import { seedSite, type SeededEntry, type SeededSite } from '../support/sites.ts'
 import { fixedClock, newRevision } from './support.ts'
+import { contentDb } from '../support/store.ts'
+
+const content = contentDb()
 
 const NOW = '2026-10-12T10:00:00.000Z'
 
@@ -37,28 +39,30 @@ const actorOf = (site: SeededSite): Actor => ({
 
 async function seedPair(callerIs: 'home' | 'stranger') {
   const suffix = crypto.randomUUID()
-  const home = await seedSite(env.DB, `home-${suffix}`)
-  const stranger = await seedSite(env.DB, `stranger-${suffix}`)
+  const home = await seedSite(content, `home-${suffix}`)
+  const stranger = await seedSite(content, `stranger-${suffix}`)
   const [caller, other] = callerIs === 'home' ? [home, stranger] : [stranger, home]
   return {
     caller,
     other,
     mine: entriesOf(caller),
     theirs: entriesOf(other),
-    store: createD1Store(env.DB, { clock: fixedClock(NOW).clock }),
+    store: createD1Store(content, { clock: fixedClock(NOW).clock }),
   }
 }
 
 async function snapshot(site: string) {
-  const { results: entries } = await env.DB.prepare(
-    `SELECT id, status, version, head_rev, published_rev, published_at, published_sort_key,
+  const { results: entries } = await content
+    .prepare(
+      `SELECT id, status, version, head_rev, published_rev, published_at, published_sort_key,
         translation_group, updated_at FROM entries WHERE site_id = ? ORDER BY id`,
-  )
+    )
     .bind(site)
     .all()
   const counts: Record<string, number | null> = {}
   for (const table of ['revisions', 'revision_tags', 'publications']) {
-    counts[table] = await env.DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE site_id = ?`)
+    counts[table] = await content
+      .prepare(`SELECT count(*) AS n FROM ${table} WHERE site_id = ?`)
       .bind(site)
       .first<number>('n')
   }
@@ -104,7 +108,8 @@ describe.each(['home', 'stranger'] as const)(
 
     it('never shows a revision of another site, even to an entry that points at one', async () => {
       const { caller, mine, theirs, store } = await seedPair(callerIs)
-      await env.DB.prepare('UPDATE entries SET head_rev = ?, published_rev = ? WHERE id = ?')
+      await content
+        .prepare('UPDATE entries SET head_rev = ?, published_rev = ? WHERE id = ?')
         .bind(theirs.english.revisionId, theirs.english.revisionId, mine.english.id)
         .run()
 
@@ -124,10 +129,11 @@ describe.each(['home', 'stranger'] as const)(
       const { caller, other, mine, theirs, store } = await seedPair(callerIs)
       const review = (site: SeededSite, entry: SeededEntry) => {
         const id = `rvw_${crypto.randomUUID()}`
-        return env.DB.prepare(
-          `INSERT INTO reviews (id, site_id, entry_id, revision_id, status, acknowledged,
+        return content
+          .prepare(
+            `INSERT INTO reviews (id, site_id, entry_id, revision_id, status, acknowledged,
             requested_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'pending', '[]', ?5, ?6, ?6)`,
-        )
+          )
           .bind(id, site.site, entry.id, entry.revisionId, site.userId, NOW)
           .run()
           .then(() => id)
@@ -141,10 +147,11 @@ describe.each(['home', 'stranger'] as const)(
       )
       expect(await store.findReview(caller.site, foreign)).toBeNull()
       expect((await store.findReview(caller.site, own))?.id).toBe(own)
-      await env.DB.prepare(
-        `INSERT INTO review_items (id, site_id, review_id, entry_id, revision_id, action, active, created_at, updated_at)
+      await content
+        .prepare(
+          `INSERT INTO review_items (id, site_id, review_id, entry_id, revision_id, action, active, created_at, updated_at)
           VALUES ('rvi_' || substr(?1, 5), ?2, ?1, ?3, ?4, 'publish', 1, ?5, ?5)`,
-      )
+        )
         .bind(foreign, other.site, theirs.draft.id, theirs.draft.revisionId, NOW)
         .run()
       expect(await store.reviewItems(caller.site, [foreign, own])).toEqual(new Map())

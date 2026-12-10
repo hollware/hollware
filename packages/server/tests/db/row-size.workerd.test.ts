@@ -1,4 +1,3 @@
-import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { createD1Store } from '../../src/db/index.ts'
@@ -15,6 +14,9 @@ import {
   siteKey,
   VERDICT,
 } from './support.ts'
+import { contentDb } from '../support/store.ts'
+
+const content = contentDb()
 
 const NOW = '2026-10-12T10:00:00.000Z'
 
@@ -25,8 +27,8 @@ const OTHER_COLUMNS = 407
 const HELLO = { collection: 'blog', locale: 'en', slug: 'hello' }
 
 async function setup() {
-  const owner = await seedOwner(env.DB, siteKey('size'))
-  const store = createD1Store(env.DB, { clock: fixedClock(NOW).clock })
+  const owner = await seedOwner(content, siteKey('size'))
+  const store = createD1Store(content, { clock: fixedClock(NOW).clock })
   const revision = (overrides: Partial<NewRevision> = {}) => newRevision(owner.actor, overrides)
   return { owner, store, revision }
 }
@@ -46,8 +48,8 @@ describe('createEntry with a row over the limit', () => {
       bytes: 2_000_000 + OTHER_COLUMNS,
       limit: 1_900_000,
     })
-    expect(await countRows(env.DB, 'entries', owner.site)).toBe(0)
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(0)
+    expect(await countRows(content, 'entries', owner.site)).toBe(0)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(0)
   })
 
   it('writes a row of exactly the limit, and refuses one with one byte more', async () => {
@@ -73,14 +75,13 @@ describe('createEntry with a row over the limit', () => {
     if (written.outcome !== 'saved') throw new Error(`Not saved: ${JSON.stringify(written)}`)
     expect(written.view.revision.markdown).toHaveLength(room)
     expect(
-      await env.DB.prepare(
-        'SELECT length(CAST(markdown AS BLOB)) AS bytes FROM revisions WHERE id = ?',
-      )
+      await content
+        .prepare('SELECT length(CAST(markdown AS BLOB)) AS bytes FROM revisions WHERE id = ?')
         .bind(written.view.revision.id)
         .first<number>('bytes'),
     ).toBe(room)
-    expect(await countRows(env.DB, 'entries', owner.site)).toBe(1)
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(1)
+    expect(await countRows(content, 'entries', owner.site)).toBe(1)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(1)
   })
 
   it.each<[string, (actor: Actor) => Partial<NewRevision>]>([
@@ -104,9 +105,9 @@ describe('createEntry with a row over the limit', () => {
 
       expect(answer).toMatchObject({ outcome: 'too_large', limit: 1_900_000 })
       expect(answer.outcome === 'too_large' && answer.bytes).toBeGreaterThan(1_950_000)
-      expect(await countRows(env.DB, 'entries', owner.site)).toBe(0)
-      expect(await countRows(env.DB, 'revisions', owner.site)).toBe(0)
-      expect(await countRows(env.DB, 'revision_tags', owner.site)).toBe(0)
+      expect(await countRows(content, 'entries', owner.site)).toBe(0)
+      expect(await countRows(content, 'revisions', owner.site)).toBe(0)
+      expect(await countRows(content, 'revision_tags', owner.site)).toBe(0)
     },
   )
 })
@@ -115,7 +116,7 @@ describe('appendRevision with a row over the limit', () => {
   it('refuses it, with what it counted, and changes nothing: not the entry, not its revisions, not its tags', async () => {
     const { owner, store, revision } = await setup()
     const id = idFactory()
-    await insertEntries(env.DB, owner, [
+    await insertEntries(content, owner, [
       {
         id: id('ent_a'),
         slug: 'a',
@@ -123,7 +124,7 @@ describe('appendRevision with a row over the limit', () => {
         revisions: [{ id: id('rev_a'), tags: ['old'] }],
       },
     ])
-    const before = await entryRow(env.DB, id('ent_a'))
+    const before = await entryRow(content, id('ent_a'))
 
     const answer = await store.appendRevision(owner.site, {
       entryId: id('ent_a'),
@@ -134,15 +135,15 @@ describe('appendRevision with a row over the limit', () => {
 
     expect(answer).toMatchObject({ outcome: 'too_large', limit: 1_900_000 })
     expect(answer.outcome === 'too_large' && answer.bytes).toBeGreaterThan(2_000_000)
-    expect(await entryRow(env.DB, id('ent_a'))).toEqual(before)
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(1)
-    expect(await countRows(env.DB, 'revision_tags', owner.site)).toBe(1)
+    expect(await entryRow(content, id('ent_a'))).toEqual(before)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(1)
+    expect(await countRows(content, 'revision_tags', owner.site)).toBe(1)
   })
 
   it('writes a row of exactly the limit, and refuses one with one byte more', async () => {
     const { owner, store, revision } = await setup()
     const id = idFactory()
-    await insertEntries(env.DB, owner, [
+    await insertEntries(content, owner, [
       { id: id('ent_a'), slug: 'a', updatedAt: NOW, revisions: [{ id: id('rev_a') }] },
     ])
     const room = MAX_ROW_BYTES - OTHER_COLUMNS - (id('ent_a').length - 30)
@@ -166,6 +167,6 @@ describe('appendRevision with a row over the limit', () => {
       limit: MAX_ROW_BYTES,
     })
     expect(written.outcome).toBe('saved')
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(2)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(2)
   })
 })

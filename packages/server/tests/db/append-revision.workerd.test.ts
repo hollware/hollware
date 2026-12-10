@@ -1,4 +1,3 @@
-import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { createD1Store } from '../../src/db/index.ts'
@@ -16,15 +15,18 @@ import {
   storedTags,
   VERDICT,
 } from './support.ts'
+import { contentDb } from '../support/store.ts'
+
+const content = contentDb()
 
 const T1 = '2026-10-12T10:00:00.000Z'
 const T2 = '2026-10-12T11:00:00.000Z'
 const T3 = '2026-10-12T12:00:00.000Z'
 
 async function seedDraft(label: string) {
-  const owner = await seedOwner(env.DB, siteKey(label))
+  const owner = await seedOwner(content, siteKey(label))
   const id = idFactory()
-  await insertEntries(env.DB, owner, [
+  await insertEntries(content, owner, [
     {
       id: id('ent_a'),
       slug: 'a',
@@ -39,7 +41,7 @@ async function seedDraft(label: string) {
     id,
     entryId: id('ent_a'),
     time,
-    store: createD1Store(env.DB, { clock: time.clock }),
+    store: createD1Store(content, { clock: time.clock }),
   }
 }
 
@@ -104,7 +106,7 @@ describe('appendRevision', () => {
     })
     expect(revision.id).not.toBe(id('rev_a'))
     expect(await store.findEntryById(owner.site, entryId, 'head')).toEqual(result.view)
-    expect(await entryRow(env.DB, entryId)).toEqual({
+    expect(await entryRow(content, entryId)).toEqual({
       id: entryId,
       site_id: owner.site,
       collection: 'blog',
@@ -126,9 +128,10 @@ describe('appendRevision', () => {
       updated_at: T2,
     })
     expect(
-      await env.DB.prepare(
-        'SELECT id, markdown, created_at FROM revisions WHERE entry_id = ? ORDER BY created_at',
-      )
+      await content
+        .prepare(
+          'SELECT id, markdown, created_at FROM revisions WHERE entry_id = ? ORDER BY created_at',
+        )
         .bind(entryId)
         .all(),
     ).toMatchObject({
@@ -137,8 +140,8 @@ describe('appendRevision', () => {
         { id: revision.id, markdown: 'second', created_at: T2 },
       ],
     })
-    expect(await storedTags(env.DB, id('rev_a'))).toEqual(['old'])
-    expect(await storedTags(env.DB, revision.id)).toEqual(['new', 'old'])
+    expect(await storedTags(content, id('rev_a'))).toEqual(['old'])
+    expect(await storedTags(content, revision.id)).toEqual(['new', 'old'])
   })
 
   it('moves the entry to the translation group it names, or to none', async () => {
@@ -152,7 +155,7 @@ describe('appendRevision', () => {
         revision: newRevision(owner.actor),
       }),
     )
-    expect((await entryRow(env.DB, entryId))?.translation_group).toBe('g2')
+    expect((await entryRow(content, entryId))?.translation_group).toBe('g2')
 
     await saved(
       store.appendRevision(owner.site, {
@@ -162,13 +165,13 @@ describe('appendRevision', () => {
         revision: newRevision(owner.actor),
       }),
     )
-    expect((await entryRow(env.DB, entryId))?.translation_group).toBeNull()
+    expect((await entryRow(content, entryId))?.translation_group).toBeNull()
   })
 
   it('leaves what is published as it is: the status, the published revision, the time and the sort key', async () => {
-    const owner = await seedOwner(env.DB, siteKey('append-live'))
+    const owner = await seedOwner(content, siteKey('append-live'))
     const id = idFactory()
-    await insertEntries(env.DB, owner, [
+    await insertEntries(content, owner, [
       {
         id: id('ent_p'),
         slug: 'p',
@@ -177,7 +180,7 @@ describe('appendRevision', () => {
         published: { revision: id('rev_p'), sortKey: 'k1', at: T1 },
       },
     ])
-    const store = createD1Store(env.DB, { clock: fixedClock(T3).clock })
+    const store = createD1Store(content, { clock: fixedClock(T3).clock })
 
     const view = await saved(
       store.appendRevision(owner.site, {
@@ -198,7 +201,7 @@ describe('appendRevision', () => {
       updatedAt: T3,
     })
     expect(view.entry.headRevision).not.toBe(id('rev_p'))
-    expect(await entryRow(env.DB, id('ent_p'))).toMatchObject({
+    expect(await entryRow(content, id('ent_p'))).toMatchObject({
       status: 'published',
       published_rev: id('rev_p'),
       published_at: T1,
@@ -232,7 +235,7 @@ describe('appendRevision', () => {
     }
 
     expect(versions).toEqual([2, 3, 4])
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(4)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(4)
     expect((await store.findEntryById(owner.site, entryId, 'head'))?.revision.markdown).toBe(
       'write 2',
     )
@@ -250,7 +253,7 @@ describe('appendRevision against an entry that moved on', () => {
         revision: newRevision(owner.actor, { markdown: 'winner', tags: ['w'] }),
       }),
     )
-    const before = await entryRow(env.DB, entryId)
+    const before = await entryRow(content, entryId)
 
     const stale = await store.appendRevision(owner.site, {
       entryId,
@@ -264,10 +267,10 @@ describe('appendRevision against an entry that moved on', () => {
       currentVersion: 2,
       headRevision: winner.revision.id,
     })
-    expect(await entryRow(env.DB, entryId)).toEqual(before)
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(2)
-    expect(await storedTags(env.DB, id('rev_a'))).toEqual(['old'])
-    expect(await countRows(env.DB, 'revision_tags', owner.site)).toBe(2)
+    expect(await entryRow(content, entryId)).toEqual(before)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(2)
+    expect(await storedTags(content, id('rev_a'))).toEqual(['old'])
+    expect(await countRows(content, 'revision_tags', owner.site)).toBe(2)
   })
 
   it('answers conflict to a write that is replayed, and to one that is from the future', async () => {
@@ -285,7 +288,7 @@ describe('appendRevision against an entry that moved on', () => {
 
     expect(replay).toMatchObject({ outcome: 'conflict', currentVersion: 2 })
     expect(future).toMatchObject({ outcome: 'conflict', currentVersion: 2 })
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(2)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(2)
   })
 
   it('answers conflict, and not a foreign key error, to a stale write that carries 30 tags', async () => {
@@ -298,7 +301,7 @@ describe('appendRevision against an entry that moved on', () => {
         revision: newRevision(owner.actor),
       }),
     )
-    const tagsBefore = await countRows(env.DB, 'revision_tags', owner.site)
+    const tagsBefore = await countRows(content, 'revision_tags', owner.site)
     const tags = Array.from({ length: 30 }, (_, i) => `tag-${String(i).padStart(2, '0')}`)
 
     const stale = await store.appendRevision(owner.site, {
@@ -310,9 +313,9 @@ describe('appendRevision against an entry that moved on', () => {
 
     expect(stale).toMatchObject({ outcome: 'conflict', currentVersion: 2 })
     expect(tagsBefore).toBe(1)
-    expect(await countRows(env.DB, 'revision_tags', owner.site)).toBe(1)
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(2)
-    expect(await storedTags(env.DB, id('rev_a'))).toEqual(['old'])
+    expect(await countRows(content, 'revision_tags', owner.site)).toBe(1)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(2)
+    expect(await storedTags(content, id('rev_a'))).toEqual(['old'])
   })
 
   it('answers not_found for an entry that is not there, and writes nothing', async () => {
@@ -326,8 +329,8 @@ describe('appendRevision against an entry that moved on', () => {
     })
 
     expect(answer).toEqual({ outcome: 'not_found' })
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(1)
-    expect(await countRows(env.DB, 'revision_tags', owner.site)).toBe(1)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(1)
+    expect(await countRows(content, 'revision_tags', owner.site)).toBe(1)
   })
 })
 
@@ -364,14 +367,14 @@ describe('appendRevision with writes at the same time', () => {
           headRevision: winner.view.revision.id,
         })
       }
-      expect(await countRows(env.DB, 'revisions', owner.site)).toBe(2)
-      expect(await countRows(env.DB, 'revision_tags', owner.site)).toBe(1 + 3)
-      expect(await storedTags(env.DB, winner.view.revision.id)).toEqual(winner.view.revision.tags)
-      expect(await entryRow(env.DB, entryId)).toMatchObject({
+      expect(await countRows(content, 'revisions', owner.site)).toBe(2)
+      expect(await countRows(content, 'revision_tags', owner.site)).toBe(1 + 3)
+      expect(await storedTags(content, winner.view.revision.id)).toEqual(winner.view.revision.tags)
+      expect(await entryRow(content, entryId)).toMatchObject({
         version: 2,
         head_rev: winner.view.revision.id,
       })
-      expect(await storedTags(env.DB, id('rev_a'))).toEqual(['old'])
+      expect(await storedTags(content, id('rev_a'))).toEqual(['old'])
     },
   )
 })
@@ -391,26 +394,26 @@ describe('appendRevision with many tags', () => {
     )
 
     expect(view.revision.tags).toEqual(tags)
-    expect(await storedTags(env.DB, view.revision.id)).toEqual(tags)
+    expect(await storedTags(content, view.revision.id)).toEqual(tags)
     expect((await store.findEntryById(owner.site, entryId, 'head'))?.revision.tags).toEqual(tags)
   })
 })
 
 describe('appendRevision to a translation group that another entry holds', () => {
   async function seedGroups() {
-    const owner = await seedOwner(env.DB, siteKey('append-taken'))
+    const owner = await seedOwner(content, siteKey('append-taken'))
     const id = idFactory()
-    await insertEntries(env.DB, owner, [
+    await insertEntries(content, owner, [
       { id: id('ent_a'), slug: 'a', translationGroup: 'g1', updatedAt: T1 },
       { id: id('ent_b'), slug: 'b', updatedAt: T1 },
       { id: id('ent_c'), locale: 'es', slug: 'c', translationGroup: 'g2', updatedAt: T1 },
     ])
-    return { owner, id, store: createD1Store(env.DB, { clock: fixedClock(T2).clock }) }
+    return { owner, id, store: createD1Store(content, { clock: fixedClock(T2).clock }) }
   }
 
   it('answers taken by the holder, and writes nothing: not the revision, not its tags, not the update', async () => {
     const { owner, id, store } = await seedGroups()
-    const before = await entryRow(env.DB, id('ent_b'))
+    const before = await entryRow(content, id('ent_b'))
 
     const answer = await store.appendRevision(owner.site, {
       entryId: id('ent_b'),
@@ -420,9 +423,9 @@ describe('appendRevision to a translation group that another entry holds', () =>
     })
 
     expect(answer).toEqual({ outcome: 'taken', field: 'translationGroup', by: id('ent_a') })
-    expect(await entryRow(env.DB, id('ent_b'))).toEqual(before)
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(3)
-    expect(await countRows(env.DB, 'revision_tags', owner.site)).toBe(0)
+    expect(await entryRow(content, id('ent_b'))).toEqual(before)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(3)
+    expect(await countRows(content, 'revision_tags', owner.site)).toBe(0)
   })
 
   it('lets the entry join the group of an entry in another locale, or a group nobody holds', async () => {
@@ -445,7 +448,7 @@ describe('appendRevision to a translation group that another entry holds', () =>
       }),
     )
 
-    expect((await entryRow(env.DB, id('ent_b')))?.translation_group).toBe('g3')
+    expect((await entryRow(content, id('ent_b')))?.translation_group).toBe('g3')
     expect(await store.lookup(owner.site).translations('blog', 'g2')).toHaveLength(1)
   })
 })
@@ -453,7 +456,7 @@ describe('appendRevision to a translation group that another entry holds', () =>
 describe('the optimistic write, as SQL', () => {
   it('is one batch of the revision inserted at the version, its tags inserted where the revision is, a pending review cancelled at the version, and the entry updated at the version, returning it', async () => {
     const { owner, entryId } = await seedDraft('append-sql')
-    const { db, prepared, batches } = recordStatements(env.DB)
+    const { db, prepared, batches } = recordStatements(content)
     const store = createD1Store(db, { clock: fixedClock(T2).clock })
 
     const answer = await store.appendRevision(owner.site, {
@@ -475,7 +478,7 @@ describe('the optimistic write, as SQL', () => {
 
   it('asks one more question, outside the batch, only when the batch changed nothing', async () => {
     const { owner, entryId } = await seedDraft('append-sql-stale')
-    const { db, prepared, batches } = recordStatements(env.DB)
+    const { db, prepared, batches } = recordStatements(content)
     const store = createD1Store(db, { clock: fixedClock(T2).clock })
 
     const stale = await store.appendRevision(owner.site, {

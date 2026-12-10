@@ -118,7 +118,3 @@ export function d1Over(execute: Execute): D1Like {
 export function sqlStorageD1(storage: DurableObjectStorage): D1Like {
   return d1Over(async (statements) => executeIn(storage, statements))
 }
-
-export function isSiteStatement(value: unknown): boolean {
-  return value instanceof SqlStatement
-}
