@@ -1,4 +1,3 @@
-import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { createD1Store } from '../../src/db/index.ts'
@@ -11,6 +10,9 @@ import {
   seedOwner,
   siteKey,
 } from './support.ts'
+import { contentDb } from '../support/store.ts'
+
+const content = contentDb()
 
 const NOW = '2026-10-12T10:00:00.000Z'
 
@@ -18,11 +20,11 @@ const pad = (n: number) => String(n).padStart(2, '0')
 
 describe('lookup(site).lookupMany', () => {
   it('answers 60 refs in the order asked, with null where there is no entry, in chunks under the limit', async () => {
-    const owner = await seedOwner(env.DB, siteKey('lookup-many'))
+    const owner = await seedOwner(content, siteKey('lookup-many'))
     const id = idFactory()
     const asked = Array.from({ length: 60 }, (_, i) => i + 1)
     await insertEntries(
-      env.DB,
+      content,
       owner,
       asked
         .filter((n) => n % 3 !== 0)
@@ -33,7 +35,7 @@ describe('lookup(site).lookupMany', () => {
           updatedAt: NOW,
         })),
     )
-    const { db, prepared, batches } = recordStatements(env.DB)
+    const { db, prepared, batches } = recordStatements(content)
     const store = createD1Store(db)
 
     const facts = await store
@@ -58,14 +60,14 @@ describe('lookup(site).lookupMany', () => {
   })
 
   it('answers each ref as many times as it was asked, and binds it once', async () => {
-    const owner = await seedOwner(env.DB, siteKey('lookup-dup'))
+    const owner = await seedOwner(content, siteKey('lookup-dup'))
     const id = idFactory()
-    await insertEntries(env.DB, owner, [
+    await insertEntries(content, owner, [
       { id: id('ent_a'), slug: 'a', updatedAt: NOW },
       { id: id('ent_b'), slug: 'b', updatedAt: NOW },
       { id: id('ent_c'), slug: 'c', updatedAt: NOW },
     ])
-    const { db, prepared } = recordStatements(env.DB)
+    const { db, prepared } = recordStatements(content)
     const ref = (slug: string) => ({ collection: 'blog', locale: 'en', slug })
 
     const facts = await createD1Store(db)
@@ -84,17 +86,17 @@ describe('lookup(site).lookupMany', () => {
   })
 
   it('asks nothing for no refs', async () => {
-    const owner = await seedOwner(env.DB, siteKey('lookup-none'))
-    const { db, prepared, batches } = recordStatements(env.DB)
+    const owner = await seedOwner(content, siteKey('lookup-none'))
+    const { db, prepared, batches } = recordStatements(content)
 
     expect(await createD1Store(db).lookup(owner.site).lookupMany([])).toEqual([])
     expect([prepared, batches]).toEqual([[], []])
   })
 
   it('finds an entry only by its whole key, and tells the status and the translation group', async () => {
-    const owner = await seedOwner(env.DB, siteKey('lookup-key'))
+    const owner = await seedOwner(content, siteKey('lookup-key'))
     const id = idFactory()
-    await insertEntries(env.DB, owner, [
+    await insertEntries(content, owner, [
       { id: id('ent_a'), slug: 'a', translationGroup: 'g', updatedAt: NOW },
       {
         id: id('ent_b'),
@@ -103,7 +105,7 @@ describe('lookup(site).lookupMany', () => {
         published: { revision: `rev_${id('ent_b')}`, sortKey: 'k', at: NOW },
       },
     ])
-    const store = createD1Store(env.DB)
+    const store = createD1Store(content)
 
     expect(
       await store.lookup(owner.site).lookupMany([
@@ -125,9 +127,9 @@ describe('lookup(site).lookupMany', () => {
 
 describe('lookup(site).translations', () => {
   it('lists the entries of a group of a collection, one per locale in order of locale, with their facts', async () => {
-    const owner = await seedOwner(env.DB, siteKey('lookup-group'))
+    const owner = await seedOwner(content, siteKey('lookup-group'))
     const id = idFactory()
-    await insertEntries(env.DB, owner, [
+    await insertEntries(content, owner, [
       {
         id: id('ent_pt'),
         locale: 'pt',
@@ -168,7 +170,7 @@ describe('lookup(site).translations', () => {
       },
       { id: id('ent_none'), locale: 'fr', slug: 'sans-groupe', updatedAt: NOW },
     ])
-    const lookup = createD1Store(env.DB).lookup(owner.site)
+    const lookup = createD1Store(content).lookup(owner.site)
 
     expect(await lookup.translations('blog', 'edge')).toEqual([
       {

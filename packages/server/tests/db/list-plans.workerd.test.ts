@@ -1,4 +1,3 @@
-import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { encodeCursor, type CursorPosition } from '../../src/db/cursor.ts'
@@ -7,12 +6,16 @@ import { createD1Store } from '../../src/db/index.ts'
 import { listEntriesQuery, listTranslationsQuery } from '../../src/db/reads.ts'
 import type { ListQuery } from '../../src/ports.ts'
 import { recordStatements, seedOwner, siteKey } from './support.ts'
+import { contentDb } from '../support/store.ts'
+
+const content = contentDb()
 
 const ENTRIES = 3 * 3 * 120
 
 async function seedCollections(site: string): Promise<void> {
-  await env.DB.prepare(
-    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120)
+  await content
+    .prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120)
       INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, translation_group,
         status, version, head_rev, published_rev, published_at, published_sort_key, created_at,
         updated_at)
@@ -26,7 +29,7 @@ async function seedCollections(site: string): Promise<void> {
       FROM n,
         (SELECT 'blog' AS collection UNION ALL SELECT 'docs' UNION ALL SELECT 'news') c,
         (SELECT 'en' AS locale UNION ALL SELECT 'es' UNION ALL SELECT 'pt') l`,
-  )
+    )
     .bind(site)
     .run()
 }
@@ -135,7 +138,8 @@ const TRANSLATIONS_ACCESS =
   'SEARCH entries USING INDEX entries_translation (site_id=? AND collection=? AND translation_group=?)'
 
 async function plan(statement: string, params: readonly unknown[]): Promise<string[]> {
-  const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${statement}`)
+  const { results } = await content
+    .prepare(`EXPLAIN QUERY PLAN ${statement}`)
     .bind(...params)
     .all<{ detail: string }>()
   return results.map((row) => row.detail)
@@ -152,7 +156,7 @@ let site = ''
 
 beforeAll(async () => {
   site = siteKey('plans')
-  await seedOwner(env.DB, site)
+  await seedOwner(content, site)
   await seedCollections(site)
 })
 
@@ -160,7 +164,7 @@ function describePlans(when: string) {
   describe(`the plan of a listing ${when}`, () => {
     it.each(SHAPES)('reads $name from its index, in order, with no sort', async (shape) => {
       const after = shape.after ?? null
-      const { sql, params } = listEntriesQuery(connect(env.DB), site, shape.query, after).toSQL()
+      const { sql, params } = listEntriesQuery(connect(content), site, shape.query, after).toSQL()
 
       for (const values of boundValues(params)) {
         const lines = await plan(sql, values)
@@ -174,7 +178,7 @@ function describePlans(when: string) {
       'reads the translations of a group in the %s view from the key of the group, in order of locale, with no sort',
       async (view) => {
         const { sql, params } = listTranslationsQuery(
-          connect(env.DB),
+          connect(content),
           site,
           'blog',
           'group-5',
@@ -194,7 +198,8 @@ function describePlans(when: string) {
 
 describe('the entries these plans are read on', () => {
   it('are 1,080, in three collections of three locales', async () => {
-    const count = await env.DB.prepare('SELECT count(*) AS n FROM entries WHERE site_id = ?')
+    const count = await content
+      .prepare('SELECT count(*) AS n FROM entries WHERE site_id = ?')
       .bind(site)
       .first<number>('n')
 
@@ -205,8 +210,8 @@ describe('the entries these plans are read on', () => {
 describe('listEntries and listTranslations', () => {
   it.each(SHAPES)('send the statement whose plan is read for $name', async (shape) => {
     const after = shape.after ?? null
-    const { sql } = listEntriesQuery(connect(env.DB), site, shape.query, after).toSQL()
-    const { db, prepared } = recordStatements(env.DB)
+    const { sql } = listEntriesQuery(connect(content), site, shape.query, after).toSQL()
+    const { db, prepared } = recordStatements(content)
 
     await createD1Store(db).listEntries(site, {
       ...shape.query,
@@ -219,8 +224,8 @@ describe('listEntries and listTranslations', () => {
   it.each(['head', 'published'] as const)(
     'send the statement whose plan is read for the translations of a group in the %s view',
     async (view) => {
-      const { sql } = listTranslationsQuery(connect(env.DB), site, 'blog', 'group-5', view).toSQL()
-      const { db, prepared } = recordStatements(env.DB)
+      const { sql } = listTranslationsQuery(connect(content), site, 'blog', 'group-5', view).toSQL()
+      const { db, prepared } = recordStatements(content)
 
       await createD1Store(db).listTranslations(site, 'blog', 'group-5', view)
 
@@ -233,13 +238,13 @@ describePlans('before ANALYZE')
 
 describe('ANALYZE', () => {
   beforeAll(async () => {
-    await env.DB.prepare('ANALYZE').run()
+    await content.prepare('ANALYZE').run()
   })
 
   it('gives the planner the statistics of the three indexes of the listings', async () => {
-    const { results } = await env.DB.prepare(
-      "SELECT idx FROM sqlite_stat1 WHERE tbl = 'entries' ORDER BY idx",
-    ).all<{ idx: string }>()
+    const { results } = await content
+      .prepare("SELECT idx FROM sqlite_stat1 WHERE tbl = 'entries' ORDER BY idx")
+      .all<{ idx: string }>()
 
     expect(results.map((row) => row.idx)).toEqual(
       expect.arrayContaining(['entries_head', 'entries_head_locale', 'entries_published']),

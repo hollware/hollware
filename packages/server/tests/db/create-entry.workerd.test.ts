@@ -1,5 +1,4 @@
 import { isId } from '@hollware/core'
-import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { createD1Store } from '../../src/db/index.ts'
@@ -14,6 +13,9 @@ import {
   storedTags,
   VERDICT,
 } from './support.ts'
+import { contentDb } from '../support/store.ts'
+
+const content = contentDb()
 
 const NOW = '2026-10-12T10:00:00.000Z'
 
@@ -28,8 +30,8 @@ async function created(answer: ReturnType<ContentStore['createEntry']>): Promise
 
 describe('createEntry', () => {
   it('saves a draft at version 1 with its first revision, its tags and its actor', async () => {
-    const owner = await seedOwner(env.DB, siteKey('create'))
-    const store = createD1Store(env.DB, { clock: fixedClock(NOW).clock })
+    const owner = await seedOwner(content, siteKey('create'))
+    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
     const markdown = '---\ntitle: Hello\n---\n\nHello world\n'
 
     const result = await store.createEntry(owner.site, {
@@ -84,7 +86,7 @@ describe('createEntry', () => {
     })
     expect(await store.findEntryById(owner.site, entry.id, 'head')).toEqual(result.view)
     expect(await store.findEntry(owner.site, HELLO, 'published')).toBeNull()
-    expect(await entryRow(env.DB, entry.id)).toEqual({
+    expect(await entryRow(content, entry.id)).toEqual({
       id: entry.id,
       site_id: owner.site,
       collection: 'blog',
@@ -106,7 +108,7 @@ describe('createEntry', () => {
       updated_at: NOW,
     })
     expect(
-      await env.DB.prepare('SELECT * FROM revisions WHERE id = ?').bind(revision.id).first(),
+      await content.prepare('SELECT * FROM revisions WHERE id = ?').bind(revision.id).first(),
     ).toEqual({
       id: revision.id,
       site_id: owner.site,
@@ -126,13 +128,13 @@ describe('createEntry', () => {
       created_at: NOW,
       updated_at: NOW,
     })
-    expect(await storedTags(env.DB, revision.id)).toEqual(['agents', 'news'])
-    expect(await countRows(env.DB, 'revision_tags', owner.site)).toBe(2)
+    expect(await storedTags(content, revision.id)).toEqual(['agents', 'news'])
+    expect(await countRows(content, 'revision_tags', owner.site)).toBe(2)
   })
 
   it('records an actor that is a user with no token, and one that is an OAuth client', async () => {
-    const owner = await seedOwner(env.DB, siteKey('create-actor'))
-    const store = createD1Store(env.DB, { clock: fixedClock(NOW).clock })
+    const owner = await seedOwner(content, siteKey('create-actor'))
+    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
     const user: Actor = { kind: 'user', userId: owner.actor.userId, tokenId: null, meta: null }
     const client: Actor = {
       kind: 'oauth_client',
@@ -160,9 +162,8 @@ describe('createEntry', () => {
     expect([first.revision.actor, second.revision.actor]).toEqual([user, client])
     expect((await store.findEntry(owner.site, HELLO, 'head'))?.revision.actor).toEqual(user)
     expect(
-      await env.DB.prepare(
-        'SELECT actor_kind, actor_token_id, actor_meta FROM revisions WHERE id = ?',
-      )
+      await content
+        .prepare('SELECT actor_kind, actor_token_id, actor_meta FROM revisions WHERE id = ?')
         .bind(second.revision.id)
         .first(),
     ).toEqual({
@@ -173,8 +174,8 @@ describe('createEntry', () => {
   })
 
   it('keeps the Markdown byte for byte, the odd characters included', async () => {
-    const owner = await seedOwner(env.DB, siteKey('create-bytes'))
-    const store = createD1Store(env.DB, { clock: fixedClock(NOW).clock })
+    const owner = await seedOwner(content, siteKey('create-bytes'))
+    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
     const markdown =
       '\uFEFF---\r\ntitle: Diseño 🚀\r\n---\r\n\r\nUna línea con espacios al final   \r\n\r\n\r\n'
 
@@ -188,15 +189,16 @@ describe('createEntry', () => {
 
     expect(revision.markdown).toBe(markdown)
     expect(
-      await env.DB.prepare('SELECT markdown FROM revisions WHERE id = ?')
+      await content
+        .prepare('SELECT markdown FROM revisions WHERE id = ?')
         .bind(revision.id)
         .first<string>('markdown'),
     ).toBe(markdown)
   })
 
   it('writes each tag once, sorted, however the revision listed them', async () => {
-    const owner = await seedOwner(env.DB, siteKey('create-tags'))
-    const store = createD1Store(env.DB, { clock: fixedClock(NOW).clock })
+    const owner = await seedOwner(content, siteKey('create-tags'))
+    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
 
     const { revision } = await created(
       store.createEntry(owner.site, {
@@ -207,12 +209,12 @@ describe('createEntry', () => {
     )
 
     expect(revision.tags).toEqual(['a', 'b', 'c'])
-    expect(await storedTags(env.DB, revision.id)).toEqual(['a', 'b', 'c'])
+    expect(await storedTags(content, revision.id)).toEqual(['a', 'b', 'c'])
   })
 
   it('keeps tags that need escaping in SQL and in JSON', async () => {
-    const owner = await seedOwner(env.DB, siteKey('create-escape'))
-    const store = createD1Store(env.DB, { clock: fixedClock(NOW).clock })
+    const owner = await seedOwner(content, siteKey('create-escape'))
+    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
 
     const { revision } = await created(
       store.createEntry(owner.site, {
@@ -226,13 +228,13 @@ describe('createEntry', () => {
 
     const sorted = ['a"b', 'back\\slash', 'emoji 🚀', "it's", 'línea\nnueva']
     expect(revision.tags).toEqual(sorted)
-    expect(await storedTags(env.DB, revision.id)).toEqual(sorted)
+    expect(await storedTags(content, revision.id)).toEqual(sorted)
     expect((await store.findEntry(owner.site, HELLO, 'head'))?.revision.tags).toEqual(sorted)
   })
 
   it('saves 150 tags, in as many statements as the limit of bound values needs', async () => {
-    const owner = await seedOwner(env.DB, siteKey('create-150'))
-    const store = createD1Store(env.DB, { clock: fixedClock(NOW).clock })
+    const owner = await seedOwner(content, siteKey('create-150'))
+    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
     const tags = Array.from({ length: 150 }, (_, i) => `tag-${String(i).padStart(3, '0')}`)
 
     const { revision } = await created(
@@ -244,33 +246,32 @@ describe('createEntry', () => {
     )
 
     expect(revision.tags).toEqual(tags)
-    expect(await storedTags(env.DB, revision.id)).toEqual(tags)
+    expect(await storedTags(content, revision.id)).toEqual(tags)
     expect((await store.findEntry(owner.site, HELLO, 'head'))?.revision.tags).toEqual(tags)
   })
 
   it('writes the entry, its revision and its tags in one batch: a revision that fails leaves no entry', async () => {
-    const owner = await seedOwner(env.DB, siteKey('create-atomic'))
-    const store = createD1Store(env.DB, { clock: fixedClock(NOW).clock })
-    const nobody = { ...owner.actor, userId: 'usr_not_a_user' }
+    const owner = await seedOwner(content, siteKey('create-atomic'))
+    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
 
     await expect(
       store.createEntry(owner.site, {
         ...HELLO,
         translationGroup: null,
-        revision: newRevision(nobody, { tags: ['a'] }),
+        revision: newRevision(owner.actor, { wordCount: -1, tags: ['a'] }),
       }),
-    ).rejects.toThrow('FOREIGN KEY constraint failed')
+    ).rejects.toThrow('CHECK constraint failed: revisions_word_count')
 
-    expect(await countRows(env.DB, 'entries', owner.site)).toBe(0)
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(0)
-    expect(await countRows(env.DB, 'revision_tags', owner.site)).toBe(0)
+    expect(await countRows(content, 'entries', owner.site)).toBe(0)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(0)
+    expect(await countRows(content, 'revision_tags', owner.site)).toBe(0)
   })
 })
 
 describe('createEntry for a slug or a translation that is taken', () => {
   it('answers taken by the entry that holds the slug, and writes nothing', async () => {
-    const owner = await seedOwner(env.DB, siteKey('create-slug'))
-    const store = createD1Store(env.DB, { clock: fixedClock(NOW).clock })
+    const owner = await seedOwner(content, siteKey('create-slug'))
+    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
     const first = await created(
       store.createEntry(owner.site, {
         ...HELLO,
@@ -286,17 +287,17 @@ describe('createEntry for a slug or a translation that is taken', () => {
     })
 
     expect(again).toEqual({ outcome: 'taken', field: 'slug', by: first.entry.id })
-    expect(await countRows(env.DB, 'entries', owner.site)).toBe(1)
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(1)
-    expect(await countRows(env.DB, 'revision_tags', owner.site)).toBe(1)
+    expect(await countRows(content, 'entries', owner.site)).toBe(1)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(1)
+    expect(await countRows(content, 'revision_tags', owner.site)).toBe(1)
     expect((await store.findEntryById(owner.site, first.entry.id, 'head'))?.revision.markdown).toBe(
       first.revision.markdown,
     )
   })
 
   it('answers taken by the entry that holds the translation, and writes nothing', async () => {
-    const owner = await seedOwner(env.DB, siteKey('create-group'))
-    const store = createD1Store(env.DB, { clock: fixedClock(NOW).clock })
+    const owner = await seedOwner(content, siteKey('create-group'))
+    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
     const first = await created(
       store.createEntry(owner.site, {
         ...HELLO,
@@ -313,14 +314,14 @@ describe('createEntry for a slug or a translation that is taken', () => {
     })
 
     expect(again).toEqual({ outcome: 'taken', field: 'translationGroup', by: first.entry.id })
-    expect(await countRows(env.DB, 'entries', owner.site)).toBe(1)
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(1)
-    expect(await countRows(env.DB, 'revision_tags', owner.site)).toBe(0)
+    expect(await countRows(content, 'entries', owner.site)).toBe(1)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(1)
+    expect(await countRows(content, 'revision_tags', owner.site)).toBe(0)
   })
 
   it('reports the slug first when it and the translation are both taken, by different entries', async () => {
-    const owner = await seedOwner(env.DB, siteKey('create-both'))
-    const store = createD1Store(env.DB, { clock: fixedClock(NOW).clock })
+    const owner = await seedOwner(content, siteKey('create-both'))
+    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
     const bySlug = await created(
       store.createEntry(owner.site, {
         ...HELLO,
@@ -347,8 +348,8 @@ describe('createEntry for a slug or a translation that is taken', () => {
   })
 
   it('lets the same slug, or the same translation group, live in another locale or collection, and entries with no group share none', async () => {
-    const owner = await seedOwner(env.DB, siteKey('create-free'))
-    const store = createD1Store(env.DB, { clock: fixedClock(NOW).clock })
+    const owner = await seedOwner(content, siteKey('create-free'))
+    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
     const make = (
       ref: { collection: string; locale: string; slug: string },
       group: string | null,
@@ -369,12 +370,12 @@ describe('createEntry for a slug or a translation that is taken', () => {
     ]
 
     expect(results.map((result) => result.outcome)).toEqual(Array(6).fill('saved'))
-    expect(await countRows(env.DB, 'entries', owner.site)).toBe(6)
+    expect(await countRows(content, 'entries', owner.site)).toBe(6)
   })
 
   it('answers saved to one of two creates that race for a slug, and taken, by the winner, to the other', async () => {
-    const owner = await seedOwner(env.DB, siteKey('create-race'))
-    const store = createD1Store(env.DB, { clock: fixedClock(NOW).clock })
+    const owner = await seedOwner(content, siteKey('create-race'))
+    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
     const make = (markdown: string) =>
       store.createEntry(owner.site, {
         ...HELLO,
@@ -390,11 +391,11 @@ describe('createEntry for a slug or a translation that is taken', () => {
       throw new Error(`Not one of each: ${JSON.stringify(results)}`)
     }
     expect(loser).toEqual({ outcome: 'taken', field: 'slug', by: winner.view.entry.id })
-    expect(await countRows(env.DB, 'entries', owner.site)).toBe(1)
-    expect(await countRows(env.DB, 'revisions', owner.site)).toBe(1)
-    expect(await storedTags(env.DB, winner.view.revision.id)).toEqual([
+    expect(await countRows(content, 'entries', owner.site)).toBe(1)
+    expect(await countRows(content, 'revisions', owner.site)).toBe(1)
+    expect(await storedTags(content, winner.view.revision.id)).toEqual([
       winner.view.revision.markdown,
     ])
-    expect(await countRows(env.DB, 'revision_tags', owner.site)).toBe(1)
+    expect(await countRows(content, 'revision_tags', owner.site)).toBe(1)
   })
 })

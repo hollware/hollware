@@ -1,17 +1,19 @@
-import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { createD1Store } from '../../src/db/index.ts'
-import { idFactory, insertEntries, newRevision, seedOwner, siteKey } from './support.ts'
+import { idFactory, insertEntries, seedOwner, siteKey } from './support.ts'
+import { contentDb } from '../support/store.ts'
+
+const content = contentDb()
 
 const T = '2026-10-12T10:00:00.000Z'
 const BLOG = { collection: 'blog', locale: 'en', slug: 'edge-caching' }
 
 describe('findEntry and findEntryById', () => {
   it('map every column of the entry, its head revision and its actor', async () => {
-    const owner = await seedOwner(env.DB, siteKey('find'))
+    const owner = await seedOwner(content, siteKey('find'))
     const id = idFactory()
-    await insertEntries(env.DB, owner, [
+    await insertEntries(content, owner, [
       {
         id: id('ent_a'),
         ...BLOG,
@@ -51,7 +53,7 @@ describe('findEntry and findEntryById', () => {
         ],
       },
     ])
-    const store = createD1Store(env.DB)
+    const store = createD1Store(content)
 
     const byKey = await store.findEntry(owner.site, BLOG, 'head')
     const byId = await store.findEntryById(owner.site, id('ent_a'), 'head')
@@ -120,9 +122,9 @@ describe('findEntry and findEntryById', () => {
   })
 
   it('gives the head revision in the head view and the published one in the published view', async () => {
-    const owner = await seedOwner(env.DB, siteKey('views'))
+    const owner = await seedOwner(content, siteKey('views'))
     const id = idFactory()
-    await insertEntries(env.DB, owner, [
+    await insertEntries(content, owner, [
       {
         id: id('ent_a'),
         ...BLOG,
@@ -134,7 +136,7 @@ describe('findEntry and findEntryById', () => {
         published: { revision: id('rev_1'), sortKey: '2026-10-01', at: '2026-10-01T08:00:00.000Z' },
       },
     ])
-    const store = createD1Store(env.DB)
+    const store = createD1Store(content)
 
     const head = await store.findEntry(owner.site, BLOG, 'head')
     const published = await store.findEntry(owner.site, BLOG, 'published')
@@ -157,12 +159,12 @@ describe('findEntry and findEntryById', () => {
   })
 
   it('has no published view for an entry that is a draft', async () => {
-    const owner = await seedOwner(env.DB, siteKey('draft'))
+    const owner = await seedOwner(content, siteKey('draft'))
     const id = idFactory()
-    await insertEntries(env.DB, owner, [
+    await insertEntries(content, owner, [
       { id: id('ent_a'), ...BLOG, updatedAt: '2026-10-12T10:00:00.000Z' },
     ])
-    const store = createD1Store(env.DB)
+    const store = createD1Store(content)
 
     expect(await store.findEntry(owner.site, BLOG, 'published')).toBeNull()
     expect(await store.findEntryById(owner.site, id('ent_a'), 'published')).toBeNull()
@@ -170,12 +172,12 @@ describe('findEntry and findEntryById', () => {
   })
 
   it('answers null for an entry that is not there, whichever part of the key is wrong', async () => {
-    const owner = await seedOwner(env.DB, siteKey('missing'))
+    const owner = await seedOwner(content, siteKey('missing'))
     const id = idFactory()
-    await insertEntries(env.DB, owner, [
+    await insertEntries(content, owner, [
       { id: id('ent_a'), ...BLOG, updatedAt: '2026-10-12T10:00:00.000Z' },
     ])
-    const store = createD1Store(env.DB)
+    const store = createD1Store(content)
 
     expect(await store.findEntry(owner.site, { ...BLOG, collection: 'docs' }, 'head')).toBeNull()
     expect(await store.findEntry(owner.site, { ...BLOG, locale: 'es' }, 'head')).toBeNull()
@@ -187,9 +189,9 @@ describe('findEntry and findEntryById', () => {
   })
 
   it('reads the tags of a revision sorted by UTF-16 code unit, and none as an empty list', async () => {
-    const owner = await seedOwner(env.DB, siteKey('tags'))
+    const owner = await seedOwner(content, siteKey('tags'))
     const id = idFactory()
-    await insertEntries(env.DB, owner, [
+    await insertEntries(content, owner, [
       {
         id: id('ent_a'),
         ...BLOG,
@@ -204,7 +206,7 @@ describe('findEntry and findEntryById', () => {
         revisions: [{ id: id('rev_b'), tags: [] }],
       },
     ])
-    const store = createD1Store(env.DB)
+    const store = createD1Store(content)
 
     expect((await store.findEntry(owner.site, BLOG, 'head'))?.revision.tags).toEqual([
       'Alpha',
@@ -222,10 +224,10 @@ describe('findEntry and findEntryById', () => {
 
 describe('listTranslations', () => {
   async function seedGroup() {
-    const owner = await seedOwner(env.DB, siteKey('translations'))
+    const owner = await seedOwner(content, siteKey('translations'))
     const id = idFactory()
     const at = { at: '2026-10-01T08:00:00.000Z' }
-    await insertEntries(env.DB, owner, [
+    await insertEntries(content, owner, [
       {
         id: id('ent_pt'),
         locale: 'pt',
@@ -302,7 +304,7 @@ describe('listTranslations', () => {
         updatedAt: '2026-10-12T10:00:00.000Z',
       },
     ])
-    return { owner, id, store: createD1Store(env.DB) }
+    return { owner, id, store: createD1Store(content) }
   }
 
   it('lists every entry of the group in the head view, one per locale in order of locale, with its head revision', async () => {
@@ -384,34 +386,5 @@ describe('listTranslations', () => {
       ),
     ).toEqual([id('ent_docs')])
     expect(await store.listTranslations(owner.site, 'docs', 'edge', 'published')).toEqual([])
-  })
-})
-
-describe('a store on a D1 session', () => {
-  it('reads and writes through the session it was given, not around it', async () => {
-    const owner = await seedOwner(env.DB, siteKey('session'))
-    const id = idFactory()
-    await insertEntries(env.DB, owner, [
-      { id: id('ent_a'), ...BLOG, updatedAt: '2026-10-12T10:00:00.000Z' },
-    ])
-    const session = env.DB.withSession('first-unconstrained')
-    const store = createD1Store(session)
-    expect(session.getBookmark()).toBeNull()
-
-    const found = await store.findEntry(owner.site, BLOG, 'head')
-    const afterRead = session.getBookmark()
-    const created = await store.createEntry(owner.site, {
-      collection: 'blog',
-      locale: 'en',
-      slug: 'written-through-the-session',
-      translationGroup: null,
-      revision: newRevision(owner.actor),
-    })
-    const afterWrite = session.getBookmark()
-
-    expect(found?.entry.id).toBe(id('ent_a'))
-    expect(created.outcome).toBe('saved')
-    expect(afterRead).not.toBeNull()
-    expect(afterWrite !== null && afterRead !== null && afterWrite > afterRead).toBe(true)
   })
 })

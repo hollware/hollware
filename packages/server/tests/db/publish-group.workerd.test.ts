@@ -1,18 +1,20 @@
-import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { createD1Store } from '../../src/db/index.ts'
 import type { PublishWrite } from '../../src/ports.ts'
 import { seedSite, type SeededEntry, type SeededSite } from '../support/sites.ts'
 import { fixedClock, VERDICT } from './support.ts'
+import { contentDb } from '../support/store.ts'
+
+const content = contentDb()
 
 const NOW = '2026-10-14T10:00:00.000Z'
 
 async function seeded() {
-  const site = await seedSite(env.DB, `group-${crypto.randomUUID()}`)
+  const site = await seedSite(content, `group-${crypto.randomUUID()}`)
   const [english, , draft] = site.entries
   if (english === undefined || draft === undefined) throw new Error('seedSite changed')
-  return { site, english, draft, store: createD1Store(env.DB, { clock: fixedClock(NOW).clock }) }
+  return { site, english, draft, store: createD1Store(content, { clock: fixedClock(NOW).clock }) }
 }
 
 function write(site: SeededSite, entry: SeededEntry, expectedVersion = 1): PublishWrite {
@@ -27,14 +29,12 @@ function write(site: SeededSite, entry: SeededEntry, expectedVersion = 1): Publi
 }
 
 async function state(site: string) {
-  const entries = await env.DB.prepare(
-    'SELECT slug, status, version FROM entries WHERE site_id = ?1 ORDER BY slug',
-  )
+  const entries = await content
+    .prepare('SELECT slug, status, version FROM entries WHERE site_id = ?1 ORDER BY slug')
     .bind(site)
     .all()
-  const publications = await env.DB.prepare(
-    'SELECT count(*) AS n FROM publications WHERE site_id = ?1',
-  )
+  const publications = await content
+    .prepare('SELECT count(*) AS n FROM publications WHERE site_id = ?1')
     .bind(site)
     .first<{ n: number }>()
   return { entries: entries.results, publications: publications?.n }
