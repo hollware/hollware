@@ -15,7 +15,7 @@ import type { McpEndpoint } from './mcp/types.ts'
 import type { Handlers } from './ops/types.ts'
 import type { Actor, Clock } from './ports.ts'
 import { connect } from './db/d1.ts'
-import { contentStore } from './site/content.ts'
+import { contentStore, siteDb } from './site/content.ts'
 import { dropExpired } from './identity/store.ts'
 import { createAuditLog, dropExpiredLines, systemActor, type AuditActor } from './audit/log.ts'
 import type { DeliveryDeps } from './events/deliver.ts'
@@ -93,7 +93,8 @@ export function createHollwareWith(
     return value ?? undefined
   }
   const deliveryDeps = (env: HollwareEnv, site: ResolvedSite): DeliveryDeps => ({
-    db: connect(env.DB),
+    db: connect(siteDb(env, registry.placement(site.key), site.key)),
+    people: connect(env.DB),
     site,
     clock,
     fetch: (request) => fetch(request),
@@ -200,7 +201,12 @@ export function createHollwareWith(
         const requestId = `queue_${crypto.randomUUID()}`
         writeLog({ kind: 'event_abandoned', requestId, site: site.key, event })
         if (site.agents.length > 0) {
-          await failAgentRuns(connect(env.DB), clock, site.key, event)
+          await failAgentRuns(
+            connect(siteDb(env, registry.placement(site.key), site.key)),
+            clock,
+            site.key,
+            event,
+          )
         }
         await createAuditLog({
           db: env.DB,

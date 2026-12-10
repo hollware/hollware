@@ -6,6 +6,7 @@ import { withPeople } from '../../src/db/store.ts'
 import type { Clock, ContentStore } from '../../src/ports.ts'
 import type { D1Like } from '../../src/db/index.ts'
 import type { SiteStore } from '../../src/site/object.ts'
+import type { PlacementOf } from '../../src/site/content.ts'
 import { remoteSiteStore } from '../../src/site/remote.ts'
 import { d1Over, executeIn } from '../../src/site/sql.ts'
 import { outsideTheSite, siteOnly, tablesNamedIn } from './site-only.ts'
@@ -149,3 +150,5 @@ export function contentDb(): D1Database {
   if (env.STORE_BACKEND !== 'site') return env.DB
   return routedTo(env.DB, siteSql('tests:content'))
 }
+
+export const testPlacement: PlacementOf = () => (env.STORE_BACKEND === 'site' ? 'site' : 'd1')

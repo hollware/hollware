@@ -2,7 +2,7 @@ import type { ResolvedSite } from '@hollware/core'
 import { analyticsSourcesOf } from '../analytics/env.ts'
 import { backupsOf } from '../backup/run.ts'
 import { connect } from '../db/d1.ts'
-import { contentStore, type PlacementOf } from '../site/content.ts'
+import { contentStore, siteDb, type PlacementOf } from '../site/content.ts'
 import { enqueue } from '../events/run.ts'
 import type { HollwareEnv } from '../index.ts'
 import type { McpCall } from '../mcp/types.ts'
@@ -58,11 +58,15 @@ export function operationContext(
     clock,
     notify: (ids) => {
       executionCtx.waitUntil(
-        enqueue({ queue: env.EVENTS, db: connect(env.DB), site: site.key, ids, clock }).catch(
-          (error: unknown) => {
-            log({ kind: 'enqueue_failed', requestId, message: String(error) })
-          },
-        ),
+        enqueue({
+          queue: env.EVENTS,
+          db: connect(siteDb(env, deps.placement(site.key), site.key)),
+          site: site.key,
+          ids,
+          clock,
+        }).catch((error: unknown) => {
+          log({ kind: 'enqueue_failed', requestId, message: String(error) })
+        }),
       )
     },
     semantic: semanticOfEnv(env),

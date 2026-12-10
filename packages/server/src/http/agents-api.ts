@@ -1,5 +1,6 @@
 import { newId } from '@hollware/core'
 import { removeMember } from '../identity/people.ts'
+import type { D1Like } from '../db/d1.ts'
 
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const NAME_MAX = 64
@@ -115,7 +116,7 @@ export async function removeAgent(
   return json({ outcome: 'removed' })
 }
 
-export async function agentDeliveries(db: D1Database, site: string): Promise<Response> {
+export async function agentDeliveries(db: D1Like, site: string): Promise<Response> {
   const { results } = await db
     .prepare(
       `SELECT d.event_id AS event, o.kind AS kind, substr(d.subscriber, 7) AS agent,

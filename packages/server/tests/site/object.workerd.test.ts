@@ -33,6 +33,18 @@ it('answers only about the site it holds', async () => {
   await expect(asked('object-held')).resolves.toBeNull()
 })
 
+it('runs statements only once it holds a site', async () => {
+  const stub = env.SITES.get(env.SITES.idFromName('object-run'))
+  const run = () =>
+    runInDurableObject(stub, (store: SiteStore) =>
+      store.run([{ query: 'SELECT count(*) AS n FROM entries', params: [] }]),
+    )
+
+  await expect(run()).rejects.toThrow('The store of no site is asked to run statements')
+  await runInDurableObject(stub, (store: SiteStore) => store.putSite(siteRow('object-run')))
+  await expect(run()).resolves.toMatchObject([{ columns: ['n'], rows: [[0]] }])
+})
+
 it('builds the schema of a site once, however often it starts', async () => {
   const stub = env.SITES.get(env.SITES.idFromName('object-schema'))
   const versions = await runInDurableObject(stub, async (_: SiteStore, state) => {

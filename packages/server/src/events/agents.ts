@@ -48,7 +48,7 @@ async function mintGrant(
   const token = generateAgentGrant()
   const id = newId('agt')
   const expiresAt = new Date(now.getTime() + AGENT_GRANT_TTL_MINUTES * MINUTE_MS).toISOString()
-  await deps.db.insert(agentGrants).values({
+  await deps.people.insert(agentGrants).values({
     id,
     siteId: deps.site.key,
     userId: agent.member,
@@ -77,7 +77,7 @@ async function mintGrant(
 
 async function revokeGrant(deps: DeliveryDeps, id: string): Promise<void> {
   const now = deps.clock.now().toISOString()
-  await deps.db
+  await deps.people
     .update(agentGrants)
     .set({ revokedAt: now, updatedAt: now })
     .where(and(eq(agentGrants.siteId, deps.site.key), eq(agentGrants.id, id)))
@@ -136,7 +136,7 @@ export async function deliverToAgent(
   if (deps.publicUrl === undefined || deps.publicUrl === '') {
     throw new Error('HOLLWARE_PUBLIC_URL is not set, so no agent can be told where to act')
   }
-  if (!(await isAgentMember(deps.db, deps.site.key, agent.member))) {
+  if (!(await isAgentMember(deps.people, deps.site.key, agent.member))) {
     throw new Error(
       `the agent ${agent.name} names ${agent.member}, which is no agent member of the site`,
     )
