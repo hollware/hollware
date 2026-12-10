@@ -11,6 +11,8 @@ const STARTER = `{
   "assets": { "directory": "node_modules/@hollware/admin/dist/client" },
   "vars": { "HOLLWARE_PUBLIC_URL": "http://localhost:5199" },
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }],
   "r2_buckets": [
     { "binding": "MEDIA", "bucket_name": "my-hollware-media" },
     { "binding": "BACKUPS", "bucket_name": "my-hollware-backups" },
@@ -59,6 +61,7 @@ describe('hollware doctor', () => {
         'ok    HOLLWARE_PUBLIC_URL is http://localhost:5199',
         'ok    the D1 binding "DB" has 1 migrations',
         'ok    the KV binding "OAUTH_KV" is there',
+        'ok    the Durable Object binding "SITES" holds a SiteStore for each site',
         'ok    the R2 bucket "MEDIA" keeps the images of the sites',
         'ok    the R2 bucket "BACKUPS" keeps the daily backups, apart from the images',
         'ok    the Images binding "IMAGES" converts each image once, by the media setting of its site',
@@ -129,6 +132,8 @@ describe('hollware doctor', () => {
       '      Add it to d1_databases in wrangler.jsonc, as the starter has it.',
       'FAIL  there is no KV binding "OAUTH_KV", which the OAuth server needs',
       '      Add { "binding": "OAUTH_KV" } to kv_namespaces in wrangler.jsonc.',
+      'FAIL  there is no Durable Object binding "SITES" of the class SiteStore, where each site keeps its content',
+      '      Add "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] } and "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }] to wrangler.jsonc, and export { SiteStore } from \'@hollware/server\' in the main module, as the starter has them.',
       'FAIL  there is no R2 bucket "MEDIA", so upload_asset answers unavailable',
       '      Add { "binding": "MEDIA", "bucket_name": "<name>-media" } to r2_buckets in wrangler.jsonc; hollware deploy creates the bucket.',
       'ok    there is no R2 bucket "BACKUPS": the daily backups share the bucket of the images (add { "binding": "BACKUPS", "bucket_name": "<name>-backups" } to r2_buckets to keep them apart)',
@@ -144,7 +149,36 @@ describe('hollware doctor', () => {
       'ok    the local database has every migration',
       'ok    the local database has an owner',
     ])
-    expect(err).toEqual(['hollware doctor: 9 problems to fix.'])
+    expect(err).toEqual(['hollware doctor: 10 problems to fix.'])
+  })
+
+  it('says when SITES is bound to another class or script, or SiteStore has no SQLite migration', async () => {
+    const answers = []
+    for (const config of [
+      STARTER.replace('"class_name": "SiteStore"', '"class_name": "Other"'),
+      STARTER.replace('"class_name": "SiteStore"', '"class_name": "SiteStore", "script_name": "x"'),
+      STARTER.replace(
+        '"new_sqlite_classes": ["SiteStore"]',
+        '"new_sqlite_classes": ["Other"], "new_classes": ["SiteStore"]',
+      ),
+    ]) {
+      const wrangler = fakeWrangler(ok(NONE_PENDING), d1([{ id: 'usr_1' }]))
+      const cwd = temp.make({ 'wrangler.jsonc': config, ...INSTALLED })
+      const { code, out } = await run(['doctor'], { cwd, wrangler: wrangler.run })
+      answers.push([code, ...(out[0]?.split('\n').filter((line) => line.startsWith('FAIL')) ?? [])])
+    }
+
+    expect(answers).toEqual([
+      [
+        1,
+        'FAIL  there is no Durable Object binding "SITES" of the class SiteStore, where each site keeps its content',
+      ],
+      [
+        1,
+        'FAIL  there is no Durable Object binding "SITES" of the class SiteStore, where each site keeps its content',
+      ],
+      [1, 'FAIL  no migration of wrangler.jsonc makes SiteStore a class with SQLite storage'],
+    ])
   })
 
   it('says when the events queue has a producer but nothing here consumes it', async () => {

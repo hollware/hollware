@@ -13,6 +13,8 @@
     "HOLLWARE_PUBLIC_URL": "http://127.0.0.1:8790",
   },
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+  "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }],
   "d1_databases": [
     {
       "binding": "DB",

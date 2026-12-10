@@ -27,6 +27,34 @@ function bindsOAuthKv(bindings: Record<string, unknown>): boolean {
   )
 }
 
+function bindsSites(bindings: Record<string, unknown>): boolean {
+  const objects = bindings.durable_objects
+  return (
+    isRecord(objects) &&
+    Array.isArray(objects.bindings) &&
+    objects.bindings.some(
+      (binding) =>
+        isRecord(binding) &&
+        binding.name === 'SITES' &&
+        binding.class_name === 'SiteStore' &&
+        binding.script_name === undefined,
+    )
+  )
+}
+
+function migratesSiteStore(config: Record<string, unknown>): boolean {
+  const migrations = config.migrations
+  return (
+    Array.isArray(migrations) &&
+    migrations.some(
+      (migration) =>
+        isRecord(migration) &&
+        Array.isArray(migration.new_sqlite_classes) &&
+        migration.new_sqlite_classes.includes('SiteStore'),
+    )
+  )
+}
+
 function triggersCron(bindings: Record<string, unknown>): boolean {
   const triggers = bindings.triggers
   return isRecord(triggers) && Array.isArray(triggers.crons) && triggers.crons.length > 0
@@ -96,6 +124,12 @@ export function checkWranglerFlags(input: WranglerFlagsInput): Violation[] {
           isRecord(bindings) && bindsHollware(bindings) ? [[`env.${name}`, bindings]] : [],
         ),
       ]
+      if (!migratesSiteStore(parsed.value)) {
+        report(
+          'sites',
+          '"migrations" must make SiteStore a class with SQLite storage ("new_sqlite_classes"): each site keeps its content in a SiteStore',
+        )
+      }
       const excused = input.workersWithoutEvents.includes(config.path)
       const lacksEvents = places.some(
         ([, bindings]) => !triggersCron(bindings) || !consumesWithDeadLetters(bindings),
@@ -112,6 +146,12 @@ export function checkWranglerFlags(input: WranglerFlagsInput): Violation[] {
           report(
             'oauth',
             `${place} must bind a KV namespace as "OAUTH_KV": the OAuth server keeps its clients, grants and tokens there`,
+          )
+        }
+        if (!bindsSites(bindings)) {
+          report(
+            'sites',
+            `${place} must bind the Durable Object class SiteStore of its own script as "SITES": each site keeps its content in one`,
           )
         }
         if (excused) continue

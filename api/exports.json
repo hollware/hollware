@@ -558,6 +558,7 @@
       "SearchQuery": "type",
       "Semantic": "type",
       "SiblingsRef": "type",
+      "SiteStore": "value",
       "StoredAgentRun": "type",
       "StoredEntry": "type",
       "StoredFile": "type",

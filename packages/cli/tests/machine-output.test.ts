@@ -249,6 +249,13 @@ describe('--json', () => {
         fix: 'Add { "binding": "OAUTH_KV" } to kv_namespaces in wrangler.jsonc.',
       },
       {
+        name: 'sites-binding',
+        ok: false,
+        message:
+          'there is no Durable Object binding "SITES" of the class SiteStore, where each site keeps its content',
+        fix: 'Add "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] } and "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }] to wrangler.jsonc, and export { SiteStore } from \'@hollware/server\' in the main module, as the starter has them.',
+      },
+      {
         name: 'media-bucket',
         ok: false,
         message: 'there is no R2 bucket "MEDIA", so upload_asset answers unavailable',
@@ -310,6 +317,8 @@ describe('--json', () => {
   "assets": { "directory": "node_modules/@hollware/admin/dist/client" },
   "vars": { "HOLLWARE_PUBLIC_URL": "http://localhost:5199" },
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }],
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "x-media" }],
   "triggers": { "crons": ["* * * * *"] },
   "queues": {
