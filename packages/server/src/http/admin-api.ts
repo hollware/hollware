@@ -34,7 +34,7 @@ import { failedDeliveries, sendAgain, type FailedDelivery } from '../db/events.t
 import { purgeEntry } from '../db/purge.ts'
 import { entryPath } from '../ops/event.ts'
 import { enqueue } from '../events/run.ts'
-import { contentStore, type PlacementOf } from '../site/content.ts'
+import { contentStore, siteDb, type PlacementOf } from '../site/content.ts'
 import { editorById, leavePresence, touchPresence } from '../db/presence.ts'
 import { collectionOfEntry } from '../ops/collections.ts'
 import { processFor } from '../ops/draft.ts'
@@ -1099,7 +1099,12 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
 
   app.get(
     '/v1/admin/agents/deliveries',
-    admin(null, async (c, person) => agentsApi.agentDeliveries(c.env.DB, person.site)),
+    admin(null, async (c, person) =>
+      agentsApi.agentDeliveries(
+        siteDb(c.env, options.placement(person.site), person.site),
+        person.site,
+      ),
+    ),
   )
 
   app.get(
@@ -1113,7 +1118,11 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
   app.get(
     '/v1/admin/deliveries',
     admin(null, async (c, person) => {
-      const rows = await failedDeliveries(connect(c.env.DB), person.site, DELIVERIES_PAGE)
+      const rows = await failedDeliveries(
+        connect(siteDb(c.env, options.placement(person.site), person.site)),
+        person.site,
+        DELIVERIES_PAGE,
+      )
       return json({ deliveries: rows.map(deliveryView) })
     }),
   )
@@ -1123,7 +1132,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
     admin('event.retry', async (c, person, note) => {
       const id = c.req.param('id') ?? ''
       note.target = { type: 'event', id }
-      const db = connect(c.env.DB)
+      const db = connect(siteDb(c.env, options.placement(person.site), person.site))
       if (!(await sendAgain(db, person.site, id, options.clock.now().toISOString()))) {
         return refused(
           'This site has no event with a delivery that failed under that id.',

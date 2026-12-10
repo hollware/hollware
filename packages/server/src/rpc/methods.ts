@@ -50,7 +50,7 @@ const UNCACHED_METHODS: ReadonlySet<string> = new Set(['search'])
 
 export type RpcEnv = Pick<
   HollwareEnv,
-  'DB' | 'AI' | 'VECTORIZE' | 'HOLLWARE_SECRET' | 'MEDIA' | 'IMAGES'
+  'DB' | 'SITES' | 'AI' | 'VECTORIZE' | 'HOLLWARE_SECRET' | 'MEDIA' | 'IMAGES'
 > &
   Partial<Pick<HollwareEnv, 'HOLLWARE_PUBLIC_URL'>>
 

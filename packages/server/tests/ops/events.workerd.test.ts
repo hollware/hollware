@@ -43,6 +43,7 @@ function network(statuses: Record<string, number> = {}) {
 function deps(world: World, fetch: DeliveryDeps['fetch']): DeliveryDeps {
   return {
     db: connect(world.db),
+    people: connect(env.DB),
     site: withEvents(world.tenant.site),
     clock: world.time.clock,
     fetch,

@@ -17,7 +17,7 @@ import type { ImageConverter, ImageInfo, Media } from '../../src/ports.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { agent, blogPost, warmUpComark } from './support.ts'
 import { createPost, newWorld, publishPost, type World } from './world.ts'
-import { ALL_IN_D1 } from '../../src/site/content.ts'
+import { testPlacement } from '../support/store.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -726,7 +726,7 @@ describe('asset references in reads', () => {
     const secret = 's'.repeat(32)
     const rpc = createRpc(
       {
-        placement: ALL_IN_D1,
+        placement: testPlacement,
         sites: new Map([[world.tenant.key, world.tenant.site]]),
         handlers,
         clock: world.time.clock,
@@ -734,6 +734,7 @@ describe('asset references in reads', () => {
       },
       {
         DB: env.DB,
+        SITES: env.SITES,
         MEDIA: env.MEDIA,
         HOLLWARE_SECRET: secret,
         HOLLWARE_PUBLIC_URL: 'https://cms.example.com',

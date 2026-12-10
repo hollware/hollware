@@ -1,11 +1,12 @@
+import { newId } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { handlers } from '../../src/ops/index.ts'
-import { contentStore } from '../../src/site/content.ts'
+import { contentStore, siteDb } from '../../src/site/content.ts'
 import { seedToken } from '../auth/support.ts'
 import { adminPerson, call } from '../http/admin-session.ts'
-import { boot, SITE_KEY } from '../http/support.ts'
+import { boot, CONFIG, NOW, SITE_KEY } from '../http/support.ts'
 import { siteSql } from '../support/store.ts'
 
 const LATER = '2026-10-13T12:05:00.000Z'
@@ -14,10 +15,28 @@ const MARKDOWN = '---\ntitle: On its object\n---\n\nKept by the site.\n'
 
 type Booted = ReturnType<typeof boot>
 
-async function onItsObject(): Promise<{ worker: Booted; token: string }> {
+interface Queued {
+  readonly site: string
+  readonly id: string
+}
+
+async function onItsObject(
+  config = CONFIG,
+  more: Record<string, unknown> = {},
+): Promise<{ worker: Booted; token: string; queued: Queued[] }> {
+  const queued: Queued[] = []
   const worker = boot({
+    config,
     handlers,
-    bindings: { SITES: env.SITES },
+    bindings: {
+      ...more,
+      SITES: env.SITES,
+      EVENTS: {
+        sendBatch: async (messages: Iterable<{ readonly body: Queued }>) => {
+          for (const message of messages) queued.push(message.body)
+        },
+      },
+    },
     secrets: { HOLLWARE_SECRET: 'a-secret-of-the-site-placement-test' },
   })
   await worker.ready()
@@ -37,7 +56,7 @@ async function onItsObject(): Promise<{ worker: Booted; token: string }> {
     updatedAt: row.updated_at,
   })
   const { token } = await seedToken(env.DB, SITE_KEY)
-  return { worker, token }
+  return { worker, token, queued }
 }
 
 function op(worker: Booted, name: string, token: string, body: unknown) {
@@ -70,6 +89,61 @@ async function statusIn(slug: string): Promise<{ d1: string[]; object: string[] 
     d1: d1.results.map((row) => row.status),
     object: object.results.map((row) => row.status),
   }
+}
+
+function withReviewer(agent: string, binding: string) {
+  const site = CONFIG.sites?.[SITE_KEY]
+  if (site === undefined) throw new Error('The test config has no site')
+  return {
+    ...CONFIG,
+    sites: {
+      [SITE_KEY]: {
+        ...site,
+        review: { requireAgents: true },
+        agents: [
+          {
+            name: 'reviewer',
+            member: agent,
+            events: ['review.requested' as const],
+            delivery: { kind: 'binding' as const, binding },
+          },
+        ],
+      },
+    },
+  }
+}
+
+async function seedReviewer(agent: string): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO users (id, name, role, kind, created_at, updated_at) VALUES (?1, 'reviewer', 'reviewer', 'agent', ?2, ?2)",
+    ).bind(agent, NOW),
+    env.DB.prepare(
+      "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, 'author', ?4, ?4)",
+    ).bind(newId('mbr'), SITE_KEY, agent, NOW),
+  ])
+}
+
+async function askReview(worker: Booted, token: string, slug: string) {
+  const created = await draft(worker, token, slug)
+  const asked = await (
+    await op(worker, 'request_review', token, {
+      id: created.entry.id,
+      version: created.entry.version,
+    })
+  ).json<{ review: { id: string } }>()
+  const { results } = await siteSql(SITE_KEY)
+    .prepare(
+      "SELECT id FROM outbox WHERE site_id = ?1 AND kind = 'review.requested' AND json_extract(payload, '$.review.id') = ?2",
+    )
+    .bind(SITE_KEY, asked.review.id)
+    .all<{ id: string }>()
+  const events = results.map((one) => ({
+    body: { site: SITE_KEY, id: one.id },
+    ack: () => undefined,
+    retry: () => undefined,
+  }))
+  return { review: asked.review.id, events }
 }
 
 describe('a site whose store is its object', () => {
@@ -141,5 +215,114 @@ describe('a site whose store is its object', () => {
     expect(() => contentStore({ DB: env.DB }, 'site')).toThrow(
       'A site keeps its content in a SiteStore, and this Worker binds no SITES',
     )
+    expect(() => siteDb({ DB: env.DB }, 'site', SITE_KEY)).toThrow(
+      'A site keeps its content in a SiteStore, and this Worker binds no SITES',
+    )
+  })
+
+  it('keeps its events there: sent to the queue, given up on, listed and sent again in the admin', async () => {
+    const { worker, token, queued } = await onItsObject()
+    const created = await draft(worker, token, 'events-there')
+    await op(worker, 'publish', token, { id: created.entry.id, version: created.entry.version })
+    await worker.settle()
+    const event = queued.find((message) => message.site === SITE_KEY)?.id ?? ''
+    const object = siteSql(SITE_KEY)
+    const sent = await object
+      .prepare(
+        'SELECT count(*) AS n FROM outbox WHERE site_id = ?1 AND id = ?2 AND sent_at IS NOT NULL',
+      )
+      .bind(SITE_KEY, event)
+      .first<number>('n')
+    await object
+      .prepare(
+        `INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, delivered_at, last_error, created_at, updated_at)
+          VALUES ('dlv_hook', ?1, ?2, 'webhook:site', 6, NULL, 'down', ?3, ?3),
+                 ('dlv_agent', ?1, ?2, 'agent:reviewer', 1, NULL, 'down', ?3, ?3)`,
+      )
+      .bind(SITE_KEY, event, '2026-10-13T12:00:00.000Z')
+      .run()
+    await worker.worker.queue(
+      {
+        queue: 'hollware-events-dlq',
+        messages: [
+          { body: { site: SITE_KEY, id: event }, ack: () => undefined, retry: () => undefined },
+        ],
+      },
+      worker.env,
+      worker.ctx,
+    )
+    const abandoned = await object
+      .prepare('SELECT abandoned_at IS NOT NULL AS gone FROM outbox WHERE id = ?1')
+      .bind(event)
+      .first<number>('gone')
+    const person = await adminPerson(worker, 'owner')
+    const failed = await (
+      await call(worker, person.access, '/v1/admin/deliveries')
+    ).json<{ deliveries: { event: string }[] }>()
+    const agents = await (
+      await call(worker, person.access, '/v1/admin/agents/deliveries')
+    ).json<{ deliveries: { event: string; agent: string }[] }>()
+    const again = await call(worker, person.access, `/v1/admin/events/${event}/retry`, {})
+
+    expect([sent, abandoned]).toEqual([1, 1])
+    expect(failed.deliveries.map((one) => one.event)).toEqual([event, event])
+    expect(agents.deliveries.map((one) => [one.event, one.agent])).toEqual([[event, 'reviewer']])
+    expect(again.status).toBe(200)
+    expect(await env.DB.prepare('SELECT count(*) AS n FROM outbox').first<number>('n')).toBe(0)
+  })
+
+  it('delivers to its agents with a grant kept in D1, and records the delivery there', async () => {
+    const agent = newId('usr')
+    const handled: unknown[] = []
+    const { worker, token } = await onItsObject(withReviewer(agent, 'AGENTS'), {
+      AGENTS: { handle: async (payload: unknown) => void handled.push(payload) },
+    })
+    await seedReviewer(agent)
+    const { events } = await askReview(worker, token, 'delivered-there')
+
+    await worker.worker.queue(
+      { queue: 'hollware-events', messages: events },
+      worker.env,
+      worker.ctx,
+    )
+
+    expect(handled).toHaveLength(1)
+    expect(
+      await env.DB.prepare('SELECT count(*) AS n FROM agent_grants WHERE user_id = ?1')
+        .bind(agent)
+        .first<number>('n'),
+    ).toBe(1)
+    expect(
+      await siteSql(SITE_KEY)
+        .prepare(
+          "SELECT count(*) AS n FROM deliveries WHERE subscriber = 'agent:reviewer' AND delivered_at IS NOT NULL",
+        )
+        .first<number>('n'),
+    ).toBe(1)
+  })
+
+  it('marks there the run of an agent whose event was given up on', async () => {
+    const agent = newId('usr')
+    const { worker, token } = await onItsObject(withReviewer(agent, 'MISSING'))
+    await seedReviewer(agent)
+    const { review, events } = await askReview(worker, token, 'reviewed-there')
+
+    await worker.worker.queue(
+      { queue: 'hollware-events', messages: events },
+      worker.env,
+      worker.ctx,
+    )
+    await worker.worker.queue(
+      { queue: 'hollware-events-dlq', messages: events },
+      worker.env,
+      worker.ctx,
+    )
+
+    expect(
+      await siteSql(SITE_KEY)
+        .prepare('SELECT agent, status FROM review_agent_runs WHERE review_id = ?1')
+        .bind(review)
+        .all(),
+    ).toMatchObject({ results: [{ agent: 'reviewer', status: 'failed' }] })
   })
 })

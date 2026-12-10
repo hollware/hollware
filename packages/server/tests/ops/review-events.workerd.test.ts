@@ -122,6 +122,7 @@ describe('the events of a review', () => {
       queue: undefined,
       deps: {
         db: connect(world.db),
+        people: connect(env.DB),
         site: {
           ...world.tenant.site,
           url: 'https://example.com',

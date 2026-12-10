@@ -23,6 +23,7 @@ interface Subscriber {
 
 export interface DeliveryDeps {
   readonly db: Db
+  readonly people: Db
   readonly site: ResolvedSite
   readonly clock: Clock
   readonly fetch: (request: Request) => Promise<Response>

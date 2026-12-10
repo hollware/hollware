@@ -72,6 +72,7 @@ function network(status = 200) {
 function deps(world: World, site: ResolvedSite, over: Partial<DeliveryDeps> = {}): DeliveryDeps {
   return {
     db: connect(world.db),
+    people: connect(env.DB),
     site,
     clock: world.time.clock,
     fetch: network().fetch,

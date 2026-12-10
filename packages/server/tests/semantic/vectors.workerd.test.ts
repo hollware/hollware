@@ -153,6 +153,7 @@ describe('the vectors subscriber', () => {
     const result = await deliverEvent(
       {
         db: connect(world.db),
+        people: connect(env.DB),
         site: world.tenant.site,
         clock: world.time.clock,
         fetch: async () => new Response(null, { status: 500 }),

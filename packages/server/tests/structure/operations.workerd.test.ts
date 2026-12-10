@@ -302,6 +302,7 @@ describe('update_site', () => {
     const delivered = await deliverEvent(
       {
         db: connect(env.DB),
+        people: connect(env.DB),
         site: {
           ...site,
           url: 'https://example.com',

@@ -3,7 +3,7 @@ import { DurableObject } from 'cloudflare:workers'
 import type { D1Like } from '../db/d1.ts'
 import { createSiteStore, type SiteContent } from '../db/store.ts'
 import { migrateSite } from './migrate.ts'
-import { sqlStorageD1 } from './sql.ts'
+import { executeIn, sqlStorageD1, type Executed, type Statement } from './sql.ts'
 
 export interface SiteRow {
   readonly id: string
@@ -44,6 +44,11 @@ export class SiteStore extends DurableObject<unknown> {
       row.createdAt,
       row.updatedAt,
     )
+  }
+
+  async run(statements: readonly Statement[]): Promise<readonly Executed[]> {
+    if (this.#site() === null) throw new Error('The store of no site is asked to run statements')
+    return executeIn(this.ctx.storage, statements)
   }
 
   async call(method: string, args: readonly unknown[], now: string): Promise<unknown> {

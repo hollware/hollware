@@ -893,11 +893,6 @@ export const agentGrants = sqliteTable(
     index('agent_grants_expiry').on(t.expiresAt),
     foreignKey({ name: 'agent_grants_site', columns: [t.siteId], foreignColumns: [sites.id] }),
     foreignKey({ name: 'agent_grants_user', columns: [t.userId], foreignColumns: [users.id] }),
-    foreignKey({
-      name: 'agent_grants_review',
-      columns: [t.reviewId, t.siteId],
-      foreignColumns: [reviews.id, reviews.siteId],
-    }),
     check('agent_grants_scopes', sql`json_valid(${t.scopes}) AND json_type(${t.scopes}) = 'array'`),
   ],
 )
