@@ -1,7 +1,8 @@
-import { newId } from '@hollware/core'
+import { newId, siteDefinitionData } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
+import type { D1Like } from '../../src/db/d1.ts'
 import { d1Catalog, d1Uploads } from '../../src/media/cloudflare.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { createRpc } from '../../src/rpc/methods.ts'
@@ -9,6 +10,7 @@ import { contentStore, siteDb } from '../../src/site/content.ts'
 import { seedToken } from '../auth/support.ts'
 import { adminPerson, call } from '../http/admin-session.ts'
 import { boot, CONFIG, NOW, SITE, SITE_KEY, testClock } from '../http/support.ts'
+import { createStructureStore } from '../../src/structure/store.ts'
 import { siteSql } from '../support/store.ts'
 
 const LATER = '2026-10-13T12:05:00.000Z'
@@ -25,7 +27,7 @@ interface Queued {
 async function onItsObject(
   config = CONFIG,
   more: Record<string, unknown> = {},
-): Promise<{ worker: Booted; token: string; queued: Queued[] }> {
+): Promise<{ worker: Booted; token: string; userId: string; queued: Queued[] }> {
   const queued: Queued[] = []
   const worker = boot({
     config,
@@ -57,8 +59,8 @@ async function onItsObject(
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   })
-  const { token } = await seedToken(env.DB, SITE_KEY)
-  return { worker, token, queued }
+  const { token, userId } = await seedToken(env.DB, SITE_KEY)
+  return { worker, token, userId, queued }
 }
 
 function op(worker: Booted, name: string, token: string, body: unknown) {
@@ -469,6 +471,131 @@ describe('a site whose store is its object', () => {
       'On its object',
       'Changed on its object',
     ])
+  })
+
+  it('changes its structure there first, and then in D1 for the registry', async () => {
+    const { worker, token, userId } = await onItsObject()
+    const read = await op(worker, 'get_structure', token, {})
+    const { version } = await read.json<{ version: number }>()
+    const draftOf = await draft(worker, token, 'counted-there')
+
+    const refusing = await op(worker, 'set_collection', token, {
+      version,
+      name: 'blog',
+      collection: {
+        schema: {
+          type: 'object',
+          required: ['subtitle'],
+          properties: { subtitle: { type: 'string' } },
+        },
+        routes: { en: '/blog/:slug/', es: '/es/blog/:slug/' },
+      },
+      confirm: false,
+    })
+    const set = await op(worker, 'set_collection', token, {
+      version,
+      name: 'notes',
+      collection: {
+        schema: { type: 'object' },
+        routes: { en: '/notes/:slug/', es: '/es/notes/:slug/' },
+      },
+      confirm: true,
+    })
+    const asked = await op(worker, 'delete_site', token, { key: SITE_KEY, confirm: false })
+    const trashed = await op(worker, 'delete_site', token, { key: SITE_KEY, confirm: true })
+    const inTrash = await env.DB.prepare('SELECT deleted_at FROM sites WHERE id = ?1')
+      .bind(SITE_KEY)
+      .first<string | null>('deleted_at')
+    const restored = await createStructureStore(
+      env.DB,
+      () => new Date(LATER),
+      () => siteSql(SITE_KEY),
+    ).restore(SITE_KEY, { userId, meta: null })
+    const rowOf = (db: D1Like) =>
+      db
+        .prepare(
+          "SELECT version, json_type(definition, '$.collections.notes') AS notes, deleted_at FROM sites WHERE id = ?1",
+        )
+        .bind(SITE_KEY)
+        .first()
+
+    expect(draftOf.outcome).toBe('saved')
+    expect(await refusing.json()).toMatchObject({
+      outcome: 'needs_confirmation',
+      impact: {
+        refused: [{ collection: 'blog', examples: expect.arrayContaining(['counted-there']) }],
+      },
+    })
+    expect(await set.json()).toEqual({ outcome: 'updated', version: version + 1 })
+    expect(await asked.json()).toEqual({
+      outcome: 'needs_confirmation',
+      entries: expect.any(Number),
+    })
+    expect([trashed.status, inTrash, restored]).toEqual([200, NOW, true])
+    const row = { version: version + 3, notes: 'object', deleted_at: null }
+    expect([await rowOf(siteSql(SITE_KEY)), await rowOf(env.DB)]).toEqual([row, row])
+    expect(
+      await env.DB.prepare(
+        'SELECT version, after IS NULL AS gone FROM site_changes WHERE site_id = ?1 AND version > ?2 ORDER BY version',
+      )
+        .bind(SITE_KEY, version)
+        .all(),
+    ).toMatchObject({
+      results: [
+        { version: version + 1, gone: 0 },
+        { version: version + 2, gone: 1 },
+        { version: version + 3, gone: 0 },
+      ],
+    })
+    expect(
+      await siteSql(SITE_KEY)
+        .prepare("SELECT count(*) AS n FROM outbox WHERE kind = 'site.changed' AND created_at = ?1")
+        .bind(NOW)
+        .first<number>('n'),
+    ).toBe(1)
+    expect(
+      await createStructureStore(
+        siteSql('tests:no-site'),
+        () => new Date(NOW),
+        () => siteSql(SITE_KEY),
+      ).read(SITE_KEY),
+    ).toMatchObject({ version: version + 3, deletedAt: null })
+  })
+
+  it('refuses there a structure that would leave an entry too deep', async () => {
+    const key = 'deep-there'
+    await env.SITES.get(env.SITES.idFromName(key)).putSite({
+      id: key,
+      definition: '{}',
+      version: 1,
+      deletedAt: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+    })
+    await siteSql(key)
+      .prepare(
+        "INSERT INTO entries (id, site_id, collection, locale, slug, status, version, head_rev, created_at, updated_at, slug_path) VALUES (?1, ?2, 'docs', 'en', 'child', 'draft', 1, ?3, ?4, ?4, 'parent/child')",
+      )
+      .bind(newId('ent'), key, newId('rev'), NOW)
+      .run()
+
+    const written = await createStructureStore(
+      siteSql('tests:no-site'),
+      () => new Date(LATER),
+      () => siteSql(key),
+    ).write({
+      site: key,
+      expected: 1,
+      definition: siteDefinitionData.parse({
+        locales: ['en'],
+        defaultLocale: 'en',
+        collections: {},
+      }),
+      actor: { userId: newId('usr'), meta: null },
+      depths: [{ collection: 'docs', maxDepth: 1 }],
+    })
+
+    expect(written).toBe('too_deep')
   })
 
   it('is refused by a Worker that binds no SITES, rather than read from D1', () => {

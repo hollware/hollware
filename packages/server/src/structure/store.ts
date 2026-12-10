@@ -24,10 +24,53 @@ function appendChange(
     .bind(id, actor.userId, metaOf(actor), before, now, site)
 }
 
-export function createStructureStore(db: D1Like, now: () => Date): StructureStore {
+function guardsOf(
+  db: D1Like,
+  site: string,
+  depths: readonly { readonly collection: string; readonly maxDepth: number }[],
+): D1PreparedStatement[] {
+  return depths.map(({ collection, maxDepth }) =>
+    db
+      .prepare(
+        "SELECT json('hollware: an entry is deeper than its collection allows') FROM sites WHERE id = ?1 AND EXISTS (SELECT 1 FROM entries WHERE site_id = ?1 AND collection = ?2 AND length(slug_path) - length(replace(slug_path, '/', '')) + 1 > ?3)",
+      )
+      .bind(site, collection, maxDepth),
+  )
+}
+
+async function mirror(
+  db: D1Like,
+  content: D1Like,
+  site: string,
+  actor: StructureActor,
+  at: string,
+  before: string | null,
+  after: 'definition' | 'null',
+  change: string = newId('sit'),
+): Promise<void> {
+  const held = await content
+    .prepare('SELECT definition, version, deleted_at FROM sites WHERE id = ?1')
+    .bind(site)
+    .first<{ definition: string | null; version: number; deleted_at: string | null }>()
+  if (held === null) throw new Error(`The store of ${site} holds no site`)
+  await db.batch([
+    db
+      .prepare(
+        'UPDATE sites SET definition = ?2, version = ?3, deleted_at = ?4, updated_at = ?5 WHERE id = ?1',
+      )
+      .bind(site, held.definition, held.version, held.deleted_at, at),
+    appendChange(db, site, actor, at, before, after, change),
+  ])
+}
+
+export function createStructureStore(
+  db: D1Like,
+  now: () => Date,
+  contentOf: (site: string) => D1Like = () => db,
+): StructureStore {
   return {
     async read(site) {
-      const row = await db
+      const row = await contentOf(site)
         .prepare('SELECT version, definition, deleted_at FROM sites WHERE id = ?1')
         .bind(site)
         .first<{ version: number; definition: string | null; deleted_at: string | null }>()
@@ -40,39 +83,37 @@ export function createStructureStore(db: D1Like, now: () => Date): StructureStor
     },
 
     async write({ site, expected, definition, actor, event, depths = [] }) {
+      const content = contentOf(site)
       const at = now().toISOString()
       const change = newId('sit')
-      const before = await db
+      const before = await content
         .prepare('SELECT definition FROM sites WHERE id = ?1')
         .bind(site)
         .first<string | null>('definition')
-      const deeper = depths.map(({ collection, maxDepth }) =>
-        db
-          .prepare(
-            "SELECT json('hollware: an entry is deeper than its collection allows') FROM sites WHERE id = ?1 AND EXISTS (SELECT 1 FROM entries WHERE site_id = ?1 AND collection = ?2 AND length(slug_path) - length(replace(slug_path, '/', '')) + 1 > ?3)",
-          )
-          .bind(site, collection, maxDepth),
-      )
+      const deeper = guardsOf(content, site, depths)
+      const apart = content !== db
       let written
       try {
-        written = await db.batch([
+        written = await content.batch([
           ...deeper,
-          db
+          content
             .prepare(
               'UPDATE sites SET definition = ?1, version = version + 1, updated_at = ?2 WHERE id = ?3 AND version = ?4 AND deleted_at IS NULL',
             )
             .bind(JSON.stringify(definition), at, site, expected),
-          appendChange(db, site, actor, at, before ?? null, 'definition', change),
+          ...(apart
+            ? []
+            : [appendChange(db, site, actor, at, before ?? null, 'definition', change)]),
           ...(event === undefined
             ? []
             : [
-                db
+                content
                   .prepare(
                     `INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at)
                    SELECT ?1, ?2, 'site.changed', NULL, ?3, NULL, ?4, ?4
-                   WHERE EXISTS (SELECT 1 FROM site_changes WHERE id = ?5 AND site_id = ?2)`,
+                   WHERE ${apart ? 'EXISTS (SELECT 1 FROM sites WHERE id = ?2 AND version = ?5 AND updated_at = ?4)' : 'EXISTS (SELECT 1 FROM site_changes WHERE id = ?5 AND site_id = ?2)'}`,
                   )
-                  .bind(event.id, site, event.payload, at, change),
+                  .bind(event.id, site, event.payload, at, apart ? expected + 1 : change),
               ]),
         ])
       } catch (error) {
@@ -80,7 +121,9 @@ export function createStructureStore(db: D1Like, now: () => Date): StructureStor
         throw error
       }
       const moved = written[deeper.length]
-      return (moved?.meta.changes ?? 0) === 1 ? 'written' : 'conflict'
+      if ((moved?.meta.changes ?? 0) !== 1) return 'conflict'
+      if (apart) await mirror(db, content, site, actor, at, before ?? null, 'definition', change)
+      return 'written'
     },
 
     async create({ site, definition, actor }) {
@@ -104,33 +147,41 @@ export function createStructureStore(db: D1Like, now: () => Date): StructureStor
     },
 
     async trash(site, actor) {
+      const content = contentOf(site)
       const at = now().toISOString()
-      const before = await db
+      const before = await content
         .prepare('SELECT definition FROM sites WHERE id = ?1')
         .bind(site)
         .first<string | null>('definition')
-      const [moved] = await db.batch([
-        db
+      const apart = content !== db
+      const [moved] = await content.batch([
+        content
           .prepare(
             'UPDATE sites SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL AND definition IS NOT NULL',
           )
           .bind(at, site),
-        appendChange(db, site, actor, at, before ?? null, 'null'),
+        ...(apart ? [] : [appendChange(db, site, actor, at, before ?? null, 'null')]),
       ])
-      return (moved?.meta.changes ?? 0) === 1
+      if ((moved?.meta.changes ?? 0) !== 1) return false
+      if (apart) await mirror(db, content, site, actor, at, before ?? null, 'null')
+      return true
     },
 
     async restore(site, actor) {
+      const content = contentOf(site)
       const at = now().toISOString()
-      const [moved] = await db.batch([
-        db
+      const apart = content !== db
+      const [moved] = await content.batch([
+        content
           .prepare(
             'UPDATE sites SET deleted_at = NULL, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NOT NULL',
           )
           .bind(at, site),
-        appendChange(db, site, actor, at, null, 'definition'),
+        ...(apart ? [] : [appendChange(db, site, actor, at, null, 'definition')]),
       ])
-      return (moved?.meta.changes ?? 0) === 1
+      if ((moved?.meta.changes ?? 0) !== 1) return false
+      if (apart) await mirror(db, content, site, actor, at, null, 'definition')
+      return true
     },
 
     async roleOf(site, userId) {
@@ -153,13 +204,14 @@ export function createStructureStore(db: D1Like, now: () => Date): StructureStor
     },
 
     async counts(site) {
-      const [collections, locales] = await db.batch<{ key: string; n: number }>([
-        db
+      const content = contentOf(site)
+      const [collections, locales] = await content.batch<{ key: string; n: number }>([
+        content
           .prepare(
             'SELECT collection AS key, count(*) AS n FROM entries WHERE site_id = ?1 GROUP BY collection',
           )
           .bind(site),
-        db
+        content
           .prepare(
             'SELECT locale AS key, count(*) AS n FROM entries WHERE site_id = ?1 GROUP BY locale',
           )
@@ -171,7 +223,7 @@ export function createStructureStore(db: D1Like, now: () => Date): StructureStor
     },
 
     async frontmatters(site, collection, limit) {
-      const { results } = await db
+      const { results } = await contentOf(site)
         .prepare(
           `SELECT e.slug AS slug, r.frontmatter AS frontmatter FROM entries e
            JOIN revisions r ON r.id = e.head_rev AND r.site_id = e.site_id
