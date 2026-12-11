@@ -6,6 +6,7 @@ import type { D1Like } from '../../src/db/d1.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { siteDb } from '../../src/site/content.ts'
 import { moveSite, type MoveTarget } from '../../src/site/move.ts'
+import { retireCopy } from '../../src/site/retire.ts'
 import { SITE_TABLES } from '../../src/site/tables.ts'
 import { seedToken } from '../auth/support.ts'
 import { boot, captureLogs, CONFIG, restoreLogs, SITE_KEY } from '../http/support.ts'
@@ -232,5 +233,98 @@ describe('a site that moves from D1 to its SiteStore', () => {
       site,
       message: 'Error: A site moves to its SiteStore, and this Worker binds no SITES',
     })
+  })
+})
+
+describe('the copy that D1 keeps of a site moved to its SiteStore', () => {
+  const reviewed = async () => {
+    const moved = await siteInD1()
+    const listed = await op(moved.worker, 'list_entries', moved.token, {
+      collection: 'blog',
+      locale: 'en',
+    })
+    const { entries } = await listed.json<{ entries: { id: string; version: number }[] }>()
+    for (const entry of entries) {
+      await op(moved.worker, 'request_review', moved.token, {
+        id: entry.id,
+        version: entry.version,
+      })
+    }
+    return moved
+  }
+  const none = Object.fromEntries(COUNTED.map((table) => [table, 0]))
+
+  it('is retired by the cron once the site moved, and the site reads and writes on', async () => {
+    const { worker, site, token } = await reviewed()
+    const held = await countsIn(env.DB, site)
+    await startMove(site)
+
+    await cron(worker)
+
+    expect(held).toMatchObject({ entries: 3, revisions: 3, reviews: 3, outbox: 5 })
+    expect(await countsIn(env.DB, site)).toEqual(none)
+    expect(await countsIn(object(site), site)).toEqual(held)
+    const found = await op(worker, 'search', token, { query: 'moved-first' })
+    expect(await found.json()).toMatchObject({
+      results: [{ entry: { path: '/blog/moved-first/' } }],
+    })
+    const written = await op(worker, 'create_draft', token, {
+      collection: 'blog',
+      locale: 'en',
+      slug: 'after-the-copy',
+      markdown: markdown('after-the-copy'),
+    })
+    expect(written.status).toBe(200)
+  })
+
+  it('is retired a page at a time, over as many runs as it takes', async () => {
+    const { site } = await reviewed()
+    const event = await env.DB.prepare('SELECT id FROM outbox WHERE site_id = ?1 LIMIT 1')
+      .bind(site)
+      .first<string>('id')
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, created_at, updated_at)
+          VALUES (?1, ?2, ?3, 'webhook:site', 1, ?4, ?4)`,
+      ).bind(`dlv_${crypto.randomUUID()}`, site, event, '2026-12-11T00:00:00.000Z'),
+      env.DB.prepare(
+        'INSERT INTO anonymizations (id, site_id, user_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)',
+      ).bind(`anm_${crypto.randomUUID()}`, site, 'usr_left', '2026-12-11T00:00:00.000Z'),
+    ])
+    await startMove(site)
+    await moveSite(env.DB, target(site), site)
+
+    const outcomes = []
+    for (let run = 0; run < 40; run++) {
+      const outcome = await retireCopy(env.DB, site, 2, 3)
+      outcomes.push(outcome)
+      if (outcome === 'retired') break
+    }
+
+    expect(outcomes.length).toBe(5)
+    expect(outcomes.at(-1)).toBe('retired')
+    expect(await countsIn(env.DB, site)).toEqual(none)
+  })
+
+  it('is kept while the site is in D1 or moving', async () => {
+    const { site } = await siteInD1()
+    const held = await countsIn(env.DB, site)
+
+    const inD1 = await retireCopy(env.DB, site)
+    await startMove(site)
+    const moving = await retireCopy(env.DB, site)
+
+    expect([inD1, moving]).toEqual(['not_moved', 'not_moved'])
+    expect(await countsIn(env.DB, site)).toEqual(held)
+  })
+
+  it('leaves the history of the site append-only in its SiteStore', async () => {
+    const { worker, site } = await siteInD1()
+    await startMove(site)
+    await cron(worker)
+
+    await expect(
+      object(site).prepare('DELETE FROM revisions WHERE site_id = ?1').bind(site).run(),
+    ).rejects.toThrow('append-only: a revision is never deleted')
   })
 })

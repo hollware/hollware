@@ -18,6 +18,7 @@ import { connect } from './db/d1.ts'
 import { contentStore, siteDb } from './site/content.ts'
 import { dueWork } from './site/tick.ts'
 import { moveSite } from './site/move.ts'
+import { retireCopy, sitesWithACopy } from './site/retire.ts'
 import type { SiteRow } from './site/object.ts'
 import { dropExpired } from './identity/store.ts'
 import { createAuditLog, dropExpiredLines, systemActor, type AuditActor } from './audit/log.ts'
@@ -121,6 +122,15 @@ export function createHollwareWith(
     }
     if (results.length > 0) await refresh(env.DB, { force: true })
   }
+  const retireCopies = async (env: HollwareEnv) => {
+    for (const id of await sitesWithACopy(env.DB)) {
+      await retireCopy(env.DB, id).then(
+        (outcome) => writeLog({ kind: 'site_copy_retired', site: id, outcome }),
+        (error: unknown) =>
+          writeLog({ kind: 'site_copy_retire_failed', site: id, message: String(error) }),
+      )
+    }
+  }
   const deliveryDeps = (env: HollwareEnv, site: ResolvedSite): DeliveryDeps => ({
     db: connect(siteDb(env, registry.placement(site.key), site.key)),
     people: connect(env.DB),
@@ -218,6 +228,9 @@ export function createHollwareWith(
             writeLog({ kind: 'cron_failed', site: null, message: String(error) })
           })
           await moveSites(env)
+          await retireCopies(env).catch((error: unknown) => {
+            writeLog({ kind: 'cron_failed', site: null, message: String(error) })
+          })
           await refresh(env.DB)
           for (const site of sites.values()) {
             await each(site).catch((error: unknown) => {

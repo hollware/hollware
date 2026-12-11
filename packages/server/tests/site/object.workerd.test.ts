@@ -52,5 +52,5 @@ it('builds the schema of a site once, however often it starts', async () => {
     await migrateSite(state.storage)
     return state.storage.sql.exec('SELECT version FROM site_schema').toArray()
   })
-  expect(versions).toEqual([{ version: 1 }, { version: 2 }])
+  expect(versions).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }])
 })

@@ -6,6 +6,7 @@ import { anonymizePerson, formerPeople } from '../../src/identity/anonymize.ts'
 import { removeMember } from '../../src/identity/people.ts'
 import { siteDb } from '../../src/site/content.ts'
 import { moveSite } from '../../src/site/move.ts'
+import { retireCopy } from '../../src/site/retire.ts'
 import { agent, ALL_SCOPES, blogPost, warmUpComark } from '../ops/support.ts'
 import { newWorld, type World } from '../ops/world.ts'
 
@@ -520,5 +521,41 @@ describe('the anonymization of a former member', () => {
         .bind(site, gil.userId)
         .first(),
     ).toEqual({ label: 'Former member', revokedAt: NOW })
+  })
+
+  it('forgets the person once D1 retired its copy of a site kept in its SiteStore', async () => {
+    const world = await newWorld(env.DB, 'anonymize-retired')
+    const site = world.tenant.key
+    const hal = await seedPerson('Hal Retired', [world])
+    await hal.as(world).createDraft({
+      collection: 'blog',
+      locale: 'en',
+      slug: 'by-hal',
+      markdown: post('By Hal', 'by-hal'),
+    })
+    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
+    const stub = env.SITES.get(env.SITES.idFromName(site))
+    const object = siteDb(env, 'site', site)
+    await moveSite(env.DB, { content: object, putSite: (row) => stub.putSite(row) }, site)
+    await retireCopy(env.DB, site)
+    await leaves(site, world.tenant.userId, hal.userId)
+
+    const outcome = await anonymizePerson(env, {
+      site,
+      placement: 'site',
+      userId: hal.userId,
+      now: NOW,
+    })
+
+    expect(outcome).toBe('gone')
+    expect(
+      await object
+        .prepare('SELECT actor_user_id FROM revisions WHERE site_id = ?1')
+        .bind(site)
+        .first<string>('actor_user_id'),
+    ).toBe(FORMER_PERSON)
+    expect(await tracesOf(site, hal.userId)).toEqual(
+      Object.fromEntries(Object.keys(TRACES).map((name) => [name, 0])),
+    )
   })
 })
