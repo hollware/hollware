@@ -121,6 +121,24 @@ describe('a site that moves from D1 to its SiteStore', () => {
     ]).toEqual([0, 1])
   })
 
+  it('moves a pending review without a second event of it', async () => {
+    const { worker, site, token } = await siteInD1()
+    const listed = await op(worker, 'list_entries', token, { collection: 'blog', locale: 'en' })
+    const { entries } = await listed.json<{ entries: { id: string; version: number }[] }>()
+    for (const entry of entries) {
+      await op(worker, 'request_review', token, { id: entry.id, version: entry.version })
+    }
+    const events = 'SELECT id FROM outbox WHERE site_id = ?1 ORDER BY id'
+    const held = (await env.DB.prepare(events).bind(site).all()).results
+    await startMove(site)
+
+    await cron(worker)
+
+    expect(await storeOf(site)).toBe('site')
+    expect(held.length).toBe(5)
+    expect((await object(site).prepare(events).bind(site).all()).results).toEqual(held)
+  })
+
   it('copies the site row, with its content version', async () => {
     const { site } = await siteInD1()
     await env.DB.prepare('UPDATE sites SET content_version = 41 WHERE id = ?1').bind(site).run()

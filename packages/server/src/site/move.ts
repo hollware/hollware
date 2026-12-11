@@ -56,6 +56,29 @@ async function copyTable(db: D1Like, content: D1Like, site: string, table: strin
   }
 }
 
+async function dropEchoes(db: D1Like, content: D1Like, site: string, page: number) {
+  let after = ''
+  for (;;) {
+    const { results } = await content
+      .prepare('SELECT id FROM outbox WHERE site_id = ?1 AND id > ?2 ORDER BY id LIMIT ?3')
+      .bind(site, after, page)
+      .all<{ id: string }>()
+    if (results.length === 0) return
+    const ids = JSON.stringify(results.map((row) => row.id))
+    const { results: echoes } = await db
+      .prepare(
+        'SELECT value AS id FROM json_each(?1) WHERE value NOT IN (SELECT id FROM outbox WHERE site_id = ?2)',
+      )
+      .bind(ids, site)
+      .all<{ id: string }>()
+    await content
+      .prepare('DELETE FROM outbox WHERE site_id = ?1 AND id IN (SELECT value FROM json_each(?2))')
+      .bind(site, JSON.stringify(echoes.map((row) => row.id)))
+      .run()
+    after = String(results[results.length - 1]?.id)
+  }
+}
+
 async function counts(db: D1Like, site: string): Promise<number[]> {
   const results = await db.batch<{ n: number }>(
     COUNTED.map((table) =>
@@ -83,6 +106,7 @@ export async function moveSite(
     updatedAt: row.updated_at,
   })
   for (const table of COPIED) await copyTable(db, content, site, table, page)
+  await dropEchoes(db, content, site, page)
   await content.prepare('UPDATE entries SET published_rev = published_rev').run()
   const kept = (await columnsOf(content, 'sites')).filter((name) => name !== 'id')
   await content
