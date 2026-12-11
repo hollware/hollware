@@ -1,6 +1,7 @@
 import { HollwareError } from '@hollware/core'
 import { actorOf } from './actor.ts'
 import { entrySummary } from './answers.ts'
+import type { ChangesetEntryView } from '../ports.ts'
 import { cursorOf, parseCursor } from './assets.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -31,6 +32,10 @@ export async function requireOpen(context: OperationContext, id: string): Promis
   const changeset = await context.store.findChangeset(context.site.key, id)
   if (changeset?.status === 'open') return
   throw notOpen(id)
+}
+
+export function liveIn(view: ChangesetEntryView): boolean {
+  return view.changed ? !view.unpublish : view.entry.status === 'published'
 }
 
 export function notOpen(id: string): HollwareError {

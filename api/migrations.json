@@ -48,5 +48,5 @@
   "0046_retire_d1_copy.sql": "b01c06d1c70a5750c15bd7b4e47263a26f8867abaf9f9df46e1aa77b838d5f27",
   "0047_changeset_columns.sql": "d0a8c45b2d8a8524b8425b94cf327ffea1e008e0660800f9170749453ebd7310",
   "0048_changesets.sql": "2cf420e7a8a72c835b4301e70f0866760218b3c9df90373b76638633047f4a0a",
-  "0049_changeset_items.sql": "b623d3dbeddc9ff79b459fb28b9e8338c476e5f4ec87066dee0a018fd5c18ec8"
+  "0049_changeset_items.sql": "2dfcd65af7bec9a6f75f2ad15131e0429f4668e5fd9d92d5a25e59f0e5e6ec8c"
 }

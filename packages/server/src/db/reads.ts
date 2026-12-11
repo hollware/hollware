@@ -438,58 +438,61 @@ function refKey(ref: EntryRef): string {
   return JSON.stringify([ref.collection, ref.locale, ref.slug])
 }
 
-function refMatches(ref: EntryRef): SQL | undefined {
-  return and(
-    eq(entries.collection, ref.collection),
-    eq(entries.locale, ref.locale),
-    ref.slug === '' ? undefined : eq(entries.slug, ref.slug),
-  )
-}
-
 export function seenIn(changeset: string | null): SQL | undefined {
   return changeset === null
     ? isNull(entries.changesetId)
     : or(isNull(entries.changesetId), eq(entries.changesetId, changeset))
 }
 
-function changedIn(changeset: string | null) {
-  return (
-    changeset === null
-      ? sql<number>`0`
-      : sql<number>`exists (select 1 from ${changesetItems} where ${and(
-          eq(changesetItems.siteId, entries.siteId),
-          eq(changesetItems.changesetId, changeset),
-          eq(changesetItems.entryId, entries.id),
-        )})`
-  ).as('changed')
+function itemJoin(changeset: string | null): SQL | undefined {
+  return changeset === null
+    ? sql`0`
+    : and(
+        eq(changesetItems.siteId, entries.siteId),
+        eq(changesetItems.changesetId, changeset),
+        eq(changesetItems.entryId, entries.id),
+      )
+}
+
+const lookupFields = {
+  ...factFields,
+  slug: sql<string>`coalesce(${changesetItems.slug}, ${entries.slug})`.as('slug'),
+  slugPath: sql<string>`coalesce(${changesetItems.slugPath}, ${entries.slugPath})`.as('slug_path'),
+  status:
+    sql<string>`case when ${changesetItems.id} is null then ${entries.status} when ${changesetItems.unpublish} then 'draft' else 'published' end`.as(
+      'status',
+    ),
 }
 
 export function lookup(db: Db, site: string, changeset: string | null = null): EntryLookup {
-  const fields = { ...factFields, changed: changedIn(changeset) }
-  const statusOf = (row: { status: string; changed: number }) =>
-    row.changed ? 'published' : entryStatus(row.status)
+  const select = () =>
+    db.select(lookupFields).from(entries).leftJoin(changesetItems, itemJoin(changeset))
+  const slugOf = sql`coalesce(${changesetItems.slug}, ${entries.slug})`
+  const refMatches = (ref: EntryRef) =>
+    and(
+      eq(entries.collection, ref.collection),
+      eq(entries.locale, ref.locale),
+      ref.slug === '' ? undefined : eq(slugOf, ref.slug),
+    )
   return {
     async lookupMany(refs) {
       const distinct = new Map(refs.map((ref) => [refKey(ref), ref]))
       const [first, ...rest] = chunk([...distinct.values()], rowsPerStatement(1, 3)).map((group) =>
-        db
-          .select(fields)
-          .from(entries)
-          .where(
-            and(
-              eq(entries.siteId, site),
-              isNull(entries.deletedAt),
-              seenIn(changeset),
-              or(...group.map(refMatches)),
-            ),
+        select().where(
+          and(
+            eq(entries.siteId, site),
+            isNull(entries.deletedAt),
+            seenIn(changeset),
+            or(...group.map(refMatches)),
           ),
+        ),
       )
       if (first === undefined) return []
       const found = new Map<string, EntryFacts>()
       for (const row of (await db.batch([first, ...rest])).flat()) {
         const facts = {
           id: row.id,
-          status: statusOf(row),
+          status: entryStatus(row.status),
           translationGroup: row.translationGroup,
           slugPath: row.slugPath,
         }
@@ -499,9 +502,7 @@ export function lookup(db: Db, site: string, changeset: string | null = null): E
       return refs.map((ref) => found.get(refKey(ref)) ?? null)
     },
     async translations(collection, translationGroup) {
-      const rows = await db
-        .select(fields)
-        .from(entries)
+      const rows = await select()
         .where(
           and(
             eq(entries.siteId, site),
@@ -517,7 +518,7 @@ export function lookup(db: Db, site: string, changeset: string | null = null): E
         locale: row.locale,
         slug: row.slug,
         id: row.id,
-        status: statusOf(row),
+        status: entryStatus(row.status),
         translationGroup: row.translationGroup,
       }))
     },

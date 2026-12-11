@@ -6153,6 +6153,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "changeset": {
+            "description": "List the redirects this open ChangeSet adds when it goes live: one for each entry ever published that it moves.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
           "collection": {
             "description": "A collection of the site, as describe_site lists it.",
             "minLength": 1,
@@ -6782,6 +6787,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "changeset": {
+            "description": "Move it inside this open ChangeSet, at the version get_entry with changeset gave: the site keeps its path until the ChangeSet goes live, and the redirect comes then. In a ChangeSet an entry moves without children and without index, and the move takes content:write.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
           "id": {
             "description": "The id of an entry (ent_…), as the other operations return it.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -9726,6 +9736,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "changeset": {
+            "description": "Unpublish it when this open ChangeSet goes live, not now: inside the ChangeSet it is a draft, and has_children counts the children the ChangeSet has.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
           "id": {
             "description": "The id of an entry (ent_…), as the other operations return it.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",

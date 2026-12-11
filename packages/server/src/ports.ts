@@ -358,6 +358,10 @@ export interface StoredUnpublish {
 
 export interface ChangesetEntryView extends EntryView {
   readonly born: boolean
+  readonly changed: boolean
+  readonly unpublish: boolean
+  readonly changedAt: string | null
+  readonly movedFrom: { readonly slug: string; readonly slugPath: string } | null
 }
 
 export interface NotOpen {
@@ -681,6 +685,34 @@ export interface ContentStore {
       readonly revision: NewRevision
     },
   ): Promise<{ readonly outcome: 'saved'; readonly view: EntryView } | WriteRefusal | NotOpen>
+  /** Gives an entry another slug or parent inside an open ChangeSet, at the version it has there. */
+  moveIn(
+    site: string,
+    changeset: string,
+    write: {
+      readonly entryId: string
+      readonly expectedVersion: number
+      readonly slug: string
+      readonly slugPath: string
+      readonly parentId: string | null
+    },
+  ): Promise<
+    { readonly outcome: 'moved'; readonly view: ChangesetEntryView } | WriteRefusal | NotOpen
+  >
+  /** Marks an entry to be unpublished when an open ChangeSet goes live. */
+  unpublishIn(
+    site: string,
+    changeset: string,
+    entryId: string,
+  ): Promise<
+    { readonly outcome: 'unpublished'; readonly view: ChangesetEntryView } | WriteRefusal | NotOpen
+  >
+  /** The children of an entry as an open ChangeSet has them, in their order. */
+  childrenIn(
+    site: string,
+    changeset: string,
+    parentId: string,
+  ): Promise<readonly ChangesetEntryView[]>
   /** Schedules the unpublication of a published entry, or moves the time of the one it has. */
   scheduleUnpublish(
     site: string,

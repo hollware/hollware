@@ -1,4 +1,10 @@
-import { defineCollection, defineConfig, resolveConfig, type ResolvedSite } from '@hollware/core'
+import {
+  contracts,
+  defineCollection,
+  defineConfig,
+  resolveConfig,
+  type ResolvedSite,
+} from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import * as z from 'zod'
 
@@ -12,6 +18,7 @@ const help = defineCollection({
   schema: z.looseObject({ title: z.string().min(1) }),
   routes: { es: '/ayuda/:slug/', en: '/en/help/:slug/' },
   nesting: { maxDepth: 3 },
+  contracts: [contracts.internalLinksResolve()],
 })
 
 const flat = defineCollection({

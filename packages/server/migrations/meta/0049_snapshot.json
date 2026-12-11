@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2bd55d7d-5b31-46bf-88c5-1fd375ac0fa9",
+  "id": "3f9e3005-07b8-4cd9-9485-dba9eacb8f5c",
   "prevId": "801c1091-bdb0-4caf-8f53-7d0a7721735b",
   "tables": {
     "agent_grants": {
@@ -723,7 +723,7 @@
           "name": "revision_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "version": {
@@ -732,6 +732,35 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "slug_path": {
+          "name": "slug_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "parent_id": {
+          "name": "parent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "unpublish": {
+          "name": "unpublish",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -825,6 +854,21 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "changeset_items_parent": {
+          "name": "changeset_items_parent",
+          "tableFrom": "changeset_items",
+          "tableTo": "entries",
+          "columnsFrom": [
+            "parent_id",
+            "site_id"
+          ],
+          "columnsTo": [
+            "id",
+            "site_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -833,6 +877,10 @@
         "changeset_items_version": {
           "name": "changeset_items_version",
           "value": "\"changeset_items\".\"version\" >= 1"
+        },
+        "changeset_items_move": {
+          "name": "changeset_items_move",
+          "value": "(\"changeset_items\".\"slug\" is null) = (\"changeset_items\".\"slug_path\" is null) and (\"changeset_items\".\"parent_id\" is null or \"changeset_items\".\"slug_path\" is not null)"
         }
       }
     },

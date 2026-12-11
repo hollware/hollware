@@ -455,8 +455,12 @@ export const changesetItems = sqliteTable(
     siteId: siteId(),
     changesetId: text('changeset_id').notNull(),
     entryId: text('entry_id').notNull(),
-    revisionId: text('revision_id').notNull(),
+    revisionId: text('revision_id'),
     version: integer('version').notNull(),
+    slug: text('slug'),
+    slugPath: text('slug_path'),
+    parentId: text('parent_id'),
+    unpublish: integer('unpublish', { mode: 'boolean' }).notNull().default(false),
     ...timestamps(),
   },
   (t) => [
@@ -478,7 +482,16 @@ export const changesetItems = sqliteTable(
       columns: [t.revisionId, t.siteId],
       foreignColumns: [revisions.id, revisions.siteId],
     }),
+    foreignKey({
+      name: 'changeset_items_parent',
+      columns: [t.parentId, t.siteId],
+      foreignColumns: [entries.id, entries.siteId],
+    }),
     check('changeset_items_version', sql`${t.version} >= 1`),
+    check(
+      'changeset_items_move',
+      sql`(${t.slug} is null) = (${t.slugPath} is null) and (${t.parentId} is null or ${t.slugPath} is not null)`,
+    ),
   ],
 )
 

@@ -2,11 +2,13 @@ import { eventFor } from './event.ts'
 import { actorOf } from './actor.ts'
 import { collectionOfEntry } from './collections.ts'
 import { entrySummary } from './answers.ts'
+import { liveIn, notOpen } from './changesets.ts'
 import { unexpectedAnswer } from './errors.ts'
 import { childrenView, treeOf } from './tree.ts'
-import type { OperationHandler } from './types.ts'
+import type { OperationContext, OperationHandler } from './types.ts'
 
 export const unpublish: OperationHandler<'unpublish'> = async (input, context) => {
+  if (input.changeset !== undefined) return unpublishIn(input.id, input.changeset, context)
   const actor = actorOf(context)
   const found = await context.store.findEntryById(context.site.key, input.id, 'head')
   if (found === null) return { outcome: 'not_found' }
@@ -47,5 +49,35 @@ export const unpublish: OperationHandler<'unpublish'> = async (input, context) =
     case 'taken':
     case 'too_large':
       throw unexpectedAnswer(context, 'unpublish', written)
+  }
+}
+
+async function unpublishIn(
+  id: string,
+  changeset: string,
+  context: OperationContext,
+): ReturnType<OperationHandler<'unpublish'>> {
+  const site = context.site.key
+  const found = await context.store.findEntryByIdIn(site, changeset, id)
+  if (found === null) return { outcome: 'not_found' }
+  const children = (await context.store.childrenIn(site, changeset, id)).filter(liveIn)
+  if (children.length > 0) {
+    return {
+      outcome: 'has_children',
+      entry: entrySummary(found),
+      children: children.map((child) => entrySummary(child)),
+    }
+  }
+  const written = await context.store.unpublishIn(site, changeset, id)
+  switch (written.outcome) {
+    case 'unpublished':
+      return { outcome: 'unpublished', entry: entrySummary(written.view) }
+    case 'not_open':
+      throw notOpen(changeset)
+    case 'not_found':
+    case 'conflict':
+    case 'taken':
+    case 'too_large':
+      return { outcome: 'not_found' }
   }
 }

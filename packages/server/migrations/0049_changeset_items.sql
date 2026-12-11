@@ -3,15 +3,21 @@ CREATE TABLE `changeset_items` (
 	`site_id` text NOT NULL,
 	`changeset_id` text NOT NULL,
 	`entry_id` text NOT NULL,
-	`revision_id` text NOT NULL,
+	`revision_id` text,
 	`version` integer NOT NULL,
+	`slug` text,
+	`slug_path` text,
+	`parent_id` text,
+	`unpublish` integer DEFAULT false NOT NULL,
 	`created_at` text NOT NULL,
 	`updated_at` text NOT NULL,
 	FOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,
 	FOREIGN KEY (`changeset_id`,`site_id`) REFERENCES `changesets`(`id`,`site_id`) ON UPDATE no action ON DELETE no action,
 	FOREIGN KEY (`entry_id`,`site_id`) REFERENCES `entries`(`id`,`site_id`) ON UPDATE no action ON DELETE no action,
 	FOREIGN KEY (`revision_id`,`site_id`) REFERENCES `revisions`(`id`,`site_id`) ON UPDATE no action ON DELETE no action,
-	CONSTRAINT "changeset_items_version" CHECK("changeset_items"."version" >= 1)
+	FOREIGN KEY (`parent_id`,`site_id`) REFERENCES `entries`(`id`,`site_id`) ON UPDATE no action ON DELETE no action,
+	CONSTRAINT "changeset_items_version" CHECK("changeset_items"."version" >= 1),
+	CONSTRAINT "changeset_items_move" CHECK(("changeset_items"."slug" is null) = ("changeset_items"."slug_path" is null) and ("changeset_items"."parent_id" is null or "changeset_items"."slug_path" is not null))
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `changeset_items_id_site` ON `changeset_items` (`id`,`site_id`);--> statement-breakpoint

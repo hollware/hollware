@@ -475,7 +475,14 @@ export const unpublish = defineOperation({
   title: 'Unpublish an entry',
   description:
     'Takes an entry off the public site and keeps it, with its revisions, as a draft. An entry that is not published stays as it is.',
-  input: z.strictObject({ id: entryId }),
+  input: z.strictObject({
+    id: entryId,
+    changeset: changesetId
+      .optional()
+      .describe(
+        'Unpublish it when this open ChangeSet goes live, not now: inside the ChangeSet it is a draft, and has_children counts the children the ChangeSet has.',
+      ),
+  }),
   output: z.object({
     outcome: z.enum(['unpublished', 'has_children', 'not_found']),
     entry: entrySummary.optional(),
@@ -529,6 +536,11 @@ export const moveEntry = defineOperation({
       .describe(
         'In a nested collection, its place among the children of its parent, from 0; past the end, it goes last. Without it, an entry that changes parent goes last.',
       ),
+    changeset: changesetId
+      .optional()
+      .describe(
+        'Move it inside this open ChangeSet, at the version get_entry with changeset gave: the site keeps its path until the ChangeSet goes live, and the redirect comes then. In a ChangeSet an entry moves without children and without index, and the move takes content:write.',
+      ),
   }),
   output: z.object({
     outcome: z.enum(['moved', 'unchanged', 'taken', 'invalid_parent', 'conflict', 'not_found']),
@@ -564,6 +576,11 @@ export const listRedirects = defineOperation({
     locale: locale.optional(),
     limit: z.number().int().min(1).max(500).default(100),
     cursor: z.string().min(1).optional(),
+    changeset: changesetId
+      .optional()
+      .describe(
+        'List the redirects this open ChangeSet adds when it goes live: one for each entry ever published that it moves.',
+      ),
   }),
   output: z.object({
     outcome: z.enum(['ok']),
