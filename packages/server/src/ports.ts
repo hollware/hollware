@@ -356,6 +356,14 @@ export interface StoredUnpublish {
   readonly actor: Actor
 }
 
+export interface ChangesetEntryView extends EntryView {
+  readonly born: boolean
+}
+
+export interface NotOpen {
+  readonly outcome: 'not_open'
+}
+
 export interface StoredChangeset {
   readonly id: string
   readonly title: string
@@ -460,7 +468,7 @@ export interface ContentStore {
     view: View,
   ): Promise<readonly EntrySummaryView[]>
   /** What cross-entry contracts read, scoped to the site. */
-  lookup(site: string): EntryLookup
+  lookup(site: string, changeset?: string | null): EntryLookup
   /** The latest publish or unpublish of an entry, or `null`. */
   lastPublication(site: string, entryId: string): Promise<StoredPublication | null>
   /** The revisions of an entry, newest first, a page after `cursor`. */
@@ -651,6 +659,28 @@ export interface ContentStore {
   ): Promise<readonly StoredChangeset[]>
   /** Abandons a ChangeSet that is open; `null` when there is no open one with that id. */
   abandonChangeset(site: string, id: string): Promise<StoredChangeset | null>
+  /** The entry as an open ChangeSet has it, by collection, locale and slug, or `null`. */
+  findEntryIn(site: string, changeset: string, ref: EntryRef): Promise<ChangesetEntryView | null>
+  /** The entry as an open ChangeSet has it, by its id, or `null`. */
+  findEntryByIdIn(site: string, changeset: string, id: string): Promise<ChangesetEntryView | null>
+  /** The entries a ChangeSet changes, as it has them, the latest change first. */
+  changesetItems(site: string, changeset: string): Promise<readonly ChangesetEntryView[]>
+  /** Creates an entry inside an open ChangeSet, at the root. */
+  createEntryIn(
+    site: string,
+    changeset: string,
+    entry: NewEntry,
+  ): Promise<{ readonly outcome: 'saved'; readonly view: EntryView } | WriteRefusal | NotOpen>
+  /** Saves a revision of an entry inside an open ChangeSet, at the version it has there. */
+  reviseIn(
+    site: string,
+    changeset: string,
+    write: {
+      readonly entryId: string
+      readonly expectedVersion: number
+      readonly revision: NewRevision
+    },
+  ): Promise<{ readonly outcome: 'saved'; readonly view: EntryView } | WriteRefusal | NotOpen>
   /** Schedules the unpublication of a published entry, or moves the time of the one it has. */
   scheduleUnpublish(
     site: string,

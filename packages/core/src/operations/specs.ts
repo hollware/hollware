@@ -195,6 +195,11 @@ export const getEntry = defineOperation({
       .describe(
         'Also return the published entries that the fields of a reference rule name (an author, a series, an event), by field, in the order the field names them.',
       ),
+    changeset: changesetId
+      .optional()
+      .describe(
+        'Read the entry as an open ChangeSet has it: its revision there and its version there, or an entry born in it. Without it, the site as it is.',
+      ),
   }),
   output: z.object({
     outcome: z.enum(['ok', 'not_found']),
@@ -257,6 +262,11 @@ export const createDraft = defineOperation({
       .describe(
         'In a nested collection, the slug of the entry of the same collection and locale to create it under, as its last child. Refused when that entry does not exist or the new one would be deeper than nesting.maxDepth.',
       ),
+    changeset: changesetId
+      .optional()
+      .describe(
+        'Create the entry inside this open ChangeSet: the site does not see it until the ChangeSet goes live, and its contracts read the site as the ChangeSet has it. It goes at the root of a nested collection.',
+      ),
   }),
   output: z.object({
     outcome: z.enum(['saved', 'refused', 'in_trash']),
@@ -278,7 +288,16 @@ export const updateDraft = defineOperation({
   title: 'Update a draft',
   description:
     'Saves a new revision of an entry from the whole Markdown file, if the entry is still at the version you read; otherwise it answers conflict with the current version, and nothing is saved. A file whose canonical form is the latest revision answers unchanged. Contract errors do not stop the save; the verdict says what to fix. Hollware stores the canonical Markdown of Comark, which means what you wrote: keep editing from the markdown of the answer.',
-  input: z.strictObject({ id: entryId, version, markdown }),
+  input: z.strictObject({
+    id: entryId,
+    version,
+    markdown,
+    changeset: changesetId
+      .optional()
+      .describe(
+        'Save the revision inside this open ChangeSet, at the version get_entry with changeset gave: the site keeps what it has until the ChangeSet goes live.',
+      ),
+  }),
   output: z.object({
     outcome: z.enum(['saved', 'unchanged', 'conflict', 'not_found', 'refused']),
     entry: entrySummary.optional(),
@@ -377,6 +396,11 @@ export const validate = defineOperation({
       .optional()
       .describe(
         'The entry the file would change, as update_draft would: its own slug and translation group are not taken. Leave it out for a file create_draft would make.',
+      ),
+    changeset: changesetId
+      .optional()
+      .describe(
+        'Check it on the site as this ChangeSet has it: the entries it creates or changes count as published, since they go live with it.',
       ),
   }),
   output: z.object({ outcome: z.enum(['ok']), verdict }),
@@ -1451,7 +1475,7 @@ export const createChangeset = defineOperation({
   name: 'create_changeset',
   title: 'Open a ChangeSet',
   description:
-    'Opens a ChangeSet: a group of changes to the site that are seen, approved and go live together. Its title says what it is for, such as "Summer campaign". get_changeset reads it, list_changesets lists them and abandon_changeset drops it.',
+    'Opens a ChangeSet: a group of changes to the site that are seen, approved and go live together. Its title says what it is for, such as "Summer campaign". Write in it with create_draft and update_draft and their changeset; get_entry with changeset reads an entry as it has it, get_changeset reads it with what it changes, list_changesets lists them and abandon_changeset drops it.',
   input: z.strictObject({
     title: z.string().trim().min(1).max(200).describe('What the ChangeSet is for.'),
   }),
@@ -1464,11 +1488,24 @@ export const createChangeset = defineOperation({
 export const getChangeset = defineOperation({
   name: 'get_changeset',
   title: 'Read a ChangeSet',
-  description: 'Reads a ChangeSet of the site: its title, its status, who opened it and when.',
+  description:
+    'Reads a ChangeSet of the site: its title, its status, who opened it and when, and the entries it changes, each as the ChangeSet has it.',
   input: z.strictObject({ id: changesetId }),
   output: z.object({
     outcome: z.enum(['ok', 'not_found']),
     changeset: changeset.optional(),
+    items: z
+      .array(
+        z.object({
+          entry: entrySummary.describe(
+            'The entry as the ChangeSet has it: its version there and the frontmatter of its revision there.',
+          ),
+          revision: revisionId.describe('Its revision in the ChangeSet.'),
+          born: z.boolean().describe('Whether the entry was created in the ChangeSet.'),
+        }),
+      )
+      .optional()
+      .describe('With ok: the entries it changes, the latest change first.'),
   }),
   scopes: ['content:read'],
   effect: 'read',

@@ -31,6 +31,7 @@ import {
   toRevisionSummary,
 } from './rows.ts'
 import {
+  changesetItems,
   entries,
   entryEmbeddings,
   publications,
@@ -445,19 +446,40 @@ function refMatches(ref: EntryRef): SQL | undefined {
   )
 }
 
-export function lookup(db: Db, site: string): EntryLookup {
+export function seenIn(changeset: string | null): SQL | undefined {
+  return changeset === null
+    ? isNull(entries.changesetId)
+    : or(isNull(entries.changesetId), eq(entries.changesetId, changeset))
+}
+
+function changedIn(changeset: string | null) {
+  return (
+    changeset === null
+      ? sql<number>`0`
+      : sql<number>`exists (select 1 from ${changesetItems} where ${and(
+          eq(changesetItems.siteId, entries.siteId),
+          eq(changesetItems.changesetId, changeset),
+          eq(changesetItems.entryId, entries.id),
+        )})`
+  ).as('changed')
+}
+
+export function lookup(db: Db, site: string, changeset: string | null = null): EntryLookup {
+  const fields = { ...factFields, changed: changedIn(changeset) }
+  const statusOf = (row: { status: string; changed: number }) =>
+    row.changed ? 'published' : entryStatus(row.status)
   return {
     async lookupMany(refs) {
       const distinct = new Map(refs.map((ref) => [refKey(ref), ref]))
       const [first, ...rest] = chunk([...distinct.values()], rowsPerStatement(1, 3)).map((group) =>
         db
-          .select(factFields)
+          .select(fields)
           .from(entries)
           .where(
             and(
               eq(entries.siteId, site),
               isNull(entries.deletedAt),
-              isNull(entries.changesetId),
+              seenIn(changeset),
               or(...group.map(refMatches)),
             ),
           ),
@@ -467,7 +489,7 @@ export function lookup(db: Db, site: string): EntryLookup {
       for (const row of (await db.batch([first, ...rest])).flat()) {
         const facts = {
           id: row.id,
-          status: entryStatus(row.status),
+          status: statusOf(row),
           translationGroup: row.translationGroup,
           slugPath: row.slugPath,
         }
@@ -478,7 +500,7 @@ export function lookup(db: Db, site: string): EntryLookup {
     },
     async translations(collection, translationGroup) {
       const rows = await db
-        .select(factFields)
+        .select(fields)
         .from(entries)
         .where(
           and(
@@ -486,7 +508,7 @@ export function lookup(db: Db, site: string): EntryLookup {
             eq(entries.collection, collection),
             eq(entries.translationGroup, translationGroup),
             isNull(entries.deletedAt),
-            isNull(entries.changesetId),
+            seenIn(changeset),
           ),
         )
         .orderBy(entries.locale)
@@ -495,7 +517,7 @@ export function lookup(db: Db, site: string): EntryLookup {
         locale: row.locale,
         slug: row.slug,
         id: row.id,
-        status: entryStatus(row.status),
+        status: statusOf(row),
         translationGroup: row.translationGroup,
       }))
     },

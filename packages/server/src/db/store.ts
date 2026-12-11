@@ -2,6 +2,7 @@ import type { Clock, ContentStore, StoredReview, StoredReviewComment } from '../
 import * as changesets from './changesets.ts'
 import { connect, type D1Like } from './d1.ts'
 import * as history from './history.ts'
+import * as overlay from './overlay.ts'
 import { People } from './people.ts'
 import * as reads from './reads.ts'
 import * as reviews from './reviews.ts'
@@ -42,7 +43,7 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     relatedOf: (site, entryId) => reads.relatedOf(database, site, entryId),
     listTranslations: (site, collection, translationGroup, view) =>
       reads.listTranslations(database, site, collection, translationGroup, view),
-    lookup: (site) => reads.lookup(database, site),
+    lookup: (site, changeset) => reads.lookup(database, site, changeset ?? null),
     lastPublication: (site, entryId) => reads.lastPublication(database, site, entryId),
     listRevisions: (site, entryId, limit, cursor) =>
       history.listRevisions(database, site, entryId, limit, cursor),
@@ -71,6 +72,13 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     findChangeset: (site, id) => changesets.findChangeset(database, site, id),
     listChangesets: (site, query) => changesets.listChangesets(database, site, query),
     abandonChangeset: (site, id) => changesets.abandonChangeset(database, clock, site, id),
+    findEntryIn: (site, changeset, ref) => overlay.findEntryIn(database, site, changeset, ref),
+    findEntryByIdIn: (site, changeset, id) =>
+      overlay.findEntryByIdIn(database, site, changeset, id),
+    changesetItems: (site, changeset) => overlay.itemsOf(database, site, changeset),
+    createEntryIn: (site, changeset, entry) =>
+      overlay.createEntryIn(database, clock, site, changeset, entry),
+    reviseIn: (site, changeset, write) => overlay.reviseIn(database, clock, site, changeset, write),
     restoreEntry: (site, entryId, depths) =>
       writes.restoreEntry(database, clock, site, entryId, depths),
     requestReview: (site, write) =>

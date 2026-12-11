@@ -1,4 +1,4 @@
-import { referencedSlugs, renderHtml, resolveAssetReferences } from '@hollware/core'
+import { HollwareError, referencedSlugs, renderHtml, resolveAssetReferences } from '@hollware/core'
 import type { EntryView, View } from '../ports.ts'
 import { assetUrlOf, forReaders, imagesNamed, readsUrls, summaryImages } from './assets.ts'
 import { automaticValues, summaryFor } from './automatic.ts'
@@ -11,11 +11,22 @@ import type { OperationContext, OperationHandler } from './types.ts'
 export const getEntry: OperationHandler<'get_entry'> = async (input, context) => {
   requireCollection(context.site, input.collection)
   requireLocale(context.site, input.locale)
-  const found = await context.store.findEntry(
-    context.site.key,
-    { collection: input.collection, locale: input.locale, slug: input.slug },
-    input.published ? 'published' : context.view,
-  )
+  const ref = { collection: input.collection, locale: input.locale, slug: input.slug }
+  if (input.changeset !== undefined && (input.published || context.view === 'published')) {
+    throw new HollwareError(
+      'invalid_input',
+      'A ChangeSet is read as the latest revisions it has, not as what is published.',
+      'Read it without published, with a token of a member of the site.',
+    )
+  }
+  const found =
+    input.changeset === undefined
+      ? await context.store.findEntry(
+          context.site.key,
+          ref,
+          input.published ? 'published' : context.view,
+        )
+      : await context.store.findEntryIn(context.site.key, input.changeset, ref)
   if (found === null) return { outcome: 'not_found' }
   return entryAnswer(input, context, found)
 }

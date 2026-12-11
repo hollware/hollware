@@ -3,6 +3,7 @@ import { actorOf } from './actor.ts'
 import { entrySummary, refusalVerdict, verdictView, violationOf } from './answers.ts'
 import { requireCollection, requireLocale } from './collections.ts'
 import { formatFor, judge, revisionOf, translationGroupOf } from './draft.ts'
+import { notOpen } from './changesets.ts'
 import { unexpectedAnswer } from './errors.ts'
 import { parentFor, TREE_ATTEMPTS, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -10,6 +11,15 @@ import type { OperationContext, OperationHandler } from './types.ts'
 export const createDraft: OperationHandler<'create_draft'> = async (input, context) => {
   const collection = requireCollection(context.site, input.collection)
   requireLocale(context.site, input.locale)
+  if (input.changeset !== undefined) {
+    if (input.parent !== undefined) {
+      throw new HollwareError(
+        'invalid_input',
+        'A draft created in a ChangeSet goes at the root of its collection.',
+        'Create it without parent.',
+      )
+    }
+  }
   if (collection.singleton) await refuseSecondSingleton(context, collection, input.locale)
   const actor = actorOf(context)
   const { markdown, processed } = await formatFor(context.site, collection, input.markdown)
@@ -22,7 +32,37 @@ export const createDraft: OperationHandler<'create_draft'> = async (input, conte
     { locale: input.locale, slug: input.slug, entryId: null },
     processed.value,
     'write',
+    context.store.lookup(context.site.key, input.changeset ?? null),
   )
+  if (input.changeset !== undefined) {
+    const written = await context.store.createEntryIn(context.site.key, input.changeset, {
+      collection: input.collection,
+      locale: input.locale,
+      slug: input.slug,
+      translationGroup: translationGroupOf(collection, processed.value.frontmatter),
+      revision: revisionOf({ markdown, processed: processed.value, collection, verdict, actor }),
+    })
+    switch (written.outcome) {
+      case 'saved':
+        return {
+          outcome: 'saved',
+          entry: entrySummary(written.view),
+          markdown,
+          verdict: verdictView(verdict),
+        }
+      case 'taken':
+      case 'too_large':
+        return {
+          outcome: 'refused',
+          verdict: refusalVerdict('write', [violationOf(written, collection)]),
+        }
+      case 'not_open':
+        throw notOpen(input.changeset)
+      case 'conflict':
+      case 'not_found':
+        throw unexpectedAnswer(context, 'createEntryIn', written)
+    }
+  }
   const refusedUnder = (problem: Parameters<typeof parentViolation>[0]) => ({
     outcome: 'refused' as const,
     verdict: refusalVerdict('write', [
