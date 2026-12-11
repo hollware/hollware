@@ -98,6 +98,7 @@ describe('migrations/ and src/db/schema.ts', { timeout: 60_000 }, () => {
       '0043_agent_grants_review.sql',
       '0044_site_fence.sql',
       '0045_anonymizations_unfenced.sql',
+      '0046_retire_d1_copy.sql',
       'meta/0000_snapshot.json',
       'meta/0001_snapshot.json',
       'meta/0002_snapshot.json',
@@ -144,6 +145,7 @@ describe('migrations/ and src/db/schema.ts', { timeout: 60_000 }, () => {
       'meta/0043_snapshot.json',
       'meta/0044_snapshot.json',
       'meta/0045_snapshot.json',
+      'meta/0046_snapshot.json',
       'meta/_journal.json',
     ])
     expect(run.stdout).toContain('No schema changes, nothing to migrate')
@@ -165,10 +167,10 @@ describe('migrations/ and src/db/schema.ts', { timeout: 60_000 }, () => {
     const run = generateOnCopy('drift', schemaFile, ['--name', 'drift'])
 
     expect(run.after.filter((file) => !run.before.includes(file))).toEqual([
-      '0046_drift.sql',
-      'meta/0046_snapshot.json',
+      '0047_drift.sql',
+      'meta/0047_snapshot.json',
     ])
-    expect(readFileSync(join(run.out, '0046_drift.sql'), 'utf8')).toBe(
+    expect(readFileSync(join(run.out, '0047_drift.sql'), 'utf8')).toBe(
       'ALTER TABLE `revisions` ADD `summary` text;',
     )
   })

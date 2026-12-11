@@ -43,11 +43,16 @@ describe('the fence of a site in D1', () => {
     ).toBe(0)
   })
 
-  it('refuses every write of content in D1 for a site that moves or lives in its SiteStore', async () => {
-    const moving = await siteIn('moving')
+  it('refuses the inserts and updates of a site that moves or lives in its SiteStore, and the deletes of one that moves', async () => {
+    const moving = await siteIn('d1')
     const placed = await siteIn('d1')
     const id = newId('evt')
+    const left = newId('evt')
+    const gone = newId('evt')
+    await event(moving, left).run()
     await event(placed, id).run()
+    await event(placed, gone).run()
+    await moveTo(moving, 'moving')
     await moveTo(placed, 'site')
 
     const refusals = await Promise.all(
@@ -55,7 +60,8 @@ describe('the fence of a site in D1', () => {
         event(moving, newId('evt')).run(),
         event(placed, newId('evt')).run(),
         env.DB.prepare('UPDATE outbox SET sent_at = ?2 WHERE id = ?1').bind(id, AT).run(),
-        env.DB.prepare('DELETE FROM outbox WHERE id = ?1').bind(id).run(),
+        env.DB.prepare('DELETE FROM outbox WHERE id = ?1').bind(left).run(),
+        env.DB.prepare('DELETE FROM outbox WHERE id = ?1').bind(gone).run(),
       ].map((write) =>
         write.then(
           () => 'written',
@@ -64,7 +70,7 @@ describe('the fence of a site in D1', () => {
       ),
     )
 
-    expect(refusals).toEqual(['refused', 'refused', 'refused', 'refused'])
+    expect(refusals).toEqual(['refused', 'refused', 'refused', 'refused', 'written'])
     expect(
       await env.DB.prepare('SELECT sent_at FROM outbox WHERE id = ?1').bind(id).first('sent_at'),
     ).toBeNull()

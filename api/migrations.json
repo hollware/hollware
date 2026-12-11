@@ -44,5 +44,6 @@
   "0042_site_store.sql": "e114e7b3da831ce680fba01ae9e00779d18745afcfb3bf52ad0d66ec8706ed97",
   "0043_agent_grants_review.sql": "ecfea7b5592e6ba90ec5b01d7f9c5d418e10c8df1bb52bf79df428ba40cfb703",
   "0044_site_fence.sql": "d03be5701ae353f405aa37ce8db8ffc88b7bf3cf03c349f1776d486539f3e5d4",
-  "0045_anonymizations_unfenced.sql": "517cfa37cdf535f971fbf9993b4be362f77ee0c1c461aa871aadc791b3e4e943"
+  "0045_anonymizations_unfenced.sql": "517cfa37cdf535f971fbf9993b4be362f77ee0c1c461aa871aadc791b3e4e943",
+  "0046_retire_d1_copy.sql": "b01c06d1c70a5750c15bd7b4e47263a26f8867abaf9f9df46e1aa77b838d5f27"
 }
