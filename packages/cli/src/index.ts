@@ -32,6 +32,7 @@ const COMMANDS = [
   { name: 'export', summary: 'Export entries as Markdown files over MCP' },
   { name: 'promote', summary: 'Copy what one Hollware publishes to another, as one review' },
   { name: 'backup', summary: 'List the daily backups of a site, and write one as files' },
+  { name: 'move-site', summary: 'Move the content of a site from D1 to its SiteStore' },
   {
     name: 'analytics',
     summary: "Connect the site's own analytics, so agents see what readers read",
@@ -91,6 +92,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       'export',
       'promote',
       'backup',
+      'move-site',
       'analytics',
     ].includes(first)
   ) {
@@ -135,6 +137,8 @@ async function run(command: string, args: string[], io: Io): Promise<number> {
       return (await import('./commands/promote.ts')).promote(args, io)
     case 'backup':
       return (await import('./commands/backup.ts')).backup(args, io)
+    case 'move-site':
+      return (await import('./commands/move-site.ts')).moveSite(args, io)
     case 'analytics':
       return (await import('./commands/analytics.ts')).analytics(args, io)
     default:

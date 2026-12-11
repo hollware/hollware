@@ -12,6 +12,7 @@
     "invite",
     "mcp-config",
     "migrate",
+    "move-site",
     "promote",
     "token"
   ],
@@ -338,6 +339,7 @@
         }
       }
     ],
+    "move-site": [{}],
     "promote": [
       {
         "all": {
