@@ -60,9 +60,14 @@ export function withoutForeignKeysOutside(sql: string): string {
     .join('\n')
 }
 
+export const isFence = (object: SchemaObject) =>
+  object.type === 'trigger' && object.name.endsWith('_fence')
+
 export function siteSchemaFromD1(): SchemaObject[] {
-  return siteObjects(migratedD1()).map((object) => ({
-    ...object,
-    sql: object.type === 'table' ? withoutForeignKeysOutside(object.sql) : object.sql,
-  }))
+  return siteObjects(migratedD1())
+    .filter((object) => !isFence(object))
+    .map((object) => ({
+      ...object,
+      sql: object.type === 'table' ? withoutForeignKeysOutside(object.sql) : object.sql,
+    }))
 }

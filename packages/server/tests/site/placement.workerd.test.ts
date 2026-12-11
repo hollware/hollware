@@ -598,6 +598,11 @@ describe('a site whose store is its object', () => {
     expect(written).toBe('too_deep')
   })
 
+  it('reads a site that moves from D1, which refuses its writes, with no SiteStore', () => {
+    expect(siteDb({ DB: env.DB }, 'moving', SITE_KEY)).toBe(env.DB)
+    expect(() => contentStore({ DB: env.DB }, 'moving')).not.toThrow()
+  })
+
   it('is refused by a Worker that binds no SITES, rather than read from D1', () => {
     expect(() => contentStore({ DB: env.DB }, 'site')).toThrow(
       'A site keeps its content in a SiteStore, and this Worker binds no SITES',

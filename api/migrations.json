@@ -42,5 +42,6 @@
   "0040_presence.sql": "ffb8d8cb9c3d5de6f6e5730723a45df7685f16ebf620cc47edbd786301e6fa19",
   "0041_review_requester.sql": "0c7078b54c4c7574d3dfc88e77e75f63702a6243ebdae3775ff3419baa93c356",
   "0042_site_store.sql": "e114e7b3da831ce680fba01ae9e00779d18745afcfb3bf52ad0d66ec8706ed97",
-  "0043_agent_grants_review.sql": "ecfea7b5592e6ba90ec5b01d7f9c5d418e10c8df1bb52bf79df428ba40cfb703"
+  "0043_agent_grants_review.sql": "ecfea7b5592e6ba90ec5b01d7f9c5d418e10c8df1bb52bf79df428ba40cfb703",
+  "0044_site_fence.sql": "d03be5701ae353f405aa37ce8db8ffc88b7bf3cf03c349f1776d486539f3e5d4"
 }

@@ -5,7 +5,7 @@ import type { SiteStore } from './object.ts'
 import { remoteSiteStore } from './remote.ts'
 import { d1Over } from './sql.ts'
 
-export type Placement = 'd1' | 'site'
+export type Placement = 'd1' | 'moving' | 'site'
 
 export type PlacementOf = (site: string) => Placement
 
@@ -22,7 +22,7 @@ export interface ContentOptions {
 }
 
 export function siteDb(env: ContentBindings, placement: Placement, site: string): D1Like {
-  if (placement === 'd1') return env.DB
+  if (placement !== 'site') return env.DB
   const { SITES } = env
   if (SITES === undefined) {
     throw new Error('A site keeps its content in a SiteStore, and this Worker binds no SITES')
@@ -41,7 +41,7 @@ export function contentStore(
 ): ContentStore {
   const people: D1Like =
     options.session === true ? env.DB.withSession('first-unconstrained') : env.DB
-  if (placement === 'd1') {
+  if (placement !== 'site') {
     return createD1Store(people, options.clock === undefined ? {} : { clock: options.clock })
   }
   if (env.SITES === undefined) {

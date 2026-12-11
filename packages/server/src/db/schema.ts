@@ -23,7 +23,7 @@ export const sites = sqliteTable('sites', {
   contentVersion: integer('content_version').notNull().default(0),
   deletedAt: text('deleted_at'),
   ...timestamps(),
-  store: text('store', { enum: ['d1', 'site'] })
+  store: text('store', { enum: ['d1', 'moving', 'site'] })
     .notNull()
     .default('d1'),
 })
