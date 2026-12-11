@@ -1,0 +1,79 @@
+import { unifiedDiff } from '@hollware/core'
+import type { ChangesetEntryView } from '../ports.ts'
+import { entrySummary, refusalVerdict, verdictView } from './answers.ts'
+import { judge, processFor } from './draft.ts'
+import type { OperationContext } from './types.ts'
+
+type Change = 'created' | 'edited' | 'moved' | 'unpublished'
+
+function changesOf(view: ChangesetEntryView): Change[] {
+  return [
+    ...(view.born ? ['created' as const] : view.revised ? ['edited' as const] : []),
+    ...(view.movedFrom === null ? [] : ['moved' as const]),
+    ...(view.unpublish ? ['unpublished' as const] : []),
+  ]
+}
+
+async function verdictOf(
+  context: OperationContext,
+  changeset: string,
+  view: ChangesetEntryView,
+  markdown: string,
+) {
+  const collection = context.site.collections.get(view.entry.collection)
+  if (collection === undefined) return null
+  const processed = await processFor(context.site, collection, markdown)
+  if (!processed.ok) return refusalVerdict('publish', processed.violations)
+  const verdict = await judge(
+    context,
+    collection,
+    {
+      locale: view.entry.locale,
+      slug: view.entry.slug,
+      entryId: view.entry.id,
+      slugPath: view.entry.slugPath,
+    },
+    processed.value,
+    'publish',
+    context.store.lookup(context.site.key, changeset),
+  )
+  return verdictView(verdict)
+}
+
+export async function itemsAnswer(
+  context: OperationContext,
+  changeset: string,
+  items: readonly ChangesetEntryView[],
+) {
+  const site = context.site.key
+  const production = await context.store.findSummaries(
+    site,
+    items.map((item) => item.entry.id),
+    'head',
+  )
+  const publishedRevision = new Map(
+    production.flatMap((view) =>
+      view.entry.publishedRevision === null ? [] : [[view.entry.id, view.entry.publishedRevision]],
+    ),
+  )
+  const markdown = await context.store.revisionMarkdown(site, [...publishedRevision.values()])
+  return Promise.all(
+    items.map(async (item) => {
+      const revision = publishedRevision.get(item.entry.id)
+      const published = revision === undefined ? null : (markdown.get(revision) ?? null)
+      const proposed = item.revised ? item.revision.markdown : null
+      const live = proposed ?? published ?? item.revision.markdown
+      return {
+        entry: entrySummary(item),
+        revision: item.revision.id,
+        born: item.born,
+        changes: changesOf(item),
+        movedFrom: item.movedFrom?.slugPath ?? null,
+        published,
+        proposed,
+        diff: proposed === null ? '' : unifiedDiff(published ?? '', proposed),
+        verdict: item.unpublish ? null : await verdictOf(context, changeset, item, live),
+      }
+    }),
+  )
+}

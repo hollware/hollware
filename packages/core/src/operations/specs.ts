@@ -1506,7 +1506,7 @@ export const getChangeset = defineOperation({
   name: 'get_changeset',
   title: 'Read a ChangeSet',
   description:
-    'Reads a ChangeSet of the site: its title, its status, who opened it and when, its generation and the hash of it, and the entries it changes, each as the ChangeSet has it.',
+    'Reads a ChangeSet of the site: its title, its status, who opened it and when, its generation and the hash of it, and the entries it changes, each as the ChangeSet has it: what it does to it, the diff from what the site publishes, and the verdict of its contracts checked now on the site as the ChangeSet has it.',
   input: z.strictObject({ id: changesetId }),
   output: z.object({
     outcome: z.enum(['ok', 'not_found']),
@@ -1526,6 +1526,30 @@ export const getChangeset = defineOperation({
           ),
           revision: revisionId.describe('Its revision in the ChangeSet.'),
           born: z.boolean().describe('Whether the entry was created in the ChangeSet.'),
+          changes: z
+            .array(z.enum(['created', 'edited', 'moved', 'unpublished']))
+            .describe(
+              'What the ChangeSet does to it: creates it or edits its Markdown, moves it, takes it off the site.',
+            ),
+          movedFrom: z.string().nullable().describe('With moved: the path the site has it at now.'),
+          published: z
+            .string()
+            .nullable()
+            .describe('The Markdown the site publishes now, or null when it publishes none.'),
+          proposed: z
+            .string()
+            .nullable()
+            .describe('The Markdown the ChangeSet gives it, or null when it keeps its own.'),
+          diff: z
+            .string()
+            .describe(
+              'The unified diff from published to proposed, with three lines of context; empty when the ChangeSet keeps the Markdown.',
+            ),
+          verdict: verdict
+            .nullable()
+            .describe(
+              'The contracts checked now, on the site as the ChangeSet has it, on the Markdown it would publish; null when it takes the entry off the site.',
+            ),
         }),
       )
       .optional()
