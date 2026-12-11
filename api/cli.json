@@ -3,6 +3,7 @@
     "agent",
     "analytics",
     "backup",
+    "changeset",
     "deploy",
     "dev",
     "doctor",
@@ -70,6 +71,22 @@
           "type": "boolean"
         },
         "published": {
+          "type": "boolean"
+        },
+        "token-file": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      }
+    ],
+    "changeset": [
+      {
+        "abandoned": {
+          "type": "boolean"
+        },
+        "help": {
           "type": "boolean"
         },
         "token-file": {

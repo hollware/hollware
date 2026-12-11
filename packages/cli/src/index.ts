@@ -32,6 +32,10 @@ const COMMANDS = [
   { name: 'export', summary: 'Export entries as Markdown files over MCP' },
   { name: 'promote', summary: 'Copy what one Hollware publishes to another, as one review' },
   { name: 'backup', summary: 'List the daily backups of a site, and write one as files' },
+  {
+    name: 'changeset',
+    summary: 'Open, read, list and abandon the ChangeSets of a site',
+  },
   { name: 'move-site', summary: 'Move the content of a site from D1 to its SiteStore' },
   {
     name: 'analytics',
@@ -59,6 +63,7 @@ const USAGE = [
 const SUBCOMMANDS: Readonly<Record<string, readonly string[]>> = {
   token: ['create', 'list', 'revoke'],
   agent: ['add', 'list', 'remove'],
+  changeset: ['list', 'create', 'get', 'abandon'],
 }
 
 /**
@@ -92,6 +97,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       'export',
       'promote',
       'backup',
+      'changeset',
       'move-site',
       'analytics',
     ].includes(first)
@@ -137,6 +143,8 @@ async function run(command: string, args: string[], io: Io): Promise<number> {
       return (await import('./commands/promote.ts')).promote(args, io)
     case 'backup':
       return (await import('./commands/backup.ts')).backup(args, io)
+    case 'changeset':
+      return (await import('./commands/changeset.ts')).changeset(args, io)
     case 'move-site':
       return (await import('./commands/move-site.ts')).moveSite(args, io)
     case 'analytics':

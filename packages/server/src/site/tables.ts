@@ -7,6 +7,7 @@ export const SITE_TABLES: readonly string[] = [
   'publications',
   'schedules',
   'unpublishes',
+  'changesets',
   'redirects',
   'entry_purges',
   'outbox',

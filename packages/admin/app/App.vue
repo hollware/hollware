@@ -83,6 +83,7 @@ const links = computed<NavigationMenuItem[][]>(() => [
       to: '/reviews',
       ...(pending.value > 0 ? { badge: String(pending.value) } : {}),
     },
+    { label: m.value.nav.changesets, icon: 'i-lucide-layers', to: '/changesets' },
     {
       label: m.value.nav.entries,
       icon: 'i-lucide-file-text',

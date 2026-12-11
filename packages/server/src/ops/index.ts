@@ -1,6 +1,7 @@
 import { connectAnalytics, disconnectAnalytics, getAnalytics } from './analytics.ts'
 import { getAsset, listAssets, updateAsset, uploadAsset } from './assets.ts'
 import { listBackups } from './backups.ts'
+import { abandonChangeset, createChangeset, getChangeset, listChangesets } from './changesets.ts'
 import { contentStats } from './content-stats.ts'
 import { createDraft } from './create-draft.ts'
 import { describeSite } from './describe-site.ts'
@@ -37,10 +38,12 @@ import { validate } from './validate.ts'
 import { defineHandlers } from './types.ts'
 
 export const handlers = defineHandlers({
+  abandon_changeset: abandonChangeset,
   approve_review: approveReview,
   comment_review: commentReview,
   connect_analytics: connectAnalytics,
   content_stats: contentStats,
+  create_changeset: createChangeset,
   create_draft: createDraft,
   create_site: createSite,
   delete_entry: deleteEntry,
@@ -49,6 +52,7 @@ export const handlers = defineHandlers({
   disconnect_analytics: disconnectAnalytics,
   get_analytics: getAnalytics,
   get_asset: getAsset,
+  get_changeset: getChangeset,
   update_asset: updateAsset,
   get_entry: getEntry,
   get_review: getReview,
@@ -57,6 +61,7 @@ export const handlers = defineHandlers({
   get_translations: getTranslations,
   list_assets: listAssets,
   list_backups: listBackups,
+  list_changesets: listChangesets,
   list_entries: listEntries,
   list_redirects: listRedirects,
   schedule_unpublish: scheduleUnpublish,

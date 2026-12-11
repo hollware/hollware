@@ -185,6 +185,25 @@ export const entry = entrySummary.extend({
   html: z.string().optional(),
 })
 
+export const changesetId = z
+  .string()
+  .regex(/^chs_[0-9A-HJKMNP-TV-Z]{26}$/)
+  .describe('The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.')
+
+export const changesetStatus = z.enum(['open', 'abandoned'])
+
+export const changeset = z.object({
+  id: changesetId,
+  title: z.string().describe('What it is for, as whoever opened it said.'),
+  status: changesetStatus.describe(
+    'open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site.',
+  ),
+  createdBy: z.string().describe('The user who opened it, or whose token or app their agent used.'),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  abandonedAt: z.string().nullable(),
+})
+
 export const reviewId = z
   .string()
   .regex(/^rvw_[0-9A-HJKMNP-TV-Z]{26}$/)

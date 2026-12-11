@@ -18,7 +18,7 @@ const IN_CONTENT = [
   `UPDATE outbox SET payload = json_set(payload, '$.review.requestedBy', NULL)
     WHERE site_id = ?1 AND kind IN ('review.requested', 'review.decided')
       AND json_extract(payload, '$.review.id') IN (SELECT id FROM reviews WHERE site_id = ?1 AND requested_by = ?2)`,
-  ...['revisions', 'publications', 'schedules', 'unpublishes'].map(
+  ...['revisions', 'publications', 'schedules', 'unpublishes', 'changesets'].map(
     (table) =>
       `UPDATE ${table} SET actor_user_id = ${FORMER}, actor_token_id = NULL, actor_meta = NULL WHERE site_id = ?1 AND actor_user_id = ?2`,
   ),
@@ -32,7 +32,7 @@ const IN_CONTENT = [
 const UPLOADS_EXPIRE = `UPDATE uploads SET created_by = ${FORMER}, expires_at = ?3, updated_at = ?3
   WHERE site_id = ?1 AND created_by = ?2`
 
-const UNNAMED_TOKEN = ['revisions', 'publications', 'schedules', 'unpublishes']
+const UNNAMED_TOKEN = ['revisions', 'publications', 'schedules', 'unpublishes', 'changesets']
   .map(
     (table) =>
       `NOT EXISTS (SELECT 1 FROM ${table} WHERE site_id = tokens.site_id AND actor_token_id = tokens.id)`,
@@ -62,6 +62,7 @@ const GONE = [
   'publications WHERE actor_user_id = ?1',
   'schedules WHERE actor_user_id = ?1',
   'unpublishes WHERE actor_user_id = ?1',
+  'changesets WHERE actor_user_id = ?1',
   'reviews WHERE requested_by = ?1 OR decided_by = ?1',
   'review_comments WHERE author_id = ?1',
   'assets WHERE created_by = ?1',

@@ -1,6 +1,9 @@
 import * as z from 'zod'
 import {
   acknowledgedWarning,
+  changeset,
+  changesetId,
+  changesetStatus,
   collectionName,
   conflict,
   entry,
@@ -1444,12 +1447,81 @@ export const updateAsset = defineOperation({
   },
 })
 
+export const createChangeset = defineOperation({
+  name: 'create_changeset',
+  title: 'Open a ChangeSet',
+  description:
+    'Opens a ChangeSet: a group of changes to the site that are seen, approved and go live together. Its title says what it is for, such as "Summer campaign". get_changeset reads it, list_changesets lists them and abandon_changeset drops it.',
+  input: z.strictObject({
+    title: z.string().trim().min(1).max(200).describe('What the ChangeSet is for.'),
+  }),
+  output: z.object({ outcome: z.enum(['created']), changeset }),
+  scopes: ['content:write'],
+  effect: 'write',
+  outcomes: { created: { isError: false } },
+})
+
+export const getChangeset = defineOperation({
+  name: 'get_changeset',
+  title: 'Read a ChangeSet',
+  description: 'Reads a ChangeSet of the site: its title, its status, who opened it and when.',
+  input: z.strictObject({ id: changesetId }),
+  output: z.object({
+    outcome: z.enum(['ok', 'not_found']),
+    changeset: changeset.optional(),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false }, not_found: { isError: true } },
+})
+
+export const listChangesets = defineOperation({
+  name: 'list_changesets',
+  title: 'List the ChangeSets',
+  description:
+    'Lists the ChangeSets of the site, newest first: the open ones unless you name another status. Pass the nextCursor of an answer as cursor for the next page.',
+  input: z.strictObject({
+    status: changesetStatus.default('open'),
+    limit: z.number().int().min(1).max(100).default(50),
+    cursor: z.string().min(1).optional(),
+  }),
+  output: z.object({
+    outcome: z.enum(['ok']),
+    changesets: z.array(changeset),
+    nextCursor: z.string().nullable(),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false } },
+})
+
+export const abandonChangeset = defineOperation({
+  name: 'abandon_changeset',
+  title: 'Abandon a ChangeSet',
+  description:
+    'Drops an open ChangeSet for good: nothing of it reaches the site, and it takes no more changes. A ChangeSet that is not open answers not_open.',
+  input: z.strictObject({ id: changesetId }),
+  output: z.object({
+    outcome: z.enum(['abandoned', 'not_open', 'not_found']),
+    changeset: changeset.optional(),
+  }),
+  scopes: ['content:write'],
+  effect: 'edit',
+  outcomes: {
+    abandoned: { isError: false },
+    not_open: { isError: true },
+    not_found: { isError: true },
+  },
+})
+
 /** Every operation, sorted by name: the order of `tools/list`. */
 export const OPERATIONS = [
+  abandonChangeset,
   approveReview,
   commentReview,
   connectAnalytics,
   contentStats,
+  createChangeset,
   createDraft,
   createSite,
   deleteEntry,
@@ -1458,6 +1530,7 @@ export const OPERATIONS = [
   disconnectAnalytics,
   getAnalytics,
   getAsset,
+  getChangeset,
   getEntry,
   getReview,
   getRevision,
@@ -1465,6 +1538,7 @@ export const OPERATIONS = [
   getTranslations,
   listAssets,
   listBackups,
+  listChangesets,
   listEntries,
   listRedirects,
   listReviews,

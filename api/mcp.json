@@ -1,6 +1,79 @@
 {
   "tools": [
     {
+      "effect": "edit",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      },
+      "name": "abandon_changeset",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "additionalProperties": false,
+            "properties": {
+              "abandonedAt": {
+                "type": ["string", "null"]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "createdBy": {
+                "description": "The user who opened it, or whose token or app their agent used.",
+                "type": "string"
+              },
+              "id": {
+                "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "status": {
+                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site.",
+                "enum": ["open", "abandoned"],
+                "type": "string"
+              },
+              "title": {
+                "description": "What it is for, as whoever opened it said.",
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "status",
+              "createdBy",
+              "createdAt",
+              "updatedAt",
+              "abandonedAt"
+            ],
+            "type": "object"
+          },
+          "outcome": {
+            "enum": ["abandoned", "not_open", "not_found"],
+            "type": "string"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:write"],
+      "title": "Abandon a ChangeSet"
+    },
+    {
       "effect": "write",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -963,6 +1036,80 @@
       },
       "scopes": ["content:read"],
       "title": "Read what readers read"
+    },
+    {
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "description": "What the ChangeSet is for.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["title"],
+        "type": "object"
+      },
+      "name": "create_changeset",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "additionalProperties": false,
+            "properties": {
+              "abandonedAt": {
+                "type": ["string", "null"]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "createdBy": {
+                "description": "The user who opened it, or whose token or app their agent used.",
+                "type": "string"
+              },
+              "id": {
+                "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "status": {
+                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site.",
+                "enum": ["open", "abandoned"],
+                "type": "string"
+              },
+              "title": {
+                "description": "What it is for, as whoever opened it said.",
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "status",
+              "createdBy",
+              "createdAt",
+              "updatedAt",
+              "abandonedAt"
+            ],
+            "type": "object"
+          },
+          "outcome": {
+            "enum": ["created"],
+            "type": "string"
+          }
+        },
+        "required": ["outcome", "changeset"],
+        "type": "object"
+      },
+      "scopes": ["content:write"],
+      "title": "Open a ChangeSet"
     },
     {
       "effect": "write",
@@ -2885,6 +3032,79 @@
       },
       "scopes": ["content:read"],
       "title": "Get an image"
+    },
+    {
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      },
+      "name": "get_changeset",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "additionalProperties": false,
+            "properties": {
+              "abandonedAt": {
+                "type": ["string", "null"]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "createdBy": {
+                "description": "The user who opened it, or whose token or app their agent used.",
+                "type": "string"
+              },
+              "id": {
+                "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "status": {
+                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site.",
+                "enum": ["open", "abandoned"],
+                "type": "string"
+              },
+              "title": {
+                "description": "What it is for, as whoever opened it said.",
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "status",
+              "createdBy",
+              "createdAt",
+              "updatedAt",
+              "abandonedAt"
+            ],
+            "type": "object"
+          },
+          "outcome": {
+            "enum": ["ok", "not_found"],
+            "type": "string"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "Read a ChangeSet"
     },
     {
       "effect": "read",
@@ -5412,6 +5632,94 @@
       },
       "scopes": ["site:owner"],
       "title": "List the backups of the site"
+    },
+    {
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "status": {
+            "default": "open",
+            "enum": ["open", "abandoned"],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_changesets",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changesets": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "abandonedAt": {
+                  "type": ["string", "null"]
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "createdBy": {
+                  "description": "The user who opened it, or whose token or app their agent used.",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                  "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "status": {
+                  "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site.",
+                  "enum": ["open", "abandoned"],
+                  "type": "string"
+                },
+                "title": {
+                  "description": "What it is for, as whoever opened it said.",
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "status",
+                "createdBy",
+                "createdAt",
+                "updatedAt",
+                "abandonedAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": ["string", "null"]
+          },
+          "outcome": {
+            "enum": ["ok"],
+            "type": "string"
+          }
+        },
+        "required": ["outcome", "changesets", "nextCursor"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "List the ChangeSets"
     },
     {
       "effect": "read",

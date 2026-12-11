@@ -20,6 +20,7 @@ const TRACES = {
   publications: 'SELECT count(*) FROM publications WHERE site_id = ?1 AND actor_user_id = ?2',
   schedules: 'SELECT count(*) FROM schedules WHERE site_id = ?1 AND actor_user_id = ?2',
   unpublishes: 'SELECT count(*) FROM unpublishes WHERE site_id = ?1 AND actor_user_id = ?2',
+  changesets: 'SELECT count(*) FROM changesets WHERE site_id = ?1 AND actor_user_id = ?2',
   requested: 'SELECT count(*) FROM reviews WHERE site_id = ?1 AND requested_by = ?2',
   decided: 'SELECT count(*) FROM reviews WHERE site_id = ?1 AND decided_by = ?2',
   comments: 'SELECT count(*) FROM review_comments WHERE site_id = ?1 AND author_id = ?2',
@@ -138,6 +139,7 @@ describe('the anonymization of a former member', () => {
       version: updated.entry?.version ?? 0,
     })
     await as.commentReview({ id: asked.review?.id ?? '', body: 'Ana comments.' })
+    await as.createChangeset({ title: 'Ana plans' })
     const theirs = await world.agent.createDraft({
       collection: 'blog',
       locale: 'en',
@@ -225,6 +227,7 @@ describe('the anonymization of a former member', () => {
       publications: 1,
       schedules: 1,
       unpublishes: 1,
+      changesets: 1,
       requested: 1,
       decided: 1,
       comments: 1,
@@ -521,6 +524,66 @@ describe('the anonymization of a former member', () => {
         .bind(site, gil.userId)
         .first(),
     ).toEqual({ label: 'Former member', revokedAt: NOW })
+  })
+
+  it('keeps the person and their token while the old D1 copy names them only in a ChangeSet', async () => {
+    const world = await newWorld(env.DB, 'anonymize-changeset')
+    const site = world.tenant.key
+    const ivy = await seedPerson('Ivy Planner', [world])
+    await ivy.as(world).createChangeset({ title: 'Ivy plans' })
+    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
+    const stub = env.SITES.get(env.SITES.idFromName(site))
+    const object = siteDb(env, 'site', site)
+    await moveSite(env.DB, { content: object, putSite: (row) => stub.putSite(row) }, site)
+    await leaves(site, world.tenant.userId, ivy.userId)
+
+    const outcome = await anonymizePerson(env, {
+      site,
+      placement: 'site',
+      userId: ivy.userId,
+      now: NOW,
+    })
+
+    expect(outcome).toBe('anonymized')
+    expect(
+      await object
+        .prepare('SELECT actor_user_id, actor_token_id FROM changesets WHERE site_id = ?1')
+        .bind(site)
+        .first(),
+    ).toEqual({ actor_user_id: FORMER_PERSON, actor_token_id: null })
+    expect(await tracesOf(site, ivy.userId)).toMatchObject({ changesets: 1, tokens: 1 })
+    expect(
+      await env.DB.prepare('SELECT label FROM tokens WHERE site_id = ?1 AND user_id = ?2')
+        .bind(site, ivy.userId)
+        .first('label'),
+    ).toBe('Former member')
+  })
+
+  it('keeps the person while the old D1 copy names them only as who opened a ChangeSet in the admin', async () => {
+    const world = await newWorld(env.DB, 'anonymize-changeset-admin')
+    const site = world.tenant.key
+    const jo = await seedPerson('Jo Admin', [world])
+    await jo.as(world).createChangeset({ title: 'Jo plans' })
+    await env.DB.prepare(
+      "UPDATE changesets SET actor_kind = 'user', actor_token_id = NULL WHERE site_id = ?1",
+    )
+      .bind(site)
+      .run()
+    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
+    const stub = env.SITES.get(env.SITES.idFromName(site))
+    const object = siteDb(env, 'site', site)
+    await moveSite(env.DB, { content: object, putSite: (row) => stub.putSite(row) }, site)
+    await leaves(site, world.tenant.userId, jo.userId)
+
+    const outcome = await anonymizePerson(env, {
+      site,
+      placement: 'site',
+      userId: jo.userId,
+      now: NOW,
+    })
+
+    expect(outcome).toBe('anonymized')
+    expect(await tracesOf(site, jo.userId)).toMatchObject({ changesets: 1, tokens: 0 })
   })
 
   it('forgets the person once D1 retired its copy of a site kept in its SiteStore', async () => {

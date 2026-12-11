@@ -27,6 +27,7 @@ const router = createRouter({
       props: true,
     },
     { path: '/reviews', component: () => import('./pages/Reviews.vue') },
+    { path: '/changesets', component: () => import('./pages/Changesets.vue') },
     { path: '/images', component: () => import('./pages/Images.vue') },
     { path: '/settings', redirect: '/settings/site' },
     { path: '/settings/site', component: () => import('./pages/site/General.vue') },

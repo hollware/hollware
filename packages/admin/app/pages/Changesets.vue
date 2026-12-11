@@ -1,0 +1,125 @@
+<script setup lang="ts">
+import { useQuery } from '@pinia/colada'
+import { useToast } from '@nuxt/ui/composables'
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import Page from '../components/Page.vue'
+import { ApiError } from '../lib/api.ts'
+import { formatDateTime, useMessages } from '../i18n/index.ts'
+import { can, me } from '../lib/me.ts'
+import { operation } from '../lib/queries.ts'
+import { api } from '../lib/session.ts'
+
+const m = useMessages()
+const toast = useToast()
+const route = useRoute()
+const router = useRouter()
+const title = ref('')
+const busy = ref(false)
+const writes = computed(() => can(me.value, 'content:write'))
+const openQuery = useQuery(operation('list_changesets', { status: 'open', limit: 100 }))
+const open = computed(() => openQuery.data.value?.changesets ?? null)
+const chosenId = computed(() => (typeof route.query['id'] === 'string' ? route.query['id'] : null))
+const chosenQuery = useQuery(() => ({
+  ...operation('get_changeset', { id: chosenId.value ?? '' }),
+  enabled: chosenId.value !== null,
+}))
+const chosen = computed(() => (chosenId.value === null ? null : (chosenQuery.data.value ?? null)))
+
+function report(error: unknown, heading: string) {
+  const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
+  toast.add({ title: heading, description, color: 'error' })
+}
+
+async function create() {
+  if (title.value.trim() === '') return
+  busy.value = true
+  try {
+    const answer = await api.call('create_changeset', { title: title.value })
+    title.value = ''
+    await openQuery.refetch()
+    await router.push({ query: { id: answer.changeset.id } })
+  } catch (error) {
+    report(error, m.value.changesets.notOpened)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function abandon(id: string) {
+  busy.value = true
+  try {
+    const answer = await api.call('abandon_changeset', { id })
+    toast.add({
+      title:
+        answer.outcome === 'abandoned' ? m.value.changesets.abandoned : m.value.changesets.notOpen,
+      color: answer.outcome === 'abandoned' ? 'success' : 'warning',
+    })
+    await Promise.all([openQuery.refetch(), chosenQuery.refetch()])
+  } catch (error) {
+    report(error, m.value.changesets.notAbandoned)
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <Page :title="m.changesets.title" :description="m.changesets.help">
+    <div class="max-w-2xl space-y-6">
+      <form v-if="writes" class="flex items-end gap-2" @submit.prevent="create">
+        <UFormField :label="m.changesets.newTitle" class="flex-1">
+          <UInput v-model="title" class="w-full" maxlength="200" />
+        </UFormField>
+        <UButton
+          type="submit"
+          :label="m.changesets.open"
+          icon="i-lucide-plus"
+          :loading="busy"
+          :disabled="title.trim() === ''"
+        />
+      </form>
+      <section
+        v-if="chosen !== null"
+        class="space-y-2 rounded-lg border border-default p-4"
+        :aria-label="m.changesets.details"
+      >
+        <p v-if="chosen.changeset === undefined" class="text-sm text-muted">
+          {{ m.changesets.missing }}
+        </p>
+        <template v-else>
+          <h2 class="font-semibold">{{ chosen.changeset.title }}</h2>
+          <p class="text-sm text-muted">
+            {{ m.changesets.status[chosen.changeset.status] }} ·
+            {{ m.changesets.openedAt(formatDateTime(chosen.changeset.createdAt)) }}
+          </p>
+          <p v-if="chosen.changeset.abandonedAt !== null" class="text-sm text-muted">
+            {{ m.changesets.abandonedAt(formatDateTime(chosen.changeset.abandonedAt)) }}
+          </p>
+          <UButton
+            v-if="writes && chosen.changeset.status === 'open'"
+            :label="m.changesets.abandon"
+            icon="i-lucide-trash-2"
+            color="error"
+            variant="soft"
+            :loading="busy"
+            @click="abandon(chosen.changeset.id)"
+          />
+        </template>
+      </section>
+      <p v-if="open === null" class="text-muted">{{ m.common.loading }}</p>
+      <p v-else-if="open.length === 0" class="text-sm text-muted">{{ m.changesets.none }}</p>
+      <ul v-else class="divide-y divide-default rounded-lg border border-default text-sm">
+        <li v-for="changeset in open" :key="changeset.id">
+          <RouterLink
+            :to="{ query: { id: changeset.id } }"
+            class="flex items-center justify-between gap-2 px-3 py-2 hover:bg-elevated"
+          >
+            <span>{{ changeset.title }}</span>
+            <span class="text-muted tabular-nums">{{ formatDateTime(changeset.createdAt) }}</span>
+          </RouterLink>
+        </li>
+      </ul>
+    </div>
+  </Page>
+</template>

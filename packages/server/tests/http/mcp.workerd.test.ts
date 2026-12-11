@@ -11,10 +11,12 @@ const REQUEST_ID = '9d2c1b7e-6a4f-4e0b-8c35-1f7a2b6d4e90'
 const LATER = '2026-11-11T12:00:00.000Z'
 
 const TOOLS = [
+  'abandon_changeset',
   'approve_review',
   'comment_review',
   'connect_analytics',
   'content_stats',
+  'create_changeset',
   'create_draft',
   'create_site',
   'delete_entry',
@@ -23,6 +25,7 @@ const TOOLS = [
   'disconnect_analytics',
   'get_analytics',
   'get_asset',
+  'get_changeset',
   'get_entry',
   'get_review',
   'get_revision',
@@ -30,6 +33,7 @@ const TOOLS = [
   'get_translations',
   'list_assets',
   'list_backups',
+  'list_changesets',
   'list_entries',
   'list_redirects',
   'list_reviews',

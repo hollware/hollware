@@ -16,18 +16,22 @@ import {
 } from './support.ts'
 
 const WRITER_TOOLS = [
+  'abandon_changeset',
   'comment_review',
   'content_stats',
+  'create_changeset',
   'create_draft',
   'delete_entry',
   'describe_site',
   'get_asset',
+  'get_changeset',
   'get_entry',
   'get_review',
   'get_revision',
   'get_structure',
   'get_translations',
   'list_assets',
+  'list_changesets',
   'list_entries',
   'list_redirects',
   'list_reviews',
@@ -76,6 +80,7 @@ const READ_ELSEWHERE = { ...READ, openWorldHint: true }
 const CHANGE_ELSEWHERE = { ...CHANGE, openWorldHint: true }
 
 const TOOLS = [
+  { name: 'abandon_changeset', title: 'Abandon a ChangeSet', annotations: CHANGE },
   { name: 'approve_review', title: 'Approve a review', annotations: CHANGE },
   { name: 'comment_review', title: 'Comment on a review', annotations: CHANGE },
   {
@@ -84,6 +89,7 @@ const TOOLS = [
     annotations: CHANGE_ELSEWHERE,
   },
   { name: 'content_stats', title: 'Read what readers read', annotations: READ_ELSEWHERE },
+  { name: 'create_changeset', title: 'Open a ChangeSet', annotations: CHANGE },
   { name: 'create_draft', title: 'Create a draft', annotations: CHANGE },
   { name: 'create_site', title: 'Create a site', annotations: CHANGE },
   { name: 'delete_entry', title: 'Move an entry to the trash', annotations: DESTROY },
@@ -96,6 +102,7 @@ const TOOLS = [
   },
   { name: 'get_analytics', title: 'Read the analytics connection', annotations: READ },
   { name: 'get_asset', title: 'Get an image', annotations: READ },
+  { name: 'get_changeset', title: 'Read a ChangeSet', annotations: READ },
   { name: 'get_entry', title: 'Get an entry', annotations: READ },
   { name: 'get_review', title: 'Read a review', annotations: READ },
   { name: 'get_revision', title: 'Get a revision of an entry', annotations: READ },
@@ -103,6 +110,7 @@ const TOOLS = [
   { name: 'get_translations', title: 'Get the translations of an entry', annotations: READ },
   { name: 'list_assets', title: 'List the images, videos and PDFs of the site', annotations: READ },
   { name: 'list_backups', title: 'List the backups of the site', annotations: READ },
+  { name: 'list_changesets', title: 'List the ChangeSets', annotations: READ },
   { name: 'list_entries', title: 'List entries', annotations: READ },
   { name: 'list_redirects', title: 'List the redirects of the site', annotations: READ },
   { name: 'list_reviews', title: 'List the reviews', annotations: READ },
@@ -157,6 +165,10 @@ const OUTCOMES: Record<string, string[]> = {
   upload_asset: ['created', 'exists', 'refused', 'unavailable'],
   list_assets: ['ok'],
   list_backups: ['ok', 'unavailable'],
+  create_changeset: ['created'],
+  get_changeset: ['ok', 'not_found'],
+  list_changesets: ['ok'],
+  abandon_changeset: ['abandoned', 'not_open', 'not_found'],
   get_asset: ['ok', 'not_found'],
   list_revisions: ['ok', 'not_found'],
   move_entry: ['moved', 'unchanged', 'taken', 'invalid_parent', 'conflict', 'not_found'],
@@ -317,7 +329,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(41)
+      expect(whole).toHaveLength(45)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -371,9 +383,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(82)
+    expect(converters).toHaveLength(90)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 82 }, () => 1),
+      Array.from({ length: 90 }, () => 1),
     )
   })
 })
@@ -383,10 +395,12 @@ describe('the tool table', () => {
     const names = createToolTable([...OPERATIONS].reverse()).map((tool) => tool.spec.name)
 
     expect(names).toEqual([
+      'abandon_changeset',
       'approve_review',
       'comment_review',
       'connect_analytics',
       'content_stats',
+      'create_changeset',
       'create_draft',
       'create_site',
       'delete_entry',
@@ -395,6 +409,7 @@ describe('the tool table', () => {
       'disconnect_analytics',
       'get_analytics',
       'get_asset',
+      'get_changeset',
       'get_entry',
       'get_review',
       'get_revision',
@@ -402,6 +417,7 @@ describe('the tool table', () => {
       'get_translations',
       'list_assets',
       'list_backups',
+      'list_changesets',
       'list_entries',
       'list_redirects',
       'list_reviews',

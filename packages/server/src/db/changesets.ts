@@ -1,0 +1,105 @@
+import { newId } from '@hollware/core'
+import { and, desc, eq, lt, or } from 'drizzle-orm'
+import type { Actor, Clock, StoredChangeset } from '../ports.ts'
+import type { Db } from './d1.ts'
+import { changesets } from './schema.ts'
+import { actorColumns } from './statements.ts'
+
+const COLUMNS = {
+  id: changesets.id,
+  title: changesets.title,
+  status: changesets.status,
+  createdBy: changesets.actorUserId,
+  createdAt: changesets.createdAt,
+  updatedAt: changesets.updatedAt,
+  abandonedAt: changesets.abandonedAt,
+}
+
+function stored(
+  row: Omit<StoredChangeset, 'status'> & { readonly status: string },
+): StoredChangeset {
+  return { ...row, status: row.status === 'abandoned' ? 'abandoned' : 'open' }
+}
+
+export async function createChangeset(
+  db: Db,
+  clock: Clock,
+  site: string,
+  write: { readonly title: string; readonly actor: Actor },
+): Promise<StoredChangeset> {
+  const now = clock.now().toISOString()
+  const [row] = await db
+    .insert(changesets)
+    .values({
+      id: newId('chs'),
+      siteId: site,
+      title: write.title,
+      status: 'open',
+      ...actorColumns(write.actor),
+      abandonedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning(COLUMNS)
+  if (row === undefined) throw new Error('the insert of a ChangeSet returned no row')
+  return stored(row)
+}
+
+export async function findChangeset(
+  db: Db,
+  site: string,
+  id: string,
+): Promise<StoredChangeset | null> {
+  const [row] = await db
+    .select(COLUMNS)
+    .from(changesets)
+    .where(and(eq(changesets.siteId, site), eq(changesets.id, id)))
+  return row === undefined ? null : stored(row)
+}
+
+export async function listChangesets(
+  db: Db,
+  site: string,
+  query: {
+    readonly status: StoredChangeset['status']
+    readonly limit: number
+    readonly cursor: { readonly createdAt: string; readonly id: string } | null
+  },
+): Promise<readonly StoredChangeset[]> {
+  const rows = await db
+    .select(COLUMNS)
+    .from(changesets)
+    .where(
+      and(
+        eq(changesets.siteId, site),
+        eq(changesets.status, query.status),
+        query.cursor === null
+          ? undefined
+          : or(
+              lt(changesets.createdAt, query.cursor.createdAt),
+              and(
+                eq(changesets.createdAt, query.cursor.createdAt),
+                lt(changesets.id, query.cursor.id),
+              ),
+            ),
+      ),
+    )
+    .orderBy(desc(changesets.createdAt), desc(changesets.id))
+    .limit(query.limit)
+  return rows.map(stored)
+}
+
+export async function abandonChangeset(
+  db: Db,
+  clock: Clock,
+  site: string,
+  id: string,
+): Promise<StoredChangeset | null> {
+  const now = clock.now().toISOString()
+  const [row] = await db
+    .update(changesets)
+    .set({ status: 'abandoned', abandonedAt: now, updatedAt: now })
+    .where(and(eq(changesets.siteId, site), eq(changesets.id, id), eq(changesets.status, 'open')))
+    .returning(COLUMNS)
+  return row === undefined ? null : stored(row)
+}

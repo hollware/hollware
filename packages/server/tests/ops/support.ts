@@ -1,5 +1,9 @@
 import {
   contracts,
+  abandonChangeset as abandonChangesetSpec,
+  createChangeset as createChangesetSpec,
+  getChangeset as getChangesetSpec,
+  listChangesets as listChangesetsSpec,
   approveReview as approveReviewSpec,
   commentReview as commentReviewSpec,
   getReview as getReviewSpec,
@@ -275,6 +279,14 @@ export function agent(context: OperationContext) {
       call(moveEntrySpec, handlers.move_entry, input, context),
     listRedirects: (input: z.input<typeof listRedirectsSpec.input> = {}) =>
       call(listRedirectsSpec, handlers.list_redirects, input, context),
+    createChangeset: (input: z.input<typeof createChangesetSpec.input>) =>
+      call(createChangesetSpec, handlers.create_changeset, input, context),
+    getChangeset: (input: z.input<typeof getChangesetSpec.input>) =>
+      call(getChangesetSpec, handlers.get_changeset, input, context),
+    listChangesets: (input: z.input<typeof listChangesetsSpec.input> = {}) =>
+      call(listChangesetsSpec, handlers.list_changesets, input, context),
+    abandonChangeset: (input: z.input<typeof abandonChangesetSpec.input>) =>
+      call(abandonChangesetSpec, handlers.abandon_changeset, input, context),
     describeSite: (input: z.input<typeof describeSiteSpec.input> = {}) =>
       call(describeSiteSpec, handlers.describe_site, input, context),
     getEntry: (input: z.input<typeof getEntrySpec.input>) =>
@@ -348,6 +360,10 @@ export const UNTOUCHED: ContentStore = {
   findRevision: () => touched('findRevision'),
   moveEntry: () => touched('moveEntry'),
   listRedirects: () => touched('listRedirects'),
+  createChangeset: () => touched('createChangeset'),
+  findChangeset: () => touched('findChangeset'),
+  listChangesets: () => touched('listChangesets'),
+  abandonChangeset: () => touched('abandonChangeset'),
   sourceHeadTimes: () => touched('sourceHeadTimes'),
   revisionTimes: () => touched('revisionTimes'),
   scheduleUnpublish: () => touched('scheduleUnpublish'),

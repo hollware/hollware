@@ -287,7 +287,7 @@ describe('hollware.com', () => {
     expect(markdown.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
     expect(markdown.headers.get('link')).toBe('<https://hollware.com/>; rel="canonical"')
     expect(await markdown.text()).toMatch(
-      /^---\ntitle: Let your agents publish\.\n[\s\S]*41 tools\./,
+      /^---\ntitle: Let your agents publish\.\n[\s\S]*45 tools\./,
     )
     expect(old.status).toBe(404)
   })
@@ -342,12 +342,12 @@ describe('hollware.com', () => {
     const tools = await (await webFetch(server, '/reference/mcp-tools/')).text()
     const home = await (await webFetch(server, '/')).text()
 
-    expect(tools).toContain('The 41 tools of')
+    expect(tools).toContain('The 45 tools of')
     expect(tools).toContain('id="create_draft"')
     const markdown = await webFetch(server, '/reference/mcp-tools.md')
     const text = await markdown.text()
     expect(markdown.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
-    expect(text.match(/^## /gm)).toHaveLength(41)
+    expect(text.match(/^## /gm)).toHaveLength(45)
     expect(text).toContain('## create_draft')
     expect(text).toContain('## get_review')
     expect(home).toContain('<meta name="generator" content="Hollware">')
@@ -358,7 +358,7 @@ describe('hollware.com', () => {
     expect(home).toContain('<link rel="canonical" href="https://hollware.com/">')
     expect(home).toContain('Install Hollware following https://hollware.com/install.md')
     expect(home).toContain('create_draft blog/en/launch')
-    expect(home).toMatch(/>41(?:<!--[^>]*-->)*<\/span>(?:<!--[^>]*-->)* tools/)
+    expect(home).toMatch(/>45(?:<!--[^>]*-->)*<\/span>(?:<!--[^>]*-->)* tools/)
     expect(home).toContain('"@type":"FAQPage"')
     expect(home).toContain('"name":"Is it open source?"')
     expect(tools).toContain('<meta property="og:title" content="MCP tools · Hollware">')
