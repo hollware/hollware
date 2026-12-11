@@ -20,3 +20,18 @@ export function unexpectedAnswer(
     `The store answered ${answer.outcome} to ${call}, which it never does.`,
   )
 }
+
+export const FENCE_MESSAGE = 'hollware: the site keeps its content in its SiteStore, not in D1'
+
+export function isFenced(error: unknown): boolean {
+  return error instanceof Error && error.message.includes(FENCE_MESSAGE)
+}
+
+export function movingError(cause: unknown): HollwareError {
+  return new HollwareError(
+    'unavailable',
+    'The content of this site is moving to its own store, and this write was not applied.',
+    'Try again in a minute, with the same input.',
+    { cause },
+  )
+}

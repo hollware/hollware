@@ -2,8 +2,12 @@ import { newId } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
+import { handlers } from '../../src/ops/index.ts'
+import { isFenced } from '../../src/ops/errors.ts'
+import { seedToken } from '../auth/support.ts'
+import { boot, SITE_KEY } from '../http/support.ts'
+
 const AT = '2026-12-10T12:00:00.000Z'
-const REFUSED = 'hollware: the site keeps its content in its SiteStore, not in D1'
 
 async function siteIn(store: string): Promise<string> {
   const site = `fence-${store}-${crypto.randomUUID().slice(0, 8)}`
@@ -55,7 +59,7 @@ describe('the fence of a site in D1', () => {
       ].map((write) =>
         write.then(
           () => 'written',
-          (error: unknown) => (String(error).includes(REFUSED) ? 'refused' : String(error)),
+          (error: unknown) => (isFenced(error) ? 'refused' : String(error)),
         ),
       ),
     )
@@ -64,5 +68,46 @@ describe('the fence of a site in D1', () => {
     expect(
       await env.DB.prepare('SELECT sent_at FROM outbox WHERE id = ?1').bind(id).first('sent_at'),
     ).toBeNull()
+  })
+
+  it('answers a write of a site that moves as unavailable for a minute, and still reads it', async () => {
+    const worker = boot({ handlers, secrets: { HOLLWARE_SECRET: 'a-secret-of-the-fence-test' } })
+    await worker.ready()
+    const { token } = await seedToken(env.DB, SITE_KEY)
+    const call = (name: string, body: unknown) =>
+      worker.send(`/v1/ops/${name}`, {
+        method: 'POST',
+        token,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    await call('create_draft', {
+      collection: 'blog',
+      locale: 'en',
+      slug: 'before-the-move',
+      markdown: '---\ntitle: Before the move\n---\n\nWritten in D1.\n',
+    })
+    await moveTo(SITE_KEY, 'moving')
+
+    const written = await call('create_draft', {
+      collection: 'blog',
+      locale: 'en',
+      slug: 'during-the-move',
+      markdown: '---\ntitle: During the move\n---\n\nNot written.\n',
+    })
+    const read = await call('get_entry', {
+      collection: 'blog',
+      locale: 'en',
+      slug: 'before-the-move',
+    })
+
+    expect([written.status, written.headers.get('retry-after')]).toEqual([503, '60'])
+    expect(await written.json()).toEqual({
+      code: 'unavailable',
+      message:
+        'The content of this site is moving to its own store, and this write was not applied.',
+      fix: 'Try again in a minute, with the same input.',
+    })
+    expect(read.status).toBe(200)
   })
 })
