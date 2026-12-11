@@ -1,0 +1,218 @@
+import { defineConfig } from '@hollware/core'
+import { env } from 'cloudflare:workers'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import type { D1Like } from '../../src/db/d1.ts'
+import { handlers } from '../../src/ops/index.ts'
+import { siteDb } from '../../src/site/content.ts'
+import { moveSite, type MoveTarget } from '../../src/site/move.ts'
+import { SITE_TABLES } from '../../src/site/tables.ts'
+import { seedToken } from '../auth/support.ts'
+import { boot, captureLogs, CONFIG, restoreLogs, SITE_KEY } from '../http/support.ts'
+
+afterEach(() => {
+  restoreLogs()
+})
+
+type Booted = ReturnType<typeof boot>
+
+const COUNTED = SITE_TABLES.filter((table) => table !== 'sites')
+
+const markdown = (title: string) => `---\ntitle: ${title}\n---\n\nA body about ${title}.\n`
+
+function op(worker: Booted, name: string, token: string, body: unknown) {
+  return worker.send(`/v1/ops/${name}`, {
+    method: 'POST',
+    token,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+async function siteInD1(
+  bindings: Record<string, unknown> = { SITES: env.SITES },
+): Promise<{ worker: Booted; site: string; token: string }> {
+  const site = `move-${crypto.randomUUID().slice(0, 8)}`
+  const definition = CONFIG.sites?.[SITE_KEY]
+  if (definition === undefined) throw new Error('The test config has no site')
+  const worker = boot({
+    config: defineConfig({ sites: { [site]: definition } }),
+    handlers,
+    bindings,
+    secrets: { HOLLWARE_SECRET: 'a-secret-of-the-site-move-test' },
+  })
+  await worker.ready()
+  const { token } = await seedToken(env.DB, site)
+  for (const slug of ['moved-first', 'moved-second', 'moved-third']) {
+    const created = await op(worker, 'create_draft', token, {
+      collection: 'blog',
+      locale: 'en',
+      slug,
+      markdown: markdown(slug),
+    })
+    const { entry } = await created.json<{ entry: { id: string; version: number } }>()
+    if (slug !== 'moved-third') {
+      await op(worker, 'publish', token, { id: entry.id, version: entry.version })
+    }
+  }
+  await worker.settle()
+  return { worker, site, token }
+}
+
+const object = (site: string): D1Like => siteDb(env, 'site', site)
+
+const target = (site: string): MoveTarget => {
+  const stub = env.SITES.get(env.SITES.idFromName(site))
+  return { content: object(site), putSite: (row) => stub.putSite(row) }
+}
+
+const startMove = (site: string) =>
+  env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
+
+const storeOf = (site: string) =>
+  env.DB.prepare('SELECT store FROM sites WHERE id = ?1').bind(site).first<string>('store')
+
+async function countsIn(db: D1Like, site: string): Promise<Record<string, number>> {
+  const results = await db.batch<{ n: number }>(
+    COUNTED.map((table) =>
+      db.prepare(`SELECT count(*) AS n FROM "${table}" WHERE site_id = ?1`).bind(site),
+    ),
+  )
+  return Object.fromEntries(
+    COUNTED.map((table, index) => [table, results[index]?.results[0]?.n ?? 0]),
+  )
+}
+
+async function cron(worker: Booted) {
+  await worker.worker.scheduled(
+    { scheduledTime: Date.now(), cron: '* * * * *', noRetry: () => undefined },
+    worker.env,
+    worker.ctx,
+  )
+  await worker.settle()
+}
+
+describe('a site that moves from D1 to its SiteStore', () => {
+  it('is moved by the cron, and then reads, searches and writes there', async () => {
+    const { worker, site, token } = await siteInD1()
+    const held = await countsIn(env.DB, site)
+    await startMove(site)
+
+    await cron(worker)
+
+    expect(await storeOf(site)).toBe('site')
+    expect(held).toMatchObject({ entries: 3, revisions: 3, publications: 2, entries_fts: 2 })
+    expect(await countsIn(object(site), site)).toEqual(held)
+    const found = await op(worker, 'search', token, { query: 'moved-second' })
+    expect(await found.json()).toMatchObject({
+      results: [{ entry: { path: '/blog/moved-second/' } }],
+    })
+    const written = await op(worker, 'create_draft', token, {
+      collection: 'blog',
+      locale: 'en',
+      slug: 'after-the-move',
+      markdown: markdown('after-the-move'),
+    })
+    expect(written.status).toBe(200)
+    const where = 'SELECT count(*) AS n FROM entries WHERE site_id = ?1 AND slug = ?2'
+    expect([
+      await env.DB.prepare(where).bind(site, 'after-the-move').first<number>('n'),
+      await object(site).prepare(where).bind(site, 'after-the-move').first<number>('n'),
+    ]).toEqual([0, 1])
+  })
+
+  it('copies the site row, with its content version', async () => {
+    const { site } = await siteInD1()
+    await env.DB.prepare('UPDATE sites SET content_version = 41 WHERE id = ?1').bind(site).run()
+    await startMove(site)
+
+    await moveSite(env.DB, target(site), site)
+
+    const query = 'SELECT definition, version, content_version FROM sites WHERE id = ?1'
+    expect(await object(site).prepare(query).bind(site).first()).toEqual(
+      await env.DB.prepare(query).bind(site).first(),
+    )
+    expect(
+      await object(site)
+        .prepare('SELECT content_version FROM sites WHERE id = ?1')
+        .bind(site)
+        .first<number>('content_version'),
+    ).toBe(41)
+  })
+
+  it('resumes a move that stopped halfway, a page at a time', async () => {
+    const { site } = await siteInD1()
+    const held = await countsIn(env.DB, site)
+    await startMove(site)
+    const real = target(site)
+    let batches = 0
+    const failing: MoveTarget = {
+      ...real,
+      content: {
+        prepare: (query) => real.content.prepare(query),
+        batch: async (statements) => {
+          batches += 1
+          if (batches > 3) throw new Error('The object went away')
+          return real.content.batch(statements)
+        },
+      },
+    }
+
+    await expect(moveSite(env.DB, failing, site, 1)).rejects.toThrow('The object went away')
+    expect(await storeOf(site)).toBe('moving')
+    const outcome = await moveSite(env.DB, real, site, 1)
+
+    expect(outcome).toBe('moved')
+    expect(await storeOf(site)).toBe('site')
+    expect(await countsIn(object(site), site)).toEqual(held)
+  })
+
+  it('stays moving when the object holds fewer rows than D1', async () => {
+    const { site } = await siteInD1()
+    await startMove(site)
+    const real = target(site)
+    let dropped = false
+    const dropping: MoveTarget = {
+      ...real,
+      content: {
+        prepare: (query) => real.content.prepare(query),
+        batch: (statements) =>
+          real.content.batch(
+            statements.filter((statement) => {
+              const query: unknown = Reflect.get(statement, 'query')
+              if (dropped || typeof query !== 'string') return true
+              dropped = query.startsWith('INSERT INTO "publications"')
+              return !dropped
+            }),
+          ),
+      },
+    }
+
+    await expect(moveSite(env.DB, dropping, site, 2)).rejects.toThrow(
+      `The move of the site ${site} holds 1 of the 2 rows of publications`,
+    )
+    expect(await storeOf(site)).toBe('moving')
+  })
+
+  it('leaves alone a site that is not moving', async () => {
+    const { site } = await siteInD1()
+
+    expect(await moveSite(env.DB, target(site), site)).toBe('not_moving')
+    expect(await storeOf(site)).toBe('d1')
+  })
+
+  it('stays moving, and says why, on a Worker that binds no SITES', async () => {
+    const { worker, site } = await siteInD1({})
+    await startMove(site)
+    const logs = captureLogs()
+
+    await cron(worker)
+
+    expect(await storeOf(site)).toBe('moving')
+    expect(logs.entries()).toContainEqual({
+      kind: 'site_move_failed',
+      site,
+      message: 'Error: A site moves to its SiteStore, and this Worker binds no SITES',
+    })
+  })
+})
