@@ -17,6 +17,7 @@ const changeset = (id: number, title: string, status: 'open' | 'abandoned'): Stu
   createdAt: `2026-12-0${id}T10:00:00.000Z`,
   updatedAt: `2026-12-0${id}T10:00:00.000Z`,
   abandonedAt: status === 'open' ? null : `2026-12-0${id}T11:00:00.000Z`,
+  generation: 0,
 })
 
 async function serve(changesets: StubChangeset[], pageSize?: number): Promise<StubServer> {
@@ -83,6 +84,7 @@ describe('hollware changeset', () => {
         'chs_00000000000000000000000001: Summer campaign',
         '  status: open',
         '  opened: 2026-12-11T10:00:00.000Z by usr_00000000000000000000000001',
+        '  generation: 0 (4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945)',
       ].join('\n'),
     ])
   })

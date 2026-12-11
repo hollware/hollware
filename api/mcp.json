@@ -33,6 +33,12 @@
                 "description": "The user who opened it, or whose token or app their agent used.",
                 "type": "string"
               },
+              "generation": {
+                "description": "Its generation: 0 when opened, and one more with each change made in it.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
               "id": {
                 "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
                 "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -58,7 +64,8 @@
               "createdBy",
               "createdAt",
               "updatedAt",
-              "abandonedAt"
+              "abandonedAt",
+              "generation"
             ],
             "type": "object"
           },
@@ -1071,6 +1078,12 @@
                 "description": "The user who opened it, or whose token or app their agent used.",
                 "type": "string"
               },
+              "generation": {
+                "description": "Its generation: 0 when opened, and one more with each change made in it.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
               "id": {
                 "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
                 "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -1096,7 +1109,8 @@
               "createdBy",
               "createdAt",
               "updatedAt",
-              "abandonedAt"
+              "abandonedAt",
+              "generation"
             ],
             "type": "object"
           },
@@ -3071,6 +3085,12 @@
                 "description": "The user who opened it, or whose token or app their agent used.",
                 "type": "string"
               },
+              "generation": {
+                "description": "Its generation: 0 when opened, and one more with each change made in it.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
               "id": {
                 "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
                 "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -3096,9 +3116,15 @@
               "createdBy",
               "createdAt",
               "updatedAt",
-              "abandonedAt"
+              "abandonedAt",
+              "generation"
             ],
             "type": "object"
+          },
+          "hash": {
+            "description": "With ok: the SHA-256 of what the ChangeSet does at its generation. The same changes give the same hash, and any other change gives another.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
           },
           "items": {
             "description": "With ok: the entries it changes, the latest change first.",
@@ -5864,6 +5890,12 @@
                   "description": "The user who opened it, or whose token or app their agent used.",
                   "type": "string"
                 },
+                "generation": {
+                  "description": "Its generation: 0 when opened, and one more with each change made in it.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
                 "id": {
                   "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
                   "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -5889,7 +5921,8 @@
                 "createdBy",
                 "createdAt",
                 "updatedAt",
-                "abandonedAt"
+                "abandonedAt",
+                "generation"
               ],
               "type": "object"
             },

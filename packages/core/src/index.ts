@@ -63,6 +63,7 @@ export {
   type SiteDefinition,
   type SiteDescription,
 } from './config/index.ts'
+export { generationHash, type GenerationItem } from './generations.ts'
 export {
   BUILT_IN_CONTRACT_IDS,
   canonicalJson,

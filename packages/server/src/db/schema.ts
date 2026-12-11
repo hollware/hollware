@@ -426,6 +426,7 @@ export const changesets = sqliteTable(
     actorTokenId: text('actor_token_id'),
     actorMeta: text('actor_meta'),
     abandonedAt: text('abandoned_at'),
+    generation: integer('generation').notNull().default(0),
     ...timestamps(),
   },
   (t) => [

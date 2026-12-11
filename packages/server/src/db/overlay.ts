@@ -99,6 +99,7 @@ function overlayView(row: OverlayRow): ChangesetEntryView {
     revision: toRevision(row.revision, row.tags),
     born: row.born !== null,
     changed: row.item !== null,
+    revised: row.itemRevision !== null,
     unpublish: row.unpublish === true,
     changedAt: row.changedAt,
     movedFrom: moved === null ? null : { slug: entry.slug, slugPath: entry.slugPath },

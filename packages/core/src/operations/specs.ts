@@ -1506,11 +1506,18 @@ export const getChangeset = defineOperation({
   name: 'get_changeset',
   title: 'Read a ChangeSet',
   description:
-    'Reads a ChangeSet of the site: its title, its status, who opened it and when, and the entries it changes, each as the ChangeSet has it.',
+    'Reads a ChangeSet of the site: its title, its status, who opened it and when, its generation and the hash of it, and the entries it changes, each as the ChangeSet has it.',
   input: z.strictObject({ id: changesetId }),
   output: z.object({
     outcome: z.enum(['ok', 'not_found']),
     changeset: changeset.optional(),
+    hash: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional()
+      .describe(
+        'With ok: the SHA-256 of what the ChangeSet does at its generation. The same changes give the same hash, and any other change gives another.',
+      ),
     items: z
       .array(
         z.object({

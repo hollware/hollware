@@ -13,6 +13,7 @@ const COLUMNS = {
   createdAt: changesets.createdAt,
   updatedAt: changesets.updatedAt,
   abandonedAt: changesets.abandonedAt,
+  generation: changesets.generation,
 }
 
 function stored(
