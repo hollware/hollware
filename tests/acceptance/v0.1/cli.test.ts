@@ -89,6 +89,8 @@ describe('AC-0.1-10: migrations', () => {
       'audit_log_immutable',
       'audit_log_no_delete',
       'audit_log_no_replace',
+      'changeset_items_generation_insert',
+      'changeset_items_generation_update',
       'entries_fts_publication',
       'entries_fts_removal',
       'entry_purges_immutable',
