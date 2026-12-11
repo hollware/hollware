@@ -359,6 +359,7 @@ export interface StoredUnpublish {
 export interface ChangesetEntryView extends EntryView {
   readonly born: boolean
   readonly changed: boolean
+  readonly revised: boolean
   readonly unpublish: boolean
   readonly changedAt: string | null
   readonly movedFrom: { readonly slug: string; readonly slugPath: string } | null
@@ -376,6 +377,8 @@ export interface StoredChangeset {
   readonly createdAt: string
   readonly updatedAt: string
   readonly abandonedAt: string | null
+  /** How many changes it took: each write in it makes the next generation. */
+  readonly generation: number
 }
 
 /** The daily backups of the sites, where they are kept (R2: `backup/run.ts`). */

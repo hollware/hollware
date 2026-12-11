@@ -1,7 +1,7 @@
-import { HollwareError } from '@hollware/core'
+import { generationHash, HollwareError, type GenerationItem } from '@hollware/core'
 import { actorOf } from './actor.ts'
 import { entrySummary } from './answers.ts'
-import type { ChangesetEntryView } from '../ports.ts'
+import type { ChangesetEntryView, StoredChangeset } from '../ports.ts'
 import { cursorOf, parseCursor } from './assets.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -14,18 +14,60 @@ export const createChangeset: OperationHandler<'create_changeset'> = async (inpu
 })
 
 export const getChangeset: OperationHandler<'get_changeset'> = async (input, context) => {
-  const changeset = await context.store.findChangeset(context.site.key, input.id)
-  if (changeset === null) return { outcome: 'not_found' }
-  const items = await context.store.changesetItems(context.site.key, input.id)
+  const generation = await generationOf(context, input.id)
+  if (generation === null) return { outcome: 'not_found' }
   return {
     outcome: 'ok',
-    changeset,
-    items: items.map((item) => ({
+    changeset: generation.changeset,
+    hash: generation.hash,
+    items: generation.items.map((item) => ({
       entry: entrySummary(item),
       revision: item.revision.id,
       born: item.born,
     })),
   }
+}
+
+function generationItem(view: ChangesetEntryView): GenerationItem {
+  const { entry } = view
+  return {
+    entry: entry.id,
+    collection: entry.collection,
+    locale: entry.locale,
+    born: view.born,
+    place:
+      view.born || view.movedFrom !== null
+        ? { slug: entry.slug, slugPath: entry.slugPath, parentId: entry.parentId }
+        : null,
+    unpublish: view.unpublish,
+    markdown: view.revised ? view.revision.markdown : null,
+  }
+}
+
+const READS = 3
+
+export async function generationOf(
+  context: OperationContext,
+  id: string,
+): Promise<{
+  readonly changeset: StoredChangeset
+  readonly items: readonly ChangesetEntryView[]
+  readonly hash: string
+} | null> {
+  const site = context.site.key
+  for (let read = 0; read < READS; read += 1) {
+    const changeset = await context.store.findChangeset(site, id)
+    if (changeset === null) return null
+    const items = await context.store.changesetItems(site, id)
+    const after = await context.store.findChangeset(site, id)
+    if (after?.generation !== changeset.generation) continue
+    return { changeset, items, hash: await generationHash(items.map(generationItem)) }
+  }
+  throw new HollwareError(
+    'unavailable',
+    `The ChangeSet ${id} changed while it was read, ${READS} times.`,
+    'Read it again in a moment.',
+  )
 }
 
 export async function requireOpen(context: OperationContext, id: string): Promise<void> {

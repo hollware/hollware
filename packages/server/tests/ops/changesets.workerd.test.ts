@@ -6,6 +6,7 @@ import { newWorld, START } from './world.ts'
 const LATER = '2026-10-13T11:00:00.000Z'
 const LAST = '2026-10-13T12:00:00.000Z'
 const NO_CHANGESET = 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
+const EMPTY = '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'
 
 it('opens a ChangeSet, reads it, and abandons it once', async () => {
   const world = await newWorld(env.DB, 'changesets-life')
@@ -20,6 +21,7 @@ it('opens a ChangeSet, reads it, and abandons it once', async () => {
     createdAt: START,
     updatedAt: START,
     abandonedAt: null,
+    generation: 0,
   }
   world.time.set(LATER)
   const read = await world.agent.getChangeset({ id })
@@ -30,12 +32,13 @@ it('opens a ChangeSet, reads it, and abandons it once', async () => {
   const gone = { ...open, status: 'abandoned', updatedAt: LATER, abandonedAt: LATER }
   expect(id).toMatch(/^chs_[0-9A-HJKMNP-TV-Z]{26}$/)
   expect(created).toEqual({ outcome: 'created', changeset: open })
-  expect(read).toEqual({ outcome: 'ok', changeset: open, items: [] })
+  expect(read).toEqual({ outcome: 'ok', changeset: open, hash: EMPTY, items: [] })
   expect(abandoned).toEqual({ outcome: 'abandoned', changeset: gone })
   expect(again).toEqual({ outcome: 'not_open', changeset: gone })
   expect(await world.agent.getChangeset({ id })).toEqual({
     outcome: 'ok',
     changeset: gone,
+    hash: EMPTY,
     items: [],
   })
   expect(await world.agent.getChangeset({ id: NO_CHANGESET })).toEqual({ outcome: 'not_found' })

@@ -202,6 +202,11 @@ export const changeset = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   abandonedAt: z.string().nullable(),
+  generation: z
+    .number()
+    .int()
+    .min(0)
+    .describe('Its generation: 0 when opened, and one more with each change made in it.'),
 })
 
 export const reviewId = z

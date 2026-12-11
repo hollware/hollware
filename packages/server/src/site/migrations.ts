@@ -134,4 +134,9 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'CREATE UNIQUE INDEX `changeset_items_entry` ON `changeset_items` (`site_id`,`changeset_id`,`entry_id`)',
     'CREATE UNIQUE INDEX `entries_changeset_slug` ON `entries` (`site_id`,`changeset_id`,`collection`,`locale`,`slug`) WHERE "entries"."changeset_id" IS NOT NULL',
   ],
+  [
+    'ALTER TABLE `changesets` ADD `generation` integer DEFAULT 0 NOT NULL',
+    'CREATE TRIGGER `changeset_items_generation_insert`\nAFTER INSERT ON `changeset_items`\nBEGIN\n\tUPDATE `changesets` SET `generation` = `generation` + 1 WHERE `id` = NEW.`changeset_id` AND `site_id` = NEW.`site_id`;\nEND',
+    'CREATE TRIGGER `changeset_items_generation_update`\nAFTER UPDATE ON `changeset_items`\nBEGIN\n\tUPDATE `changesets` SET `generation` = `generation` + 1 WHERE `id` = NEW.`changeset_id` AND `site_id` = NEW.`site_id`;\nEND',
+  ],
 ]

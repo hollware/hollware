@@ -124,6 +124,8 @@ export interface StubOptions {
   refuseUploads?: { message: string; fix: string }
 }
 
+const EMPTY_GENERATION = '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'
+
 export interface StubChangeset {
   id: string
   title: string
@@ -132,6 +134,7 @@ export interface StubChangeset {
   createdAt: string
   updatedAt: string
   abandonedAt: string | null
+  generation: number
 }
 
 export interface StubAsset {
@@ -387,13 +390,16 @@ export function startStub(options: StubOptions): Promise<StubServer> {
           createdAt: '2026-12-11T10:00:00.000Z',
           updatedAt: '2026-12-11T10:00:00.000Z',
           abandonedAt: null,
+          generation: 0,
         }
         changesets.unshift(changeset)
         return { outcome: 'created', changeset }
       })
       register(getChangeset, (args) => {
         const changeset = changesets.find((one) => one.id === args['id'])
-        return changeset === undefined ? { outcome: 'not_found' } : { outcome: 'ok', changeset }
+        return changeset === undefined
+          ? { outcome: 'not_found' }
+          : { outcome: 'ok', changeset, hash: EMPTY_GENERATION }
       })
       register(listChangesets, (args) => {
         const listed = changesets.filter((one) => one.status === args['status'])
