@@ -18,11 +18,16 @@ import { changesetItems, changesets, entries, revisions } from './schema.ts'
 import { tooLarge } from './size.ts'
 import { distinctTags, insertTags, revisionRow, valuesOf } from './statements.ts'
 
+const viewSlug = sql<string>`coalesce(${changesetItems.slug}, ${entries.slug})`
+const viewParent = sql<
+  string | null
+>`case when ${changesetItems.slugPath} is null then ${entries.parentId} else ${changesetItems.parentId} end`
+
 function overlayQuery(
   db: Db,
   site: string,
   changeset: string,
-  conditions: readonly SQL[],
+  conditions: readonly (SQL | undefined)[],
   order: readonly SQL[] = [sql`${entries.changesetId} is null`],
 ) {
   return db
@@ -30,8 +35,13 @@ function overlayQuery(
       entry: entryFields,
       revision: revisionFields,
       tags: tagsOf(revisions),
+      item: changesetItems.id,
       itemVersion: changesetItems.version,
       itemRevision: changesetItems.revisionId,
+      itemSlug: changesetItems.slug,
+      itemSlugPath: changesetItems.slugPath,
+      itemParent: changesetItems.parentId,
+      unpublish: changesetItems.unpublish,
       born: entries.changesetId,
       changedAt: changesetItems.updatedAt,
     })
@@ -59,16 +69,39 @@ function overlayQuery(
 
 type OverlayRow = Awaited<ReturnType<typeof overlayQuery>>[number]
 
+function parentSlugOf(slugPath: string): string | null {
+  const parts = slugPath.split('/')
+  return parts.length > 1 ? (parts.at(-2) ?? null) : null
+}
+
 function overlayView(row: OverlayRow): ChangesetEntryView {
   const entry = toEntry(row.entry)
+  const moved =
+    row.itemSlug === null || row.itemSlugPath === null
+      ? null
+      : { slug: row.itemSlug, slugPath: row.itemSlugPath, parentId: row.itemParent }
   return {
     entry: {
       ...entry,
       version: row.itemVersion ?? entry.version,
       headRevision: row.itemRevision ?? entry.headRevision,
+      ...(moved === null
+        ? {}
+        : {
+            ...moved,
+            parent: parentSlugOf(moved.slugPath),
+            position: moved.parentId === entry.parentId ? entry.position : null,
+          }),
+      ...(row.unpublish === true
+        ? { status: 'draft' as const, publishedRevision: null, scheduledAt: null }
+        : {}),
     },
     revision: toRevision(row.revision, row.tags),
     born: row.born !== null,
+    changed: row.item !== null,
+    unpublish: row.unpublish === true,
+    changedAt: row.changedAt,
+    movedFrom: moved === null ? null : { slug: entry.slug, slugPath: entry.slugPath },
   }
 }
 
@@ -81,7 +114,7 @@ export async function findEntryIn(
   const [row] = await overlayQuery(db, site, changeset, [
     eq(entries.collection, ref.collection),
     eq(entries.locale, ref.locale),
-    eq(entries.slug, ref.slug),
+    eq(viewSlug, ref.slug),
   ]).limit(1)
   return row === undefined ? null : overlayView(row)
 }
@@ -106,7 +139,7 @@ export async function itemsOf(
     site,
     changeset,
     [sql`${changesetItems.id} is not null`],
-    [desc(changesetItems.updatedAt), desc(changesetItems.id)],
+    [desc(changesetItems.updatedAt), desc(entries.id)],
   )
   return rows.map(overlayView)
 }
@@ -123,9 +156,15 @@ function itemRow(input: {
   readonly site: string
   readonly changeset: string
   readonly entryId: string
-  readonly revisionId: string
-  readonly version: number
+  readonly revisionId: string | null
+  readonly version: number | SQL
   readonly now: string
+  readonly move?: {
+    readonly slug: string
+    readonly slugPath: string
+    readonly parentId: string | null
+  }
+  readonly unpublish?: boolean
 }) {
   return {
     id: newId('csi'),
@@ -134,8 +173,58 @@ function itemRow(input: {
     entryId: input.entryId,
     revisionId: input.revisionId,
     version: input.version,
+    slug: input.move?.slug ?? null,
+    slugPath: input.move?.slugPath ?? null,
+    parentId: input.move?.parentId ?? null,
+    unpublish: input.unpublish === true ? 1 : 0,
     createdAt: input.now,
     updatedAt: input.now,
+  }
+}
+
+const sameItem = [changesetItems.siteId, changesetItems.changesetId, changesetItems.entryId]
+
+function itemOf(site: string, changeset: string, entryId: string) {
+  return and(
+    eq(changesetItems.siteId, site),
+    eq(changesetItems.changesetId, changeset),
+    eq(changesetItems.entryId, entryId),
+  )
+}
+
+function visibleIn(site: string, changeset: string, entryId: string) {
+  return and(
+    eq(entries.id, entryId),
+    eq(entries.siteId, site),
+    isNull(entries.deletedAt),
+    seenIn(changeset),
+  )
+}
+
+function versionIn(site: string, changeset: string, entryId: string): SQL {
+  return sql`coalesce((select ${changesetItems.version} from ${changesetItems} where ${itemOf(
+    site,
+    changeset,
+    entryId,
+  )}), ${entries.version})`
+}
+
+async function settle(
+  db: Db,
+  site: string,
+  changeset: string,
+  view: ChangesetEntryView | null,
+): Promise<WriteRefusal | NotOpen> {
+  const [state] = await db
+    .select({ status: changesets.status })
+    .from(changesets)
+    .where(and(eq(changesets.id, changeset), eq(changesets.siteId, site)))
+  if (state?.status !== 'open') return { outcome: 'not_open' }
+  if (view === null) return { outcome: 'not_found' }
+  return {
+    outcome: 'conflict',
+    currentVersion: view.entry.version,
+    headRevision: view.entry.headRevision,
   }
 }
 
@@ -168,12 +257,8 @@ export async function createEntryIn(
     eq(entries.locale, entry.locale),
     eq(entries.slug, entry.slug),
   ]
-  const [held] = await db
-    .select({ id: entries.id })
-    .from(entries)
-    .where(and(...sameSlug, isNull(entries.changesetId)))
-    .limit(1)
-  if (held !== undefined) return { outcome: 'taken', field: 'slug', by: held.id }
+  const held = await findEntryIn(db, site, changeset, entry)
+  if (held !== null) return { outcome: 'taken', field: 'slug', by: held.entry.id }
   const born = {
     id: entryId,
     siteId: site,
@@ -252,18 +337,8 @@ export async function reviseIn(
   }
   const refusal = tooLarge(row)
   if (refusal !== null) return refusal
-  const item = and(
-    eq(changesetItems.siteId, site),
-    eq(changesetItems.changesetId, changeset),
-    eq(changesetItems.entryId, write.entryId),
-  )
-  const visible = and(
-    eq(entries.id, write.entryId),
-    eq(entries.siteId, site),
-    isNull(entries.deletedAt),
-    seenIn(changeset),
-  )
-  const atVersion = sql`coalesce((select ${changesetItems.version} from ${changesetItems} where ${item}), ${entries.version}) = ${write.expectedVersion}`
+  const visible = visibleIn(site, changeset, write.entryId)
+  const atVersion = sql`${versionIn(site, changeset, write.entryId)} = ${write.expectedVersion}`
   await db.batch([
     db
       .insert(revisions)
@@ -290,7 +365,7 @@ export async function reviseIn(
         )} where ${revisionExists(site, revisionId)}`,
       )
       .onConflictDoUpdate({
-        target: [changesetItems.siteId, changesetItems.changesetId, changesetItems.entryId],
+        target: sameItem,
         set: {
           revisionId: sql`excluded.revision_id`,
           version: sql`excluded.version`,
@@ -300,15 +375,102 @@ export async function reviseIn(
   ])
   const view = await findEntryByIdIn(db, site, changeset, write.entryId)
   if (view !== null && view.revision.id === revisionId) return { outcome: 'saved', view }
-  const [state] = await db
-    .select({ status: changesets.status })
-    .from(changesets)
-    .where(and(eq(changesets.id, changeset), eq(changesets.siteId, site)))
-  if (state?.status !== 'open') return { outcome: 'not_open' }
-  if (view === null) return { outcome: 'not_found' }
-  return {
-    outcome: 'conflict',
-    currentVersion: view.entry.version,
-    headRevision: view.entry.headRevision,
-  }
+  return settle(db, site, changeset, view)
+}
+
+export async function moveIn(
+  db: Db,
+  clock: Clock,
+  site: string,
+  changeset: string,
+  write: {
+    readonly entryId: string
+    readonly expectedVersion: number
+    readonly slug: string
+    readonly slugPath: string
+    readonly parentId: string | null
+  },
+): Promise<
+  { readonly outcome: 'moved'; readonly view: ChangesetEntryView } | WriteRefusal | NotOpen
+> {
+  const now = clock.now().toISOString()
+  const version = write.expectedVersion + 1
+  const move = { slug: write.slug, slugPath: write.slugPath, parentId: write.parentId }
+  const written = await db
+    .insert(changesetItems)
+    .select(
+      sql`select ${valuesOf(
+        changesetItems,
+        itemRow({ site, changeset, entryId: write.entryId, revisionId: null, version, now, move }),
+      )} from ${entries} where ${and(
+        visibleIn(site, changeset, write.entryId),
+        sql`${versionIn(site, changeset, write.entryId)} = ${write.expectedVersion}`,
+      )} and ${openChangeset(site, changeset)}`,
+    )
+    .onConflictDoUpdate({
+      target: sameItem,
+      set: {
+        slug: sql`excluded.slug`,
+        slugPath: sql`excluded.slug_path`,
+        parentId: sql`excluded.parent_id`,
+        version: sql`excluded.version`,
+        updatedAt: sql`excluded.updated_at`,
+      },
+    })
+    .returning({ id: changesetItems.id })
+  const view = await findEntryByIdIn(db, site, changeset, write.entryId)
+  if (view !== null && written.length > 0) return { outcome: 'moved', view }
+  return settle(db, site, changeset, view)
+}
+
+export async function unpublishIn(
+  db: Db,
+  clock: Clock,
+  site: string,
+  changeset: string,
+  entryId: string,
+): Promise<
+  { readonly outcome: 'unpublished'; readonly view: ChangesetEntryView } | WriteRefusal | NotOpen
+> {
+  const now = clock.now().toISOString()
+  const version = sql`${versionIn(site, changeset, entryId)} + 1`
+  const written = await db
+    .insert(changesetItems)
+    .select(
+      sql`select ${valuesOf(
+        changesetItems,
+        itemRow({ site, changeset, entryId, revisionId: null, version, now, unpublish: true }),
+      )} from ${entries} where ${visibleIn(site, changeset, entryId)} and ${openChangeset(
+        site,
+        changeset,
+      )}`,
+    )
+    .onConflictDoUpdate({
+      target: sameItem,
+      set: {
+        unpublish: true,
+        version: sql`excluded.version`,
+        updatedAt: sql`excluded.updated_at`,
+      },
+    })
+    .returning({ id: changesetItems.id })
+  const view = await findEntryByIdIn(db, site, changeset, entryId)
+  if (view !== null && written.length > 0) return { outcome: 'unpublished', view }
+  return settle(db, site, changeset, null)
+}
+
+export async function childrenIn(
+  db: Db,
+  site: string,
+  changeset: string,
+  parentId: string,
+): Promise<readonly ChangesetEntryView[]> {
+  const rows = await overlayQuery(
+    db,
+    site,
+    changeset,
+    [eq(viewParent, parentId)],
+    [sql`${entries.position} is null`, sql`${entries.position}`, viewSlug],
+  )
+  return rows.map(overlayView)
 }

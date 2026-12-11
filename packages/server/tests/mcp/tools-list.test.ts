@@ -253,6 +253,12 @@ describe('tools/list', () => {
           pattern: '^ent_[0-9A-HJKMNP-TV-Z]{26}$',
           description: 'The id of an entry (ent_…), as the other operations return it.',
         },
+        changeset: {
+          type: 'string',
+          pattern: '^chs_[0-9A-HJKMNP-TV-Z]{26}$',
+          description:
+            'Unpublish it when this open ChangeSet goes live, not now: inside the ChangeSet it is a draft, and has_children counts the children the ChangeSet has.',
+        },
       },
       required: ['id'],
       additionalProperties: false,

@@ -1,11 +1,12 @@
 import { HollwareError, type OperationByName, type Scope } from '@hollware/core'
 import type * as z from 'zod'
-import type { EntryParent, StoredRedirect } from '../ports.ts'
+import type { ChangesetEntryView, EntryParent, StoredRedirect } from '../ports.ts'
 import { conflictAt, entrySummary } from './answers.ts'
 import { cursorOf, parseCursor } from './assets.ts'
+import { liveIn, notOpen, requireOpen } from './changesets.ts'
 import { collectionOfEntry } from './collections.ts'
 import { entryPath, eventFor } from './event.ts'
-import { descendantsSnapshot, heightOf, parentFor, TREE_ATTEMPTS, treeOf } from './tree.ts'
+import { depthOf, descendantsSnapshot, heightOf, parentFor, TREE_ATTEMPTS, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type RedirectView = z.output<OperationByName<'list_redirects'>['output']>['redirects'][number]
@@ -44,6 +45,7 @@ function ordered(ids: readonly string[], moving: string, index: number): string[
 }
 
 export const moveEntry: OperationHandler<'move_entry'> = async (input, context) => {
+  if (input.changeset !== undefined) return moveIn(input, context, input.changeset)
   for (let attempt = 1; attempt <= TREE_ATTEMPTS; attempt += 1) {
     const answer = await moveOnce(input, context)
     if (answer !== 'retry') return answer
@@ -236,7 +238,129 @@ async function moveOnce(
   }
 }
 
+function plannedRedirect(view: ChangesetEntryView): StoredRedirect | null {
+  const { entry, movedFrom } = view
+  if (movedFrom === null || view.born || entry.publishedAt === null) return null
+  if (movedFrom.slugPath === entry.slugPath) return null
+  return {
+    id: entry.id,
+    collection: entry.collection,
+    locale: entry.locale,
+    from: movedFrom.slug,
+    to: entry.slug,
+    fromSlugPath: movedFrom.slugPath,
+    toSlugPath: entry.slugPath,
+    entryId: entry.id,
+    createdAt: view.changedAt ?? '',
+  }
+}
+
+async function moveIn(
+  input: Parameters<OperationHandler<'move_entry'>>[0],
+  context: OperationContext,
+  changeset: string,
+): Promise<MoveOutput> {
+  const site = context.site.key
+  if (input.index !== undefined) {
+    throw new HollwareError(
+      'invalid_input',
+      'In a ChangeSet an entry moves without index: its place among its siblings comes when the ChangeSet goes live.',
+      'Leave index out, or move the entry outside the ChangeSet.',
+    )
+  }
+  const found = await context.store.findEntryByIdIn(site, changeset, input.id)
+  if (found === null) return { outcome: 'not_found' }
+  const { entry } = found
+  if (entry.version !== input.version) {
+    return { outcome: 'conflict', conflict: conflictAt(entry.version, entry.headRevision) }
+  }
+  const collection = collectionOfEntry(context.site, entry)
+  if (collection.nesting === null && input.parent !== undefined) return invalid('not_nested')
+  const slug = input.slug ?? entry.slug
+  const parentSlug = input.parent === undefined ? entry.parent : input.parent
+  const reparented = parentSlug !== entry.parent
+  if (slug === entry.slug && !reparented)
+    return { outcome: 'unchanged', entry: entrySummary(found) }
+  const children = await context.store.childrenIn(site, changeset, entry.id)
+  if (children.length > 0) {
+    throw new HollwareError(
+      'invalid_input',
+      `In a ChangeSet an entry moves without children, and ${entry.slug} has ${children.length}.`,
+      'Move its children first, or move it outside the ChangeSet.',
+    )
+  }
+  const ref = { collection: entry.collection, locale: entry.locale }
+  let parent: { readonly id: string; readonly slugPath: string } | null = null
+  if (parentSlug !== null && !reparented && entry.parentId !== null) {
+    parent = { id: entry.parentId, slugPath: entry.slugPath.slice(0, -entry.slug.length - 1) }
+  } else if (parentSlug !== null && collection.nesting !== null) {
+    if (parentSlug === entry.slug) return invalid('cycle')
+    const placed = await context.store.findEntryIn(site, changeset, { ...ref, slug: parentSlug })
+    if (placed === null) return invalid('missing')
+    if (depthOf(placed.entry.slugPath) + 1 > collection.nesting.maxDepth) {
+      return invalid('too_deep')
+    }
+    if (liveIn(found) && !liveIn(placed)) return invalid('unpublished')
+    parent = { id: placed.entry.id, slugPath: placed.entry.slugPath }
+  }
+  if (slug !== entry.slug) {
+    const holder = await context.store.findEntryIn(site, changeset, { ...ref, slug })
+    if (holder !== null) return { outcome: 'taken' }
+  }
+  const slugPath = parent === null ? slug : `${parent.slugPath}/${slug}`
+  const written = await context.store.moveIn(site, changeset, {
+    entryId: entry.id,
+    expectedVersion: input.version,
+    slug,
+    slugPath,
+    parentId: parent?.id ?? null,
+  })
+  switch (written.outcome) {
+    case 'moved': {
+      const redirect = plannedRedirect(written.view)
+      return {
+        outcome: 'moved',
+        entry: entrySummary(written.view),
+        ...(redirect === null ? {} : { redirect: redirectView(context, redirect) }),
+      }
+    }
+    case 'not_open':
+      throw notOpen(changeset)
+    case 'conflict':
+      return {
+        outcome: 'conflict',
+        conflict: conflictAt(written.currentVersion, written.headRevision),
+      }
+    case 'not_found':
+    case 'taken':
+    case 'too_large':
+      return { outcome: 'not_found' }
+  }
+}
+
 export const listRedirects: OperationHandler<'list_redirects'> = async (input, context) => {
+  if (input.changeset !== undefined) {
+    await requireOpen(context, input.changeset)
+    const cursor = parseCursor(input.cursor)
+    const planned = (await context.store.changesetItems(context.site.key, input.changeset))
+      .map(plannedRedirect)
+      .filter((redirect) => redirect !== null)
+      .filter(
+        (redirect) =>
+          (input.collection === undefined || redirect.collection === input.collection) &&
+          (input.locale === undefined || redirect.locale === input.locale) &&
+          (cursor === null ||
+            redirect.createdAt < cursor.createdAt ||
+            (redirect.createdAt === cursor.createdAt && redirect.id < cursor.id)),
+      )
+    const page = planned.slice(0, input.limit)
+    const last = page.at(-1)
+    return {
+      outcome: 'ok',
+      redirects: page.map((redirect) => redirectView(context, redirect)),
+      nextCursor: planned.length > input.limit && last !== undefined ? cursorOf(last) : null,
+    }
+  }
   const rows = await context.store.listRedirects(context.site.key, {
     ...(input.collection === undefined ? {} : { collection: input.collection }),
     ...(input.locale === undefined ? {} : { locale: input.locale }),

@@ -79,6 +79,11 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     createEntryIn: (site, changeset, entry) =>
       overlay.createEntryIn(database, clock, site, changeset, entry),
     reviseIn: (site, changeset, write) => overlay.reviseIn(database, clock, site, changeset, write),
+    moveIn: (site, changeset, write) => overlay.moveIn(database, clock, site, changeset, write),
+    unpublishIn: (site, changeset, entryId) =>
+      overlay.unpublishIn(database, clock, site, changeset, entryId),
+    childrenIn: (site, changeset, parentId) =>
+      overlay.childrenIn(database, site, changeset, parentId),
     restoreEntry: (site, entryId, depths) =>
       writes.restoreEntry(database, clock, site, entryId, depths),
     requestReview: (site, write) =>
