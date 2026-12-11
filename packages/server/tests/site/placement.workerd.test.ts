@@ -33,13 +33,13 @@ async function onItsObject(
     config,
     handlers,
     bindings: {
-      ...more,
       SITES: env.SITES,
       EVENTS: {
         sendBatch: async (messages: Iterable<{ readonly body: Queued }>) => {
           for (const message of messages) queued.push(message.body)
         },
       },
+      ...more,
     },
     secrets: { HOLLWARE_SECRET: 'a-secret-of-the-site-placement-test' },
   })
@@ -276,6 +276,46 @@ describe('a site whose store is its object', () => {
     }
 
     expect(answers).toEqual([200, 200, 200])
+  })
+
+  it('is asked once a minute by the cron when nothing is due there, past its daily backup', async () => {
+    const calls: string[] = []
+    const counted = {
+      idFromName: (name: string) => env.SITES.idFromName(name),
+      get: (id: DurableObjectId) => {
+        const stub = env.SITES.get(id)
+        return {
+          putSite: (row: Parameters<typeof stub.putSite>[0]) => stub.putSite(row),
+          run: (statements: Parameters<typeof stub.run>[0]) => {
+            calls.push('run')
+            return stub.run(statements)
+          },
+          call: (method: string, args: readonly unknown[], now: string) => {
+            calls.push(method)
+            return stub.call(method, args, now)
+          },
+        }
+      },
+    }
+    const { worker } = await onItsObject(CONFIG, {
+      SITES: counted,
+      MEDIA: env.MEDIA,
+      ...embeddingsOf,
+    })
+    const cron = async () => {
+      await worker.worker.scheduled(
+        { scheduledTime: Date.parse(LATER), cron: '* * * * *', noRetry: () => undefined },
+        worker.env,
+        worker.ctx,
+      )
+      await worker.settle()
+    }
+    await cron()
+    calls.length = 0
+
+    await cron()
+
+    expect(calls).toEqual(['run'])
   })
 
   it('runs the work of its cron there: reparses, backs up and indexes what it keeps', async () => {

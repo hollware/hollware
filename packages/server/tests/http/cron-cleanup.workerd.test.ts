@@ -199,7 +199,7 @@ describe('the cron trigger, site by site', () => {
 })
 
 describe('the cron trigger, step by step', () => {
-  it('queues the event of a scheduled publication in the run that publishes it', async () => {
+  async function cronOf() {
     const site = await seedSite(env.DB, `cron-order-${crypto.randomUUID().slice(0, 8)}`)
     const sent: unknown[] = []
     const worker = boot({
@@ -218,18 +218,26 @@ describe('the cron trigger, step by step', () => {
       },
     })
     await worker.ready()
+    const tick = async () => {
+      await worker.worker.scheduled(
+        {
+          scheduledTime: Date.parse('2026-10-13T12:00:00Z'),
+          cron: '* * * * *',
+          noRetry: () => undefined,
+        },
+        worker.env,
+        worker.ctx,
+      )
+      await worker.settle()
+    }
+    return { site, sent, worker, tick }
+  }
+
+  it('queues the event of a scheduled publication in the run that publishes it', async () => {
+    const { site, sent, worker, tick } = await cronOf()
     const due = await scheduleDraft(worker.env.DB, site)
 
-    await worker.worker.scheduled(
-      {
-        scheduledTime: Date.parse('2026-10-13T12:00:00Z'),
-        cron: '* * * * *',
-        noRetry: () => undefined,
-      },
-      worker.env,
-      worker.ctx,
-    )
-    await worker.settle()
+    await tick()
 
     const event = await worker.env.DB.prepare(
       "SELECT id, sent_at FROM outbox WHERE site_id = ?1 AND entry_id = ?2 AND kind = 'entry.published'",
@@ -238,6 +246,50 @@ describe('the cron trigger, step by step', () => {
       .first<{ id: string; sent_at: string | null }>()
     expect(event?.sent_at).not.toBeNull()
     expect(sent).toEqual([{ site: site.site, id: event?.id }])
+  })
+
+  it('unpublishes an entry whose unpublishing is due, and queues its event in that run', async () => {
+    const { site, sent, worker, tick } = await cronOf()
+    const [entry] = site.entries
+    if (entry === undefined) throw new Error('The seeded site has no entry')
+    await worker.env.DB.prepare(
+      `INSERT INTO unpublishes (id, site_id, entry_id, unpublish_at, actor_kind, actor_user_id,
+        actor_token_id, created_at, updated_at)
+        VALUES (?1, ?2, ?3, ?4, 'token', ?5, ?6, ?4, ?4)`,
+    )
+      .bind(`unp_${site.tokenId.slice(4)}`, site.site, entry.id, PAST, site.userId, site.tokenId)
+      .run()
+
+    await tick()
+
+    expect(
+      await worker.env.DB.prepare('SELECT status, published_rev AS rev FROM entries WHERE id = ?1')
+        .bind(entry.id)
+        .first(),
+    ).toEqual({ status: 'draft', rev: null })
+    const event = await worker.env.DB.prepare(
+      "SELECT id FROM outbox WHERE site_id = ?1 AND entry_id = ?2 AND kind = 'entry.unpublished'",
+    )
+      .bind(site.site, entry.id)
+      .first<string>('id')
+    expect(sent).toEqual([{ site: site.site, id: event }])
+  })
+
+  it('queues an event an earlier run left unsent', async () => {
+    const { site, sent, worker, tick } = await cronOf()
+    const [entry] = site.entries
+    if (entry === undefined) throw new Error('The seeded site has no entry')
+    const id = `evt_${crypto.randomUUID().replaceAll('-', '').slice(0, 26).toUpperCase()}`
+    await worker.env.DB.prepare(
+      `INSERT INTO outbox (id, site_id, kind, entry_id, payload, created_at, updated_at)
+        VALUES (?1, ?2, 'entry.published', ?3, '{}', ?4, ?4)`,
+    )
+      .bind(id, site.site, entry.id, PAST)
+      .run()
+
+    await tick()
+
+    expect(sent).toEqual([{ site: site.site, id }])
   })
 })
 

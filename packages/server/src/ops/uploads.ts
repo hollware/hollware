@@ -54,7 +54,7 @@ const TOO_MANY = refused(
   429,
 )
 
-const CLAIM_MINUTES = 15
+export const CLAIM_MINUTES = 15
 
 const partsOf = (bytes: number, partBytes: number) => Math.ceil(bytes / partBytes)
 

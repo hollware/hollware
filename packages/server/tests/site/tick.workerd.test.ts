@@ -1,0 +1,302 @@
+import { CHUNKER_VERSION, COMARK_VERSION, newId, PIPELINE_VERSION } from '@hollware/core'
+import { env } from 'cloudflare:workers'
+import { describe, expect, it } from 'vitest'
+
+import { dueWork, type DueWork } from '../../src/site/tick.ts'
+import { seedSite, type SeededSite } from '../support/sites.ts'
+
+const NOW = new Date('2026-12-10T12:00:00.000Z')
+const MODEL = '@cf/test/embedder'
+
+const IDLE: DueWork = {
+  schedules: false,
+  unpublishes: false,
+  uploads: false,
+  revisions: false,
+  outbox: false,
+  vectors: false,
+  related: false,
+}
+
+async function idleSite(): Promise<SeededSite> {
+  const seeded = await seedSite(env.DB, `tick-${crypto.randomUUID().slice(0, 8)}`)
+  const db = env.DB
+  await db.batch([
+    db
+      .prepare('UPDATE revisions SET pipeline_version = ?1, comark_version = ?2 WHERE site_id = ?3')
+      .bind(PIPELINE_VERSION, COMARK_VERSION, seeded.site),
+    ...seeded.entries
+      .filter((entry) => entry.status === 'published')
+      .map((entry) =>
+        db
+          .prepare(
+            `INSERT INTO entry_embeddings (id, site_id, entry_id, revision_id, model, chunker_version,
+              pieces, related, created_at, updated_at)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, '["ent_other"]', ?7, ?7)`,
+          )
+          .bind(
+            newId('emb'),
+            seeded.site,
+            entry.id,
+            entry.revisionId,
+            MODEL,
+            CHUNKER_VERSION,
+            NOW.toISOString(),
+          ),
+      ),
+  ])
+  return seeded
+}
+
+const run = (query: string, ...params: unknown[]) =>
+  env.DB.prepare(query)
+    .bind(...params)
+    .run()
+
+const published = (seeded: SeededSite) => {
+  const [entry] = seeded.entries.filter((candidate) => candidate.status === 'published')
+  if (entry === undefined) throw new Error('The seeded site publishes no entry')
+  return entry
+}
+
+const drafted = (seeded: SeededSite) => {
+  const entry = seeded.entries.find((candidate) => candidate.status === 'draft')
+  if (entry === undefined) throw new Error('The seeded site has no draft')
+  return entry
+}
+
+const schedule = (seeded: SeededSite, at: string) =>
+  run(
+    `INSERT INTO schedules (id, site_id, entry_id, scheduled_at, version, acknowledged, actor_kind,
+      actor_user_id, actor_token_id, created_at, updated_at)
+      VALUES (?1, ?2, ?3, ?4, 1, '[]', 'token', ?5, ?6, ?4, ?4)`,
+    newId('sch'),
+    seeded.site,
+    drafted(seeded).id,
+    at,
+    seeded.userId,
+    seeded.tokenId,
+  )
+
+const unpublish = (seeded: SeededSite, at: string) =>
+  run(
+    `INSERT INTO unpublishes (id, site_id, entry_id, unpublish_at, actor_kind, actor_user_id,
+      actor_token_id, created_at, updated_at)
+      VALUES (?1, ?2, ?3, ?4, 'token', ?5, ?6, ?4, ?4)`,
+    newId('unp'),
+    seeded.site,
+    published(seeded).id,
+    at,
+    seeded.userId,
+    seeded.tokenId,
+  )
+
+const upload = (seeded: SeededSite, expires: string, claimed: string | null) =>
+  run(
+    `INSERT INTO uploads (id, site_id, key, multipart_id, filename, alt, bytes, part_bytes,
+      created_by, expires_at, claimed_at, created_at, updated_at)
+      VALUES (?1, ?2, 'k', 'm', 'f.png', 'An image', 10485760, 5242880, ?3, ?4, ?5, ?4, ?4)`,
+    newId('upl'),
+    seeded.site,
+    seeded.userId,
+    expires,
+    claimed,
+  )
+
+const event = (seeded: SeededSite, created: string, sent: string | null) =>
+  run(
+    `INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at)
+      VALUES (?1, ?2, 'entry.published', ?3, '{}', ?4, ?5, ?5)`,
+    newId('evt'),
+    seeded.site,
+    published(seeded).id,
+    sent,
+    created,
+  )
+
+const embedding = (seeded: SeededSite, set: string, ...params: unknown[]) =>
+  run(
+    `UPDATE entry_embeddings SET ${set} WHERE site_id = ?1 AND entry_id = ?2`,
+    seeded.site,
+    published(seeded).id,
+    ...params,
+  )
+
+const orphan = (seeded: SeededSite) =>
+  run(
+    `INSERT INTO entry_embeddings (id, site_id, entry_id, revision_id, model, chunker_version,
+      pieces, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7)`,
+    newId('emb'),
+    seeded.site,
+    drafted(seeded).id,
+    drafted(seeded).revisionId,
+    MODEL,
+    CHUNKER_VERSION,
+    '2026-12-01T00:00:00.000Z',
+  )
+
+const CASES: readonly {
+  readonly name: string
+  readonly change: (seeded: SeededSite) => Promise<unknown>
+  readonly due: Partial<DueWork>
+}[] = [
+  { name: 'nothing', change: async () => undefined, due: {} },
+  {
+    name: 'a schedule due now',
+    change: (seeded) => schedule(seeded, '2026-12-10T12:00:00.000Z'),
+    due: { schedules: true },
+  },
+  {
+    name: 'a schedule due a millisecond later',
+    change: (seeded) => schedule(seeded, '2026-12-10T12:00:00.001Z'),
+    due: {},
+  },
+  {
+    name: 'an unpublish due now',
+    change: (seeded) => unpublish(seeded, '2026-12-10T12:00:00.000Z'),
+    due: { unpublishes: true },
+  },
+  {
+    name: 'an unpublish due a millisecond later',
+    change: (seeded) => unpublish(seeded, '2026-12-10T12:00:00.001Z'),
+    due: {},
+  },
+  {
+    name: 'an upload that expires now, unclaimed',
+    change: (seeded) => upload(seeded, '2026-12-10T12:00:00.000Z', null),
+    due: { uploads: true },
+  },
+  {
+    name: 'an upload that expires a millisecond later',
+    change: (seeded) => upload(seeded, '2026-12-10T12:00:00.001Z', null),
+    due: {},
+  },
+  {
+    name: 'an expired upload claimed fifteen minutes ago',
+    change: (seeded) => upload(seeded, '2026-12-10T12:00:00.000Z', '2026-12-10T11:45:00.000Z'),
+    due: { uploads: true },
+  },
+  {
+    name: 'an expired upload claimed a millisecond under fifteen minutes ago',
+    change: (seeded) => upload(seeded, '2026-12-10T12:00:00.000Z', '2026-12-10T11:45:00.001Z'),
+    due: {},
+  },
+  {
+    name: 'a revision of an older pipeline',
+    change: (seeded) =>
+      run(
+        "UPDATE revisions SET pipeline_version = 'old' WHERE id = ?1",
+        published(seeded).revisionId,
+      ),
+    due: { revisions: true },
+  },
+  {
+    name: 'a revision of an older Comark',
+    change: (seeded) =>
+      run("UPDATE revisions SET comark_version = 'old' WHERE id = ?1", drafted(seeded).revisionId),
+    due: { revisions: true },
+  },
+  {
+    name: 'an event unsent since now',
+    change: (seeded) => event(seeded, '2026-12-10T12:00:00.000Z', null),
+    due: { outbox: true },
+  },
+  {
+    name: 'an event unsent since a millisecond later',
+    change: (seeded) => event(seeded, '2026-12-10T12:00:00.001Z', null),
+    due: {},
+  },
+  {
+    name: 'an event sent',
+    change: (seeded) => event(seeded, '2026-12-10T11:00:00.000Z', '2026-12-10T11:00:01.000Z'),
+    due: {},
+  },
+  {
+    name: 'a published entry with no vectors',
+    change: (seeded) =>
+      run(
+        'DELETE FROM entry_embeddings WHERE site_id = ?1 AND entry_id = ?2',
+        seeded.site,
+        published(seeded).id,
+      ),
+    due: { vectors: true },
+  },
+  {
+    name: 'vectors of a revision that is not the published one',
+    change: (seeded) => embedding(seeded, 'revision_id = ?3', drafted(seeded).revisionId),
+    due: { vectors: true },
+  },
+  {
+    name: 'vectors of another model',
+    change: (seeded) => embedding(seeded, "model = '@cf/test/other'"),
+    due: { vectors: true },
+  },
+  {
+    name: 'vectors of another chunker',
+    change: (seeded) => embedding(seeded, "chunker_version = 'old'"),
+    due: { vectors: true },
+  },
+  {
+    name: 'vectors of an entry not published',
+    change: orphan,
+    due: { vectors: true },
+  },
+  {
+    name: 'no related entries, found ten minutes ago',
+    change: (seeded) =>
+      embedding(seeded, "related = '[]', updated_at = '2026-12-10T11:50:00.000Z'"),
+    due: { related: true },
+  },
+  {
+    name: 'no related entries, found a millisecond under ten minutes ago',
+    change: (seeded) =>
+      embedding(seeded, "related = '[]', updated_at = '2026-12-10T11:50:00.001Z'"),
+    due: {},
+  },
+  {
+    name: 'related entries found a day ago',
+    change: (seeded) => embedding(seeded, "updated_at = '2026-12-09T12:00:00.000Z'"),
+    due: { related: true },
+  },
+  {
+    name: 'related entries found a millisecond under a day ago',
+    change: (seeded) => embedding(seeded, "updated_at = '2026-12-09T12:00:00.001Z'"),
+    due: {},
+  },
+]
+
+describe('the work a site has due when the cron ticks', () => {
+  it.each(CASES)('finds it with $name', async ({ change, due }) => {
+    const seeded = await idleSite()
+    await change(seeded)
+
+    expect(await dueWork(env.DB, { site: seeded.site, now: NOW, model: MODEL })).toEqual({
+      ...IDLE,
+      ...due,
+    })
+  })
+
+  it('finds no vectors due on a site with no semantic search', async () => {
+    const seeded = await idleSite()
+    await run('DELETE FROM entry_embeddings WHERE site_id = ?1', seeded.site)
+
+    expect(await dueWork(env.DB, { site: seeded.site, now: NOW, model: null })).toEqual(IDLE)
+  })
+
+  it('finds nothing due for another site', async () => {
+    const seeded = await idleSite()
+    await schedule(seeded, '2026-12-10T12:00:00.000Z')
+    await unpublish(seeded, '2026-12-10T12:00:00.000Z')
+    await upload(seeded, '2026-12-10T12:00:00.000Z', null)
+    await event(seeded, '2026-12-10T12:00:00.000Z', null)
+    await run("UPDATE revisions SET pipeline_version = 'old' WHERE site_id = ?1", seeded.site)
+    await embedding(
+      seeded,
+      "model = '@cf/test/other', related = '[]', updated_at = '2026-12-01T00:00:00.000Z'",
+    )
+    await orphan(seeded)
+    const other = await idleSite()
+
+    expect(await dueWork(env.DB, { site: other.site, now: NOW, model: MODEL })).toEqual(IDLE)
+  })
+})

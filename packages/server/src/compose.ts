@@ -16,6 +16,7 @@ import type { Handlers } from './ops/types.ts'
 import type { Actor, Clock } from './ports.ts'
 import { connect } from './db/d1.ts'
 import { contentStore, siteDb } from './site/content.ts'
+import { dueWork } from './site/tick.ts'
 import { dropExpired } from './identity/store.ts'
 import { createAuditLog, dropExpiredLines, systemActor, type AuditActor } from './audit/log.ts'
 import type { DeliveryDeps } from './events/deliver.ts'
@@ -144,24 +145,33 @@ export function createHollwareWith(
               log: writeLog,
             }),
         }
-        await runDueSchedules(due)
-        await runDueUnpublishes(due)
-        await dropExpiredLines(env.DB, site, clock.now())
         const content = siteDb(env, registry.placement(site.key), site.key)
+        const semantic = semanticOfEnv(env)
+        const work = await dueWork(content, {
+          site: site.key,
+          now: clock.now(),
+          model: semantic?.embedder.model ?? null,
+        })
+        if (work.schedules) await runDueSchedules(due)
+        if (work.unpublishes) await runDueUnpublishes(due)
+        const published = work.schedules || work.unpublishes
+        await dropExpiredLines(env.DB, site, clock.now())
         const media = mediaOfEnv(env, content)
-        if (media !== null) await abortExpiredUploads(media, site.key, clock.now())
+        if (media !== null && work.uploads) await abortExpiredUploads(media, site.key, clock.now())
         const backups = backupBucketOf(env)
         if (backups !== undefined) {
           const backup = await backUpSite(content, backups, site, clock.now())
           if (backup === 'made') writeLog({ kind: 'backup', site: site.key, outcome: backup })
         }
-        await reparseRevisions(content, site, clock.now().toISOString(), writeLog)
-        await sweepOutbox({ queue: env.EVENTS, deps: deliveryDeps(env, site) })
-        const semantic = semanticOfEnv(env)
+        if (work.revisions)
+          await reparseRevisions(content, site, clock.now().toISOString(), writeLog)
+        if (work.outbox || published)
+          await sweepOutbox({ queue: env.EVENTS, deps: deliveryDeps(env, site) })
         if (semantic !== null) {
           const now = clock.now().toISOString()
-          await healVectors(connect(content), semantic, { site: site.key, now })
-          await refreshRelated(connect(content), semantic, { site: site.key, now })
+          if (work.vectors) await healVectors(connect(content), semantic, { site: site.key, now })
+          if (work.related)
+            await refreshRelated(connect(content), semantic, { site: site.key, now })
         }
       }
       const agents: unknown = env.AGENTS

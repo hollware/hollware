@@ -1,0 +1,97 @@
+import { CHUNKER_VERSION, COMARK_VERSION, PIPELINE_VERSION } from '@hollware/core'
+
+import type { D1Like } from '../db/d1.ts'
+import { CLAIM_MINUTES } from '../ops/uploads.ts'
+import { RELATED_REFRESH_MS, RELATED_RETRY_MS } from '../semantic/index-entry.ts'
+
+export interface DueWork {
+  readonly schedules: boolean
+  readonly unpublishes: boolean
+  readonly uploads: boolean
+  readonly revisions: boolean
+  readonly outbox: boolean
+  readonly vectors: boolean
+  readonly related: boolean
+}
+
+const exists = (query: string) => `SELECT EXISTS (${query}) AS due`
+
+export async function dueWork(
+  db: D1Like,
+  input: { readonly site: string; readonly now: Date; readonly model: string | null },
+): Promise<DueWork> {
+  const { site, model } = input
+  const now = input.now.toISOString()
+  const at = (ms: number) => new Date(input.now.getTime() - ms).toISOString()
+  const statements = [
+    db
+      .prepare(exists('SELECT 1 FROM schedules WHERE site_id = ?1 AND scheduled_at <= ?2'))
+      .bind(site, now),
+    db
+      .prepare(exists('SELECT 1 FROM unpublishes WHERE site_id = ?1 AND unpublish_at <= ?2'))
+      .bind(site, now),
+    db
+      .prepare(
+        exists(
+          `SELECT 1 FROM uploads WHERE site_id = ?1 AND expires_at <= ?2
+            AND (claimed_at IS NULL OR claimed_at <= ?3)`,
+        ),
+      )
+      .bind(site, now, at(CLAIM_MINUTES * 60_000)),
+    db
+      .prepare(
+        exists(
+          `SELECT 1 FROM revisions AS r JOIN entries AS e ON e.id = r.entry_id AND e.site_id = r.site_id
+            WHERE r.site_id = ?1 AND (r.pipeline_version != ?2 OR r.comark_version != ?3)`,
+        ),
+      )
+      .bind(site, PIPELINE_VERSION, COMARK_VERSION),
+    db
+      .prepare(
+        exists('SELECT 1 FROM outbox WHERE site_id = ?1 AND sent_at IS NULL AND created_at <= ?2'),
+      )
+      .bind(site, now),
+  ]
+  if (model !== null) {
+    statements.push(
+      db
+        .prepare(
+          exists(
+            `SELECT 1 FROM entries AS e LEFT JOIN entry_embeddings AS m
+                ON m.entry_id = e.id AND m.site_id = e.site_id
+              WHERE e.site_id = ?1 AND e.published_rev IS NOT NULL
+                AND (m.id IS NULL OR m.revision_id != e.published_rev OR m.model != ?2
+                  OR m.chunker_version != ?3)
+            UNION ALL
+            SELECT 1 FROM entry_embeddings AS m JOIN entries AS e
+                ON e.id = m.entry_id AND e.site_id = m.site_id
+              WHERE m.site_id = ?1 AND e.published_rev IS NULL`,
+          ),
+        )
+        .bind(site, model, CHUNKER_VERSION),
+      db
+        .prepare(
+          exists(
+            `SELECT 1 FROM entry_embeddings AS m JOIN entries AS e
+                ON e.id = m.entry_id AND e.site_id = m.site_id
+              WHERE m.site_id = ?1 AND e.published_rev IS NOT NULL
+                AND ((m.related = '[]' AND m.updated_at <= ?2) OR m.updated_at <= ?3)`,
+          ),
+        )
+        .bind(site, at(RELATED_RETRY_MS), at(RELATED_REFRESH_MS)),
+    )
+  }
+  const due = (await db.batch<{ due: number }>(statements)).map(
+    (result) => result.results[0]?.due === 1,
+  )
+  const [
+    schedules = false,
+    unpublishes = false,
+    uploads = false,
+    revisions = false,
+    outbox = false,
+    vectors = false,
+    related = false,
+  ] = due
+  return { schedules, unpublishes, uploads, revisions, outbox, vectors, related }
+}
