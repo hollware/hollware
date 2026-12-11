@@ -1,9 +1,10 @@
-import { defineConfig } from '@hollware/core'
+import { defineConfig, FORMER_PERSON } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
 import { addPasskey, createSession } from '../../src/identity/store.ts'
+import { siteDb } from '../../src/site/content.ts'
 import { seedToken } from '../auth/support.ts'
 import { callRaw, INPUTS } from '../mcp/support.ts'
 import { adminToken } from './admin-session.ts'
@@ -587,5 +588,38 @@ describe('a former member', () => {
       ['ok', null, null],
       ['failed', 'not_found', null],
     ])
+  })
+
+  it('is anonymized in the SiteStore of a site that keeps its content there', async () => {
+    const worker = boot({ config: WITH_REGISTRATION, bindings: { SITES: env.SITES } })
+    const owner = await person(worker)
+    const leaving = await person(worker)
+    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(SITE_KEY).run()
+    await worker.worker.scheduled(
+      { scheduledTime: Date.now(), cron: '* * * * *', noRetry: () => undefined },
+      worker.env,
+      worker.ctx,
+    )
+    await worker.settle()
+    const object = siteDb(env, 'site', SITE_KEY)
+    await object
+      .prepare(
+        `INSERT INTO assets (id, site_id, sha256, format, width, height, bytes, widths, original_format, original_bytes, alt, filename, created_by, created_at, updated_at)
+          VALUES ('ast_theirs', ?1, ?2, 'image/webp', 640, 480, 1234, '[640]', 'image/png', 2345, 'A diagram', 'diagram.png', ?3, ?4, ?4)`,
+      )
+      .bind(SITE_KEY, 'e'.repeat(64), leaving.userId, NOW)
+      .run()
+
+    await call(worker, owner.access, '/v1/admin/people/remove', { userId: leaving.userId })
+    const done = await call(worker, owner.access, '/v1/admin/people/anonymize', {
+      userId: leaving.userId,
+    })
+
+    expect(await done.json()).toEqual({ outcome: 'gone' })
+    expect(
+      await object
+        .prepare("SELECT created_by FROM assets WHERE id = 'ast_theirs'")
+        .first<string>('created_by'),
+    ).toBe(FORMER_PERSON)
   })
 })
