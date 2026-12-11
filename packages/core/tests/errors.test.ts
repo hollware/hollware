@@ -13,6 +13,7 @@ describe('HollwareError', () => {
       'unauthorized',
       'output_too_large',
       'timeout',
+      'unavailable',
       'internal',
     ])
   })

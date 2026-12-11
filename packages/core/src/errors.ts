@@ -7,6 +7,7 @@ export const ERROR_CODES = [
   'unauthorized',
   'output_too_large',
   'timeout',
+  'unavailable',
   'internal',
 ] as const
 

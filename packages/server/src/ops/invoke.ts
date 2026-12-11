@@ -1,7 +1,8 @@
 import type { Operation } from '@hollware/core'
+import { isFenced, movingError } from './errors.ts'
 import type { Handlers, OperationContext } from './types.ts'
 
-export function invoke(
+export async function invoke(
   handlers: Handlers,
   spec: Operation,
   input: unknown,
@@ -11,5 +12,9 @@ export function invoke(
     input: unknown,
     context: OperationContext,
   ) => Promise<unknown>
-  return handler(input, context)
+  try {
+    return await handler(input, context)
+  } catch (error) {
+    throw isFenced(error) ? movingError(error) : error
+  }
 }
