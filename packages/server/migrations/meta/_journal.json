@@ -330,6 +330,13 @@
       "when": 1797007885038,
       "tag": "0046_retire_d1_copy",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1797012140504,
+      "tag": "0047_changeset_columns",
+      "breakpoints": true
     }
   ]
 }

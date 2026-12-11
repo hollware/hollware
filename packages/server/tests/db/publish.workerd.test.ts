@@ -143,6 +143,7 @@ describe('publish', () => {
       published_sort_key: '2026-10-05',
       scheduled_at: null,
       deleted_at: null,
+      changeset_id: null,
       created_at: T1,
       updated_at: T3,
     })

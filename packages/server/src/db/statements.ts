@@ -46,6 +46,7 @@ export function revisionRow(input: {
     codeWords: revision.codeWords,
     verdict: JSON.stringify(revision.verdict),
     ...actorColumns(revision.actor),
+    changesetId: null,
     createdAt: input.now,
     updatedAt: input.now,
   }

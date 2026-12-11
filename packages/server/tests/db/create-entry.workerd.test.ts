@@ -104,6 +104,7 @@ describe('createEntry', () => {
       published_sort_key: null,
       scheduled_at: null,
       deleted_at: null,
+      changeset_id: null,
       created_at: NOW,
       updated_at: NOW,
     })
@@ -125,6 +126,7 @@ describe('createEntry', () => {
       actor_user_id: owner.actor.userId,
       actor_token_id: owner.actor.tokenId,
       actor_meta: '{"client":"claude-code"}',
+      changeset_id: null,
       created_at: NOW,
       updated_at: NOW,
     })

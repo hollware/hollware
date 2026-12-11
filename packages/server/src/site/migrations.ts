@@ -113,4 +113,14 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'DROP TRIGGER `assets_no_delete`',
     "CREATE TRIGGER `assets_no_delete`\nBEFORE DELETE ON `assets`\nWHEN NOT EXISTS (SELECT 1 FROM `sites` WHERE `id` = OLD.`site_id` AND `store` = 'site')\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: an asset is never deleted, since a revision may name it');\nEND",
   ],
+  [
+    'DROP INDEX `entries_slug`',
+    'DROP INDEX `entries_translation`',
+    'ALTER TABLE `entries` ADD `changeset_id` text',
+    'CREATE UNIQUE INDEX `entries_slug` ON `entries` (`site_id`,`collection`,`locale`,`slug`) WHERE "entries"."changeset_id" IS NULL',
+    'CREATE UNIQUE INDEX `entries_translation` ON `entries` (`site_id`,`collection`,`translation_group`,`locale`) WHERE "entries"."changeset_id" IS NULL',
+    'ALTER TABLE `revisions` ADD `changeset_id` text',
+    'DROP TRIGGER `revisions_immutable`',
+    "CREATE TRIGGER `revisions_immutable`\nBEFORE UPDATE OF `id`, `site_id`, `entry_id`, `markdown`, `verdict`, `actor_kind`, `actor_user_id`, `actor_token_id`, `actor_meta`, `changeset_id`, `created_at` ON `revisions`\nWHEN NOT (\n\tEXISTS (SELECT 1 FROM `anonymizations` WHERE `site_id` = OLD.`site_id` AND `user_id` = OLD.`actor_user_id`)\n\tAND NEW.`actor_user_id` = 'usr_00000000000000000000000000' AND NEW.`actor_token_id` IS NULL AND NEW.`actor_meta` IS NULL\n\tAND NEW.`id` IS OLD.`id` AND NEW.`site_id` IS OLD.`site_id` AND NEW.`entry_id` IS OLD.`entry_id` AND NEW.`markdown` IS OLD.`markdown` AND NEW.`verdict` IS OLD.`verdict` AND NEW.`actor_kind` IS OLD.`actor_kind` AND NEW.`changeset_id` IS OLD.`changeset_id` AND NEW.`created_at` IS OLD.`created_at`\n)\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: only the derived columns of a revision change');\nEND",
+  ],
 ]
