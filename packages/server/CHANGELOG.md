@@ -1,5 +1,45 @@
 # @hollware/server
 
+## 1.15.0
+
+### Minor Changes
+
+- [#155](https://github.com/hollware/hollware/pull/155) [`4697a8e`](https://github.com/hollware/hollware/commit/4697a8ef3d4e0d6c6bc6b2fcd47ed17ffa63420c) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The cron moves a site whose store is `moving` from D1 to its SiteStore: it copies every table of the site a page at a time, skips what an earlier attempt copied, checks that both hold the same rows, and only then marks the site `site`. A Worker that binds no SITES logs why the site stays moving.
+
+- [#144](https://github.com/hollware/hollware/pull/144) [`11a1a7c`](https://github.com/hollware/hollware/commit/11a1a7c45508dbcc54e137f4b3b6bb1e38967975) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `@hollware/server` exports `SiteStore`, the Durable Object that holds the content of one site, and `HollwareEnv` gains `SITES`, its namespace. A new project declares both: the starter binds `SITES` to `SiteStore`, makes it a class with SQLite storage in `migrations`, and exports it from `src/worker.ts`. `hollware doctor` reports a project without them, with what to add.
+
+- [#146](https://github.com/hollware/hollware/pull/146) [`e2d2440`](https://github.com/hollware/hollware/commit/e2d2440ce13418df95f18f8034b06258f189f16b) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The events of a site live where it keeps its content: its outbox, deliveries and agent runs are read and written in its SiteStore when the site is placed there, while the grants of its agents stay in D1, which no longer ties a grant to its review by a foreign key.
+
+- [#153](https://github.com/hollware/hollware/pull/153) [`106de3f`](https://github.com/hollware/hollware/commit/106de3f01fec681eefdf8ce3a8285d1a6b055d76) Thanks [@sergioazoc](https://github.com/sergioazoc)! - D1 fences the content of a site that is not kept there: triggers refuse every insert, update and delete of its tables for a site whose `sites.store` is `moving` or `site`, so a Worker that still places it in D1 fails instead of writing what no one reads. A site that `moving` is read from D1 while its writes wait.
+
+- [#145](https://github.com/hollware/hollware/pull/145) [`4c33420`](https://github.com/hollware/hollware/commit/4c334203ef058eab746661e7584b378ac14d21e2) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A site says where it keeps its content: the new column `sites.store` is `d1`, the default, or `site`, its `SiteStore`. The operations, the cron trigger, the read API and RPC, and the admin read and write a site's content where it says. Every site stays in D1 until it is moved.
+
+- [#152](https://github.com/hollware/hollware/pull/152) [`c66e2b7`](https://github.com/hollware/hollware/commit/c66e2b7a52ab0996abc3977eb116211490321b71) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The structure of a site in its SiteStore changes there first: the depth of its entries is checked, its version moves and its `site.changed` event is written in one batch of the object, and the definition and version are then copied to D1, where the registry reads them, with the change recorded in `site_changes`.
+
+- [#156](https://github.com/hollware/hollware/pull/156) [`0e24d52`](https://github.com/hollware/hollware/commit/0e24d52d91294b55eea43773173af9cccbd154a0) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A write to a site whose content is moving to its SiteStore answers `unavailable` (HTTP 503, `Retry-After: 60`) rather than `internal`: the write was not applied, and the same call works again once the move ends.
+
+### Patch Changes
+
+- [#154](https://github.com/hollware/hollware/pull/154) [`91bfd5c`](https://github.com/hollware/hollware/commit/91bfd5c6abc964566624e9cd98b7a77fe4f86d1c) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The cron asks each site once a minute what it has due, in one batch, and runs only the work that is due: an idle site in its SiteStore takes one call a minute.
+
+- [#158](https://github.com/hollware/hollware/pull/158) [`bab6a98`](https://github.com/hollware/hollware/commit/bab6a98501d1bcc56468c91a3f9b15d0bb86fd61) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A site with pending reviews moves to its SiteStore: the copy no longer holds a second event of each review, which stopped the move.
+
+- [#147](https://github.com/hollware/hollware/pull/147) [`71d3a43`](https://github.com/hollware/hollware/commit/71d3a433d80d183f5aa0f610da5821b2af016180) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The cron backs up, reparses and indexes a site where it keeps its content, in its SiteStore when the site is placed there.
+
+- [#143](https://github.com/hollware/hollware/pull/143) [`62fee50`](https://github.com/hollware/hollware/commit/62fee505819a0c59f3a15d26b1caf2b7a961cceb) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The statements of the store keep the same answers on the storage of a site object as on D1.
+
+- [#149](https://github.com/hollware/hollware/pull/149) [`d1c45f0`](https://github.com/hollware/hollware/commit/d1c45f0d15d0248c648caa979da4595145becd7f) Thanks [@sergioazoc](https://github.com/sergioazoc)! - An agent's grant for a review is checked against the review where its site keeps its content, so the agents of a site in its SiteStore are let in; and deleting an entry for ever removes the grants of its reviews from D1 after its content.
+
+- [#148](https://github.com/hollware/hollware/pull/148) [`30d4864`](https://github.com/hollware/hollware/commit/30d4864f09fc618282c87ee663ffb898cfe82924) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The images and uploads of a site are catalogued where it keeps its content, in its SiteStore when the site is placed there; their files stay in R2.
+
+- [#142](https://github.com/hollware/hollware/pull/142) [`a417a59`](https://github.com/hollware/hollware/commit/a417a59290e5291e94afd4fb6e64c6e8c6ff41ab) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `SiteStore`, the Durable Object that will hold the content of a site, runs the store of the site over its own SQLite; nothing binds it yet.
+
+- [#140](https://github.com/hollware/hollware/pull/140) [`9055c4d`](https://github.com/hollware/hollware/commit/9055c4dd7c8dadfe18e3e8ee9743edee05707a2d) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The SQL of a site's content no longer reads `users`: names come from a separate lookup, and a review keeps the name of who asked for its events (migration 0041).
+
+- [#150](https://github.com/hollware/hollware/pull/150) [`7921d25`](https://github.com/hollware/hollware/commit/7921d25e46e2af07ed5bc04dd7b89e1544f2f7d4) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The read cache of RPC tags a site's reads with the content version kept where the site keeps its content, so a site in its SiteStore never serves a read from before its last write.
+- Updated dependencies [[`0e24d52`](https://github.com/hollware/hollware/commit/0e24d52d91294b55eea43773173af9cccbd154a0)]:
+  - @hollware/core@1.15.0
+
 ## 1.14.0
 
 ### Minor Changes

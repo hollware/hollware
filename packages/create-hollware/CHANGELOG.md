@@ -1,5 +1,11 @@
 # create-hollware
 
+## 1.15.0
+
+### Minor Changes
+
+- [#144](https://github.com/hollware/hollware/pull/144) [`11a1a7c`](https://github.com/hollware/hollware/commit/11a1a7c45508dbcc54e137f4b3b6bb1e38967975) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `@hollware/server` exports `SiteStore`, the Durable Object that holds the content of one site, and `HollwareEnv` gains `SITES`, its namespace. A new project declares both: the starter binds `SITES` to `SiteStore`, makes it a class with SQLite storage in `migrations`, and exports it from `src/worker.ts`. `hollware doctor` reports a project without them, with what to add.
+
 ## 1.14.0
 
 No changes in this release.

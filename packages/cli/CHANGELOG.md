@@ -1,5 +1,18 @@
 # hollware
 
+## 1.15.0
+
+### Minor Changes
+
+- [#157](https://github.com/hollware/hollware/pull/157) [`b20be1f`](https://github.com/hollware/hollware/commit/b20be1fe294a742969292cf44cadea67d64267c7) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `hollware move-site` moves the content of a site from D1 to its SiteStore: it marks the site as moving, and the cron copies it, checks the copy and switches it within a minute. Run it again to see where the move is. It refuses a project whose Worker binds no SiteStore.
+
+- [#144](https://github.com/hollware/hollware/pull/144) [`11a1a7c`](https://github.com/hollware/hollware/commit/11a1a7c45508dbcc54e137f4b3b6bb1e38967975) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `@hollware/server` exports `SiteStore`, the Durable Object that holds the content of one site, and `HollwareEnv` gains `SITES`, its namespace. A new project declares both: the starter binds `SITES` to `SiteStore`, makes it a class with SQLite storage in `migrations`, and exports it from `src/worker.ts`. `hollware doctor` reports a project without them, with what to add.
+
+### Patch Changes
+
+- Updated dependencies [[`0e24d52`](https://github.com/hollware/hollware/commit/0e24d52d91294b55eea43773173af9cccbd154a0)]:
+  - @hollware/core@1.15.0
+
 ## 1.14.0
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @hollware/nuxt
 
+## 1.15.0
+
+### Patch Changes
+
+- Updated dependencies [[`0e24d52`](https://github.com/hollware/hollware/commit/0e24d52d91294b55eea43773173af9cccbd154a0)]:
+  - @hollware/core@1.15.0
+  - @hollware/client@1.15.0
+
 ## 1.14.0
 
 ### Patch Changes
