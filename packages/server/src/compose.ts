@@ -17,6 +17,8 @@ import type { Actor, Clock } from './ports.ts'
 import { connect } from './db/d1.ts'
 import { contentStore, siteDb } from './site/content.ts'
 import { dueWork } from './site/tick.ts'
+import { moveSite } from './site/move.ts'
+import type { SiteRow } from './site/object.ts'
 import { dropExpired } from './identity/store.ts'
 import { createAuditLog, dropExpiredLines, systemActor, type AuditActor } from './audit/log.ts'
 import type { DeliveryDeps } from './events/deliver.ts'
@@ -92,6 +94,32 @@ export function createHollwareWith(
       secrets.write(site.key, name, resealed),
     )
     return value ?? undefined
+  }
+  const moveSites = async (env: HollwareEnv) => {
+    const { results } = await env.DB.prepare("SELECT id FROM sites WHERE store = 'moving'").all<{
+      id: string
+    }>()
+    for (const { id } of results) {
+      await Promise.resolve()
+        .then(() => {
+          const { SITES } = env
+          if (SITES === undefined) {
+            throw new Error('A site moves to its SiteStore, and this Worker binds no SITES')
+          }
+          const stub = SITES.get(SITES.idFromName(id))
+          const target = {
+            content: siteDb(env, 'site', id),
+            putSite: (row: SiteRow) => stub.putSite(row),
+          }
+          return moveSite(env.DB, target, id)
+        })
+        .then(
+          (outcome) => writeLog({ kind: 'site_move', site: id, outcome }),
+          (error: unknown) =>
+            writeLog({ kind: 'site_move_failed', site: id, message: String(error) }),
+        )
+    }
+    if (results.length > 0) await refresh(env.DB, { force: true })
   }
   const deliveryDeps = (env: HollwareEnv, site: ResolvedSite): DeliveryDeps => ({
     db: connect(siteDb(env, registry.placement(site.key), site.key)),
@@ -189,6 +217,7 @@ export function createHollwareWith(
           await dropExpired(connect(env.DB), clock.now()).catch((error: unknown) => {
             writeLog({ kind: 'cron_failed', site: null, message: String(error) })
           })
+          await moveSites(env)
           await refresh(env.DB)
           for (const site of sites.values()) {
             await each(site).catch((error: unknown) => {
