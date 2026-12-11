@@ -73,6 +73,10 @@ export const STORE: ContentStore = {
   findRevision: unused,
   moveEntry: unused,
   listRedirects: unused,
+  createChangeset: unused,
+  findChangeset: unused,
+  listChangesets: unused,
+  abandonChangeset: unused,
   sourceHeadTimes: unused,
   revisionTimes: unused,
   scheduleUnpublish: unused,
@@ -291,6 +295,18 @@ const STRUCTURE_CHANGES: Canned['update_site'] = {
   },
   conflict: { outcome: 'conflict', currentVersion: 4 },
 }
+
+const CHANGESET_ID = 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
+
+const CHANGESET = {
+  id: CHANGESET_ID,
+  title: 'Summer campaign',
+  status: 'open',
+  createdBy: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+  createdAt: '2026-12-11T10:00:00.000Z',
+  updatedAt: '2026-12-11T10:00:00.000Z',
+  abandonedAt: null,
+} as const
 
 const ASSET = {
   id: 'ast_0123456789abcdef0123456789',
@@ -586,6 +602,23 @@ export const CANNED: Canned = {
     unchanged: { outcome: 'unchanged', asset: ASSET },
     not_found: { outcome: 'not_found' },
   },
+  create_changeset: { created: { outcome: 'created', changeset: CHANGESET } },
+  get_changeset: {
+    ok: { outcome: 'ok', changeset: CHANGESET },
+    not_found: { outcome: 'not_found' },
+  },
+  list_changesets: { ok: { outcome: 'ok', changesets: [CHANGESET], nextCursor: null } },
+  abandon_changeset: {
+    abandoned: {
+      outcome: 'abandoned',
+      changeset: { ...CHANGESET, status: 'abandoned', abandonedAt: '2026-12-11T10:05:00.000Z' },
+    },
+    not_open: {
+      outcome: 'not_open',
+      changeset: { ...CHANGESET, status: 'abandoned', abandonedAt: '2026-12-11T10:05:00.000Z' },
+    },
+    not_found: { outcome: 'not_found' },
+  },
   list_backups: {
     ok: { outcome: 'ok', backups: [{ date: '2026-10-18', bytes: 2048 }] },
     unavailable: { outcome: 'unavailable' },
@@ -702,6 +735,10 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     schedule_unpublish: { id: ENTRY_ID, unpublishAt: '2026-11-01T00:00:00.000Z' },
     move_entry: { id: ENTRY_ID, version: 1, slug: 'hello-again' },
     list_backups: {},
+    create_changeset: { title: 'Summer campaign' },
+    get_changeset: { id: CHANGESET_ID },
+    list_changesets: {},
+    abandon_changeset: { id: CHANGESET_ID },
     list_redirects: {},
     get_revision: { id: REVISION_ID },
     restore_revision: { id: ENTRY_ID, version: 1, revision: REVISION_ID },
@@ -877,6 +914,26 @@ export function fakeHandlers(
       'update_asset',
       overrides.update_asset ??
         (async () => pick(CANNED.update_asset, outcomes.update_asset ?? 'updated')),
+    ),
+    create_changeset: record(
+      'create_changeset',
+      overrides.create_changeset ??
+        (async () => pick(CANNED.create_changeset, outcomes.create_changeset ?? 'created')),
+    ),
+    get_changeset: record(
+      'get_changeset',
+      overrides.get_changeset ??
+        (async () => pick(CANNED.get_changeset, outcomes.get_changeset ?? 'ok')),
+    ),
+    list_changesets: record(
+      'list_changesets',
+      overrides.list_changesets ??
+        (async () => pick(CANNED.list_changesets, outcomes.list_changesets ?? 'ok')),
+    ),
+    abandon_changeset: record(
+      'abandon_changeset',
+      overrides.abandon_changeset ??
+        (async () => pick(CANNED.abandon_changeset, outcomes.abandon_changeset ?? 'abandoned')),
     ),
     list_backups: record(
       'list_backups',

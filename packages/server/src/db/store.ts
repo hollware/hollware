@@ -1,4 +1,5 @@
 import type { Clock, ContentStore, StoredReview, StoredReviewComment } from '../ports.ts'
+import * as changesets from './changesets.ts'
 import { connect, type D1Like } from './d1.ts'
 import * as history from './history.ts'
 import { People } from './people.ts'
@@ -66,6 +67,10 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     trashEntry: (site, write) => writes.trashEntry(database, clock, site, write),
     moveEntry: (site, write) => writes.moveEntry(database, clock, site, write),
     listRedirects: (site, query) => writes.listRedirects(database, site, query),
+    createChangeset: (site, write) => changesets.createChangeset(database, clock, site, write),
+    findChangeset: (site, id) => changesets.findChangeset(database, site, id),
+    listChangesets: (site, query) => changesets.listChangesets(database, site, query),
+    abandonChangeset: (site, id) => changesets.abandonChangeset(database, clock, site, id),
     restoreEntry: (site, entryId, depths) =>
       writes.restoreEntry(database, clock, site, entryId, depths),
     requestReview: (site, write) =>

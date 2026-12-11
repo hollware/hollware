@@ -9,6 +9,7 @@ export const ID_PREFIXES = {
   asset: 'ast',
   auditLine: 'aud',
   challenge: 'chl',
+  changeset: 'chs',
   delivery: 'dlv',
   embedding: 'emb',
   entry: 'ent',

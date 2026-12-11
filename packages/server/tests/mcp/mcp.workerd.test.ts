@@ -39,10 +39,12 @@ describe('the MCP endpoint in workerd', () => {
       })
 
       expect(tools.map((tool) => tool.name)).toEqual([
+        'abandon_changeset',
         'approve_review',
         'comment_review',
         'connect_analytics',
         'content_stats',
+        'create_changeset',
         'create_draft',
         'create_site',
         'delete_entry',
@@ -51,6 +53,7 @@ describe('the MCP endpoint in workerd', () => {
         'disconnect_analytics',
         'get_analytics',
         'get_asset',
+        'get_changeset',
         'get_entry',
         'get_review',
         'get_revision',
@@ -58,6 +61,7 @@ describe('the MCP endpoint in workerd', () => {
         'get_translations',
         'list_assets',
         'list_backups',
+        'list_changesets',
         'list_entries',
         'list_redirects',
         'list_reviews',

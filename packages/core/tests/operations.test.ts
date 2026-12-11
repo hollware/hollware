@@ -15,13 +15,15 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the forty-one operations, sorted by name, as tools/list shows them', () => {
+  it('are the forty-five operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
+      'abandon_changeset',
       'approve_review',
       'comment_review',
       'connect_analytics',
       'content_stats',
+      'create_changeset',
       'create_draft',
       'create_site',
       'delete_entry',
@@ -30,6 +32,7 @@ describe('operation specs', () => {
       'disconnect_analytics',
       'get_analytics',
       'get_asset',
+      'get_changeset',
       'get_entry',
       'get_review',
       'get_revision',
@@ -37,6 +40,7 @@ describe('operation specs', () => {
       'get_translations',
       'list_assets',
       'list_backups',
+      'list_changesets',
       'list_entries',
       'list_redirects',
       'list_reviews',
@@ -214,6 +218,25 @@ describe('operation specs', () => {
         errors: ['taken', 'invalid_parent', 'conflict', 'not_found'],
       },
       list_redirects: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
+      create_changeset: {
+        effect: 'write',
+        scopes: ['content:write'],
+        outcomes: ['created'],
+        errors: [],
+      },
+      get_changeset: {
+        effect: 'read',
+        scopes: ['content:read'],
+        outcomes: ['ok', 'not_found'],
+        errors: ['not_found'],
+      },
+      list_changesets: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
+      abandon_changeset: {
+        effect: 'edit',
+        scopes: ['content:write'],
+        outcomes: ['abandoned', 'not_open', 'not_found'],
+        errors: ['not_open', 'not_found'],
+      },
       list_revisions: {
         effect: 'read',
         scopes: ['content:read'],

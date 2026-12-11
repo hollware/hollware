@@ -48,6 +48,12 @@ const OUTPUT_TOO_LARGE_FIX = {
   schedule_unpublish:
     'The operation ran and its change may have been applied: read the entry with get_entry before you repeat it.',
   list_backups: 'Nothing to ask for less of: the answer is a list of dates. Try again.',
+  create_changeset:
+    'The operation ran and the ChangeSet may have been opened: list them with list_changesets before you repeat it.',
+  get_changeset: 'Nothing to ask for less of: the answer is one ChangeSet. Try again.',
+  list_changesets: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
+  abandon_changeset:
+    'The operation ran and the ChangeSet may have been abandoned: read it with get_changeset before you repeat it.',
   move_entry:
     'The operation ran and its change may have been applied: read the entry with get_entry before you repeat it.',
   list_redirects: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',

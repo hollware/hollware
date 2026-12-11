@@ -6,6 +6,8 @@ export const OPERATION_AUDIT_ACTIONS = [
   'unpublish',
   'move_entry',
   'schedule_unpublish',
+  'create_changeset',
+  'abandon_changeset',
   'delete_entry',
   'restore_entry',
   'restore_revision',

@@ -16,6 +16,10 @@ import {
   unpublish,
   getAsset,
   listBackups,
+  abandonChangeset,
+  createChangeset,
+  getChangeset,
+  listChangesets,
   listRedirects,
   connectAnalytics,
   disconnectAnalytics,
@@ -115,8 +119,19 @@ export interface StubOptions {
   pageSize?: number
   redirects?: { from: string; to: string; fromPath: string | null; toPath: string | null }[]
   backups?: { date: string; bytes: number }[]
+  changesets?: StubChangeset[]
   analytics?: (args: Record<string, unknown>) => { outcome: string; [field: string]: unknown }
   refuseUploads?: { message: string; fix: string }
+}
+
+export interface StubChangeset {
+  id: string
+  title: string
+  status: 'open' | 'abandoned'
+  createdBy: string
+  createdAt: string
+  updatedAt: string
+  abandonedAt: string | null
 }
 
 export interface StubAsset {
@@ -346,6 +361,62 @@ export function startStub(options: StubOptions): Promise<StubServer> {
         },
         guarded(listBackups.name, () => reply(listBackups.outcomes, { outcome: 'ok', backups })),
       )
+    }
+
+    const changesets = options.changesets
+    if (changesets !== undefined) {
+      const register = (
+        spec:
+          | typeof createChangeset
+          | typeof getChangeset
+          | typeof listChangesets
+          | typeof abandonChangeset,
+        handle: (args: Record<string, unknown>) => { outcome: string; [field: string]: unknown },
+      ) =>
+        server.registerTool(
+          spec.name,
+          { ...describe(spec), inputSchema: spec.input, outputSchema: spec.output },
+          guarded(spec.name, (args: Record<string, unknown>) => reply(spec.outcomes, handle(args))),
+        )
+      register(createChangeset, (args) => {
+        const changeset: StubChangeset = {
+          id: `chs_${String(changesets.length + 1).padStart(26, '0')}`,
+          title: String(args['title']),
+          status: 'open',
+          createdBy: 'usr_00000000000000000000000001',
+          createdAt: '2026-12-11T10:00:00.000Z',
+          updatedAt: '2026-12-11T10:00:00.000Z',
+          abandonedAt: null,
+        }
+        changesets.unshift(changeset)
+        return { outcome: 'created', changeset }
+      })
+      register(getChangeset, (args) => {
+        const changeset = changesets.find((one) => one.id === args['id'])
+        return changeset === undefined ? { outcome: 'not_found' } : { outcome: 'ok', changeset }
+      })
+      register(listChangesets, (args) => {
+        const listed = changesets.filter((one) => one.status === args['status'])
+        const from = Number(args['cursor'] ?? 0)
+        const limit = Math.min(Number(args['limit']), options.pageSize ?? Number(args['limit']))
+        const page = listed.slice(from, from + limit)
+        return {
+          outcome: 'ok',
+          changesets: page,
+          nextCursor: from + limit < listed.length ? String(from + limit) : null,
+        }
+      })
+      register(abandonChangeset, (args) => {
+        const changeset = changesets.find((one) => one.id === args['id'])
+        if (changeset === undefined) return { outcome: 'not_found' }
+        if (changeset.status !== 'open') return { outcome: 'not_open', changeset }
+        Object.assign(changeset, {
+          status: 'abandoned',
+          abandonedAt: '2026-12-11T11:00:00.000Z',
+          updatedAt: '2026-12-11T11:00:00.000Z',
+        })
+        return { outcome: 'abandoned', changeset }
+      })
     }
 
     const analytics = options.analytics

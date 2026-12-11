@@ -411,6 +411,40 @@ export const unpublishes = sqliteTable(
   ],
 )
 
+export const changesets = sqliteTable(
+  'changesets',
+  {
+    id: id('chs'),
+    siteId: siteId(),
+    title: text('title').notNull(),
+    status: text('status').notNull(),
+    actorKind: text('actor_kind').notNull(),
+    actorUserId: text('actor_user_id').notNull(),
+    actorTokenId: text('actor_token_id'),
+    actorMeta: text('actor_meta'),
+    abandonedAt: text('abandoned_at'),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('changesets_id_site').on(t.id, t.siteId),
+    index('changesets_list').on(t.siteId, t.status, t.createdAt, t.id),
+    foreignKey({ name: 'changesets_site', columns: [t.siteId], foreignColumns: [sites.id] }),
+    foreignKey({ name: 'changesets_user', columns: [t.actorUserId], foreignColumns: [users.id] }),
+    foreignKey({
+      name: 'changesets_token',
+      columns: [t.actorTokenId, t.siteId],
+      foreignColumns: [tokens.id, tokens.siteId],
+    }),
+    check('changesets_status', sql`${t.status} IN ('open', 'abandoned')`),
+    check(
+      'changesets_abandoned',
+      sql`(${t.status} = 'abandoned') = (${t.abandonedAt} IS NOT NULL)`,
+    ),
+    check('changesets_actor_kind', sql`${t.actorKind} IN ('token', 'user', 'oauth_client')`),
+    check('changesets_json', sql`${t.actorMeta} IS NULL OR json_valid(${t.actorMeta})`),
+  ],
+)
+
 export const outbox = sqliteTable(
   'outbox',
   {

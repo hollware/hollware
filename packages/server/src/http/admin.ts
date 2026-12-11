@@ -67,6 +67,7 @@ export const ROOT_PAGES: readonly string[] = [
   '/entries',
   '/entries/*',
   '/reviews',
+  '/changesets',
   '/images',
   '/settings',
   '/settings/*',

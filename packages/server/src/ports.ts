@@ -356,6 +356,16 @@ export interface StoredUnpublish {
   readonly actor: Actor
 }
 
+export interface StoredChangeset {
+  readonly id: string
+  readonly title: string
+  readonly status: 'open' | 'abandoned'
+  readonly createdBy: string
+  readonly createdAt: string
+  readonly updatedAt: string
+  readonly abandonedAt: string | null
+}
+
 /** The daily backups of the sites, where they are kept (R2: `backup/run.ts`). */
 export interface Backups {
   /** The backups of a site, newest first: the date of each (YYYY-MM-DD) and its size. */
@@ -623,6 +633,24 @@ export interface ContentStore {
       readonly cursor: { readonly createdAt: string; readonly id: string } | null
     },
   ): Promise<readonly StoredRedirect[]>
+  /** Opens a ChangeSet. */
+  createChangeset(
+    site: string,
+    write: { readonly title: string; readonly actor: Actor },
+  ): Promise<StoredChangeset>
+  /** A ChangeSet of the site, by its id, or `null`. */
+  findChangeset(site: string, id: string): Promise<StoredChangeset | null>
+  /** The ChangeSets of the site with this status, newest first, a page after `cursor`. */
+  listChangesets(
+    site: string,
+    query: {
+      readonly status: StoredChangeset['status']
+      readonly limit: number
+      readonly cursor: { readonly createdAt: string; readonly id: string } | null
+    },
+  ): Promise<readonly StoredChangeset[]>
+  /** Abandons a ChangeSet that is open; `null` when there is no open one with that id. */
+  abandonChangeset(site: string, id: string): Promise<StoredChangeset | null>
   /** Schedules the unpublication of a published entry, or moves the time of the one it has. */
   scheduleUnpublish(
     site: string,

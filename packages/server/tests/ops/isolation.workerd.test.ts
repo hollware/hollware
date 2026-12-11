@@ -270,6 +270,12 @@ async function rowsOf(table: string, site: string) {
     .first<number>('n')
 }
 
+async function theirChangeset(pair: Pair): Promise<string> {
+  const answer = await run(spec('create_changeset'), { title: 'Theirs' }, pair.ports.other)
+  if (answer.outcome !== 'created') throw new Error('the other site opened no ChangeSet')
+  return answer.changeset.id
+}
+
 async function unchangedThere(pair: Pair, write: () => Promise<unknown>) {
   const before = await snapshotOf(env.DB, pair.otherSite)
   await write()
@@ -502,6 +508,47 @@ const STRANGER: {
       await rowsOf('site_secrets', pair.callerSite),
       await rowsOf('site_secrets', pair.otherSite),
     ]).toEqual([0, 0])
+  },
+  create_changeset: async (pair) => {
+    await unchangedThere(pair, async () => {
+      expect(
+        await run(spec('create_changeset'), { title: 'Mine' }, pair.ports.caller),
+      ).toMatchObject({ outcome: 'created' })
+    })
+    expect(await run(spec('list_changesets'), {}, pair.ports.other)).toEqual({
+      outcome: 'ok',
+      changesets: [],
+      nextCursor: null,
+    })
+  },
+  get_changeset: async (pair) => {
+    const theirs = await theirChangeset(pair)
+
+    expect(await run(spec('get_changeset'), { id: theirs }, pair.ports.caller)).toEqual({
+      outcome: 'not_found',
+    })
+  },
+  list_changesets: async (pair) => {
+    await theirChangeset(pair)
+
+    expect(await run(spec('list_changesets'), {}, pair.ports.caller)).toEqual({
+      outcome: 'ok',
+      changesets: [],
+      nextCursor: null,
+    })
+  },
+  abandon_changeset: async (pair) => {
+    const theirs = await theirChangeset(pair)
+
+    await unchangedThere(pair, async () => {
+      expect(await run(spec('abandon_changeset'), { id: theirs }, pair.ports.caller)).toEqual({
+        outcome: 'not_found',
+      })
+    })
+    expect(await run(spec('get_changeset'), { id: theirs }, pair.ports.other)).toMatchObject({
+      outcome: 'ok',
+      changeset: { status: 'open' },
+    })
   },
   list_backups: async (pair) => {
     await env.MEDIA.put(`backups/${pair.otherSite}/2026-10-12.json`, '{}')

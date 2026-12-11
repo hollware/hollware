@@ -256,12 +256,13 @@ describe('the copy that D1 keeps of a site moved to its SiteStore', () => {
 
   it('is retired by the cron once the site moved, and the site reads and writes on', async () => {
     const { worker, site, token } = await reviewed()
+    await op(worker, 'create_changeset', token, { title: 'Planned' })
     const held = await countsIn(env.DB, site)
     await startMove(site)
 
     await cron(worker)
 
-    expect(held).toMatchObject({ entries: 3, revisions: 3, reviews: 3, outbox: 5 })
+    expect(held).toMatchObject({ entries: 3, revisions: 3, reviews: 3, outbox: 5, changesets: 1 })
     expect(await countsIn(env.DB, site)).toEqual(none)
     expect(await countsIn(object(site), site)).toEqual(held)
     const found = await op(worker, 'search', token, { query: 'moved-first' })
