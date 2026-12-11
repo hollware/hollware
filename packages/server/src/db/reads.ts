@@ -47,8 +47,12 @@ function revisionOf(view: View) {
 }
 
 function viewWhere(view: View, conditions: readonly (SQL | undefined)[], trashed = false) {
-  if (view === 'published') return and(...conditions, publishedOnly)
-  return and(...conditions, trashed ? isNotNull(entries.deletedAt) : isNull(entries.deletedAt))
+  if (view === 'published') return and(...conditions, publishedOnly, isNull(entries.changesetId))
+  return and(
+    ...conditions,
+    trashed ? isNotNull(entries.deletedAt) : isNull(entries.deletedAt),
+    isNull(entries.changesetId),
+  )
 }
 
 function viewQuery(db: Db, view: View, conditions: readonly (SQL | undefined)[]) {
@@ -450,7 +454,12 @@ export function lookup(db: Db, site: string): EntryLookup {
           .select(factFields)
           .from(entries)
           .where(
-            and(eq(entries.siteId, site), isNull(entries.deletedAt), or(...group.map(refMatches))),
+            and(
+              eq(entries.siteId, site),
+              isNull(entries.deletedAt),
+              isNull(entries.changesetId),
+              or(...group.map(refMatches)),
+            ),
           ),
       )
       if (first === undefined) return []
@@ -477,6 +486,7 @@ export function lookup(db: Db, site: string): EntryLookup {
             eq(entries.collection, collection),
             eq(entries.translationGroup, translationGroup),
             isNull(entries.deletedAt),
+            isNull(entries.changesetId),
           ),
         )
         .orderBy(entries.locale)

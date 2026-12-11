@@ -70,6 +70,7 @@ export async function listRevisions(
       and(
         eq(revisions.siteId, site),
         eq(revisions.entryId, entryId),
+        isNull(revisions.changesetId),
         cursor === null
           ? undefined
           : or(
@@ -91,7 +92,7 @@ export async function findRevision(
   const [row] = await db
     .select({ ...COLUMNS, markdown: revisions.markdown })
     .from(revisions)
-    .where(and(eq(revisions.siteId, site), eq(revisions.id, id)))
+    .where(and(eq(revisions.siteId, site), eq(revisions.id, id), isNull(revisions.changesetId)))
     .limit(1)
   return row === undefined ? null : { ...toHistory(row), markdown: row.markdown }
 }
@@ -122,6 +123,7 @@ export async function sourceHeadTimes(
         eq(entries.siteId, site),
         eq(entries.locale, sourceLocale),
         isNull(entries.deletedAt),
+        isNull(entries.changesetId),
         inArray(entries.translationGroup, [...new Set(pairs.map((pair) => pair.group))]),
       ),
     )

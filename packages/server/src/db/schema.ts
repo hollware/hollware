@@ -128,12 +128,17 @@ export const entries = sqliteTable(
     publishedSortKey: text('published_sort_key'),
     scheduledAt: text('scheduled_at'),
     deletedAt: text('deleted_at'),
+    changesetId: text('changeset_id'),
     ...timestamps(),
   },
   (t) => [
     unique('entries_id_site').on(t.id, t.siteId),
-    unique('entries_slug').on(t.siteId, t.collection, t.locale, t.slug),
-    unique('entries_translation').on(t.siteId, t.collection, t.translationGroup, t.locale),
+    uniqueIndex('entries_slug')
+      .on(t.siteId, t.collection, t.locale, t.slug)
+      .where(sql`${t.changesetId} IS NULL`),
+    uniqueIndex('entries_translation')
+      .on(t.siteId, t.collection, t.translationGroup, t.locale)
+      .where(sql`${t.changesetId} IS NULL`),
     index('entries_head').on(t.siteId, t.collection, t.updatedAt, t.id),
     index('entries_head_locale').on(t.siteId, t.collection, t.locale, t.updatedAt, t.id),
     index('entries_children').on(t.siteId, t.collection, t.locale, t.parentId, t.position),
@@ -174,6 +179,7 @@ export const revisions = sqliteTable(
     actorUserId: text('actor_user_id').notNull(),
     actorTokenId: text('actor_token_id'),
     actorMeta: text('actor_meta'),
+    changesetId: text('changeset_id'),
     ...timestamps(),
   },
   (t) => [

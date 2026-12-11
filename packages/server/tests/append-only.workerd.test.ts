@@ -24,6 +24,7 @@ const TABLES = [
       'actor_user_id',
       'actor_token_id',
       'actor_meta',
+      'changeset_id',
       'created_at',
     ],
     uniqueKeys: ['id', 'id, site_id'],
