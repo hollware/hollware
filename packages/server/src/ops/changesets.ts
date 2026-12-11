@@ -1,6 +1,8 @@
+import { HollwareError } from '@hollware/core'
 import { actorOf } from './actor.ts'
+import { entrySummary } from './answers.ts'
 import { cursorOf, parseCursor } from './assets.ts'
-import type { OperationHandler } from './types.ts'
+import type { OperationContext, OperationHandler } from './types.ts'
 
 export const createChangeset: OperationHandler<'create_changeset'> = async (input, context) => ({
   outcome: 'created',
@@ -12,7 +14,31 @@ export const createChangeset: OperationHandler<'create_changeset'> = async (inpu
 
 export const getChangeset: OperationHandler<'get_changeset'> = async (input, context) => {
   const changeset = await context.store.findChangeset(context.site.key, input.id)
-  return changeset === null ? { outcome: 'not_found' } : { outcome: 'ok', changeset }
+  if (changeset === null) return { outcome: 'not_found' }
+  const items = await context.store.changesetItems(context.site.key, input.id)
+  return {
+    outcome: 'ok',
+    changeset,
+    items: items.map((item) => ({
+      entry: entrySummary(item),
+      revision: item.revision.id,
+      born: item.born,
+    })),
+  }
+}
+
+export async function requireOpen(context: OperationContext, id: string): Promise<void> {
+  const changeset = await context.store.findChangeset(context.site.key, id)
+  if (changeset?.status === 'open') return
+  throw notOpen(id)
+}
+
+export function notOpen(id: string): HollwareError {
+  return new HollwareError(
+    'invalid_input',
+    `The ChangeSet ${id} is not open in this site.`,
+    'Write in an open ChangeSet: list_changesets lists them, and create_changeset opens one.',
+  )
 }
 
 export const listChangesets: OperationHandler<'list_changesets'> = async (input, context) => {

@@ -139,6 +139,9 @@ export const entries = sqliteTable(
     uniqueIndex('entries_translation')
       .on(t.siteId, t.collection, t.translationGroup, t.locale)
       .where(sql`${t.changesetId} IS NULL`),
+    uniqueIndex('entries_changeset_slug')
+      .on(t.siteId, t.changesetId, t.collection, t.locale, t.slug)
+      .where(sql`${t.changesetId} IS NOT NULL`),
     index('entries_head').on(t.siteId, t.collection, t.updatedAt, t.id),
     index('entries_head_locale').on(t.siteId, t.collection, t.locale, t.updatedAt, t.id),
     index('entries_children').on(t.siteId, t.collection, t.locale, t.parentId, t.position),
@@ -442,6 +445,40 @@ export const changesets = sqliteTable(
     ),
     check('changesets_actor_kind', sql`${t.actorKind} IN ('token', 'user', 'oauth_client')`),
     check('changesets_json', sql`${t.actorMeta} IS NULL OR json_valid(${t.actorMeta})`),
+  ],
+)
+
+export const changesetItems = sqliteTable(
+  'changeset_items',
+  {
+    id: id('csi'),
+    siteId: siteId(),
+    changesetId: text('changeset_id').notNull(),
+    entryId: text('entry_id').notNull(),
+    revisionId: text('revision_id').notNull(),
+    version: integer('version').notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('changeset_items_id_site').on(t.id, t.siteId),
+    unique('changeset_items_entry').on(t.siteId, t.changesetId, t.entryId),
+    foreignKey({ name: 'changeset_items_site', columns: [t.siteId], foreignColumns: [sites.id] }),
+    foreignKey({
+      name: 'changeset_items_changeset',
+      columns: [t.changesetId, t.siteId],
+      foreignColumns: [changesets.id, changesets.siteId],
+    }),
+    foreignKey({
+      name: 'changeset_items_entry_fk',
+      columns: [t.entryId, t.siteId],
+      foreignColumns: [entries.id, entries.siteId],
+    }),
+    foreignKey({
+      name: 'changeset_items_revision',
+      columns: [t.revisionId, t.siteId],
+      foreignColumns: [revisions.id, revisions.siteId],
+    }),
+    check('changeset_items_version', sql`${t.version} >= 1`),
   ],
 )
 

@@ -1,6 +1,7 @@
 import { HollwareError, uniqueSlugViolation, uniqueTranslationViolation } from '@hollware/core'
 import { refusalVerdict, verdictView } from './answers.ts'
 import { requireCollection, requireLocale } from './collections.ts'
+import { requireOpen } from './changesets.ts'
 import { judge, processFor, translationGroupOf } from './draft.ts'
 import type { OperationHandler } from './types.ts'
 
@@ -12,10 +13,14 @@ export const validate: OperationHandler<'validate'> = async (input, context) => 
     return { outcome: 'ok', verdict: refusalVerdict('publish', processed.violations) }
   }
   const ref = { collection: input.collection, locale: input.locale, slug: input.slug }
+  const changeset = input.changeset ?? null
+  if (changeset !== null) await requireOpen(context, changeset)
   const changed =
     input.id === undefined
       ? null
-      : await context.store.findEntryById(context.site.key, input.id, 'head')
+      : changeset === null
+        ? await context.store.findEntryById(context.site.key, input.id, 'head')
+        : await context.store.findEntryByIdIn(context.site.key, changeset, input.id)
   if (input.id !== undefined) {
     const entry = changed?.entry
     if (entry === undefined || entry.collection !== ref.collection || entry.locale !== ref.locale) {
@@ -29,7 +34,9 @@ export const validate: OperationHandler<'validate'> = async (input, context) => 
   const holder =
     changed?.entry.slug === ref.slug
       ? null
-      : await context.store.findEntry(context.site.key, ref, 'head')
+      : changeset === null
+        ? await context.store.findEntry(context.site.key, ref, 'head')
+        : await context.store.findEntryIn(context.site.key, changeset, ref)
   if (holder !== null) {
     return {
       outcome: 'ok',
@@ -67,6 +74,7 @@ export const validate: OperationHandler<'validate'> = async (input, context) => 
     },
     processed.value,
     'publish',
+    context.store.lookup(context.site.key, changeset),
   )
   return { outcome: 'ok', verdict: verdictView(verdict) }
 }
