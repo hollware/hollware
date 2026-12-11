@@ -20,3 +20,5 @@ export const SITE_TABLES: readonly string[] = [
   'uploads',
   'anonymizations',
 ]
+
+export const BOTH_STORES: readonly string[] = ['sites', 'anonymizations']

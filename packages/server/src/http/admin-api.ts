@@ -818,8 +818,9 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         if (typeof userId !== 'string') {
           return refused('Give the userId of a former member.', 'Send { "userId": "usr_…" }.')
         }
-        const outcome = await anonymizePerson(c.env.DB, {
+        const outcome = await anonymizePerson(c.env, {
           site: person.site,
+          placement: options.placement(person.site),
           userId,
           now: options.clock.now().toISOString(),
         })

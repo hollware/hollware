@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vite-plus/test'
 
 import { SITE_MIGRATIONS } from '../src/site/migrations.ts'
-import { SITE_TABLES } from '../src/site/tables.ts'
+import { BOTH_STORES, SITE_TABLES } from '../src/site/tables.ts'
 import {
   isFence,
   migratedD1,
@@ -38,13 +38,13 @@ it('keeps the foreign keys to the tables of the site, and drops the others', () 
   )
 })
 
-it('fences in D1 the inserts, updates and deletes of every table of the site but sites, and nothing in the object', () => {
+it('fences in D1 the inserts, updates and deletes of every table of the site but those both stores keep, and nothing in the object', () => {
   const site = new DatabaseSync(':memory:')
   for (const statements of SITE_MIGRATIONS) for (const statement of statements) site.exec(statement)
   const fences = siteObjects(migratedD1()).filter(isFence)
 
   expect(fences.map((fence) => fence.name).sort()).toEqual(
-    SITE_TABLES.filter((table) => table !== 'sites' && table !== 'entries_fts')
+    SITE_TABLES.filter((table) => !BOTH_STORES.includes(table) && table !== 'entries_fts')
       .flatMap((table) => [
         `${table}_delete_fence`,
         `${table}_insert_fence`,

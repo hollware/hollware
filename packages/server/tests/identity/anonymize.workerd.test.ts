@@ -4,6 +4,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { anonymizePerson, formerPeople } from '../../src/identity/anonymize.ts'
 import { removeMember } from '../../src/identity/people.ts'
+import { siteDb } from '../../src/site/content.ts'
+import { moveSite } from '../../src/site/move.ts'
 import { agent, ALL_SCOPES, blogPost, warmUpComark } from '../ops/support.ts'
 import { newWorld, type World } from '../ops/world.ts'
 
@@ -194,13 +196,28 @@ describe('the anonymization of a former member', () => {
     const written = (await markdown()).results.map((row) => row['markdown'])
     const named = await requestedBy()
 
-    const asMember = await anonymizePerson(env.DB, { site, userId: ana.userId, now: NOW })
+    const asMember = await anonymizePerson(env, {
+      site,
+      placement: 'd1',
+      userId: ana.userId,
+      now: NOW,
+    })
     const whileMember = await tracesOf(site, ana.userId)
     const listedWhileMember = await formerPeople(env.DB, site)
     await leaves(site, owner, ana.userId)
     const listed = await formerPeople(env.DB, site)
-    const outcome = await anonymizePerson(env.DB, { site, userId: ana.userId, now: NOW })
-    const again = await anonymizePerson(env.DB, { site, userId: ana.userId, now: NOW })
+    const outcome = await anonymizePerson(env, {
+      site,
+      placement: 'd1',
+      userId: ana.userId,
+      now: NOW,
+    })
+    const again = await anonymizePerson(env, {
+      site,
+      placement: 'd1',
+      userId: ana.userId,
+      now: NOW,
+    })
 
     expect(before).toEqual({
       revisions: 3,
@@ -303,9 +320,15 @@ describe('the anonymization of a former member', () => {
     await leaves(site, world.tenant.userId, bea.userId)
     const there = await tracesOf(other, bea.userId)
 
-    const outcome = await anonymizePerson(env.DB, { site, userId: bea.userId, now: NOW })
-    const elsewhereOutcome = await anonymizePerson(env.DB, {
+    const outcome = await anonymizePerson(env, {
+      site,
+      placement: 'd1',
+      userId: bea.userId,
+      now: NOW,
+    })
+    const elsewhereOutcome = await anonymizePerson(env, {
       site: other,
+      placement: 'd1',
       userId: bea.userId,
       now: NOW,
     })
@@ -342,7 +365,9 @@ describe('the anonymization of a former member', () => {
       .run()
     await leaves(site, world.tenant.userId, cy.userId)
 
-    expect(await anonymizePerson(env.DB, { site, userId: cy.userId, now: NOW })).toBe('gone')
+    expect(await anonymizePerson(env, { site, placement: 'd1', userId: cy.userId, now: NOW })).toBe(
+      'gone',
+    )
     expect(
       await env.DB.prepare('SELECT created_by, expires_at FROM uploads WHERE site_id = ?1')
         .bind(site)
@@ -373,9 +398,9 @@ describe('the anonymization of a former member', () => {
     await leaves(site, world.tenant.userId, fay.userId)
 
     expect([
-      await anonymizePerson(env.DB, { site, userId: cleo.userId, now: NOW }),
-      await anonymizePerson(env.DB, { site, userId: dan.userId, now: NOW }),
-      await anonymizePerson(env.DB, { site, userId: fay.userId, now: NOW }),
+      await anonymizePerson(env, { site, placement: 'd1', userId: cleo.userId, now: NOW }),
+      await anonymizePerson(env, { site, placement: 'd1', userId: dan.userId, now: NOW }),
+      await anonymizePerson(env, { site, placement: 'd1', userId: fay.userId, now: NOW }),
     ]).toEqual(['anonymized', 'anonymized', 'anonymized'])
     expect(
       (
@@ -413,10 +438,87 @@ describe('the anonymization of a former member', () => {
 
     expect(await formerPeople(env.DB, site)).toEqual([])
     expect([
-      await anonymizePerson(env.DB, { site, userId: eve.userId, now: NOW }),
-      await anonymizePerson(env.DB, { site, userId: zed.userId, now: NOW }),
+      await anonymizePerson(env, { site, placement: 'd1', userId: eve.userId, now: NOW }),
+      await anonymizePerson(env, { site, placement: 'd1', userId: zed.userId, now: NOW }),
     ]).toEqual(['member', 'not_found'])
     expect(await tracesOf(site, eve.userId)).toEqual(before)
     expect(before).toMatchObject({ tokens: 1, invitations: 1, named: 1 })
+  })
+
+  it('anonymizes the content of a site in its SiteStore, and keeps the person while D1 keeps its old copy', async () => {
+    const world = await newWorld(env.DB, 'anonymize-moved')
+    const site = world.tenant.key
+    const gil = await seedPerson('Gil Moved', [world])
+    const as = gil.as(world)
+    const created = await as.createDraft({
+      collection: 'blog',
+      locale: 'en',
+      slug: 'by-gil',
+      markdown: post('By Gil', 'by-gil'),
+    })
+    await as.createDraft({
+      collection: 'blog',
+      locale: 'es',
+      slug: 'de-gil',
+      markdown: post('De Gil', 'by-gil'),
+    })
+    const published = await as.publish({
+      id: created.entry?.id ?? '',
+      version: created.entry?.version ?? 0,
+    })
+    await as.requestReview({
+      id: created.entry?.id ?? '',
+      version: published.entry?.version ?? 0,
+    })
+    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
+    const stub = env.SITES.get(env.SITES.idFromName(site))
+    const object = siteDb(env, 'site', site)
+    await moveSite(env.DB, { content: object, putSite: (row) => stub.putSite(row) }, site)
+    await leaves(site, world.tenant.userId, gil.userId)
+    const named = (db: typeof object, userId: string) =>
+      db
+        .prepare(
+          `SELECT (SELECT count(*) FROM revisions WHERE site_id = ?1 AND actor_user_id = ?2) AS revisions,
+                  (SELECT count(*) FROM publications WHERE site_id = ?1 AND actor_user_id = ?2) AS publications,
+                  (SELECT count(*) FROM reviews WHERE site_id = ?1 AND requested_by = ?2) AS reviews,
+                  (SELECT count(*) FROM anonymizations WHERE site_id = ?1) AS open`,
+        )
+        .bind(site, userId)
+        .first()
+
+    const outcome = await anonymizePerson(env, {
+      site,
+      placement: 'site',
+      userId: gil.userId,
+      now: NOW,
+    })
+
+    expect(outcome).toBe('anonymized')
+    expect(await named(object, gil.userId)).toEqual({
+      revisions: 0,
+      publications: 0,
+      reviews: 0,
+      open: 0,
+    })
+    expect(await named(object, FORMER_PERSON)).toEqual({
+      revisions: 2,
+      publications: 1,
+      reviews: 1,
+      open: 0,
+    })
+    expect(await tracesOf(site, gil.userId)).toMatchObject({
+      revisions: 2,
+      acted: 0,
+      named: 0,
+      tokens: 1,
+      invitations: 0,
+    })
+    expect(
+      await env.DB.prepare(
+        'SELECT label, revoked_at AS revokedAt FROM tokens WHERE site_id = ?1 AND user_id = ?2',
+      )
+        .bind(site, gil.userId)
+        .first(),
+    ).toEqual({ label: 'Former member', revokedAt: NOW })
   })
 })

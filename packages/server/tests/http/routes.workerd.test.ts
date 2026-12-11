@@ -158,6 +158,31 @@ describe('a route that throws', () => {
     })
   })
 
+  it('is a 503 to try again in a minute when the site moves to its own store', async () => {
+    const worker = boot({
+      db: brokenDb(
+        new Error('D1_ERROR: hollware: the site keeps its content in its SiteStore, not in D1'),
+      ),
+    })
+
+    const response = await worker.send('/mcp', {
+      method: 'POST',
+      body: '{}',
+      token: generatePersonalToken(),
+    })
+
+    expect(await wire(response)).toEqual({
+      status: 503,
+      headers: { ...HEADERS, 'retry-after': '60' },
+      body: {
+        code: 'unavailable',
+        message:
+          'The content of this site is moving to its own store, and this write was not applied.',
+        fix: 'Try again in a minute, with the same input.',
+      },
+    })
+  })
+
   it('sends nothing of the cause, and logs it under the same id', async () => {
     const logs = captureLogs()
     const worker = boot({ db: down() })
