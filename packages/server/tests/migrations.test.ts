@@ -175,10 +175,10 @@ describe('migrations/ and src/db/schema.ts', { timeout: 60_000 }, () => {
     const run = generateOnCopy('drift', schemaFile, ['--name', 'drift'])
 
     expect(run.after.filter((file) => !run.before.includes(file))).toEqual([
-      '0050_drift.sql',
-      'meta/0050_snapshot.json',
+      '0051_drift.sql',
+      'meta/0051_snapshot.json',
     ])
-    expect(readFileSync(join(run.out, '0050_drift.sql'), 'utf8')).toBe(
+    expect(readFileSync(join(run.out, '0051_drift.sql'), 'utf8')).toBe(
       'ALTER TABLE `revisions` ADD `summary` text;',
     )
   })
