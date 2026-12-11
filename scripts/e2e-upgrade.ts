@@ -14,7 +14,16 @@ import { parseArgs } from 'node:util'
 import { e2eVersion, userEnv } from './e2e-install.ts'
 import { OPERATIONS } from '../packages/core/src/index.ts'
 import { packAll } from './e2e/pack.ts'
-import { fail, mcp, publishPost, readPublished, run, startDev, step } from './e2e/project.ts'
+import {
+  fail,
+  mcp,
+  PROJECT_URL,
+  publishPost,
+  readPublished,
+  run,
+  startDev,
+  step,
+} from './e2e/project.ts'
 import { startRegistry } from './e2e/registry.ts'
 import { starterTemplate, VERSION_PLACEHOLDER } from './sync-starter.ts'
 
@@ -73,6 +82,39 @@ function writeOldProject(from: string, project: string): void {
   writeFileSync(join(project, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
 }
 
+function bindSiteStores(project: string): void {
+  const config = join(project, 'wrangler.jsonc')
+  const text = readFileSync(config, 'utf8')
+  if (text.includes('"SiteStore"')) return
+  const triggers = '"triggers": { "crons": ["* * * * *"] },'
+  if (!text.includes(triggers))
+    fail(`the wrangler.jsonc of ${project} has no cron to bind SITES after`)
+  writeFileSync(
+    config,
+    text.replace(
+      triggers,
+      `${triggers}\n  "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] },\n  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }],`,
+    ),
+  )
+  const worker = join(project, 'src/worker.ts')
+  writeFileSync(
+    worker,
+    `${readFileSync(worker, 'utf8')}\nexport { SiteStore } from '@hollware/server'\n`,
+  )
+}
+
+async function waitForTheMove(hollware: string, project: string, env: NodeJS.ProcessEnv) {
+  const kept = 'The site "my-site" keeps its content in its SiteStore.'
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const ran = await fetch(`${PROJECT_URL}/cdn-cgi/handler/scheduled`)
+    if (!ran.ok) fail(`the cron of the dev server answered ${ran.status}`)
+    const where = await run(hollware, ['move-site', '--site', 'my-site', '--local'], project, env)
+    if (where.trim() === kept) return
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+  fail('the site did not move to its SiteStore within 30 runs of the cron')
+}
+
 function upgrade(project: string, version: string): void {
   const manifest: Manifest = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'))
   for (const deps of [manifest.dependencies, manifest.devDependencies]) {
@@ -125,8 +167,16 @@ async function main(): Promise<void> {
       fail(`the upgrade from ${from} should apply ${added} migration(s), and printed: ${migrated}`)
     }
 
-    step('What the old release made still works')
+    step('Its site moves from D1 to its SiteStore')
+    bindSiteStores(project)
+    const moving = await run(hollware, ['move-site', '--site', 'my-site', '--local'], project, env)
+    if (!moving.startsWith('The site "my-site" moves to its SiteStore')) {
+      fail(`move-site printed: ${moving}`)
+    }
     stopDev = (await startDev(project, env)).stop
+    await waitForTheMove(hollware, project, env)
+
+    step('What the old release made still works')
     const listed = await mcp(token, 'tools/list', {})
     const held = OPERATIONS.filter((spec) => !spec.scopes.some((scope) => scope === 'site:owner'))
     if (!Array.isArray(listed['tools']) || listed['tools'].length !== held.length) {
