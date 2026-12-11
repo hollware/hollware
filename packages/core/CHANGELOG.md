@@ -1,5 +1,11 @@
 # @hollware/core
 
+## 1.15.0
+
+### Minor Changes
+
+- [#156](https://github.com/hollware/hollware/pull/156) [`0e24d52`](https://github.com/hollware/hollware/commit/0e24d52d91294b55eea43773173af9cccbd154a0) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A write to a site whose content is moving to its SiteStore answers `unavailable` (HTTP 503, `Retry-After: 60`) rather than `internal`: the write was not applied, and the same call works again once the move ends.
+
 ## 1.14.0
 
 ### Minor Changes
