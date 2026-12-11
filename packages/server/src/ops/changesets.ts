@@ -1,6 +1,6 @@
 import { generationHash, HollwareError, type GenerationItem } from '@hollware/core'
 import { actorOf } from './actor.ts'
-import { entrySummary } from './answers.ts'
+import { itemsAnswer } from './changeset-items.ts'
 import type { ChangesetEntryView, StoredChangeset } from '../ports.ts'
 import { cursorOf, parseCursor } from './assets.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -20,11 +20,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
     outcome: 'ok',
     changeset: generation.changeset,
     hash: generation.hash,
-    items: generation.items.map((item) => ({
-      entry: entrySummary(item),
-      revision: item.revision.id,
-      born: item.born,
-    })),
+    items: await itemsAnswer(context, input.id, generation.items),
   }
 }
 

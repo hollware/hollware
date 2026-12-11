@@ -3135,6 +3135,18 @@
                   "description": "Whether the entry was created in the ChangeSet.",
                   "type": "boolean"
                 },
+                "changes": {
+                  "description": "What the ChangeSet does to it: creates it or edits its Markdown, moves it, takes it off the site.",
+                  "items": {
+                    "enum": ["created", "edited", "moved", "unpublished"],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "diff": {
+                  "description": "The unified diff from published to proposed, with three lines of context; empty when the ChangeSet keeps the Markdown.",
+                  "type": "string"
+                },
                 "entry": {
                   "additionalProperties": false,
                   "description": "The entry as the ChangeSet has it: its version there and the frontmatter of its revision there.",
@@ -3293,13 +3305,158 @@
                   ],
                   "type": "object"
                 },
+                "movedFrom": {
+                  "description": "With moved: the path the site has it at now.",
+                  "type": ["string", "null"]
+                },
+                "proposed": {
+                  "description": "The Markdown the ChangeSet gives it, or null when it keeps its own.",
+                  "type": ["string", "null"]
+                },
+                "published": {
+                  "description": "The Markdown the site publishes now, or null when it publishes none.",
+                  "type": ["string", "null"]
+                },
                 "revision": {
                   "description": "Its revision in the ChangeSet.",
                   "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
                   "type": "string"
+                },
+                "verdict": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "contractsHash": {
+                          "description": "A hash of the rules the content was checked against.",
+                          "type": "string"
+                        },
+                        "errors": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "code": {
+                                "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                                "type": "string"
+                              },
+                              "contract": {
+                                "description": "The id of the contract.",
+                                "type": "string"
+                              },
+                              "fix": {
+                                "description": "What to change so that the problem goes away.",
+                                "type": "string"
+                              },
+                              "line": {
+                                "maximum": 9007199254740991,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "params": {
+                                "additionalProperties": {
+                                  "type": ["string", "number"]
+                                },
+                                "description": "The values the message names, for a client that says it in another language.",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "path": {
+                                "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                                "type": "string"
+                              },
+                              "severity": {
+                                "enum": ["error", "warning"],
+                                "type": "string"
+                              }
+                            },
+                            "required": ["contract", "severity", "path", "message", "fix"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "ok": {
+                          "description": "Whether there are no errors. Warnings do not count, but publish asks about them.",
+                          "type": "boolean"
+                        },
+                        "phase": {
+                          "enum": ["write", "publish"],
+                          "type": "string"
+                        },
+                        "warnings": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "code": {
+                                "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                                "type": "string"
+                              },
+                              "contract": {
+                                "description": "The id of the contract.",
+                                "type": "string"
+                              },
+                              "fix": {
+                                "description": "What to change so that the problem goes away.",
+                                "type": "string"
+                              },
+                              "line": {
+                                "maximum": 9007199254740991,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "params": {
+                                "additionalProperties": {
+                                  "type": ["string", "number"]
+                                },
+                                "description": "The values the message names, for a client that says it in another language.",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "path": {
+                                "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                                "type": "string"
+                              },
+                              "severity": {
+                                "enum": ["error", "warning"],
+                                "type": "string"
+                              }
+                            },
+                            "required": ["contract", "severity", "path", "message", "fix"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": ["ok", "phase", "errors", "warnings", "contractsHash"],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The contracts checked now, on the site as the ChangeSet has it, on the Markdown it would publish; null when it takes the entry off the site."
                 }
               },
-              "required": ["entry", "revision", "born"],
+              "required": [
+                "entry",
+                "revision",
+                "born",
+                "changes",
+                "movedFrom",
+                "published",
+                "proposed",
+                "diff",
+                "verdict"
+              ],
               "type": "object"
             },
             "type": "array"
