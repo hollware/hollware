@@ -2,7 +2,14 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vite-plus/test'
 
 import { SITE_MIGRATIONS } from '../src/site/migrations.ts'
-import { siteObjects, siteSchemaFromD1, withoutForeignKeysOutside } from './support/site-schema.ts'
+import { SITE_TABLES } from '../src/site/tables.ts'
+import {
+  isFence,
+  migratedD1,
+  siteObjects,
+  siteSchemaFromD1,
+  withoutForeignKeysOutside,
+} from './support/site-schema.ts'
 
 it('builds in a site the tables, indexes and triggers of the site that the D1 migrations leave', () => {
   const site = new DatabaseSync(':memory:')
@@ -29,4 +36,21 @@ it('keeps the foreign keys to the tables of the site, and drops the others', () 
       ')',
     ].join('\n'),
   )
+})
+
+it('fences in D1 the inserts, updates and deletes of every table of the site but sites, and nothing in the object', () => {
+  const site = new DatabaseSync(':memory:')
+  for (const statements of SITE_MIGRATIONS) for (const statement of statements) site.exec(statement)
+  const fences = siteObjects(migratedD1()).filter(isFence)
+
+  expect(fences.map((fence) => fence.name).sort()).toEqual(
+    SITE_TABLES.filter((table) => table !== 'sites' && table !== 'entries_fts')
+      .flatMap((table) => [
+        `${table}_delete_fence`,
+        `${table}_insert_fence`,
+        `${table}_update_fence`,
+      ])
+      .sort(),
+  )
+  expect(siteObjects(site).filter(isFence)).toEqual([])
 })
