@@ -1,0 +1,121 @@
+import type { EntryLookup, Violation } from '@hollware/core'
+import type { ChangesetEntryView } from '../ports.ts'
+import { entrySummary, verdictView } from './answers.ts'
+import { judge, processFor } from './draft.ts'
+import type { OperationContext } from './types.ts'
+
+export interface Retiring {
+  readonly id: string
+  readonly collection: string
+  readonly locale: string
+  readonly slug: string
+  readonly unpublished: boolean
+}
+
+const LINKS = new Set(['internal-links-resolve.missing', 'internal-links-resolve.unpublished'])
+
+function breaks(violation: Violation, retiring: readonly Retiring[]): boolean {
+  const { code = '', params = {} } = violation
+  if (LINKS.has(code)) {
+    return retiring.some(
+      (entry) =>
+        entry.unpublished &&
+        params['entry'] === `${entry.collection}/${entry.locale}/${entry.slug}`,
+    )
+  }
+  return retiring.some(
+    (entry) => params['collection'] === entry.collection && params['slug'] === entry.slug,
+  )
+}
+
+export type Referrer = Awaited<ReturnType<typeof brokenReferrers>>[number]
+
+export async function brokenReferrers(
+  context: OperationContext,
+  retiring: readonly Retiring[],
+  lookup: EntryLookup,
+  untouched: ReadonlySet<string> = new Set(),
+) {
+  if (retiring.length === 0) return []
+  const site = context.site.key
+  const leaving = new Set(retiring.map((entry) => entry.id))
+  const candidates = (
+    await context.store.referrers(
+      site,
+      retiring.map((entry) => entry.slug),
+    )
+  ).filter(({ id }) => !leaving.has(id) && !untouched.has(id))
+  if (candidates.length === 0) return []
+  const markdown = new Map(candidates.map(({ id, markdown }) => [id, markdown]))
+  const views = await context.store.findSummaries(site, [...markdown.keys()], 'published')
+  const found = await Promise.all(
+    views.map(async (view) => {
+      const collection = context.site.collections.get(view.entry.collection)
+      const text = markdown.get(view.entry.id)
+      if (collection === undefined || text === undefined) return null
+      const processed = await processFor(context.site, collection, text)
+      if (!processed.ok) return null
+      const verdict = await judge(
+        context,
+        collection,
+        {
+          locale: view.entry.locale,
+          slug: view.entry.slug,
+          entryId: view.entry.id,
+          slugPath: view.entry.slugPath,
+        },
+        processed.value,
+        'publish',
+        lookup,
+      )
+      const errors = verdict.errors.filter((violation) => breaks(violation, retiring))
+      const warnings = verdict.warnings.filter((violation) => breaks(violation, retiring))
+      if (errors.length === 0 && warnings.length === 0) return null
+      return {
+        entry: entrySummary(view),
+        verdict: verdictView({ ...verdict, ok: errors.length === 0, errors, warnings }),
+      }
+    }),
+  )
+  return found.filter((referrer) => referrer !== null)
+}
+
+export function changesetReferrers(
+  context: OperationContext,
+  changeset: string,
+  items: readonly ChangesetEntryView[],
+) {
+  const retiring = items.flatMap((item): Retiring[] => {
+    const { id, collection, locale, slug } = item.entry
+    if (item.born) return []
+    if (item.unpublish) return [{ id, collection, locale, slug, unpublished: true }]
+    const from = item.movedFrom
+    return from === null || from.slug === slug
+      ? []
+      : [{ id, collection, locale, slug: from.slug, unpublished: false }]
+  })
+  return brokenReferrers(
+    context,
+    retiring,
+    context.store.lookup(context.site.key, changeset),
+    new Set(items.map((item) => item.entry.id)),
+  )
+}
+
+export async function slugReferrers(
+  context: OperationContext,
+  entry: Omit<Retiring, 'unpublished'>,
+) {
+  const lookup = context.store.lookup(context.site.key)
+  const gone = (ref: { collection: string; locale: string; slug: string }) =>
+    ref.collection === entry.collection && ref.locale === entry.locale && ref.slug === entry.slug
+  const found = await brokenReferrers(context, [{ ...entry, unpublished: false }], {
+    lookupMany: async (refs) =>
+      (await lookup.lookupMany(refs)).map((facts, index) => {
+        const ref = refs[index]
+        return ref !== undefined && gone(ref) ? null : facts
+      }),
+    translations: (collection, group) => lookup.translations(collection, group),
+  })
+  return found.filter(({ verdict }) => !verdict.ok)
+}

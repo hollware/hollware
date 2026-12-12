@@ -44,6 +44,7 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     redirectOf: (site, ref) => reads.redirectOf(database, site, ref),
     searchEntries: (site, query) => reads.searchEntries(database, site, query),
     findSummaries: (site, ids, view) => reads.findSummaries(database, site, ids, view),
+    referrers: (site, needles) => reads.referrers(database, site, needles),
     relatedOf: (site, entryId) => reads.relatedOf(database, site, entryId),
     listTranslations: (site, collection, translationGroup, view) =>
       reads.listTranslations(database, site, collection, translationGroup, view),

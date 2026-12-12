@@ -1,3 +1,4 @@
+import { changesetReferrers } from './referrers.ts'
 import { newId, type ResolvedCollection } from '@hollware/core'
 import type {
   ActivationItem,
@@ -202,6 +203,19 @@ async function prepare(
           verdict: answer.verdict,
         },
       }
+    }
+  }
+  const broken = (await changesetReferrers(context, input.id, generation.items)).find(
+    ({ verdict }) => !verdict.ok,
+  )
+  if (broken !== undefined) {
+    return {
+      answer: {
+        outcome: 'blocked',
+        changeset,
+        failedEntry: broken.entry.id,
+        verdict: broken.verdict,
+      },
     }
   }
   const place = places(context)

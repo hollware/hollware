@@ -2,10 +2,27 @@ import { eventFor } from './event.ts'
 import { actorOf } from './actor.ts'
 import { collectionOfEntry } from './collections.ts'
 import { entrySummary } from './answers.ts'
+import { lookupFor, warningKey } from './changeset.ts'
 import { liveIn, notOpen } from './changesets.ts'
+import { brokenReferrers, type Retiring } from './referrers.ts'
 import { unexpectedAnswer } from './errors.ts'
 import { childrenView, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
+
+function referrersOf(context: OperationContext, entry: Omit<Retiring, 'unpublished'>) {
+  return brokenReferrers(
+    context,
+    [{ ...entry, unpublished: true }],
+    lookupFor(context.store.lookup(context.site.key), new Set(), new Set([entry.id])),
+  )
+}
+
+export async function blockingReferrers(
+  context: OperationContext,
+  entry: Omit<Retiring, 'unpublished'>,
+) {
+  return (await referrersOf(context, entry)).filter(({ verdict }) => !verdict.ok)
+}
 
 export const unpublish: OperationHandler<'unpublish'> = async (input, context) => {
   if (input.changeset !== undefined) return unpublishIn(input.id, input.changeset, context)
@@ -13,6 +30,20 @@ export const unpublish: OperationHandler<'unpublish'> = async (input, context) =
   const found = await context.store.findEntryById(context.site.key, input.id, 'head')
   if (found === null) return { outcome: 'not_found' }
   const { entry } = found
+  if (entry.status === 'published') {
+    const referrers = await referrersOf(context, entry)
+    const acknowledged = new Set(input.acknowledgeWarnings.map(warningKey))
+    if (referrers.some(({ verdict }) => !verdict.ok)) {
+      return { outcome: 'blocked', entry: entrySummary(found), referrers }
+    }
+    if (
+      referrers.some(({ verdict }) =>
+        verdict.warnings.some((warning) => !acknowledged.has(warningKey(warning))),
+      )
+    ) {
+      return { outcome: 'needs_acknowledgement', entry: entrySummary(found), referrers }
+    }
+  }
   const event = eventFor({
     kind: 'entry.unpublished',
     site: context.site,

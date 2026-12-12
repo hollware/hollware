@@ -693,6 +693,11 @@ export interface ContentStore {
     ids: readonly string[],
     view: View,
   ): Promise<readonly EntrySummaryView[]>
+  /** The published entries whose published Markdown holds any of these texts, with that Markdown. */
+  referrers(
+    site: string,
+    needles: readonly string[],
+  ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
   /** The children of an entry, or the roots, that the view has, by their position. */
   childrenOf(site: string, ref: SiblingsRef, view: View): Promise<readonly EntrySummaryView[]>
   /** Every entry below the one at `slugPath`, the trash included, by their paths. */

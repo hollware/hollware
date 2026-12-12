@@ -1,7 +1,7 @@
 import { systemActor, type AuditActor, type AuditLog } from '../audit/log.ts'
 import type { ResolvedSite, Scope } from '@hollware/core'
 import { runScheduledActivation } from '../ops/changeset-activate.ts'
-import type { Handlers } from '../ops/types.ts'
+import type { Handlers, OperationContext } from '../ops/types.ts'
 import type { Principal } from '../auth/types.ts'
 import type { Actor, Clock, ContentStore } from '../ports.ts'
 
@@ -142,20 +142,30 @@ export async function runDueUnpublishes(input: {
     const requestId = `cron_${crypto.randomUUID()}`
     const scopes = await input.scopesOf(unpublication.actor)
     const allowed = scopes.includes('content:publish')
-    const answer = allowed
-      ? await handlers.unpublish(
-          { id: unpublication.entryId },
-          {
-            site,
-            principal: principalOf(unpublication.actor, site.key, scopes),
-            view: 'head',
-            store,
-            clock,
-            client: unpublication.actor.meta,
-            requestId,
-          },
-        )
+    const context: OperationContext = {
+      site,
+      principal: principalOf(unpublication.actor, site.key, scopes),
+      view: 'head',
+      store,
+      clock,
+      client: unpublication.actor.meta,
+      requestId,
+    }
+    const first = allowed
+      ? await handlers.unpublish({ id: unpublication.entryId, acknowledgeWarnings: [] }, context)
       : null
+    const answer =
+      first?.outcome === 'needs_acknowledgement'
+        ? await handlers.unpublish(
+            {
+              id: unpublication.entryId,
+              acknowledgeWarnings: (first.referrers ?? []).flatMap(({ verdict }) =>
+                verdict.warnings.map(({ contract, path }) => ({ contract, path })),
+              ),
+            },
+            context,
+          )
+        : first
     const outcome = answer === null ? 'insufficient_scope' : answer.outcome
     if (outcome === 'unpublished') published += 1
     else cancelled += 1
