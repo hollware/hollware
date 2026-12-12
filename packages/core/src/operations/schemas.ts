@@ -240,6 +240,32 @@ export const review = z.object({
   note: z.string().nullable().describe('What the reviewer asked to change, or null.'),
 })
 
+export const activationBase = z.object({
+  releaseId: z.null().describe('The release the site publishes: none yet.'),
+  activationSeq: z
+    .number()
+    .int()
+    .min(0)
+    .describe(
+      'How many times what the site publishes has changed. It only rises, and drafts and ChangeSets never move it, so an approval that names it is void once it moves.',
+    ),
+})
+
+export const changesetReview = z.object({
+  id: reviewId,
+  changeset: changesetId,
+  status: reviewStatus,
+  generation: z.number().int().min(0),
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+  requestedBy: z.string(),
+  requestedAt: z.string(),
+  decidedBy: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  decision: z.number().int().min(1).nullable().describe('1 for the first decision, then 2, 3…'),
+  base: activationBase.nullable(),
+  note: z.string().nullable(),
+})
+
 export const revisionSummary = z.object({
   id: revisionId,
   entryId,

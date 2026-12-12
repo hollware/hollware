@@ -592,6 +592,7 @@
       "SiteStore": "value",
       "StoredAgentRun": "type",
       "StoredChangeset": "type",
+      "StoredChangesetReview": "type",
       "StoredEntry": "type",
       "StoredFile": "type",
       "StoredPublication": "type",

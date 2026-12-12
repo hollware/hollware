@@ -142,6 +142,7 @@ const TOOLS = [
 const OUTCOMES: Record<string, string[]> = {
   approve_review: [
     'published',
+    'approved',
     'blocked',
     'needs_acknowledgement',
     'agents_pending',

@@ -6,7 +6,7 @@ import {
 } from '@hollware/core'
 import { actorOf } from './actor.ts'
 import { itemsAnswer } from './changeset-items.ts'
-import type { ChangesetEntryView, StoredChangeset } from '../ports.ts'
+import type { ChangesetEntryView, StoredChangeset, StoredChangesetReview } from '../ports.ts'
 import { cursorOf, parseCursor } from './assets.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -26,7 +26,38 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
     changeset: generation.changeset,
     hash: generation.hash,
     base: { releaseId: null, activationSeq: generation.activationSeq },
+    review: await context.store.pendingChangesetReview(context.site.key, input.id),
+    approval: approvalOf(
+      await context.store.lastChangesetDecision(context.site.key, input.id),
+      generation,
+    ),
     items: await itemsAnswer(context, input.id, generation.items),
+  }
+}
+
+function approvalOf(
+  last: StoredChangesetReview | null,
+  now: { readonly changeset: StoredChangeset; readonly activationSeq: number },
+) {
+  if (last?.status !== 'approved') return null
+  const { base, decision, decidedBy, decidedAt } = last
+  if (base === null || decision === null || decidedBy === null || decidedAt === null) return null
+  const reason =
+    last.generation !== now.changeset.generation
+      ? ('changed' as const)
+      : base.activationSeq !== now.activationSeq
+        ? ('production_moved' as const)
+        : null
+  return {
+    review: last.id,
+    status: reason === null ? ('valid' as const) : ('void' as const),
+    reason,
+    generation: last.generation,
+    hash: last.hash,
+    base,
+    decision,
+    decidedBy,
+    decidedAt,
   }
 }
 

@@ -1938,4 +1938,26 @@ export const THREATS: readonly Threat[] = [
       },
     ],
   },
+  {
+    id: 'T-141',
+    area: 'Content',
+    threat:
+      'An approval of a ChangeSet is used after the ChangeSet or the site changed, so what goes live is not what the reviewer saw',
+    mitigation:
+      'An approval records the generation of the ChangeSet, its hash and the activation of what the site publishes, in the same statement that checks all three are still current; get_changeset answers it void, changed or production_moved, once either moves, and the activation only rises, so a site that comes back as it was voids it too',
+    guards: [
+      {
+        file: 'packages/server/tests/ops/changeset-approval.workerd.test.ts',
+        test: 'records the generation, its hash and what the site publishes, publishes nothing, and is valid until the ChangeSet changes',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-approval.workerd.test.ts',
+        test: 'is void once what the site publishes moves, even when it comes back as it was',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-approval.workerd.test.ts',
+        test: 'answers conflict for a ChangeSet that changed since it was asked, and a new request takes its place, once',
+      },
+    ],
+  },
 ]

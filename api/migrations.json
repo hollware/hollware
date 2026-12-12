@@ -52,5 +52,6 @@
   "0050_changeset_generation.sql": "7a64c9ce9a8b1f95df7e0ca8991b04a5bbb9afadf2d37a4650ea2ad97aa2395a",
   "0051_preview_grants.sql": "66c28c0093d07b2c96ec7ea7d3bca83b971ef954ae6aab038448a5ecfcf58c10",
   "0052_preview_entry.sql": "a21c470fa68e7fab898295b6185877278afe82332b0b3f3ea557c6a7d7629902",
-  "0053_activation_seq.sql": "27fa17cca56eda481dacdb642b711249cafa49259637c90347b86df80ac4d00c"
+  "0053_activation_seq.sql": "27fa17cca56eda481dacdb642b711249cafa49259637c90347b86df80ac4d00c",
+  "0054_changeset_reviews.sql": "d161e8c02617f4c0bce3ce8823fe5530b0e864c5f35a99b25b9234e06f649f36"
 }

@@ -404,6 +404,17 @@ export function startStub(options: StubOptions): Promise<StubServer> {
               changeset,
               hash: EMPTY_GENERATION,
               base: { releaseId: null, activationSeq: 3 },
+              approval: {
+                review: 'rvw_00000000000000000000000001',
+                status: 'void',
+                reason: 'production_moved',
+                generation: 0,
+                hash: EMPTY_GENERATION,
+                base: { releaseId: null, activationSeq: 2 },
+                decision: 1,
+                decidedBy: 'usr_00000000000000000000000002',
+                decidedAt: '2026-12-11T11:00:00.000Z',
+              },
             }
       })
       register(listChangesets, (args) => {
@@ -925,7 +936,12 @@ export function startStub(options: StubOptions): Promise<StubServer> {
           inputSchema: requestReview.input,
           outputSchema: requestReview.output,
         },
-        guarded(requestReview.name, (args) => {
+        guarded(requestReview.name, (given) => {
+          const { id, version } = given
+          if (id === undefined || version === undefined) {
+            throw new Error('the stub asks for the review of entries, not of a ChangeSet')
+          }
+          const args = { ...given, id, version }
           const asked = [
             ...[{ id: args.id, version: args.version }, ...args.group].map((member) => ({
               ...member,

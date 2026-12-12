@@ -121,7 +121,7 @@ async function rowCount(table: string, id: string): Promise<number | null> {
 }
 
 describe('append-only tables', () => {
-  it('have the nine triggers of migrations/0002_append_only.sql, the two of search, the three of site_changes and of audit_log, the two of assets and of entry_purges, the two that write the events of reviews, the one that closes the items of a review and the two that count the generations of a ChangeSet', async () => {
+  it('have the nine triggers of migrations/0002_append_only.sql, the two of search, the three of site_changes and of audit_log, the two of assets and of entry_purges, the two that write the events of reviews, the one that closes the items of a review, the two that count the generations of a ChangeSet and the one that cancels the review of an abandoned ChangeSet', async () => {
     const { results } = await env.DB.prepare(
       "SELECT name, tbl_name FROM sqlite_master WHERE type = 'trigger' AND name NOT LIKE '%content_version%' AND name NOT LIKE '%activation_seq%' AND name NOT GLOB '*_fence' ORDER BY name",
     ).all()
@@ -133,6 +133,7 @@ describe('append-only tables', () => {
       { name: 'audit_log_no_replace', tbl_name: 'audit_log' },
       { name: 'changeset_items_generation_insert', tbl_name: 'changeset_items' },
       { name: 'changeset_items_generation_update', tbl_name: 'changeset_items' },
+      { name: 'changesets_abandon_reviews', tbl_name: 'changesets' },
       { name: 'entries_fts_publication', tbl_name: 'entries' },
       { name: 'entries_fts_removal', tbl_name: 'entries' },
       { name: 'entry_purges_immutable', tbl_name: 'entry_purges' },
