@@ -11,7 +11,14 @@ import * as z from 'zod'
 import type { ContentStore } from '../../src/ports.ts'
 import { fixedClock } from '../db/support.ts'
 import { routed, storeOf } from '../support/store.ts'
-import { agent, BINDING, contextFor, newTenant, type ContextOptions } from './support.ts'
+import {
+  agent,
+  ALL_SCOPES,
+  BINDING,
+  contextFor,
+  newTenant,
+  type ContextOptions,
+} from './support.ts'
 import { START } from './world.ts'
 
 const help = defineCollection({
@@ -62,6 +69,18 @@ export async function newHelp(
   const context = (options: Partial<ContextOptions> = {}, over: ContentStore = store) =>
     contextFor(tenant, over, { clock: time.clock, ...options })
   const writer = agent(context())
+  const approver = agent(
+    context({
+      principal: {
+        kind: 'oauth',
+        userId: owner.userId,
+        clientId: 'https://hollware.test/admin/oauth-client.json',
+        site: owner.key,
+        scopes: ALL_SCOPES,
+        passkey: true,
+      },
+    }),
+  )
   const page = async (slug: string, parent?: string, collection = 'help') => {
     const created = await writer.createDraft({
       collection,
@@ -95,6 +114,7 @@ export async function newHelp(
     plain,
     context,
     writer,
+    approver,
     reader: context({ view: 'published', principal: BINDING }),
     page,
     current,

@@ -1960,4 +1960,26 @@ export const THREATS: readonly Threat[] = [
       },
     ],
   },
+  {
+    id: 'T-142',
+    area: 'Content',
+    threat:
+      'An agent, a token or a stolen sign-in approves a ChangeSet, so no person with a passkey decided what goes live',
+    mitigation:
+      'A session records whether its person opened it with a passkey, and only the grant the admin gets from such a session carries it; approve_review on a ChangeSet refuses every other principal, a session opened before sessions recorded it among them',
+    guards: [
+      {
+        file: 'packages/server/tests/http/changeset-approval.workerd.test.ts',
+        test: 'is a person of the admin signed in with a passkey, and no token of the same person',
+      },
+      {
+        file: 'packages/server/tests/http/changeset-approval.workerd.test.ts',
+        test: 'refuses a session opened before sessions knew how their person signed in, as one not opened with a passkey',
+      },
+      {
+        file: 'packages/server/tests/oauth/flow.workerd.test.ts',
+        test: 'reaches /mcp as the person, through the client, with the scopes they allowed',
+      },
+    ],
+  },
 ]

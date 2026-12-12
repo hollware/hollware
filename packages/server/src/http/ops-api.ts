@@ -25,8 +25,9 @@ export interface OpsApiOptions {
 
 const CLIENT = { name: 'hollware-admin' }
 
-const STATUS: Readonly<Record<string, 400 | 404 | 500 | 503 | 504>> = {
+const STATUS: Readonly<Record<string, 400 | 403 | 404 | 500 | 503 | 504>> = {
   invalid_input: 400,
+  insufficient_scope: 403,
   unknown_collection: 404,
   unknown_locale: 404,
   timeout: 504,

@@ -1,0 +1,54 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { handlers } from '../../src/ops/index.ts'
+import { adminPerson, call } from './admin-session.ts'
+import { boot, type Booted } from './support.ts'
+
+vi.setConfig({ testTimeout: 60_000 })
+
+async function pendingReview(worker: Booted, token: string): Promise<string> {
+  const made = await (
+    await call(worker, token, '/v1/ops/create_changeset', { title: 'Launch' })
+  ).json<{ changeset: { id: string } }>()
+  await call(worker, token, '/v1/ops/create_draft', {
+    collection: 'blog',
+    locale: 'en',
+    slug: `launch-${crypto.randomUUID().slice(0, 8)}`,
+    markdown: '---\ntitle: Launch\n---\n\nIt ships.\n',
+    changeset: made.changeset.id,
+  })
+  const asked = await (
+    await call(worker, token, '/v1/ops/request_review', { changeset: made.changeset.id })
+  ).json<{ changesetReview?: { id: string } }>()
+  if (asked.changesetReview === undefined) throw new Error(JSON.stringify([made, asked]))
+  return asked.changesetReview.id
+}
+
+async function approving(worker: Booted, token: string, review: string) {
+  const answer = await call(worker, token, '/v1/ops/approve_review', { id: review })
+  const body = await answer.json<{ outcome?: string; code?: string; message?: string }>()
+  return [answer.status, body.outcome ?? body.code]
+}
+
+describe('who approves a ChangeSet', () => {
+  it('is a person of the admin signed in with a passkey, and no token of the same person', async () => {
+    const worker = boot({ handlers })
+    const owner = await adminPerson(worker, 'owner')
+    const review = await pendingReview(worker, owner.token)
+
+    const byToken = await approving(worker, owner.token, review)
+    const byAdmin = await approving(worker, owner.access, review)
+
+    expect(byToken).toEqual([403, 'insufficient_scope'])
+    expect(byAdmin).toEqual([200, 'approved'])
+  })
+
+  it('refuses a session opened before sessions knew how their person signed in, as one not opened with a passkey', async () => {
+    const worker = boot({ handlers })
+    const owner = await adminPerson(worker, 'owner')
+    const older = await adminPerson(worker, 'owner', [], 'before-0055')
+    const review = await pendingReview(worker, owner.token)
+
+    expect(await approving(worker, older.access, review)).toEqual([403, 'insufficient_scope'])
+  })
+})

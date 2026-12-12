@@ -103,7 +103,11 @@ export function installAuthorize(app: Hono<GatewayEnv>, options: AuthorizeOption
       if (asked !== undefined && named === undefined) return notMember(asked)
       if (request.clientId === (await adminClient(server, c.env)).clientId) {
         const membership = named ?? first
-        const props: GrantProps = { userId: signedIn.userId, site: membership.site }
+        const props: GrantProps = {
+          userId: signedIn.userId,
+          site: membership.site,
+          passkey: signedIn.passkey,
+        }
         const { redirectTo } = await oauth.completeAuthorization({
           request,
           userId: signedIn.userId,

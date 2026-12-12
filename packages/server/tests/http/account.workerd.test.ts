@@ -31,7 +31,12 @@ async function pkce() {
 }
 
 async function sessionOf(userId: string): Promise<string> {
-  const session = await createSession(connect(env.DB), { userId, now: new Date(NOW), hours: 12 })
+  const session = await createSession(connect(env.DB), {
+    userId,
+    now: new Date(NOW),
+    hours: 12,
+    passkey: true,
+  })
   return `hollware_session=${session.secret}`
 }
 

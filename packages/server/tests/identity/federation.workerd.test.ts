@@ -315,6 +315,9 @@ describe('signing in through Google', () => {
     expect(
       await rows('SELECT provider, subject, email FROM identities WHERE user_id = ?1', userId),
     ).toEqual([{ provider: 'google', subject: `google-${email}`, email }])
+    expect(await rows('SELECT passkey FROM sessions WHERE user_id = ?1', userId)).toEqual([
+      { passkey: 0 },
+    ])
     const [exchange] = idp.exchanges
     const digest = await crypto.subtle.digest(
       'SHA-256',
