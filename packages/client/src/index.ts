@@ -77,6 +77,18 @@ export {
   type OpsClientOptions,
 } from './ops.ts'
 export {
+  candidateReader,
+  changesetPreviewResponse,
+  clearedSessionCookie,
+  hollwarePreviewBinding,
+  isPreviewTicket,
+  LOCAL_PREVIEW_COOKIE,
+  previewSessionOf,
+  type HollwarePreviewReader,
+  type PreviewScope,
+  type PreviewSession,
+} from './changeset-preview.ts'
+export {
   isPreviewRequest,
   previewCookieClear,
   previewHeaders,

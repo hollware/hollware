@@ -1,4 +1,9 @@
 import { createClient, type HollwareReader, type NavigationGroup } from './index.ts'
+import {
+  candidateReader,
+  previewSessionOf,
+  type HollwarePreviewReader,
+} from './changeset-preview.ts'
 import { embeddedPreviewToken, isPreviewToken, previewTokenFromCookie } from './preview.ts'
 
 /** Where to read from: a reader (a service binding is one), or a Hollware URL and a read token. */
@@ -24,6 +29,12 @@ export type ReaderOptions =
 export type HollwareOptions = ReaderOptions & {
   /** The key of the site in the Hollware config. */
   readonly site: string
+  /**
+   * A service binding to the `HollwarePreview` entrypoint, or a function that gives it
+   * (`() => hollwarePreviewBinding(env.HOLLWARE_PREVIEW)`): with it, `forRequest` reads the
+   * candidate of a ChangeSet for a visitor whose cookie holds the session of its preview.
+   */
+  readonly preview?: HollwarePreviewReader | (() => HollwarePreviewReader)
 }
 
 /** What a page needs of an image to lay it out: `<img src={url} srcset={srcset} width height>`. */
@@ -124,8 +135,9 @@ export interface PageEntry extends PageSummary {
 export interface EntryAnswer {
   readonly entry: PageEntry
   /**
-   * `true` when the entry was read with a preview token, so it may be a draft and nothing may keep
-   * the page: answer it `Cache-Control: no-store` (`previewHeaders` does).
+   * `true` when the entry was read with a preview token or in the preview of a ChangeSet, so it
+   * may be a draft and nothing may keep the page: answer it `Cache-Control: no-store`
+   * (`previewHeaders` does).
    */
   readonly preview: boolean
   /** With `references`: the published entries each reference field names, in its order. */
@@ -280,6 +292,13 @@ export interface Hollware {
     locale: string,
     slug: string,
   ): Promise<{ readonly slug: string; readonly path: string | null } | undefined>
+  /**
+   * The reads for one request: in the candidate of a ChangeSet when its cookie holds the session
+   * of a preview and `preview` gives the binding, each answer `preview: true`, and a session that
+   * no longer holds an `invalid_preview` error (`previewHeaders(request, error)` ends it); the
+   * published site otherwise.
+   */
+  forRequest(request: Request): Hollware
 }
 
 function readerOf(options: ReaderOptions): HollwareReader {
@@ -342,8 +361,25 @@ function previewOf(getOptions: GetEntryOptions): string | undefined {
  * ```
  */
 export function createHollware(options: HollwareOptions): Hollware {
+  return hollwareOf(options, false)
+}
+
+function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
   const { site } = options
   const hollware: Hollware = {
+    forRequest(request) {
+      const session = previewSessionOf(request)
+      if (session === undefined || options.preview === undefined) return hollware
+      const { preview } = options
+      const scope = { site, session, origin: new URL(request.url).origin }
+      return hollwareOf(
+        {
+          site,
+          reader: () => candidateReader(typeof preview === 'function' ? preview() : preview, scope),
+        },
+        true,
+      )
+    },
     async getPage(path, getOptions = {}) {
       const preview = previewOf(getOptions)
       const resolved = await readerOf(options).resolvePath(
@@ -375,7 +411,7 @@ export function createHollware(options: HollwareOptions): Hollware {
           ...summaryOf(answer.entry),
           ...(document === undefined ? {} : { document }),
         },
-        preview: preview !== undefined,
+        preview: candidate || preview !== undefined,
         ...(answer.ancestors === undefined ? {} : { ancestors: answer.ancestors }),
         ...(answer.references === undefined
           ? {}

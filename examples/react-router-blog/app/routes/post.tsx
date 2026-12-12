@@ -6,7 +6,9 @@ import { Callout } from '../callout.tsx'
 export async function loader({ request, params }: LoaderFunctionArgs) {
   let answer
   try {
-    answer = await hollware.getEntry('blog', 'en', params['slug'] ?? '', { request })
+    answer = await hollware
+      .forRequest(request)
+      .getEntry('blog', 'en', params['slug'] ?? '', { request })
   } catch (error) {
     const headers = previewHeaders(request, error)
     if (!headers.has('set-cookie')) throw error

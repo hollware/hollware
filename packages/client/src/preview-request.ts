@@ -1,3 +1,4 @@
+import { clearedSessionCookie, previewSessionOf } from './changeset-preview.ts'
 import {
   clearedPreviewCookie,
   embeddedPreviewToken,
@@ -37,9 +38,12 @@ function previewTokenOf(request: Request): string | undefined {
   return embeddedPreviewToken(request.url) ?? previewTokenFromCookie(request.headers.get('cookie'))
 }
 
-/** Whether the request carries a preview token, in its cookie or embedded in its URL. */
+/**
+ * Whether the request carries a preview: a token in its cookie or embedded in its URL, or the
+ * session of the preview of a ChangeSet in its cookie.
+ */
 export function isPreviewRequest(request: Request): boolean {
-  return previewTokenOf(request) !== undefined
+  return previewTokenOf(request) !== undefined || previewSessionOf(request) !== undefined
 }
 
 /**
@@ -52,6 +56,11 @@ export function isPreviewRequest(request: Request): boolean {
  */
 export function previewHeaders(request: Request, error?: unknown): Headers {
   const headers = new Headers()
+  if (previewSessionOf(request) !== undefined) {
+    headers.set('cache-control', 'private, no-store')
+    if (isPreviewRefusal(error)) headers.append('set-cookie', clearedSessionCookie(request.url))
+    return headers
+  }
   if (!isPreviewRequest(request)) return headers
   headers.set('cache-control', 'no-store')
   if (embeddedPreviewToken(request.url) !== undefined) {

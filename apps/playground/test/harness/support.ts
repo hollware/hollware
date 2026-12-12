@@ -33,10 +33,9 @@ export async function seedOwnerToken(
   const userId = newId('usr')
   const token = generatePersonalToken()
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)').bind(
-      site,
-      now,
-    ),
+    env.DB.prepare(
+      'INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)',
+    ).bind(site, now),
     env.DB.prepare(
       "INSERT INTO users (id, name, role, created_at, updated_at) VALUES (?1, 'Owner', 'owner', ?2, ?2)",
     ).bind(userId, now),
@@ -195,4 +194,34 @@ export async function moveHelpEntry(agent: Agent, slug: string, parent: string):
   if (moved.output['outcome'] !== 'moved') {
     throw new Error(`${slug} did not move: ${JSON.stringify(moved.output)}`)
   }
+}
+
+export async function changesetPreviewOf(
+  agent: Agent,
+  change: { readonly slug: string; readonly markdown: string; readonly path: string },
+): Promise<{ readonly changeset: string; readonly url: URL }> {
+  const opened = await agent.call('create_changeset', { title: `Preview of ${change.slug}` })
+  const changeset = opened.output['changeset']
+  const id = isRecord(changeset) ? changeset['id'] : undefined
+  if (typeof id !== 'string') throw new Error(`no ChangeSet: ${JSON.stringify(opened.output)}`)
+  const read = await agent.call('get_entry', {
+    collection: 'blog',
+    locale: 'en',
+    slug: change.slug,
+  })
+  const entry = read.output['entry']
+  if (!isRecord(entry)) throw new Error(`no entry ${change.slug}: ${JSON.stringify(read.output)}`)
+  const written = await agent.call('update_draft', {
+    id: entry['id'],
+    version: entry['version'],
+    markdown: change.markdown,
+    changeset: id,
+  })
+  if (written.output['outcome'] !== 'saved') {
+    throw new Error(`not saved in the ChangeSet: ${JSON.stringify(written.output)}`)
+  }
+  const link = await agent.call('preview_changeset', { id, path: change.path })
+  const url = link.output['url']
+  if (typeof url !== 'string') throw new Error(`no preview link: ${JSON.stringify(link.output)}`)
+  return { changeset: id, url: new URL(url) }
 }

@@ -7,6 +7,8 @@ export const PREVIEW_COOKIE_MAX_AGE = 3600
 
 const TOKEN_SHAPE = /^hw_prv_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
 
+const TICKET_SHAPE = /^hw_pvt_[0-9a-z]{52}$/
+
 export function isPreviewToken(value: unknown): value is string {
   return typeof value === 'string' && TOKEN_SHAPE.test(value)
 }
@@ -74,7 +76,7 @@ export function exchangePreviewLink(
     seen = true
     found = at === -1 ? '' : safeDecode(pair.slice(at + 1))
   }
-  if (!seen) return undefined
+  if (!seen || TICKET_SHAPE.test(found ?? '')) return undefined
   if (isPreviewToken(found)) kept.push(`${CACHE_BUSTING_PARAM}=${makeNonce()}`)
   return {
     location: kept.length === 0 ? pathname : `${pathname}?${kept.join('&')}`,
