@@ -21,7 +21,7 @@ import { describeError } from '../mcp/errors.ts'
 import { getNavigation } from '../ops/navigation.ts'
 import { resolvePath } from '../ops/resolve.ts'
 import type { Handlers, OperationContext } from '../ops/types.ts'
-import type { Clock } from '../ports.ts'
+import type { CandidateView, Clock } from '../ports.ts'
 import { semanticOfEnv } from '../semantic/cloudflare.ts'
 import { mediaOfEnv } from '../media/cloudflare.ts'
 import type { ReadCache } from './read-cache.ts'
@@ -168,7 +168,7 @@ export function forCaller(
   return new HollwareError(known.code, known.message, known.fix)
 }
 
-async function run<Schema extends z.ZodType, Output>(
+export async function run<Schema extends z.ZodType, Output>(
   deps: RpcDeps,
   env: RpcEnv,
   method: string,
@@ -220,7 +220,11 @@ async function run<Schema extends z.ZodType, Output>(
   }
 }
 
-export function createRpc(deps: RpcDeps, env: RpcEnv): HollwareRpc {
+export function createRpc(
+  deps: RpcDeps,
+  env: RpcEnv,
+  candidate?: (site: string) => Promise<CandidateView>,
+): HollwareRpc {
   return {
     getEntry: (site, collection, slug, locale, options) => {
       const read: { preview: unknown; entryId: string | null } = {
@@ -249,6 +253,7 @@ export function createRpc(deps: RpcDeps, env: RpcEnv): HollwareRpc {
           return deps.handlers.get_entry(input, { ...context, view: 'published' })
         },
         async (key) => {
+          if (candidate !== undefined) return candidate(key)
           if (read.preview === undefined) return 'published'
           read.entryId = await checkPreview(deps, env, key, read.preview)
           return 'head'
@@ -264,6 +269,7 @@ export function createRpc(deps: RpcDeps, env: RpcEnv): HollwareRpc {
         listEntriesSpec.input,
         () => ({ collection, ...readOptions(options, ['locale', 'tag', 'limit', 'cursor']) }),
         deps.handlers.list_entries,
+        candidate,
       ),
     getNavigation: (site, collection, options) =>
       run(
@@ -274,6 +280,7 @@ export function createRpc(deps: RpcDeps, env: RpcEnv): HollwareRpc {
         navigationInput,
         () => ({ collection, ...readOptions(options, ['locale']) }),
         (input, context) => getNavigation(input, context),
+        candidate,
       ),
     resolvePath: (site, path, options) => {
       const read: { preview: unknown; entryId: string | null } = {
@@ -293,6 +300,7 @@ export function createRpc(deps: RpcDeps, env: RpcEnv): HollwareRpc {
         },
         (input, context) => resolvePath(input, context, read.entryId),
         async (key) => {
+          if (candidate !== undefined) return candidate(key)
           if (read.preview === undefined) return 'published'
           read.entryId = await checkPreview(deps, env, key, read.preview)
           return 'head'
@@ -308,6 +316,7 @@ export function createRpc(deps: RpcDeps, env: RpcEnv): HollwareRpc {
         getTranslationsSpec.input,
         () => ({ collection, translationGroup }),
         deps.handlers.get_translations,
+        candidate,
       ),
     describeSite: (site) =>
       run(
@@ -318,6 +327,7 @@ export function createRpc(deps: RpcDeps, env: RpcEnv): HollwareRpc {
         describeSiteSpec.input,
         () => ({}),
         deps.handlers.describe_site,
+        candidate,
       ),
     listRedirects: (site, options) =>
       run(
@@ -328,6 +338,7 @@ export function createRpc(deps: RpcDeps, env: RpcEnv): HollwareRpc {
         listRedirectsSpec.input,
         () => readOptions(options, ['collection', 'locale', 'limit', 'cursor']),
         deps.handlers.list_redirects,
+        candidate,
       ),
     search: (site, query, options) =>
       run(
@@ -348,6 +359,7 @@ export function createRpc(deps: RpcDeps, env: RpcEnv): HollwareRpc {
           ]),
         }),
         deps.handlers.search,
+        candidate,
       ),
   }
 }

@@ -68,6 +68,7 @@ describe('the MCP endpoint in workerd', () => {
         'list_revisions',
         'make_webhook_secret',
         'move_entry',
+        'preview_changeset',
         'publish',
         'reject_review',
         'request_changes',

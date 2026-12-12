@@ -7259,6 +7259,104 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "id": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "path": {
+            "default": "/",
+            "description": "The path of the page the link opens at, such as /blog/summer/.",
+            "format": "starts_with",
+            "maxLength": 2000,
+            "pattern": "^\\/.*",
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      },
+      "name": "preview_changeset",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "additionalProperties": false,
+            "properties": {
+              "abandonedAt": {
+                "type": ["string", "null"]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "createdBy": {
+                "description": "The user who opened it, or whose token or app their agent used.",
+                "type": "string"
+              },
+              "generation": {
+                "description": "Its generation: 0 when opened, and one more with each change made in it.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "status": {
+                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site.",
+                "enum": ["open", "abandoned"],
+                "type": "string"
+              },
+              "title": {
+                "description": "What it is for, as whoever opened it said.",
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "status",
+              "createdBy",
+              "createdAt",
+              "updatedAt",
+              "abandonedAt",
+              "generation"
+            ],
+            "type": "object"
+          },
+          "expiresAt": {
+            "description": "With ok: when the link stops opening, if it was not opened.",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": ["ok", "not_open", "not_found"],
+            "type": "string"
+          },
+          "url": {
+            "description": "With ok: the link, on the url of the site. It opens once.",
+            "type": "string"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "Preview a ChangeSet"
+    },
+    {
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
           "acknowledgeWarnings": {
             "default": [],
             "description": "The warnings you accept, as needs_acknowledgement listed them.",

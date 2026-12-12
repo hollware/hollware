@@ -1,0 +1,11 @@
+{
+  "describeSite": "describeSite(preview: PreviewScope): Promise<Output<typeof describeSite>>",
+  "getEntry": "getEntry( preview: PreviewScope, collection: string, slug: string, locale: string, options?: { readonly formats?: readonly ('markdown' | 'document' | 'html')[] readonly related?: boolean readonly references?: boolean }): Promise<Output<typeof getEntry>>",
+  "getNavigation": "getNavigation( preview: PreviewScope, collection: string, options?: { readonly locale?: string }): Promise<Navigation>",
+  "getTranslations": "getTranslations( preview: PreviewScope, collection: string, translationGroup: string): Promise<Output<typeof getTranslations>>",
+  "listEntries": "listEntries( preview: PreviewScope, collection: string, options?: { readonly locale?: string readonly tag?: string readonly limit?: number readonly cursor?: string }): Promise<Output<typeof listEntries>>",
+  "listRedirects": "listRedirects( preview: PreviewScope, options?: { readonly collection?: string readonly locale?: string readonly limit?: number readonly cursor?: string }): Promise<Output<typeof listRedirects>>",
+  "redeem": "redeem(site: string, ticket: string, origin: string): Promise<PreviewSession>",
+  "resolvePath": "resolvePath(preview: PreviewScope, path: string): Promise<ResolvedPath>",
+  "search": "search( preview: PreviewScope, query: string, options?: { readonly collection?: string readonly locale?: string readonly limit?: number readonly mode?: 'fulltext' | 'semantic' | 'hybrid' readonly passages?: boolean readonly minScore?: number }): Promise<Output<typeof search>>"
+}

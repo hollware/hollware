@@ -1,4 +1,9 @@
-import { generationHash, HollwareError, type GenerationItem } from '@hollware/core'
+import {
+  generationHash,
+  HollwareError,
+  PREVIEW_QUERY_PARAM,
+  type GenerationItem,
+} from '@hollware/core'
 import { actorOf } from './actor.ts'
 import { itemsAnswer } from './changeset-items.ts'
 import type { ChangesetEntryView, StoredChangeset } from '../ports.ts'
@@ -105,4 +110,42 @@ export const abandonChangeset: OperationHandler<'abandon_changeset'> = async (in
   if (abandoned !== null) return { outcome: 'abandoned', changeset: abandoned }
   const changeset = await context.store.findChangeset(site, input.id)
   return changeset === null ? { outcome: 'not_found' } : { outcome: 'not_open', changeset }
+}
+
+export const previewChangeset: OperationHandler<'preview_changeset'> = async (input, context) => {
+  const site = context.site.key
+  const changeset = await context.store.findChangeset(site, input.id)
+  if (changeset === null) return { outcome: 'not_found' }
+  if (changeset.status !== 'open') return { outcome: 'not_open', changeset }
+  if (context.site.url === null) {
+    throw new HollwareError(
+      'invalid_input',
+      `The site ${site} has no url, so a preview has no page to open.`,
+      'Give the site its url with update_site, then ask for the preview again.',
+    )
+  }
+  if (context.previews === undefined || context.previews === null) {
+    throw new HollwareError(
+      'unavailable',
+      'This Hollware cannot make preview links: it has no HOLLWARE_SECRET of 32 characters or more.',
+      'Set the Worker secret HOLLWARE_SECRET (`hollware deploy` makes one), then ask again.',
+    )
+  }
+  const page = new URL(input.path, context.site.url)
+  if (page.origin !== new URL(context.site.url).origin) {
+    throw new HollwareError(
+      'invalid_input',
+      `The path ${input.path} leads off the site, to ${page.origin}.`,
+      'Pass the path of a page of the site, such as /blog/summer/.',
+    )
+  }
+  const minted = await context.previews.mint({
+    site,
+    changeset: changeset.id,
+    generation: changeset.generation,
+    origin: page.origin,
+    createdBy: actorOf(context).userId,
+  })
+  page.searchParams.set(PREVIEW_QUERY_PARAM, minted.ticket)
+  return { outcome: 'ok', url: page.href, expiresAt: minted.expiresAt, changeset }
 }

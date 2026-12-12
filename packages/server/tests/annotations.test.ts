@@ -75,6 +75,7 @@ describe('MCP hints', () => {
       list_revisions: 'read-only',
       make_webhook_secret: 'changes',
       move_entry: 'changes',
+      preview_changeset: 'changes',
       publish: 'changes',
       request_changes: 'changes',
       reject_review: 'changes',

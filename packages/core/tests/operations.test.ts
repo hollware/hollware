@@ -15,7 +15,7 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the forty-five operations, sorted by name, as tools/list shows them', () => {
+  it('are the forty-six operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
@@ -47,6 +47,7 @@ describe('operation specs', () => {
       'list_revisions',
       'make_webhook_secret',
       'move_entry',
+      'preview_changeset',
       'publish',
       'reject_review',
       'request_changes',
@@ -216,6 +217,12 @@ describe('operation specs', () => {
         scopes: ['content:write'],
         outcomes: ['moved', 'unchanged', 'taken', 'invalid_parent', 'conflict', 'not_found'],
         errors: ['taken', 'invalid_parent', 'conflict', 'not_found'],
+      },
+      preview_changeset: {
+        effect: 'write',
+        scopes: ['content:read'],
+        outcomes: ['ok', 'not_open', 'not_found'],
+        errors: ['not_open', 'not_found'],
       },
       list_redirects: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
       create_changeset: {

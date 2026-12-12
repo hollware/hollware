@@ -89,6 +89,7 @@ describe('D1 schema', () => {
       'outbox',
       'passkeys',
       'presence',
+      'preview_grants',
       'publications',
       'redirects',
       'review_agent_runs',

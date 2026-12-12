@@ -81,6 +81,7 @@ describe('createHollwareWith', () => {
     expect(Object.keys(worker).sort()).toEqual([
       'Hollware',
       'HollwareOps',
+      'HollwarePreview',
       'fetch',
       'queue',
       'scheduled',

@@ -34,6 +34,7 @@ it('has the tables of the @hollware/server migrations, and no others', async () 
     'outbox',
     'passkeys',
     'presence',
+    'preview_grants',
     'publications',
     'redirects',
     'review_agent_runs',

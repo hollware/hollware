@@ -4,6 +4,7 @@ import {
   createChangeset as createChangesetSpec,
   getChangeset as getChangesetSpec,
   listChangesets as listChangesetsSpec,
+  previewChangeset as previewChangesetSpec,
   approveReview as approveReviewSpec,
   commentReview as commentReviewSpec,
   getReview as getReviewSpec,
@@ -285,6 +286,8 @@ export function agent(context: OperationContext) {
       call(getChangesetSpec, handlers.get_changeset, input, context),
     listChangesets: (input: z.input<typeof listChangesetsSpec.input> = {}) =>
       call(listChangesetsSpec, handlers.list_changesets, input, context),
+    previewChangeset: (input: z.input<typeof previewChangesetSpec.input>) =>
+      call(previewChangesetSpec, handlers.preview_changeset, input, context),
     abandonChangeset: (input: z.input<typeof abandonChangesetSpec.input>) =>
       call(abandonChangesetSpec, handlers.abandon_changeset, input, context),
     describeSite: (input: z.input<typeof describeSiteSpec.input> = {}) =>

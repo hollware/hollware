@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import {
   generatePersonalToken,
+  generatePreviewTicket,
   generateReadToken,
   hashPersonalToken,
   isPersonalToken,
+  isPreviewTicket,
   isReadToken,
   PERSONAL_TOKEN_PREFIX,
   PERSONAL_TOKEN_TTL_DAYS,
+  PREVIEW_TICKET_PREFIX,
   READ_TOKEN_PREFIX,
 } from '../src/tokens.ts'
 
@@ -78,5 +81,23 @@ describe('read tokens', () => {
     expect(() => generateReadToken(new Uint8Array(53))).toThrow(
       new RangeError('a read token takes 52 random bytes, got 53'),
     )
+  })
+})
+
+describe('preview tickets', () => {
+  it('are hw_pvt_ and the same 52 characters, and no other shape passes for one', () => {
+    const ticket = generatePreviewTicket(new Uint8Array(52))
+
+    expect(ticket).toBe(`hw_pvt_${'0'.repeat(52)}`)
+    expect(PREVIEW_TICKET_PREFIX).toBe('hw_pvt_')
+    expect(
+      [
+        ticket,
+        generatePreviewTicket(),
+        `hw_pat_${'0'.repeat(52)}`,
+        `hw_pvt_${'0'.repeat(51)}`,
+        `hw_pvt_${'0'.repeat(51)}i`,
+      ].map(isPreviewTicket),
+    ).toEqual([true, true, false, false, false])
   })
 })

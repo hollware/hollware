@@ -46,6 +46,25 @@ async function create() {
   }
 }
 
+const previewUrl = ref<string | null>(null)
+
+async function preview(id: string) {
+  busy.value = true
+  previewUrl.value = null
+  try {
+    const answer = await api.call('preview_changeset', { id })
+    if (answer.url === undefined) {
+      toast.add({ title: m.value.changesets.notOpen, color: 'warning' })
+      return
+    }
+    previewUrl.value = answer.url
+  } catch (error) {
+    report(error, m.value.changesets.notPreviewed)
+  } finally {
+    busy.value = false
+  }
+}
+
 async function abandon(id: string) {
   busy.value = true
   try {
@@ -96,6 +115,25 @@ async function abandon(id: string) {
           <p v-if="chosen.changeset.abandonedAt !== null" class="text-sm text-muted">
             {{ m.changesets.abandonedAt(formatDateTime(chosen.changeset.abandonedAt)) }}
           </p>
+          <div v-if="chosen.changeset.status === 'open'" class="flex flex-wrap items-center gap-2">
+            <UButton
+              :label="m.changesets.preview"
+              icon="i-lucide-eye"
+              variant="soft"
+              :loading="busy"
+              @click="preview(chosen.changeset.id)"
+            />
+            <a
+              v-if="previewUrl !== null"
+              :href="previewUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-sm text-primary underline"
+              @click="previewUrl = null"
+            >
+              {{ m.changesets.openPreview }}
+            </a>
+          </div>
           <UButton
             v-if="writes && chosen.changeset.status === 'open'"
             :label="m.changesets.abandon"

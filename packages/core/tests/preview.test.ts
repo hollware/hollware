@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { makePreviewToken, verifyPreviewToken } from '../src/preview.ts'
+import {
+  makePreviewSession,
+  makePreviewToken,
+  verifyPreviewSession,
+  verifyPreviewToken,
+} from '../src/preview.ts'
 
 const SECRET = 's'.repeat(32)
 const SITE = 'playground'
@@ -84,5 +89,49 @@ describe('preview tokens', () => {
     await expect(
       makePreviewToken({ secret: 's'.repeat(31), site: SITE, entryId: ENTRY, now: NOW }),
     ).rejects.toThrow('HOLLWARE_SECRET must be at least 32 characters.')
+  })
+})
+
+const SESSION =
+  'hw_pvs_eyJzIjoicGxheWdyb3VuZCIsImMiOiJjaHNfMDEiLCJnIjo0LCJvIjoiaHR0cHM6Ly9leGFtcGxlLmNvbSIsIngiOjE3NjAwMDM2MDB9.ndu2FFln9DrWIDjFzIiIjAKNT8Lj4TqeBKfjKwUwwx8'
+
+const session = (value: string, at = NOW, site = SITE, secret: string | null = SECRET) =>
+  verifyPreviewSession({ secret: secret ?? undefined, site, session: value, now: at })
+
+describe('preview sessions of a ChangeSet', () => {
+  it('are made under a key of their own: HKDF of the secret, for the site, and an hour', async () => {
+    expect(
+      await makePreviewSession({
+        secret: SECRET,
+        site: SITE,
+        changeset: 'chs_01',
+        generation: 4,
+        origin: 'https://example.com',
+        now: NOW,
+      }),
+    ).toEqual({ session: SESSION, expiresAt: '2025-10-09T09:53:20.000Z' })
+  })
+
+  it('name their ChangeSet, generation and origin until the second they expire', async () => {
+    expect(await session(SESSION, new Date(1_760_003_599_000))).toEqual({
+      ok: true,
+      changeset: 'chs_01',
+      generation: 4,
+      origin: 'https://example.com',
+      expiresAt: '2025-10-09T09:53:20.000Z',
+    })
+    expect(await session(SESSION, new Date(1_760_003_600_000))).toEqual({
+      ok: false,
+      reason: 'expired',
+    })
+  })
+
+  it('are refused for another site, and a preview token of an entry is never one', async () => {
+    const token = `hw_pvs_${TOKEN.slice('hw_prv_'.length)}`
+
+    expect(await session(SESSION, NOW, 'other')).toEqual({ ok: false, reason: 'signature' })
+    expect(await session(token)).toEqual({ ok: false, reason: 'signature' })
+    expect(await session(TOKEN)).toEqual({ ok: false, reason: 'malformed' })
+    expect(await session(SESSION, NOW, SITE, null)).toEqual({ ok: false, reason: 'no_secret' })
   })
 })
