@@ -238,6 +238,37 @@ describe('a site that moves from D1 to its SiteStore', () => {
     ).toBe(41)
   })
 
+  it('keeps the generation and the hash of a ChangeSet, so an approval of it stays valid', async () => {
+    const { worker, site, token } = await siteInD1()
+    const opened = await op(worker, 'create_changeset', token, { title: 'Campaign' })
+    const { changeset } = await opened.json<{ changeset: { id: string } }>()
+    const listed = await op(worker, 'list_entries', token, { collection: 'blog', locale: 'en' })
+    const { entries } = await listed.json<{
+      entries: { id: string; slug: string; version: number }[]
+    }>()
+    for (const entry of entries.filter((row) => row.slug !== 'moved-third')) {
+      await op(worker, 'update_draft', token, {
+        id: entry.id,
+        version: entry.version,
+        changeset: changeset.id,
+        markdown: markdown(`${entry.slug} in the campaign`),
+      })
+    }
+    const read = async () => {
+      const got = await op(worker, 'get_changeset', token, { id: changeset.id })
+      const body = await got.json<{ changeset: { generation: number }; hash: string }>()
+      return { generation: body.changeset.generation, hash: body.hash }
+    }
+    const held = await read()
+    await startMove(site)
+
+    await cron(worker)
+
+    expect(await storeOf(site)).toBe('site')
+    expect(held.generation).toBe(2)
+    expect(await read()).toEqual(held)
+  })
+
   it('resumes a move that stopped halfway, a page at a time', async () => {
     const { site } = await siteInD1()
     const held = await countsIn(env.DB, site)

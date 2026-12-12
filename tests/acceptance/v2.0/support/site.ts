@@ -115,7 +115,7 @@ export async function eventually<T>(
   }
 }
 
-async function moveToSiteStore(server: TestHarness): Promise<void> {
+export async function moveToSiteStore(server: TestHarness): Promise<void> {
   const db = await database(server)
   await db.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(SITE_KEY).run()
   const store = await eventually(
@@ -129,6 +129,15 @@ async function moveToSiteStore(server: TestHarness): Promise<void> {
     (value) => value === 'site',
   )
   if (store !== 'site') throw new Error(`the site did not move to its SiteStore: ${String(store)}`)
+}
+
+export async function seenOf(agent: Agent, id: string): Promise<Record<string, unknown>> {
+  const shown = (await agent.call('get_changeset', { id })).output
+  return {
+    generation: field(shown, 'changeset', 'generation'),
+    hash: field(shown, 'hash'),
+    base: field(shown, 'base'),
+  }
 }
 
 export function expectOutcome(answer: ToolAnswer, outcome: string): ToolAnswer {
