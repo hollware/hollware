@@ -157,6 +157,101 @@
             },
             "type": "array"
           },
+          "changesetReview": {
+            "additionalProperties": false,
+            "properties": {
+              "base": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "activationSeq": {
+                        "description": "How many times what the site publishes has changed. It only rises, and drafts and ChangeSets never move it, so an approval that names it is void once it moves.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "releaseId": {
+                        "description": "The release the site publishes: none yet.",
+                        "type": "null"
+                      }
+                    },
+                    "required": ["releaseId", "activationSeq"],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "changeset": {
+                "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "decidedAt": {
+                "type": ["string", "null"]
+              },
+              "decidedBy": {
+                "type": ["string", "null"]
+              },
+              "decision": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "1 for the first decision, then 2, 3…"
+              },
+              "generation": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "hash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "id": {
+                "description": "The id of a review (rvw_…), as publish and list_reviews return it.",
+                "pattern": "^rvw_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "note": {
+                "type": ["string", "null"]
+              },
+              "requestedAt": {
+                "type": "string"
+              },
+              "requestedBy": {
+                "type": "string"
+              },
+              "status": {
+                "enum": ["pending", "approved", "changes_requested", "rejected", "cancelled"],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "changeset",
+              "status",
+              "generation",
+              "hash",
+              "requestedBy",
+              "requestedAt",
+              "decidedBy",
+              "decidedAt",
+              "decision",
+              "base",
+              "note"
+            ],
+            "type": "object"
+          },
           "conflict": {
             "additionalProperties": false,
             "properties": {
@@ -339,6 +434,7 @@
           "outcome": {
             "enum": [
               "published",
+              "approved",
               "blocked",
               "needs_acknowledgement",
               "agents_pending",
@@ -3072,6 +3168,88 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "approval": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "base": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "activationSeq": {
+                        "description": "How many times what the site publishes has changed. It only rises, and drafts and ChangeSets never move it, so an approval that names it is void once it moves.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "releaseId": {
+                        "description": "The release the site publishes: none yet.",
+                        "type": "null"
+                      }
+                    },
+                    "required": ["releaseId", "activationSeq"],
+                    "type": "object"
+                  },
+                  "decidedAt": {
+                    "type": "string"
+                  },
+                  "decidedBy": {
+                    "type": "string"
+                  },
+                  "decision": {
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "generation": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "hash": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "anyOf": [
+                      {
+                        "enum": ["changed", "production_moved"],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "review": {
+                    "description": "The id of a review (rvw_…), as publish and list_reviews return it.",
+                    "pattern": "^rvw_[0-9A-HJKMNP-TV-Z]{26}$",
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": ["valid", "void"],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "review",
+                  "status",
+                  "reason",
+                  "generation",
+                  "hash",
+                  "base",
+                  "decision",
+                  "decidedBy",
+                  "decidedAt"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With ok: the last decision when it approved, void once the ChangeSet (changed) or what the site publishes (production_moved) moves."
+          },
           "base": {
             "additionalProperties": false,
             "description": "With ok: what the site publishes as the ChangeSet was read.",
@@ -3482,6 +3660,109 @@
           "outcome": {
             "enum": ["ok", "not_found"],
             "type": "string"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "base": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "activationSeq": {
+                            "description": "How many times what the site publishes has changed. It only rises, and drafts and ChangeSets never move it, so an approval that names it is void once it moves.",
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "releaseId": {
+                            "description": "The release the site publishes: none yet.",
+                            "type": "null"
+                          }
+                        },
+                        "required": ["releaseId", "activationSeq"],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "changeset": {
+                    "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                    "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                    "type": "string"
+                  },
+                  "decidedAt": {
+                    "type": ["string", "null"]
+                  },
+                  "decidedBy": {
+                    "type": ["string", "null"]
+                  },
+                  "decision": {
+                    "anyOf": [
+                      {
+                        "maximum": 9007199254740991,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "1 for the first decision, then 2, 3…"
+                  },
+                  "generation": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "hash": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "id": {
+                    "description": "The id of a review (rvw_…), as publish and list_reviews return it.",
+                    "pattern": "^rvw_[0-9A-HJKMNP-TV-Z]{26}$",
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": ["string", "null"]
+                  },
+                  "requestedAt": {
+                    "type": "string"
+                  },
+                  "requestedBy": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": ["pending", "approved", "changes_requested", "rejected", "cancelled"],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "changeset",
+                  "status",
+                  "generation",
+                  "hash",
+                  "requestedBy",
+                  "requestedAt",
+                  "decidedBy",
+                  "decidedAt",
+                  "decision",
+                  "base",
+                  "note"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With ok: the pending review."
           }
         },
         "required": ["outcome"],
@@ -7882,6 +8163,101 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "changesetReview": {
+            "additionalProperties": false,
+            "properties": {
+              "base": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "activationSeq": {
+                        "description": "How many times what the site publishes has changed. It only rises, and drafts and ChangeSets never move it, so an approval that names it is void once it moves.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "releaseId": {
+                        "description": "The release the site publishes: none yet.",
+                        "type": "null"
+                      }
+                    },
+                    "required": ["releaseId", "activationSeq"],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "changeset": {
+                "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "decidedAt": {
+                "type": ["string", "null"]
+              },
+              "decidedBy": {
+                "type": ["string", "null"]
+              },
+              "decision": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "1 for the first decision, then 2, 3…"
+              },
+              "generation": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "hash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "id": {
+                "description": "The id of a review (rvw_…), as publish and list_reviews return it.",
+                "pattern": "^rvw_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "note": {
+                "type": ["string", "null"]
+              },
+              "requestedAt": {
+                "type": "string"
+              },
+              "requestedBy": {
+                "type": "string"
+              },
+              "status": {
+                "enum": ["pending", "approved", "changes_requested", "rejected", "cancelled"],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "changeset",
+              "status",
+              "generation",
+              "hash",
+              "requestedBy",
+              "requestedAt",
+              "decidedBy",
+              "decidedAt",
+              "decision",
+              "base",
+              "note"
+            ],
+            "type": "object"
+          },
           "outcome": {
             "enum": ["rejected", "not_pending", "not_found"],
             "type": "string"
@@ -7978,6 +8354,101 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "changesetReview": {
+            "additionalProperties": false,
+            "properties": {
+              "base": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "activationSeq": {
+                        "description": "How many times what the site publishes has changed. It only rises, and drafts and ChangeSets never move it, so an approval that names it is void once it moves.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "releaseId": {
+                        "description": "The release the site publishes: none yet.",
+                        "type": "null"
+                      }
+                    },
+                    "required": ["releaseId", "activationSeq"],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "changeset": {
+                "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "decidedAt": {
+                "type": ["string", "null"]
+              },
+              "decidedBy": {
+                "type": ["string", "null"]
+              },
+              "decision": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "1 for the first decision, then 2, 3…"
+              },
+              "generation": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "hash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "id": {
+                "description": "The id of a review (rvw_…), as publish and list_reviews return it.",
+                "pattern": "^rvw_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "note": {
+                "type": ["string", "null"]
+              },
+              "requestedAt": {
+                "type": "string"
+              },
+              "requestedBy": {
+                "type": "string"
+              },
+              "status": {
+                "enum": ["pending", "approved", "changes_requested", "rejected", "cancelled"],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "changeset",
+              "status",
+              "generation",
+              "hash",
+              "requestedBy",
+              "requestedAt",
+              "decidedBy",
+              "decidedAt",
+              "decision",
+              "base",
+              "note"
+            ],
+            "type": "object"
+          },
           "outcome": {
             "enum": ["changes_requested", "not_pending", "not_found"],
             "type": "string"
@@ -8071,6 +8542,11 @@
             },
             "type": "array"
           },
+          "changeset": {
+            "description": "Instead of id and version.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
           "group": {
             "default": [],
             "description": "Other entries to publish in the same review, each with the version you read: the review publishes all of them, or none.",
@@ -8131,7 +8607,6 @@
             "type": "integer"
           }
         },
-        "required": ["id", "version"],
         "type": "object"
       },
       "name": "request_review",
@@ -8139,6 +8614,101 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "changesetReview": {
+            "additionalProperties": false,
+            "properties": {
+              "base": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "activationSeq": {
+                        "description": "How many times what the site publishes has changed. It only rises, and drafts and ChangeSets never move it, so an approval that names it is void once it moves.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "releaseId": {
+                        "description": "The release the site publishes: none yet.",
+                        "type": "null"
+                      }
+                    },
+                    "required": ["releaseId", "activationSeq"],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "changeset": {
+                "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "decidedAt": {
+                "type": ["string", "null"]
+              },
+              "decidedBy": {
+                "type": ["string", "null"]
+              },
+              "decision": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "1 for the first decision, then 2, 3…"
+              },
+              "generation": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "hash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "id": {
+                "description": "The id of a review (rvw_…), as publish and list_reviews return it.",
+                "pattern": "^rvw_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "note": {
+                "type": ["string", "null"]
+              },
+              "requestedAt": {
+                "type": "string"
+              },
+              "requestedBy": {
+                "type": "string"
+              },
+              "status": {
+                "enum": ["pending", "approved", "changes_requested", "rejected", "cancelled"],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "changeset",
+              "status",
+              "generation",
+              "hash",
+              "requestedBy",
+              "requestedAt",
+              "decidedBy",
+              "decidedAt",
+              "decision",
+              "base",
+              "note"
+            ],
+            "type": "object"
+          },
           "conflict": {
             "additionalProperties": false,
             "properties": {

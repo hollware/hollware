@@ -1,0 +1,121 @@
+import { HollwareError } from '@hollware/core'
+import type { StoredChangesetReview } from '../ports.ts'
+import { actorOf } from './actor.ts'
+import { itemsAnswer } from './changeset-items.ts'
+import { generationOf, notOpen } from './changesets.ts'
+import type { OperationContext } from './types.ts'
+
+const ATTEMPTS = 3
+
+async function failingItem(
+  context: OperationContext,
+  id: string,
+  generation: NonNullable<Awaited<ReturnType<typeof generationOf>>>,
+) {
+  const items = await itemsAnswer(context, id, generation.items)
+  for (const item of items) {
+    if (item.verdict !== null && !item.verdict.ok) {
+      return { failedEntry: item.entry.id, verdict: item.verdict }
+    }
+  }
+  return null
+}
+
+export async function requestChangesetReview(context: OperationContext, id: string) {
+  const generation = await generationOf(context, id)
+  if (generation === null) return { outcome: 'not_found' as const }
+  if (generation.changeset.status !== 'open') throw notOpen(id)
+  if (generation.items.length === 0) {
+    throw new HollwareError(
+      'invalid_input',
+      `The ChangeSet ${id} changes nothing yet, so there is nothing to review.`,
+      'Write in it with create_draft, update_draft, move_entry or unpublish and its changeset, then ask again.',
+    )
+  }
+  const failing = await failingItem(context, id, generation)
+  if (failing !== null) return { outcome: 'blocked' as const, ...failing }
+  const asked = await context.store.requestChangesetReview(context.site.key, {
+    changeset: id,
+    generation: generation.changeset.generation,
+    hash: generation.hash,
+    userId: actorOf(context).userId,
+  })
+  if (asked.review === null) {
+    throw new HollwareError(
+      'unavailable',
+      `The ChangeSet ${id} changed while its review was asked.`,
+      'Read it with get_changeset and ask again.',
+    )
+  }
+  return {
+    outcome: asked.outcome === 'conflict' ? ('conflict' as const) : ('pending_review' as const),
+    changesetReview: asked.review,
+  }
+}
+
+export async function approveChangesetReview(
+  context: OperationContext,
+  review: StoredChangesetReview,
+  exclude: readonly string[],
+) {
+  if (exclude.length > 0) {
+    throw new HollwareError(
+      'invalid_input',
+      `The review ${review.id} is of a ChangeSet, which is approved whole.`,
+      'Approve it without exclude, or ask for changes to the ChangeSet.',
+    )
+  }
+  if (review.status !== 'pending') {
+    return { outcome: 'not_pending' as const, changesetReview: review }
+  }
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+    const generation = await generationOf(context, review.changeset)
+    if (generation === null) return { outcome: 'not_found' as const }
+    if (generation.changeset.generation !== review.generation) {
+      return { outcome: 'conflict' as const, changesetReview: review }
+    }
+    const failing = await failingItem(context, review.changeset, generation)
+    if (failing !== null) {
+      return { outcome: 'blocked' as const, changesetReview: review, ...failing }
+    }
+    const decided = await context.store.decideChangesetReview(context.site.key, {
+      id: review.id,
+      status: 'approved',
+      userId: actorOf(context).userId,
+      note: null,
+      base: { generation: review.generation, activationSeq: generation.activationSeq },
+    })
+    if (decided.outcome === 'not_found') return { outcome: 'not_found' as const }
+    if (decided.outcome === 'decided') {
+      return { outcome: 'approved' as const, changesetReview: decided.review }
+    }
+    if (decided.outcome === 'not_pending') {
+      return { outcome: 'not_pending' as const, changesetReview: decided.review }
+    }
+  }
+  throw new HollwareError(
+    'unavailable',
+    `The ChangeSet of the review ${review.id} or what the site publishes changed while it was approved, ${ATTEMPTS} times.`,
+    'Approve it again in a moment.',
+  )
+}
+
+export async function closeChangesetReview<Status extends 'changes_requested' | 'rejected'>(
+  context: OperationContext,
+  id: string,
+  status: Status,
+  note: string,
+) {
+  const decided = await context.store.decideChangesetReview(context.site.key, {
+    id,
+    status,
+    userId: actorOf(context).userId,
+    note,
+    base: null,
+  })
+  if (decided.outcome === 'not_found') return { outcome: 'not_found' as const }
+  return {
+    outcome: decided.outcome === 'decided' ? status : ('not_pending' as const),
+    changesetReview: decided.review,
+  }
+}

@@ -3,6 +3,7 @@ import type { Principal } from '../auth/types.ts'
 import { actorOf } from './actor.ts'
 import { entrySummary, reviewCommentView, reviewView } from './answers.ts'
 import { unexpectedAnswer } from './errors.ts'
+import { closeChangesetReview, requestChangesetReview } from './changeset-review.ts'
 import { askForReview, publish } from './publish.ts'
 import { agentsOfReviews, boundReview, outsideGrant } from './review-agents.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -50,6 +51,9 @@ export const listReviews: OperationHandler<'list_reviews'> = async (input, conte
 }
 
 export const requestChanges: OperationHandler<'request_changes'> = async (input, context) => {
+  if ((await context.store.findChangesetReview(context.site.key, input.id)) !== null) {
+    return closeChangesetReview(context, input.id, 'changes_requested', input.note)
+  }
   const { userId } = actorOf(context)
   const closed = await context.store.requestChanges(context.site.key, {
     id: input.id,
@@ -61,6 +65,9 @@ export const requestChanges: OperationHandler<'request_changes'> = async (input,
 }
 
 export const rejectReview: OperationHandler<'reject_review'> = async (input, context) => {
+  if ((await context.store.findChangesetReview(context.site.key, input.id)) !== null) {
+    return closeChangesetReview(context, input.id, 'rejected', input.reason)
+  }
   const { userId } = actorOf(context)
   const closed = await context.store.rejectReview(context.site.key, {
     id: input.id,
@@ -138,8 +145,30 @@ export const commentReview: OperationHandler<'comment_review'> = async (input, c
 }
 
 export const requestReview: OperationHandler<'request_review'> = async (input, context) => {
+  const { id, version, changeset } = input
+  if (changeset !== undefined) {
+    if (
+      id !== undefined ||
+      version !== undefined ||
+      input.group.length + input.unpublish.length > 0
+    ) {
+      throw new HollwareError(
+        'invalid_input',
+        'A review is of a ChangeSet or of entries, and both were given.',
+        'Pass changeset alone for a ChangeSet, or id and version (with group or unpublish) for entries.',
+      )
+    }
+    return requestChangesetReview(context, changeset)
+  }
+  if (id === undefined || version === undefined) {
+    throw new HollwareError(
+      'invalid_input',
+      'A review needs the entry, with id and version, or a changeset.',
+      'Pass id and the version you read, or changeset.',
+    )
+  }
   if (input.group.length > 0 || input.unpublish.length > 0) {
-    return askForReview(input, context)
+    return askForReview({ ...input, id, version }, context)
   }
   const { principal: given } = context
   const principal: Principal =
@@ -148,8 +177,8 @@ export const requestReview: OperationHandler<'request_review'> = async (input, c
       : { ...given, scopes: given.scopes.filter((scope) => scope !== 'content:publish') }
   const answer = await publish(
     {
-      id: input.id,
-      version: input.version,
+      id,
+      version,
       acknowledgeWarnings: input.acknowledgeWarnings,
       group: [],
     },

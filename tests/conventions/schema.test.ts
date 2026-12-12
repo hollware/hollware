@@ -78,6 +78,7 @@ describe('D1 schema', () => {
       'audit_log',
       'auth_challenges',
       'changeset_items',
+      'changeset_reviews',
       'changesets',
       'deliveries',
       'entries',

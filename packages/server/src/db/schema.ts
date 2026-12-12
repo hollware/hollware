@@ -497,6 +497,61 @@ export const changesetItems = sqliteTable(
   ],
 )
 
+export const changesetReviews = sqliteTable(
+  'changeset_reviews',
+  {
+    id: id('rvw'),
+    siteId: siteId(),
+    changesetId: text('changeset_id').notNull(),
+    generation: integer('generation').notNull(),
+    hash: text('hash').notNull(),
+    status: text('status').notNull(),
+    requestedBy: text('requested_by').notNull(),
+    decidedBy: text('decided_by'),
+    decidedAt: text('decided_at'),
+    decision: integer('decision'),
+    baseReleaseId: text('base_release_id'),
+    baseActivationSeq: integer('base_activation_seq'),
+    note: text('note'),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('changeset_reviews_id_site').on(t.id, t.siteId),
+    uniqueIndex('changeset_reviews_pending')
+      .on(t.siteId, t.changesetId)
+      .where(sql`${t.status} = 'pending'`),
+    uniqueIndex('changeset_reviews_decision').on(t.siteId, t.changesetId, t.decision),
+    foreignKey({ name: 'changeset_reviews_site', columns: [t.siteId], foreignColumns: [sites.id] }),
+    foreignKey({
+      name: 'changeset_reviews_changeset',
+      columns: [t.changesetId, t.siteId],
+      foreignColumns: [changesets.id, changesets.siteId],
+    }),
+    foreignKey({
+      name: 'changeset_reviews_requester',
+      columns: [t.requestedBy],
+      foreignColumns: [users.id],
+    }),
+    foreignKey({
+      name: 'changeset_reviews_decider',
+      columns: [t.decidedBy],
+      foreignColumns: [users.id],
+    }),
+    check(
+      'changeset_reviews_status',
+      sql`${t.status} IN ('pending', 'approved', 'changes_requested', 'rejected', 'cancelled')`,
+    ),
+    check(
+      'changeset_reviews_decided',
+      sql`(${t.status} IN ('pending', 'cancelled')) = (${t.decision} IS NULL) AND (${t.decision} IS NULL) = (${t.decidedBy} IS NULL) AND (${t.decidedBy} IS NULL) = (${t.decidedAt} IS NULL)`,
+    ),
+    check(
+      'changeset_reviews_base',
+      sql`(${t.status} = 'approved') = (${t.baseActivationSeq} IS NOT NULL) AND ${t.baseReleaseId} IS NULL`,
+    ),
+  ],
+)
+
 export const outbox = sqliteTable(
   'outbox',
   {

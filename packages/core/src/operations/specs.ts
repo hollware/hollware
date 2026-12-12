@@ -1,8 +1,10 @@
 import * as z from 'zod'
 import {
   acknowledgedWarning,
+  activationBase,
   changeset,
   changesetId,
+  changesetReview,
   changesetStatus,
   collectionName,
   conflict,
@@ -775,7 +777,7 @@ export const approveReview = defineOperation({
   name: 'approve_review',
   title: 'Approve a review',
   description:
-    'Publishes what a review asked for, in your name, after the contracts run again as publish runs them: every entry of the review in one step, all or none, but those you exclude. The warnings the request acknowledged count as acknowledged; a new one answers needs_acknowledgement, and you approve again with it in acknowledgeWarnings.',
+    'Publishes what a review asked for, in your name, after the contracts run again as publish runs them: every entry of the review in one step, all or none, but those you exclude. The warnings the request acknowledged count as acknowledged; a new one answers needs_acknowledgement, and you approve again with it in acknowledgeWarnings. A review of a ChangeSet is approved, not published, and answers conflict when the ChangeSet changed since the request.',
   input: z.strictObject({
     id: reviewId,
     acknowledgeWarnings: z
@@ -799,6 +801,7 @@ export const approveReview = defineOperation({
   output: z.object({
     outcome: z.enum([
       'published',
+      'approved',
       'blocked',
       'needs_acknowledgement',
       'agents_pending',
@@ -806,6 +809,7 @@ export const approveReview = defineOperation({
       'not_pending',
       'not_found',
     ]),
+    changesetReview: changesetReview.optional(),
     agents: z
       .array(reviewAgent)
       .optional()
@@ -824,6 +828,7 @@ export const approveReview = defineOperation({
   effect: 'write',
   outcomes: {
     published: { isError: false },
+    approved: { isError: false },
     blocked: { isError: true },
     needs_acknowledgement: { isError: false },
     agents_pending: { isError: true },
@@ -837,10 +842,11 @@ export const requestReview = defineOperation({
   name: 'request_review',
   title: 'Ask for a review',
   description:
-    'Asks a person who may publish to review the latest revision of an entry, after the same checks publish makes, if the entry is still at the version you read. With group and unpublish, one review holds every change, which the reviewer approves as one step. It never publishes, whatever your scopes: the answer is pending_review, or why not (blocked by the contracts, warnings to acknowledge, a conflict). A new revision of any of its entries cancels the request.',
+    'Asks a person who may publish to review the latest revision of an entry, after the same checks publish makes, if the entry is still at the version you read. With group and unpublish, one review holds every change, which the reviewer approves as one step. With changeset instead of id and version, it asks for the review of a ChangeSet at its generation. It never publishes, whatever your scopes: the answer is pending_review, or why not (blocked by the contracts, warnings to acknowledge, a conflict). A new revision of any of its entries cancels the request.',
   input: z.strictObject({
-    id: entryId,
-    version,
+    id: entryId.optional(),
+    version: version.optional(),
+    changeset: changesetId.optional().describe('Instead of id and version.'),
     acknowledgeWarnings: z
       .array(acknowledgedWarning)
       .default([])
@@ -876,6 +882,7 @@ export const requestReview = defineOperation({
       .describe(
         'With pending_review: the request, as list_reviews shows it. With conflict: the pending review that already holds failedEntry, when one does.',
       ),
+    changesetReview: changesetReview.optional(),
     failedEntry: entryId
       .optional()
       .describe(
@@ -936,6 +943,7 @@ export const requestChanges = defineOperation({
   output: z.object({
     outcome: z.enum(['changes_requested', 'not_pending', 'not_found']),
     review: review.optional(),
+    changesetReview: changesetReview.optional(),
   }),
   scopes: ['content:publish'],
   effect: 'edit',
@@ -958,6 +966,7 @@ export const rejectReview = defineOperation({
   output: z.object({
     outcome: z.enum(['rejected', 'not_pending', 'not_found']),
     review: review.optional(),
+    changesetReview: changesetReview.optional(),
   }),
   scopes: ['content:publish'],
   effect: 'edit',
@@ -1518,19 +1527,27 @@ export const getChangeset = defineOperation({
       .describe(
         'With ok: the SHA-256 of what the ChangeSet does at its generation. The same changes give the same hash, and any other change gives another.',
       ),
-    base: z
-      .object({
-        releaseId: z.null().describe('The release the site publishes: none yet.'),
-        activationSeq: z
-          .number()
-          .int()
-          .min(0)
-          .describe(
-            'How many times what the site publishes has changed. It only rises, and drafts and ChangeSets never move it, so an approval that names it is void once it moves.',
-          ),
-      })
+    base: activationBase
       .optional()
       .describe('With ok: what the site publishes as the ChangeSet was read.'),
+    review: changesetReview.nullable().optional().describe('With ok: the pending review.'),
+    approval: z
+      .object({
+        review: reviewId,
+        status: z.enum(['valid', 'void']),
+        reason: z.enum(['changed', 'production_moved']).nullable(),
+        generation: z.number().int().min(0),
+        hash: z.string().regex(/^[0-9a-f]{64}$/),
+        base: activationBase,
+        decision: z.number().int().min(1),
+        decidedBy: z.string(),
+        decidedAt: z.string(),
+      })
+      .nullable()
+      .optional()
+      .describe(
+        'With ok: the last decision when it approved, void once the ChangeSet (changed) or what the site publishes (production_moved) moves.',
+      ),
     items: z
       .array(
         z.object({

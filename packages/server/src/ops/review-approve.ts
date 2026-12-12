@@ -3,6 +3,7 @@ import type { StoredReview, StoredReviewItem } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import { conflictAt, entrySummary, reviewView } from './answers.ts'
 import { checkChangeset } from './changeset.ts'
+import { approveChangesetReview } from './changeset-review.ts'
 import { unexpectedAnswer } from './errors.ts'
 import { publish } from './publish.ts'
 import { requiredAgents } from './review-agents.ts'
@@ -32,6 +33,8 @@ function isChangeset(items: readonly StoredReviewItem[]): boolean {
 
 export const approveReview: OperationHandler<'approve_review'> = async (input, context) => {
   const site = context.site.key
+  const ofChangeset = await context.store.findChangesetReview(site, input.id)
+  if (ofChangeset !== null) return approveChangesetReview(context, ofChangeset, input.exclude)
   const review = await context.store.findReview(site, input.id)
   if (review === null) return { outcome: 'not_found' }
   if (review.status !== 'pending') return { outcome: 'not_pending', review: reviewView(review) }

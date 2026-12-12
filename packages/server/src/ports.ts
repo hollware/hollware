@@ -398,6 +398,22 @@ export interface StoredChangeset {
   readonly generation: number
 }
 
+/** The review of a ChangeSet at one generation, and the decision on it. */
+export interface StoredChangesetReview {
+  readonly id: string
+  readonly changeset: string
+  readonly status: 'pending' | 'approved' | 'changes_requested' | 'rejected' | 'cancelled'
+  readonly generation: number
+  readonly hash: string
+  readonly requestedBy: string
+  readonly requestedAt: string
+  readonly decidedBy: string | null
+  readonly decidedAt: string | null
+  readonly decision: number | null
+  readonly base: { readonly releaseId: null; readonly activationSeq: number } | null
+  readonly note: string | null
+}
+
 /** The links that open the candidate of a ChangeSet, or an entry's draft, once, in a person's browser. */
 export interface PreviewGrants {
   mint(grant: {
@@ -695,6 +711,49 @@ export interface ContentStore {
   activationSeq(site: string): Promise<number>
   /** Abandons a ChangeSet that is open; `null` when there is no open one with that id. */
   abandonChangeset(site: string, id: string): Promise<StoredChangeset | null>
+  /** A review of a ChangeSet by its id, or `null`. */
+  findChangesetReview(site: string, id: string): Promise<StoredChangesetReview | null>
+  /** The review of the ChangeSet that waits for a decision, or `null`. */
+  pendingChangesetReview(site: string, changeset: string): Promise<StoredChangesetReview | null>
+  /** The last decision on the ChangeSet, or `null` before the first. */
+  lastChangesetDecision(site: string, changeset: string): Promise<StoredChangesetReview | null>
+  /**
+   * Asks for the review of an open ChangeSet at the generation it has, cancelling a pending one of
+   * an earlier generation: `conflict` with the pending one of this generation, `changed` when the
+   * ChangeSet is not open at that generation any more.
+   */
+  requestChangesetReview(
+    site: string,
+    write: {
+      readonly changeset: string
+      readonly generation: number
+      readonly hash: string
+      readonly userId: string
+    },
+  ): Promise<{
+    readonly outcome: 'pending_review' | 'conflict' | 'changed'
+    readonly review: StoredChangesetReview | null
+  }>
+  /**
+   * Decides a pending review of a ChangeSet. An approval names the generation and the activation it
+   * read, and answers `changed` unless the review, the ChangeSet and the site are still at them.
+   */
+  decideChangesetReview(
+    site: string,
+    write: {
+      readonly id: string
+      readonly status: 'approved' | 'changes_requested' | 'rejected'
+      readonly userId: string
+      readonly note: string | null
+      readonly base: { readonly generation: number; readonly activationSeq: number } | null
+    },
+  ): Promise<
+    | {
+        readonly outcome: 'decided' | 'not_pending' | 'changed'
+        readonly review: StoredChangesetReview
+      }
+    | { readonly outcome: 'not_found' }
+  >
   /** The entry as an open ChangeSet has it, by collection, locale and slug, or `null`. */
   findEntryIn(site: string, changeset: string, ref: EntryRef): Promise<ChangesetEntryView | null>
   /** The entry as an open ChangeSet has it, by its id, or `null`. */

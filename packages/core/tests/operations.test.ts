@@ -90,6 +90,7 @@ describe('operation specs', () => {
         scopes: ['content:publish'],
         outcomes: [
           'published',
+          'approved',
           'blocked',
           'needs_acknowledgement',
           'agents_pending',

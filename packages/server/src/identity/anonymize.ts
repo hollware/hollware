@@ -24,6 +24,8 @@ const IN_CONTENT = [
   ),
   `UPDATE reviews SET requested_by = ${FORMER}, requested_by_name = NULL, requested_meta = NULL WHERE site_id = ?1 AND requested_by = ?2`,
   `UPDATE reviews SET decided_by = ${FORMER} WHERE site_id = ?1 AND decided_by = ?2`,
+  `UPDATE changeset_reviews SET requested_by = ${FORMER} WHERE site_id = ?1 AND requested_by = ?2`,
+  `UPDATE changeset_reviews SET decided_by = ${FORMER} WHERE site_id = ?1 AND decided_by = ?2`,
   `UPDATE review_comments SET author_id = ${FORMER}, author_meta = NULL WHERE site_id = ?1 AND author_id = ?2`,
   `UPDATE assets SET created_by = ${FORMER} WHERE site_id = ?1 AND created_by = ?2`,
   `UPDATE entry_purges SET purged_by = ${FORMER} WHERE site_id = ?1 AND purged_by = ?2`,

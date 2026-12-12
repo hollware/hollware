@@ -37,10 +37,24 @@ interface Changeset {
 const line = (changeset: Changeset) =>
   `${changeset.id}  ${changeset.createdAt}  ${printable(changeset.title)}`
 
+interface Approval {
+  readonly status: string
+  readonly reason: string | null
+  readonly generation: number
+  readonly base: { readonly activationSeq: number }
+  readonly decision: number
+  readonly decidedBy: string
+  readonly decidedAt: string
+}
+
+const approvalLine = (approval: Approval) =>
+  `  approval: ${approval.status}${approval.reason === null ? '' : ` (${approval.reason})`}, decision ${approval.decision} by ${approval.decidedBy} at ${approval.decidedAt}, of generation ${approval.generation} on activation ${approval.base.activationSeq}`
+
 const described = (
   changeset: Changeset,
   hash: string | undefined,
   base: { readonly activationSeq: number } | undefined,
+  approval: Approval | null | undefined,
 ) =>
   [
     `${changeset.id}: ${printable(changeset.title)}`,
@@ -51,6 +65,7 @@ const described = (
       ? []
       : [`  generation: ${changeset.generation} (${hash})`]),
     ...(base === undefined ? [] : [`  base: activation ${base.activationSeq} of the site`]),
+    ...(approval === null || approval === undefined ? [] : [approvalLine(approval)]),
   ].join('\n')
 
 export async function changeset(argv: readonly string[], io: Io): Promise<number> {
@@ -103,7 +118,7 @@ export async function changeset(argv: readonly string[], io: Io): Promise<number
       if (answer.changeset === undefined) {
         throw new CliError(`there is no ChangeSet ${printable(target)} in this site.`)
       }
-      io.out(described(answer.changeset, answer.hash, answer.base))
+      io.out(described(answer.changeset, answer.hash, answer.base, answer.approval))
       return 0
     }
     if (action === 'abandon') {

@@ -78,6 +78,11 @@ export const STORE: ContentStore = {
   listChangesets: unused,
   activationSeq: unused,
   abandonChangeset: unused,
+  findChangesetReview: unused,
+  pendingChangesetReview: unused,
+  lastChangesetDecision: unused,
+  requestChangesetReview: unused,
+  decideChangesetReview: unused,
   findEntryIn: unused,
   findEntryByIdIn: unused,
   changesetItems: unused,
@@ -269,6 +274,21 @@ const REVIEW = {
   note: null,
 } as const
 
+const CHANGESET_REVIEW = {
+  id: REVIEW_ID,
+  changeset: 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+  status: 'approved',
+  generation: 3,
+  hash: 'a'.repeat(64),
+  requestedBy: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VA',
+  requestedAt: '2026-10-12T12:00:00.000Z',
+  decidedBy: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VA',
+  decidedAt: '2026-10-12T13:00:00.000Z',
+  decision: 1,
+  base: { releaseId: null, activationSeq: 7 },
+  note: null,
+} as const
+
 type OutputOf<Name extends OperationName> = z.output<OperationByName<Name>['output']>
 
 type Canned = {
@@ -345,6 +365,7 @@ export const CANNED: Canned = {
       review: { ...REVIEW, status: 'approved' },
       entry: { ...SUMMARY, status: 'published', version: 2 },
     },
+    approved: { outcome: 'approved', changesetReview: CHANGESET_REVIEW },
     blocked: { outcome: 'blocked', review: REVIEW, entry: SUMMARY, verdict: VERDICT_FAILED },
     agents_pending: {
       outcome: 'agents_pending',
