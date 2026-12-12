@@ -41,7 +41,8 @@ function parseJson(text: string): unknown {
 }
 
 function tagOf(view: View): string {
-  return typeof view === 'string' ? view : `candidate:${view.changeset}`
+  if (typeof view === 'string') return view
+  return 'entry' in view ? `draft:${view.entry}` : `candidate:${view.changeset}`
 }
 
 export function encodeCursor(view: View, position: CursorPosition): string {

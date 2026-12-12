@@ -1035,7 +1035,8 @@ export const previewGrants = sqliteTable(
   {
     id: id('pvg'),
     siteId: siteId(),
-    changesetId: text('changeset_id').notNull(),
+    changesetId: text('changeset_id'),
+    entryId: text('entry_id'),
     generation: integer('generation').notNull(),
     origin: text('origin').notNull(),
     hash: text('hash').notNull(),
@@ -1050,5 +1051,6 @@ export const previewGrants = sqliteTable(
     index('preview_grants_expiry').on(t.expiresAt),
     foreignKey({ name: 'preview_grants_site', columns: [t.siteId], foreignColumns: [sites.id] }),
     foreignKey({ name: 'preview_grants_user', columns: [t.createdBy], foreignColumns: [users.id] }),
+    check('preview_grants_target', sql`(${t.changesetId} is null) <> (${t.entryId} is null)`),
   ],
 )

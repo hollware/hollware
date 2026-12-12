@@ -141,8 +141,7 @@ export const previewChangeset: OperationHandler<'preview_changeset'> = async (in
   }
   const minted = await context.previews.mint({
     site,
-    changeset: changeset.id,
-    generation: changeset.generation,
+    target: { changeset: changeset.id, generation: changeset.generation },
     origin: page.origin,
     createdBy: actorOf(context).userId,
   })

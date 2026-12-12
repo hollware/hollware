@@ -1634,6 +1634,31 @@ export const previewChangeset = defineOperation({
   },
 })
 
+export const previewEntry = defineOperation({
+  name: 'preview_entry',
+  title: 'Preview the draft of an entry',
+  description:
+    "Makes a link to the entry's page on the site with its latest revision, its draft, over what the site publishes now: the rest of the site as it is. Give the link to the person who will look: it opens once, in their browser, within 15 minutes, and what it opens lasts an hour or until the entry is deleted, showing each new revision of it. The site must have its url, the entry a page, and the site read previews through its HOLLWARE_PREVIEW binding.",
+  input: z.strictObject({ id: entryId }),
+  output: z.object({
+    outcome: z.enum(['ok', 'not_found']),
+    url: z
+      .string()
+      .optional()
+      .describe('With ok: the link to the page of the entry. It opens once.'),
+    expiresAt: z.iso
+      .datetime()
+      .optional()
+      .describe('With ok: when the link stops opening, if it was not opened.'),
+  }),
+  scopes: ['content:read'],
+  effect: 'write',
+  outcomes: {
+    ok: { isError: false },
+    not_found: { isError: true },
+  },
+})
+
 /** Every operation, sorted by name: the order of `tools/list`. */
 export const OPERATIONS = [
   abandonChangeset,
@@ -1666,6 +1691,7 @@ export const OPERATIONS = [
   makeWebhookSecret,
   moveEntry,
   previewChangeset,
+  previewEntry,
   publish,
   rejectReview,
   requestChanges,

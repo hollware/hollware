@@ -7,7 +7,6 @@ import {
   hashPersonalToken,
   isId,
   isScope,
-  makePreviewToken,
   newId,
   parseHollwareEvent,
   PERSONAL_TOKEN_TTL_DAYS,
@@ -32,7 +31,8 @@ import type { AuditLogFor } from '../mcp/index.ts'
 import { connect } from '../db/d1.ts'
 import { failedDeliveries, sendAgain, type FailedDelivery } from '../db/events.ts'
 import { purgeEntry } from '../db/purge.ts'
-import { entryPath } from '../ops/event.ts'
+import { previewGrantsOf } from '../preview/grants.ts'
+import { pageUrlOf } from '../ops/preview-entry.ts'
 import { enqueue } from '../events/run.ts'
 import { contentStore, siteDb, type PlacementOf } from '../site/content.ts'
 import { editorById, leavePresence, touchPresence } from '../db/presence.ts'
@@ -56,7 +56,6 @@ import {
   revokeInvitation,
   renameUser,
 } from '../identity/store.ts'
-import { withoutTrailingSlashes } from '../analytics/normalize.ts'
 import { adminClient } from '../oauth/admin.ts'
 import {
   ACTIVITY_CSV_COLUMNS,
@@ -106,19 +105,6 @@ const REFUSAL_CODES = {
 function refusalCode(status: number): string {
   if (status === 503) return 'unavailable'
   return status === 403 || status === 404 || status === 409 ? REFUSAL_CODES[status] : 'internal'
-}
-
-function pageUrlOf(
-  site: ResolvedSite,
-  entry: { readonly collection: string; readonly locale: string; readonly slugPath: string },
-): string | null {
-  const collection = site.collections.get(entry.collection)
-  const path =
-    collection === undefined
-      ? null
-      : (entryPath(collection, entry.locale, entry.slugPath) ?? (collection.singleton ? '/' : null))
-  if (site.url === null || path === null) return null
-  return `${withoutTrailingSlashes(site.url)}${path}`
 }
 
 interface AuditNote {
@@ -394,21 +380,25 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
             404,
           )
         }
-        const made = await makePreviewToken({
-          secret,
-          site: person.site,
-          entryId,
-          now: options.clock.now(),
-        })
         const page = pageUrlOf(site, found.entry)
-        note.detail = { expiresAt: made.expiresAt }
-        const url = page === null ? null : `${page}?${PREVIEW_QUERY_PARAM}=${made.token}`
-        return json({
-          token: made.token,
-          expiresAt: made.expiresAt,
-          url,
-          embedUrl: url === null ? null : `${url}&${PREVIEW_EMBED_PARAM}=1`,
-        })
+        if (page === null) return json({ expiresAt: null, url: null, embedUrl: null })
+        const grants = previewGrantsOf(c.env.DB, options.clock, secret)
+        if (grants === null) throw new Error('A secret that signs previews makes grants')
+        const link = async (embed: boolean) => {
+          const url = new URL(page)
+          const minted = await grants.mint({
+            site: person.site,
+            target: { entry: entryId },
+            origin: url.origin,
+            createdBy: person.userId,
+          })
+          url.searchParams.set(PREVIEW_QUERY_PARAM, minted.ticket)
+          if (embed) url.searchParams.set(PREVIEW_EMBED_PARAM, '1')
+          return { url: url.href, expiresAt: minted.expiresAt }
+        }
+        const [opened, embedded] = await Promise.all([link(false), link(true)])
+        note.detail = { expiresAt: opened.expiresAt }
+        return json({ expiresAt: opened.expiresAt, url: opened.url, embedUrl: embedded.url })
       },
       { anyone: true },
     ),

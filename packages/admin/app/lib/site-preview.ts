@@ -1,30 +1,26 @@
 import { PREVIEW_ENTRY_MESSAGE, PREVIEW_READY_MESSAGE } from '@hollware/core'
-import type { Api } from './api.ts'
+import { ApiError, type Api } from './api.ts'
 
 export interface PreviewLink {
-  readonly token: string
-  readonly expiresAt: string
+  readonly expiresAt: string | null
   readonly url: string | null
-  readonly embedUrl?: string | null
+  readonly embedUrl: string | null
 }
 
 export async function openPreview(
-  api: Pick<Api, 'admin'>,
+  api: Pick<Api, 'call'>,
   entryId: string,
   open: (url: string) => void,
 ): Promise<'opened' | 'no_url'> {
-  const link = await api.admin<PreviewLink>('preview', { entryId })
-  if (link.url === null) return 'no_url'
-  open(link.url)
-  return 'opened'
-}
-
-export const RENEW_BEFORE_MS = 5 * 60_000
-
-export function refreshOf(link: PreviewLink | null, now: number): 'renew' | 'reload' {
-  if (link === null) return 'renew'
-  const expires = Date.parse(link.expiresAt)
-  return Number.isNaN(expires) || expires - now < RENEW_BEFORE_MS ? 'renew' : 'reload'
+  try {
+    const made = await api.call('preview_entry', { id: entryId })
+    if (made.url === undefined) return 'no_url'
+    open(made.url)
+    return 'opened'
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'invalid_input') return 'no_url'
+    throw error
+  }
 }
 
 export interface Embed {
@@ -35,7 +31,7 @@ export interface Embed {
 const SANDBOX = 'allow-scripts allow-forms allow-popups'
 
 export function embedOf(link: PreviewLink | null, adminOrigin: string): Embed | null {
-  const src = link?.embedUrl ?? null
+  const src = link === null ? null : link.embedUrl
   if (src === null || !URL.canParse(src)) return null
   const url = new URL(src)
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null

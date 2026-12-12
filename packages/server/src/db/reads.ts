@@ -43,7 +43,13 @@ import {
 const publishedOnly = sql`${entries.status} = 'published'`
 
 function changesetOf(view: View): string | null {
-  return typeof view === 'string' ? null : view.changeset
+  if (typeof view === 'string') return null
+  return 'entry' in view ? view.entry : view.changeset
+}
+
+function itemsOf(view: View) {
+  if (typeof view === 'string' || !('entry' in view)) return changesetItems
+  return sql`(select ${entries.id} as "id", ${entries.siteId} as "site_id", ${view.entry} as "changeset_id", ${entries.id} as "entry_id", ${entries.headRev} as "revision_id", null as "slug", null as "slug_path", null as "parent_id", 0 as "unpublish" from ${entries} where ${entries.id} = ${view.entry}) as ${changesetItems}`
 }
 
 const candidateRevision = sql<string>`coalesce(${changesetItems.revisionId}, ${entries.publishedRev}, ${entries.headRev})`
@@ -119,7 +125,7 @@ function viewQuery(db: Db, view: View, conditions: readonly (SQL | undefined)[])
     .select({ entry: entryFieldsOf(view), revision: revisionFields, tags: tagsOf(revisions) })
     .from(entries)
     .$dynamic()
-  return (changeset === null ? query : query.leftJoin(changesetItems, itemJoin(changeset)))
+  return (changeset === null ? query : query.leftJoin(itemsOf(view), itemJoin(changeset)))
     .innerJoin(revisions, revisionOf(view))
     .where(viewWhere(view, conditions))
 }
@@ -147,7 +153,7 @@ function summaryQuery(
     })
     .from(entries)
     .$dynamic()
-  return (changeset === null ? query : query.leftJoin(changesetItems, itemJoin(changeset)))
+  return (changeset === null ? query : query.leftJoin(itemsOf(view), itemJoin(changeset)))
     .innerJoin(revisions, revisionOf(view))
     .where(viewWhere(view, conditions, trashed))
 }

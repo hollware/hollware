@@ -6,6 +6,7 @@ import {
   listTag,
   PREVIEW_EMBED_PARAM,
   PREVIEW_QUERY_PARAM,
+  PREVIEW_SESSION_PARAM,
   SITE_TAG,
 } from '@hollware/core'
 
@@ -125,7 +126,7 @@ export function withoutPreviewToken(path: string): string {
       } catch {
         decoded = name
       }
-      return pair !== '' && decoded !== PREVIEW_QUERY_PARAM
+      return pair !== '' && decoded !== PREVIEW_QUERY_PARAM && decoded !== PREVIEW_SESSION_PARAM
     })
   return kept.length === 0 ? path.slice(0, at) : `${path.slice(0, at)}?${kept.join('&')}`
 }

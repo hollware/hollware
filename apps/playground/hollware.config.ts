@@ -201,7 +201,7 @@ const PAGE_COMPONENTS = {
   cards: defineComponent({
     props: NONE,
     description: 'A grid of card components.',
-    example: '::cards\n:::card{icon="bot"}\n[Agents](/features/agents/)\n\n46 tools.\n:::\n::',
+    example: '::cards\n:::card{icon="bot"}\n[Agents](/features/agents/)\n\n47 tools.\n:::\n::',
   }),
   card: defineComponent({
     props: z.strictObject({ icon: ICONS }),

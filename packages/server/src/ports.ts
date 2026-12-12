@@ -6,6 +6,7 @@ import type {
   EntryDocument,
   EntryLookup,
   EntryRef,
+  PreviewTarget,
   ResolvedSite,
   Verdict,
 } from '@hollware/core'
@@ -13,11 +14,10 @@ import type {
 /**
  * What a ChangeSet would publish: the published site with its items over it. An item shows its own
  * revision, or the published one, or the latest one of an entry never published; at the place the
- * item moves it to. An entry the ChangeSet unpublishes is not there.
+ * item moves it to. An entry the ChangeSet unpublishes is not there. With `entry`, the published
+ * site with that entry's latest revision over it, as if it were the one item of a ChangeSet.
  */
-export interface CandidateView {
-  readonly changeset: string
-}
+export type CandidateView = { readonly changeset: string } | { readonly entry: string }
 
 /**
  * Which revision a read returns: the latest one (MCP), the published one (RPC), or the one of a
@@ -398,12 +398,11 @@ export interface StoredChangeset {
   readonly generation: number
 }
 
-/** The links that open the candidate of a ChangeSet, once, in a person's browser. */
+/** The links that open the candidate of a ChangeSet, or an entry's draft, once, in a person's browser. */
 export interface PreviewGrants {
   mint(grant: {
     readonly site: string
-    readonly changeset: string
-    readonly generation: number
+    readonly target: PreviewTarget
     readonly origin: string
     readonly createdBy: string
   }): Promise<{ readonly ticket: string; readonly expiresAt: string }>

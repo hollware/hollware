@@ -1,3 +1,4 @@
+import { previewEntry } from './preview-entry.ts'
 import { connectAnalytics, disconnectAnalytics, getAnalytics } from './analytics.ts'
 import { getAsset, listAssets, updateAsset, uploadAsset } from './assets.ts'
 import { listBackups } from './backups.ts'
@@ -77,6 +78,7 @@ export const handlers = defineHandlers({
   make_webhook_secret: makeWebhookSecret,
   move_entry: moveEntry,
   preview_changeset: previewChangeset,
+  preview_entry: previewEntry,
   publish,
   request_changes: requestChanges,
   reject_review: rejectReview,

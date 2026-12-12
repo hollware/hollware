@@ -1,4 +1,8 @@
-import { clearedSessionCookie, previewSessionOf } from './changeset-preview.ts'
+import {
+  clearedSessionCookie,
+  embeddedPreviewSession,
+  previewSessionOf,
+} from './changeset-preview.ts'
 import {
   clearedPreviewCookie,
   embeddedPreviewToken,
@@ -58,6 +62,9 @@ export function previewHeaders(request: Request, error?: unknown): Headers {
   const headers = new Headers()
   if (previewSessionOf(request) !== undefined) {
     headers.set('cache-control', 'private, no-store')
+    if (embeddedPreviewSession(request.url) !== undefined) {
+      headers.set('referrer-policy', 'no-referrer')
+    }
     if (isPreviewRefusal(error)) headers.append('set-cookie', clearedSessionCookie(request.url))
     return headers
   }

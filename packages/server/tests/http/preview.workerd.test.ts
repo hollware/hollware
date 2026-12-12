@@ -1,4 +1,4 @@
-import { defineCollection, defineConfig, verifyPreviewToken } from '@hollware/core'
+import { defineCollection, defineConfig, makePreviewToken } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import * as z from 'zod'
@@ -49,68 +49,70 @@ async function world(options: { url?: boolean; secret?: boolean; now?: string } 
 }
 
 interface Made {
-  token: string
-  expiresAt: string
+  expiresAt: string | null
   url: string | null
   embedUrl: string | null
 }
 
+const TICKET = /^hw_pvt_[0-9a-z]{52}$/
+
+function ticketOf(url: string | null): string {
+  return new URL(url ?? 'https://none.example').searchParams.get('hollware-preview') ?? ''
+}
+
+async function grantsOf(entryId: string) {
+  const { results } = await env.DB.prepare(
+    `SELECT changeset_id, entry_id, origin, expires_at, redeemed_at FROM preview_grants WHERE entry_id = ?1`,
+  )
+    .bind(entryId)
+    .all()
+  return results
+}
+
+async function draftToken(entryId: string, now = new Date(NOW)) {
+  return (await makePreviewToken({ secret: SECRET, site: SITE_KEY, entryId, now })).token
+}
+
 describe('POST /v1/admin/preview', () => {
-  it('makes a link of one hour to the entry on the site, for any member', async () => {
+  it('makes two links of a quarter of an hour to the draft of the entry on the site, for any member: one to open, one for the frame', async () => {
     const { worker, idOf } = await world()
     const author = await adminPerson(worker, 'author')
 
     const answer = await call(worker, author.access, '/v1/admin/preview', {
-      entryId: idOf(DRAFT),
+      entryId: idOf(PUBLISHED),
     })
     const made = await answer.json<Made>()
+    const opened = ticketOf(made.url)
+    const framed = ticketOf(made.embedUrl)
 
     expect(answer.status).toBe(200)
     expect(answer.headers.get('cache-control')).toBe('no-store')
-    expect(made.expiresAt).toBe('2026-10-13T13:00:00.000Z')
-    expect(made.url).toBe(`https://site.example/blog/${DRAFT}/?hollware-preview=${made.token}`)
+    expect(made.expiresAt).toBe('2026-10-13T12:15:00.000Z')
+    expect([opened, framed]).toEqual([expect.stringMatching(TICKET), expect.stringMatching(TICKET)])
+    expect(opened).not.toBe(framed)
+    expect(made.url).toBe(`https://site.example/blog/${PUBLISHED}/?hollware-preview=${opened}`)
     expect(made.embedUrl).toBe(
-      `https://site.example/blog/${DRAFT}/?hollware-preview=${made.token}&hollware-embed=1`,
+      `https://site.example/blog/${PUBLISHED}/?hollware-preview=${framed}&hollware-embed=1`,
     )
-    expect(
-      await verifyPreviewToken({
-        secret: SECRET,
-        site: SITE_KEY,
-        token: made.token,
-        now: new Date(NOW),
-      }),
-    ).toEqual({ ok: true, entryId: idOf(DRAFT), expiresAt: made.expiresAt })
+    expect(await grantsOf(idOf(PUBLISHED))).toEqual([
+      {
+        changeset_id: null,
+        entry_id: idOf(PUBLISHED),
+        origin: 'https://site.example',
+        expires_at: '2026-10-13T12:15:00.000Z',
+        redeemed_at: null,
+      },
+      {
+        changeset_id: null,
+        entry_id: idOf(PUBLISHED),
+        origin: 'https://site.example',
+        expires_at: '2026-10-13T12:15:00.000Z',
+        redeemed_at: null,
+      },
+    ])
   })
 
-  it('makes a link the read API honours: the draft is read with it, and not without it', async () => {
-    const { worker, seeded, idOf } = await world()
-    const owner = await adminPerson(worker, 'editor')
-    const made = await (
-      await call(worker, owner.access, '/v1/admin/preview', { entryId: idOf(DRAFT) })
-    ).json<Made>()
-
-    const without = await worker.send(`/v1/blog/en/${DRAFT}`, { token: seeded.token })
-    const previewed = await worker.send(`/v1/blog/en/${DRAFT}?preview=${made.token}`, {
-      token: seeded.token,
-    })
-    const inHeader = await worker.send(`/v1/blog/en/${DRAFT}`, {
-      token: seeded.token,
-      headers: { 'hollware-preview': made.token },
-    })
-
-    expect(without.status).toBe(404)
-    expect([previewed.status, inHeader.status]).toEqual([200, 200])
-    expect(inHeader.headers.get('cache-control')).toBe('no-store')
-    expect(previewed.headers.get('cache-control')).toBe('no-store')
-    expect(previewed.headers.get('etag')).toBeNull()
-    expect(
-      await previewed
-        .json<{ entry: { slug: string; status: string } }>()
-        .then(({ entry }) => entry),
-    ).toMatchObject({ slug: DRAFT, status: 'draft' })
-  })
-
-  it('answers no url when the site has none', async () => {
+  it('answers no link, and makes none, when the site has no url', async () => {
     const { worker, idOf } = await world({ url: false })
     const owner = await adminPerson(worker, 'owner')
 
@@ -118,9 +120,8 @@ describe('POST /v1/admin/preview', () => {
       await call(worker, owner.access, '/v1/admin/preview', { entryId: idOf(DRAFT) })
     ).json<Made>()
 
-    expect(made.url).toBeNull()
-    expect(made.embedUrl).toBeNull()
-    expect(made.token.startsWith('hw_prv_')).toBe(true)
+    expect(made).toEqual({ expiresAt: null, url: null, embedUrl: null })
+    expect(await grantsOf(idOf(DRAFT))).toEqual([])
   })
 
   it('writes a line of the activity log, and never the token', async () => {
@@ -145,10 +146,11 @@ describe('POST /v1/admin/preview', () => {
         actor_user_id: person.userId,
         target_type: 'entry',
         target_id: idOf(PUBLISHED),
-        detail: '{"expiresAt":"2026-10-13T13:30:00.000Z"}',
+        detail: '{"expiresAt":"2026-10-13T12:45:00.000Z"}',
       },
     ])
-    expect(JSON.stringify(results)).not.toContain(made.token)
+    expect(JSON.stringify(results)).not.toContain(ticketOf(made.url))
+    expect(JSON.stringify(results)).not.toContain(ticketOf(made.embedUrl))
   })
 
   it('refuses an entry that is not of the site, and a body that names none', async () => {
@@ -199,9 +201,7 @@ describe('POST /v1/admin/preview/document', () => {
   it('answers the page an unsaved Markdown makes, as the site reads it, and saves nothing', async () => {
     const { worker, seeded, idOf } = await world()
     const author = await adminPerson(worker, 'author')
-    const made = await (
-      await call(worker, author.access, '/v1/admin/preview', { entryId: idOf(DRAFT) })
-    ).json<Made>()
+    const token = await draftToken(idOf(DRAFT))
 
     const answer = await call(worker, author.access, '/v1/admin/preview/document', {
       entryId: idOf(DRAFT),
@@ -209,7 +209,7 @@ describe('POST /v1/admin/preview/document', () => {
     })
     const rendered = await answer.json<Rendered>()
     const stored = await (
-      await worker.send(`/v1/blog/en/${DRAFT}?preview=${made.token}`, { token: seeded.token })
+      await worker.send(`/v1/blog/en/${DRAFT}?preview=${token}`, { token: seeded.token })
     ).json<Rendered>()
 
     expect(answer.status).toBe(200)
@@ -253,12 +253,34 @@ describe('POST /v1/admin/preview/document', () => {
 })
 
 describe('the read API with a preview token', () => {
+  it('reads the draft with it, and not without it', async () => {
+    const { worker, seeded, idOf } = await world()
+    const token = await draftToken(idOf(DRAFT))
+
+    const without = await worker.send(`/v1/blog/en/${DRAFT}`, { token: seeded.token })
+    const previewed = await worker.send(`/v1/blog/en/${DRAFT}?preview=${token}`, {
+      token: seeded.token,
+    })
+    const inHeader = await worker.send(`/v1/blog/en/${DRAFT}`, {
+      token: seeded.token,
+      headers: { 'hollware-preview': token },
+    })
+
+    expect(without.status).toBe(404)
+    expect([previewed.status, inHeader.status]).toEqual([200, 200])
+    expect(inHeader.headers.get('cache-control')).toBe('no-store')
+    expect(previewed.headers.get('cache-control')).toBe('no-store')
+    expect(previewed.headers.get('etag')).toBeNull()
+    expect(
+      await previewed
+        .json<{ entry: { slug: string; status: string } }>()
+        .then(({ entry }) => entry),
+    ).toMatchObject({ slug: DRAFT, status: 'draft' })
+  })
+
   it('refuses an expired token with a 400 that nothing keeps, and answers another entry with its token as it is published', async () => {
     const { worker, seeded, idOf } = await world()
-    const owner = await adminPerson(worker, 'owner')
-    const made = await (
-      await call(worker, owner.access, '/v1/admin/preview', { entryId: idOf(DRAFT) })
-    ).json<Made>()
+    const made = { token: await draftToken(idOf(DRAFT)) }
 
     const another = await worker.send(`/v1/blog/en/${PUBLISHED}?preview=${made.token}`, {
       token: seeded.token,

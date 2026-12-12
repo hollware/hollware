@@ -9,6 +9,7 @@ export const OPERATION_AUDIT_ACTIONS = [
   'create_changeset',
   'abandon_changeset',
   'preview_changeset',
+  'preview_entry',
   'delete_entry',
   'restore_entry',
   'restore_revision',

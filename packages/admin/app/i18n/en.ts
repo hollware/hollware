@@ -1096,6 +1096,7 @@ export const en = {
       create_changeset: 'Opened a ChangeSet',
       abandon_changeset: 'Abandoned a ChangeSet',
       preview_changeset: 'Made a preview link of a ChangeSet',
+      preview_entry: 'Made a preview link of the draft of an entry',
       delete_entry: 'Moved an entry to the trash',
       restore_entry: 'Restored an entry from the trash',
       restore_revision: 'Went back to an earlier revision of an entry',
