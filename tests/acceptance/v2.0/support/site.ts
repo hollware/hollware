@@ -5,6 +5,7 @@ import { contentFixture } from '../../../fixtures/content.ts'
 import { HOLLWARE_WORKER } from '../../../../apps/playground/test/harness/workers.ts'
 import {
   agentWith,
+  HOLLWARE_URL,
   migrate,
   seedOwnerToken,
   SITE_KEY,
@@ -96,10 +97,10 @@ export async function scheduledRuns(server: TestHarness, changeset: string): Pro
   return results.map((row) => [field(row, 'outcome'), field(row, 'code')])
 }
 
-export async function cron(server: TestHarness): Promise<void> {
+export async function cron(server: TestHarness, at = new Date()): Promise<void> {
   await server.getWorker(HOLLWARE_WORKER).scheduled({
     cron: '* * * * *',
-    scheduledTime: new Date(),
+    scheduledTime: at,
   })
 }
 
@@ -236,6 +237,8 @@ function withoutBookkeeping(key: string, value: unknown): unknown {
 
 export interface Person {
   call(operation: string, input: Record<string, unknown>): Promise<Record<string, unknown>>
+  get(path: string): Promise<unknown>
+  post(path: string): Promise<Record<string, unknown>>
 }
 
 export interface Site {
@@ -281,6 +284,16 @@ export async function openSite(server: TestHarness, store: Store): Promise<Site>
     person: {
       async call(operation, input) {
         const answer = await adminCall(server, admin, `/v1/ops/${operation}`, input)
+        return { status: answer.status, ...answer.body }
+      },
+      async get(path) {
+        const response = await server.fetch(`${HOLLWARE_URL}${path}`, {
+          headers: { authorization: `Bearer ${admin}` },
+        })
+        return { status: response.status, body: await response.json() }
+      },
+      async post(path) {
+        const answer = await adminCall(server, admin, path, {})
         return { status: answer.status, ...answer.body }
       },
     },

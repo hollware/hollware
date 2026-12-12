@@ -9,7 +9,7 @@ import { handlers } from '../../src/ops/index.ts'
 import { seedToken } from '../auth/support.ts'
 import { callRaw, textOf } from '../mcp/support.ts'
 import { boot, restoreLogs, SITE_KEY } from '../http/support.ts'
-import { warmUpComark } from '../ops/support.ts'
+import { blogPost, warmUpComark } from '../ops/support.ts'
 import { createPost, newWorld, publishPost } from '../ops/world.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -112,6 +112,77 @@ describe('the daily backup', () => {
 
     expect(listed.backups?.map((backup) => backup.date)).toEqual(['2026-10-17', '2026-10-16'])
     expect(none.outcome).toBe('unavailable')
+  })
+})
+
+describe('the backup of a site with ChangeSets', () => {
+  it('keeps what a ChangeSet holds out of its entries, and the open ChangeSets in a section of their own', async () => {
+    const world = await newWorld(env.DB, 'backup-changesets')
+    const site = world.tenant.key
+    const kept = await createPost(world, { slug: 'kept' })
+    const opened = async (title: string) =>
+      (await world.agent.createChangeset({ title })).changeset.id
+    const draftIn = async (changeset: string, slug: string) =>
+      world.agent.createDraft({
+        collection: 'blog',
+        locale: 'en',
+        slug,
+        markdown: blogPost(
+          { title: `In ${slug}`, translationGroup: slug },
+          '\nWritten in a ChangeSet.\n',
+        ),
+        changeset,
+      })
+    const abandoned = await opened('Abandoned')
+    await draftIn(abandoned, 'summer')
+    await world.agent.abandonChangeset({ id: abandoned })
+    await createPost(world, { slug: 'summer' })
+    const open = await opened('Open')
+    const autumn = await draftIn(open, 'autumn')
+    await world.agent.updateDraft({
+      id: kept.id,
+      version: kept.version,
+      markdown: blogPost(
+        { title: 'Kept', translationGroup: 'kept' },
+        '\nRevised in a ChangeSet.\n',
+      ),
+      changeset: open,
+    })
+
+    await backUpSite(world.db, env.MEDIA, world.tenant.site, at('2026-10-18T03:00:00.000Z'))
+    const object = await env.MEDIA.get(backupKey(site, '2026-10-18'))
+    const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
+
+    expect(
+      backup.entries.map((entry) => [entry.slug, entry.markdown.includes('ChangeSet')]),
+    ).toEqual([
+      ['kept', false],
+      ['summer', false],
+    ])
+    expect(
+      backup.changesets.map((changeset) => [
+        changeset.id,
+        changeset.title,
+        changeset.items.map((item) => [
+          item.entryId,
+          item.collection,
+          item.locale,
+          item.slug,
+          item.born,
+          item.unpublish,
+          item.markdown?.split('\n').at(-2),
+        ]),
+      ]),
+    ).toEqual([
+      [
+        open,
+        'Open',
+        [
+          [autumn.entry?.id, 'blog', 'en', 'autumn', true, false, 'Written in a ChangeSet.'],
+          [kept.id, 'blog', 'en', 'kept', false, false, 'Revised in a ChangeSet.'],
+        ],
+      ],
+    ])
   })
 })
 

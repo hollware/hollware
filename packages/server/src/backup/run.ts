@@ -64,6 +64,23 @@ export interface BackupAsset {
   readonly createdAt: string
 }
 
+export interface BackupChangesetItem {
+  readonly entryId: string
+  readonly collection: string
+  readonly locale: string
+  readonly slug: string
+  readonly slugPath: string
+  readonly born: boolean
+  readonly unpublish: boolean
+  readonly markdown: string | null
+}
+
+export interface BackupChangeset {
+  readonly id: string
+  readonly title: string
+  readonly items: readonly BackupChangesetItem[]
+}
+
 export interface Backup {
   readonly hollware: 'backup/2'
   readonly site: string
@@ -72,6 +89,7 @@ export interface Backup {
   readonly entries: readonly BackupEntry[]
   readonly redirects: readonly BackupRedirect[]
   readonly assets: readonly BackupAsset[]
+  readonly changesets: readonly BackupChangeset[]
 }
 
 export const backupBucketOf = <Bucket>(env: {
@@ -181,6 +199,30 @@ async function assetsOf(db: D1Like, site: string): Promise<BackupAsset[]> {
   return results.map((asset) => ({ ...asset, widths: widthsOf(asset.widths) }))
 }
 
+async function changesetsOf(db: D1Like, site: string): Promise<BackupChangeset[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT c.id AS id, c.title AS title, i.entry_id AS entryId, e.collection AS collection, e.locale AS locale,
+              coalesce(i.slug, e.slug) AS slug, coalesce(i.slug_path, e.slug_path) AS slugPath,
+              e.changeset_id IS NOT NULL AS born, i.unpublish AS unpublish, r.markdown AS markdown
+         FROM changesets AS c
+         JOIN changeset_items AS i ON i.changeset_id = c.id AND i.site_id = c.site_id
+         JOIN entries AS e ON e.id = i.entry_id AND e.site_id = i.site_id
+         LEFT JOIN revisions AS r ON r.id = i.revision_id AND r.site_id = i.site_id
+        WHERE c.site_id = ?1 AND c.status = 'open'
+        ORDER BY c.created_at, c.id, e.collection, e.locale, slugPath`,
+    )
+    .bind(site)
+    .all<BackupChangesetItem & { readonly id: string; readonly title: string }>()
+  const changesets = new Map<string, BackupChangeset & { items: BackupChangesetItem[] }>()
+  for (const { id, title, born, unpublish, ...item } of results) {
+    const changeset = changesets.get(id) ?? { id, title, items: [] }
+    changeset.items.push({ ...item, born: Boolean(born), unpublish: Boolean(unpublish) })
+    changesets.set(id, changeset)
+  }
+  return [...changesets.values()]
+}
+
 async function backUp(
   db: D1Like,
   bucket: BackupBucket,
@@ -205,7 +247,7 @@ async function backUp(
                    THEN (SELECT p.markdown FROM revisions AS p WHERE p.id = e.published_rev AND p.site_id = e.site_id)
                    ELSE NULL END AS published
          FROM entries AS e JOIN revisions AS h ON h.id = e.head_rev AND h.site_id = e.site_id
-        WHERE e.site_id = ?1
+        WHERE e.site_id = ?1 AND e.changeset_id IS NULL
         ORDER BY e.collection, e.locale, e.slug_path`,
     )
     .bind(site)
@@ -218,6 +260,7 @@ async function backUp(
     entries: results,
     redirects: await redirectsOf(db, resolved),
     assets: await assetsOf(db, site),
+    changesets: await changesetsOf(db, site),
   }
   await bucket.put(key, JSON.stringify(backup), {
     httpMetadata: { contentType: 'application/json' },
