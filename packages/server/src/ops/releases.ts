@@ -32,10 +32,14 @@ export const listReleases: OperationHandler<'list_releases'> = async (input, con
 export const getRelease: OperationHandler<'get_release'> = async (input, context) => {
   const found = await context.store.findRelease(context.site.key, input.id)
   if (found === null) return { outcome: 'not_found' }
+  const offset = input.cursor === undefined ? 0 : Number(input.cursor)
+  const next = offset + input.limit
   return {
     outcome: 'ok',
     release: shown(found.release, await currentOf(context)),
-    changes: found.changes.map(({ subject, id, entryId, path, entry }) => ({
+    total: found.changes.length,
+    nextCursor: next < found.changes.length ? String(next) : null,
+    changes: found.changes.slice(offset, next).map(({ subject, id, entryId, path, entry }) => ({
       subject,
       id,
       entryId,

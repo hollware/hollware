@@ -2,6 +2,8 @@ import type { Output } from './api.ts'
 
 export type ChangesetRead = Output<'get_changeset'>
 
+export type ChangesetItemSummary = NonNullable<ChangesetRead['items']>[number]
+
 export type ChangesetAction =
   | 'requestReview'
   | 'approve'
@@ -34,7 +36,7 @@ function decides(person: Person): Off | null {
 }
 
 export function actionsOf(read: ChangesetRead, person: Person): readonly Allowed[] {
-  const { changeset, review, approval, scheduled, items } = read
+  const { changeset, review, approval, scheduled, total } = read
   if (changeset?.status !== 'open') return []
   const writes = person.scopes.includes('content:write') ? null : 'scope'
   const allowed: Allowed[] = []
@@ -47,7 +49,7 @@ export function actionsOf(read: ChangesetRead, person: Person): readonly Allowed
   } else if (approval?.status !== 'valid') {
     allowed.push({
       action: 'requestReview',
-      off: writes ?? ((items ?? []).length === 0 ? 'empty' : null),
+      off: writes ?? ((total ?? 0) === 0 ? 'empty' : null),
     })
   }
   if (approval !== null && approval !== undefined) {

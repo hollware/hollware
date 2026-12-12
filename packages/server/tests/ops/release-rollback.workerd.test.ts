@@ -347,6 +347,20 @@ describe('the rollback of a release', () => {
       ['entry', 'envios', 'envios'],
       ['entry', 'devoluciones', 'devoluciones'],
     ])
+    const pages = [
+      await world.writer.getRelease({ id: answer.release?.id ?? '', limit: 4 }),
+      await world.writer.getRelease({ id: answer.release?.id ?? '', limit: 4, cursor: '4' }),
+    ]
+    expect(
+      pages.map(({ changes, total, nextCursor }) => [
+        changes?.map(({ subject, path }) => `${subject} ${path}`),
+        total,
+        nextCursor,
+      ]),
+    ).toEqual([
+      [['redirect devoluciones', 'redirect cobros', 'redirect cambios', 'entry pagos'], 6, '4'],
+      [['entry envios', 'entry devoluciones'], 6, null],
+    ])
   })
 
   it('writes nothing when a slug it gives back is held now by an entry it does not move', async () => {

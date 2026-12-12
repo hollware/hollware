@@ -676,6 +676,7 @@ export const CANNED: Canned = {
   get_changeset: {
     ok: { outcome: 'ok', changeset: CHANGESET },
     not_found: { outcome: 'not_found' },
+    conflict: { outcome: 'conflict' },
   },
   list_changesets: { ok: { outcome: 'ok', changesets: [CHANGESET], nextCursor: null } },
   list_releases: {

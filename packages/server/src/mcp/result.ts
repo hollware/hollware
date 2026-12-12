@@ -50,12 +50,13 @@ const OUTPUT_TOO_LARGE_FIX = {
   list_backups: 'Nothing to ask for less of: the answer is a list of dates. Try again.',
   create_changeset:
     'The operation ran and the ChangeSet may have been opened: list them with list_changesets before you repeat it.',
-  get_changeset: 'Nothing to ask for less of: the answer is one ChangeSet. Try again.',
+  get_changeset:
+    'Ask for less: pass a smaller limit and the nextCursor of a page for the next, or one entry at a time with item.',
   list_changesets: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   abandon_changeset:
     'The operation ran and the ChangeSet may have been abandoned: read it with get_changeset before you repeat it.',
   list_releases: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
-  get_release: 'Nothing to ask for less of: read the entries it changed one by one with get_entry.',
+  get_release: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   rollback_release:
     'The operation ran and the site may have gone back: read list_releases before you repeat it, or repeat it with the same idempotencyKey.',
   activate_changeset:

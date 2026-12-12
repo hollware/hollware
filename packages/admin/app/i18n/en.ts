@@ -508,6 +508,18 @@ export const en = {
     sides: (live: boolean) =>
       `On the left what the site publishes (${live ? 'the published revision' : 'nothing yet'}), on the right what the ChangeSet gives it.`,
     keepsMarkdown: 'Its Markdown stays as the site has it.',
+    showChanges: 'Show what it changes',
+    hideChanges: 'Hide what it changes',
+    more: 'Show more',
+    checks: (errors: number, warnings: number) =>
+      errors === 0 && warnings === 0
+        ? 'Its contracts pass'
+        : [
+            errors === 0 ? null : errors === 1 ? '1 error' : `${String(errors)} errors`,
+            warnings === 0 ? null : warnings === 1 ? '1 warning' : `${String(warnings)} warnings`,
+          ]
+            .filter((part) => part !== null)
+            .join(', '),
     review: 'Review',
     noReview: 'Nobody asked for a review yet.',
     pending: (who: string, at: string) => `Waits for review, asked by ${who}, ${at}.`,

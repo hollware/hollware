@@ -515,6 +515,22 @@ export const es: Messages = {
     sides: (live: boolean) =>
       `A la izquierda lo que publica el sitio (${live ? 'la revisión publicada' : 'nada todavía'}), a la derecha lo que le da el ChangeSet.`,
     keepsMarkdown: 'Su Markdown queda como lo tiene el sitio.',
+    showChanges: 'Ver qué cambia',
+    hideChanges: 'Ocultar qué cambia',
+    more: 'Ver más',
+    checks: (errors: number, warnings: number) =>
+      errors === 0 && warnings === 0
+        ? 'Sus contratos pasan'
+        : [
+            errors === 0 ? null : errors === 1 ? '1 error' : `${String(errors)} errores`,
+            warnings === 0
+              ? null
+              : warnings === 1
+                ? '1 advertencia'
+                : `${String(warnings)} advertencias`,
+          ]
+            .filter((part) => part !== null)
+            .join(', '),
     review: 'Revisión',
     noReview: 'Nadie pidió una revisión todavía.',
     pending: (who: string, at: string) => `Espera revisión, pedida por ${who}, el ${at}.`,

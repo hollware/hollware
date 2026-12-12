@@ -23,9 +23,7 @@ const read = computed(() => readQuery.data.value ?? null)
   >
     <span class="min-w-0 flex-1 truncate font-medium">{{ changeset.title }}</span>
     <template v-if="read !== null">
-      <span class="text-muted tabular-nums">{{
-        m.changesets.entries(read.items?.length ?? 0)
-      }}</span>
+      <span class="text-muted tabular-nums">{{ m.changesets.entries(read.total ?? 0) }}</span>
       <UBadge v-if="read.review" :label="m.changesets.waits" variant="subtle" size="sm" />
       <UBadge
         v-if="read.approval"

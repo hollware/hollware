@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { useQuery } from '@pinia/colada'
 import { useToast } from '@nuxt/ui/composables'
-import { computed, ref } from 'vue'
-import DiffView from './DiffView.vue'
-import VerdictList from './VerdictList.vue'
+import { computed, ref, watch } from 'vue'
+import ChangesetItem from './ChangesetItem.vue'
 import { ApiError } from '../lib/api.ts'
-import { actionsOf, scheduledInstant, type ChangesetAction } from '../lib/changesets.ts'
-import { titleOf } from '../lib/entries.ts'
+import {
+  actionsOf,
+  scheduledInstant,
+  type ChangesetAction,
+  type ChangesetItemSummary,
+} from '../lib/changesets.ts'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { me } from '../lib/me.ts'
 import { operation } from '../lib/queries.ts'
@@ -18,6 +21,13 @@ const toast = useToast()
 const busy = ref(false)
 const readQuery = useQuery(() => operation('get_changeset', { id: props.id }))
 const read = computed(() => readQuery.data.value ?? null)
+const more = ref<ChangesetItemSummary[]>([])
+const nextCursor = ref<string | null>(null)
+watch(read, (now) => {
+  more.value = []
+  nextCursor.value = now?.nextCursor ?? null
+})
+const items = computed(() => [...(read.value?.items ?? []), ...more.value])
 const person = computed(() => ({
   scopes: me.value?.scopes ?? [],
   signIn: me.value?.signIn ?? null,
@@ -163,6 +173,20 @@ async function sendBack() {
   })
 }
 
+async function loadMore() {
+  const cursor = nextCursor.value
+  if (cursor === null) return
+  await run(m.value.changesets.more, async () => {
+    const answer = await api.call('get_changeset', { id: props.id, cursor })
+    if (answer.outcome === 'conflict') {
+      await readQuery.refetch()
+      return
+    }
+    more.value = [...more.value, ...(answer.items ?? [])]
+    nextCursor.value = answer.nextCursor ?? null
+  })
+}
+
 async function preview() {
   previewUrl.value = null
   await run(m.value.changesets.notPreviewed, async () => {
@@ -301,37 +325,23 @@ async function preview() {
 
     <section class="space-y-4" :aria-label="m.changesets.items">
       <h3 class="font-semibold">{{ m.changesets.items }}</h3>
-      <p v-if="(read.items ?? []).length === 0" class="text-sm text-muted">
+      <p v-if="items.length === 0" class="text-sm text-muted">
         {{ m.changesets.noItems }}
       </p>
-      <article
-        v-for="item in read.items ?? []"
+      <ChangesetItem
+        v-for="item in items"
         :key="item.entry.id"
-        :aria-label="titleOf(item.entry)"
-        class="space-y-3 rounded-lg border border-default p-4"
-      >
-        <div class="flex flex-wrap items-center gap-2">
-          <h4 class="min-w-0 flex-1 truncate text-sm font-semibold">{{ titleOf(item.entry) }}</h4>
-          <span class="font-mono text-xs text-muted">{{ item.entry.locale }}</span>
-          <UBadge
-            v-for="change in item.changes"
-            :key="change"
-            :label="m.changesets.change[change]"
-            :color="change === 'unpublished' ? 'warning' : 'neutral'"
-            variant="subtle"
-            size="sm"
-          />
-        </div>
-        <p v-if="item.movedFrom !== null" class="text-sm text-muted">
-          {{ m.changesets.movedFrom(item.movedFrom) }}
-        </p>
-        <template v-if="item.diff !== ''">
-          <p class="text-sm text-muted">{{ m.changesets.sides(item.published !== null) }}</p>
-          <DiffView :original="item.published ?? ''" :modified="item.proposed ?? ''" />
-        </template>
-        <p v-else class="text-sm text-muted">{{ m.changesets.keepsMarkdown }}</p>
-        <VerdictList :verdict="item.verdict" />
-      </article>
+        :changeset="read.changeset.id"
+        :item="item"
+      />
+      <UButton
+        v-if="nextCursor !== null"
+        :label="m.changesets.more"
+        icon="i-lucide-chevrons-down"
+        variant="soft"
+        :loading="busy"
+        @click="loadMore"
+      />
     </section>
 
     <UModal v-model:open="noteOpen" :title="m.changesets.note">

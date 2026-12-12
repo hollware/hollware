@@ -3512,10 +3512,27 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "cursor": {
+            "description": "The nextCursor of an answer: the next page of the same generation. Once the ChangeSet changed, the answer is conflict: read it again from the first page.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
           "id": {
             "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
             "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
+          },
+          "item": {
+            "description": "Only this entry, whole: its published and proposed Markdown, the diff and the verdict.",
+            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": ["id"],
@@ -3691,7 +3708,7 @@
             "type": "string"
           },
           "items": {
-            "description": "With ok: the entries it changes, the latest change first.",
+            "description": "With ok: a page of the entries it changes, the latest change first; with item, that entry alone, or none when the ChangeSet does not change it.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -3707,8 +3724,33 @@
                   },
                   "type": "array"
                 },
+                "checks": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "errors": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "warnings": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["errors", "warnings"],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "How many errors and warnings its contracts find now, on the site as the ChangeSet has it; null when it takes the entry off the site. An error blocks the activation."
+                },
                 "diff": {
-                  "description": "The unified diff from published to proposed, with three lines of context; empty when the ChangeSet keeps the Markdown.",
+                  "description": "With item: the unified diff from published to proposed, with three lines of context; empty when the ChangeSet keeps the Markdown.",
                   "type": "string"
                 },
                 "entry": {
@@ -3874,11 +3916,11 @@
                   "type": ["string", "null"]
                 },
                 "proposed": {
-                  "description": "The Markdown the ChangeSet gives it, or null when it keeps its own.",
+                  "description": "With item: the Markdown the ChangeSet gives it, or null when it keeps its own.",
                   "type": ["string", "null"]
                 },
                 "published": {
-                  "description": "The Markdown the site publishes now, or null when it publishes none.",
+                  "description": "With item: the Markdown the site publishes now, or null when it publishes none.",
                   "type": ["string", "null"]
                 },
                 "revision": {
@@ -4007,30 +4049,24 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The contracts checked now, on the site as the ChangeSet has it, on the Markdown it would publish; null when it takes the entry off the site."
+                  "description": "With item: the contracts checked now, on the site as the ChangeSet has it, on the Markdown it would publish; null when it takes the entry off the site."
                 }
               },
-              "required": [
-                "entry",
-                "revision",
-                "born",
-                "changes",
-                "movedFrom",
-                "published",
-                "proposed",
-                "diff",
-                "verdict"
-              ],
+              "required": ["entry", "revision", "born", "changes", "movedFrom", "checks"],
               "type": "object"
             },
             "type": "array"
           },
+          "nextCursor": {
+            "description": "With ok: the cursor of the next page, or null.",
+            "type": ["string", "null"]
+          },
           "outcome": {
-            "enum": ["ok", "not_found"],
+            "enum": ["ok", "not_found", "conflict"],
             "type": "string"
           },
           "referrers": {
-            "description": "With ok: the published entries outside the ChangeSet that its unpublishes, or the slugs its moves give up, would leave with a broken link or reference. An error among them blocks its activation; a moved entry keeps its old path as a redirect, so only a reference by slug breaks when it moves.",
+            "description": "With ok, on the first page: the published entries outside the ChangeSet that its unpublishes, or the slugs its moves give up, would leave with a broken link or reference. An error among them blocks its activation; a moved entry keeps its old path as a redirect, so only a reference by slug breaks when it moves.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -4435,6 +4471,12 @@
               }
             ],
             "description": "With ok: the activation that waits for its time."
+          },
+          "total": {
+            "description": "With ok: how many entries the ChangeSet changes.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": ["outcome"],
@@ -5351,10 +5393,20 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "cursor": {
+            "pattern": "^\\d+$",
+            "type": "string"
+          },
           "id": {
             "description": "The id of a release (rel_…), as list_releases returns it.",
             "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
+          },
+          "limit": {
+            "default": 100,
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": ["id"],
@@ -5366,7 +5418,7 @@
         "additionalProperties": false,
         "properties": {
           "changes": {
-            "description": "What it changed on the site, in the order it changed it.",
+            "description": "A page of what it changed on the site, in the order it changed it.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -5419,6 +5471,10 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "nextCursor": {
+            "description": "The cursor of the next page, or null.",
+            "type": ["string", "null"]
           },
           "outcome": {
             "enum": ["ok", "not_found"],
@@ -5525,6 +5581,12 @@
               "current"
             ],
             "type": "object"
+          },
+          "total": {
+            "description": "With ok: how many entries and redirects it changed.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": ["outcome"],

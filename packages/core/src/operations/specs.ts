@@ -1554,10 +1554,26 @@ export const getChangeset = defineOperation({
   name: 'get_changeset',
   title: 'Read a ChangeSet',
   description:
-    'Reads a ChangeSet of the site: its title, its status, who opened it and when, its generation and the hash of it, what the site publishes as it was read, and the entries it changes, each as the ChangeSet has it: what it does to it, the diff from what the site publishes, and the verdict of its contracts checked now on the site as the ChangeSet has it.',
-  input: z.strictObject({ id: changesetId }),
+    'Reads a ChangeSet of the site: its title, its status, who opened it and when, its generation and the hash of it, what the site publishes as it was read, and a page of the entries it changes, each with what it does to it and how many errors and warnings its contracts find now. Pass the nextCursor of an answer as cursor for the next page, and an entry id as item for that entry whole: what the site publishes, what the ChangeSet proposes, the diff between them and the verdict of its contracts.',
+  input: z.strictObject({
+    id: changesetId,
+    item: entryId
+      .optional()
+      .describe(
+        'Only this entry, whole: its published and proposed Markdown, the diff and the verdict.',
+      ),
+    limit: z.number().int().min(1).max(100).default(50),
+    cursor: z
+      .string()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        'The nextCursor of an answer: the next page of the same generation. Once the ChangeSet changed, the answer is conflict: read it again from the first page.',
+      ),
+  }),
   output: z.object({
-    outcome: z.enum(['ok', 'not_found']),
+    outcome: z.enum(['ok', 'not_found', 'conflict']),
     changeset: changeset.optional(),
     hash: z
       .string()
@@ -1594,7 +1610,7 @@ export const getChangeset = defineOperation({
     referrers: referrers
       .optional()
       .describe(
-        'With ok: the published entries outside the ChangeSet that its unpublishes, or the slugs its moves give up, would leave with a broken link or reference. An error among them blocks its activation; a moved entry keeps its old path as a redirect, so only a reference by slug breaks when it moves.',
+        'With ok, on the first page: the published entries outside the ChangeSet that its unpublishes, or the slugs its moves give up, would leave with a broken link or reference. An error among them blocks its activation; a moved entry keeps its old path as a redirect, so only a reference by slug breaks when it moves.',
       ),
     items: z
       .array(
@@ -1610,32 +1626,66 @@ export const getChangeset = defineOperation({
               'What the ChangeSet does to it: creates it or edits its Markdown, moves it, takes it off the site.',
             ),
           movedFrom: z.string().nullable().describe('With moved: the path the site has it at now.'),
+          checks: z
+            .object({
+              errors: z.number().int().min(0),
+              warnings: z.number().int().min(0),
+            })
+            .nullable()
+            .describe(
+              'How many errors and warnings its contracts find now, on the site as the ChangeSet has it; null when it takes the entry off the site. An error blocks the activation.',
+            ),
           published: z
             .string()
             .nullable()
-            .describe('The Markdown the site publishes now, or null when it publishes none.'),
+            .optional()
+            .describe(
+              'With item: the Markdown the site publishes now, or null when it publishes none.',
+            ),
           proposed: z
             .string()
             .nullable()
-            .describe('The Markdown the ChangeSet gives it, or null when it keeps its own.'),
+            .optional()
+            .describe(
+              'With item: the Markdown the ChangeSet gives it, or null when it keeps its own.',
+            ),
           diff: z
             .string()
+            .optional()
             .describe(
-              'The unified diff from published to proposed, with three lines of context; empty when the ChangeSet keeps the Markdown.',
+              'With item: the unified diff from published to proposed, with three lines of context; empty when the ChangeSet keeps the Markdown.',
             ),
           verdict: verdict
             .nullable()
+            .optional()
             .describe(
-              'The contracts checked now, on the site as the ChangeSet has it, on the Markdown it would publish; null when it takes the entry off the site.',
+              'With item: the contracts checked now, on the site as the ChangeSet has it, on the Markdown it would publish; null when it takes the entry off the site.',
             ),
         }),
       )
       .optional()
-      .describe('With ok: the entries it changes, the latest change first.'),
+      .describe(
+        'With ok: a page of the entries it changes, the latest change first; with item, that entry alone, or none when the ChangeSet does not change it.',
+      ),
+    total: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe('With ok: how many entries the ChangeSet changes.'),
+    nextCursor: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('With ok: the cursor of the next page, or null.'),
   }),
   scopes: ['content:read'],
   effect: 'read',
-  outcomes: { ok: { isError: false }, not_found: { isError: true } },
+  outcomes: {
+    ok: { isError: false },
+    not_found: { isError: true },
+    conflict: { isError: true },
+  },
 })
 
 export const listChangesets = defineOperation({
@@ -1826,8 +1876,12 @@ export const getRelease = defineOperation({
   name: 'get_release',
   title: 'Read a release',
   description:
-    'Reads a release of the site: its kind, what it came from, who put it live and when, and the entries and redirects it changed.',
-  input: z.strictObject({ id: releaseId }),
+    'Reads a release of the site: its kind, what it came from, who put it live and when, and a page of the entries and redirects it changed. Pass the nextCursor of an answer as cursor for the next page.',
+  input: z.strictObject({
+    id: releaseId,
+    limit: z.number().int().min(1).max(500).default(100),
+    cursor: z.string().regex(/^\d+$/).optional(),
+  }),
   output: z.object({
     outcome: z.enum(['ok', 'not_found']),
     release: release.optional(),
@@ -1853,7 +1907,14 @@ export const getRelease = defineOperation({
         }),
       )
       .optional()
-      .describe('What it changed on the site, in the order it changed it.'),
+      .describe('A page of what it changed on the site, in the order it changed it.'),
+    total: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe('With ok: how many entries and redirects it changed.'),
+    nextCursor: z.string().nullable().optional().describe('The cursor of the next page, or null.'),
   }),
   scopes: ['content:read'],
   effect: 'read',

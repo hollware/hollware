@@ -10,6 +10,15 @@ const page = (title: string, body: string) => `---\ntitle: ${title}\n---\n\n${bo
 
 type Help = Awaited<ReturnType<typeof newHelp>>
 
+const wholeItems = async (world: Help, id: string) => {
+  const read = await world.writer.getChangeset({ id })
+  return Promise.all(
+    (read.items ?? []).map(
+      async (item) => (await world.writer.getChangeset({ id, item: item.entry.id })).items?.[0],
+    ),
+  )
+}
+
 const versionOf = async (world: Help, slug: string) =>
   (await world.writer.getEntry({ collection: 'help', locale: 'es', slug })).entry?.version ?? 0
 
@@ -46,9 +55,7 @@ describe('the items of get_changeset', () => {
       markdown: born,
       changeset: id,
     })
-    const read = await world.writer.getChangeset({ id })
-
-    const bySlug = new Map(read.items?.map((item) => [item.entry.slug, item]))
+    const bySlug = new Map((await wholeItems(world, id)).map((item) => [item?.entry.slug, item]))
     const shape = (slug: string) => {
       const item = bySlug.get(slug)
       return [
@@ -109,10 +116,16 @@ describe('the items of get_changeset', () => {
       changeset: id,
     })
     await world.writer.unpublish({ id: envios.id, changeset: id })
-    const read = await world.writer.getChangeset({ id })
-
-    const item = read.items?.find((one) => one.entry.id === indice.id)
+    const item = (await world.writer.getChangeset({ id, item: indice.id })).items?.[0]
+    const summary = (await world.writer.getChangeset({ id })).items?.map((one) => [
+      one.entry.slug,
+      one.checks,
+    ])
     expect(saved.verdict?.errors).toEqual([])
+    expect(summary?.toSorted()).toEqual([
+      ['envios', null],
+      ['indice', { errors: 1, warnings: 0 }],
+    ])
     expect(item?.verdict?.errors.map((error) => error.code)).toEqual([
       'internal-links-resolve.unpublished',
     ])
@@ -151,11 +164,11 @@ describe('the verdict of an item', () => {
       slug: 'boceto',
       changeset: id,
     })
-    const items = (await world.writer.getChangeset({ id })).items ?? []
+    const items = await wholeItems(world, id)
     const verdicts = new Map(
       items.map((item) => [
-        item.entry.slug,
-        [item.changes, item.verdict?.errors.map((error) => error.code)],
+        item?.entry.slug,
+        [item?.changes, item?.verdict?.errors.map((error) => error.code)],
       ]),
     )
 
@@ -187,8 +200,80 @@ describe('the verdict of an item', () => {
     })
 
     broken = true
-    const item = (await world.writer.getChangeset({ id })).items?.[0]
+    const [item] = await wholeItems(world, id)
 
     expect([item?.verdict?.ok, item?.verdict?.contractsHash]).toEqual([false, ''])
+  })
+})
+
+describe('a ChangeSet larger than one answer', () => {
+  it('is read a page at a time, and each entry whole on its own', async () => {
+    const world = await newHelp('changeset-items-large')
+    const id = (await world.writer.createChangeset({ title: 'Campaign' })).changeset.id
+    const body = 'Una línea de la campaña de verano. '.repeat(1400)
+    for (let index = 0; index < 12; index += 1) {
+      await world.writer.createDraft({
+        collection: 'help',
+        locale: 'es',
+        slug: `campana-${index}`,
+        markdown: page(`Campaña ${index}`, body),
+        changeset: id,
+      })
+    }
+    const sizes: number[] = []
+    const referred: boolean[] = []
+    const seen: string[] = []
+    let cursor: string | undefined
+    do {
+      const read = await world.writer.getChangeset({ id, limit: 5, ...(cursor ? { cursor } : {}) })
+      sizes.push(new TextEncoder().encode(JSON.stringify(read)).length)
+      referred.push('referrers' in read)
+      seen.push(...(read.items ?? []).map((item) => item.entry.slug))
+      cursor = read.nextCursor ?? undefined
+    } while (cursor !== undefined)
+    const whole = await world.writer.getChangeset({
+      id,
+      limit: 1,
+      item: (await world.writer.getChangeset({ id })).items?.[0]?.entry.id,
+    })
+
+    expect(seen.toSorted()).toEqual(
+      Array.from({ length: 12 }, (_, index) => `campana-${index}`).toSorted(),
+    )
+    expect(sizes.every((size) => size < 64 * 1024)).toBe(true)
+    expect([referred, whole.nextCursor, 'referrers' in whole]).toEqual([
+      [true, false, false],
+      null,
+      false,
+    ])
+    expect([whole.items?.length, whole.items?.[0]?.proposed?.length, whole.total]).toEqual([
+      1, 49027, 12,
+    ])
+  })
+
+  it('answers conflict to the cursor of a generation that is gone', async () => {
+    const world = await newHelp('changeset-items-cursor')
+    const id = (await world.writer.createChangeset({ title: 'Campaign' })).changeset.id
+    for (const slug of ['uno', 'dos']) {
+      await world.writer.createDraft({
+        collection: 'help',
+        locale: 'es',
+        slug,
+        markdown: page(slug, 'Texto.'),
+        changeset: id,
+      })
+    }
+    const first = await world.writer.getChangeset({ id, limit: 1 })
+    await world.writer.createDraft({
+      collection: 'help',
+      locale: 'es',
+      slug: 'tres',
+      markdown: page('tres', 'Texto.'),
+      changeset: id,
+    })
+
+    expect(
+      (await world.writer.getChangeset({ id, limit: 1, cursor: first.nextCursor ?? '' })).outcome,
+    ).toBe('conflict')
   })
 })
