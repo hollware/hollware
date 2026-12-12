@@ -398,6 +398,12 @@ export interface StoredChangeset {
   readonly generation: number
 }
 
+/** What production is: the release the site publishes and the count of its changes. */
+export interface ProductionBase {
+  readonly releaseId: string | null
+  readonly activationSeq: number
+}
+
 /** The review of a ChangeSet at one generation, and the decision on it. */
 export interface StoredChangesetReview {
   readonly id: string
@@ -410,7 +416,7 @@ export interface StoredChangesetReview {
   readonly decidedBy: string | null
   readonly decidedAt: string | null
   readonly decision: number | null
-  readonly base: { readonly releaseId: null; readonly activationSeq: number } | null
+  readonly base: ProductionBase | null
   readonly note: string | null
 }
 
@@ -707,8 +713,11 @@ export interface ContentStore {
       readonly cursor: { readonly createdAt: string; readonly id: string } | null
     },
   ): Promise<readonly StoredChangeset[]>
-  /** How many times what the site publishes has changed: it only rises, and a draft never moves it. */
-  activationSeq(site: string): Promise<number>
+  /**
+   * The release the site publishes, and how many times what it publishes has changed: that count
+   * only rises, and a draft never moves it.
+   */
+  productionBase(site: string): Promise<ProductionBase>
   /** Abandons a ChangeSet that is open; `null` when there is no open one with that id. */
   abandonChangeset(site: string, id: string): Promise<StoredChangeset | null>
   /** A review of a ChangeSet by its id, or `null`. */
@@ -745,7 +754,7 @@ export interface ContentStore {
       readonly status: 'approved' | 'changes_requested' | 'rejected'
       readonly userId: string
       readonly note: string | null
-      readonly base: { readonly generation: number; readonly activationSeq: number } | null
+      readonly base: (ProductionBase & { readonly generation: number }) | null
     },
   ): Promise<
     | {

@@ -76,7 +76,7 @@ export const STORE: ContentStore = {
   createChangeset: unused,
   findChangeset: unused,
   listChangesets: unused,
-  activationSeq: unused,
+  productionBase: unused,
   abandonChangeset: unused,
   findChangesetReview: unused,
   pendingChangesetReview: unused,

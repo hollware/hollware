@@ -105,8 +105,14 @@ export async function abandonChangeset(
   return row === undefined ? null : stored(row)
 }
 
-export async function activationSeq(db: Db, site: string): Promise<number> {
-  const [row] = await db.select({ seq: sites.activationSeq }).from(sites).where(eq(sites.id, site))
+export async function productionBase(
+  db: Db,
+  site: string,
+): Promise<{ readonly releaseId: string | null; readonly activationSeq: number }> {
+  const [row] = await db
+    .select({ releaseId: sites.releaseId, activationSeq: sites.activationSeq })
+    .from(sites)
+    .where(eq(sites.id, site))
   if (row === undefined) throw new Error(`the site ${site} has no row in its store`)
-  return row.seq
+  return row
 }

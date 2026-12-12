@@ -13,6 +13,7 @@ const CHILDREN = [
   `DELETE FROM schedules WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
   `DELETE FROM unpublishes WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
   `DELETE FROM redirects WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
+  `DELETE FROM production_changes WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
   `DELETE FROM entry_embeddings WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
   `DELETE FROM publications WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
   `DELETE FROM revision_tags WHERE site_id = ?1 AND revision_id IN (SELECT id FROM revisions WHERE site_id = ?1 AND entry_id = ?2) AND ${PURGED}`,

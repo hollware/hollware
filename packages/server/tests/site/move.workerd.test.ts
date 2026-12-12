@@ -122,6 +122,39 @@ describe('a site that moves from D1 to its SiteStore', () => {
     ]).toEqual([0, 1])
   })
 
+  it('carries the journal of what the site publishes, with no echo of the copy, and journals on in its SiteStore', async () => {
+    const { worker, site, token } = await siteInD1()
+    const listed = await op(worker, 'list_entries', token, { collection: 'blog', locale: 'en' })
+    const { entries } = await listed.json<{
+      entries: { id: string; slug: string; version: number }[]
+    }>()
+    const byslug = new Map(entries.map((entry) => [entry.slug, entry]))
+    const first = byslug.get('moved-first')
+    const third = byslug.get('moved-third')
+    await op(worker, 'move_entry', token, {
+      id: first?.id,
+      version: first?.version,
+      slug: 'renamed',
+    })
+    const journal = 'SELECT seq, subject FROM production_changes WHERE site_id = ?1 ORDER BY seq'
+    const held = (await env.DB.prepare(journal).bind(site).all()).results
+    await startMove(site)
+
+    await cron(worker)
+    await op(worker, 'publish', token, { id: third?.id, version: third?.version })
+
+    expect(held).toEqual([
+      { seq: 1, subject: 'entry' },
+      { seq: 2, subject: 'entry' },
+      { seq: 3, subject: 'redirect' },
+      { seq: 4, subject: 'entry' },
+    ])
+    expect((await object(site).prepare(journal).bind(site).all()).results).toEqual([
+      ...held,
+      { seq: 5, subject: 'entry' },
+    ])
+  })
+
   it('moves a pending review without a second event of it', async () => {
     const { worker, site, token } = await siteInD1()
     const listed = await op(worker, 'list_entries', token, { collection: 'blog', locale: 'en' })
@@ -257,12 +290,24 @@ describe('the copy that D1 keeps of a site moved to its SiteStore', () => {
   it('is retired by the cron once the site moved, and the site reads and writes on', async () => {
     const { worker, site, token } = await reviewed()
     await op(worker, 'create_changeset', token, { title: 'Planned' })
+    await env.DB.prepare(
+      "INSERT INTO releases (id, site_id, seq, kind, created_at, updated_at) VALUES (?1, ?2, 1, 'genesis', ?3, ?3)",
+    )
+      .bind(`rel_${site}`, site, '2026-12-12T00:00:00.000Z')
+      .run()
     const held = await countsIn(env.DB, site)
     await startMove(site)
 
     await cron(worker)
 
-    expect(held).toMatchObject({ entries: 3, revisions: 3, reviews: 3, outbox: 5, changesets: 1 })
+    expect(held).toMatchObject({
+      entries: 3,
+      revisions: 3,
+      reviews: 3,
+      outbox: 5,
+      changesets: 1,
+      releases: 1,
+    })
     expect(await countsIn(env.DB, site)).toEqual(none)
     expect(await countsIn(object(site), site)).toEqual(held)
     const found = await op(worker, 'search', token, { query: 'moved-first' })
@@ -302,7 +347,7 @@ describe('the copy that D1 keeps of a site moved to its SiteStore', () => {
       if (outcome === 'retired') break
     }
 
-    expect(outcomes.length).toBe(5)
+    expect(outcomes.length).toBe(6)
     expect(outcomes.at(-1)).toBe('retired')
     expect(await countsIn(env.DB, site)).toEqual(none)
   })

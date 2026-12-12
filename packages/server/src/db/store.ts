@@ -72,7 +72,7 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     createChangeset: (site, write) => changesets.createChangeset(database, clock, site, write),
     findChangeset: (site, id) => changesets.findChangeset(database, site, id),
     listChangesets: (site, query) => changesets.listChangesets(database, site, query),
-    activationSeq: (site) => changesets.activationSeq(database, site),
+    productionBase: (site) => changesets.productionBase(database, site),
     abandonChangeset: (site, id) => changesets.abandonChangeset(database, clock, site, id),
     findChangesetReview: (site, id) => changesetReviews.findChangesetReview(database, site, id),
     pendingChangesetReview: (site, changeset) =>

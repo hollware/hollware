@@ -138,7 +138,7 @@ describe('the approval of a ChangeSet', () => {
         status: 'approved',
         userId: asked.requestedBy,
         note: null,
-        base: { generation, activationSeq },
+        base: { generation, releaseId: null, activationSeq },
       })
 
     const excluded = world.approver.approveReview({ id: asked.id, exclude: [pagos.id] })

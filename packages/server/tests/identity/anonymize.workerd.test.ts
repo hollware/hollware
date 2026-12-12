@@ -23,6 +23,8 @@ const TRACES = {
   changesets: 'SELECT count(*) FROM changesets WHERE site_id = ?1 AND actor_user_id = ?2',
   requested: 'SELECT count(*) FROM reviews WHERE site_id = ?1 AND requested_by = ?2',
   decided: 'SELECT count(*) FROM reviews WHERE site_id = ?1 AND decided_by = ?2',
+  planRequested: 'SELECT count(*) FROM changeset_reviews WHERE site_id = ?1 AND requested_by = ?2',
+  planDecided: 'SELECT count(*) FROM changeset_reviews WHERE site_id = ?1 AND decided_by = ?2',
   comments: 'SELECT count(*) FROM review_comments WHERE site_id = ?1 AND author_id = ?2',
   changes: 'SELECT count(*) FROM site_changes WHERE site_id = ?1 AND actor_user_id = ?2',
   acted: 'SELECT count(*) FROM audit_log WHERE site_id = ?1 AND actor_user_id = ?2',
@@ -30,6 +32,7 @@ const TRACES = {
     "SELECT count(*) FROM audit_log WHERE site_id = ?1 AND target_type = 'user' AND target_id = ?2",
   assets: 'SELECT count(*) FROM assets WHERE site_id = ?1 AND created_by = ?2',
   purges: 'SELECT count(*) FROM entry_purges WHERE site_id = ?1 AND purged_by = ?2',
+  releases: 'SELECT count(*) FROM releases WHERE site_id = ?1 AND created_by = ?2',
   tokens: 'SELECT count(*) FROM tokens WHERE site_id = ?1 AND user_id = ?2',
   invitations: 'SELECT count(*) FROM invitations WHERE site_id = ?1 AND user_id = ?2',
 }
@@ -139,7 +142,7 @@ describe('the anonymization of a former member', () => {
       version: updated.entry?.version ?? 0,
     })
     await as.commentReview({ id: asked.review?.id ?? '', body: 'Ana comments.' })
-    await as.createChangeset({ title: 'Ana plans' })
+    const plan = (await as.createChangeset({ title: 'Ana plans' })).changeset.id
     const theirs = await world.agent.createDraft({
       collection: 'blog',
       locale: 'en',
@@ -159,6 +162,14 @@ describe('the anonymization of a former member', () => {
     await as.rejectReview({ id: toDecide.review?.id ?? '', reason: 'Not yet.' })
     const entry = created.entry?.id ?? ''
     await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, created_at, updated_at)
+          VALUES (?1, ?2, ?3, 1, 'a-hash', 'pending', ?4, ?5, ?5)`,
+      ).bind(newId('rvw'), site, plan, ana.userId, NOW),
+      env.DB.prepare(
+        `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, decided_by, decided_at, decision, base_activation_seq, created_at, updated_at)
+          VALUES (?1, ?2, ?3, 1, 'a-hash', 'approved', ?4, ?5, ?6, 1, 0, ?6, ?6)`,
+      ).bind(newId('rvw'), site, plan, owner, ana.userId, NOW),
       env.DB.prepare(
         `INSERT INTO schedules (id, site_id, entry_id, scheduled_at, version, acknowledged, actor_kind, actor_user_id, actor_token_id, actor_meta, created_at, updated_at)
           VALUES (?1, ?2, ?3, ?4, 1, '[]', 'user', ?5, NULL, '{"name":"Claude Code"}', ?4, ?4)`,
@@ -182,6 +193,9 @@ describe('the anonymization of a former member', () => {
       env.DB.prepare(
         "INSERT INTO entry_purges (id, site_id, entry_id, purged_by, created_at, updated_at) VALUES (?1, ?2, 'ent_gone', ?3, ?4, ?4)",
       ).bind(newId('prg'), site, ana.userId, NOW),
+      env.DB.prepare(
+        "INSERT INTO releases (id, site_id, seq, previous_id, kind, created_by, created_at, updated_at) VALUES (?1, ?2, 2, 'rel_genesis', 'rollback', ?3, ?4, ?4)",
+      ).bind(newId('rel'), site, ana.userId, NOW),
     ])
     const markdown = () =>
       env.DB.prepare(
@@ -230,12 +244,15 @@ describe('the anonymization of a former member', () => {
       changesets: 1,
       requested: 1,
       decided: 1,
+      planRequested: 1,
+      planDecided: 1,
       comments: 1,
       changes: 1,
       acted: 1,
       named: 0,
       assets: 1,
       purges: 1,
+      releases: 1,
       tokens: 1,
       invitations: 1,
     })
@@ -557,6 +574,79 @@ describe('the anonymization of a former member', () => {
         .bind(site, ivy.userId)
         .first('label'),
     ).toBe('Former member')
+  })
+
+  it('keeps the person while the old D1 copy names them only as who made a release', async () => {
+    const world = await newWorld(env.DB, 'anonymize-release')
+    const site = world.tenant.key
+    const kai = await seedPerson('Kai Releaser', [world])
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO releases (id, site_id, seq, kind, created_at, updated_at) VALUES (?1, ?2, 1, 'genesis', ?3, ?3)",
+      ).bind(`rel_genesis_${site}`, site, NOW),
+      env.DB.prepare(
+        "INSERT INTO releases (id, site_id, seq, previous_id, kind, created_by, created_at, updated_at) VALUES (?1, ?2, 2, ?3, 'rollback', ?4, ?5, ?5)",
+      ).bind(`rel_back_${site}`, site, `rel_genesis_${site}`, kai.userId, NOW),
+    ])
+    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
+    const stub = env.SITES.get(env.SITES.idFromName(site))
+    const object = siteDb(env, 'site', site)
+    await moveSite(env.DB, { content: object, putSite: (row) => stub.putSite(row) }, site)
+    await leaves(site, world.tenant.userId, kai.userId)
+
+    const outcome = await anonymizePerson(env, {
+      site,
+      placement: 'site',
+      userId: kai.userId,
+      now: NOW,
+    })
+
+    expect(outcome).toBe('anonymized')
+    expect(
+      await object
+        .prepare('SELECT created_by FROM releases WHERE site_id = ?1 AND seq = 2')
+        .bind(site)
+        .first('created_by'),
+    ).toBe(FORMER_PERSON)
+    expect(
+      await env.DB.prepare('SELECT name FROM users WHERE id = ?1').bind(kai.userId).first('name'),
+    ).toBe('Kai Releaser')
+  })
+
+  it('keeps the person while the old D1 copy names them only in the review of a ChangeSet', async () => {
+    const world = await newWorld(env.DB, 'anonymize-changeset-review')
+    const site = world.tenant.key
+    const lu = await seedPerson('Lu Reviewer', [world])
+    const plan = (await world.agent.createChangeset({ title: 'Owner plans' })).changeset.id
+    await env.DB.prepare(
+      `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, created_at, updated_at)
+        VALUES (?1, ?2, ?3, 1, 'a-hash', 'pending', ?4, ?5, ?5)`,
+    )
+      .bind(newId('rvw'), site, plan, lu.userId, NOW)
+      .run()
+    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
+    const stub = env.SITES.get(env.SITES.idFromName(site))
+    const object = siteDb(env, 'site', site)
+    await moveSite(env.DB, { content: object, putSite: (row) => stub.putSite(row) }, site)
+    await leaves(site, world.tenant.userId, lu.userId)
+
+    const outcome = await anonymizePerson(env, {
+      site,
+      placement: 'site',
+      userId: lu.userId,
+      now: NOW,
+    })
+
+    expect(outcome).toBe('anonymized')
+    expect(
+      await object
+        .prepare('SELECT requested_by FROM changeset_reviews WHERE site_id = ?1')
+        .bind(site)
+        .first('requested_by'),
+    ).toBe(FORMER_PERSON)
+    expect(
+      await env.DB.prepare('SELECT name FROM users WHERE id = ?1').bind(lu.userId).first('name'),
+    ).toBe('Lu Reviewer')
   })
 
   it('keeps the person while the old D1 copy names them only as who opened a ChangeSet in the admin', async () => {
