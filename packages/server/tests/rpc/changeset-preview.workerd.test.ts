@@ -8,7 +8,6 @@ import { previewGrantsOf } from '../../src/preview/grants.ts'
 import { dropExpired } from '../../src/identity/store.ts'
 import { connect } from '../../src/db/d1.ts'
 import { createPreviewRpc, createRpc } from '../../src/rpc/index.ts'
-import { ALL_IN_D1 } from '../../src/site/content.ts'
 import { newHelp } from '../ops/help.ts'
 import { agent, warmUpComark } from '../ops/support.ts'
 
@@ -63,14 +62,17 @@ async function previewWorld(label: string, { secret = SECRET }: { secret?: strin
     },
     handlers,
     clock: world.time.clock,
-    placement: ALL_IN_D1,
     log: () => {},
   }
-  const rpcEnv = { DB: env.DB, HOLLWARE_SECRET: secret }
+  const rpcEnv = { DB: env.DB, SITES: env.SITES, HOLLWARE_SECRET: secret }
   const preview = createPreviewRpc(deps, rpcEnv)
   const published = createRpc(deps, rpcEnv)
-  const unsigned = createPreviewRpc(deps, { DB: env.DB })
-  const short = createPreviewRpc(deps, { DB: env.DB, HOLLWARE_SECRET: 'c'.repeat(31) })
+  const unsigned = createPreviewRpc(deps, { DB: env.DB, SITES: env.SITES })
+  const short = createPreviewRpc(deps, {
+    DB: env.DB,
+    SITES: env.SITES,
+    HOLLWARE_SECRET: 'c'.repeat(31),
+  })
   const site = world.tenant.key
   const ticketOf = async (path?: string) => {
     const made = await minter.previewChangeset({ id, ...(path === undefined ? {} : { path }) })

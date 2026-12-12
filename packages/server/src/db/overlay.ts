@@ -14,7 +14,7 @@ import type { Db } from './d1.ts'
 import { isUniqueViolation } from './errors.ts'
 import { seenIn } from './reads.ts'
 import { entryFields, revisionFields, tagsOf, toEntry, toRevision } from './rows.ts'
-import { changesetItems, changesets, entries, revisions } from './schema.ts'
+import { changesetItems, changesets, entries, revisions } from './site-schema.ts'
 import { tooLarge } from './size.ts'
 import { distinctTags, insertTags, revisionRow, valuesOf } from './statements.ts'
 

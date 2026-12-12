@@ -3,11 +3,6 @@ import { connect, type D1Like } from './d1.ts'
 import { People } from './people.ts'
 import * as reads from './reads.ts'
 
-export interface StoreOptions {
-  readonly clock?: Clock
-  readonly people?: D1Like
-}
-
 type ReviewRequest = Parameters<ContentStore['requestReview']>[1]
 
 export type SiteContent = Omit<ContentStore, 'requestReview'> & {
@@ -223,8 +218,4 @@ export function withPeople(store: SiteContent, db: D1Like): ContentStore {
       return named
     },
   }
-}
-
-export function createD1Store(db: D1Like, options: StoreOptions = {}): ContentStore {
-  return withPeople(createSiteStore(db, options), options.people ?? db)
 }

@@ -2,6 +2,8 @@ import { newId } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
+import { routed } from './support/store.ts'
+
 const NOW = '2026-10-13T00:00:00.000Z'
 
 interface Row {
@@ -25,29 +27,31 @@ const DRAFT: Row = {
 async function insert(row: Row): Promise<string> {
   const site = `site-${crypto.randomUUID()}`
   const revision = newId('rev')
+  const db = routed(env.DB, site)
   try {
-    await env.DB.batch([
-      env.DB.prepare('INSERT INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)').bind(
-        site,
-        NOW,
-      ),
-      env.DB.prepare(
-        `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version,
+    await db.batch([
+      db
+        .prepare('INSERT INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)')
+        .bind(site, NOW),
+      db
+        .prepare(
+          `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version,
           head_rev, published_rev, published_at, published_sort_key, scheduled_at, created_at,
           updated_at)
           VALUES (?1, ?2, 'posts', 'en', 'hello', 'hello', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)`,
-      ).bind(
-        newId('ent'),
-        site,
-        row.status,
-        row.version,
-        revision,
-        row.published_rev === null ? null : revision,
-        row.published_at,
-        row.published_sort_key,
-        row.scheduled_at,
-        NOW,
-      ),
+        )
+        .bind(
+          newId('ent'),
+          site,
+          row.status,
+          row.version,
+          revision,
+          row.published_rev === null ? null : revision,
+          row.published_at,
+          row.published_sort_key,
+          row.scheduled_at,
+          NOW,
+        ),
     ])
     return 'ok'
   } catch (error) {

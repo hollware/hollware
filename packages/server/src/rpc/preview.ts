@@ -44,7 +44,7 @@ async function stillCurrent(
   site: string,
   target: PreviewTarget,
 ): Promise<void> {
-  const store = contentStore(env, deps.placement(site), { clock: deps.clock })
+  const store = contentStore(env, { clock: deps.clock })
   if ('entry' in target) {
     if ((await store.findEntryById(site, target.entry, 'head')) === null) {
       throw refused(`The entry ${target.entry} is no longer there.`)

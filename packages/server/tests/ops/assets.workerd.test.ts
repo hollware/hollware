@@ -15,9 +15,10 @@ import { handlers } from '../../src/ops/index.ts'
 import { createRpc } from '../../src/rpc/index.ts'
 import type { ImageConverter, ImageInfo, Media } from '../../src/ports.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
+import { siteDb } from '../../src/site/content.ts'
+import { contentDb } from '../support/store.ts'
 import { agent, blogPost, warmUpComark } from './support.ts'
 import { createPost, newWorld, publishPost, type World } from './world.ts'
-import { testPlacement } from '../support/store.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -74,8 +75,8 @@ function mediaWith(
   return {
     files: r2Files(env.MEDIA),
     images,
-    catalog: d1Catalog(env.DB),
-    uploads: d1Uploads(env.DB),
+    catalog: d1Catalog(contentDb()),
+    uploads: d1Uploads(contentDb()),
     baseUrl: 'https://cms.example.com/assets/',
     download,
   }
@@ -83,7 +84,14 @@ function mediaWith(
 
 const withMedia = (context: OperationContext, media: Media | null): OperationContext => ({
   ...context,
-  media,
+  media:
+    media === null
+      ? null
+      : {
+          ...media,
+          catalog: d1Catalog(siteDb(env, context.site.key)),
+          uploads: d1Uploads(siteDb(env, context.site.key)),
+        },
 })
 
 async function stored(key: string): Promise<Uint8Array | null> {
@@ -92,7 +100,8 @@ async function stored(key: string): Promise<Uint8Array | null> {
 }
 
 async function rows(site: string): Promise<number> {
-  const row = await env.DB.prepare('SELECT count(*) AS n FROM assets WHERE site_id = ?')
+  const row = await siteDb(env, site)
+    .prepare('SELECT count(*) AS n FROM assets WHERE site_id = ?')
     .bind(site)
     .first<{ n: number }>()
   return row?.n ?? 0
@@ -231,11 +240,12 @@ describe('upload_asset', () => {
     const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', PNG_SMALL))]
       .map((byte) => byte.toString(16).padStart(2, '0'))
       .join('')
-    await env.DB.prepare(
-      `INSERT INTO assets (id, site_id, sha256, format, width, height, bytes, original_format,
+    await legacy.db
+      .prepare(
+        `INSERT INTO assets (id, site_id, sha256, format, width, height, bytes, original_format,
          original_bytes, alt, filename, created_by, created_at, updated_at)
        VALUES (?1, ?2, ?3, 'image/png', 1, 1, 8, 'image/png', ?4, 'Old', 'old.png', ?5, ?6, ?6)`,
-    )
+      )
       .bind(
         `ast_${sha.slice(0, 26)}`,
         legacy.tenant.key,
@@ -602,8 +612,12 @@ describe('update_asset', () => {
     )
     expect([updated.outcome, updated.asset?.alt]).toEqual(['updated', 'The new alt'])
     expect([unchanged.outcome, theirs.outcome]).toEqual(['unchanged', 'not_found'])
-    expect(await d1Catalog(env.DB).updateAlt(other.tenant.key, id, 'Stolen')).toBe(null)
-    expect((await d1Catalog(env.DB).byId(world.tenant.key, id))?.alt).toBe('The new alt')
+    expect(
+      await d1Catalog(siteDb(env, other.tenant.key)).updateAlt(other.tenant.key, id, 'Stolen'),
+    ).toBe(null)
+    expect((await d1Catalog(siteDb(env, world.tenant.key)).byId(world.tenant.key, id))?.alt).toBe(
+      'The new alt',
+    )
     expect(read.entry?.html).toContain('alt="The new alt"')
     expect(read.entry?.html).toContain('alt="Its own"')
   })
@@ -632,7 +646,9 @@ describe('update_asset', () => {
     await expect(updateAsset({ id, alt: 'Changed by an author' }, author)).rejects.toThrow(
       'takes content:publish',
     )
-    expect((await d1Catalog(env.DB).byId(world.tenant.key, id))?.alt).toBe('A first alt')
+    expect((await d1Catalog(siteDb(env, world.tenant.key)).byId(world.tenant.key, id))?.alt).toBe(
+      'A first alt',
+    )
   })
 })
 
@@ -754,7 +770,6 @@ describe('asset references in reads', () => {
     const rpcOf = (candidate?: () => Promise<{ entry: string }>) =>
       createRpc(
         {
-          placement: testPlacement,
           sites: new Map([[world.tenant.key, world.tenant.site]]),
           handlers,
           clock: world.time.clock,
@@ -823,7 +838,8 @@ describe('upload_asset of a video or a PDF', () => {
     expect(asked).toEqual([])
     expect(await stored(`sites/${world.tenant.key}/${id}`)).toEqual(PDF)
     expect(await stored(`originals/${world.tenant.key}/${id}`)).toBeNull()
-    const row = await env.DB.prepare('SELECT sha256 FROM assets WHERE id = ?')
+    const row = await world.db
+      .prepare('SELECT sha256 FROM assets WHERE id = ?')
       .bind(id)
       .first<{ sha256: string }>()
     expect(row?.sha256).toBe(PDF_SHA256)

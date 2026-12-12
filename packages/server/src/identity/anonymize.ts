@@ -1,6 +1,6 @@
 import { FORMER_PERSON, newId } from '@hollware/core'
 
-import { siteDb, type ContentBindings, type Placement } from '../site/content.ts'
+import { siteDb, type ContentBindings } from '../site/content.ts'
 
 const FORMER = `'${FORMER_PERSON}'`
 
@@ -38,23 +38,6 @@ const JOBS_CANCEL = `UPDATE activation_jobs SET state = 'cancelled', updated_at 
 const UPLOADS_EXPIRE = `UPDATE uploads SET created_by = ${FORMER}, expires_at = ?3, updated_at = ?3
   WHERE site_id = ?1 AND created_by = ?2`
 
-const UNNAMED_TOKEN = [
-  'revisions',
-  'publications',
-  'schedules',
-  'unpublishes',
-  'changesets',
-  'activation_jobs',
-]
-  .map(
-    (table) =>
-      `NOT EXISTS (SELECT 1 FROM ${table} WHERE site_id = tokens.site_id AND actor_token_id = tokens.id)`,
-  )
-  .join(' AND ')
-
-const TOKENS_REVOKE = `UPDATE tokens SET label = 'Former member', revoked_at = coalesce(revoked_at, ?3), updated_at = ?3
-  WHERE site_id = ?1 AND user_id = ?2 AND ${OPEN}`
-
 const IN_D1 = [
   `UPDATE site_changes SET actor_user_id = ${FORMER}, actor_meta = NULL WHERE site_id = ?1 AND actor_user_id = ?2 AND ${OPEN}`,
   `UPDATE audit_log SET actor_user_id = ${FORMER}, actor_token_id = NULL, actor_meta = NULL, ip_hash = NULL,
@@ -62,7 +45,7 @@ const IN_D1 = [
     WHERE site_id = ?1 AND actor_user_id = ?2 AND ${OPEN}`,
   `UPDATE audit_log SET target_id = ${FORMER} WHERE site_id = ?1 AND target_type = 'user' AND target_id = ?2 AND ${OPEN}`,
   `DELETE FROM invitations WHERE site_id = ?1 AND user_id = ?2 AND ${OPEN}`,
-  `DELETE FROM tokens WHERE site_id = ?1 AND user_id = ?2 AND ${OPEN} AND ${UNNAMED_TOKEN}`,
+  `DELETE FROM tokens WHERE site_id = ?1 AND user_id = ?2 AND ${OPEN}`,
   `DELETE FROM agent_grants WHERE site_id = ?1 AND user_id = ?2 AND ${OPEN}`,
 ]
 
@@ -71,19 +54,6 @@ const GONE = [
   'tokens WHERE user_id = ?1',
   'agent_grants WHERE user_id = ?1',
   'invitations WHERE user_id = ?1',
-  'revisions WHERE actor_user_id = ?1',
-  'publications WHERE actor_user_id = ?1',
-  'schedules WHERE actor_user_id = ?1',
-  'unpublishes WHERE actor_user_id = ?1',
-  'changesets WHERE actor_user_id = ?1',
-  'activation_jobs WHERE actor_user_id = ?1',
-  'changeset_reviews WHERE requested_by = ?1 OR decided_by = ?1',
-  'releases WHERE created_by = ?1',
-  'reviews WHERE requested_by = ?1 OR decided_by = ?1',
-  'review_comments WHERE author_id = ?1',
-  'assets WHERE created_by = ?1',
-  'entry_purges WHERE purged_by = ?1',
-  'uploads WHERE created_by = ?1',
   'site_changes WHERE actor_user_id = ?1',
   'audit_log WHERE actor_user_id = ?1',
   "audit_log WHERE target_type = 'user' AND target_id = ?1",
@@ -122,7 +92,6 @@ export async function anonymizePerson(
   env: ContentBindings,
   input: {
     readonly site: string
-    readonly placement: Placement
     readonly userId: string
     readonly now: string
   },
@@ -143,7 +112,7 @@ export async function anonymizePerson(
     )
     .bind(input.now)
     .run()
-  const content = siteDb(env, input.placement, input.site)
+  const content = siteDb(env, input.site)
   await content.batch([
     content.prepare(OPENS).bind(input.site, input.userId, newId('anm'), input.now),
     content.prepare(JOBS_CANCEL).bind(input.site, input.userId, input.now),
@@ -154,7 +123,6 @@ export async function anonymizePerson(
   await db.batch([
     db.prepare(OPENS).bind(input.site, input.userId, newId('anm'), input.now),
     ...IN_D1.map((statement) => db.prepare(statement).bind(input.site, input.userId)),
-    db.prepare(TOKENS_REVOKE).bind(input.site, input.userId, input.now),
     db.prepare(CLOSES).bind(input.site, input.userId),
   ])
   await db.batch(EVERYWHERE.map((statement) => db.prepare(statement).bind(input.userId)))

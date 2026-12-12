@@ -75,7 +75,7 @@ export function opsCalls(deps: OpsDeps): OpsCalls {
     const check = await checkPersonalToken(env.DB, token, {
       sites: deps.siteKeys,
       now: deps.clock.now(),
-      contentOf: (site) => siteDb(env, deps.placement(site), site),
+      contentOf: (site) => siteDb(env, site),
     })
     if (!check.ok) {
       deps.log({ kind: 'auth_refused', requestId, reason: check.reason })

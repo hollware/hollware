@@ -69,7 +69,7 @@ export async function newHelp(
   const owner = await newTenant(env.DB, label)
   const tenant = { ...owner, site: helpSite(owner.key, url, more) }
   const time = fixedClock(START)
-  const plain = await storeOf(env.DB, owner.key, time.clock)
+  const plain = storeOf(env.DB, time.clock)
   const store = wrap(plain)
   const context = (options: Partial<ContextOptions> = {}, over: ContentStore = store) =>
     contextFor(tenant, over, { clock: time.clock, ...options })

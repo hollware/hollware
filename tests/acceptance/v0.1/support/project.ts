@@ -2,6 +2,7 @@ import {
   chmodSync,
   cpSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -9,6 +10,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { query, type Row } from '../../../../packages/cli/src/d1.ts'
 import { createWranglerRunner, findWrangler } from '../../../../packages/cli/src/wrangler.ts'
 import {
@@ -39,6 +41,7 @@ export interface Project {
   readonly scratch: string
   hollware(...args: string[]): Promise<CommandResult>
   query(sql: string): Promise<Row[][]>
+  siteQuery(sql: string): Row[][]
   writeSecret(name: string, content: string): string
   start(options?: {
     readonly hostname?: 'localhost'
@@ -50,6 +53,18 @@ export interface Project {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function siteStoreOf(directory: string): string {
+  const objects = join(directory, '.wrangler', 'state', 'v3', 'do')
+  const files = readdirSync(objects, { recursive: true, encoding: 'utf8' }).filter(
+    (path) => path.includes('SiteStore') && /[0-9a-f]{64}\.sqlite$/.test(path),
+  )
+  const [file] = files
+  if (file === undefined || files.length !== 1) {
+    throw new Error(`${objects} holds ${files.length} SiteStores, not one`)
+  }
+  return join(objects, file)
 }
 
 function pointAtMigrations(directory: string, rateLimited: boolean): void {
@@ -91,6 +106,23 @@ export function createProject(options: { readonly rateLimited?: boolean } = {}):
     hollware: (...args) =>
       runProcess({ command: cli.command, args: [...cli.args, ...args], cwd: directory, env }),
     query: (sql) => query(createWranglerRunner(directory), 'DB', 'local', sql),
+    siteQuery: (sql) => {
+      const database = new DatabaseSync(siteStoreOf(directory), { readOnly: true })
+      try {
+        return sql
+          .split(';')
+          .map((statement) => statement.trim())
+          .filter((statement) => statement !== '')
+          .map((statement) =>
+            database
+              .prepare(statement)
+              .all()
+              .map((row) => ({ ...row })),
+          )
+      } finally {
+        database.close()
+      }
+    },
     writeSecret: (name, content) => {
       const path = join(scratch, name)
       writeFileSync(path, content, { mode: 0o600 })

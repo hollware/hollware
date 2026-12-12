@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 
-import { createD1Store } from '../../src/db/index.ts'
 import { MAX_ROW_BYTES } from '../../src/limits.ts'
 import type { Actor, NewRevision } from '../../src/ports.ts'
 import {
@@ -14,7 +13,7 @@ import {
   siteKey,
   VERDICT,
 } from './support.ts'
-import { contentDb } from '../support/store.ts'
+import { contentDb, sqlStore } from '../support/store.ts'
 
 const content = contentDb()
 
@@ -28,7 +27,7 @@ const HELLO = { collection: 'blog', locale: 'en', slug: 'hello' }
 
 async function setup() {
   const owner = await seedOwner(content, siteKey('size'))
-  const store = createD1Store(content, { clock: fixedClock(NOW).clock })
+  const store = sqlStore(content, { clock: fixedClock(NOW).clock })
   const revision = (overrides: Partial<NewRevision> = {}) => newRevision(owner.actor, overrides)
   return { owner, store, revision }
 }

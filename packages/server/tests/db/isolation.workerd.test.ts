@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { createD1Store } from '../../src/db/index.ts'
 import type { Actor } from '../../src/ports.ts'
 import { seedSite, type SeededEntry, type SeededSite } from '../support/sites.ts'
 import { fixedClock, newRevision } from './support.ts'
-import { contentDb } from '../support/store.ts'
+import { contentDb, sqlStore } from '../support/store.ts'
 
 const content = contentDb()
 
@@ -47,7 +46,7 @@ async function seedPair(callerIs: 'home' | 'stranger') {
     other,
     mine: entriesOf(caller),
     theirs: entriesOf(other),
-    store: createD1Store(content, { clock: fixedClock(NOW).clock }),
+    store: sqlStore(content, { clock: fixedClock(NOW).clock }),
   }
 }
 

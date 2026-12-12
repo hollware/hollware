@@ -1,9 +1,9 @@
 import { CHUNKER_VERSION, COMARK_VERSION, newId, PIPELINE_VERSION } from '@hollware/core'
-import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { dueWork, type DueWork } from '../../src/site/tick.ts'
 import { seedSite, type SeededSite } from '../support/sites.ts'
+import { contentDb } from '../support/store.ts'
 
 const NOW = new Date('2026-12-10T12:00:00.000Z')
 const MODEL = '@cf/test/embedder'
@@ -19,9 +19,10 @@ const IDLE: DueWork = {
   activations: false,
 }
 
+const db = contentDb()
+
 async function idleSite(): Promise<SeededSite> {
-  const seeded = await seedSite(env.DB, `tick-${crypto.randomUUID().slice(0, 8)}`)
-  const db = env.DB
+  const seeded = await seedSite(db, `tick-${crypto.randomUUID().slice(0, 8)}`)
   await db.batch([
     db
       .prepare('UPDATE revisions SET pipeline_version = ?1, comark_version = ?2 WHERE site_id = ?3')
@@ -50,7 +51,8 @@ async function idleSite(): Promise<SeededSite> {
 }
 
 const run = (query: string, ...params: unknown[]) =>
-  env.DB.prepare(query)
+  db
+    .prepare(query)
     .bind(...params)
     .run()
 
@@ -300,7 +302,7 @@ describe('the work a site has due when the cron ticks', () => {
     const seeded = await idleSite()
     await change(seeded)
 
-    expect(await dueWork(env.DB, { site: seeded.site, now: NOW, model: MODEL })).toEqual({
+    expect(await dueWork(db, { site: seeded.site, now: NOW, model: MODEL })).toEqual({
       ...IDLE,
       ...due,
     })
@@ -310,7 +312,7 @@ describe('the work a site has due when the cron ticks', () => {
     const seeded = await idleSite()
     await run('DELETE FROM entry_embeddings WHERE site_id = ?1', seeded.site)
 
-    expect(await dueWork(env.DB, { site: seeded.site, now: NOW, model: null })).toEqual(IDLE)
+    expect(await dueWork(db, { site: seeded.site, now: NOW, model: null })).toEqual(IDLE)
   })
 
   it('finds nothing due for another site', async () => {
@@ -327,6 +329,6 @@ describe('the work a site has due when the cron ticks', () => {
     await orphan(seeded)
     const other = await idleSite()
 
-    expect(await dueWork(env.DB, { site: other.site, now: NOW, model: MODEL })).toEqual(IDLE)
+    expect(await dueWork(db, { site: other.site, now: NOW, model: MODEL })).toEqual(IDLE)
   })
 })

@@ -3,6 +3,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { seedSite } from './support/sites.ts'
+import { routed } from './support/store.ts'
 
 const TABLES = ['entries', 'revisions', 'revision_tags', 'publications', 'tokens'] as const
 
@@ -10,7 +11,8 @@ async function rowsPerTable(site: string): Promise<Record<string, number>> {
   const counts: Record<string, number> = {}
   for (const table of TABLES) {
     counts[table] =
-      (await env.DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE site_id = ?`)
+      (await routed(env.DB, site)
+        .prepare(`SELECT count(*) AS n FROM ${table} WHERE site_id = ?`)
         .bind(site)
         .first<number>('n')) ?? 0
   }
@@ -33,11 +35,12 @@ describe('seedSite', () => {
     expect(stranger.entries.map((entry) => entry.id)).not.toEqual(
       home.entries.map((entry) => entry.id),
     )
-    const { results } = await env.DB.prepare(
-      `SELECT e.slug, e.status, e.published_rev = e.head_rev AS live, count(p.id) AS publications
+    const { results } = await routed(env.DB, stranger.site)
+      .prepare(
+        `SELECT e.slug, e.status, e.published_rev = e.head_rev AS live, count(p.id) AS publications
         FROM entries e LEFT JOIN publications p ON p.entry_id = e.id AND p.site_id = e.site_id
         WHERE e.site_id = ? GROUP BY e.id ORDER BY e.slug`,
-    )
+      )
       .bind(stranger.site)
       .all()
     expect(results).toEqual([

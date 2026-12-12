@@ -1,6 +1,8 @@
 import { generatePersonalToken, hashPersonalToken, newId } from '@hollware/core'
+import { env } from 'cloudflare:workers'
 
 import { contentFixture } from '../../../../tests/fixtures/content.ts'
+import { routed } from './store.ts'
 
 export interface SeededEntry {
   readonly id: string
@@ -34,7 +36,8 @@ const VERDICT = JSON.stringify({
   contractsHash: 'seed',
 })
 
-export async function seedSite(db: D1Database, site: string): Promise<SeededSite> {
+export async function seedSite(d1: D1Database, site: string): Promise<SeededSite> {
+  const db = d1 === env.DB ? routed(d1, site) : d1
   const now = new Date().toISOString()
   const userId = newId('usr')
   const tokenId = newId('tok')

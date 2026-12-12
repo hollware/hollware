@@ -1,7 +1,7 @@
 import { newId } from '@hollware/core'
 import { and, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm'
 import type { Db } from './d1.ts'
-import { deliveries, outbox } from './schema.ts'
+import { deliveries, outbox } from './site-schema.ts'
 
 export interface StoredEvent {
   readonly id: string

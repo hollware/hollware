@@ -3,7 +3,7 @@ import { and, desc, eq, isNotNull, ne, sql } from 'drizzle-orm'
 import type { Clock, StoredChangesetReview } from '../ports.ts'
 import type { Db } from './d1.ts'
 import { isUniqueViolation } from './errors.ts'
-import { changesetReviews, changesets, sites } from './schema.ts'
+import { changesetReviews, changesets, sites } from './site-schema.ts'
 import { valuesOf } from './statements.ts'
 
 type Row = typeof changesetReviews.$inferSelect

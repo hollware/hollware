@@ -29,7 +29,7 @@ export const START = '2026-10-13T10:00:00.000Z'
 export async function newWorld(db: D1Database, label: string): Promise<World> {
   const tenant = await newTenant(db, label)
   const time = fixedClock(START)
-  const store = await storeOf(db, tenant.key, time.clock)
+  const store = storeOf(db, time.clock)
   const context = (options: Partial<ContextOptions> = {}, over: ContentStore = store) =>
     contextFor(tenant, over, { clock: time.clock, ...options })
   return {

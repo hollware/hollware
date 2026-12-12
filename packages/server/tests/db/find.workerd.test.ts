@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { createD1Store } from '../../src/db/index.ts'
 import { idFactory, insertEntries, seedOwner, siteKey } from './support.ts'
-import { contentDb } from '../support/store.ts'
+import { contentDb, sqlStore } from '../support/store.ts'
 
 const content = contentDb()
 
@@ -53,7 +52,7 @@ describe('findEntry and findEntryById', () => {
         ],
       },
     ])
-    const store = createD1Store(content)
+    const store = sqlStore(content)
 
     const byKey = await store.findEntry(owner.site, BLOG, 'head')
     const byId = await store.findEntryById(owner.site, id('ent_a'), 'head')
@@ -136,7 +135,7 @@ describe('findEntry and findEntryById', () => {
         published: { revision: id('rev_1'), sortKey: '2026-10-01', at: '2026-10-01T08:00:00.000Z' },
       },
     ])
-    const store = createD1Store(content)
+    const store = sqlStore(content)
 
     const head = await store.findEntry(owner.site, BLOG, 'head')
     const published = await store.findEntry(owner.site, BLOG, 'published')
@@ -164,7 +163,7 @@ describe('findEntry and findEntryById', () => {
     await insertEntries(content, owner, [
       { id: id('ent_a'), ...BLOG, updatedAt: '2026-10-12T10:00:00.000Z' },
     ])
-    const store = createD1Store(content)
+    const store = sqlStore(content)
 
     expect(await store.findEntry(owner.site, BLOG, 'published')).toBeNull()
     expect(await store.findEntryById(owner.site, id('ent_a'), 'published')).toBeNull()
@@ -177,7 +176,7 @@ describe('findEntry and findEntryById', () => {
     await insertEntries(content, owner, [
       { id: id('ent_a'), ...BLOG, updatedAt: '2026-10-12T10:00:00.000Z' },
     ])
-    const store = createD1Store(content)
+    const store = sqlStore(content)
 
     expect(await store.findEntry(owner.site, { ...BLOG, collection: 'docs' }, 'head')).toBeNull()
     expect(await store.findEntry(owner.site, { ...BLOG, locale: 'es' }, 'head')).toBeNull()
@@ -206,7 +205,7 @@ describe('findEntry and findEntryById', () => {
         revisions: [{ id: id('rev_b'), tags: [] }],
       },
     ])
-    const store = createD1Store(content)
+    const store = sqlStore(content)
 
     expect((await store.findEntry(owner.site, BLOG, 'head'))?.revision.tags).toEqual([
       'Alpha',
@@ -304,7 +303,7 @@ describe('listTranslations', () => {
         updatedAt: '2026-10-12T10:00:00.000Z',
       },
     ])
-    return { owner, id, store: createD1Store(content) }
+    return { owner, id, store: sqlStore(content) }
   }
 
   it('lists every entry of the group in the head view, one per locale in order of locale, with its head revision', async () => {

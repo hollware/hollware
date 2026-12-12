@@ -1,20 +1,27 @@
-import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vite-plus/test'
 
 import { SITE_MIGRATIONS } from '../src/site/migrations.ts'
-import { BOTH_STORES, SITE_TABLES } from '../src/site/tables.ts'
 import {
-  isFence,
+  describedSite,
   migratedD1,
+  migratedSite,
   siteObjects,
-  siteSchemaFromD1,
+  siteSchemaOfD1,
+  tableShapes,
   withoutForeignKeysOutside,
 } from './support/site-schema.ts'
 
-it('builds in a site the tables, indexes and triggers of the site that the D1 migrations leave', () => {
-  const site = new DatabaseSync(':memory:')
-  for (const statements of SITE_MIGRATIONS) for (const statement of statements) site.exec(statement)
-  expect(siteObjects(site)).toEqual(siteSchemaFromD1())
+const KEPT_IN_D1_UNTIL = 16
+
+it('builds in a site, with the migrations of a site that D1 shared, the tables, indexes and triggers of the site that D1 held before it dropped them', () => {
+  expect(siteObjects(migratedSite(KEPT_IN_D1_UNTIL))).toEqual(
+    siteSchemaOfD1(migratedD1('0064_d1_without_content.sql')),
+  )
+})
+
+it('builds in a site, with all its migrations, the tables, columns, indexes, keys and checks of src/db/site-schema.ts', async () => {
+  expect(SITE_MIGRATIONS.length).toBeGreaterThan(KEPT_IN_D1_UNTIL)
+  expect(tableShapes(migratedSite())).toEqual(tableShapes(await describedSite()))
 })
 
 it('keeps the foreign keys to the tables of the site, and drops the others', () => {
@@ -38,28 +45,8 @@ it('keeps the foreign keys to the tables of the site, and drops the others', () 
   )
 })
 
-it('fences in D1 the inserts, updates and deletes of every table of the site but those both stores keep, and nothing in the object', () => {
-  const site = new DatabaseSync(':memory:')
-  for (const statements of SITE_MIGRATIONS) for (const statement of statements) site.exec(statement)
-  const fences = siteObjects(migratedD1()).filter(isFence)
-
-  expect(fences.map((fence) => fence.name).sort()).toEqual(
-    SITE_TABLES.filter((table) => !BOTH_STORES.includes(table) && table !== 'entries_fts')
-      .flatMap((table) => [
-        `${table}_delete_fence`,
-        `${table}_insert_fence`,
-        `${table}_update_fence`,
-      ])
-      .sort(),
-  )
-  expect(siteObjects(site).filter(isFence)).toEqual([])
-})
-
 it('journals in a SiteStore that a move left moving once it builds the journal, and in no other', () => {
-  const site = new DatabaseSync(':memory:')
-  for (const statements of SITE_MIGRATIONS.slice(0, 9)) {
-    for (const statement of statements) site.exec(statement)
-  }
+  const site = migratedSite(9)
   site.exec(
     "INSERT INTO sites (id, created_at, updated_at, store) VALUES ('moved', 'now', 'now', 'moving')",
   )

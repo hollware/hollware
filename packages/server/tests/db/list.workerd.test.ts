@@ -2,7 +2,6 @@ import { HollwareError } from '@hollware/core'
 import { describe, expect, it } from 'vitest'
 
 import { encodeCursor } from '../../src/db/cursor.ts'
-import { createD1Store } from '../../src/db/index.ts'
 import type { ContentStore, ListQuery } from '../../src/ports.ts'
 import {
   idFactory,
@@ -12,7 +11,7 @@ import {
   siteKey,
   type EntrySpec,
 } from './support.ts'
-import { contentDb } from '../support/store.ts'
+import { contentDb, sqlStore } from '../support/store.ts'
 
 const content = contentDb()
 
@@ -89,7 +88,7 @@ describe('listEntries in the head view', () => {
   it('lists newest first by updated_at and then id, a page at a time, cutting through every tie', async () => {
     const owner = await seedOwner(content, siteKey('list-head'))
     await insertEntries(content, owner, headEntries(idFactory()))
-    const store = createD1Store(content)
+    const store = sqlStore(content)
     const query: ListQuery = { collection: 'blog', view: 'head', limit: 2 }
 
     expect(await allPages(store, owner.site, query)).toEqual([
@@ -108,7 +107,7 @@ describe('listEntries in the head view', () => {
   it('has a next cursor only when there is more: a last page that is exactly full has none', async () => {
     const owner = await seedOwner(content, siteKey('list-full'))
     await insertEntries(content, owner, headEntries(idFactory()))
-    const store = createD1Store(content)
+    const store = sqlStore(content)
     const query: ListQuery = { collection: 'blog', view: 'head', limit: 7 }
 
     expect(await allPages(store, owner.site, query)).toEqual([
@@ -127,7 +126,7 @@ describe('listEntries in the head view', () => {
   it('answers an empty page, with no cursor, for a collection without entries', async () => {
     const owner = await seedOwner(content, siteKey('list-empty'))
     await insertEntries(content, owner, headEntries(idFactory()))
-    const store = createD1Store(content)
+    const store = sqlStore(content)
 
     expect(
       await slugsOf(store, owner.site, { collection: 'docs', view: 'head', limit: 10 }),
@@ -156,7 +155,7 @@ describe('listEntries in the head view', () => {
         ],
       },
     ])
-    const store = createD1Store(content)
+    const store = sqlStore(content)
 
     const page = await store.listEntries(owner.site, { collection: 'blog', view: 'head', limit: 5 })
 
@@ -198,7 +197,7 @@ describe('listEntries in the published view', () => {
   it('lists only published entries, newest sort key first and then id, cutting through every tie', async () => {
     const owner = await seedOwner(content, siteKey('list-published'))
     await insertEntries(content, owner, publishedEntries(idFactory()))
-    const store = createD1Store(content)
+    const store = sqlStore(content)
     const query: ListQuery = { collection: 'blog', view: 'published', limit: 2 }
 
     expect(await allPages(store, owner.site, query)).toEqual([
@@ -235,7 +234,7 @@ describe('listEntries in the published view', () => {
         published: { revision: id('rev_1'), sortKey: 'k1', at: T1 },
       },
     ])
-    const store = createD1Store(content)
+    const store = sqlStore(content)
 
     const page = await store.listEntries(owner.site, {
       collection: 'blog',
@@ -274,7 +273,7 @@ describe('listEntries in the published view', () => {
         .bind(owner.site),
       content.prepare('PRAGMA ignore_check_constraints = OFF'),
     ])
-    const store = createD1Store(content)
+    const store = sqlStore(content)
 
     await expect(
       store.listEntries(owner.site, { collection: 'blog', view: 'published', limit: 1 }),
@@ -327,7 +326,7 @@ describe('listEntries with filters', () => {
         published: { revision: id('rev_s'), sortKey: 'k3', at: T1 },
       },
     ])
-    return { owner, store: createD1Store(content) }
+    return { owner, store: sqlStore(content) }
   }
 
   it('filters by the tags of the revision of the view: the head one, or the published one', async () => {
@@ -394,7 +393,7 @@ describe('listEntries with input it refuses', () => {
     'refuses the limit %s as invalid_input, with a fix',
     async (limit) => {
       const owner = await seedOwner(content, siteKey('list-limit'))
-      const store = createD1Store(content)
+      const store = sqlStore(content)
 
       const error = await refusal(
         store.listEntries(owner.site, { collection: 'blog', view: 'head', limit }),
@@ -409,7 +408,7 @@ describe('listEntries with input it refuses', () => {
   it('refuses a cursor that no listing gave, and the cursor of the other view, as invalid_input', async () => {
     const owner = await seedOwner(content, siteKey('list-cursor'))
     await insertEntries(content, owner, headEntries(idFactory()))
-    const store = createD1Store(content)
+    const store = sqlStore(content)
     const head = await store.listEntries(owner.site, { collection: 'blog', view: 'head', limit: 1 })
 
     const garbage = await refusal(
@@ -449,7 +448,7 @@ describe('the statements of a listing', () => {
   it('read the id, frontmatter, word count and date of a revision and no other column of it: never the Markdown, the document or the verdict', async () => {
     const owner = await seedOwner(content, siteKey('list-sql'))
     const { db, prepared } = recordStatements(content)
-    const store = createD1Store(db)
+    const store = sqlStore(db)
     const after = (view: ListQuery['view']) => encodeCursor(view, { key: 'k', id: 'ent_z' })
     const queries: ListQuery[] = [
       { collection: 'blog', view: 'head', limit: 10 },
@@ -486,7 +485,7 @@ describe('the statements of a listing', () => {
   it('are these two, for the head view with a locale after a cursor and for the published view of a locale', async () => {
     const owner = await seedOwner(content, siteKey('list-pin'))
     const { db, prepared } = recordStatements(content)
-    const store = createD1Store(db)
+    const store = sqlStore(db)
 
     await store.listEntries(owner.site, {
       collection: 'blog',

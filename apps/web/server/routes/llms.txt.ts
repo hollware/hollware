@@ -4,7 +4,7 @@ import { markdownPathOf, ORIGIN } from '../../app/utils/pages'
 import { listedPages, type ListedPage } from '../utils/pages'
 
 const SUMMARY =
-  'An open-source headless CMS for the agent era, native to Cloudflare Workers. Agents write Markdown over MCP, contracts validate every write, D1 is the single source of truth, and sites read published content over Workers RPC.'
+  'An open-source headless CMS for the agent era, native to Cloudflare Workers. Agents write Markdown over MCP, contracts validate every write, each site keeps its content in its own SQLite Durable Object, and sites read published content over Workers RPC.'
 
 const PRODUCT = ['features', 'compare', 'install'] as const
 

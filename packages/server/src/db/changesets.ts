@@ -2,7 +2,7 @@ import { newId } from '@hollware/core'
 import { and, desc, eq, lt, or } from 'drizzle-orm'
 import type { Actor, Clock, StoredChangeset } from '../ports.ts'
 import type { Db } from './d1.ts'
-import { activationJobs, changesets, sites } from './schema.ts'
+import { activationJobs, changesets, sites } from './site-schema.ts'
 import { actorColumns } from './statements.ts'
 
 const COLUMNS = {

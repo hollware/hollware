@@ -14,6 +14,7 @@ import type { McpEndpoint } from '../../src/mcp/index.ts'
 import type { Handlers } from '../../src/ops/types.ts'
 import type { Clock } from '../../src/ports.ts'
 import { fakeHandlers, type Overrides, type Seen } from '../mcp/support.ts'
+import { siteSql } from '../support/store.ts'
 
 export const SITE_KEY = 'gateway-tests'
 
@@ -167,6 +168,7 @@ export function restoreLogs(): void {
 export function envWith(db: D1Database, publicUrl: unknown): HollwareEnv {
   return {
     DB: db,
+    SITES: env.SITES,
     OAUTH_KV: env.OAUTH_KV,
     ...JSON.parse(JSON.stringify({ HOLLWARE_PUBLIC_URL: publicUrl })),
   }
@@ -212,6 +214,28 @@ export async function defineSites(db: D1Database, config: HollwareConfig, now: s
       )
       .bind(now, ...keys),
   ])
+  for (const key of keys) {
+    const row = await db
+      .prepare(
+        'SELECT id, definition, version, deleted_at, created_at, updated_at FROM sites WHERE id = ?1',
+      )
+      .bind(key)
+      .first<Record<string, unknown>>()
+    await siteSql(key)
+      .prepare(
+        `INSERT INTO sites (id, definition, version, deleted_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (id) DO UPDATE SET definition = ?2, version = ?3, deleted_at = ?4, updated_at = ?6`,
+      )
+      .bind(
+        key,
+        row?.['definition'],
+        row?.['version'],
+        row?.['deleted_at'],
+        row?.['created_at'],
+        row?.['updated_at'],
+      )
+      .run()
+  }
 }
 
 export function boot(options: BootOptions = {}) {

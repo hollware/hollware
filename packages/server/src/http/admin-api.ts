@@ -34,7 +34,7 @@ import { purgeEntry } from '../db/purge.ts'
 import { previewGrantsOf } from '../preview/grants.ts'
 import { pageUrlOf } from '../ops/preview-entry.ts'
 import { enqueue } from '../events/run.ts'
-import { contentStore, siteDb, type PlacementOf } from '../site/content.ts'
+import { contentStore, siteDb } from '../site/content.ts'
 import { editorById, leavePresence, touchPresence } from '../db/presence.ts'
 import { collectionOfEntry } from '../ops/collections.ts'
 import { processFor } from '../ops/draft.ts'
@@ -82,7 +82,6 @@ export interface AdminApiOptions {
   readonly auth?: ResolvedAuth
   readonly sites: ReadonlySet<string>
   readonly site: (key: string) => ResolvedSite | undefined
-  readonly placement: PlacementOf
   readonly audit: (c: Context<GatewayEnv>, principal: RequestPrincipal) => Promise<AuditLogFor>
   readonly clock: Clock
   readonly oauth: (publicUrl: string) => OAuth
@@ -376,11 +375,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           )
         }
         const site = options.site(person.site)
-        const found = await contentStore(c.env, options.placement(person.site)).findEntryById(
-          person.site,
-          entryId,
-          'head',
-        )
+        const found = await contentStore(c.env).findEntryById(person.site, entryId, 'head')
         if (site === undefined || found === null) {
           return refused(
             'This site has no such entry.',
@@ -427,7 +422,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           )
         }
         const site = options.site(person.site)
-        const store = contentStore(c.env, options.placement(person.site))
+        const store = contentStore(c.env)
         const found = await store.findEntryById(person.site, entryId, 'head')
         if (site === undefined || found === null) {
           return refused(
@@ -466,7 +461,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
             clock: options.clock,
             client: null,
             requestId: crypto.randomUUID(),
-            media: mediaOfEnv(c.env, siteDb(c.env, options.placement(person.site), person.site)),
+            media: mediaOfEnv(c.env, siteDb(c.env, person.site)),
             reader: true,
           },
           {
@@ -500,11 +495,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           await leavePresence(c.env.DB, place)
           return json({ editors: [] })
         }
-        const found = await contentStore(c.env, options.placement(person.site)).findEntryById(
-          person.site,
-          entryId,
-          'head',
-        )
+        const found = await contentStore(c.env).findEntryById(person.site, entryId, 'head')
         if (found === null) {
           return refused(
             'This site has no such entry.',
@@ -818,7 +809,6 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         }
         const outcome = await anonymizePerson(c.env, {
           site: person.site,
-          placement: options.placement(person.site),
           userId,
           now: options.clock.now().toISOString(),
         })
@@ -1036,16 +1026,12 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
       async (c, person, note) => {
         const id = c.req.param('id') ?? ''
         note.target = { type: 'entry', id }
-        const outcome = await purgeEntry(
-          siteDb(c.env, options.placement(person.site), person.site),
-          c.env.DB,
-          {
-            site: person.site,
-            entryId: id,
-            purgedBy: person.userId,
-            now: options.clock.now().toISOString(),
-          },
-        )
+        const outcome = await purgeEntry(siteDb(c.env, person.site), c.env.DB, {
+          site: person.site,
+          entryId: id,
+          purgedBy: person.userId,
+          now: options.clock.now().toISOString(),
+        })
         if (outcome === 'not_found') {
           return refused('This site has no entry with that id.', 'Pick an entry of its trash.', 404)
         }
@@ -1103,10 +1089,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
   app.get(
     '/v1/admin/agents/deliveries',
     admin(null, async (c, person) =>
-      agentsApi.agentDeliveries(
-        siteDb(c.env, options.placement(person.site), person.site),
-        person.site,
-      ),
+      agentsApi.agentDeliveries(siteDb(c.env, person.site), person.site),
     ),
   )
 
@@ -1122,7 +1105,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
     '/v1/admin/deliveries',
     admin(null, async (c, person) => {
       const rows = await failedDeliveries(
-        connect(siteDb(c.env, options.placement(person.site), person.site)),
+        connect(siteDb(c.env, person.site)),
         person.site,
         DELIVERIES_PAGE,
       )
@@ -1135,7 +1118,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
     admin('event.retry', async (c, person, note) => {
       const id = c.req.param('id') ?? ''
       note.target = { type: 'event', id }
-      const db = connect(siteDb(c.env, options.placement(person.site), person.site))
+      const db = connect(siteDb(c.env, person.site))
       if (!(await sendAgain(db, person.site, id, options.clock.now().toISOString()))) {
         return refused(
           'This site has no event with a delivery that failed under that id.',

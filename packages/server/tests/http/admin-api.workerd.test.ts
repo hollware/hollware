@@ -5,6 +5,7 @@ import { connect } from '../../src/db/d1.ts'
 import { createInvitation, redeemInvitation } from '../../src/identity/store.ts'
 import { seedToken } from '../auth/support.ts'
 import { insertEntries } from '../db/support.ts'
+import { routed } from '../support/store.ts'
 import { adminPerson, adminToken, call } from './admin-session.ts'
 import { boot, CONFIG, NOW, OTHER_SITE_KEY, SITE_KEY } from './support.ts'
 import manifest from '../../package.json' with { type: 'json' }
@@ -332,15 +333,17 @@ describe("the admin's own routes", () => {
     const editor = await adminToken(worker, 'editor')
     const unique = crypto.randomUUID().replaceAll('-', '').slice(0, 20).toUpperCase()
     const [trashed, live] = [`ent_${unique}TRASH1`, `ent_${unique}LIVE01`]
+    const content = routed(env.DB, SITE_KEY)
     await insertEntries(
-      env.DB,
+      content,
       { site: SITE_KEY, actor: { kind: 'user', userId: owner.userId, tokenId: null, meta: null } },
       [
         { id: trashed, slug: `trashed-${unique.toLowerCase()}`, updatedAt: NOW },
         { id: live, slug: `live-${unique.toLowerCase()}`, updatedAt: NOW },
       ],
     )
-    await env.DB.prepare('UPDATE entries SET deleted_at = ?1 WHERE id = ?2')
+    await content
+      .prepare('UPDATE entries SET deleted_at = ?1 WHERE id = ?2')
       .bind(NOW, trashed)
       .run()
 
@@ -350,7 +353,8 @@ describe("the admin's own routes", () => {
       await call(worker, owner.access, `/v1/admin/entries/${trashed}/purge`, {}),
       await call(worker, owner.access, `/v1/admin/entries/${trashed}/purge`, {}),
     ]
-    const rows = await env.DB.prepare('SELECT id FROM entries WHERE id IN (?1, ?2) ORDER BY id')
+    const rows = await content
+      .prepare('SELECT id FROM entries WHERE id IN (?1, ?2) ORDER BY id')
       .bind(trashed, live)
       .all<{ id: string }>()
     const audit = await env.DB.prepare(
@@ -404,27 +408,33 @@ describe("the admin's own routes", () => {
       payload: string,
       abandoned: string | null,
     ) =>
-      env.DB.prepare(
-        'INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, abandoned_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?6, ?6)',
-      ).bind(id, site, kind, kind === 'site.changed' ? null : 'ent_1', payload, NOW, abandoned)
+      routed(env.DB, site)
+        .prepare(
+          'INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, abandoned_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?6, ?6)',
+        )
+        .bind(id, site, kind, kind === 'site.changed' ? null : 'ent_1', payload, NOW, abandoned)
     const delivery = (id: string, site: string, deliveredAt: string | null) =>
-      env.DB.prepare(
-        "INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, delivered_at, last_error, created_at, updated_at) VALUES (?1, ?2, ?3, 'webhook:site', 6, ?4, ?5, ?6, ?6)",
-      ).bind(
-        `dlv_${id.slice(4)}`,
-        site,
-        id,
-        deliveredAt,
-        deliveredAt === null ? 'the webhook site answered 500' : null,
-        NOW,
-      )
+      routed(env.DB, site)
+        .prepare(
+          "INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, delivered_at, last_error, created_at, updated_at) VALUES (?1, ?2, ?3, 'webhook:site', 6, ?4, ?5, ?6, ?6)",
+        )
+        .bind(
+          `dlv_${id.slice(4)}`,
+          site,
+          id,
+          deliveredAt,
+          deliveredAt === null ? 'the webhook site answered 500' : null,
+          NOW,
+        )
     await worker.ready()
-    await env.DB.batch([
+    await routed(env.DB, SITE_KEY).batch([
       event(failed, SITE_KEY, 'entry.published', entry, NOW),
       event(delivered, SITE_KEY, 'site.changed', '{}', null),
-      event(foreign, OTHER_SITE_KEY, 'site.changed', '{}', NOW),
       delivery(failed, SITE_KEY, null),
       delivery(delivered, SITE_KEY, NOW),
+    ])
+    await routed(env.DB, OTHER_SITE_KEY).batch([
+      event(foreign, OTHER_SITE_KEY, 'site.changed', '{}', NOW),
       delivery(foreign, OTHER_SITE_KEY, null),
     ])
 
@@ -436,7 +446,8 @@ describe("the admin's own routes", () => {
       await call(worker, owner, `/v1/admin/events/${delivered}/retry`, {}),
       await call(worker, owner, `/v1/admin/events/${foreign}/retry`, {}),
     ]
-    const row = await env.DB.prepare('SELECT sent_at, abandoned_at FROM outbox WHERE id = ?1')
+    const row = await routed(env.DB, SITE_KEY)
+      .prepare('SELECT sent_at, abandoned_at FROM outbox WHERE id = ?1')
       .bind(failed)
       .first()
 

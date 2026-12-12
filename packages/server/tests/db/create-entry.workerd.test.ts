@@ -1,7 +1,6 @@
 import { isId } from '@hollware/core'
 import { describe, expect, it } from 'vitest'
 
-import { createD1Store } from '../../src/db/index.ts'
 import type { Actor, ContentStore, EntryView } from '../../src/ports.ts'
 import {
   countRows,
@@ -13,7 +12,7 @@ import {
   storedTags,
   VERDICT,
 } from './support.ts'
-import { contentDb } from '../support/store.ts'
+import { contentDb, sqlStore } from '../support/store.ts'
 
 const content = contentDb()
 
@@ -31,7 +30,7 @@ async function created(answer: ReturnType<ContentStore['createEntry']>): Promise
 describe('createEntry', () => {
   it('saves a draft at version 1 with its first revision, its tags and its actor', async () => {
     const owner = await seedOwner(content, siteKey('create'))
-    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
+    const store = sqlStore(content, { clock: fixedClock(NOW).clock })
     const markdown = '---\ntitle: Hello\n---\n\nHello world\n'
 
     const result = await store.createEntry(owner.site, {
@@ -138,7 +137,7 @@ describe('createEntry', () => {
 
   it('records an actor that is a user with no token, and one that is an OAuth client', async () => {
     const owner = await seedOwner(content, siteKey('create-actor'))
-    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
+    const store = sqlStore(content, { clock: fixedClock(NOW).clock })
     const user: Actor = { kind: 'user', userId: owner.actor.userId, tokenId: null, meta: null }
     const client: Actor = {
       kind: 'oauth_client',
@@ -179,7 +178,7 @@ describe('createEntry', () => {
 
   it('keeps the Markdown byte for byte, the odd characters included', async () => {
     const owner = await seedOwner(content, siteKey('create-bytes'))
-    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
+    const store = sqlStore(content, { clock: fixedClock(NOW).clock })
     const markdown =
       '\uFEFF---\r\ntitle: Diseño 🚀\r\n---\r\n\r\nUna línea con espacios al final   \r\n\r\n\r\n'
 
@@ -202,7 +201,7 @@ describe('createEntry', () => {
 
   it('writes each tag once, sorted, however the revision listed them', async () => {
     const owner = await seedOwner(content, siteKey('create-tags'))
-    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
+    const store = sqlStore(content, { clock: fixedClock(NOW).clock })
 
     const { revision } = await created(
       store.createEntry(owner.site, {
@@ -218,7 +217,7 @@ describe('createEntry', () => {
 
   it('keeps tags that need escaping in SQL and in JSON', async () => {
     const owner = await seedOwner(content, siteKey('create-escape'))
-    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
+    const store = sqlStore(content, { clock: fixedClock(NOW).clock })
 
     const { revision } = await created(
       store.createEntry(owner.site, {
@@ -238,7 +237,7 @@ describe('createEntry', () => {
 
   it('saves 150 tags, in as many statements as the limit of bound values needs', async () => {
     const owner = await seedOwner(content, siteKey('create-150'))
-    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
+    const store = sqlStore(content, { clock: fixedClock(NOW).clock })
     const tags = Array.from({ length: 150 }, (_, i) => `tag-${String(i).padStart(3, '0')}`)
 
     const { revision } = await created(
@@ -256,7 +255,7 @@ describe('createEntry', () => {
 
   it('writes the entry, its revision and its tags in one batch: a revision that fails leaves no entry', async () => {
     const owner = await seedOwner(content, siteKey('create-atomic'))
-    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
+    const store = sqlStore(content, { clock: fixedClock(NOW).clock })
 
     await expect(
       store.createEntry(owner.site, {
@@ -275,7 +274,7 @@ describe('createEntry', () => {
 describe('createEntry for a slug or a translation that is taken', () => {
   it('answers taken by the entry that holds the slug, and writes nothing', async () => {
     const owner = await seedOwner(content, siteKey('create-slug'))
-    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
+    const store = sqlStore(content, { clock: fixedClock(NOW).clock })
     const first = await created(
       store.createEntry(owner.site, {
         ...HELLO,
@@ -301,7 +300,7 @@ describe('createEntry for a slug or a translation that is taken', () => {
 
   it('answers taken by the entry that holds the translation, and writes nothing', async () => {
     const owner = await seedOwner(content, siteKey('create-group'))
-    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
+    const store = sqlStore(content, { clock: fixedClock(NOW).clock })
     const first = await created(
       store.createEntry(owner.site, {
         ...HELLO,
@@ -325,7 +324,7 @@ describe('createEntry for a slug or a translation that is taken', () => {
 
   it('reports the slug first when it and the translation are both taken, by different entries', async () => {
     const owner = await seedOwner(content, siteKey('create-both'))
-    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
+    const store = sqlStore(content, { clock: fixedClock(NOW).clock })
     const bySlug = await created(
       store.createEntry(owner.site, {
         ...HELLO,
@@ -353,7 +352,7 @@ describe('createEntry for a slug or a translation that is taken', () => {
 
   it('lets the same slug, or the same translation group, live in another locale or collection, and entries with no group share none', async () => {
     const owner = await seedOwner(content, siteKey('create-free'))
-    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
+    const store = sqlStore(content, { clock: fixedClock(NOW).clock })
     const make = (
       ref: { collection: string; locale: string; slug: string },
       group: string | null,
@@ -379,7 +378,7 @@ describe('createEntry for a slug or a translation that is taken', () => {
 
   it('answers saved to one of two creates that race for a slug, and taken, by the winner, to the other', async () => {
     const owner = await seedOwner(content, siteKey('create-race'))
-    const store = createD1Store(content, { clock: fixedClock(NOW).clock })
+    const store = sqlStore(content, { clock: fixedClock(NOW).clock })
     const make = (markdown: string) =>
       store.createEntry(owner.site, {
         ...HELLO,

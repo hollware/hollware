@@ -2,6 +2,7 @@ import { is } from 'drizzle-orm'
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { describe, expect, it } from 'vite-plus/test'
 import * as schema from '../../packages/server/src/db/schema.ts'
+import * as siteSchema from '../../packages/server/src/db/site-schema.ts'
 import {
   exceptionValues,
   TABLES_WITHOUT_SHARED_COLUMNS,
@@ -64,12 +65,18 @@ function siteTable(name: string, overrides: Partial<SchemaTable> = {}): SchemaTa
   }
 }
 
-describe('D1 schema', () => {
+const tablesOf = (exported: Record<string, unknown>): SchemaTable[] =>
+  Object.values(exported)
+    .filter((value): value is SQLiteTable => is(value, SQLiteTable))
+    .map(describeTable)
+
+describe('D1 schema and SiteStore schema', () => {
   it('every table of the schema follows the shape and the site rules', () => {
-    const exported: unknown[] = Object.values(schema)
-    const tables = exported
-      .filter((value): value is SQLiteTable => is(value, SQLiteTable))
-      .map(describeTable)
+    const inD1 = tablesOf(schema)
+    const tables = [
+      ...inD1,
+      ...tablesOf(siteSchema).filter((table) => !inD1.some((one) => one.name === table.name)),
+    ]
     expect(tables.map((table) => table.name).sort()).toEqual([
       '_hollware_meta',
       'activation_jobs',

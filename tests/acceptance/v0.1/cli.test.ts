@@ -78,52 +78,21 @@ describe('AC-0.1-10: migrations', () => {
     ])
   })
 
-  it('leaves the triggers that keep revisions, their tags, publications, the production journal and releases append-only', async () => {
-    const [rows] = await project.query(
-      "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name NOT LIKE '%content_version%' AND name NOT LIKE '%activation_seq%' AND name NOT GLOB '*_fence' ORDER BY name",
+  it('leaves the triggers that keep the activity log and the changes of the structure append-only, and no content in D1', async () => {
+    const [triggers, tables] = await project.query(
+      "SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name; SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('entries', 'revisions', 'revision_tags', 'publications')",
     )
 
-    expect(rows?.map((row) => row['name'])).toEqual([
-      'assets_immutable',
-      'assets_no_delete',
-      'audit_log_immutable',
-      'audit_log_no_delete',
-      'audit_log_no_replace',
-      'changeset_items_generation_delete',
-      'changeset_items_generation_insert',
-      'changeset_items_generation_update',
-      'changesets_abandon_reviews',
-      'entries_fts_publication',
-      'entries_fts_removal',
-      'entries_production_change',
-      'entries_published_translation',
-      'entries_trash_generation',
-      'entry_purges_immutable',
-      'entry_purges_no_delete',
-      'production_changes_immutable',
-      'production_changes_no_delete',
-      'production_changes_no_replace',
-      'publications_immutable',
-      'publications_no_delete',
-      'publications_no_replace',
-      'redirects_production_change_delete',
-      'redirects_production_change_insert',
-      'redirects_production_change_update',
-      'releases_immutable',
-      'releases_no_delete',
-      'releases_no_replace',
-      'reviews_close_items',
-      'reviews_decided_event',
-      'reviews_requested_event',
-      'revision_tags_immutable',
-      'revision_tags_no_delete',
-      'revision_tags_no_replace',
-      'revisions_immutable',
-      'revisions_no_delete',
-      'revisions_no_replace',
-      'site_changes_immutable',
-      'site_changes_no_delete',
-      'site_changes_no_replace',
+    expect([triggers?.map((row) => row['name']), tables]).toEqual([
+      [
+        'audit_log_immutable',
+        'audit_log_no_delete',
+        'audit_log_no_replace',
+        'site_changes_immutable',
+        'site_changes_no_delete',
+        'site_changes_no_replace',
+      ],
+      [],
     ])
   })
 })
@@ -269,7 +238,7 @@ describe('AC-0.1-16: init and tokens', () => {
         'Drafts: 0 created, 0 updated, 10 unchanged.',
         '',
       ])
-      const [entries, groups, tags, revisions] = await project.query(
+      const [entries, groups, tags, revisions] = project.siteQuery(
         [
           "SELECT locale, count(*) AS n, max(version) AS version, min(status) AS status FROM entries WHERE site_id = 'playground' GROUP BY locale ORDER BY locale",
           "SELECT count(DISTINCT translation_group) AS n FROM entries WHERE site_id = 'playground'",

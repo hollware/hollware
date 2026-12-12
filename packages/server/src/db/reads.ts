@@ -39,7 +39,7 @@ import {
   redirects,
   revisions,
   revisionTags,
-} from './schema.ts'
+} from './site-schema.ts'
 
 const publishedOnly = sql`${entries.status} = 'published'`
 

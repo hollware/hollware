@@ -148,7 +148,7 @@ async function writeAsAnAgent(agent: Agent, slug: string, group: string) {
     head['revision'],
     fixedMarkdown,
   ])
-  const [revisions] = await project.query(
+  const [revisions] = project.siteQuery(
     `SELECT count(*) AS n FROM revisions WHERE entry_id = '${String(id)}'`,
   )
   expect(revisions).toEqual([{ n: 2 }])

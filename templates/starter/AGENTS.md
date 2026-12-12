@@ -1,7 +1,8 @@
 # AGENTS.md
 
-This is a Hollware project: a headless CMS on Cloudflare Workers. The content and the structure
-of the sites live in D1; this repository holds only the Worker.
+This is a Hollware project: a headless CMS on Cloudflare Workers. The content of each site lives
+in its SiteStore, a Durable Object, and its structure and people in D1; this repository holds only
+the Worker.
 
 - The structure of a site (its collections, the JSON Schema of their frontmatter, routes, rules,
   style guides) is data: read it with `get_structure`, change it with `update_site` or

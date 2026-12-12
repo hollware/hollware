@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { createD1Store } from '../../src/db/index.ts'
 import type { PublishWrite } from '../../src/ports.ts'
 import { seedSite, type SeededEntry, type SeededSite } from '../support/sites.ts'
 import { fixedClock, VERDICT } from './support.ts'
-import { contentDb } from '../support/store.ts'
+import { contentDb, sqlStore } from '../support/store.ts'
 
 const content = contentDb()
 
@@ -14,7 +13,7 @@ async function seeded() {
   const site = await seedSite(content, `group-${crypto.randomUUID()}`)
   const [english, , draft] = site.entries
   if (english === undefined || draft === undefined) throw new Error('seedSite changed')
-  return { site, english, draft, store: createD1Store(content, { clock: fixedClock(NOW).clock }) }
+  return { site, english, draft, store: sqlStore(content, { clock: fixedClock(NOW).clock }) }
 }
 
 function write(site: SeededSite, entry: SeededEntry, expectedVersion = 1): PublishWrite {

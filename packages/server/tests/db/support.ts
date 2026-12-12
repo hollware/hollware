@@ -1,7 +1,7 @@
 import { newId } from '@hollware/core'
 import type { Verdict } from '@hollware/core'
 
-import type { D1Like } from '../../src/db/index.ts'
+import type { D1Like } from '../../src/db/d1.ts'
 import type { Actor, Clock, NewRevision } from '../../src/ports.ts'
 
 export function siteKey(label: string): string {

@@ -7,9 +7,6 @@ import type { Actor, Clock } from './ports.ts'
 import { connect } from './db/d1.ts'
 import { contentStore, siteDb } from './site/content.ts'
 import { dueWork } from './site/tick.ts'
-import { moveSite } from './site/move.ts'
-import { retireCopy, sitesWithACopy } from './site/retire.ts'
-import type { SiteRow } from './site/object.ts'
 import { dropExpired } from './identity/store.ts'
 import { createAuditLog, dropExpiredLines, systemActor, type AuditActor } from './audit/log.ts'
 import type { DeliveryDeps } from './events/deliver.ts'
@@ -59,43 +56,8 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
     )
     return value ?? undefined
   }
-  const moveSites = async (env: HollwareEnv) => {
-    const { results } = await env.DB.prepare("SELECT id FROM sites WHERE store = 'moving'").all<{
-      id: string
-    }>()
-    for (const { id } of results) {
-      await Promise.resolve()
-        .then(() => {
-          const { SITES } = env
-          if (SITES === undefined) {
-            throw new Error('A site moves to its SiteStore, and this Worker binds no SITES')
-          }
-          const stub = SITES.get(SITES.idFromName(id))
-          const target = {
-            content: siteDb(env, 'site', id),
-            putSite: (row: SiteRow) => stub.putSite(row),
-          }
-          return moveSite(env.DB, target, id)
-        })
-        .then(
-          (outcome) => writeLog({ kind: 'site_move', site: id, outcome }),
-          (error: unknown) =>
-            writeLog({ kind: 'site_move_failed', site: id, message: String(error) }),
-        )
-    }
-    if (results.length > 0) await refresh(env.DB, { force: true })
-  }
-  const retireCopies = async (env: HollwareEnv) => {
-    for (const id of await sitesWithACopy(env.DB)) {
-      await retireCopy(env.DB, id).then(
-        (outcome) => writeLog({ kind: 'site_copy_retired', site: id, outcome }),
-        (error: unknown) =>
-          writeLog({ kind: 'site_copy_retire_failed', site: id, message: String(error) }),
-      )
-    }
-  }
   const deliveryDeps = (env: HollwareEnv, site: ResolvedSite): DeliveryDeps => ({
-    db: connect(siteDb(env, registry.placement(site.key), site.key)),
+    db: connect(siteDb(env, site.key)),
     people: connect(env.DB),
     site,
     clock,
@@ -115,7 +77,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
       const each = async (site: ResolvedSite) => {
         const due = {
           site,
-          store: contentStore(env, registry.placement(site.key), { clock }),
+          store: contentStore(env, { clock }),
           handlers,
           clock,
           log: writeLog,
@@ -132,7 +94,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
               log: writeLog,
             }),
         }
-        const content = siteDb(env, registry.placement(site.key), site.key)
+        const content = siteDb(env, site.key)
         const semantic = semanticOfEnv(env)
         const work = await dueWork(content, {
           site: site.key,
@@ -188,10 +150,6 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
             writeLog({ kind: 'cron_failed', site: null, message: String(error) })
           })
           await refresh(env.DB)
-          await moveSites(env)
-          await retireCopies(env).catch((error: unknown) => {
-            writeLog({ kind: 'cron_failed', site: null, message: String(error) })
-          })
           for (const site of sites.values()) {
             await each(site).catch((error: unknown) => {
               writeLog({ kind: 'cron_failed', site: site.key, message: String(error) })
@@ -214,12 +172,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         const requestId = `queue_${crypto.randomUUID()}`
         writeLog({ kind: 'event_abandoned', requestId, site: site.key, event })
         if (site.agents.length > 0) {
-          await failAgentRuns(
-            connect(siteDb(env, registry.placement(site.key), site.key)),
-            clock,
-            site.key,
-            event,
-          )
+          await failAgentRuns(connect(siteDb(env, site.key)), clock, site.key, event)
         }
         await createAuditLog({
           db: env.DB,

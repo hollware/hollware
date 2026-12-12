@@ -4,11 +4,10 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { anonymizePerson, formerPeople } from '../../src/identity/anonymize.ts'
 import { removeMember } from '../../src/identity/people.ts'
-import { siteDb } from '../../src/site/content.ts'
-import { moveSite } from '../../src/site/move.ts'
-import { retireCopy } from '../../src/site/retire.ts'
 import { agent, ALL_SCOPES, blogPost, warmUpComark } from '../ops/support.ts'
 import { newWorld, type World } from '../ops/world.ts'
+import { siteDb } from '../../src/site/content.ts'
+import { routed } from '../support/store.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -39,9 +38,10 @@ const TRACES = {
 }
 
 async function tracesOf(site: string, userId: string): Promise<Record<string, number>> {
-  const counts = await env.DB.batch<Record<string, number>>(
+  const db = routed(env.DB, site)
+  const counts = await db.batch<Record<string, number>>(
     Object.values(TRACES).map((sql) =>
-      env.DB.prepare(sql.replace('count(*)', 'count(*) AS n')).bind(site, userId),
+      db.prepare(sql.replace('count(*)', 'count(*) AS n')).bind(site, userId),
     ),
   )
   return Object.fromEntries(
@@ -162,56 +162,78 @@ describe('the anonymization of a former member', () => {
     })
     await as.rejectReview({ id: toDecide.review?.id ?? '', reason: 'Not yet.' })
     const entry = created.entry?.id ?? ''
-    await env.DB.batch([
-      env.DB.prepare(
-        `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, created_at, updated_at)
+    await routed(env.DB, site).batch([
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, created_at, updated_at)
           VALUES (?1, ?2, ?3, 1, 'a-hash', 'pending', ?4, ?5, ?5)`,
-      ).bind(newId('rvw'), site, plan, ana.userId, NOW),
-      env.DB.prepare(
-        `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, decided_by, decided_at, decision, base_activation_seq, created_at, updated_at)
+        )
+        .bind(newId('rvw'), site, plan, ana.userId, NOW),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, decided_by, decided_at, decision, base_activation_seq, created_at, updated_at)
           VALUES (?1, ?2, ?3, 1, 'a-hash', 'approved', ?4, ?5, ?6, 1, 0, ?6, ?6)`,
-      ).bind(newId('rvw'), site, plan, owner, ana.userId, NOW),
-      env.DB.prepare(
-        `INSERT INTO schedules (id, site_id, entry_id, scheduled_at, version, acknowledged, actor_kind, actor_user_id, actor_token_id, actor_meta, created_at, updated_at)
+        )
+        .bind(newId('rvw'), site, plan, owner, ana.userId, NOW),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO schedules (id, site_id, entry_id, scheduled_at, version, acknowledged, actor_kind, actor_user_id, actor_token_id, actor_meta, created_at, updated_at)
           VALUES (?1, ?2, ?3, ?4, 1, '[]', 'user', ?5, NULL, '{"name":"Claude Code"}', ?4, ?4)`,
-      ).bind(newId('sch'), site, entry, NOW, ana.userId),
-      env.DB.prepare(
-        `INSERT INTO unpublishes (id, site_id, entry_id, unpublish_at, actor_kind, actor_user_id, actor_token_id, actor_meta, created_at, updated_at)
+        )
+        .bind(newId('sch'), site, entry, NOW, ana.userId),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO unpublishes (id, site_id, entry_id, unpublish_at, actor_kind, actor_user_id, actor_token_id, actor_meta, created_at, updated_at)
           VALUES (?1, ?2, ?3, ?4, 'user', ?5, NULL, '{"name":"Claude Code"}', ?4, ?4)`,
-      ).bind(newId('unp'), site, entry, NOW, ana.userId),
-      env.DB.prepare(
-        `INSERT INTO site_changes (id, site_id, version, actor_user_id, actor_meta, created_at, updated_at)
+        )
+        .bind(newId('unp'), site, entry, NOW, ana.userId),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO site_changes (id, site_id, version, actor_user_id, actor_meta, created_at, updated_at)
           VALUES (?1, ?2, 7, ?3, '{"name":"Claude Code"}', ?4, ?4)`,
-      ).bind(newId('sit'), site, ana.userId, NOW),
-      env.DB.prepare(
-        `INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, actor_user_id, actor_meta, detail, ip_hash, created_at, updated_at)
+        )
+        .bind(newId('sit'), site, ana.userId, NOW),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, actor_user_id, actor_meta, detail, ip_hash, created_at, updated_at)
           VALUES (?1, ?2, 'token.create', 'ok', 'user', ?3, '{"name":"Claude Code"}', '{"kind":"personal","label":"Ana at home"}', 'a-hash', ?4, ?4)`,
-      ).bind(newId('aud'), site, ana.userId, NOW),
-      env.DB.prepare(
-        `INSERT INTO assets (id, site_id, sha256, format, width, height, bytes, widths, original_format, original_bytes, alt, filename, created_by, created_at, updated_at)
+        )
+        .bind(newId('aud'), site, ana.userId, NOW),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO assets (id, site_id, sha256, format, width, height, bytes, widths, original_format, original_bytes, alt, filename, created_by, created_at, updated_at)
           VALUES (?1, ?2, ?3, 'image/webp', 640, 480, 1234, '[640]', 'image/png', 2345, 'A diagram', 'diagram.png', ?4, ?5, ?5)`,
-      ).bind(newId('ast'), site, 'd'.repeat(64), ana.userId, NOW),
-      env.DB.prepare(
-        "INSERT INTO entry_purges (id, site_id, entry_id, purged_by, created_at, updated_at) VALUES (?1, ?2, 'ent_gone', ?3, ?4, ?4)",
-      ).bind(newId('prg'), site, ana.userId, NOW),
-      env.DB.prepare(
-        "INSERT INTO releases (id, site_id, seq, previous_id, kind, created_by, created_at, updated_at) VALUES (?1, ?2, 2, 'rel_genesis', 'rollback', ?3, ?4, ?4)",
-      ).bind(newId('rel'), site, ana.userId, NOW),
-      env.DB.prepare(
-        `INSERT INTO activation_jobs (id, site_id, changeset_id, key, run_at, state, write, actor_kind, actor_user_id, actor_meta, created_at, updated_at)
+        )
+        .bind(newId('ast'), site, 'd'.repeat(64), ana.userId, NOW),
+      routed(env.DB, site)
+        .prepare(
+          "INSERT INTO entry_purges (id, site_id, entry_id, purged_by, created_at, updated_at) VALUES (?1, ?2, 'ent_gone', ?3, ?4, ?4)",
+        )
+        .bind(newId('prg'), site, ana.userId, NOW),
+      routed(env.DB, site)
+        .prepare(
+          "INSERT INTO releases (id, site_id, seq, previous_id, kind, created_by, created_at, updated_at) VALUES (?1, ?2, 2, 'rel_genesis', 'rollback', ?3, ?4, ?4)",
+        )
+        .bind(newId('rel'), site, ana.userId, NOW),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO activation_jobs (id, site_id, changeset_id, key, run_at, state, write, actor_kind, actor_user_id, actor_meta, created_at, updated_at)
           VALUES (?1, ?2, ?3, 'k', ?4, 'scheduled', '{}', 'oauth_client', ?5, '{"name":"Claude Code"}', ?4, ?4)`,
-      ).bind(newId('ajb'), site, plan, NOW, ana.userId),
+        )
+        .bind(newId('ajb'), site, plan, NOW, ana.userId),
     ])
     const markdown = () =>
-      env.DB.prepare(
-        'SELECT markdown, actor_user_id, actor_token_id, actor_meta FROM revisions WHERE site_id = ?1 AND entry_id = ?2 ORDER BY created_at, id',
-      )
+      routed(env.DB, site)
+        .prepare(
+          'SELECT markdown, actor_user_id, actor_token_id, actor_meta FROM revisions WHERE site_id = ?1 AND entry_id = ?2 ORDER BY created_at, id',
+        )
         .bind(site, entry)
         .all()
     const requestedBy = () =>
-      env.DB.prepare(
-        "SELECT kind, json_extract(payload, '$.review.requestedBy') AS requestedBy FROM outbox WHERE site_id = ?1 AND kind LIKE 'review.%' ORDER BY kind, json_extract(payload, '$.review.id') = ?2 DESC",
-      )
+      routed(env.DB, site)
+        .prepare(
+          "SELECT kind, json_extract(payload, '$.review.requestedBy') AS requestedBy FROM outbox WHERE site_id = ?1 AND kind LIKE 'review.%' ORDER BY kind, json_extract(payload, '$.review.id') = ?2 DESC",
+        )
         .bind(site, asked.review?.id ?? '')
         .all()
     const before = await tracesOf(site, ana.userId)
@@ -220,7 +242,6 @@ describe('the anonymization of a former member', () => {
 
     const asMember = await anonymizePerson(env, {
       site,
-      placement: 'd1',
       userId: ana.userId,
       now: NOW,
     })
@@ -230,13 +251,11 @@ describe('the anonymization of a former member', () => {
     const listed = await formerPeople(env.DB, site)
     const outcome = await anonymizePerson(env, {
       site,
-      placement: 'd1',
       userId: ana.userId,
       now: NOW,
     })
     const again = await anonymizePerson(env, {
       site,
-      placement: 'd1',
       userId: ana.userId,
       now: NOW,
     })
@@ -281,9 +300,10 @@ describe('the anonymization of a former member', () => {
     })
     expect(
       (
-        await env.DB.prepare(
-          'SELECT state, actor_token_id, actor_meta FROM activation_jobs WHERE site_id = ?1',
-        )
+        await routed(env.DB, site)
+          .prepare(
+            'SELECT state, actor_token_id, actor_meta FROM activation_jobs WHERE site_id = ?1',
+          )
           .bind(site)
           .all()
       ).results,
@@ -301,13 +321,10 @@ describe('the anonymization of a former member', () => {
       { kind: 'review.requested', requestedBy: null },
       { kind: 'review.requested', requestedBy: 'Owner' },
     ])
-    expect(
-      await env.DB.prepare(
+    expect({
+      d1: await env.DB.prepare(
         `SELECT (SELECT detail FROM audit_log WHERE site_id = ?1 AND action = 'token.create') AS detail,
                 (SELECT count(*) FROM audit_log WHERE site_id = ?1 AND (ip_hash IS NOT NULL OR actor_meta IS NOT NULL) AND actor_user_id = ?3) AS identifying,
-                (SELECT count(*) FROM reviews WHERE site_id = ?1 AND requested_meta IS NOT NULL AND requested_by = ?3) AS requestedMeta,
-                (SELECT count(*) FROM reviews WHERE site_id = ?1 AND requested_by_name IS NOT NULL AND requested_by = ?3) AS requestedName,
-                (SELECT count(*) FROM review_comments WHERE site_id = ?1 AND author_meta IS NOT NULL) AS commentMeta,
                 (SELECT count(*) FROM site_changes WHERE site_id = ?1 AND actor_meta IS NOT NULL) AS changeMeta,
                 (SELECT count(*) FROM users WHERE id = ?2) AS users,
                 (SELECT count(*) FROM passkeys WHERE user_id = ?2) AS passkeys,
@@ -318,19 +335,28 @@ describe('the anonymization of a former member', () => {
       )
         .bind(site, ana.userId, FORMER_PERSON)
         .first(),
-    ).toEqual({
-      detail: '{"kind":"personal"}',
-      identifying: 0,
-      requestedMeta: 0,
-      requestedName: 0,
-      commentMeta: 0,
-      changeMeta: 0,
-      users: 0,
-      passkeys: 0,
-      sessions: 0,
-      identities: 0,
-      former: 'Former member',
-      open: 0,
+      site: await siteDb(env, site)
+        .prepare(
+          `SELECT (SELECT count(*) FROM reviews WHERE site_id = ?1 AND requested_meta IS NOT NULL AND requested_by = ?2) AS requestedMeta,
+                (SELECT count(*) FROM reviews WHERE site_id = ?1 AND requested_by_name IS NOT NULL AND requested_by = ?2) AS requestedName,
+                (SELECT count(*) FROM review_comments WHERE site_id = ?1 AND author_meta IS NOT NULL) AS commentMeta,
+                (SELECT count(*) FROM anonymizations) AS open`,
+        )
+        .bind(site, FORMER_PERSON)
+        .first(),
+    }).toEqual({
+      d1: {
+        detail: '{"kind":"personal"}',
+        identifying: 0,
+        changeMeta: 0,
+        users: 0,
+        passkeys: 0,
+        sessions: 0,
+        identities: 0,
+        former: 'Former member',
+        open: 0,
+      },
+      site: { requestedMeta: 0, requestedName: 0, commentMeta: 0, open: 0 },
     })
     expect(await formerPeople(env.DB, site)).toEqual([])
   })
@@ -358,13 +384,11 @@ describe('the anonymization of a former member', () => {
 
     const outcome = await anonymizePerson(env, {
       site,
-      placement: 'd1',
       userId: bea.userId,
       now: NOW,
     })
     const elsewhereOutcome = await anonymizePerson(env, {
       site: other,
-      placement: 'd1',
       userId: bea.userId,
       now: NOW,
     })
@@ -393,19 +417,19 @@ describe('the anonymization of a former member', () => {
     const site = world.tenant.key
     const cy = await seedPerson('Cy Uploads', [world])
     const later = '2026-10-29T10:00:00.000Z'
-    await env.DB.prepare(
-      `INSERT INTO uploads (id, site_id, key, multipart_id, filename, alt, bytes, part_bytes, created_by, expires_at, created_at, updated_at)
+    await routed(env.DB, site)
+      .prepare(
+        `INSERT INTO uploads (id, site_id, key, multipart_id, filename, alt, bytes, part_bytes, created_by, expires_at, created_at, updated_at)
         VALUES (?5, ?1, 'uploads/x', 'mp', 'a.mp4', 'A', 6000000, 5242880, ?2, ?3, ?4, ?4)`,
-    )
+      )
       .bind(site, cy.userId, later, NOW, newId('upl'))
       .run()
     await leaves(site, world.tenant.userId, cy.userId)
 
-    expect(await anonymizePerson(env, { site, placement: 'd1', userId: cy.userId, now: NOW })).toBe(
-      'gone',
-    )
+    expect(await anonymizePerson(env, { site, userId: cy.userId, now: NOW })).toBe('gone')
     expect(
-      await env.DB.prepare('SELECT created_by, expires_at FROM uploads WHERE site_id = ?1')
+      await routed(env.DB, site)
+        .prepare('SELECT created_by, expires_at FROM uploads WHERE site_id = ?1')
         .bind(site)
         .all(),
     ).toMatchObject({ results: [{ created_by: FORMER_PERSON, expires_at: NOW }] })
@@ -434,9 +458,9 @@ describe('the anonymization of a former member', () => {
     await leaves(site, world.tenant.userId, fay.userId)
 
     expect([
-      await anonymizePerson(env, { site, placement: 'd1', userId: cleo.userId, now: NOW }),
-      await anonymizePerson(env, { site, placement: 'd1', userId: dan.userId, now: NOW }),
-      await anonymizePerson(env, { site, placement: 'd1', userId: fay.userId, now: NOW }),
+      await anonymizePerson(env, { site, userId: cleo.userId, now: NOW }),
+      await anonymizePerson(env, { site, userId: dan.userId, now: NOW }),
+      await anonymizePerson(env, { site, userId: fay.userId, now: NOW }),
     ]).toEqual(['anonymized', 'anonymized', 'anonymized'])
     expect(
       (
@@ -474,256 +498,10 @@ describe('the anonymization of a former member', () => {
 
     expect(await formerPeople(env.DB, site)).toEqual([])
     expect([
-      await anonymizePerson(env, { site, placement: 'd1', userId: eve.userId, now: NOW }),
-      await anonymizePerson(env, { site, placement: 'd1', userId: zed.userId, now: NOW }),
+      await anonymizePerson(env, { site, userId: eve.userId, now: NOW }),
+      await anonymizePerson(env, { site, userId: zed.userId, now: NOW }),
     ]).toEqual(['member', 'not_found'])
     expect(await tracesOf(site, eve.userId)).toEqual(before)
     expect(before).toMatchObject({ tokens: 1, invitations: 1, named: 1 })
-  })
-
-  it('anonymizes the content of a site in its SiteStore, and keeps the person while D1 keeps its old copy', async () => {
-    const world = await newWorld(env.DB, 'anonymize-moved')
-    const site = world.tenant.key
-    const gil = await seedPerson('Gil Moved', [world])
-    const as = gil.as(world)
-    const created = await as.createDraft({
-      collection: 'blog',
-      locale: 'en',
-      slug: 'by-gil',
-      markdown: post('By Gil', 'by-gil'),
-    })
-    await as.createDraft({
-      collection: 'blog',
-      locale: 'es',
-      slug: 'de-gil',
-      markdown: post('De Gil', 'by-gil'),
-    })
-    const published = await as.publish({
-      id: created.entry?.id ?? '',
-      version: created.entry?.version ?? 0,
-    })
-    await as.requestReview({
-      id: created.entry?.id ?? '',
-      version: published.entry?.version ?? 0,
-    })
-    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
-    const stub = env.SITES.get(env.SITES.idFromName(site))
-    const object = siteDb(env, 'site', site)
-    await moveSite(env.DB, { content: object, putSite: (row) => stub.putSite(row) }, site)
-    await leaves(site, world.tenant.userId, gil.userId)
-    const named = (db: typeof object, userId: string) =>
-      db
-        .prepare(
-          `SELECT (SELECT count(*) FROM revisions WHERE site_id = ?1 AND actor_user_id = ?2) AS revisions,
-                  (SELECT count(*) FROM publications WHERE site_id = ?1 AND actor_user_id = ?2) AS publications,
-                  (SELECT count(*) FROM reviews WHERE site_id = ?1 AND requested_by = ?2) AS reviews,
-                  (SELECT count(*) FROM anonymizations WHERE site_id = ?1) AS open`,
-        )
-        .bind(site, userId)
-        .first()
-
-    const outcome = await anonymizePerson(env, {
-      site,
-      placement: 'site',
-      userId: gil.userId,
-      now: NOW,
-    })
-
-    expect(outcome).toBe('anonymized')
-    expect(await named(object, gil.userId)).toEqual({
-      revisions: 0,
-      publications: 0,
-      reviews: 0,
-      open: 0,
-    })
-    expect(await named(object, FORMER_PERSON)).toEqual({
-      revisions: 2,
-      publications: 1,
-      reviews: 1,
-      open: 0,
-    })
-    expect(await tracesOf(site, gil.userId)).toMatchObject({
-      revisions: 2,
-      acted: 0,
-      named: 0,
-      tokens: 1,
-      invitations: 0,
-    })
-    expect(
-      await env.DB.prepare(
-        'SELECT label, revoked_at AS revokedAt FROM tokens WHERE site_id = ?1 AND user_id = ?2',
-      )
-        .bind(site, gil.userId)
-        .first(),
-    ).toEqual({ label: 'Former member', revokedAt: NOW })
-  })
-
-  it('keeps the person and their token while the old D1 copy names them only in a ChangeSet', async () => {
-    const world = await newWorld(env.DB, 'anonymize-changeset')
-    const site = world.tenant.key
-    const ivy = await seedPerson('Ivy Planner', [world])
-    await ivy.as(world).createChangeset({ title: 'Ivy plans' })
-    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
-    const stub = env.SITES.get(env.SITES.idFromName(site))
-    const object = siteDb(env, 'site', site)
-    await moveSite(env.DB, { content: object, putSite: (row) => stub.putSite(row) }, site)
-    await leaves(site, world.tenant.userId, ivy.userId)
-
-    const outcome = await anonymizePerson(env, {
-      site,
-      placement: 'site',
-      userId: ivy.userId,
-      now: NOW,
-    })
-
-    expect(outcome).toBe('anonymized')
-    expect(
-      await object
-        .prepare('SELECT actor_user_id, actor_token_id FROM changesets WHERE site_id = ?1')
-        .bind(site)
-        .first(),
-    ).toEqual({ actor_user_id: FORMER_PERSON, actor_token_id: null })
-    expect(await tracesOf(site, ivy.userId)).toMatchObject({ changesets: 1, tokens: 1 })
-    expect(
-      await env.DB.prepare('SELECT label FROM tokens WHERE site_id = ?1 AND user_id = ?2')
-        .bind(site, ivy.userId)
-        .first('label'),
-    ).toBe('Former member')
-  })
-
-  it('keeps the person while the old D1 copy names them only as who made a release', async () => {
-    const world = await newWorld(env.DB, 'anonymize-release')
-    const site = world.tenant.key
-    const kai = await seedPerson('Kai Releaser', [world])
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO releases (id, site_id, seq, kind, created_at, updated_at) VALUES (?1, ?2, 1, 'genesis', ?3, ?3)",
-      ).bind(`rel_genesis_${site}`, site, NOW),
-      env.DB.prepare(
-        "INSERT INTO releases (id, site_id, seq, previous_id, kind, created_by, created_at, updated_at) VALUES (?1, ?2, 2, ?3, 'rollback', ?4, ?5, ?5)",
-      ).bind(`rel_back_${site}`, site, `rel_genesis_${site}`, kai.userId, NOW),
-    ])
-    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
-    const stub = env.SITES.get(env.SITES.idFromName(site))
-    const object = siteDb(env, 'site', site)
-    await moveSite(env.DB, { content: object, putSite: (row) => stub.putSite(row) }, site)
-    await leaves(site, world.tenant.userId, kai.userId)
-
-    const outcome = await anonymizePerson(env, {
-      site,
-      placement: 'site',
-      userId: kai.userId,
-      now: NOW,
-    })
-
-    expect(outcome).toBe('anonymized')
-    expect(
-      await object
-        .prepare('SELECT created_by FROM releases WHERE site_id = ?1 AND seq = 2')
-        .bind(site)
-        .first('created_by'),
-    ).toBe(FORMER_PERSON)
-    expect(
-      await env.DB.prepare('SELECT name FROM users WHERE id = ?1').bind(kai.userId).first('name'),
-    ).toBe('Kai Releaser')
-  })
-
-  it('keeps the person while the old D1 copy names them only in the review of a ChangeSet', async () => {
-    const world = await newWorld(env.DB, 'anonymize-changeset-review')
-    const site = world.tenant.key
-    const lu = await seedPerson('Lu Reviewer', [world])
-    const plan = (await world.agent.createChangeset({ title: 'Owner plans' })).changeset.id
-    await env.DB.prepare(
-      `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, created_at, updated_at)
-        VALUES (?1, ?2, ?3, 1, 'a-hash', 'pending', ?4, ?5, ?5)`,
-    )
-      .bind(newId('rvw'), site, plan, lu.userId, NOW)
-      .run()
-    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
-    const stub = env.SITES.get(env.SITES.idFromName(site))
-    const object = siteDb(env, 'site', site)
-    await moveSite(env.DB, { content: object, putSite: (row) => stub.putSite(row) }, site)
-    await leaves(site, world.tenant.userId, lu.userId)
-
-    const outcome = await anonymizePerson(env, {
-      site,
-      placement: 'site',
-      userId: lu.userId,
-      now: NOW,
-    })
-
-    expect(outcome).toBe('anonymized')
-    expect(
-      await object
-        .prepare('SELECT requested_by FROM changeset_reviews WHERE site_id = ?1')
-        .bind(site)
-        .first('requested_by'),
-    ).toBe(FORMER_PERSON)
-    expect(
-      await env.DB.prepare('SELECT name FROM users WHERE id = ?1').bind(lu.userId).first('name'),
-    ).toBe('Lu Reviewer')
-  })
-
-  it('keeps the person while the old D1 copy names them only as who opened a ChangeSet in the admin', async () => {
-    const world = await newWorld(env.DB, 'anonymize-changeset-admin')
-    const site = world.tenant.key
-    const jo = await seedPerson('Jo Admin', [world])
-    await jo.as(world).createChangeset({ title: 'Jo plans' })
-    await env.DB.prepare(
-      "UPDATE changesets SET actor_kind = 'user', actor_token_id = NULL WHERE site_id = ?1",
-    )
-      .bind(site)
-      .run()
-    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
-    const stub = env.SITES.get(env.SITES.idFromName(site))
-    const object = siteDb(env, 'site', site)
-    await moveSite(env.DB, { content: object, putSite: (row) => stub.putSite(row) }, site)
-    await leaves(site, world.tenant.userId, jo.userId)
-
-    const outcome = await anonymizePerson(env, {
-      site,
-      placement: 'site',
-      userId: jo.userId,
-      now: NOW,
-    })
-
-    expect(outcome).toBe('anonymized')
-    expect(await tracesOf(site, jo.userId)).toMatchObject({ changesets: 1, tokens: 0 })
-  })
-
-  it('forgets the person once D1 retired its copy of a site kept in its SiteStore', async () => {
-    const world = await newWorld(env.DB, 'anonymize-retired')
-    const site = world.tenant.key
-    const hal = await seedPerson('Hal Retired', [world])
-    await hal.as(world).createDraft({
-      collection: 'blog',
-      locale: 'en',
-      slug: 'by-hal',
-      markdown: post('By Hal', 'by-hal'),
-    })
-    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
-    const stub = env.SITES.get(env.SITES.idFromName(site))
-    const object = siteDb(env, 'site', site)
-    await moveSite(env.DB, { content: object, putSite: (row) => stub.putSite(row) }, site)
-    await retireCopy(env.DB, site)
-    await leaves(site, world.tenant.userId, hal.userId)
-
-    const outcome = await anonymizePerson(env, {
-      site,
-      placement: 'site',
-      userId: hal.userId,
-      now: NOW,
-    })
-
-    expect(outcome).toBe('gone')
-    expect(
-      await object
-        .prepare('SELECT actor_user_id FROM revisions WHERE site_id = ?1')
-        .bind(site)
-        .first<string>('actor_user_id'),
-    ).toBe(FORMER_PERSON)
-    expect(await tracesOf(site, hal.userId)).toEqual(
-      Object.fromEntries(Object.keys(TRACES).map((name) => [name, 0])),
-    )
   })
 })

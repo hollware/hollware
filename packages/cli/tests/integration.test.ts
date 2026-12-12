@@ -139,15 +139,7 @@ describe('hollware on a real local D1', () => {
     )
     expect(applied?.map((row) => row.name)).toEqual(MIGRATION_NAMES)
     expect(tables?.map((row) => row.name)).toEqual(
-      expect.arrayContaining([
-        'entries',
-        'publications',
-        'revision_tags',
-        'revisions',
-        'sites',
-        'tokens',
-        'users',
-      ]),
+      expect.arrayContaining(['sites', 'tokens', 'users']),
     )
   })
 
@@ -186,13 +178,9 @@ describe('hollware on a real local D1', () => {
         id: 'blog',
         definition: expect.any(String),
         version: 1,
-        content_version: 0,
         deleted_at: null,
         created_at: NOW,
         updated_at: NOW,
-        store: 'd1',
-        activation_seq: 0,
-        release_id: null,
       },
     ])
     const definition: unknown = JSON.parse(String(sites?.[0]?.['definition']))

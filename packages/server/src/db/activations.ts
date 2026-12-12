@@ -23,7 +23,7 @@ import {
   revisions,
   revisionTags,
   sites,
-} from './schema.ts'
+} from './site-schema.ts'
 import { publicationRow } from './statements.ts'
 import {
   guardOf,

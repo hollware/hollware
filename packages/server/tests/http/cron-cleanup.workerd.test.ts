@@ -6,6 +6,7 @@ import * as z from 'zod'
 import { backupKey } from '../../src/backup/run.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { seedSite, type SeededSite } from '../support/sites.ts'
+import { routed } from '../support/store.ts'
 import { boot, captureLogs, NOW, restoreLogs, SITE_KEY } from './support.ts'
 
 afterEach(() => {
@@ -83,8 +84,8 @@ describe('the cron trigger and what of sign-in expired', () => {
 
   it('rebuilds a revision an older pipeline parsed', async () => {
     const worker = boot()
-    const db = worker.env.DB
-    const seeded = await seedSite(db, SITE_KEY)
+    const seeded = await seedSite(env.DB, SITE_KEY)
+    const db = routed(worker.env.DB, SITE_KEY)
     await worker.send('/health')
     const entry = seeded.entries[0]?.id ?? ''
     await db
@@ -157,9 +158,12 @@ describe('the cron trigger, site by site', () => {
     })
     const db = worker.env.DB
     await worker.ready()
-    const broken = await scheduleDraft(db, failing)
-    await db.prepare("UPDATE entries SET collection = 'retired' WHERE id = ?1").bind(broken).run()
-    const due = await scheduleDraft(db, next)
+    const broken = await scheduleDraft(routed(db, failing.site), failing)
+    await routed(db, failing.site)
+      .prepare("UPDATE entries SET collection = 'retired' WHERE id = ?1")
+      .bind(broken)
+      .run()
+    const due = await scheduleDraft(routed(db, next.site), next)
     const logs = captureLogs()
 
     await worker.worker.scheduled(
@@ -173,7 +177,7 @@ describe('the cron trigger, site by site', () => {
     )
     await worker.settle()
 
-    const status = await db
+    const status = await routed(db, next.site)
       .prepare('SELECT status FROM entries WHERE id = ?1')
       .bind(due)
       .first<string>('status')
@@ -235,13 +239,14 @@ describe('the cron trigger, step by step', () => {
 
   it('queues the event of a scheduled publication in the run that publishes it', async () => {
     const { site, sent, worker, tick } = await cronOf()
-    const due = await scheduleDraft(worker.env.DB, site)
+    const due = await scheduleDraft(routed(worker.env.DB, site.site), site)
 
     await tick()
 
-    const event = await worker.env.DB.prepare(
-      "SELECT id, sent_at FROM outbox WHERE site_id = ?1 AND entry_id = ?2 AND kind = 'entry.published'",
-    )
+    const event = await routed(worker.env.DB, site.site)
+      .prepare(
+        "SELECT id, sent_at FROM outbox WHERE site_id = ?1 AND entry_id = ?2 AND kind = 'entry.published'",
+      )
       .bind(site.site, due)
       .first<{ id: string; sent_at: string | null }>()
     expect(event?.sent_at).not.toBeNull()
@@ -252,24 +257,27 @@ describe('the cron trigger, step by step', () => {
     const { site, sent, worker, tick } = await cronOf()
     const [entry] = site.entries
     if (entry === undefined) throw new Error('The seeded site has no entry')
-    await worker.env.DB.prepare(
-      `INSERT INTO unpublishes (id, site_id, entry_id, unpublish_at, actor_kind, actor_user_id,
+    await routed(worker.env.DB, site.site)
+      .prepare(
+        `INSERT INTO unpublishes (id, site_id, entry_id, unpublish_at, actor_kind, actor_user_id,
         actor_token_id, created_at, updated_at)
         VALUES (?1, ?2, ?3, ?4, 'token', ?5, ?6, ?4, ?4)`,
-    )
+      )
       .bind(`unp_${site.tokenId.slice(4)}`, site.site, entry.id, PAST, site.userId, site.tokenId)
       .run()
 
     await tick()
 
     expect(
-      await worker.env.DB.prepare('SELECT status, published_rev AS rev FROM entries WHERE id = ?1')
+      await routed(worker.env.DB, site.site)
+        .prepare('SELECT status, published_rev AS rev FROM entries WHERE id = ?1')
         .bind(entry.id)
         .first(),
     ).toEqual({ status: 'draft', rev: null })
-    const event = await worker.env.DB.prepare(
-      "SELECT id FROM outbox WHERE site_id = ?1 AND entry_id = ?2 AND kind = 'entry.unpublished'",
-    )
+    const event = await routed(worker.env.DB, site.site)
+      .prepare(
+        "SELECT id FROM outbox WHERE site_id = ?1 AND entry_id = ?2 AND kind = 'entry.unpublished'",
+      )
       .bind(site.site, entry.id)
       .first<string>('id')
     expect(sent).toEqual([{ site: site.site, id: event }])
@@ -283,11 +291,12 @@ describe('the cron trigger, step by step', () => {
       key: `key-${job}`,
       intention: { generation: 1, hash: 'h', review: 'crv_gone', baseSeq: 0 },
     }
-    await worker.env.DB.prepare(
-      `INSERT INTO activation_jobs (id, site_id, changeset_id, key, run_at, state, write,
+    await routed(worker.env.DB, site.site)
+      .prepare(
+        `INSERT INTO activation_jobs (id, site_id, changeset_id, key, run_at, state, write,
         actor_kind, actor_user_id, actor_token_id, created_at, updated_at)
         VALUES (?1, ?2, ?3, ?4, ?5, 'scheduled', ?6, 'token', ?7, ?8, ?5, ?5)`,
-    )
+      )
       .bind(
         job,
         site.site,
@@ -303,14 +312,14 @@ describe('the cron trigger, step by step', () => {
     await tick()
 
     expect(
-      await worker.env.DB.prepare('SELECT state, failure FROM activation_jobs WHERE id = ?1')
+      await routed(worker.env.DB, site.site)
+        .prepare('SELECT state, failure FROM activation_jobs WHERE id = ?1')
         .bind(job)
         .first(),
     ).toEqual({ state: 'failed', failure: 'not_found' })
     expect(
-      await worker.env.DB.prepare(
-        'SELECT action, outcome FROM audit_log WHERE site_id = ?1 AND target_id = ?2',
-      )
+      await routed(worker.env.DB, site.site)
+        .prepare('SELECT action, outcome FROM audit_log WHERE site_id = ?1 AND target_id = ?2')
         .bind(site.site, write.changeset)
         .all()
         .then((answer) => answer.results),
@@ -322,10 +331,11 @@ describe('the cron trigger, step by step', () => {
     const [entry] = site.entries
     if (entry === undefined) throw new Error('The seeded site has no entry')
     const id = `evt_${crypto.randomUUID().replaceAll('-', '').slice(0, 26).toUpperCase()}`
-    await worker.env.DB.prepare(
-      `INSERT INTO outbox (id, site_id, kind, entry_id, payload, created_at, updated_at)
+    await routed(worker.env.DB, site.site)
+      .prepare(
+        `INSERT INTO outbox (id, site_id, kind, entry_id, payload, created_at, updated_at)
         VALUES (?1, ?2, 'entry.published', ?3, '{}', ?4, ?4)`,
-    )
+      )
       .bind(id, site.site, entry.id, PAST)
       .run()
 
@@ -358,14 +368,16 @@ describe('the consumer of the events Queue', () => {
     const worker = boot()
     await worker.ready()
     const id = `evt_${crypto.randomUUID().replaceAll('-', '').slice(0, 26).toUpperCase()}`
-    await worker.env.DB.prepare(
-      "INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at) VALUES (?1, ?2, 'site.changed', NULL, '{}', ?3, ?3, ?3)",
-    )
+    await routed(worker.env.DB, SITE_KEY)
+      .prepare(
+        "INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at) VALUES (?1, ?2, 'site.changed', NULL, '{}', ?3, ?3, ?3)",
+      )
       .bind(id, SITE_KEY, NOW)
       .run()
     const abandonedAt = async () =>
       (
-        await worker.env.DB.prepare('SELECT abandoned_at FROM outbox WHERE id = ?1')
+        await routed(worker.env.DB, SITE_KEY)
+          .prepare('SELECT abandoned_at FROM outbox WHERE id = ?1')
           .bind(id)
           .first<{ abandoned_at: string | null }>()
       )?.abandoned_at
@@ -378,9 +390,10 @@ describe('the consumer of the events Queue', () => {
     const kept = await abandonedAt()
     await worker.worker.queue(batch('hollware-events-dlq'), worker.env, worker.ctx)
 
-    const lines = await worker.env.DB.prepare(
-      'SELECT action, outcome, actor_kind, target_type FROM audit_log WHERE target_id = ?1',
-    )
+    const lines = await routed(worker.env.DB, SITE_KEY)
+      .prepare(
+        'SELECT action, outcome, actor_kind, target_type FROM audit_log WHERE target_id = ?1',
+      )
       .bind(id)
       .all()
 

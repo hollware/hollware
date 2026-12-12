@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Hollware is an open-source headless CMS for the agent era, native to Cloudflare
-Workers. Agents write Markdown through MCP, contracts validate every write, D1 is
-the single source of truth, and sites read published content over Workers RPC.
+Workers. Agents write Markdown through MCP, contracts validate every write, SiteStores and
+D1 hold the data, and sites read published content over Workers RPC.
 Its look is the theme that the site and the admin share
 (`apps/web/app/assets/css/main.css`); how it speaks is in `apps/web/AGENTS.md`.
 
@@ -25,7 +25,7 @@ a claim, the claim belongs in a test.
 | `vp run test:acceptance`      | The acceptance suite of the stage, against the built playground and example site                 |
 | `vp run e2e:admin`            | Admin in Chromium, virtual passkey and axe (`playwright install chromium` once)                  |
 | `vp run e2e:install`          | `create-hollware` from this checkout, then MCP, publish and a read token                         |
-| `vp run e2e:upgrade`          | A project of 0.3.0 (`-- --from <version>`) from npm, moved here and migrated                     |
+| `vp run e2e:upgrade`          | A project of 0.3.0 (`-- --from <version>`) from npm, moved in 1.15.0, then migrated here         |
 | `vp run e2e:integrations`     | The Nuxt, Astro and React Router examples over the built playground, previews too                |
 | `vp run eval:search`          | Search quality against a deployment with semantic search (`-- --hollware <url>`)                 |
 | `node scripts/api.ts --write` | Writes the public API, `api/`; `api-check.ts --against <ref>`: breaks                            |

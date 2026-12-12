@@ -116,6 +116,7 @@ describe('migrations/ and src/db/schema.ts', { timeout: 60_000 }, () => {
       '0061_trash_generation.sql',
       '0062_published_translation_group.sql',
       '0063_changeset_items_delete.sql',
+      '0064_d1_without_content.sql',
       'meta/0000_snapshot.json',
       'meta/0001_snapshot.json',
       'meta/0002_snapshot.json',
@@ -180,20 +181,21 @@ describe('migrations/ and src/db/schema.ts', { timeout: 60_000 }, () => {
       'meta/0061_snapshot.json',
       'meta/0062_snapshot.json',
       'meta/0063_snapshot.json',
+      'meta/0064_snapshot.json',
       'meta/_journal.json',
     ])
     expect(run.stdout).toContain('No schema changes, nothing to migrate')
     expect(run.after).toEqual(run.before)
   })
 
-  it('chain the snapshots: a new nullable column of revisions is one ALTER TABLE, with no rebuild', () => {
+  it('chain the snapshots: a new nullable column of tokens is one ALTER TABLE, with no rebuild', () => {
     const db = join(scratch, 'db')
     cpSync(join(packageDir, 'src/db'), db, { recursive: true })
     const schemaFile = join(db, 'schema.ts')
     const original = readFileSync(schemaFile, 'utf8')
     const changed = original.replace(
-      "markdown: text('markdown').notNull(),",
-      "markdown: text('markdown').notNull(),\n    summary: text('summary'),",
+      "label: text('label').notNull(),",
+      "label: text('label').notNull(),\n    note: text('note'),",
     )
     expect(changed).not.toBe(original)
     writeFileSync(schemaFile, changed)
@@ -201,11 +203,11 @@ describe('migrations/ and src/db/schema.ts', { timeout: 60_000 }, () => {
     const run = generateOnCopy('drift', schemaFile, ['--name', 'drift'])
 
     expect(run.after.filter((file) => !run.before.includes(file))).toEqual([
-      '0064_drift.sql',
-      'meta/0064_snapshot.json',
+      '0065_drift.sql',
+      'meta/0065_snapshot.json',
     ])
-    expect(readFileSync(join(run.out, '0064_drift.sql'), 'utf8')).toBe(
-      'ALTER TABLE `revisions` ADD `summary` text;',
+    expect(readFileSync(join(run.out, '0065_drift.sql'), 'utf8')).toBe(
+      'ALTER TABLE `tokens` ADD `note` text;',
     )
   })
 })

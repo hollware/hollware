@@ -10,10 +10,10 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import * as z from 'zod'
 
-import { createD1Store } from '../../src/db/index.ts'
 import { getNavigation } from '../../src/ops/navigation.ts'
 import { seedToken } from '../auth/support.ts'
 import { boot, failure, NOW, testClock } from '../http/support.ts'
+import { routed, storeOf } from '../support/store.ts'
 
 const KEY = 'navigation-tests'
 
@@ -132,6 +132,7 @@ const SEEDS: readonly Seed[] = [
 ]
 
 async function seed(seeds: readonly Seed[]): Promise<void> {
+  const db = routed(env.DB, KEY)
   const author = newId('usr')
   const statements = seeds.flatMap((one, index) => {
     const entry = newId('ent')
@@ -139,35 +140,41 @@ async function seed(seeds: readonly Seed[]): Promise<void> {
     const published = one.draft !== true
     const at = new Date(Date.parse(NOW) + index * 1000).toISOString()
     return [
-      env.DB.prepare(
-        `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version,
+      db
+        .prepare(
+          `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version,
           head_rev, published_rev, published_at, published_sort_key, created_at, updated_at)
           VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, 1, ?7, ?8, ?9, ?9, ?10, ?10)`,
-      ).bind(
-        entry,
-        KEY,
-        one.collection,
-        one.locale ?? 'en',
-        one.slug,
-        published ? 'published' : 'draft',
-        revision,
-        published ? revision : null,
-        published ? at : null,
-        at,
-      ),
-      env.DB.prepare(
-        `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document,
+        )
+        .bind(
+          entry,
+          KEY,
+          one.collection,
+          one.locale ?? 'en',
+          one.slug,
+          published ? 'published' : 'draft',
+          revision,
+          published ? revision : null,
+          published ? at : null,
+          at,
+        ),
+      db
+        .prepare(
+          `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document,
           comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id,
           created_at, updated_at)
           VALUES (?1, ?2, ?3, '', ?4, '{"nodes":[],"frontmatter":{},"meta":{}}', 'seed', 'seed',
             0, '{"ok":true}', 'user', ?5, ?6, ?6)`,
-      ).bind(revision, KEY, entry, JSON.stringify(one.frontmatter), author, at),
+        )
+        .bind(revision, KEY, entry, JSON.stringify(one.frontmatter), author, at),
     ]
   })
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, role, created_at, updated_at) VALUES (?1, 'Owner', 'owner', ?2, ?2)",
-    ).bind(author, NOW),
+  await db.batch([
+    db
+      .prepare(
+        "INSERT INTO users (id, name, role, created_at, updated_at) VALUES (?1, 'Owner', 'owner', ?2, ?2)",
+      )
+      .bind(author, NOW),
     ...statements,
   ])
 }
@@ -309,7 +316,7 @@ describe('a navigation of more entries than it arranges', () => {
       site: SITE,
       principal: { kind: 'binding', scopes: ['content:read'] },
       view: 'published',
-      store: createD1Store(env.DB),
+      store: storeOf(env.DB, { now: () => new Date() }),
       clock: testClock(),
       client: null,
       requestId: 'req_navigation',

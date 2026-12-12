@@ -2,11 +2,10 @@ import { beforeAll, describe, expect, it } from 'vitest'
 
 import { encodeCursor, type CursorPosition } from '../../src/db/cursor.ts'
 import { connect } from '../../src/db/d1.ts'
-import { createD1Store } from '../../src/db/index.ts'
 import { listEntriesQuery, listTranslationsQuery } from '../../src/db/reads.ts'
 import type { ListQuery } from '../../src/ports.ts'
 import { recordStatements, seedOwner, siteKey } from './support.ts'
-import { contentDb } from '../support/store.ts'
+import { contentDb, sqlStore } from '../support/store.ts'
 
 const content = contentDb()
 
@@ -216,7 +215,7 @@ describe('listEntries and listTranslations', () => {
     const { sql } = listEntriesQuery(connect(content), site, shape.query, after).toSQL()
     const { db, prepared } = recordStatements(content)
 
-    await createD1Store(db).listEntries(site, {
+    await sqlStore(db).listEntries(site, {
       ...shape.query,
       ...(after === null ? {} : { cursor: encodeCursor(shape.query.view, after) }),
     })
@@ -230,7 +229,7 @@ describe('listEntries and listTranslations', () => {
       const { sql } = listTranslationsQuery(connect(content), site, 'blog', 'group-5', view).toSQL()
       const { db, prepared } = recordStatements(content)
 
-      await createD1Store(db).listTranslations(site, 'blog', 'group-5', view)
+      await sqlStore(db).listTranslations(site, 'blog', 'group-5', view)
 
       expect(prepared).toEqual([sql])
     },

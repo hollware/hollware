@@ -1,7 +1,7 @@
 import { CHUNKER_VERSION, chunksOf, newId, type EntryDocument } from '@hollware/core'
 import { and, eq, isNotNull, isNull, lte, ne, or } from 'drizzle-orm'
 import type { Db } from '../db/d1.ts'
-import { entries, entryEmbeddings, revisions } from '../db/schema.ts'
+import { entries, entryEmbeddings, revisions } from '../db/site-schema.ts'
 import type { RelatedEntry, Semantic } from '../ports.ts'
 
 export function vectorId(entryId: string, piece: number): string {
