@@ -777,7 +777,7 @@ export const approveReview = defineOperation({
   name: 'approve_review',
   title: 'Approve a review',
   description:
-    'Publishes what a review asked for, in your name, after the contracts run again as publish runs them: every entry of the review in one step, all or none, but those you exclude. The warnings the request acknowledged count as acknowledged; a new one answers needs_acknowledgement, and you approve again with it in acknowledgeWarnings. A review of a ChangeSet is approved, not published, and answers conflict when the ChangeSet changed since the request.',
+    'Publishes what a review asked for, in your name, after the contracts run again as publish runs them: every entry of the review in one step, all or none, but those you exclude. The warnings the request acknowledged count as acknowledged; a new one answers needs_acknowledgement, and you approve again with it in acknowledgeWarnings. A review of a ChangeSet is approved, not published, for the generation, hash and base you saw: it answers conflict when the ChangeSet or what the site publishes moved since.',
   input: z.strictObject({
     id: reviewId,
     acknowledgeWarnings: z
@@ -796,6 +796,16 @@ export const approveReview = defineOperation({
       .default(false)
       .describe(
         'Approve without the comments of the required agents, which agents_pending asked for. Only an owner (schema:admin) may, and the activity log keeps it.',
+      ),
+    seen: z
+      .strictObject({
+        generation: z.number().int().min(0),
+        hash: z.string().regex(/^[0-9a-f]{64}$/),
+        base: activationBase,
+      })
+      .optional()
+      .describe(
+        'For a review of a ChangeSet, and only then: the generation, hash and base get_changeset showed you. The approval names exactly those, and answers conflict once any of them moved.',
       ),
   }),
   output: z.object({
@@ -1662,7 +1672,7 @@ export const activateChangeset = defineOperation({
       .nullable()
       .optional()
       .describe(
-        'Activate at this time instead of now: it is checked and planned now, and runs within a minute of the time in your name; it fails if the ChangeSet or what the site publishes moves before. A time that has passed activates now; scheduling again moves it; null cancels it.',
+        'Activate at this time instead of now: it is checked now, and within a minute of the time it is planned and checked again with the contracts of then, in your name; it fails if the ChangeSet or what the site publishes moves before, or a contract fails then. A time that has passed activates now; scheduling again moves it; null cancels the one scheduled for this generation.',
       ),
   }),
   output: z.object({
@@ -1743,6 +1753,15 @@ const release = z.object({
     .describe('How many changes the site had published once it went live.'),
   previousId: releaseId.nullable().describe('The release the site published before it.'),
   changesetId: changesetId.nullable().describe('With changeset: the ChangeSet that went live.'),
+  generation: z
+    .number()
+    .int()
+    .nullable()
+    .describe('With changeset: the generation of it that went live, the one approved.'),
+  hash: z
+    .string()
+    .nullable()
+    .describe('With changeset: the hash of that generation, the one its approval names.'),
   targetId: releaseId.nullable().describe('With rollback: the release the site went back to.'),
   createdBy: z.string().nullable().describe('The person who put it live; null for genesis.'),
   createdAt: z.string(),
@@ -1761,6 +1780,9 @@ export const listReleases = defineOperation({
   output: z.object({
     outcome: z.enum(['ok']),
     releases: z.array(release),
+    base: activationBase.describe(
+      'What the site publishes now, as rollback_release takes it in seen.',
+    ),
     nextCursor: z.string().nullable(),
   }),
   scopes: ['content:read'],
@@ -1813,6 +1835,9 @@ export const rollbackRelease = defineOperation({
     'Brings what the site publishes back to a release, whole, in one step: every entry and redirect changed since, publishes outside a ChangeSet included, goes back, and the site publishes a release of kind rollback. Drafts stay. A later release is a target too. Only a person signed in to the admin rolls back. unchanged: nothing changed since; taken: a slug or place it gives back is held by an entry it does not move; conflict: the site changed meanwhile. The same idempotencyKey answers again, with replayed.',
   input: z.strictObject({
     id: releaseId,
+    seen: activationBase.describe(
+      'What the site publishes as list_releases showed it: the rollback undoes what you saw, and answers conflict once it moved.',
+    ),
     idempotencyKey: z
       .string()
       .min(1)

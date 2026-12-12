@@ -72,7 +72,10 @@ export async function itemsAnswer(
         published,
         proposed,
         diff: proposed === null ? '' : unifiedDiff(published ?? '', proposed),
-        verdict: item.unpublish ? null : await verdictOf(context, changeset, item, live),
+        verdict:
+          item.unpublish || !(item.revised || published !== null)
+            ? null
+            : await verdictOf(context, changeset, item, live),
       }
     }),
   )

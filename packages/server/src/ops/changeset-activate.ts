@@ -1,5 +1,13 @@
 import { newId, type ResolvedCollection } from '@hollware/core'
-import type { ActivationItem, ChangesetEntryView, EntryView, TreeScope } from '../ports.ts'
+import type {
+  ActivationItem,
+  ActivationWrite,
+  ChangesetEntryView,
+  DueActivation,
+  EntryView,
+  StoredChangeset,
+  TreeScope,
+} from '../ports.ts'
 import { actorOf, personInTheLoop } from './actor.ts'
 import { itemsAnswer } from './changeset-items.ts'
 import { approvalOf, generationOf } from './changesets.ts'
@@ -155,11 +163,101 @@ function replaced(view: ChangesetEntryView, production: EntryView | null): boole
   )
 }
 
+type Answer = Awaited<ReturnType<OperationHandler<'activate_changeset'>>>
+
+type Prepared =
+  | { readonly answer: Answer }
+  | {
+      readonly changeset: StoredChangeset
+      readonly write: Omit<ActivationWrite, 'job'>
+    }
+
+async function prepare(
+  context: OperationContext,
+  input: { readonly id: string; readonly generation: number; readonly key: string },
+  at: string,
+): Promise<Prepared> {
+  const site = context.site.key
+  const generation = await generationOf(context, input.id)
+  if (generation === null) return { answer: { outcome: 'not_found' } }
+  const { changeset } = generation
+  if (changeset.status !== 'open') return { answer: { outcome: 'not_open', changeset } }
+  const last = await context.store.lastChangesetDecision(site, input.id)
+  const approval = approvalOf(last, generation)
+  if (last === null || approval === null) return { answer: { outcome: 'not_approved', changeset } }
+  if (approval.reason !== null) {
+    return { answer: { outcome: 'void', changeset, reason: approval.reason } }
+  }
+  if (input.generation !== changeset.generation)
+    return { answer: { outcome: 'conflict', changeset } }
+  const answers = await itemsAnswer(context, input.id, generation.items)
+  const verdicts = new Map(answers.map((answer) => [answer.entry.id, answer.verdict]))
+  for (const answer of answers) {
+    if (answer.verdict !== null && !answer.verdict.ok) {
+      return {
+        answer: {
+          outcome: 'blocked',
+          changeset,
+          failedEntry: answer.entry.id,
+          verdict: answer.verdict,
+        },
+      }
+    }
+  }
+  const place = places(context)
+  const ordered = generation.items.toSorted(
+    (a, b) => depth(a) - depth(b) || (a.entry.id < b.entry.id ? -1 : 1),
+  )
+  const items: ActivationItem[] = []
+  const replacedDrafts: string[] = []
+  const trees = new Map<string, TreeScope>()
+  for (const view of ordered) {
+    const production = view.born
+      ? null
+      : await context.store.findEntryById(site, view.entry.id, 'head')
+    if (!view.born && production === null) return { answer: { outcome: 'conflict', changeset } }
+    if (replaced(view, production)) replacedDrafts.push(view.entry.id)
+    items.push(
+      await itemOf(context, view, verdicts.get(view.entry.id) ?? null, production, place, at),
+    )
+    const tree = treeOf(context.site, view.entry.collection, view.entry.locale)
+    if (tree !== null) trees.set(`${tree.collection}\u0000${tree.locale}`, tree)
+  }
+  return {
+    changeset,
+    write: {
+      changeset: input.id,
+      generation: changeset.generation,
+      hash: generation.hash,
+      review: last.id,
+      baseSeq: approval.base.activationSeq,
+      key: input.key,
+      releaseId: newId('rel'),
+      genesisId: newId('rel'),
+      actor: actorOf(context),
+      replacedDrafts,
+      items,
+      trees: [...trees.values()],
+    },
+  }
+}
+
+function notifyOf(context: OperationContext, write: Omit<ActivationWrite, 'job'>): void {
+  const events = write.items.flatMap((item) => [
+    ...(item.event === null ? [] : [item.event.id]),
+    ...(item.move?.write.events.map(({ event }) => event.id) ?? []),
+  ])
+  if (events.length > 0) context.notify?.(events)
+}
+
 export const activateChangeset: OperationHandler<'activate_changeset'> = async (input, context) => {
   personInTheLoop(context, 'activate a ChangeSet')
   const site = context.site.key
   if (input.publishAt === null) {
-    return { outcome: 'cancelled', job: await context.store.cancelActivation(site, input.id) }
+    return {
+      outcome: 'cancelled',
+      job: await context.store.cancelActivation(site, input.id, input.generation),
+    }
   }
   const runAt =
     input.publishAt !== undefined && Date.parse(input.publishAt) > context.clock.now().getTime()
@@ -185,71 +283,59 @@ export const activateChangeset: OperationHandler<'activate_changeset'> = async (
     if (prior.changeset !== input.id) return { outcome: 'conflict' }
     return answered(prior.release, prior.replacedDrafts, true)
   }
-  const generation = await generationOf(context, input.id)
-  if (generation === null) return { outcome: 'not_found' }
-  const { changeset } = generation
-  if (changeset.status !== 'open') return { outcome: 'not_open', changeset }
-  const last = await context.store.lastChangesetDecision(site, input.id)
-  const approval = approvalOf(last, generation)
-  if (last === null || approval === null) return { outcome: 'not_approved', changeset }
-  if (approval.reason !== null) return { outcome: 'void', changeset, reason: approval.reason }
-  if (input.generation !== changeset.generation) return { outcome: 'conflict', changeset }
-  const answers = await itemsAnswer(context, input.id, generation.items)
-  const verdicts = new Map(answers.map((answer) => [answer.entry.id, answer.verdict]))
-  for (const answer of answers) {
-    if (answer.verdict !== null && !answer.verdict.ok) {
-      return {
-        outcome: 'blocked',
-        changeset,
-        failedEntry: answer.entry.id,
-        verdict: answer.verdict,
-      }
-    }
-  }
-  const at = runAt ?? context.clock.now().toISOString()
-  const place = places(context)
-  const ordered = generation.items.toSorted(
-    (a, b) => depth(a) - depth(b) || (a.entry.id < b.entry.id ? -1 : 1),
+  const prepared = await prepare(
+    context,
+    { id: input.id, generation: input.generation, key },
+    runAt ?? context.clock.now().toISOString(),
   )
-  const items: ActivationItem[] = []
-  const replacedDrafts: string[] = []
-  const trees = new Map<string, TreeScope>()
-  for (const view of ordered) {
-    const production = view.born
-      ? null
-      : await context.store.findEntryById(site, view.entry.id, 'head')
-    if (!view.born && production === null) return { outcome: 'conflict', changeset }
-    if (replaced(view, production)) replacedDrafts.push(view.entry.id)
-    items.push(
-      await itemOf(context, view, verdicts.get(view.entry.id) ?? null, production, place, at),
-    )
-    const tree = treeOf(context.site, view.entry.collection, view.entry.locale)
-    if (tree !== null) trees.set(`${tree.collection}\u0000${tree.locale}`, tree)
-  }
-  const write = {
-    changeset: input.id,
-    generation: changeset.generation,
-    hash: generation.hash,
-    review: last.id,
-    baseSeq: approval.base.activationSeq,
-    key,
-    releaseId: newId('rel'),
-    genesisId: newId('rel'),
-    actor: actorOf(context),
-    replacedDrafts,
-    items,
-    trees: [...trees.values()],
-  }
+  if ('answer' in prepared) return prepared.answer
+  const { changeset, write } = prepared
   if (runAt !== null) {
-    const job = await context.store.scheduleActivation(site, { id: newId('ajb'), runAt, write })
+    const job = await context.store.scheduleActivation(site, {
+      id: newId('ajb'),
+      runAt,
+      changeset: input.id,
+      key,
+      actor: write.actor,
+      intention: {
+        generation: write.generation,
+        hash: write.hash,
+        review: write.review,
+        baseSeq: write.baseSeq,
+      },
+    })
     return { outcome: 'scheduled', changeset, job }
   }
   const written = await context.store.activateChangeset(site, write)
   if (written.outcome !== 'activated') return { outcome: written.outcome, changeset }
-  const events = items.flatMap((item) => [
-    ...(item.event === null ? [] : [item.event.id]),
-    ...(item.move?.write.events.map(({ event }) => event.id) ?? []),
-  ])
-  if (events.length > 0 && !written.replayed) context.notify?.(events)
+  if (!written.replayed) notifyOf(context, write)
   return answered(written.release, written.replacedDrafts, written.replayed)
+}
+
+export async function runScheduledActivation(
+  context: OperationContext,
+  job: DueActivation,
+): Promise<{
+  readonly release: string | null
+  readonly failure: string | null
+  readonly ran: boolean
+}> {
+  const site = context.site.key
+  const prepared = await prepare(
+    context,
+    { id: job.changeset, generation: job.intention.generation, key: job.key },
+    context.clock.now().toISOString(),
+  )
+  let failure: string
+  if ('answer' in prepared) {
+    failure = prepared.answer.reason ?? prepared.answer.outcome
+  } else {
+    const written = await context.store.activateChangeset(site, { ...prepared.write, job: job.id })
+    if (written.outcome === 'activated') {
+      if (!written.replayed) notifyOf(context, prepared.write)
+      return { release: written.release.id, failure: null, ran: !written.replayed }
+    }
+    failure = written.outcome
+  }
+  return { release: null, failure, ran: await context.store.failActivation(site, job.id, failure) }
 }

@@ -538,6 +538,7 @@
   "@hollware/server": {
     ".": {
       "ActivationAnswer": "type",
+      "ActivationIntention": "type",
       "ActivationItem": "type",
       "ActivationJobRun": "type",
       "ActivationWrite": "type",
@@ -556,6 +557,7 @@
       "Clock": "type",
       "ContentStore": "type",
       "CreateHollware": "type",
+      "DueActivation": "type",
       "Embedder": "type",
       "EntryParent": "type",
       "EntryProduction": "type",

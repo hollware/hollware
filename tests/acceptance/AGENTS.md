@@ -15,3 +15,6 @@ The ChangeSets of phase 1 run on a site in D1 and on one moved to its SiteStore 
 - AC-2.0-7: a rollback brings every read back to the release, publishes after it included, but `BOOKKEEPING` of `tests/acceptance/v2.0/support/site.ts`, and the history lists both.
 - AC-2.0-8: a preview link opens once and shows every page the ChangeSet changes to that browser only (`tests/acceptance/v2.0/preview.test.ts`).
 - AC-2.0-9: an agent without `content:publish` goes through every operation it may write with, and every read of the site stays as it was, but `BOOKKEEPING`.
+- AC-2.0-10: the release of a ChangeSet names the generation and the hash its approval names.
+- AC-2.0-12: a scheduled activation fails as blocked under a contract that fails at its time, as an activation then would.
+- AC-2.0-13: an approval names the generation, hash and base the person saw, and answers conflict once the ChangeSet or the site moved since.

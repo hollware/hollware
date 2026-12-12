@@ -54,6 +54,8 @@ function itemsOf(view: View) {
 
 const candidateRevision = sql<string>`coalesce(${changesetItems.revisionId}, ${entries.publishedRev}, ${entries.headRev})`
 
+const candidateStatus = sql<string>`case when coalesce(${changesetItems.unpublish}, 0) then 'draft' when ${changesetItems.revisionId} is not null then 'published' else ${entries.status} end`
+
 function columnsOf(view: View) {
   if (changesetOf(view) === null) {
     return {
@@ -95,11 +97,7 @@ function revisionOf(view: View) {
 function viewWhere(view: View, conditions: readonly (SQL | undefined)[], trashed = false) {
   const changeset = changesetOf(view)
   if (changeset !== null) {
-    return and(
-      ...conditions,
-      isNull(entries.deletedAt),
-      sql`case when ${changesetItems.id} is null then ${publishedOnly} else not ${changesetItems.unpublish} end`,
-    )
+    return and(...conditions, isNull(entries.deletedAt), sql`${candidateStatus} = 'published'`)
   }
   if (view === 'published') return and(...conditions, publishedOnly, isNull(entries.changesetId))
   return and(
@@ -530,10 +528,7 @@ const lookupFields = {
   ...factFields,
   slug: sql<string>`coalesce(${changesetItems.slug}, ${entries.slug})`.as('slug'),
   slugPath: sql<string>`coalesce(${changesetItems.slugPath}, ${entries.slugPath})`.as('slug_path'),
-  status:
-    sql<string>`case when ${changesetItems.id} is null then ${entries.status} when ${changesetItems.unpublish} then 'draft' else 'published' end`.as(
-      'status',
-    ),
+  status: candidateStatus.as('status'),
 }
 
 export function lookup(db: Db, site: string, changeset: string | null = null): EntryLookup {

@@ -279,7 +279,10 @@ describe('the journal of what a site publishes', () => {
       .bind(site)
       .run()
     const asked = await world.writer.requestReview({ changeset: id })
-    await world.approver.approveReview({ id: asked.changesetReview?.id ?? '' })
+    await world.approver.approveReview({
+      id: asked.changesetReview?.id ?? '',
+      seen: await world.seen(id),
+    })
     const read = await world.writer.getChangeset({ id })
 
     expect([read.base, read.approval?.base]).toEqual([

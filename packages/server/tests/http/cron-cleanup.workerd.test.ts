@@ -280,16 +280,8 @@ describe('the cron trigger, step by step', () => {
     const job = `ajb_${site.tokenId.slice(4)}`
     const write = {
       changeset: `chs_${site.tokenId.slice(4)}`,
-      generation: 1,
-      hash: 'h',
-      review: 'crv_gone',
-      baseSeq: 0,
       key: `key-${job}`,
-      releaseId: `rel_${site.tokenId.slice(4)}`,
-      genesisId: `rel_g${site.tokenId.slice(5)}`,
-      replacedDrafts: [],
-      items: [],
-      trees: [],
+      intention: { generation: 1, hash: 'h', review: 'crv_gone', baseSeq: 0 },
     }
     await worker.env.DB.prepare(
       `INSERT INTO activation_jobs (id, site_id, changeset_id, key, run_at, state, write,
@@ -302,7 +294,7 @@ describe('the cron trigger, step by step', () => {
         write.changeset,
         write.key,
         PAST,
-        JSON.stringify(write),
+        JSON.stringify(write.intention),
         site.userId,
         site.tokenId,
       )
@@ -314,7 +306,7 @@ describe('the cron trigger, step by step', () => {
       await worker.env.DB.prepare('SELECT state, failure FROM activation_jobs WHERE id = ?1')
         .bind(job)
         .first(),
-    ).toEqual({ state: 'failed', failure: 'not_open' })
+    ).toEqual({ state: 'failed', failure: 'not_found' })
     expect(
       await worker.env.DB.prepare(
         'SELECT action, outcome FROM audit_log WHERE site_id = ?1 AND target_id = ?2',

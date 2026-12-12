@@ -124,7 +124,7 @@
                 "type": "null"
               }
             ],
-            "description": "Activate at this time instead of now: it is checked and planned now, and runs within a minute of the time in your name; it fails if the ChangeSet or what the site publishes moves before. A time that has passed activates now; scheduling again moves it; null cancels it."
+            "description": "Activate at this time instead of now: it is checked now, and within a minute of the time it is planned and checked again with the contracts of then, in your name; it fails if the ChangeSet or what the site publishes moves before, or a contract fails then. A time that has passed activates now; scheduling again moves it; null cancels the one scheduled for this generation."
           }
         },
         "required": ["id", "generation"],
@@ -438,6 +438,39 @@
             "default": false,
             "description": "Approve without the comments of the required agents, which agents_pending asked for. Only an owner (schema:admin) may, and the activity log keeps it.",
             "type": "boolean"
+          },
+          "seen": {
+            "additionalProperties": false,
+            "description": "For a review of a ChangeSet, and only then: the generation, hash and base get_changeset showed you. The approval names exactly those, and answers conflict once any of them moved.",
+            "properties": {
+              "base": {
+                "properties": {
+                  "activationSeq": {
+                    "description": "How many times what the site publishes has changed. It only rises, and drafts and ChangeSets never move it, so an approval that names it is void once it moves.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "releaseId": {
+                    "description": "The release the site publishes, or null before its first activation.",
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["releaseId", "activationSeq"],
+                "type": "object"
+              },
+              "generation": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "hash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            },
+            "required": ["generation", "hash", "base"],
+            "type": "object"
           }
         },
         "required": ["id"],
@@ -5135,6 +5168,23 @@
                 "description": "Whether it is the release the site publishes now.",
                 "type": "boolean"
               },
+              "generation": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "With changeset: the generation of it that went live, the one approved."
+              },
+              "hash": {
+                "description": "With changeset: the hash of that generation, the one its approval names.",
+                "type": ["string", "null"]
+              },
               "id": {
                 "description": "The id of a release (rel_…), as list_releases returns it.",
                 "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -5184,6 +5234,8 @@
               "seq",
               "previousId",
               "changesetId",
+              "generation",
+              "hash",
               "targetId",
               "createdBy",
               "createdAt",
@@ -7285,6 +7337,24 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "base": {
+            "additionalProperties": false,
+            "description": "What the site publishes now, as rollback_release takes it in seen.",
+            "properties": {
+              "activationSeq": {
+                "description": "How many times what the site publishes has changed. It only rises, and drafts and ChangeSets never move it, so an approval that names it is void once it moves.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "releaseId": {
+                "description": "The release the site publishes, or null before its first activation.",
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["releaseId", "activationSeq"],
+            "type": "object"
+          },
           "nextCursor": {
             "type": ["string", "null"]
           },
@@ -7319,6 +7389,23 @@
                 "current": {
                   "description": "Whether it is the release the site publishes now.",
                   "type": "boolean"
+                },
+                "generation": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "With changeset: the generation of it that went live, the one approved."
+                },
+                "hash": {
+                  "description": "With changeset: the hash of that generation, the one its approval names.",
+                  "type": ["string", "null"]
                 },
                 "id": {
                   "description": "The id of a release (rel_…), as list_releases returns it.",
@@ -7369,6 +7456,8 @@
                 "seq",
                 "previousId",
                 "changesetId",
+                "generation",
+                "hash",
                 "targetId",
                 "createdBy",
                 "createdAt",
@@ -7379,7 +7468,7 @@
             "type": "array"
           }
         },
-        "required": ["outcome", "releases", "nextCursor"],
+        "required": ["outcome", "releases", "base", "nextCursor"],
         "type": "object"
       },
       "scopes": ["content:read"],
@@ -10308,9 +10397,26 @@
             "maxLength": 128,
             "minLength": 1,
             "type": "string"
+          },
+          "seen": {
+            "description": "What the site publishes as list_releases showed it: the rollback undoes what you saw, and answers conflict once it moved.",
+            "properties": {
+              "activationSeq": {
+                "description": "How many times what the site publishes has changed. It only rises, and drafts and ChangeSets never move it, so an approval that names it is void once it moves.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "releaseId": {
+                "description": "The release the site publishes, or null before its first activation.",
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["releaseId", "activationSeq"],
+            "type": "object"
           }
         },
-        "required": ["id"],
+        "required": ["id", "seen"],
         "type": "object"
       },
       "name": "rollback_release",
@@ -10349,6 +10455,23 @@
               "current": {
                 "description": "Whether it is the release the site publishes now.",
                 "type": "boolean"
+              },
+              "generation": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "With changeset: the generation of it that went live, the one approved."
+              },
+              "hash": {
+                "description": "With changeset: the hash of that generation, the one its approval names.",
+                "type": ["string", "null"]
               },
               "id": {
                 "description": "The id of a release (rel_…), as list_releases returns it.",
@@ -10399,6 +10522,8 @@
               "seq",
               "previousId",
               "changesetId",
+              "generation",
+              "hash",
               "targetId",
               "createdBy",
               "createdAt",

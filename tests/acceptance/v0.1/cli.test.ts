@@ -95,6 +95,7 @@ describe('AC-0.1-10: migrations', () => {
       'entries_fts_publication',
       'entries_fts_removal',
       'entries_production_change',
+      'entries_trash_generation',
       'entry_purges_immutable',
       'entry_purges_no_delete',
       'production_changes_immutable',

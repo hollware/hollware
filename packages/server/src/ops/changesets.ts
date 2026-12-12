@@ -43,13 +43,17 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
 
 export function approvalOf(
   last: StoredChangesetReview | null,
-  now: { readonly changeset: StoredChangeset; readonly base: ProductionBase },
+  now: {
+    readonly changeset: StoredChangeset
+    readonly hash: string
+    readonly base: ProductionBase
+  },
 ) {
   if (last?.status !== 'approved') return null
   const { base, decision, decidedBy, decidedAt } = last
   if (base === null || decision === null || decidedBy === null || decidedAt === null) return null
   const reason =
-    last.generation !== now.changeset.generation
+    last.generation !== now.changeset.generation || last.hash !== now.hash
       ? ('changed' as const)
       : base.activationSeq !== now.base.activationSeq
         ? ('production_moved' as const)

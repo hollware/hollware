@@ -46,7 +46,10 @@ async function released(label: string) {
     const id = (await world.writer.createChangeset({ title: body })).changeset.id
     await write('pagos', body, id)
     const asked = await world.writer.requestReview({ changeset: id })
-    await world.approver.approveReview({ id: asked.changesetReview?.id ?? '' })
+    await world.approver.approveReview({
+      id: asked.changesetReview?.id ?? '',
+      seen: await world.seen(id),
+    })
     const generation = (await world.writer.getChangeset({ id })).changeset?.generation ?? -1
     const activated = await world.approver.activateChangeset({ id, generation })
     if (activated.release === undefined) throw new Error(JSON.stringify(activated))
@@ -84,7 +87,10 @@ describe('the rollback of a release', () => {
     const outbox = await countOf(site, 'outbox')
     const published = await countOf(site, 'publications')
 
-    const answer = await world.approver.rollbackRelease({ id: first.release })
+    const answer = await world.approver.rollbackRelease({
+      id: first.release,
+      seen: await world.base(),
+    })
     const tree = await rows<{ slug: string; slug_path: string; status: string }>(
       site,
       'SELECT slug, slug_path, status FROM entries WHERE site_id = ?1 AND deleted_at IS NULL ORDER BY slug_path',
@@ -136,9 +142,18 @@ describe('the rollback of a release', () => {
     const { world, first, goLive, live } = await released('rollback-forward')
     const second = await goLive('Con efectivo.')
 
-    const back = await world.approver.rollbackRelease({ id: first.release })
-    const forward = await world.approver.rollbackRelease({ id: second.release })
-    const again = await world.approver.rollbackRelease({ id: second.release })
+    const back = await world.approver.rollbackRelease({
+      id: first.release,
+      seen: await world.base(),
+    })
+    const forward = await world.approver.rollbackRelease({
+      id: second.release,
+      seen: await world.base(),
+    })
+    const again = await world.approver.rollbackRelease({
+      id: second.release,
+      seen: await world.base(),
+    })
     const listed = await world.writer.listReleases({})
     const draft = await world.writer.getEntry({ collection: 'help', locale: 'es', slug: 'pagos' })
     await world.writer.updateDraft({
@@ -173,14 +188,37 @@ describe('the rollback of a release', () => {
     ])
   })
 
+  it('undoes only what the person saw: a site that published since answers conflict and writes nothing', async () => {
+    const { world, first, publishNow, live } = await released('rollback-seen')
+    await publishNow('envios', 'Por avión.')
+    const seen = await world.base()
+    await publishNow('envios', 'Por barco.')
+    const before = await live('pagos')
+
+    const refused = await world.approver.rollbackRelease({ id: first.release, seen })
+    const after = await live('pagos')
+    const current = await world.approver.rollbackRelease({
+      id: first.release,
+      seen: await world.base(),
+    })
+
+    expect([refused.outcome, after]).toEqual(['conflict', before])
+    expect(current.outcome).toBe('rolled_back')
+  })
+
   it('lets one of twenty concurrent rollbacks win, and the others write nothing', async () => {
     const { world, first, publishNow } = await released('rollback-race')
     await publishNow('envios', 'Por avión.')
     const site = world.tenant.key
 
+    const seen = await world.base()
     const answers = await Promise.all(
       Array.from({ length: 20 }, (_, at) =>
-        world.approver.rollbackRelease({ id: first.release, idempotencyKey: `race-${String(at)}` }),
+        world.approver.rollbackRelease({
+          id: first.release,
+          seen,
+          idempotencyKey: `race-${String(at)}`,
+        }),
       ),
     )
 
@@ -196,15 +234,24 @@ describe('the rollback of a release', () => {
     const second = await goLive('Con efectivo.')
     await publishNow('envios', 'Por avión.')
 
+    const seen = await world.base()
     const same = await Promise.all(
       Array.from({ length: 20 }, () =>
-        world.approver.rollbackRelease({ id: first.release, idempotencyKey: 'same' }),
+        world.approver.rollbackRelease({ id: first.release, seen, idempotencyKey: 'same' }),
       ),
     )
     await publishNow('envios', 'Por barco.')
     const [one, two] = await Promise.all([
-      world.approver.rollbackRelease({ id: first.release, idempotencyKey: 'mixed' }),
-      world.approver.rollbackRelease({ id: second.release, idempotencyKey: 'mixed' }),
+      world.approver.rollbackRelease({
+        id: first.release,
+        seen: await world.base(),
+        idempotencyKey: 'mixed',
+      }),
+      world.approver.rollbackRelease({
+        id: second.release,
+        seen: await world.base(),
+        idempotencyKey: 'mixed',
+      }),
     ])
 
     expect(same.filter(({ replayed }) => replayed === false)).toHaveLength(1)
@@ -218,9 +265,21 @@ describe('the rollback of a release', () => {
     const second = await goLive('Con efectivo.')
     await publishNow('envios', 'Por avión.')
 
-    const made = await world.approver.rollbackRelease({ id: first.release, idempotencyKey: 'k' })
-    const retried = await world.approver.rollbackRelease({ id: first.release, idempotencyKey: 'k' })
-    const other = await world.approver.rollbackRelease({ id: second.release, idempotencyKey: 'k' })
+    const made = await world.approver.rollbackRelease({
+      id: first.release,
+      seen: await world.base(),
+      idempotencyKey: 'k',
+    })
+    const retried = await world.approver.rollbackRelease({
+      id: first.release,
+      seen: await world.base(),
+      idempotencyKey: 'k',
+    })
+    const other = await world.approver.rollbackRelease({
+      id: second.release,
+      seen: await world.base(),
+      idempotencyKey: 'k',
+    })
 
     expect([made.replayed, retried.replayed, retried.release?.id]).toEqual([
       false,
@@ -236,12 +295,17 @@ describe('the rollback of a release', () => {
     const pending = (await world.writer.createChangeset({ title: 'Later' })).changeset.id
     await write('envios', 'Por barco.', pending)
     const asked = await world.writer.requestReview({ changeset: pending })
-    await world.approver.approveReview({ id: asked.changesetReview?.id ?? '' })
+    await world.approver.approveReview({
+      id: asked.changesetReview?.id ?? '',
+      seen: await world.seen(pending),
+    })
 
-    await expect(world.writer.rollbackRelease({ id: first.release })).rejects.toMatchObject({
+    await expect(
+      world.writer.rollbackRelease({ id: first.release, seen: await world.base() }),
+    ).rejects.toMatchObject({
       code: 'insufficient_scope',
     })
-    await world.approver.rollbackRelease({ id: first.release })
+    await world.approver.rollbackRelease({ id: first.release, seen: await world.base() })
     const read = await world.writer.getChangeset({ id: pending })
 
     expect(read.approval).toMatchObject({ status: 'void', reason: 'production_moved' })
@@ -262,7 +326,10 @@ describe('the rollback of a release', () => {
     await at(envios.id, 'pagos')
     await at(pagos.id, 'envios')
 
-    const answer = await world.approver.rollbackRelease({ id: second.release })
+    const answer = await world.approver.rollbackRelease({
+      id: second.release,
+      seen: await world.base(),
+    })
     const redirects = await world.writer.listRedirects({ collection: 'help', locale: 'es' })
 
     expect(answer.outcome).toBe('rolled_back')
@@ -289,7 +356,9 @@ describe('the rollback of a release', () => {
     await world.page('cambios')
     const before = await world.writer.listReleases({})
 
-    expect(await world.approver.rollbackRelease({ id: first.release })).toEqual({
+    expect(
+      await world.approver.rollbackRelease({ id: first.release, seen: await world.base() }),
+    ).toEqual({
       outcome: 'taken',
     })
     expect(await world.writer.listReleases({})).toEqual(before)
@@ -308,7 +377,9 @@ describe('the rollback of a release', () => {
       )
     const before = await tree()
 
-    expect(await world.approver.rollbackRelease({ id: first.release })).toEqual({
+    expect(
+      await world.approver.rollbackRelease({ id: first.release, seen: await world.base() }),
+    ).toEqual({
       outcome: 'taken',
     })
     expect(await tree()).toEqual(before)
@@ -329,7 +400,12 @@ describe('the rollback of a release', () => {
   it('answers not_found for a release the site does not have', async () => {
     const { world } = await released('rollback-missing')
 
-    expect(await world.approver.rollbackRelease({ id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX' })).toEqual({
+    expect(
+      await world.approver.rollbackRelease({
+        id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+        seen: await world.base(),
+      }),
+    ).toEqual({
       outcome: 'not_found',
     })
     expect(await world.writer.getRelease({ id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX' })).toEqual({
