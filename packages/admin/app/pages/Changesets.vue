@@ -17,6 +17,7 @@ const router = useRouter()
 const title = ref('')
 const busy = ref(false)
 const writes = computed(() => can(me.value, 'content:write'))
+const publishes = computed(() => can(me.value, 'content:publish'))
 const openQuery = useQuery(operation('list_changesets', { status: 'open', limit: 100 }))
 const open = computed(() => openQuery.data.value?.changesets ?? null)
 const chosenId = computed(() => (typeof route.query['id'] === 'string' ? route.query['id'] : null))
@@ -60,6 +61,30 @@ async function preview(id: string) {
     previewUrl.value = answer.url
   } catch (error) {
     report(error, m.value.changesets.notPreviewed)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function activate(id: string, generation: number) {
+  busy.value = true
+  try {
+    const answer = await api.call('activate_changeset', { id, generation })
+    if (answer.outcome === 'activated') {
+      toast.add({
+        title: m.value.changesets.activated(answer.replacedDrafts?.length ?? 0),
+        color: 'success',
+      })
+    } else {
+      toast.add({
+        title: m.value.changesets.notActivated,
+        description: m.value.changesets.activation[answer.outcome],
+        color: 'warning',
+      })
+    }
+    await Promise.all([openQuery.refetch(), chosenQuery.refetch()])
+  } catch (error) {
+    report(error, m.value.changesets.notActivated)
   } finally {
     busy.value = false
   }
@@ -115,6 +140,18 @@ async function abandon(id: string) {
           <p v-if="chosen.changeset.abandonedAt !== null" class="text-sm text-muted">
             {{ m.changesets.abandonedAt(formatDateTime(chosen.changeset.abandonedAt)) }}
           </p>
+          <p v-if="chosen.changeset.activatedAt !== null" class="text-sm text-muted">
+            {{ m.changesets.activatedAt(formatDateTime(chosen.changeset.activatedAt)) }}
+          </p>
+          <UButton
+            v-if="
+              publishes && chosen.changeset.status === 'open' && chosen.approval?.status === 'valid'
+            "
+            :label="m.changesets.activate"
+            icon="i-lucide-rocket"
+            :loading="busy"
+            @click="activate(chosen.changeset.id, chosen.changeset.generation)"
+          />
           <div v-if="chosen.changeset.status === 'open'" class="flex flex-wrap items-center gap-2">
             <UButton
               :label="m.changesets.preview"

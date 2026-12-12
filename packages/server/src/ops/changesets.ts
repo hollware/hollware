@@ -40,7 +40,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
   }
 }
 
-function approvalOf(
+export function approvalOf(
   last: StoredChangesetReview | null,
   now: { readonly changeset: StoredChangeset; readonly base: ProductionBase },
 ) {

@@ -1,0 +1,243 @@
+import { newId, type ResolvedCollection } from '@hollware/core'
+import type { ActivationItem, ChangesetEntryView, EntryView, TreeScope } from '../ports.ts'
+import { actorOf, personWithPasskey } from './actor.ts'
+import { itemsAnswer } from './changeset-items.ts'
+import { approvalOf, generationOf } from './changesets.ts'
+import { collectionOfEntry } from './collections.ts'
+import { sortKeyOf } from './draft.ts'
+import { eventFor } from './event.ts'
+import { plannedPaths } from './move-plan.ts'
+import { descendantsSnapshot, treeOf } from './tree.ts'
+import type { OperationContext, OperationHandler } from './types.ts'
+
+function depth(view: ChangesetEntryView): number {
+  return view.entry.slugPath.split('/').length
+}
+
+function parentOf(view: ChangesetEntryView) {
+  const { parentId, slug, slugPath } = view.entry
+  return parentId === null ? null : { id: parentId, slugPath: slugPath.slice(0, -slug.length - 1) }
+}
+
+function places(context: OperationContext) {
+  const next = new Map<string, number>()
+  return async (collection: ResolvedCollection, view: ChangesetEntryView) => {
+    if (collection.nesting === null) return null
+    const { entry } = view
+    const key = `${entry.collection}\u0000${entry.locale}\u0000${entry.parentId ?? ''}`
+    let position = next.get(key)
+    if (position === undefined) {
+      const siblings = await context.store.childrenOf(
+        context.site.key,
+        { collection: entry.collection, locale: entry.locale, parentId: entry.parentId },
+        'head',
+      )
+      position = siblings.reduce(
+        (last, sibling) => Math.max(last, (sibling.entry.position ?? -1) + 1),
+        0,
+      )
+    }
+    next.set(key, position + 1)
+    return position
+  }
+}
+
+async function itemOf(
+  context: OperationContext,
+  view: ChangesetEntryView,
+  verdict: NonNullable<Awaited<ReturnType<typeof itemsAnswer>>[number]['verdict']> | null,
+  production: EntryView | null,
+  place: ReturnType<typeof places>,
+  at: string,
+): Promise<ActivationItem> {
+  const { entry } = view
+  const collection = collectionOfEntry(context.site, entry)
+  const revised = view.born || view.revised
+  const revision =
+    revised && verdict !== null
+      ? {
+          from: view.revision.id,
+          id: newId('rev'),
+          verdict,
+          acknowledged: verdict.warnings.map(({ contract, path }) => ({ contract, path })),
+          sortKey:
+            sortKeyOf(collection, view.revision.frontmatter) ?? production?.entry.publishedAt ?? at,
+        }
+      : null
+  const event = (kind: 'entry.published' | 'entry.unpublished') =>
+    eventFor({
+      kind,
+      site: context.site,
+      collection,
+      entry: {
+        id: entry.id,
+        collection: entry.collection,
+        locale: entry.locale,
+        slug: entry.slug,
+        translationGroup: entry.translationGroup,
+      },
+      slugPath: entry.slugPath,
+      at,
+    })
+  const common = {
+    entryId: entry.id,
+    collection: entry.collection,
+    locale: entry.locale,
+    revision,
+    unpublish: view.unpublish,
+    event: view.unpublish
+      ? event('entry.unpublished')
+      : revision === null
+        ? null
+        : event('entry.published'),
+  }
+  if (view.born || production === null) {
+    return {
+      ...common,
+      born: true,
+      version: null,
+      place: {
+        slug: entry.slug,
+        slugPath: entry.slugPath,
+        parentId: entry.parentId,
+        position: await place(collection, view),
+      },
+      move: null,
+    }
+  }
+  const before = production.entry
+  let move: ActivationItem['move'] = null
+  if (view.movedFrom !== null) {
+    const descendants = await context.store.descendantsOf(context.site.key, {
+      collection: before.collection,
+      locale: before.locale,
+      slugPath: before.slugPath,
+    })
+    const planned = plannedPaths({
+      site: context.site,
+      collection,
+      entry: before,
+      slug: entry.slug,
+      slugPath: entry.slugPath,
+      descendants,
+      at,
+    })
+    move = {
+      from: { slug: before.slug, slugPath: before.slugPath },
+      write: {
+        entryId: entry.id,
+        expectedVersion: before.version,
+        slug: entry.slug,
+        slugPath: entry.slugPath,
+        parent: parentOf(view),
+        position:
+          entry.parentId === before.parentId ? before.position : await place(collection, view),
+        positions: [],
+        subtree: planned.subtree,
+        events: planned.events.filter(
+          ({ entryId }) => common.event === null || entryId !== entry.id,
+        ),
+        redirects: planned.redirects,
+        descendants: descendantsSnapshot(descendants),
+        livePaths: planned.livePaths,
+        tree: treeOf(context.site, entry.collection, entry.locale),
+      },
+    }
+  }
+  return { ...common, born: false, version: before.version, place: null, move }
+}
+
+function replaced(view: ChangesetEntryView, production: EntryView | null): boolean {
+  if (view.born || !view.revised || production === null) return false
+  const { entry, revision } = production
+  return (
+    entry.headRevision !== entry.publishedRevision && revision.createdAt > (view.changedAt ?? '')
+  )
+}
+
+export const activateChangeset: OperationHandler<'activate_changeset'> = async (input, context) => {
+  personWithPasskey(context, 'activate a ChangeSet')
+  const site = context.site.key
+  const key = input.idempotencyKey ?? `${input.id}:${input.generation}`
+  const answered = async (
+    release: { id: string; seq: number; previousId: string | null },
+    drafts: readonly string[],
+    replayed: boolean,
+  ) => {
+    const changeset = await context.store.findChangeset(site, input.id)
+    return {
+      outcome: 'activated' as const,
+      ...(changeset === null ? {} : { changeset }),
+      release,
+      replacedDrafts: [...drafts],
+      replayed,
+    }
+  }
+  const prior = await context.store.activationOf(site, key)
+  if (prior !== null) {
+    if (prior.changeset !== input.id) return { outcome: 'conflict' }
+    return answered(prior.release, prior.replacedDrafts, true)
+  }
+  const generation = await generationOf(context, input.id)
+  if (generation === null) return { outcome: 'not_found' }
+  const { changeset } = generation
+  if (changeset.status !== 'open') return { outcome: 'not_open', changeset }
+  const last = await context.store.lastChangesetDecision(site, input.id)
+  const approval = approvalOf(last, generation)
+  if (last === null || approval === null) return { outcome: 'not_approved', changeset }
+  if (approval.reason !== null) return { outcome: 'void', changeset, reason: approval.reason }
+  if (input.generation !== changeset.generation) return { outcome: 'conflict', changeset }
+  const answers = await itemsAnswer(context, input.id, generation.items)
+  const verdicts = new Map(answers.map((answer) => [answer.entry.id, answer.verdict]))
+  for (const answer of answers) {
+    if (answer.verdict !== null && !answer.verdict.ok) {
+      return {
+        outcome: 'blocked',
+        changeset,
+        failedEntry: answer.entry.id,
+        verdict: answer.verdict,
+      }
+    }
+  }
+  const at = context.clock.now().toISOString()
+  const place = places(context)
+  const ordered = generation.items.toSorted(
+    (a, b) => depth(a) - depth(b) || (a.entry.id < b.entry.id ? -1 : 1),
+  )
+  const items: ActivationItem[] = []
+  const replacedDrafts: string[] = []
+  const trees = new Map<string, TreeScope>()
+  for (const view of ordered) {
+    const production = view.born
+      ? null
+      : await context.store.findEntryById(site, view.entry.id, 'head')
+    if (!view.born && production === null) return { outcome: 'conflict', changeset }
+    if (replaced(view, production)) replacedDrafts.push(view.entry.id)
+    items.push(
+      await itemOf(context, view, verdicts.get(view.entry.id) ?? null, production, place, at),
+    )
+    const tree = treeOf(context.site, view.entry.collection, view.entry.locale)
+    if (tree !== null) trees.set(`${tree.collection}\u0000${tree.locale}`, tree)
+  }
+  const written = await context.store.activateChangeset(site, {
+    changeset: input.id,
+    generation: changeset.generation,
+    hash: generation.hash,
+    review: last.id,
+    baseSeq: approval.base.activationSeq,
+    key,
+    releaseId: newId('rel'),
+    genesisId: newId('rel'),
+    actor: actorOf(context),
+    replacedDrafts,
+    items,
+    trees: [...trees.values()],
+  })
+  if (written.outcome !== 'activated') return { outcome: written.outcome, changeset }
+  const events = items.flatMap((item) => [
+    ...(item.event === null ? [] : [item.event.id]),
+    ...(item.move?.write.events.map(({ event }) => event.id) ?? []),
+  ])
+  if (events.length > 0 && !written.replayed) context.notify?.(events)
+  return answered(written.release, written.replacedDrafts, written.replayed)
+}

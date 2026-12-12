@@ -382,6 +382,79 @@ export interface ChangesetEntryView extends EntryView {
   readonly movedFrom: { readonly slug: string; readonly slugPath: string } | null
 }
 
+/** What an entry of a ChangeSet does when the ChangeSet goes live, as its handler worked it out. */
+export interface ActivationItem {
+  readonly entryId: string
+  readonly collection: string
+  readonly locale: string
+  /** Created in the ChangeSet: it leaves it for the site. */
+  readonly born: boolean
+  /** The version the site has it at, read before the write; a born entry has none. */
+  readonly version: number | null
+  /** The revision of the ChangeSet it is published at, copied to the site's history. */
+  readonly revision: {
+    readonly from: string
+    readonly id: string
+    readonly verdict: Verdict
+    readonly acknowledged: readonly AcknowledgedWarning[]
+    readonly sortKey: string
+  } | null
+  /** Where a born entry goes. */
+  readonly place: {
+    readonly slug: string
+    readonly slugPath: string
+    readonly parentId: string | null
+    readonly position: number | null
+  } | null
+  /** How an entry of the site moves, with what it was before. */
+  readonly move: {
+    readonly from: { readonly slug: string; readonly slugPath: string }
+    readonly write: MoveWrite
+  } | null
+  readonly unpublish: boolean
+  /** The event of what happens to it: published, or unpublished. */
+  readonly event: OutboxEvent | null
+}
+
+/** The activation of a ChangeSet, written whole or not at all. */
+export interface ActivationWrite {
+  readonly changeset: string
+  readonly generation: number
+  readonly hash: string
+  readonly review: string
+  readonly baseSeq: number
+  readonly key: string
+  readonly releaseId: string
+  readonly genesisId: string
+  readonly actor: Actor
+  readonly replacedDrafts: readonly string[]
+  readonly items: readonly ActivationItem[]
+  readonly trees: readonly TreeScope[]
+}
+
+/** A release of the site: what it published after an activation. */
+export interface StoredRelease {
+  readonly id: string
+  readonly seq: number
+  readonly previousId: string | null
+}
+
+export type ActivationAnswer =
+  | {
+      readonly outcome: 'activated'
+      readonly release: StoredRelease
+      readonly replacedDrafts: readonly string[]
+      readonly replayed: boolean
+    }
+  | { readonly outcome: 'not_open' | 'conflict' | 'taken' }
+
+/** What an idempotency key activated. */
+export interface StoredActivation {
+  readonly changeset: string
+  readonly release: StoredRelease
+  readonly replacedDrafts: readonly string[]
+}
+
 export interface NotOpen {
   readonly outcome: 'not_open'
 }
@@ -389,11 +462,13 @@ export interface NotOpen {
 export interface StoredChangeset {
   readonly id: string
   readonly title: string
-  readonly status: 'open' | 'abandoned'
+  readonly status: 'open' | 'abandoned' | 'activated'
   readonly createdBy: string
   readonly createdAt: string
   readonly updatedAt: string
   readonly abandonedAt: string | null
+  readonly activatedAt: string | null
+  readonly releaseId: string | null
   /** How many changes it took: each write in it makes the next generation. */
   readonly generation: number
 }
@@ -718,6 +793,13 @@ export interface ContentStore {
    * only rises, and a draft never moves it.
    */
   productionBase(site: string): Promise<ProductionBase>
+  /**
+   * Puts a ChangeSet live in one batch: nothing is written unless it is still open at the
+   * generation, the approval is still the last decision and the site still at its base.
+   */
+  activateChangeset(site: string, write: ActivationWrite): Promise<ActivationAnswer>
+  /** The activation an idempotency key names, or `null`. */
+  activationOf(site: string, key: string): Promise<StoredActivation | null>
   /** Abandons a ChangeSet that is open; `null` when there is no open one with that id. */
   abandonChangeset(site: string, id: string): Promise<StoredChangeset | null>
   /** A review of a ChangeSet by its id, or `null`. */

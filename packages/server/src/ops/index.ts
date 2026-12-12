@@ -2,6 +2,7 @@ import { previewEntry } from './preview-entry.ts'
 import { connectAnalytics, disconnectAnalytics, getAnalytics } from './analytics.ts'
 import { getAsset, listAssets, updateAsset, uploadAsset } from './assets.ts'
 import { listBackups } from './backups.ts'
+import { activateChangeset } from './changeset-activate.ts'
 import {
   abandonChangeset,
   createChangeset,
@@ -46,6 +47,7 @@ import { defineHandlers } from './types.ts'
 
 export const handlers = defineHandlers({
   abandon_changeset: abandonChangeset,
+  activate_changeset: activateChangeset,
   approve_review: approveReview,
   comment_review: commentReview,
   connect_analytics: connectAnalytics,

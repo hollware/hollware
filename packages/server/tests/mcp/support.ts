@@ -78,6 +78,8 @@ export const STORE: ContentStore = {
   listChangesets: unused,
   productionBase: unused,
   abandonChangeset: unused,
+  activateChangeset: unused,
+  activationOf: unused,
   findChangesetReview: unused,
   pendingChangesetReview: unused,
   lastChangesetDecision: unused,
@@ -335,6 +337,8 @@ const CHANGESET = {
   createdAt: '2026-12-11T10:00:00.000Z',
   updatedAt: '2026-12-11T10:00:00.000Z',
   abandonedAt: null,
+  activatedAt: null,
+  releaseId: null,
   generation: 0,
 } as const
 
@@ -650,6 +654,39 @@ export const CANNED: Canned = {
     },
     not_found: { outcome: 'not_found' },
   },
+  activate_changeset: {
+    activated: {
+      outcome: 'activated',
+      changeset: {
+        ...CHANGESET,
+        status: 'activated',
+        activatedAt: '2026-12-11T10:05:00.000Z',
+        releaseId: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+      },
+      release: {
+        id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+        seq: 8,
+        previousId: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VA',
+      },
+      replacedDrafts: [],
+      replayed: false,
+    },
+    not_found: { outcome: 'not_found' },
+    not_open: {
+      outcome: 'not_open',
+      changeset: { ...CHANGESET, status: 'abandoned', abandonedAt: '2026-12-11T10:05:00.000Z' },
+    },
+    not_approved: { outcome: 'not_approved', changeset: CHANGESET },
+    void: { outcome: 'void', changeset: CHANGESET, reason: 'production_moved' },
+    blocked: {
+      outcome: 'blocked',
+      changeset: CHANGESET,
+      failedEntry: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+      verdict: VERDICT_FAILED,
+    },
+    conflict: { outcome: 'conflict', changeset: CHANGESET },
+    taken: { outcome: 'taken', changeset: CHANGESET },
+  },
   preview_entry: {
     ok: {
       outcome: 'ok',
@@ -791,6 +828,7 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     get_changeset: { id: CHANGESET_ID },
     list_changesets: {},
     abandon_changeset: { id: CHANGESET_ID },
+    activate_changeset: { id: CHANGESET_ID, generation: 3 },
     preview_changeset: { id: CHANGESET_ID },
     preview_entry: { id: ENTRY_ID },
     list_redirects: {},
@@ -983,6 +1021,11 @@ export function fakeHandlers(
       'list_changesets',
       overrides.list_changesets ??
         (async () => pick(CANNED.list_changesets, outcomes.list_changesets ?? 'ok')),
+    ),
+    activate_changeset: record(
+      'activate_changeset',
+      overrides.activate_changeset ??
+        (async () => pick(CANNED.activate_changeset, outcomes.activate_changeset ?? 'activated')),
     ),
     abandon_changeset: record(
       'abandon_changeset',

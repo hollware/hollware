@@ -12,6 +12,7 @@ const LATER = '2026-11-11T12:00:00.000Z'
 
 const TOOLS = [
   'abandon_changeset',
+  'activate_changeset',
   'approve_review',
   'comment_review',
   'connect_analytics',

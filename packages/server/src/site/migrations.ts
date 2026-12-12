@@ -202,4 +202,9 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'CREATE TRIGGER `changeset_items_generation_insert`\nAFTER INSERT ON `changeset_items`\nBEGIN\n\tUPDATE `changesets` SET `generation` = `generation` + 1 WHERE `id` = NEW.`changeset_id` AND `site_id` = NEW.`site_id`;\nEND',
     'CREATE TRIGGER `changeset_items_generation_update`\nAFTER UPDATE ON `changeset_items`\nBEGIN\n\tUPDATE `changesets` SET `generation` = `generation` + 1 WHERE `id` = NEW.`changeset_id` AND `site_id` = NEW.`site_id`;\nEND',
   ],
+  [
+    'CREATE TABLE `activation_receipts` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`key` text NOT NULL,\n\t`changeset_id` text NOT NULL,\n\t`release_id` text NOT NULL,\n\t`replaced_drafts` text NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "activation_receipts_json" CHECK(json_valid("activation_receipts"."replaced_drafts"))\n)',
+    'CREATE UNIQUE INDEX `activation_receipts_id_site` ON `activation_receipts` (`id`,`site_id`)',
+    'CREATE UNIQUE INDEX `activation_receipts_key` ON `activation_receipts` (`site_id`,`key`)',
+  ],
 ]

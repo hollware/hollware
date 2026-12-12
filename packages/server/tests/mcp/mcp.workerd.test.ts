@@ -40,6 +40,7 @@ describe('the MCP endpoint in workerd', () => {
 
       expect(tools.map((tool) => tool.name)).toEqual([
         'abandon_changeset',
+        'activate_changeset',
         'approve_review',
         'comment_review',
         'connect_analytics',
