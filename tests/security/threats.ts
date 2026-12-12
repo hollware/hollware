@@ -1899,7 +1899,7 @@ export const THREATS: readonly Threat[] = [
         test: 'checks the session on every read, and reads each in the candidate',
       },
       {
-        file: 'packages/server/tests/rpc/preview.workerd.test.ts',
+        file: 'packages/server/tests/rpc/candidate-cache.workerd.test.ts',
         test: 'keeps a previewed draft out of the read cache, so the published read stays not found',
       },
       {

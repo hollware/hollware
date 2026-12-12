@@ -97,11 +97,9 @@ export interface Source {
   /**
    * The entry with this id (its slug, or the path of slugs of a nested entry: the last slug names
    * it) and its HTML, or `undefined` when it is not published. Its `id` is where it is now, so a
-   * page asked for an older path redirects to it. With a
-   * `preview` token (made in the admin) it is the latest revision of the entry the token names,
-   * a draft included; a token that does not hold is an error, never the published version.
+   * page asked for an older path redirects to it.
    */
-  get(id: string, options?: { readonly preview?: string }): Promise<SourceEntry | undefined>
+  get(id: string): Promise<SourceEntry | undefined>
   translations(group: string): Promise<Translation[]>
   /** The published entries of the locale, grouped and ordered as the collection's navigation says. */
   navigation(): Promise<CollectionNavigation>
@@ -161,7 +159,7 @@ export function createSource(
       } while (cursor !== undefined)
       return found
     },
-    async get(id, getOptions = {}) {
+    async get(id) {
       const slug =
         id
           .split('/')
@@ -169,7 +167,6 @@ export function createSource(
           .at(-1) ?? id
       const answer = await reader().getEntry(site, collection, slug, locale, {
         formats: ['html', 'document'],
-        ...(getOptions.preview === undefined ? {} : { preview: getOptions.preview }),
       })
       if (answer.outcome === 'not_found' || answer.entry === undefined) return undefined
       return {

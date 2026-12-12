@@ -1,6 +1,6 @@
-import { generatePersonalToken, hashPersonalToken, makePreviewToken, newId } from '@hollware/core'
+import { generatePersonalToken, hashPersonalToken, newId } from '@hollware/core'
 import type { TestHarness } from 'wrangler'
-import { HARNESS_SECRET, HOLLWARE_URL, HOLLWARE_WORKER } from './workers.ts'
+import { HOLLWARE_URL, HOLLWARE_WORKER } from './workers.ts'
 
 export const SITE_KEY = 'playground'
 
@@ -153,19 +153,6 @@ export async function publishNew(agent: Agent, draft: Draft): Promise<string> {
     )
   }
   return id
-}
-
-export async function previewTokenFor(
-  entryId: string,
-  options: { readonly secret?: string; readonly ageSeconds?: number; readonly site?: string } = {},
-): Promise<string> {
-  const { token } = await makePreviewToken({
-    secret: options.secret ?? HARNESS_SECRET,
-    site: options.site ?? SITE_KEY,
-    entryId,
-    now: new Date(Date.now() - (options.ageSeconds ?? 0) * 1000),
-  })
-  return token
 }
 
 export async function publishHelpTree(agent: Agent): Promise<void> {

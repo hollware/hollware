@@ -7,7 +7,6 @@ import {
   listRedirects as listRedirectsSpec,
   navigationInput,
   resolvePathInput,
-  verifyPreviewToken,
   search as searchSpec,
   type ErrorCode,
   type ResolvedSite,
@@ -66,42 +65,6 @@ function unknownSite(site: string, served: Iterable<string>): HollwareError {
     'invalid_input',
     `This Hollware serves no site "${site}": it serves ${keys}.`,
     `Pass one of ${keys}, the sites this deployment serves, as the site argument.`,
-  )
-}
-
-function previewRefused(message: string): HollwareError {
-  return new HollwareError(
-    'invalid_preview',
-    message,
-    'Ask for a new preview link: in the admin, open the entry and choose "Open the draft in a new tab".',
-  )
-}
-
-async function checkPreview(
-  deps: RpcDeps,
-  env: RpcEnv,
-  site: string,
-  token: unknown,
-): Promise<string> {
-  if (typeof token !== 'string') throw previewRefused('The preview link is not a string.')
-  const checked = await verifyPreviewToken({
-    secret: env.HOLLWARE_SECRET,
-    site,
-    token,
-    now: deps.clock.now(),
-  })
-  if (checked.ok) return checked.entryId
-  if (checked.reason === 'no_secret') {
-    throw new HollwareError(
-      'invalid_preview',
-      'This Hollware cannot check preview links: it has no HOLLWARE_SECRET of 32 characters or more.',
-      'Set the Worker secret HOLLWARE_SECRET (`hollware deploy` makes one), then ask for a new preview link.',
-    )
-  }
-  throw previewRefused(
-    checked.reason === 'expired'
-      ? 'This preview link has expired.'
-      : 'This preview link is not valid.',
   )
 }
 
@@ -226,40 +189,22 @@ export function createRpc(
   candidate?: (site: string) => Promise<CandidateView>,
 ): HollwareRpc {
   return {
-    getEntry: (site, collection, slug, locale, options) => {
-      const read: { preview: unknown; entryId: string | null } = {
-        preview: undefined,
-        entryId: null,
-      }
-      return run(
+    getEntry: (site, collection, slug, locale, options) =>
+      run(
         deps,
         env,
         'getEntry',
         site,
         getEntrySpec.input,
-        () => {
-          const { preview, ...rest } = readOptions(options, [
-            'formats',
-            'related',
-            'preview',
-            'references',
-          ])
-          read.preview = preview
-          return { collection, locale, slug, ...rest }
-        },
-        async (input, context) => {
-          const answer = await deps.handlers.get_entry(input, context)
-          if (read.entryId === null || answer.entry?.id === read.entryId) return answer
-          return deps.handlers.get_entry(input, { ...context, view: 'published' })
-        },
-        async (key) => {
-          if (candidate !== undefined) return candidate(key)
-          if (read.preview === undefined) return 'published'
-          read.entryId = await checkPreview(deps, env, key, read.preview)
-          return 'head'
-        },
-      )
-    },
+        () => ({
+          collection,
+          locale,
+          slug,
+          ...readOptions(options, ['formats', 'related', 'references']),
+        }),
+        deps.handlers.get_entry,
+        candidate,
+      ),
     listEntries: (site, collection, options) =>
       run(
         deps,
@@ -282,31 +227,17 @@ export function createRpc(
         (input, context) => getNavigation(input, context),
         candidate,
       ),
-    resolvePath: (site, path, options) => {
-      const read: { preview: unknown; entryId: string | null } = {
-        preview: undefined,
-        entryId: null,
-      }
-      return run(
+    resolvePath: (site, path) =>
+      run(
         deps,
         env,
         'resolvePath',
         site,
         resolvePathInput,
-        () => {
-          const { preview } = readOptions(options, ['preview'])
-          read.preview = preview
-          return { path }
-        },
-        (input, context) => resolvePath(input, context, read.entryId),
-        async (key) => {
-          if (candidate !== undefined) return candidate(key)
-          if (read.preview === undefined) return 'published'
-          read.entryId = await checkPreview(deps, env, key, read.preview)
-          return 'head'
-        },
-      )
-    },
+        () => ({ path }),
+        (input, context) => resolvePath(input, context),
+        candidate,
+      ),
     getTranslations: (site, collection, translationGroup) =>
       run(
         deps,

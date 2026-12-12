@@ -1,4 +1,4 @@
-import { embeddedPreviewToken, PREVIEW_COOKIE, previewTokenFromCookie } from '@hollware/client'
+import { previewSessionOf } from '@hollware/client'
 import {
   entryTag,
   EVERY_LOCALE,
@@ -82,25 +82,16 @@ export function edgeHeaders(
 
 export const PREVIEW_HEADER = 'x-hollware-preview'
 
-export function markPreviewRequest(headers: Record<string, string | string[] | undefined>): void {
-  const cookie = headers['cookie']
-  if (previewTokenFromCookie(typeof cookie === 'string' ? cookie : undefined) === undefined) {
-    delete headers[PREVIEW_HEADER]
-  } else headers[PREVIEW_HEADER] = crypto.randomUUID()
-}
-
-export function embedPreviewRequest(
+export function markPreviewRequest(
   headers: Record<string, string | string[] | undefined>,
   url: URL,
-): boolean {
-  const token = embeddedPreviewToken(url)
-  if (token === undefined) return false
+): void {
   const cookie = headers['cookie']
-  headers['cookie'] =
-    typeof cookie === 'string' && cookie !== ''
-      ? `${PREVIEW_COOKIE}=${token}; ${cookie}`
-      : `${PREVIEW_COOKIE}=${token}`
-  return true
+  const request = new Request(url, {
+    headers: typeof cookie === 'string' ? { cookie } : {},
+  })
+  if (previewSessionOf(request) === undefined) delete headers[PREVIEW_HEADER]
+  else headers[PREVIEW_HEADER] = crypto.randomUUID()
 }
 
 export function embedFrameAncestors(hollwareUrl: string): string | null {
@@ -112,7 +103,7 @@ export function embedFrameAncestors(hollwareUrl: string): string | null {
   }
 }
 
-export function withoutPreviewToken(path: string): string {
+export function withoutPreviewParams(path: string): string {
   const at = path.indexOf('?')
   if (at === -1) return path
   const kept = path

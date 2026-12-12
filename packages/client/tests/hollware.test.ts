@@ -4,7 +4,6 @@ import { createHollware, hollwareBinding, type HollwareReader } from '../src/ind
 
 type Found = NonNullable<Awaited<ReturnType<HollwareReader['getEntry']>>['entry']>
 const AT = '2026-10-01T00:00:00.000Z'
-const TOKEN = 'hw_prv_AAAA.BBBB'
 
 function entry(slug: string): Found {
   return {
@@ -226,40 +225,6 @@ describe('createHollware', () => {
     ).toBeUndefined()
   })
 
-  it('reads with the preview token of the request cookie, and says it is a preview', async () => {
-    const { reader, calls } = fakeReader()
-    const request = new Request('https://site.test/blog/draft', {
-      headers: { cookie: `x=1; hollware_preview=${TOKEN}` },
-    })
-
-    const answer = await createHollware({ site: 's', reader }).getEntry('blog', 'en', 'draft', {
-      request,
-    })
-
-    expect(calls).toEqual([
-      ['get', 's', 'blog', 'draft', 'en', { formats: ['document'], preview: TOKEN }],
-    ])
-    expect(answer?.preview).toBe(true)
-  })
-
-  it('ignores a cookie that is not shaped like a token, and lets an explicit token win', async () => {
-    const { reader, calls } = fakeReader()
-    const hollware = createHollware({ site: 's', reader })
-    const bad = new Request('https://site.test/', { headers: { cookie: 'hollware_preview=nope' } })
-    const good = new Request('https://site.test/', {
-      headers: { cookie: `hollware_preview=${TOKEN}` },
-    })
-
-    const plain = await hollware.getEntry('blog', 'en', 'a', { request: bad, preview: 'nope' })
-    await hollware.getEntry('blog', 'en', 'b', { request: good, preview: 'hw_prv_CC.DD' })
-
-    expect(plain?.preview).toBe(false)
-    expect(calls).toEqual([
-      ['get', 's', 'blog', 'a', 'en', { formats: ['document'] }],
-      ['get', 's', 'blog', 'b', 'en', { formats: ['document'], preview: 'hw_prv_CC.DD' }],
-    ])
-  })
-
   it('lists a collection with its filters, a summary per entry, and the cursor', async () => {
     const { reader, calls } = fakeReader()
 
@@ -367,39 +332,19 @@ describe('hollwareBinding', () => {
 })
 
 describe('getPage', () => {
-  it('reads with the token of the URL of an embedded preview, before the one of the cookie', async () => {
-    const { reader, calls } = fakeReader()
-    const request = new Request(
-      `https://site.test/en/?hollware-preview=${TOKEN}&hollware-embed=1`,
-      { headers: { cookie: 'hollware_preview=hw_prv_CC.DD' } },
-    )
-
-    const answer = await createHollware({ site: 's', reader }).getEntry('blog', 'en', 'home', {
-      request,
-    })
-
-    expect(calls).toEqual([
-      ['get', 's', 'blog', 'home', 'en', { formats: ['document'], preview: TOKEN }],
-    ])
-    expect(answer?.preview).toBe(true)
-  })
-
-  it('reads the entry a path names, with the preview of the request', async () => {
+  it('reads the entry a path names', async () => {
     const { reader, calls } = fakeReader()
     const hollware = createHollware({ site: 's', reader })
-    const request = new Request('https://site.test/help/start/hello/', {
-      headers: { cookie: `hollware_preview=${TOKEN}` },
-    })
 
-    const answer = await hollware.getPage('/help/start/hello/', { request })
+    const answer = await hollware.getPage('/help/start/hello/')
 
     expect(answer.outcome === 'ok' ? [answer.entry.slug, answer.preview] : answer).toEqual([
       'hello',
-      true,
+      false,
     ])
     expect(calls.slice(0, 2)).toEqual([
-      ['resolve', 's', '/help/start/hello/', { preview: TOKEN }],
-      ['get', 's', 'blog', 'hello', 'en', { formats: ['document'], preview: TOKEN }],
+      ['resolve', 's', '/help/start/hello/'],
+      ['get', 's', 'blog', 'hello', 'en', { formats: ['document'] }],
     ])
   })
 

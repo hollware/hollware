@@ -22,17 +22,7 @@ export {
   type ResolvedPath,
   type WebhookCheck,
 } from '@hollware/core'
-export {
-  clearedPreviewCookie,
-  embeddedPreviewToken,
-  exchangeHeaders,
-  exchangePreviewLink,
-  isPreviewRefusal,
-  isSecureRequest,
-  PREVIEW_COOKIE,
-  previewTokenFromCookie,
-  type PreviewExchange,
-} from './preview.ts'
+export { isPreviewRefusal, isSecureRequest } from './preview.ts'
 
 export {
   createHollware,
@@ -90,12 +80,7 @@ export {
   type PreviewScope,
   type PreviewSession,
 } from './changeset-preview.ts'
-export {
-  isPreviewRequest,
-  previewCookieClear,
-  previewHeaders,
-  previewRedirect,
-} from './preview-request.ts'
+export { isPreviewRequest, previewHeaders } from './preview-request.ts'
 
 export const name = '@hollware/client'
 
@@ -122,15 +107,6 @@ export interface HollwareReader {
       readonly related?: boolean
       /** Also the published entries the reference rules of the collection name, by field. */
       readonly references?: boolean
-      /**
-       * A preview token (`hw_prv_…`, made in the admin, or the `hollware-preview` of a page's
-       * URL): the entry it names is read in its latest revision, a draft included, and the answer
-       * must never be cached; any other entry is read published, as without a token, so a page
-       * that reads several entries previews the one. A token that does not hold is an
-       * `invalid_preview` error (a `HollwareClientError` over HTTP), never the published version
-       * in its place.
-       */
-      readonly preview?: string
     },
   ): Promise<Output<typeof getEntry>>
   listEntries(
@@ -162,14 +138,7 @@ export interface HollwareReader {
    * collection, locale and slug, to read with `getEntry`. A path the entry had (an old slug, or the
    * old place of it or of an ancestor) answers `redirect` with the path it has now.
    */
-  resolvePath(
-    site: string,
-    path: string,
-    options?: {
-      /** A preview token (`hw_prv_…`): drafts are resolved too. */
-      readonly preview?: string
-    },
-  ): Promise<ResolvedPath>
+  resolvePath(site: string, path: string): Promise<ResolvedPath>
   describeSite(site: string): Promise<Output<typeof describeSite>>
   /** The published entries that match `query`, best first: by its words, by meaning, or both. */
   search(
@@ -267,7 +236,6 @@ function httpReader(
     path: string,
     shape: Shape,
     query: Record<string, string | undefined> = {},
-    preview?: string,
   ): Promise<unknown> {
     const params = new URLSearchParams()
     for (const [key, value] of Object.entries(query)) {
@@ -280,7 +248,6 @@ function httpReader(
           authorization: `Bearer ${token}`,
           accept: 'application/json',
           ...scope,
-          ...(preview === undefined ? {} : { 'hollware-preview': preview }),
         },
       }),
     )
@@ -316,19 +283,13 @@ function httpReader(
         readonly formats?: readonly Format[]
         readonly related?: boolean
         readonly references?: boolean
-        readonly preview?: string
       },
     ) =>
-      get(
-        `${segment(collection)}/${segment(locale)}/${segment(slug)}`,
-        SHAPES.getEntry,
-        {
-          formats: options?.formats?.join(','),
-          related: options?.related === true ? 'true' : undefined,
-          references: options?.references === true ? 'true' : undefined,
-        },
-        options?.preview,
-      ),
+      get(`${segment(collection)}/${segment(locale)}/${segment(slug)}`, SHAPES.getEntry, {
+        formats: options?.formats?.join(','),
+        related: options?.related === true ? 'true' : undefined,
+        references: options?.references === true ? 'true' : undefined,
+      }),
     listEntries: (
       _site: string,
       collection: string,
@@ -344,8 +305,7 @@ function httpReader(
       get(`${segment(collection)}/translations/${segment(group)}`, SHAPES.getTranslations),
     getNavigation: (_site: string, collection: string, options: { locale?: string } = {}) =>
       get(`${segment(collection)}/navigation`, SHAPES.getNavigation, { locale: options.locale }),
-    resolvePath: (_site: string, path: string, options: { preview?: string } = {}) =>
-      get('resolve', SHAPES.resolvePath, { path }, options.preview),
+    resolvePath: (_site: string, path: string) => get('resolve', SHAPES.resolvePath, { path }),
     describeSite: (_site: string) => get('site', SHAPES.describeSite),
     search: (
       _site: string,

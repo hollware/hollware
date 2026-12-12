@@ -1,69 +1,66 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { hollwarePreview, previewResponse } from '../src/preview.ts'
+import { hollwarePreview } from '../src/preview.ts'
 
-describe('a page read with a preview token', () => {
-  it('is no-store even when the response the page got has headers that cannot change', () => {
-    const page = Response.redirect('https://blog.example/blog/', 302)
+const SESSION = 'hw_pvs_AAAA.BBBB'
 
-    const answer = previewResponse(page, false, new URL('https://blog.example/blog/hola/'))
+const absent = () => {
+  throw new Error('Hollware: the Worker has no service binding HOLLWARE_PREVIEW')
+}
 
-    expect([answer.status, answer.headers.get('cache-control')]).toEqual([302, 'no-store'])
-  })
-})
+async function through(url: string, page: Response, cookie?: string) {
+  const locals: Record<string, unknown> = {}
+  const request = new Request(url, cookie === undefined ? {} : { headers: { cookie } })
+  const context = { request, url: new URL(url), locals }
+  const answer: Response = await Reflect.apply(
+    hollwarePreview({ site: 'blog', preview: absent }),
+    undefined,
+    [context, () => Promise.resolve(page)],
+  )
+  return { answer, locals }
+}
 
-describe('hollwarePreview with an embedded preview', () => {
-  const TOKEN = 'hw_prv_AAAA.BBBB'
-
-  async function through(url: string, cookie?: string) {
-    const locals: Record<string, unknown> = {}
-    const request = new Request(url, cookie === undefined ? {} : { headers: { cookie } })
-    const context = { request, url: new URL(url), locals }
-    const answer: Response = await Reflect.apply(hollwarePreview(), undefined, [
-      context,
-      () => Promise.resolve(new Response('page')),
-    ])
-    return { answer, locals }
-  }
-
-  it('renders in place with the token of the URL, kept by no one and with no Referer', async () => {
+describe('hollwarePreview', () => {
+  it('serves a page outside a preview as it is, without reaching for the binding', async () => {
     const { answer, locals } = await through(
-      `https://blog.example/?hollware-preview=${TOKEN}&hollware-embed=1`,
-      'hollware_preview=hw_prv_CC.DD',
+      'https://blog.example/blog/',
+      new Response('page', { headers: { 'cache-control': 'public, max-age=60' } }),
     )
 
-    expect(answer.status).toBe(200)
-    expect(locals['hollwarePreview']).toBe(TOKEN)
+    expect([
+      answer.status,
+      await answer.text(),
+      answer.headers.get('cache-control'),
+      locals['hollwareChangeset'],
+    ]).toEqual([200, 'page', 'public, max-age=60', undefined])
+  })
+
+  it('keeps no page of a preview, even one whose headers cannot change', async () => {
+    const { answer, locals } = await through(
+      'https://blog.example/blog/hola/',
+      Response.redirect('https://blog.example/blog/', 302),
+      `__Host-hollware-changeset=${SESSION}`,
+    )
+
+    expect([answer.status, answer.headers.get('cache-control')]).toEqual([302, 'private, no-store'])
+    expect(answer.headers.get('referrer-policy')).toBeNull()
+    expect(locals['hollwareChangeset']).toEqual({
+      session: SESSION,
+      origin: 'https://blog.example',
+    })
+  })
+
+  it('reads the session of the frame of the admin from its URL, and leaks no referrer', async () => {
+    const { answer, locals } = await through(
+      `https://blog.example/?hollware-embed=1&hollware-session=${SESSION}`,
+      new Response('page'),
+    )
+
+    expect(answer.headers.get('referrer-policy')).toBe('no-referrer')
     expect(answer.headers.get('set-cookie')).toBeNull()
-    expect(answer.headers.get('cache-control')).toBe('no-store')
-    expect(answer.headers.get('referrer-policy')).toBe('no-referrer')
-  })
-
-  it('still exchanges a link without hollware-embed for a cookie and a 303', async () => {
-    const { answer } = await through(`https://blog.example/?hollware-preview=${TOKEN}`)
-
-    expect(answer.status).toBe(303)
-    expect(answer.headers.get('referrer-policy')).toBe('no-referrer')
-  })
-})
-
-describe('hollwarePreview with the previews of ChangeSets', () => {
-  const absent = () => {
-    throw new Error('Hollware: the Worker has no service binding HOLLWARE_PREVIEW')
-  }
-
-  it('serves a page with no preview link without reaching for the binding', async () => {
-    const context = {
-      request: new Request('https://blog.example/blog/'),
-      url: new URL('https://blog.example/blog/'),
-      locals: {},
-    }
-    const answer: Response = await Reflect.apply(
-      hollwarePreview({ site: 'blog', preview: absent }),
-      undefined,
-      [context, () => Promise.resolve(new Response('page'))],
-    )
-
-    expect([answer.status, await answer.text()]).toEqual([200, 'page'])
+    expect(locals['hollwareChangeset']).toEqual({
+      session: SESSION,
+      origin: 'https://blog.example',
+    })
   })
 })

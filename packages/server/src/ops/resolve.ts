@@ -41,18 +41,13 @@ function pathnameOf(path: string): string {
 export async function resolvePath(
   input: z.output<typeof resolvePathInput>,
   context: OperationContext,
-  preview: string | null = null,
 ): Promise<ResolvedPath> {
   const matched = matchRoute(pathnameOf(input.path), routesOf(context.site))
   if (matched === undefined) return { outcome: 'not_found' }
   const collection = context.site.collections.get(matched.collection)
   if (collection === undefined) return { outcome: 'not_found' }
   const visible = <V extends Pick<EntryView, 'entry'>>(view: V | null | undefined) =>
-    view !== null &&
-    view !== undefined &&
-    (view.entry.status === 'published' || view.entry.id === preview)
-      ? view
-      : null
+    view !== null && view !== undefined && view.entry.status === 'published' ? view : null
   if (matched.slug === '') {
     const single = visible(await singletonOf(context, matched.collection, matched.locale))
     return single === null

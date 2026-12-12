@@ -157,14 +157,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "preview",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "header",
             "name": "hollware-preview-session",
             "required": false,
@@ -656,22 +648,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "preview",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "hollware-preview",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "header",
             "name": "hollware-preview-session",
             "required": false,
@@ -697,7 +673,7 @@
                 }
               }
             },
-            "description": "A published entry; with a valid preview token, its latest revision, uncacheable and with no ETag",
+            "description": "A published entry",
             "headers": {
               "ETag": {
                 "schema": {
@@ -708,9 +684,6 @@
           },
           "304": {
             "description": "Not modified: the ETag of If-None-Match is current."
-          },
-          "400": {
-            "description": "The preview token is expired, forged or for another entry"
           },
           "401": {
             "description": "No token, or one that is unknown, expired or revoked. The challenge names the protected resource metadata."

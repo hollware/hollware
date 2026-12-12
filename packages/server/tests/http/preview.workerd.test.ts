@@ -1,4 +1,4 @@
-import { defineCollection, defineConfig, makePreviewToken } from '@hollware/core'
+import { defineCollection, defineConfig } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import * as z from 'zod'
@@ -6,7 +6,7 @@ import * as z from 'zod'
 import { handlers } from '../../src/ops/index.ts'
 import { seedSite } from '../support/sites.ts'
 import { adminPerson, call } from './admin-session.ts'
-import { boot, CONFIG, NOW, OTHER_SITE_KEY, SITE_KEY } from './support.ts'
+import { boot, CONFIG, OTHER_SITE_KEY, SITE_KEY } from './support.ts'
 
 const SECRET = 'q'.repeat(32)
 const DRAFT = 'from-draft-to-published'
@@ -69,8 +69,27 @@ async function grantsOf(entryId: string) {
   return results
 }
 
-async function draftToken(entryId: string, now = new Date(NOW)) {
-  return (await makePreviewToken({ secret: SECRET, site: SITE_KEY, entryId, now })).token
+async function readInPreview(
+  worker: Awaited<ReturnType<typeof world>>['worker'],
+  read: { token: string; access: string; entryId: string; path: string },
+) {
+  const made = await (
+    await call(worker, read.access, '/v1/admin/preview', { entryId: read.entryId })
+  ).json<Made>()
+  const opened = await worker.send('/v1/preview/redeem', {
+    method: 'POST',
+    token: read.token,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ticket: ticketOf(made.url), origin: 'https://site.example' }),
+  })
+  const { session } = await opened.json<{ session: string }>()
+  return worker.send(read.path, {
+    token: read.token,
+    headers: {
+      'hollware-preview-session': session,
+      'hollware-preview-origin': 'https://site.example',
+    },
+  })
 }
 
 describe('POST /v1/admin/preview', () => {
@@ -201,7 +220,6 @@ describe('POST /v1/admin/preview/document', () => {
   it('answers the page an unsaved Markdown makes, as the site reads it, and saves nothing', async () => {
     const { worker, seeded, idOf } = await world()
     const author = await adminPerson(worker, 'author')
-    const token = await draftToken(idOf(DRAFT))
 
     const answer = await call(worker, author.access, '/v1/admin/preview/document', {
       entryId: idOf(DRAFT),
@@ -209,7 +227,12 @@ describe('POST /v1/admin/preview/document', () => {
     })
     const rendered = await answer.json<Rendered>()
     const stored = await (
-      await worker.send(`/v1/blog/en/${DRAFT}?preview=${token}`, { token: seeded.token })
+      await readInPreview(worker, {
+        token: seeded.token,
+        access: author.access,
+        entryId: idOf(DRAFT),
+        path: `/v1/blog/en/${DRAFT}`,
+      })
     ).json<Rendered>()
 
     expect(answer.status).toBe(200)
@@ -220,7 +243,7 @@ describe('POST /v1/admin/preview/document', () => {
       ['h1', { id: 'hello' }, 'Hello'],
       ['p', {}, 'Not saved yet.'],
     ])
-    expect(stored.entry.frontmatter.title).not.toBe('Written live')
+    expect([stored.entry.id, stored.entry.frontmatter]).toEqual([idOf(DRAFT), {}])
   })
 
   it('refuses Markdown that makes no page, an entry of another site and a body without both', async () => {
@@ -252,68 +275,8 @@ describe('POST /v1/admin/preview/document', () => {
   })
 })
 
-describe('the read API with a preview token', () => {
-  it('reads the draft with it, and not without it', async () => {
-    const { worker, seeded, idOf } = await world()
-    const token = await draftToken(idOf(DRAFT))
-
-    const without = await worker.send(`/v1/blog/en/${DRAFT}`, { token: seeded.token })
-    const previewed = await worker.send(`/v1/blog/en/${DRAFT}?preview=${token}`, {
-      token: seeded.token,
-    })
-    const inHeader = await worker.send(`/v1/blog/en/${DRAFT}`, {
-      token: seeded.token,
-      headers: { 'hollware-preview': token },
-    })
-
-    expect(without.status).toBe(404)
-    expect([previewed.status, inHeader.status]).toEqual([200, 200])
-    expect(inHeader.headers.get('cache-control')).toBe('no-store')
-    expect(previewed.headers.get('cache-control')).toBe('no-store')
-    expect(previewed.headers.get('etag')).toBeNull()
-    expect(
-      await previewed
-        .json<{ entry: { slug: string; status: string } }>()
-        .then(({ entry }) => entry),
-    ).toMatchObject({ slug: DRAFT, status: 'draft' })
-  })
-
-  it('refuses an expired token with a 400 that nothing keeps, and answers another entry with its token as it is published', async () => {
-    const { worker, seeded, idOf } = await world()
-    const made = { token: await draftToken(idOf(DRAFT)) }
-
-    const another = await worker.send(`/v1/blog/en/${PUBLISHED}?preview=${made.token}`, {
-      token: seeded.token,
-    })
-    const missing = await worker.send(`/v1/blog/en/no-such-entry?preview=${made.token}`, {
-      token: seeded.token,
-    })
-    worker.clock.set('2026-10-13T13:00:00.000Z')
-    const expired = await worker.send(`/v1/blog/en/${DRAFT}?preview=${made.token}`, {
-      token: seeded.token,
-    })
-    const expiredInHeader = await worker.send(`/v1/blog/en/${DRAFT}`, {
-      token: seeded.token,
-      headers: { 'hollware-preview': made.token },
-    })
-
-    const published = await worker.send(`/v1/blog/en/${PUBLISHED}`, { token: seeded.token })
-
-    expect([another.status, missing.status, expired.status]).toEqual([200, 404, 400])
-    expect(another.headers.get('cache-control')).toBe('no-store')
-    expect(another.headers.get('etag')).toBeNull()
-    expect(expiredInHeader.status).toBe(400)
-    expect(expiredInHeader.headers.get('cache-control')).toBe('no-store')
-    expect(await another.json()).toEqual(await published.json())
-    expect(expired.headers.get('cache-control')).toBe('no-store')
-    expect(await expired.json()).toEqual({
-      code: 'invalid_preview',
-      message: 'This preview link has expired.',
-      fix: 'Ask for a new preview link: in the admin, open the entry and choose "Open the draft in a new tab".',
-    })
-  })
-
-  it('keeps answering a published entry as before without a token: an ETag, revalidated', async () => {
+describe('the read API outside a preview', () => {
+  it('answers a published entry with an ETag, revalidated', async () => {
     const { worker, seeded } = await world()
 
     const first = await worker.send(`/v1/blog/en/${PUBLISHED}`, { token: seeded.token })

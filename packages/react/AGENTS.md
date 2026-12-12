@@ -9,13 +9,13 @@ The React helpers of Hollware. Boundary rules for this package:
   same way. It imports nothing of Cloudflare: a service binding comes through a function the site
   writes (`() => hollwareBinding(env.HOLLWARE)`).
 - A loader's data goes to the browser, so `PageEntry` is picked field by field: no verdict, no
-  revision, no publication. A token never reaches the browser: the preview cookie is `HttpOnly`
-  and only `getEntry` reads it. `sideEffects: false` keeps the helpers out of a client bundle
+  revision, no publication. A session never reaches the browser: the preview cookie is `HttpOnly`
+  and only `forRequest` reads it. `sideEffects: false` keeps the helpers out of a client bundle
   that imports only `<HollwareContent>`; `react-router-site.test.ts` proves it.
-- A read of a preview answers `preview: true` and the page is `no-store` (`previewHeaders`). The
-  shape of the token, the cookie and the URL without the parameter are pure functions of
+- A read of a preview answers `preview: true` and the page is `private, no-store`
+  (`previewHeaders`). The ticket, the session and its cookie are pure functions of
   `@hollware/client`, shared with `@hollware/nuxt` and `@hollware/astro`. The helpers themselves
-  (`createHollware`, `previewRedirect`, ...) live there too, shared with `@hollware/vue`, and this
+  (`createHollware`, `changesetPreviewResponse`, ...) live there too, shared with `@hollware/vue`, and this
   package only re-exports them (`tests/reexports.test.ts`).
 - `<HollwareContent>` renders the Comark document with `@comark/react`'s `MarkdownDocument`,
   imported from its own subpath so no parser reaches the bundle. It is a plain component, with no

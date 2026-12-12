@@ -273,7 +273,6 @@ export {
 export {
   canSignPreviews,
   makePreviewSession,
-  makePreviewToken,
   PREVIEW_COOKIE,
   PREVIEW_EMBED_PARAM,
   PREVIEW_ENTRY_MESSAGE,
@@ -283,8 +282,6 @@ export {
   PREVIEW_SESSION_PREFIX,
   PREVIEW_TICKET_TTL_SECONDS,
   verifyPreviewSession,
-  verifyPreviewToken,
-  type PreviewCheck,
   type PreviewRefusal,
   type PreviewSessionCheck,
   type PreviewTarget,

@@ -14,7 +14,7 @@ const overHttp = createClient({ url: 'https://cms.example.com', token: env.HOLLW
 const post = await hollware.getEntry('my-site', 'blog', 'hello', 'en', { formats: ['html'] })
 ```
 
-It also has the preview links of drafts (`previewRedirect`, `previewTokenFromCookie`) and, in
+It also opens preview links (`changesetPreviewResponse`, `createHollware(...).forRequest`) and, in
 `@hollware/client/webhooks`, `verifyWebhook` with no zod. `@hollware/nuxt`, `@hollware/astro`,
 `@hollware/react` and `@hollware/vue` are built on it.
 

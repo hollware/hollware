@@ -48,18 +48,11 @@ function readRoute<Path extends string>(
       return c.json(
         { code: error.code, message: error.message, fix: error.fix },
         STATUS[error.code] ?? 500,
-        sessionOf(c) !== undefined
-          ? { 'cache-control': 'private, no-store' }
-          : previewOf(c) === undefined
-            ? {}
-            : { 'cache-control': 'no-store' },
+        sessionOf(c) === undefined ? {} : { 'cache-control': 'private, no-store' },
       )
     }
   }
 }
-
-const previewOf = (c: Context<GatewayEnv>) =>
-  c.req.header('hollware-preview') ?? c.req.query('preview')
 
 const SESSION_HEADER = 'hollware-preview-session'
 const ORIGIN_HEADER = 'hollware-preview-origin'
@@ -107,11 +100,7 @@ function matches(header: string | undefined, etag: string): boolean {
     .some((tag) => tag === '*' || tag === etag || `W/${tag}` === etag)
 }
 
-async function answer(
-  c: Context<GatewayEnv>,
-  value: unknown,
-  { preview = false }: { readonly preview?: boolean } = {},
-): Promise<Response> {
+async function answer(c: Context<GatewayEnv>, value: unknown): Promise<Response> {
   const notFound =
     typeof value === 'object' &&
     value !== null &&
@@ -122,12 +111,6 @@ async function answer(
     return new Response(body, {
       status: notFound ? 404 : 200,
       headers: { 'cache-control': 'private, no-store', 'content-type': 'application/json' },
-    })
-  }
-  if (preview) {
-    return new Response(body, {
-      status: notFound ? 404 : 200,
-      headers: { 'cache-control': 'no-store', 'content-type': 'application/json' },
     })
   }
   const etag = await etagOf(body)
@@ -147,10 +130,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
       if (crossOrigin !== null && options.anyCorsOrigin(crossOrigin)) {
         headers.set('access-control-allow-origin', crossOrigin)
         headers.set('access-control-allow-methods', 'GET, HEAD')
-        headers.set(
-          'access-control-allow-headers',
-          'authorization, if-none-match, hollware-preview',
-        )
+        headers.set('access-control-allow-headers', 'authorization, if-none-match')
         headers.set('access-control-max-age', String(PREFLIGHT_MAX_AGE))
       }
       return new Response(null, { status: 204, headers })
@@ -244,18 +224,9 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
   )
   app.get(
     '/v1/resolve',
-    readRoute(async (c) => {
-      const preview = previewOf(c)
-      return answer(
-        c,
-        await readerOf(c, options).resolvePath(
-          c.get('site'),
-          c.req.query('path') ?? '',
-          preview === undefined ? {} : { preview },
-        ),
-        { preview: preview !== undefined },
-      )
-    }),
+    readRoute(async (c) =>
+      answer(c, await readerOf(c, options).resolvePath(c.get('site'), c.req.query('path') ?? '')),
+    ),
   )
   app.get(
     '/v1/search',
@@ -322,11 +293,9 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
     '/v1/:collection/:locale/:slug',
     readRoute<'/v1/:collection/:locale/:slug'>(async (c) => {
       const formats = c.req.query('formats')
-      const preview = previewOf(c)
       const base = {
         ...(c.req.query('related') === 'true' ? { related: true } : {}),
         ...(c.req.query('references') === 'true' ? { references: true } : {}),
-        ...(preview === undefined ? {} : { preview }),
       }
       return answer(
         c,
@@ -348,7 +317,6 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
                   ),
               },
         ),
-        { preview: preview !== undefined },
       )
     }),
   )
@@ -450,7 +418,7 @@ export function openApiDocument(): object {
       '/v1/resolve': {
         get: {
           operationId: 'resolve_path',
-          parameters: [param('path', 'query', true), param('preview', 'query', false), ...session],
+          parameters: [param('path', 'query', true), ...session],
           responses: {
             '200': ok(
               'The entry a path of the site names, or where it is now when it moved (redirect)',
@@ -530,15 +498,10 @@ export function openApiDocument(): object {
             param('formats', 'query', false),
             param('related', 'query', false),
             param('references', 'query', false),
-            param('preview', 'query', false),
-            param('hollware-preview', 'header', false),
             ...session,
           ],
           responses: {
-            '200': ok(
-              'A published entry; with a valid preview token, its latest revision, uncacheable and with no ETag',
-            ),
-            '400': { description: 'The preview token is expired, forged or for another entry' },
+            '200': ok('A published entry'),
             '404': { description: 'No such published entry' },
             ...common,
           },

@@ -2,8 +2,8 @@
 
 Read [Hollware](https://hollware.com) from an Astro site: content loaders for Astro's content
 layer, over a service binding when the site is a Worker on the same Cloudflare account, or over
-HTTP with a read token anywhere else. Published content only, and the latest revision of one entry
-when a page is opened with a preview token (live collections).
+HTTP with a read token anywhere else. Published content only, and the site as a preview shows it,
+drafts included, for the browser that opened its link (live collections).
 
 ```sh
 npm install @hollware/astro
@@ -80,18 +80,22 @@ reaches the browser.
 
 ## Previews
 
-"Open the draft in a new tab" in the admin opens the entry's page with `?hollware-preview=<token>`: a
-signed link for one entry, valid for one hour. `hollwarePreview()`, a middleware, exchanges the link
-for a cookie: a `303` to the same URL without the parameter (other parameters kept), with the token
-in `hollware_preview` (`HttpOnly`, `SameSite=Lax`, `Path=/`, an hour, and `Secure` on every request
-but `http://localhost` and `http://127.0.0.1`). The token is in a URL once, but for the first
-request's line in the logs; a value not shaped like a token sets no cookie. Every later request
-finds the token in `Astro.locals.hollwarePreview`, and its response is `no-store`:
+"Open the draft in a new tab" in the admin, `preview_entry` and `preview_changeset` open a page of
+the site with `?hollware-preview=hw_pvt_…`, a ticket that opens once. `hollwarePreview()`, a
+middleware, answers its GET with a page that POSTs it back, and the POST, from the same origin,
+with a `303` to the same URL without it and the session in the cookie `__Host-hollware-changeset`
+(`HttpOnly`, `SameSite=Lax`, an hour; `hollware-changeset`, not `Secure`, on `http://localhost`).
+Every later request finds the preview in `Astro.locals.hollwareChangeset`, and its response is
+`private, no-store`:
 
 ```ts
 // src/middleware.ts
-import { hollwarePreview } from '@hollware/astro'
-export const onRequest = hollwarePreview()
+import { env } from 'cloudflare:workers'
+import { hollwarePreview, hollwarePreviewBinding } from '@hollware/astro'
+export const onRequest = hollwarePreview({
+  site: 'my-site',
+  preview: () => hollwarePreviewBinding(env.HOLLWARE_PREVIEW),
+})
 ```
 
 ```ts
@@ -105,27 +109,24 @@ declare global {
 }
 ```
 
-A live collection reads the latest revision of the entry, a draft included, when `getLiveEntry`
-gets the token in its filter:
+A live collection with `preview` in its options reads the site as the preview shows it, a draft
+included, when `getLiveEntry` and `getLiveCollection` get it in their filter:
 
 ```astro
 ---
 import { refusePreview } from '@hollware/astro'
-const preview = Astro.locals.hollwarePreview
-const { entry, error } = await getLiveEntry('blog', { id: Astro.params.slug!, preview })
+const changeset = Astro.locals.hollwareChangeset
+const { entry, error } = await getLiveEntry('blog', { id: Astro.params.slug!, changeset })
 if (error) refusePreview(Astro.locals, error)
 ---
 ```
 
-A token that is expired, forged or for another entry is an `error`, never the published version.
-`refusePreview` makes the response clear the cookie when Hollware says the token expired or is not
-valid; any other entry read with the token is answered published, and the cookie stays. The admin's
-live preview, `?hollware-preview=<token>&hollware-embed=1`, is rendered in place: the token is on
-`Astro.locals.hollwarePreview` for that request only, with no cookie, `no-store` and
-`Referrer-Policy: no-referrer`; the site must let the admin's origin frame it
-(`Content-Security-Policy: frame-ancestors`).
-The build-time `hollwareLoader` has no preview: a static page is built once, for everyone, so it
-only ever holds published content.
+A session Hollware refuses is an `error`, never the published version, and `refusePreview` makes
+the response end the preview. The admin's live preview adds `hollware-embed=1` to the link: the
+POST sets no cookie, the session is in the URL of that page alone, and its answer is `private,
+no-store` with `Referrer-Policy: no-referrer`; the site must let the admin's origin frame it
+(`Content-Security-Policy: frame-ancestors`). The build-time `hollwareLoader` has no preview: a
+static page is built once, for everyone, so it only ever holds published content.
 
 ## Links
 

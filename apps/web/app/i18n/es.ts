@@ -79,7 +79,7 @@ export const es: Messages = {
     description:
       'Cada endpoint de la API de lectura de Hollware: qué responde y los parámetros que recibe.',
     intro: (endpoints: number) =>
-      `Los ${endpoints} endpoints de /v1, que un sitio fuera de Cloudflare lee con un token de lectura. Cada uno responde JSON con un ETag, y 304 cuando nada cambió desde entonces; un token de preview lee la última revisión de una entrada. Un despliegue sirve lo mismo, como OpenAPI, en /v1/openapi.json.`,
+      `Los ${endpoints} endpoints de /v1, que un sitio fuera de Cloudflare lee con un token de lectura. Cada uno responde JSON con un ETag, y 304 cuando nada cambió desde entonces; con la sesión de un preview, lee lo que el preview muestra. Un despliegue sirve lo mismo, como OpenAPI, en /v1/openapi.json.`,
     untranslated: 'Las descripciones son las que entrega el servidor, en inglés.',
     answers: 'Responde:',
     parameter: 'Parámetro',

@@ -1,4 +1,3 @@
-import { previewRedirect } from '@hollware/react'
 import {
   isRouteErrorResponse,
   Link,
@@ -9,15 +8,7 @@ import {
   ScrollRestoration,
   useRouteError,
   type HeadersArgs,
-  type MiddlewareFunction,
 } from 'react-router'
-
-export const middleware: MiddlewareFunction<Response>[] = [
-  ({ request }) => {
-    const exchange = previewRedirect(request)
-    if (exchange !== null) throw exchange
-  },
-]
 
 export function headers({ errorHeaders }: HeadersArgs) {
   return errorHeaders
