@@ -4,7 +4,6 @@ declare global {
   namespace Cloudflare {
     interface Env {
       TEST_MIGRATIONS: D1Migration[]
-      STORE_BACKEND?: 'd1' | 'site'
     }
   }
 }

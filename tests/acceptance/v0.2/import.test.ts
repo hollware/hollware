@@ -40,6 +40,6 @@ it('publishes a corpus that links in a cycle, in one step', async () => {
   expect(run.output.trimEnd().split('\n').at(-1)).toBe(
     'Publishing: 10 published, 0 need acknowledgement, 0 blocked.',
   )
-  const [rows] = await project.query("SELECT count(*) AS n FROM entries WHERE status = 'published'")
+  const [rows] = project.siteQuery("SELECT count(*) AS n FROM entries WHERE status = 'published'")
   expect(rows).toEqual([{ n: 10 }])
 })

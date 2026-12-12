@@ -13,7 +13,7 @@ import type {
 import type { Db } from './d1.ts'
 import { GUARD_FAILED, isGuardFailure } from './errors.ts'
 import { findEntryById } from './reads.ts'
-import { entries, schedules, sites, unpublishes } from './schema.ts'
+import { entries, schedules, sites, unpublishes } from './site-schema.ts'
 import { actorColumns, valuesOf } from './statements.ts'
 
 export function dropSchedule(db: Db, site: string, entryId: string) {

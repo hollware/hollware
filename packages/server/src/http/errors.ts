@@ -1,20 +1,16 @@
 import type { Hono } from 'hono'
 import { describeError } from '../mcp/errors.ts'
-import { isFenced } from '../ops/errors.ts'
+import { UNMOVED_FIX, UNMOVED_MESSAGE, UnmovedSiteError } from '../site/moved.ts'
 import type { GatewayEnv, GatewayLogEntry } from './types.ts'
 
 export interface GatewayErrorBody {
-  readonly code: 'not_found' | 'internal' | 'not_migrated' | 'unavailable'
+  readonly code: 'not_found' | 'internal' | 'not_migrated'
   readonly message: string
   readonly fix: string
 }
 
-function gatewayError(
-  status: 404 | 500 | 503,
-  body: GatewayErrorBody,
-  headers: Record<string, string> = {},
-): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } })
+function gatewayError(status: 404 | 500 | 503, body: GatewayErrorBody): Response {
+  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
 }
 
 const MISSING_SCHEMA = /no such (?:table|column)|has no column named/
@@ -41,24 +37,15 @@ export function installErrorHandling(
       path: c.req.path,
       detail: describeError(c.error),
     })
+    if (c.error instanceof UnmovedSiteError) {
+      return gatewayError(503, { code: 'not_migrated', message: UNMOVED_MESSAGE, fix: UNMOVED_FIX })
+    }
     if (isMissingMigration(c.error)) {
       return gatewayError(503, {
         code: 'not_migrated',
         message: 'The database of this Hollware lacks the migrations of its release.',
         fix: 'Apply them: "hollware migrate --local" in local development, "hollware migrate --remote" (or "hollware deploy") for a deployment. Then try again.',
       })
-    }
-    if (isFenced(c.error)) {
-      return gatewayError(
-        503,
-        {
-          code: 'unavailable',
-          message:
-            'The content of this site is moving to its own store, and this write was not applied.',
-          fix: 'Try again in a minute, with the same input.',
-        },
-        { 'retry-after': '60' },
-      )
     }
     return gatewayError(500, {
       code: 'internal',

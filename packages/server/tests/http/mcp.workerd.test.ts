@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import manifest from '../../package.json' with { type: 'json' }
+import { siteDb } from '../../src/site/content.ts'
 import { seedToken } from '../auth/support.ts'
 import { newRevision } from '../db/support.ts'
 import { callRaw, CANNED, connect, ENTRY_ID, INPUTS, rpc } from '../mcp/support.ts'
@@ -161,8 +162,8 @@ describe('what the handler gets from the gateway', () => {
     await worker.settle()
 
     expect(worker.sessions).toEqual([])
+    expect(worker.queries.length).toBeGreaterThan(0)
     expect(worker.queries.every((query) => query.via === 'primary')).toBe(true)
-    expect(worker.queries.some((query) => query.sql.includes('from "entries"'))).toBe(true)
   })
 
   it('gives the store the clock of the Worker, so that what an agent writes is stamped with it', async () => {
@@ -192,9 +193,8 @@ describe('what the handler gets from the gateway', () => {
     await worker.settle()
 
     expect(answer.status).toBe(200)
-    const row = await env.DB.prepare(
-      'SELECT created_at, updated_at FROM entries WHERE site_id = ?1 AND slug = ?2',
-    )
+    const row = await siteDb(env, SITE_KEY)
+      .prepare('SELECT created_at, updated_at FROM entries WHERE site_id = ?1 AND slug = ?2')
       .bind(SITE_KEY, slug)
       .first()
     expect(row).toEqual({

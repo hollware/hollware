@@ -9,11 +9,11 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
-import { createD1Store } from '../../src/db/index.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
 import { fixedClock } from '../db/support.ts'
 import { agent, BINDING, contextFor, newTenant, warmUpComark } from './support.ts'
 import { START } from './world.ts'
+import { storeOf } from '../support/store.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -52,7 +52,7 @@ async function newSingletons(label: string) {
   const owner = await newTenant(env.DB, label)
   const tenant = { ...owner, site: singletonSite(owner.key) }
   const time = fixedClock(START)
-  const store = createD1Store(env.DB, { clock: time.clock })
+  const store = storeOf(env.DB, time.clock)
   const writer = agent(contextFor(tenant, store, { clock: time.clock }))
   const reader = contextFor(tenant, store, {
     clock: time.clock,

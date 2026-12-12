@@ -14,7 +14,7 @@ import {
 import type * as z from 'zod'
 import type { Principal } from '../auth/types.ts'
 import type { D1Like } from '../db/d1.ts'
-import { contentStore, siteDb, type PlacementOf } from '../site/content.ts'
+import { contentStore, siteDb } from '../site/content.ts'
 import type { HollwareEnv, HollwareRpc } from '../index.ts'
 import { describeError } from '../mcp/errors.ts'
 import { getNavigation } from '../ops/navigation.ts'
@@ -39,7 +39,6 @@ export interface RpcDeps {
   readonly refresh?: (db: D1Database) => Promise<void>
   readonly handlers: ReadHandlers
   readonly clock: Clock
-  readonly placement: PlacementOf
   readonly log: (entry: RpcLogEntry) => void
   readonly reads?: {
     readonly cache: ReadCache
@@ -145,7 +144,7 @@ export async function run<Schema extends z.ZodType, Output>(
   const requestId = crypto.randomUUID()
   const reading = UNCACHED_METHODS.has(method)
     ? undefined
-    : deps.reads?.tag(env.DB, siteDb(env, deps.placement(site), site), site)
+    : deps.reads?.tag(env.DB, siteDb(env, site), site)
   reading?.catch(() => undefined)
   try {
     await deps.refresh?.(env.DB)
@@ -165,12 +164,12 @@ export async function run<Schema extends z.ZodType, Output>(
     site: served,
     principal: BINDING_PRINCIPAL,
     view,
-    store: contentStore(env, deps.placement(site), { session: true }),
+    store: contentStore(env),
     clock: deps.clock,
     client: null,
     requestId,
     semantic: semanticOfEnv(env),
-    media: mediaOfEnv(env, siteDb(env, deps.placement(site), site)),
+    media: mediaOfEnv(env, siteDb(env, site)),
     reader: true,
   }
   const answer = () => handler(input, context)

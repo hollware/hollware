@@ -66,7 +66,7 @@ async function mirror(
 export function createStructureStore(
   db: D1Like,
   now: () => Date,
-  contentOf: (site: string) => D1Like = () => db,
+  contentOf: (site: string) => D1Like,
 ): StructureStore {
   return {
     async read(site) {
@@ -91,7 +91,6 @@ export function createStructureStore(
         .bind(site)
         .first<string | null>('definition')
       const deeper = guardsOf(content, site, depths)
-      const apart = content !== db
       let written
       try {
         written = await content.batch([
@@ -101,9 +100,6 @@ export function createStructureStore(
               'UPDATE sites SET definition = ?1, version = version + 1, updated_at = ?2 WHERE id = ?3 AND version = ?4 AND deleted_at IS NULL',
             )
             .bind(JSON.stringify(definition), at, site, expected),
-          ...(apart
-            ? []
-            : [appendChange(db, site, actor, at, before ?? null, 'definition', change)]),
           ...(event === undefined
             ? []
             : [
@@ -111,9 +107,9 @@ export function createStructureStore(
                   .prepare(
                     `INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at)
                    SELECT ?1, ?2, 'site.changed', NULL, ?3, NULL, ?4, ?4
-                   WHERE ${apart ? 'EXISTS (SELECT 1 FROM sites WHERE id = ?2 AND version = ?5 AND updated_at = ?4)' : 'EXISTS (SELECT 1 FROM site_changes WHERE id = ?5 AND site_id = ?2)'}`,
+                   WHERE changes() = 1`,
                   )
-                  .bind(event.id, site, event.payload, at, apart ? expected + 1 : change),
+                  .bind(event.id, site, event.payload, at),
               ]),
         ])
       } catch (error) {
@@ -122,7 +118,7 @@ export function createStructureStore(
       }
       const moved = written[deeper.length]
       if ((moved?.meta.changes ?? 0) !== 1) return 'conflict'
-      if (apart) await mirror(db, content, site, actor, at, before ?? null, 'definition', change)
+      await mirror(db, content, site, actor, at, before ?? null, 'definition', change)
       return 'written'
     },
 
@@ -153,34 +149,28 @@ export function createStructureStore(
         .prepare('SELECT definition FROM sites WHERE id = ?1')
         .bind(site)
         .first<string | null>('definition')
-      const apart = content !== db
-      const [moved] = await content.batch([
-        content
-          .prepare(
-            'UPDATE sites SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL AND definition IS NOT NULL',
-          )
-          .bind(at, site),
-        ...(apart ? [] : [appendChange(db, site, actor, at, before ?? null, 'null')]),
-      ])
-      if ((moved?.meta.changes ?? 0) !== 1) return false
-      if (apart) await mirror(db, content, site, actor, at, before ?? null, 'null')
+      const moved = await content
+        .prepare(
+          'UPDATE sites SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL AND definition IS NOT NULL',
+        )
+        .bind(at, site)
+        .run()
+      if (moved.meta.changes !== 1) return false
+      await mirror(db, content, site, actor, at, before ?? null, 'null')
       return true
     },
 
     async restore(site, actor) {
       const content = contentOf(site)
       const at = now().toISOString()
-      const apart = content !== db
-      const [moved] = await content.batch([
-        content
-          .prepare(
-            'UPDATE sites SET deleted_at = NULL, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NOT NULL',
-          )
-          .bind(at, site),
-        ...(apart ? [] : [appendChange(db, site, actor, at, null, 'definition')]),
-      ])
-      if ((moved?.meta.changes ?? 0) !== 1) return false
-      if (apart) await mirror(db, content, site, actor, at, null, 'definition')
+      const moved = await content
+        .prepare(
+          'UPDATE sites SET deleted_at = NULL, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NOT NULL',
+        )
+        .bind(at, site)
+        .run()
+      if (moved.meta.changes !== 1) return false
+      await mirror(db, content, site, actor, at, null, 'definition')
       return true
     },
 

@@ -162,7 +162,9 @@ describe('a request to /mcp with a token that is refused', () => {
 
     await worker.send('/mcp', { method: 'POST', body: '{}', token: seeded.token })
 
-    const lookups = worker.queries.filter((query) => !query.sql.includes('FROM sites'))
+    const lookups = worker.queries.filter(
+      (query) => !query.sql.includes('FROM sites') && !query.sql.includes('FROM sqlite_master'),
+    )
     expect(worker.sessions).toEqual([])
     expect(lookups).toHaveLength(1)
     expect(lookups[0]?.via).toBe('primary')

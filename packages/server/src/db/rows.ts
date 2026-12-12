@@ -8,7 +8,7 @@ import type {
   StoredPublication,
   StoredRevision,
 } from '../ports.ts'
-import { entries, publications, revisions, revisionTags } from './schema.ts'
+import { entries, publications, revisions, revisionTags } from './site-schema.ts'
 
 export const entryFields = {
   id: entries.id,

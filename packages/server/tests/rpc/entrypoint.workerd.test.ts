@@ -65,7 +65,7 @@ describe('the Hollware class', () => {
   it.each(CALLS)(
     '$method hands its arguments to $tool and answers its output, over the environment, the site and the clock of the Worker',
     async ({ call, tool, input, output }) => {
-      const { worker, ctx, env, seen, sessions, clock, ready } = boot()
+      const { worker, ctx, env, seen, clock, ready } = boot()
       await ready()
       const instance = new worker.Hollware(ctx, env)
 
@@ -77,20 +77,8 @@ describe('the Hollware class', () => {
       expect(seen[0]?.context.view).toBe('published')
       expect(seen[0]?.context.site.key).toBe(SITE_KEY)
       expect(seen[0]?.context.clock).toBe(clock)
-      expect(sessions).toEqual(['first-unconstrained'])
     },
   )
-
-  it('opens a session for each call, and never shares one between two', async () => {
-    const { worker, ctx, env, sessions, ready } = boot()
-    await ready()
-    const instance = new worker.Hollware(ctx, env)
-
-    await instance.describeSite(SITE_KEY)
-    await instance.getTranslations(SITE_KEY, 'blog', 'hello')
-
-    expect(sessions).toEqual(['first-unconstrained', 'first-unconstrained'])
-  })
 
   it('is a class the Worker of the user extends, by the name it exports', async () => {
     const { worker, ctx, env, ready } = boot()

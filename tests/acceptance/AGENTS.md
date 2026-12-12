@@ -4,7 +4,7 @@ Each stage's suite runs on the built Workers: the playground and the example sit
 
 ## Guarantees of 2.0
 
-The ChangeSets of phase 1 run on a site in D1 and on one moved to its SiteStore (`tests/acceptance/v2.0/support/suite.ts`), from an agent over MCP and a person of the admin over `/v1/ops`. "An agent cannot break your site" holds for an agent without `content:publish`, `schema:admin` or `site:owner`: an owner who gives one of them to an agent lets it change the site on its own.
+The ChangeSets of phase 1 run on a site that keeps its content in its SiteStore (`tests/acceptance/v2.0/support/suite.ts`), from an agent over MCP and a person of the admin over `/v1/ops`. "An agent cannot break your site" holds for an agent without `content:publish`, `schema:admin` or `site:owner`: an owner who gives one of them to an agent lets it change the site on its own.
 
 - AC-2.0-1: an agent changes five entries and a redirect in a ChangeSet, and every read of the site, over RPC and its pages, stays as it was.
 - AC-2.0-2: no agent approves, activates or rolls back, even with the owner's own token and every scope; only a person of the admin does, signed in as `auth.decideWith` asks.
@@ -19,7 +19,6 @@ The ChangeSets of phase 1 run on a site in D1 and on one moved to its SiteStore 
 - AC-2.0-11: every page a ChangeSet changes is served, once it goes live, as its preview showed it (`tests/acceptance/v2.0/preview.test.ts`).
 - AC-2.0-12: a scheduled activation fails as blocked under a contract that fails at its time, as an activation then would.
 - AC-2.0-13: an approval names the generation, hash and base the person saw, and answers conflict once the ChangeSet or the site moved since.
-- AC-2.0-14: a site that moves to its SiteStore in the middle of a campaign keeps the generation and hash of its ChangeSets, so an approval stays valid and a scheduled activation runs there (`tests/acceptance/v2.0/move.test.ts`).
 - AC-2.0-15: taking a page off the site, directly or in a ChangeSet, names the published pages that link to it before anything changes.
 - AC-2.0-16: a draft that names another translation group changes nothing the site publishes, and a ChangeSet that puts a new group live moves the entry and its translations to it (`tests/acceptance/v2.0/translations.test.ts`).
 - AC-2.0-17: purging an entry that was in an activated, an abandoned and an open ChangeSet takes it out of them and voids the open one's approval, and the backup holds the editorial site, no entry a ChangeSet created, and the open ChangeSet apart (`tests/acceptance/v2.0/purge-backup.test.ts`).

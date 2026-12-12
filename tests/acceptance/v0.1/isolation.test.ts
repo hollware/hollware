@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import {
   agentWith,
   createPlaygroundHarness,
+  inSiteStore,
   migrate,
   seedForeignSite,
   seedOwnerToken,
@@ -35,15 +36,13 @@ function entry(index: number): ForeignEntry {
 }
 
 async function foreignRows(harness: TestHarness): Promise<unknown> {
-  const { DB } = await harness
-    .getWorker<{
-      DB: { prepare(sql: string): { all(): Promise<{ results: unknown[] }> } }
-    }>()
-    .getEnv()
-  const { results } = await DB.prepare(
-    "SELECT slug, status, version FROM entries WHERE site_id = 'other-site' ORDER BY slug",
-  ).all()
-  return results
+  const [rows] = await inSiteStore(harness, 'other-site', [
+    {
+      query: "SELECT slug, status, version FROM entries WHERE site_id = 'other-site' ORDER BY slug",
+      params: [],
+    },
+  ])
+  return rows
 }
 
 const MARKDOWN =

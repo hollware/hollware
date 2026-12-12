@@ -75,14 +75,13 @@ export function createHollwareWith(
       return (await endpoint()).fetch(request, call)
     },
   }
-  const readDeps = { sites, handlers: handlers.reads, clock, placement: registry.placement }
+  const readDeps = { sites, handlers: handlers.reads, clock }
   const gatewayOptions: Omit<GatewayOptions, 'handlers'> = {
     sites,
     siteKeys: registry.keys,
     refresh,
     mcp,
     clock,
-    placement: registry.placement,
     log: writeLog,
     read: (env) => createRpc({ ...readDeps, log: writeLog }, env),
     preview: (env) => createPreviewRpc({ ...readDeps, log: writeLog }, env),
@@ -118,7 +117,6 @@ export function createHollwareWith(
       handlers: handlers.all,
       mcp,
       clock,
-      placement: registry.placement,
       log: writeLog,
     }),
   }

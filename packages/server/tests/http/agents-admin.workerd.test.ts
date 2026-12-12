@@ -3,6 +3,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 
 import { handlers } from '../../src/ops/index.ts'
+import { siteDb } from '../../src/site/content.ts'
 import { adminPerson, call } from './admin-session.ts'
 import { boot, NOW, SITE_KEY } from './support.ts'
 
@@ -133,7 +134,8 @@ describe('the agents of a site, from the admin', () => {
       body: JSON.stringify({ id: saved.entry.id, version: saved.entry.version }),
       token: token.secret,
     })
-    const author = await env.DB.prepare('SELECT actor_user_id FROM revisions WHERE entry_id = ?1')
+    const author = await siteDb(env, SITE_KEY)
+      .prepare('SELECT actor_user_id FROM revisions WHERE entry_id = ?1')
       .bind(saved.entry.id)
       .first<string>('actor_user_id')
 

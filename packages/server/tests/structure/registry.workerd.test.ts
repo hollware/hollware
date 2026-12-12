@@ -1,6 +1,8 @@
 import type { SiteDefinitionInput } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
+import type { D1Like } from '../../src/db/d1.ts'
+import { siteDb } from '../../src/site/content.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
 
 const BLOG: SiteDefinitionInput = {
@@ -151,14 +153,16 @@ describe('the registry of sites', () => {
     await write(site, BLOG, 1)
     const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
     await registry.refresh(env.DB)
-    const first = await registry.readTag(env.DB, env.DB, site)
+    const content = siteDb(env, site)
+    const first = await registry.readTag(env.DB, content, site)
 
-    await env.DB.prepare('UPDATE sites SET content_version = content_version + 1 WHERE id = ?')
+    await content
+      .prepare('UPDATE sites SET content_version = content_version + 1 WHERE id = ?')
       .bind(site)
       .run()
 
     expect(first).toBe('1.0')
-    expect(await registry.readTag(env.DB, env.DB, site)).toBe('1.1')
+    expect(await registry.readTag(env.DB, content, site)).toBe('1.1')
   })
 
   it('gives no tag to a site whose definition moved since its last refresh, nor to one it does not serve', async () => {
@@ -170,7 +174,45 @@ describe('the registry of sites', () => {
 
     await write(moved, withStyle('Two.'), 2)
 
-    expect(await registry.readTag(env.DB, env.DB, moved)).toBeUndefined()
-    expect(await registry.readTag(env.DB, env.DB, bare)).toBeUndefined()
+    expect(await registry.readTag(env.DB, siteDb(env, moved), moved)).toBeUndefined()
+    expect(await registry.readTag(env.DB, siteDb(env, bare), bare)).toBeUndefined()
+  })
+
+  it('refuses the sites while D1 keeps the content of a site not moved to its SiteStore, and asks D1 no more once every site moved', async () => {
+    const site = key('unmoved')
+    await write(site, BLOG, 1)
+    const asked: string[] = []
+    const watched: D1Like = {
+      prepare: (query) => {
+        asked.push(query)
+        return env.DB.prepare(query)
+      },
+      batch: (statements) => env.DB.batch(statements),
+    }
+    await env.DB.batch([
+      env.DB.prepare('CREATE TABLE entries (id text PRIMARY KEY NOT NULL)'),
+      env.DB.prepare("ALTER TABLE sites ADD store text DEFAULT 'd1' NOT NULL"),
+    ])
+    try {
+      const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+      const refused = await registry.refresh(watched).then(
+        () => 'served',
+        (error: unknown) => String(error),
+      )
+      await env.DB.prepare("UPDATE sites SET store = 'site'").run()
+      await registry.refresh(watched, { force: true })
+      await registry.refresh(watched, { force: true })
+
+      expect(refused).toBe(
+        'UnmovedSiteError: A site still keeps its content in D1, not in its SiteStore. Upgrade to Hollware 1.15.x, run hollware move-site for every site, and only then upgrade.',
+      )
+      expect(registry.sites.has(site)).toBe(true)
+      expect(asked.filter((query) => query.includes('sqlite_master'))).toHaveLength(2)
+    } finally {
+      await env.DB.batch([
+        env.DB.prepare('DROP TABLE entries'),
+        env.DB.prepare('ALTER TABLE sites DROP COLUMN store'),
+      ])
+    }
   })
 })

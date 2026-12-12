@@ -1,3 +1,4 @@
+import { HollwareError, type ErrorCode } from '@hollware/core'
 import { DurableObject } from 'cloudflare:workers'
 
 import type { D1Like } from '../db/d1.ts'
@@ -5,60 +6,92 @@ import { createSiteStore, type SiteContent } from '../db/store.ts'
 import { migrateSite } from './migrate.ts'
 import { executeIn, sqlStorageD1, type Executed, type Statement } from './sql.ts'
 
-export interface SiteRow {
+interface SiteStoreEnv {
+  readonly DB: D1Database
+}
+
+interface SiteRow {
   readonly id: string
   readonly definition: string | null
   readonly version: number
-  readonly deletedAt: string | null
-  readonly createdAt: string
-  readonly updatedAt: string
+  readonly deleted_at: string | null
+  readonly created_at: string
+  readonly updated_at: string
 }
 
-export class SiteStore extends DurableObject<unknown> {
+export type Answer =
+  | { readonly ok: true; readonly value: unknown }
+  | {
+      readonly ok: false
+      readonly refused: { readonly code: ErrorCode; readonly message: string; readonly fix: string }
+    }
+
+export class SiteStore extends DurableObject<SiteStoreEnv> {
   readonly #db: D1Like
 
-  constructor(ctx: DurableObjectState, env: unknown) {
+  constructor(ctx: DurableObjectState, env: SiteStoreEnv) {
     super(ctx, env)
     this.#db = sqlStorageD1(ctx.storage)
     void ctx.blockConcurrencyWhile(() => migrateSite(ctx.storage))
   }
 
-  #site(): string | null {
-    const [row] = this.ctx.storage.sql.exec<{ id: string }>('SELECT id FROM sites').toArray()
-    return row?.id ?? null
-  }
-
-  async putSite(row: SiteRow): Promise<void> {
-    const held = this.#site()
-    if (held !== null && held !== row.id) {
-      throw new Error(`The store of the site ${held} is asked to hold the site ${row.id}`)
+  async #hold(site: unknown): Promise<string> {
+    if (typeof site !== 'string') throw new Error('The store of a site is asked about no site')
+    const { name } = this.ctx.id
+    if (name !== undefined && name !== site) {
+      throw new Error(`The store named ${name} is asked about the site ${site}`)
     }
+    const [held] = this.ctx.storage.sql
+      .exec<{ id: string; definition: string | null }>('SELECT id, definition FROM sites')
+      .toArray()
+    if (held !== undefined && held.id !== site) {
+      throw new Error(`The store of the site ${held.id} is asked about ${site}`)
+    }
+    if (held !== undefined && held.definition !== null) return site
+    const row = await this.env.DB.prepare(
+      'SELECT id, definition, version, deleted_at, created_at, updated_at FROM sites WHERE id = ?1',
+    )
+      .bind(site)
+      .first<SiteRow>()
+    if (row === null) throw new Error(`There is no site ${site} for its store to hold`)
     this.ctx.storage.sql.exec(
       `INSERT INTO sites (id, definition, version, deleted_at, created_at, updated_at)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-        ON CONFLICT (id) DO UPDATE SET definition = ?2, version = ?3, deleted_at = ?4, updated_at = ?6`,
+        ON CONFLICT (id) DO UPDATE SET definition = ?2, version = ?3, deleted_at = ?4, updated_at = ?6
+        WHERE sites.definition IS NULL`,
       row.id,
       row.definition,
       row.version,
-      row.deletedAt,
-      row.createdAt,
-      row.updatedAt,
+      row.deleted_at,
+      row.created_at,
+      row.updated_at,
     )
+    return site
   }
 
-  async run(statements: readonly Statement[]): Promise<readonly Executed[]> {
-    if (this.#site() === null) throw new Error('The store of no site is asked to run statements')
+  async run(site: string, statements: readonly Statement[]): Promise<readonly Executed[]> {
+    await this.#hold(site)
     return executeIn(this.ctx.storage, statements)
   }
 
-  async call(method: string, args: readonly unknown[], now: string): Promise<unknown> {
-    const held = this.#site()
-    if (held === null || args[0] !== held) {
-      throw new Error(`The store of the site ${held ?? 'none'} is asked about ${String(args[0])}`)
-    }
+  async call(method: string, args: readonly unknown[], now: string): Promise<Answer> {
+    await this.#hold(args[0])
     const store = createSiteStore(this.#db, { clock: { now: () => new Date(now) } })
-    const run: unknown = store[method as keyof SiteContent]
+    const [name = '', looked] = method.split('.')
+    const lookup =
+      name === 'lookup' && looked !== undefined
+        ? store.lookup(String(args[0]), typeof args[1] === 'string' ? args[1] : null)
+        : null
+    const run: unknown =
+      lookup === null
+        ? store[method as keyof SiteContent]
+        : lookup[looked as keyof typeof lookup]?.bind(lookup)
     if (typeof run !== 'function') throw new Error(`The store of a site has no ${method}`)
-    return run(...args)
+    try {
+      return { ok: true, value: await run(...(lookup === null ? args : args.slice(2))) }
+    } catch (error) {
+      if (!(error instanceof HollwareError)) throw error
+      return { ok: false, refused: { code: error.code, message: error.message, fix: error.fix } }
+    }
   }
 }

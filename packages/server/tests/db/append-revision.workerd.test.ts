@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 
-import { createD1Store } from '../../src/db/index.ts'
 import type { ContentStore, EntryView } from '../../src/ports.ts'
 import {
   countRows,
@@ -15,7 +14,7 @@ import {
   storedTags,
   VERDICT,
 } from './support.ts'
-import { contentDb } from '../support/store.ts'
+import { contentDb, sqlStore } from '../support/store.ts'
 
 const content = contentDb()
 
@@ -41,7 +40,7 @@ async function seedDraft(label: string) {
     id,
     entryId: id('ent_a'),
     time,
-    store: createD1Store(content, { clock: time.clock }),
+    store: sqlStore(content, { clock: time.clock }),
   }
 }
 
@@ -182,7 +181,7 @@ describe('appendRevision', () => {
         published: { revision: id('rev_p'), sortKey: 'k1', at: T1 },
       },
     ])
-    const store = createD1Store(content, { clock: fixedClock(T3).clock })
+    const store = sqlStore(content, { clock: fixedClock(T3).clock })
 
     const view = await saved(
       store.appendRevision(owner.site, {
@@ -410,7 +409,7 @@ describe('appendRevision to a translation group that another entry holds', () =>
       { id: id('ent_b'), slug: 'b', updatedAt: T1 },
       { id: id('ent_c'), locale: 'es', slug: 'c', translationGroup: 'g2', updatedAt: T1 },
     ])
-    return { owner, id, store: createD1Store(content, { clock: fixedClock(T2).clock }) }
+    return { owner, id, store: sqlStore(content, { clock: fixedClock(T2).clock }) }
   }
 
   it('answers taken by the holder, and writes nothing: not the revision, not its tags, not the update', async () => {
@@ -459,7 +458,7 @@ describe('the optimistic write, as SQL', () => {
   it('is one batch of the revision inserted at the version, its tags inserted where the revision is, a pending review cancelled at the version, and the entry updated at the version, returning it', async () => {
     const { owner, entryId } = await seedDraft('append-sql')
     const { db, prepared, batches } = recordStatements(content)
-    const store = createD1Store(db, { clock: fixedClock(T2).clock })
+    const store = sqlStore(db, { clock: fixedClock(T2).clock })
 
     const answer = await store.appendRevision(owner.site, {
       entryId,
@@ -481,7 +480,7 @@ describe('the optimistic write, as SQL', () => {
   it('asks one more question, outside the batch, only when the batch changed nothing', async () => {
     const { owner, entryId } = await seedDraft('append-sql-stale')
     const { db, prepared, batches } = recordStatements(content)
-    const store = createD1Store(db, { clock: fixedClock(T2).clock })
+    const store = sqlStore(db, { clock: fixedClock(T2).clock })
 
     const stale = await store.appendRevision(owner.site, {
       entryId,

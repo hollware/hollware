@@ -6,7 +6,7 @@ import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { Actor, NewRevision } from '../ports.ts'
 import { chunk, rowsPerStatement } from './chunks.ts'
 import type { Db } from './d1.ts'
-import { entries, publications, revisions, revisionTags } from './schema.ts'
+import { entries, publications, revisions, revisionTags } from './site-schema.ts'
 
 export type RevisionRow = typeof revisions.$inferSelect
 

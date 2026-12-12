@@ -7,7 +7,7 @@ import {
   type SiteDefinitionInput,
 } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
-import type { Placement } from '../site/content.ts'
+import { checkMoved } from '../site/moved.ts'
 
 export const POLL_MS = 1_000
 
@@ -20,12 +20,6 @@ interface VersionRow {
   readonly id: string
   readonly version: number
   readonly served: number
-  readonly store: Placement
-}
-
-interface TagRow {
-  readonly version: number
-  readonly content_version: number
 }
 
 export interface SiteRegistryOptions {
@@ -38,7 +32,6 @@ export interface SiteRegistryOptions {
 export interface SiteRegistry {
   readonly sites: ReadonlyMap<string, ResolvedSite>
   readonly keys: ReadonlySet<string>
-  readonly placement: (site: string) => Placement
   refresh(db: D1Like, options?: { readonly force?: boolean }): Promise<void>
   readTag(db: D1Like, content: D1Like, site: string): Promise<string | undefined>
 }
@@ -73,21 +66,25 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
   const pollMs = options.pollMs ?? POLL_MS
   const sites = new Map<string, ResolvedSite>()
   const keys = new Set<string>()
-  let placements = new Map<string, Placement>()
   let compiled = new Map<string, Compiled>()
   let polledAt = Number.NEGATIVE_INFINITY
   let moved = options.seed === undefined
+  let checked = false
 
   const refresh = async (db: D1Like, refreshOptions: { readonly force?: boolean } = {}) => {
     const now = options.now()
     if (refreshOptions.force !== true && now.getTime() - polledAt < pollMs) return
+    if (!checked) {
+      await checkMoved(db)
+      checked = true
+    }
     if (!moved && options.seed !== undefined) {
       await moveConfig(db, options.seed, now.toISOString())
       moved = true
     }
     const { results: versions } = await db
       .prepare(
-        'SELECT id, version, (definition IS NOT NULL AND deleted_at IS NULL) AS served, store FROM sites',
+        'SELECT id, version, (definition IS NOT NULL AND deleted_at IS NULL) AS served FROM sites',
       )
       .all<VersionRow>()
     const stale = versions.filter(
@@ -129,7 +126,6 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
       }
     }
     compiled = next
-    placements = new Map(versions.map((row) => [row.id, row.store]))
     sites.clear()
     keys.clear()
     for (const [key, value] of next) {
@@ -144,25 +140,21 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
     content: D1Like,
     site: string,
   ): Promise<string | undefined> => {
-    const [row, held] = await Promise.all([
+    const [version, held] = await Promise.all([
       db
-        .prepare('SELECT version, content_version FROM sites WHERE id = ?1 AND deleted_at IS NULL')
+        .prepare('SELECT version FROM sites WHERE id = ?1 AND deleted_at IS NULL')
         .bind(site)
-        .first<TagRow>(),
-      content === db
-        ? Promise.resolve(null)
-        : content
-            .prepare('SELECT content_version FROM sites WHERE id = ?1')
-            .bind(site)
-            .first<number>('content_version'),
+        .first<number>('version'),
+      content
+        .prepare('SELECT content_version FROM sites WHERE id = ?1')
+        .bind(site)
+        .first<number>('content_version'),
     ])
-    if (row === null || compiled.get(site)?.version !== row.version) return undefined
-    return `${row.version}.${held ?? row.content_version}`
+    if (version === null || compiled.get(site)?.version !== version) return undefined
+    return `${version}.${held ?? 0}`
   }
 
-  const placement = (site: string): Placement => placements.get(site) ?? 'd1'
-
-  return { sites, keys, placement, refresh, readTag }
+  return { sites, keys, refresh, readTag }
 }
 
 export function withoutStaleIndexNow(

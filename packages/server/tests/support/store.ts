@@ -1,43 +1,21 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 
-import { createD1Store } from '../../src/db/index.ts'
-import { withPeople } from '../../src/db/store.ts'
+import type { D1Like } from '../../src/db/d1.ts'
+import { createSiteStore, withPeople } from '../../src/db/store.ts'
 import type { Clock, ContentStore } from '../../src/ports.ts'
-import type { D1Like } from '../../src/db/index.ts'
 import type { SiteStore } from '../../src/site/object.ts'
-import type { PlacementOf } from '../../src/site/content.ts'
+import { siteDb } from '../../src/site/content.ts'
 import { remoteSiteStore } from '../../src/site/remote.ts'
 import { d1Over, executeIn } from '../../src/site/sql.ts'
-import { outsideTheSite, siteOnly, tablesNamedIn } from './site-only.ts'
+import { outsideTheSite, tablesNamedIn } from './site-only.ts'
 
-interface SiteRow {
-  readonly id: string
-  readonly definition: string | null
-  readonly version: number
-  readonly deleted_at: string | null
-  readonly created_at: string
-  readonly updated_at: string
+export function storeOf(db: D1Database, clock: Clock): ContentStore {
+  return withPeople(remoteSiteStore(env.SITES, clock), db)
 }
 
-export async function storeOf(db: D1Database, site: string, clock: Clock): Promise<ContentStore> {
-  if (env.STORE_BACKEND !== 'site') return createD1Store(siteOnly(db), { clock, people: db })
-  const row = await db
-    .prepare(
-      'SELECT id, definition, version, deleted_at, created_at, updated_at FROM sites WHERE id = ?1',
-    )
-    .bind(site)
-    .first<SiteRow>()
-  if (row === null) throw new Error(`There is no site ${site} to give a store`)
-  await env.SITES.get(env.SITES.idFromName(site)).putSite({
-    id: row.id,
-    definition: row.definition,
-    version: row.version,
-    deletedAt: row.deleted_at,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  })
-  return withPeople(remoteSiteStore(env.SITES, clock), db)
+export function sqlStore(content: D1Like, options: { readonly clock?: Clock } = {}): ContentStore {
+  return withPeople(createSiteStore(content, options), env.DB)
 }
 
 export function siteSql(site: string): D1Like {
@@ -49,11 +27,16 @@ export function siteSql(site: string): D1Like {
 
 type Target = 'd1' | 'site' | 'both'
 
-function targetOf(query: string): Target {
+function targetOf(query: string, held: boolean): Target {
   const named = tablesNamedIn(query).filter((name) => !name.startsWith('json_'))
   if (outsideTheSite(query).length > 0) return 'd1'
   if (named.length === 0) return 'both'
-  if (named.every((name) => name === 'sites') && /^\s*(?:insert|update|delete)\b/i.test(query)) {
+  if (held && named.every((name) => name === 'sites') && /^\s*insert\b/i.test(query)) return 'd1'
+  if (
+    named.every((name) => name === 'sites' || name === 'anonymizations') &&
+    /^\s*(?:insert|update|delete)\b/i.test(query) &&
+    !/\b(?:content_version|activation_seq|release_id)\b/.test(query)
+  ) {
     return 'both'
   }
   return 'site'
@@ -104,9 +87,9 @@ class RoutedStatement implements D1PreparedStatement {
   }
 }
 
-function routedTo(db: D1Database, inSite: D1Like): D1Database {
+function routedTo(db: D1Database, inSite: D1Like, held: boolean): D1Database {
   const prepare = (query: string): D1PreparedStatement => {
-    const target = targetOf(query)
+    const target = targetOf(query, held)
     return new RoutedStatement(
       target === 'site' ? null : db.prepare(query),
       target === 'd1' ? null : inSite.prepare(query),
@@ -142,13 +125,9 @@ function routedTo(db: D1Database, inSite: D1Like): D1Database {
 }
 
 export function routed(db: D1Database, site: string): D1Database {
-  if (env.STORE_BACKEND !== 'site') return db
-  return routedTo(db, siteSql(site))
+  return routedTo(db, siteDb(env, site), true)
 }
 
 export function contentDb(): D1Database {
-  if (env.STORE_BACKEND !== 'site') return env.DB
-  return routedTo(env.DB, siteSql('tests:content'))
+  return routedTo(env.DB, siteSql('tests:content'), false)
 }
-
-export const testPlacement: PlacementOf = () => (env.STORE_BACKEND === 'site' ? 'site' : 'd1')

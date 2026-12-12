@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 
-import { createD1Store } from '../../src/db/index.ts'
 import { MAX_BOUND_PARAMETERS } from '../../src/limits.ts'
 import {
   idFactory,
@@ -10,7 +9,7 @@ import {
   seedOwner,
   siteKey,
 } from './support.ts'
-import { contentDb } from '../support/store.ts'
+import { contentDb, sqlStore } from '../support/store.ts'
 
 const content = contentDb()
 
@@ -36,7 +35,7 @@ describe('lookup(site).lookupMany', () => {
         })),
     )
     const { db, prepared, batches } = recordStatements(content)
-    const store = createD1Store(db)
+    const store = sqlStore(db)
 
     const facts = await store
       .lookup(owner.site)
@@ -70,7 +69,7 @@ describe('lookup(site).lookupMany', () => {
     const { db, prepared } = recordStatements(content)
     const ref = (slug: string) => ({ collection: 'blog', locale: 'en', slug })
 
-    const facts = await createD1Store(db)
+    const facts = await sqlStore(db)
       .lookup(owner.site)
       .lookupMany([ref('c'), ref('a'), ref('a'), ref('missing'), ref('b'), ref('missing')])
 
@@ -89,7 +88,7 @@ describe('lookup(site).lookupMany', () => {
     const owner = await seedOwner(content, siteKey('lookup-none'))
     const { db, prepared, batches } = recordStatements(content)
 
-    expect(await createD1Store(db).lookup(owner.site).lookupMany([])).toEqual([])
+    expect(await sqlStore(db).lookup(owner.site).lookupMany([])).toEqual([])
     expect([prepared, batches]).toEqual([[], []])
   })
 
@@ -105,7 +104,7 @@ describe('lookup(site).lookupMany', () => {
         published: { revision: `rev_${id('ent_b')}`, sortKey: 'k', at: NOW },
       },
     ])
-    const store = createD1Store(content)
+    const store = sqlStore(content)
 
     expect(
       await store.lookup(owner.site).lookupMany([
@@ -170,7 +169,7 @@ describe('lookup(site).translations', () => {
       },
       { id: id('ent_none'), locale: 'fr', slug: 'sans-groupe', updatedAt: NOW },
     ])
-    const lookup = createD1Store(content).lookup(owner.site)
+    const lookup = sqlStore(content).lookup(owner.site)
 
     expect(await lookup.translations('blog', 'edge')).toEqual([
       {

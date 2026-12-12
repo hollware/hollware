@@ -5,9 +5,8 @@ import { describe, expect, it } from 'vitest'
 import type { HollwareRpc } from '../../src/index.ts'
 import { createReadCache, createRpc, type RpcLogEntry } from '../../src/rpc/index.ts'
 import { failure, onlyCall, SITE, SITE_KEY, testClock, watchDb } from '../http/support.ts'
-import { CANNED, ENTRY_ID, fakeHandlers, type Overrides } from '../mcp/support.ts'
+import { fakeHandlers, type Overrides } from '../mcp/support.ts'
 import { CALLS } from './support.ts'
-import { ALL_IN_D1 } from '../../src/site/content.ts'
 
 const STRANGER = 'a-stranger-site'
 const WRONG_SITE = [
@@ -30,13 +29,12 @@ function rpcOver(overrides: Overrides = {}) {
   const watched = watchDb(env.DB)
   const rpc = createRpc(
     {
-      placement: ALL_IN_D1,
       sites: new Map([[SITE.key, SITE]]),
       handlers,
       clock,
       log: (entry) => void logs.push(entry),
     },
-    { DB: watched.db },
+    { DB: watched.db, SITES: env.SITES },
   )
   return { rpc, seen, clock, logs, ...watched }
 }
@@ -88,22 +86,6 @@ describe('a call over RPC', () => {
     expect(first).toMatch(UUID)
     expect(second).toMatch(UUID)
     expect(second).not.toBe(first)
-  })
-
-  it('reads through a session that may go to the nearest replica, and never the primary', async () => {
-    const { rpc, sessions, queries } = rpcOver({
-      get_entry: async (_input, context) => {
-        await context.store.findEntryById(context.site.key, ENTRY_ID, context.view)
-        return CANNED.get_entry.not_found
-      },
-    })
-
-    await rpc.getEntry(SITE_KEY, 'blog', 'hello-world', 'en')
-
-    expect(sessions).toEqual(['first-unconstrained'])
-    expect(queries).toHaveLength(1)
-    expect(queries[0]?.via).toBe('session')
-    expect(queries[0]?.sql).toContain('from "entries"')
   })
 })
 
@@ -445,14 +427,13 @@ function cachedRpc() {
   const tag: { value: string | undefined } = { value: '1.1' }
   const rpc = createRpc(
     {
-      placement: ALL_IN_D1,
       sites: new Map([[SITE.key, SITE]]),
       handlers,
       clock: testClock(),
       log: () => undefined,
       reads: { cache: createReadCache(), tag: () => Promise.resolve(tag.value) },
     },
-    { DB: env.DB },
+    { DB: env.DB, SITES: env.SITES },
   )
   return { rpc, tag, runs: () => seen.length }
 }

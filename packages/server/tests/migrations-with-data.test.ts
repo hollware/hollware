@@ -11,6 +11,8 @@ function statementsOf(file: string): string[] {
     .filter((statement) => statement.trim() !== '')
 }
 
+const LAST_WITH_CONTENT = '0064_d1_without_content.sql'
+
 const T = '2026-10-01T10:00:00.000Z'
 const ID = (prefix: string) => `${prefix}_01JAB3XQ8ZK4M6N2P5R7S9T0VW`
 
@@ -70,14 +72,14 @@ const asset = (id: string, format: string, bytes: number) =>
 
 const ASSETS = [asset('ast_00000000000000000000000001', 'image/png', 2048)]
 
-it('runs every migration after 0003 over the content of a deployment, and keeps all of it', () => {
+function migratedWithContent(): DatabaseSync {
   const db = new DatabaseSync(':memory:')
   db.exec('PRAGMA foreign_keys = ON')
   const files = readdirSync(MIGRATIONS)
     .filter((file) => file.endsWith('.sql'))
     .sort()
   const early = files.filter((file) => file < '0004')
-  const later = files.filter((file) => file >= '0004')
+  const later = files.filter((file) => file >= '0004' && file < LAST_WITH_CONTENT)
   expect(early).toEqual([
     '0000_init.sql',
     '0001_core.sql',
@@ -100,6 +102,11 @@ it('runs every migration after 0003 over the content of a deployment, and keeps 
     for (const statement of statementsOf(file)) db.exec(statement)
     db.exec('COMMIT')
   }
+  return db
+}
+
+it('runs every migration after 0003 that keeps content in D1 over the content of a deployment, and keeps all of it', () => {
+  const db = migratedWithContent()
 
   expect(db.prepare('SELECT id, format, original_bytes FROM assets').all()).toEqual([
     { id: 'ast_00000000000000000000000001', format: 'image/png', original_bytes: 2048 },
@@ -200,5 +207,73 @@ it('runs every migration after 0003 over the content of a deployment, and keeps 
       )
       .all(),
   ).toEqual([{ items: `[{"entryId":"${ID('ent')}","action":"publish"}]`, requestedBy: 'Owner' }])
+  expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+})
+
+function runLast(db: DatabaseSync): void {
+  db.exec('BEGIN')
+  try {
+    for (const statement of statementsOf(LAST_WITH_CONTENT)) db.exec(statement)
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
+
+const tablesOf = (db: DatabaseSync) =>
+  db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+    .all()
+    .map((row) => row['name'])
+
+it('refuses to drop the content of D1 while a site keeps it there, and tells the operator to move it with 1.15.x first', () => {
+  const db = migratedWithContent()
+  const before = tablesOf(db)
+
+  expect(() => runLast(db)).toThrow(
+    'hollware: a site still keeps its content in D1, not in its SiteStore. Upgrade to Hollware 1.15.x, run hollware move-site for every site, and only then upgrade.',
+  )
+  expect(tablesOf(db)).toEqual(before)
+  expect(db.prepare('SELECT count(*) AS n FROM revisions').get()).toEqual({ n: 1 })
+})
+
+it('drops the content of D1 once every site keeps it in its SiteStore, and keeps what spans sites', () => {
+  const db = migratedWithContent()
+  db.exec("UPDATE sites SET store = 'site'")
+
+  runLast(db)
+
+  expect(tablesOf(db)).toEqual([
+    '_hollware_meta',
+    'agent_grants',
+    'anonymizations',
+    'audit_log',
+    'auth_challenges',
+    'identities',
+    'invitations',
+    'members',
+    'passkeys',
+    'presence',
+    'preview_grants',
+    'sessions',
+    'site_analytics',
+    'site_changes',
+    'site_secrets',
+    'sites',
+    'tokens',
+    'users',
+  ])
+  expect(db.prepare('SELECT * FROM sites').all()).toEqual([
+    {
+      id: 'demo',
+      created_at: T,
+      updated_at: T,
+      definition: null,
+      version: 0,
+      deleted_at: null,
+    },
+  ])
+  expect(db.prepare('SELECT count(*) AS n FROM tokens').get()).toEqual({ n: 2 })
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
 })

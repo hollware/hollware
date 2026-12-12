@@ -7,7 +7,7 @@ import type {
   ScheduledActivation,
 } from '../ports.ts'
 import type { Db } from './d1.ts'
-import { activationJobs } from './schema.ts'
+import { activationJobs } from './site-schema.ts'
 import { actorColumns } from './statements.ts'
 
 const scheduledOf = (site: string, changeset: string) =>

@@ -2,6 +2,8 @@ import { FORMER_PERSON, newId } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
+import { contentDb } from './support/store.ts'
+
 const TABLES = [
   {
     table: 'revisions',
@@ -66,6 +68,8 @@ const TABLES = [
   },
 ] as const
 
+const db = contentDb()
+
 const INSERT_REVISION = `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document,
   comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id, created_at,
   updated_at) VALUES (?1, ?2, ?3, '# Hello', '{}', '{}', '0.7.0', '1', 1, '{}', 'user', ?4, ?5, ?5)`
@@ -80,29 +84,34 @@ async function seed() {
     publications: newId('pub'),
   }
   const now = new Date().toISOString()
-  await env.DB.batch([
-    env.DB.prepare('INSERT INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)').bind(
-      site,
-      now,
-    ),
-    env.DB.prepare(
-      "INSERT INTO users (id, role, created_at, updated_at) VALUES (?1, 'owner', ?2, ?2)",
-    ).bind(user, now),
-    env.DB.prepare(
-      `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version,
+  await db.batch([
+    db
+      .prepare('INSERT INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)')
+      .bind(site, now),
+    db
+      .prepare("INSERT INTO users (id, role, created_at, updated_at) VALUES (?1, 'owner', ?2, ?2)")
+      .bind(user, now),
+    db
+      .prepare(
+        `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version,
         head_rev, published_rev, published_at, published_sort_key, created_at, updated_at)
         VALUES (?1, ?2, 'posts', 'en', 'hello', 'hello', 'published', 1, ?3, ?3, ?4, ?4, ?4, ?4)`,
-    ).bind(entry, site, ids.revisions, now),
-    env.DB.prepare(INSERT_REVISION).bind(ids.revisions, site, entry, user, now),
-    env.DB.prepare(
-      `INSERT INTO revision_tags (id, site_id, revision_id, tag, created_at, updated_at)
+      )
+      .bind(entry, site, ids.revisions, now),
+    db.prepare(INSERT_REVISION).bind(ids.revisions, site, entry, user, now),
+    db
+      .prepare(
+        `INSERT INTO revision_tags (id, site_id, revision_id, tag, created_at, updated_at)
         VALUES (?1, ?2, ?3, 'news', ?4, ?4)`,
-    ).bind(ids.revision_tags, site, ids.revisions, now),
-    env.DB.prepare(
-      `INSERT INTO publications (id, site_id, entry_id, action, revision_id, verdict, acknowledged,
+      )
+      .bind(ids.revision_tags, site, ids.revisions, now),
+    db
+      .prepare(
+        `INSERT INTO publications (id, site_id, entry_id, action, revision_id, verdict, acknowledged,
         actor_kind, actor_user_id, created_at, updated_at)
         VALUES (?1, ?2, ?3, 'publish', ?4, '{}', '[]', 'user', ?5, ?6, ?6)`,
-    ).bind(ids.publications, site, entry, ids.revisions, user, now),
+      )
+      .bind(ids.publications, site, entry, ids.revisions, user, now),
   ])
   return { site, user, entry, ids, now }
 }
@@ -118,69 +127,76 @@ async function attempt(statement: D1PreparedStatement): Promise<string> {
 }
 
 async function rowCount(table: string, id: string): Promise<number | null> {
-  return env.DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE id = ?`).bind(id).first('n')
+  return db.prepare(`SELECT count(*) AS n FROM ${table} WHERE id = ?`).bind(id).first('n')
 }
 
 describe('append-only tables', () => {
   it('have the nine triggers of migrations/0002_append_only.sql, the two of search, the three of site_changes and of audit_log, the two of assets and of entry_purges, the two that write the events of reviews, the one that closes the items of a review, the three that count the generations of a ChangeSet, the one that cancels the review of an abandoned ChangeSet, the four that journal what production shows, the one that takes the translation group of what an entry publishes from its revision, and the six that keep that journal and the releases append-only', async () => {
-    const { results } = await env.DB.prepare(
-      "SELECT name, tbl_name FROM sqlite_master WHERE type = 'trigger' AND name NOT LIKE '%content_version%' AND name NOT LIKE '%activation_seq%' AND name NOT GLOB '*_fence' ORDER BY name",
-    ).all()
-    expect(results).toEqual([
-      { name: 'assets_immutable', tbl_name: 'assets' },
-      { name: 'assets_no_delete', tbl_name: 'assets' },
-      { name: 'audit_log_immutable', tbl_name: 'audit_log' },
-      { name: 'audit_log_no_delete', tbl_name: 'audit_log' },
-      { name: 'audit_log_no_replace', tbl_name: 'audit_log' },
-      { name: 'changeset_items_generation_delete', tbl_name: 'changeset_items' },
-      { name: 'changeset_items_generation_insert', tbl_name: 'changeset_items' },
-      { name: 'changeset_items_generation_update', tbl_name: 'changeset_items' },
-      { name: 'changesets_abandon_reviews', tbl_name: 'changesets' },
-      { name: 'entries_fts_publication', tbl_name: 'entries' },
-      { name: 'entries_fts_removal', tbl_name: 'entries' },
-      { name: 'entries_production_change', tbl_name: 'entries' },
-      { name: 'entries_published_translation', tbl_name: 'entries' },
-      { name: 'entries_trash_generation', tbl_name: 'entries' },
-      { name: 'entry_purges_immutable', tbl_name: 'entry_purges' },
-      { name: 'entry_purges_no_delete', tbl_name: 'entry_purges' },
-      { name: 'production_changes_immutable', tbl_name: 'production_changes' },
-      { name: 'production_changes_no_delete', tbl_name: 'production_changes' },
-      { name: 'production_changes_no_replace', tbl_name: 'production_changes' },
-      { name: 'publications_immutable', tbl_name: 'publications' },
-      { name: 'publications_no_delete', tbl_name: 'publications' },
-      { name: 'publications_no_replace', tbl_name: 'publications' },
-      { name: 'redirects_production_change_delete', tbl_name: 'redirects' },
-      { name: 'redirects_production_change_insert', tbl_name: 'redirects' },
-      { name: 'redirects_production_change_update', tbl_name: 'redirects' },
-      { name: 'releases_immutable', tbl_name: 'releases' },
-      { name: 'releases_no_delete', tbl_name: 'releases' },
-      { name: 'releases_no_replace', tbl_name: 'releases' },
-      { name: 'reviews_close_items', tbl_name: 'reviews' },
-      { name: 'reviews_decided_event', tbl_name: 'reviews' },
-      { name: 'reviews_requested_event', tbl_name: 'reviews' },
-      { name: 'revision_tags_immutable', tbl_name: 'revision_tags' },
-      { name: 'revision_tags_no_delete', tbl_name: 'revision_tags' },
-      { name: 'revision_tags_no_replace', tbl_name: 'revision_tags' },
-      { name: 'revisions_immutable', tbl_name: 'revisions' },
-      { name: 'revisions_no_delete', tbl_name: 'revisions' },
-      { name: 'revisions_no_replace', tbl_name: 'revisions' },
-      { name: 'site_changes_immutable', tbl_name: 'site_changes' },
-      { name: 'site_changes_no_delete', tbl_name: 'site_changes' },
-      { name: 'site_changes_no_replace', tbl_name: 'site_changes' },
-    ])
+    const triggers =
+      "SELECT name, tbl_name FROM sqlite_master WHERE type = 'trigger' AND name NOT LIKE '%content_version%' AND name NOT LIKE '%activation_seq%' ORDER BY name"
+    const inD1 = await env.DB.prepare(triggers).all()
+    const inSite = await db.prepare(triggers).all()
+    expect({ d1: inD1.results, site: inSite.results }).toEqual({
+      d1: [
+        { name: 'audit_log_immutable', tbl_name: 'audit_log' },
+        { name: 'audit_log_no_delete', tbl_name: 'audit_log' },
+        { name: 'audit_log_no_replace', tbl_name: 'audit_log' },
+        { name: 'site_changes_immutable', tbl_name: 'site_changes' },
+        { name: 'site_changes_no_delete', tbl_name: 'site_changes' },
+        { name: 'site_changes_no_replace', tbl_name: 'site_changes' },
+      ],
+      site: [
+        { name: 'assets_immutable', tbl_name: 'assets' },
+        { name: 'assets_no_delete', tbl_name: 'assets' },
+        { name: 'changeset_items_generation_delete', tbl_name: 'changeset_items' },
+        { name: 'changeset_items_generation_insert', tbl_name: 'changeset_items' },
+        { name: 'changeset_items_generation_update', tbl_name: 'changeset_items' },
+        { name: 'changesets_abandon_reviews', tbl_name: 'changesets' },
+        { name: 'entries_fts_publication', tbl_name: 'entries' },
+        { name: 'entries_fts_removal', tbl_name: 'entries' },
+        { name: 'entries_production_change', tbl_name: 'entries' },
+        { name: 'entries_published_translation', tbl_name: 'entries' },
+        { name: 'entries_trash_generation', tbl_name: 'entries' },
+        { name: 'entry_purges_immutable', tbl_name: 'entry_purges' },
+        { name: 'entry_purges_no_delete', tbl_name: 'entry_purges' },
+        { name: 'production_changes_immutable', tbl_name: 'production_changes' },
+        { name: 'production_changes_no_delete', tbl_name: 'production_changes' },
+        { name: 'production_changes_no_replace', tbl_name: 'production_changes' },
+        { name: 'publications_immutable', tbl_name: 'publications' },
+        { name: 'publications_no_delete', tbl_name: 'publications' },
+        { name: 'publications_no_replace', tbl_name: 'publications' },
+        { name: 'redirects_production_change_delete', tbl_name: 'redirects' },
+        { name: 'redirects_production_change_insert', tbl_name: 'redirects' },
+        { name: 'redirects_production_change_update', tbl_name: 'redirects' },
+        { name: 'releases_immutable', tbl_name: 'releases' },
+        { name: 'releases_no_delete', tbl_name: 'releases' },
+        { name: 'releases_no_replace', tbl_name: 'releases' },
+        { name: 'reviews_close_items', tbl_name: 'reviews' },
+        { name: 'reviews_decided_event', tbl_name: 'reviews' },
+        { name: 'reviews_requested_event', tbl_name: 'reviews' },
+        { name: 'revision_tags_immutable', tbl_name: 'revision_tags' },
+        { name: 'revision_tags_no_delete', tbl_name: 'revision_tags' },
+        { name: 'revision_tags_no_replace', tbl_name: 'revision_tags' },
+        { name: 'revisions_immutable', tbl_name: 'revisions' },
+        { name: 'revisions_no_delete', tbl_name: 'revisions' },
+        { name: 'revisions_no_replace', tbl_name: 'revisions' },
+      ],
+    })
   })
 
   it('keep the record of a purge: it is neither changed nor deleted', async () => {
     const site = `purges-${crypto.randomUUID().slice(0, 8)}`
-    await env.DB.prepare("INSERT INTO sites (id, created_at, updated_at) VALUES (?1, 'now', 'now')")
+    await db
+      .prepare("INSERT INTO sites (id, created_at, updated_at) VALUES (?1, 'now', 'now')")
       .bind(site)
       .run()
-    await env.DB.prepare(
-      "INSERT INTO entry_purges (id, site_id, entry_id, purged_by, created_at, updated_at) VALUES (?1, ?2, 'ent_1', 'usr_1', 'now', 'now')",
-    )
+    await db
+      .prepare(
+        "INSERT INTO entry_purges (id, site_id, entry_id, purged_by, created_at, updated_at) VALUES (?1, ?2, 'ent_1', 'usr_1', 'now', 'now')",
+      )
       .bind(`prg_${site}`, site)
       .run()
-    const attempt = (sql: string) => env.DB.prepare(sql).bind(`prg_${site}`).run()
+    const attempt = (sql: string) => db.prepare(sql).bind(`prg_${site}`).run()
 
     await expect(
       attempt("UPDATE entry_purges SET purged_by = 'usr_2' WHERE id = ?1"),
@@ -199,29 +215,41 @@ describe('append-only tables', () => {
       asset: newId('ast'),
       purge: newId('prg'),
     }
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT OR IGNORE INTO users (id, role, created_at, updated_at) VALUES (?1, 'reviewer', ?2, ?2)",
-      ).bind(FORMER_PERSON, now),
-      env.DB.prepare(
-        `INSERT INTO site_changes (id, site_id, version, actor_user_id, actor_meta, created_at, updated_at)
+    await db.batch([
+      db
+        .prepare(
+          "INSERT OR IGNORE INTO users (id, role, created_at, updated_at) VALUES (?1, 'reviewer', ?2, ?2)",
+        )
+        .bind(FORMER_PERSON, now),
+      db
+        .prepare(
+          `INSERT INTO site_changes (id, site_id, version, actor_user_id, actor_meta, created_at, updated_at)
           VALUES (?1, ?2, 1, ?3, '{"name":"Claude Code"}', ?4, ?4)`,
-      ).bind(line.change, site, user, now),
-      env.DB.prepare(
-        `INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, actor_user_id, actor_meta, detail, ip_hash, created_at, updated_at)
+        )
+        .bind(line.change, site, user, now),
+      db
+        .prepare(
+          `INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, actor_user_id, actor_meta, detail, ip_hash, created_at, updated_at)
           VALUES (?1, ?2, 'token.create', 'ok', 'user', ?3, '{"name":"Claude Code"}', '{"kind":"personal","label":"Ana at home"}', 'a-hash', ?4, ?4)`,
-      ).bind(line.actor, site, user, now),
-      env.DB.prepare(
-        `INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, target_type, target_id, created_at, updated_at)
+        )
+        .bind(line.actor, site, user, now),
+      db
+        .prepare(
+          `INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, target_type, target_id, created_at, updated_at)
           VALUES (?1, ?2, 'member.remove', 'ok', 'user', 'user', ?3, ?4, ?4)`,
-      ).bind(line.target, site, user, now),
-      env.DB.prepare(
-        `INSERT INTO assets (id, site_id, sha256, format, width, height, bytes, widths, original_format, original_bytes, alt, filename, created_by, created_at, updated_at)
+        )
+        .bind(line.target, site, user, now),
+      db
+        .prepare(
+          `INSERT INTO assets (id, site_id, sha256, format, width, height, bytes, widths, original_format, original_bytes, alt, filename, created_by, created_at, updated_at)
           VALUES (?1, ?2, ?3, 'image/webp', 640, 480, 1234, '[640]', 'image/png', 2345, 'A diagram', 'diagram.png', ?4, ?5, ?5)`,
-      ).bind(line.asset, site, 'c'.repeat(64), user, now),
-      env.DB.prepare(
-        "INSERT INTO entry_purges (id, site_id, entry_id, purged_by, created_at, updated_at) VALUES (?1, ?2, 'ent_1', ?3, ?4, ?4)",
-      ).bind(line.purge, site, user, now),
+        )
+        .bind(line.asset, site, 'c'.repeat(64), user, now),
+      db
+        .prepare(
+          "INSERT INTO entry_purges (id, site_id, entry_id, purged_by, created_at, updated_at) VALUES (?1, ?2, 'ent_1', ?3, ?4, ?4)",
+        )
+        .bind(line.purge, site, user, now),
     ])
     const actor = `actor_user_id = '${FORMER_PERSON}', actor_token_id = NULL, actor_meta = NULL`
     const rows = [
@@ -247,7 +275,7 @@ describe('append-only tables', () => {
       Promise.all(
         rows.map(([table, id, anonymize, other]) =>
           attempt(
-            env.DB.prepare(`UPDATE ${table} SET ${set(anonymize, other)} WHERE id = ?1`).bind(id),
+            db.prepare(`UPDATE ${table} SET ${set(anonymize, other)} WHERE id = ?1`).bind(id),
           ),
         ),
       )
@@ -262,16 +290,17 @@ describe('append-only tables', () => {
     ]
 
     const closed = await changes((anonymize) => anonymize)
-    await env.DB.prepare(
-      'INSERT INTO anonymizations (id, site_id, user_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)',
-    )
+    await db
+      .prepare(
+        'INSERT INTO anonymizations (id, site_id, user_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)',
+      )
       .bind(newId('anm'), site, user, now)
       .run()
     const more = await changes((anonymize, other) => `${anonymize}, ${other}`)
     const detail = await attempt(
-      env.DB.prepare(
-        `UPDATE audit_log SET ${actor}, ip_hash = NULL, detail = '{}' WHERE id = ?1`,
-      ).bind(line.actor),
+      db
+        .prepare(`UPDATE audit_log SET ${actor}, ip_hash = NULL, detail = '{}' WHERE id = ?1`)
+        .bind(line.actor),
     )
     const open = await changes((anonymize) => anonymize)
 
@@ -280,9 +309,10 @@ describe('append-only tables', () => {
     expect(detail).toBe('append-only: a line of the activity log never changes')
     expect(open).toEqual(rows.map(() => 'ok'))
     expect(
-      await env.DB.prepare(
-        'SELECT detail, target_id FROM audit_log WHERE id IN (?1, ?2) ORDER BY action DESC',
-      )
+      await db
+        .prepare(
+          'SELECT detail, target_id FROM audit_log WHERE id IN (?1, ?2) ORDER BY action DESC',
+        )
         .bind(line.actor, line.target)
         .all(),
     ).toMatchObject({
@@ -295,15 +325,17 @@ describe('append-only tables', () => {
 
   it('keep site_changes as it was written: no line is changed, deleted or replaced', async () => {
     const site = `audit-${crypto.randomUUID().slice(0, 8)}`
-    await env.DB.prepare("INSERT INTO sites (id, created_at, updated_at) VALUES (?1, 'now', 'now')")
+    await db
+      .prepare("INSERT INTO sites (id, created_at, updated_at) VALUES (?1, 'now', 'now')")
       .bind(site)
       .run()
-    await env.DB.prepare(
-      "INSERT INTO site_changes (id, site_id, version, created_at, updated_at) VALUES (?1, ?2, 1, 'now', 'now')",
-    )
+    await db
+      .prepare(
+        "INSERT INTO site_changes (id, site_id, version, created_at, updated_at) VALUES (?1, ?2, 1, 'now', 'now')",
+      )
       .bind(`sit_${site}`, site)
       .run()
-    const attempt = (sql: string) => env.DB.prepare(sql).bind(`sit_${site}`).run()
+    const attempt = (sql: string) => db.prepare(sql).bind(`sit_${site}`).run()
 
     await expect(attempt("UPDATE site_changes SET after = '{}' WHERE id = ?1")).rejects.toThrow(
       'append-only: a change of the structure never changes',
@@ -321,9 +353,10 @@ describe('append-only tables', () => {
   describe('audit_log', () => {
     async function siteKeeping(retention: unknown): Promise<string> {
       const site = `log-${crypto.randomUUID().slice(0, 8)}`
-      await env.DB.prepare(
-        "INSERT INTO sites (id, definition, created_at, updated_at) VALUES (?1, ?2, 'now', 'now')",
-      )
+      await db
+        .prepare(
+          "INSERT INTO sites (id, definition, created_at, updated_at) VALUES (?1, ?2, 'now', 'now')",
+        )
         .bind(site, JSON.stringify({ audit: { retentionDays: retention } }))
         .run()
       return site
@@ -332,27 +365,28 @@ describe('append-only tables', () => {
     async function line(site: string, daysAgo: number): Promise<string> {
       const id = newId('aud')
       const at = new Date(Date.now() - daysAgo * 86_400_000).toISOString()
-      await env.DB.prepare(
-        "INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, created_at, updated_at) VALUES (?1, ?2, 'publish', 'ok', 'user', ?3, ?3)",
-      )
+      await db
+        .prepare(
+          "INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, created_at, updated_at) VALUES (?1, ?2, 'publish', 'ok', 'user', ?3, ?3)",
+        )
         .bind(id, site, at)
         .run()
       return id
     }
 
-    const remove = (id: string) =>
-      env.DB.prepare('DELETE FROM audit_log WHERE id = ?1').bind(id).run()
+    const remove = (id: string) => db.prepare('DELETE FROM audit_log WHERE id = ?1').bind(id).run()
 
     it('never changes a line, nor replaces one by its id', async () => {
       const id = await line(await siteKeeping(null), 0)
 
       await expect(
-        env.DB.prepare("UPDATE audit_log SET outcome = 'denied' WHERE id = ?1").bind(id).run(),
+        db.prepare("UPDATE audit_log SET outcome = 'denied' WHERE id = ?1").bind(id).run(),
       ).rejects.toThrow('append-only: a line of the activity log never changes')
       await expect(
-        env.DB.prepare(
-          "INSERT OR REPLACE INTO audit_log (id, site_id, action, outcome, actor_kind, created_at, updated_at) SELECT id, site_id, 'publish', 'denied', 'user', 'x', 'x' FROM audit_log WHERE id = ?1",
-        )
+        db
+          .prepare(
+            "INSERT OR REPLACE INTO audit_log (id, site_id, action, outcome, actor_kind, created_at, updated_at) SELECT id, site_id, 'publish', 'denied', 'user', 'x', 'x' FROM audit_log WHERE id = ?1",
+          )
           .bind(id)
           .run(),
       ).rejects.toThrow('append-only: a line of the activity log is written once')
@@ -388,20 +422,20 @@ describe('append-only tables', () => {
   describe.each(TABLES)('$table', (spec) => {
     const { table, derived, immutable, uniqueKeys, deleted, changed, replaced } = spec
     it('has exactly the columns this test sorts into immutable and derived', async () => {
-      const { results } = await env.DB.prepare(`PRAGMA table_info(${table})`).all<{
+      const { results } = await db.prepare(`PRAGMA table_info(${table})`).all<{
         name: string
       }>()
       expect(results.map((column) => column.name).sort()).toEqual([...immutable, ...derived].sort())
     })
 
     it('has only the unique keys that its _no_replace trigger checks', async () => {
-      const { results: indexes } = await env.DB.prepare(`PRAGMA index_list(${table})`).all<{
+      const { results: indexes } = await db.prepare(`PRAGMA index_list(${table})`).all<{
         name: string
         unique: number
       }>()
       const keys: string[] = []
       for (const index of indexes.filter((candidate) => candidate.unique === 1)) {
-        const { results: columns } = await env.DB.prepare(`PRAGMA index_info(${index.name})`).all<{
+        const { results: columns } = await db.prepare(`PRAGMA index_info(${index.name})`).all<{
           seqno: number
           name: string
         }>()
@@ -417,9 +451,9 @@ describe('append-only tables', () => {
 
     it('never deletes a row', async () => {
       const { ids } = await seed()
-      expect(
-        await attempt(env.DB.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(ids[table])),
-      ).toBe(deleted)
+      expect(await attempt(db.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(ids[table]))).toBe(
+        deleted,
+      )
       expect(await rowCount(table, ids[table])).toBe(1)
     })
 
@@ -427,7 +461,7 @@ describe('append-only tables', () => {
       const { ids } = await seed()
       const update = (column: string) =>
         attempt(
-          env.DB.prepare(`UPDATE ${table} SET ${column} = ${column} WHERE id = ?`).bind(ids[table]),
+          db.prepare(`UPDATE ${table} SET ${column} = ${column} WHERE id = ?`).bind(ids[table]),
         )
       const outcomes: Record<string, string> = {}
       for (const column of [...immutable, ...derived]) outcomes[column] = await update(column)
@@ -441,9 +475,7 @@ describe('append-only tables', () => {
       const { ids } = await seed()
       const copy = (verb: string) =>
         attempt(
-          env.DB.prepare(`${verb} INTO ${table} SELECT * FROM ${table} WHERE id = ?`).bind(
-            ids[table],
-          ),
+          db.prepare(`${verb} INTO ${table} SELECT * FROM ${table} WHERE id = ?`).bind(ids[table]),
         )
       expect(await copy('INSERT')).toBe(replaced)
       expect(await copy('INSERT OR REPLACE')).toBe(replaced)
@@ -454,10 +486,12 @@ describe('append-only tables', () => {
   it('never replaces the tag of a revision under a new id', async () => {
     const { site, ids, now } = await seed()
     const outcome = await attempt(
-      env.DB.prepare(
-        `INSERT OR REPLACE INTO revision_tags (id, site_id, revision_id, tag, created_at, updated_at)
+      db
+        .prepare(
+          `INSERT OR REPLACE INTO revision_tags (id, site_id, revision_id, tag, created_at, updated_at)
           VALUES (?1, ?2, ?3, 'news', ?4, ?4)`,
-      ).bind(newId('tag'), site, ids.revisions, now),
+        )
+        .bind(newId('tag'), site, ids.revisions, now),
     )
     expect(outcome).toBe('append-only: this revision already has this tag')
     expect(await rowCount('revision_tags', ids.revision_tags)).toBe(1)
@@ -467,9 +501,9 @@ describe('append-only tables', () => {
     const { site, user, entry, ids, now } = await seed()
     const added = newId('rev')
     await expect(
-      env.DB.batch([
-        env.DB.prepare(INSERT_REVISION).bind(added, site, entry, user, now),
-        env.DB.prepare('DELETE FROM revisions WHERE id = ?').bind(ids.revisions),
+      db.batch([
+        db.prepare(INSERT_REVISION).bind(added, site, entry, user, now),
+        db.prepare('DELETE FROM revisions WHERE id = ?').bind(ids.revisions),
       ]),
     ).rejects.toThrow('append-only: a revision is never deleted')
     expect(await rowCount('revisions', added)).toBe(0)

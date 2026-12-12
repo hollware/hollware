@@ -6,7 +6,6 @@ import { handlers } from '../../src/ops/index.ts'
 import type { CandidateView } from '../../src/ports.ts'
 import { SITE, SITE_KEY, testClock } from '../http/support.ts'
 import { seedSite } from '../support/sites.ts'
-import { ALL_IN_D1 } from '../../src/site/content.ts'
 
 const DRAFT = 'from-draft-to-published'
 
@@ -22,14 +21,13 @@ describe('the read cache of the published site', () => {
     const rpcOf = (candidate?: () => Promise<CandidateView>) =>
       createRpc(
         {
-          placement: ALL_IN_D1,
           sites: new Map([[SITE.key, SITE]]),
           handlers,
           clock: testClock(),
           log: () => {},
           reads,
         },
-        { DB: env.DB },
+        { DB: env.DB, SITES: env.SITES },
         candidate,
       )
 

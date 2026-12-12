@@ -1,48 +1,110 @@
+import { HollwareError } from '@hollware/core'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
 
 import type { SiteStore } from '../../src/site/object.ts'
 import { migrateSite } from '../../src/site/migrate.ts'
+import { remoteSiteStore } from '../../src/site/remote.ts'
+import { SITE_MIGRATIONS } from '../../src/site/migrations.ts'
 
 const T = '2026-12-10T10:00:00.000Z'
+const LATER = '2026-12-11T10:00:00.000Z'
 
-function siteRow(id: string) {
-  return { id, definition: null, version: 0, deletedAt: null, createdAt: T, updatedAt: T }
-}
+const inD1 = (id: string, definition: string | null) =>
+  env.DB.prepare(
+    `INSERT INTO sites (id, definition, version, created_at, updated_at) VALUES (?1, ?2, 3, ?3, ?3)
+      ON CONFLICT (id) DO UPDATE SET definition = ?2, version = 4, updated_at = ?4`,
+  )
+    .bind(id, definition, T, LATER)
+    .run()
 
-it('answers only about the site it holds', async () => {
+const heldBy = (stub: DurableObjectStub<SiteStore>) =>
+  runInDurableObject(stub, (_: SiteStore, state) =>
+    state.storage.sql
+      .exec('SELECT id, definition, version, created_at, updated_at FROM sites')
+      .toArray(),
+  )
+
+it('holds its site as D1 has it the first time it is asked about it, and answers only about that site', async () => {
   const stub = env.SITES.get(env.SITES.idFromName('object-held'))
   const asked = (site: string) =>
     runInDurableObject(stub, (store: SiteStore) =>
       store.call('findEntryById', [site, 'ent_none', 'draft'], T),
     )
-  const held = (site: string) =>
-    runInDurableObject(stub, (store: SiteStore) => store.putSite(siteRow(site)))
 
   await expect(asked('object-held')).rejects.toThrow(
-    'The store of the site none is asked about object-held',
+    'There is no site object-held for its store to hold',
   )
-  await held('object-held')
-  await expect(held('object-other')).rejects.toThrow(
-    'The store of the site object-held is asked to hold the site object-other',
-  )
-  await expect(asked('object-other')).rejects.toThrow(
-    'The store of the site object-held is asked about object-other',
-  )
-  await expect(asked('object-held')).resolves.toBeNull()
+  await inD1('object-held', '{"collections":{}}')
+  await expect(asked('object-held')).resolves.toEqual({ ok: true, value: null })
+  await inD1('object-other', '{"collections":{}}')
+  await expect(asked('object-other')).rejects.toThrow('object-held is asked about')
+  expect(await heldBy(stub)).toEqual([
+    {
+      id: 'object-held',
+      definition: '{"collections":{}}',
+      version: 3,
+      created_at: T,
+      updated_at: T,
+    },
+  ])
 })
 
-it('runs statements only once it holds a site', async () => {
-  const stub = env.SITES.get(env.SITES.idFromName('object-run'))
+it('refuses a site other than the one it is named for, before it holds any', async () => {
+  const stub = env.SITES.get(env.SITES.idFromName('object-named'))
+  await inD1('object-stranger', '{"collections":{}}')
+
+  await expect(
+    runInDurableObject(stub, (store: SiteStore) => store.run('object-stranger', [])),
+  ).rejects.toThrow('The store named object-named is asked about the site object-stranger')
+  expect(await heldBy(stub)).toEqual([])
+})
+
+it('answers, without a name, only about the site it holds first', async () => {
+  const stub = env.SITES.get(env.SITES.newUniqueId())
+  await inD1('object-first', '{"collections":{}}')
+  await inD1('object-second', '{"collections":{}}')
+  const run = (site: string) => runInDurableObject(stub, (store: SiteStore) => store.run(site, []))
+
+  await run('object-first')
+  await expect(run('object-second')).rejects.toThrow(
+    'The store of the site object-first is asked about object-second',
+  )
+  expect((await heldBy(stub)).map((row) => row['id'])).toEqual(['object-first'])
+})
+
+it('takes the definition D1 gives a site it holds without one, and keeps its own once it has one', async () => {
+  const stub = env.SITES.get(env.SITES.idFromName('object-defined'))
   const run = () =>
     runInDurableObject(stub, (store: SiteStore) =>
-      store.run([{ query: 'SELECT count(*) AS n FROM entries', params: [] }]),
+      store.run('object-defined', [{ query: 'SELECT count(*) AS n FROM entries', params: [] }]),
     )
+  await inD1('object-defined', null)
 
-  await expect(run()).rejects.toThrow('The store of no site is asked to run statements')
-  await runInDurableObject(stub, (store: SiteStore) => store.putSite(siteRow('object-run')))
   await expect(run()).resolves.toMatchObject([{ columns: ['n'], rows: [[0]] }])
+  const undefinedHeld = await heldBy(stub)
+  await inD1('object-defined', '{"collections":{"blog":{}}}')
+  await run()
+  const defined = await heldBy(stub)
+  await inD1('object-defined', '{"collections":{"docs":{}}}')
+  await run()
+  await env.DB.prepare("DELETE FROM sites WHERE id = 'object-defined'").run()
+  await expect(run()).resolves.toMatchObject([{ rows: [[0]] }])
+
+  expect(undefinedHeld).toEqual([
+    { id: 'object-defined', definition: null, version: 3, created_at: T, updated_at: T },
+  ])
+  expect(defined).toEqual([
+    {
+      id: 'object-defined',
+      definition: '{"collections":{"blog":{}}}',
+      version: 4,
+      created_at: T,
+      updated_at: LATER,
+    },
+  ])
+  expect(await heldBy(stub)).toEqual(defined)
 })
 
 it('builds the schema of a site once, however often it starts', async () => {
@@ -52,22 +114,26 @@ it('builds the schema of a site once, however often it starts', async () => {
     await migrateSite(state.storage)
     return state.storage.sql.exec('SELECT version FROM site_schema').toArray()
   })
-  expect(versions).toEqual([
-    { version: 1 },
-    { version: 2 },
-    { version: 3 },
-    { version: 4 },
-    { version: 5 },
-    { version: 6 },
-    { version: 7 },
-    { version: 8 },
-    { version: 9 },
-    { version: 10 },
-    { version: 11 },
-    { version: 12 },
-    { version: 13 },
-    { version: 14 },
-    { version: 15 },
-    { version: 16 },
-  ])
+  expect(versions).toEqual(SITE_MIGRATIONS.map((_, index) => ({ version: index + 1 })))
+  expect(versions).toHaveLength(17)
+})
+
+it('hands a refusal of its store to the caller as the HollwareError it was', async () => {
+  await inD1('object-refused', '{"collections":{}}')
+
+  const refused = await remoteSiteStore(env.SITES)
+    .listEntries('object-refused', {
+      collection: 'blog',
+      view: 'published',
+      limit: 10,
+      cursor: 'not-a-cursor',
+    })
+    .catch((error: unknown) => error)
+
+  expect(refused).toBeInstanceOf(HollwareError)
+  expect(refused).toMatchObject({
+    code: 'invalid_input',
+    message: 'The cursor is not valid for this listing.',
+    fix: 'Pass the nextCursor of the previous answer unchanged, to the same operation, or leave cursor out to start from the first page.',
+  })
 })

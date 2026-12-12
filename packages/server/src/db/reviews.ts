@@ -26,7 +26,7 @@ import {
   reviews,
   revisions,
   sites,
-} from './schema.ts'
+} from './site-schema.ts'
 import { valuesOf } from './statements.ts'
 
 const STATUSES: readonly ReviewStatus[] = [

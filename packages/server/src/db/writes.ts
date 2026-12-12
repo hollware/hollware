@@ -37,7 +37,7 @@ import {
   revisions,
   schedules,
   sites,
-} from './schema.ts'
+} from './site-schema.ts'
 import { tooLarge } from './size.ts'
 import { valuesOf } from './statements.ts'
 import { chunk, rowsPerStatement } from './chunks.ts'

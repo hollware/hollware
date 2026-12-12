@@ -1,6 +1,8 @@
+import { HollwareError } from '@hollware/core'
+
 import { createSiteStore, type SiteContent } from '../db/store.ts'
 import type { Clock } from '../ports.ts'
-import type { SiteStore } from './object.ts'
+import type { Answer, SiteStore } from './object.ts'
 
 const METHODS = Object.keys(
   createSiteStore({
@@ -13,17 +15,32 @@ const METHODS = Object.keys(
   }),
 )
 
+function valueOf(answer: Answer): unknown {
+  if (!answer.ok) {
+    throw new HollwareError(answer.refused.code, answer.refused.message, answer.refused.fix)
+  }
+  return answer.value
+}
+
 export function remoteSiteStore(
   namespace: DurableObjectNamespace<SiteStore>,
   clock: Clock = { now: () => new Date() },
 ): SiteContent {
   const call =
     (method: string) =>
-    (site: string, ...rest: unknown[]) =>
-      namespace
-        .get(namespace.idFromName(site))
-        .call(method, [site, ...rest], clock.now().toISOString())
-  return Object.fromEntries(
-    METHODS.map((method) => [method, call(method)]),
-  ) as unknown as SiteContent
+    async (site: string, ...rest: unknown[]) =>
+      valueOf(
+        await namespace
+          .get(namespace.idFromName(site))
+          .call(method, [site, ...rest], clock.now().toISOString()),
+      )
+  const lookup = (site: string, changeset?: string | null) => ({
+    lookupMany: (...rest: unknown[]) => call('lookup.lookupMany')(site, changeset ?? null, ...rest),
+    translations: (...rest: unknown[]) =>
+      call('lookup.translations')(site, changeset ?? null, ...rest),
+  })
+  return Object.fromEntries([
+    ...METHODS.map((method) => [method, call(method)]),
+    ['lookup', lookup],
+  ]) as unknown as SiteContent
 }

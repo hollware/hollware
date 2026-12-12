@@ -98,7 +98,7 @@ describe('createHollwareWith', () => {
 
     const response = await fetch(
       new Request(`${PUBLIC_URL}/health`, { headers: { host: HOST } }),
-      { DB: env.DB, OAUTH_KV: env.OAUTH_KV, HOLLWARE_PUBLIC_URL: PUBLIC_URL },
+      { DB: env.DB, SITES: env.SITES, OAUTH_KV: env.OAUTH_KV, HOLLWARE_PUBLIC_URL: PUBLIC_URL },
       ctx,
     )
 
@@ -117,6 +117,7 @@ describe('createHollwareWith', () => {
     const { ctx } = fakeContext()
     const instance = new Hollware(ctx, {
       DB: env.DB,
+      SITES: env.SITES,
       OAUTH_KV: env.OAUTH_KV,
       HOLLWARE_PUBLIC_URL: PUBLIC_URL,
     })

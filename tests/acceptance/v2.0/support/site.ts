@@ -16,8 +16,6 @@ import {
 } from '../../v0.1/support/harness.ts'
 import { accessToken, adminCall, ownerSetupLink, register } from '../../v0.3/support/people.ts'
 
-export type Store = 'd1' | 'site'
-
 export const BLOG = {
   en: [
     'agents-write-with-contracts',
@@ -114,22 +112,6 @@ export async function eventually<T>(
     if (done(value) || Date.now() > deadline) return value
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
-}
-
-export async function moveToSiteStore(server: TestHarness): Promise<void> {
-  const db = await database(server)
-  await db.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(SITE_KEY).run()
-  const store = await eventually(
-    async () => {
-      await cron(server)
-      return field(
-        await db.prepare('SELECT store FROM sites WHERE id = ?1').bind(SITE_KEY).first(),
-        'store',
-      )
-    },
-    (value) => value === 'site',
-  )
-  if (store !== 'site') throw new Error(`the site did not move to its SiteStore: ${String(store)}`)
 }
 
 export async function seenOf(agent: Agent, id: string): Promise<Record<string, unknown>> {
@@ -249,12 +231,11 @@ export interface Site {
   rpc(): Promise<HollwareRpc>
 }
 
-export async function openSite(server: TestHarness, store: Store): Promise<Site> {
+export async function openSite(server: TestHarness): Promise<Site> {
   await server.listen()
   await migrate(server)
   const agent = agentWith(server, await seedOwnerToken(server))
   await publishCorpus(agent)
-  if (store === 'site') await moveToSiteStore(server)
   const cookie = await register(server, await ownerSetupLink(server, SITE_KEY), 'Olga')
   const admin = await accessToken(server, cookie, 'v1')
   const rpc = async () =>

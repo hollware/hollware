@@ -7,7 +7,6 @@ import {
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { connect } from '../../src/db/d1.ts'
-import { createD1Store } from '../../src/db/index.ts'
 import { deliverEvent } from '../../src/events/deliver.ts'
 import { handlers } from '../../src/ops/index.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
@@ -16,6 +15,8 @@ import { createStructureStore } from '../../src/structure/store.ts'
 import { seedSite } from '../support/sites.ts'
 import { seal, unseal } from '../../src/structure/seal.ts'
 import { createSecretStore } from '../../src/structure/store.ts'
+import { storeOf } from '../support/store.ts'
+import { siteDb } from '../../src/site/content.ts'
 
 const NOW = new Date('2026-10-16T12:00:00.000Z')
 const MASTER = 'k'.repeat(40)
@@ -52,12 +53,16 @@ async function setUp() {
         scopes: ['schema:admin'],
       },
       view: 'head',
-      store: createD1Store(env.DB, { clock: { now: () => NOW } }),
+      store: storeOf(env.DB, { now: () => NOW }),
       clock: { now: () => NOW },
       client: { name: 'test-agent' },
       requestId: 'req',
       structure: {
-        store: createStructureStore(env.DB, () => NOW),
+        store: createStructureStore(
+          env.DB,
+          () => NOW,
+          (site) => siteDb(env, site),
+        ),
         changed: () => registry.refresh(env.DB, { force: true }),
         secrets: {
           make: async (site, name) => {
@@ -273,9 +278,8 @@ describe('update_site', () => {
     )
 
     expect(done).toEqual({ outcome: 'updated', version: 2 })
-    const { results } = await env.DB.prepare(
-      'SELECT id, kind, entry_id, payload FROM outbox WHERE site_id = ?1',
-    )
+    const { results } = await siteDb(env, key)
+      .prepare('SELECT id, kind, entry_id, payload FROM outbox WHERE site_id = ?1')
       .bind(key)
       .all<{ id: string; kind: string; entry_id: string | null; payload: string }>()
     expect(results.map(({ kind, entry_id }) => [kind, entry_id])).toEqual([['site.changed', null]])
@@ -301,7 +305,7 @@ describe('update_site', () => {
     const site = context.site
     const delivered = await deliverEvent(
       {
-        db: connect(env.DB),
+        db: connect(siteDb(env, key)),
         people: connect(env.DB),
         site: {
           ...site,
@@ -326,7 +330,11 @@ describe('update_site', () => {
 
   it('leaves no event at the store when a racing writer moved the version first', async () => {
     const { key, seeded } = await setUp()
-    const store = createStructureStore(env.DB, () => NOW)
+    const store = createStructureStore(
+      env.DB,
+      () => NOW,
+      (site) => siteDb(env, site),
+    )
     const actor = { userId: seeded.userId, meta: null }
     const event = (id: string) => ({ id, payload: JSON.stringify({ id, kind: 'site.changed' }) })
 
@@ -346,7 +354,8 @@ describe('update_site', () => {
     })
 
     expect([first, late]).toEqual(['written', 'conflict'])
-    const { results } = await env.DB.prepare('SELECT id FROM outbox WHERE site_id = ?1')
+    const { results } = await siteDb(env, key)
+      .prepare('SELECT id FROM outbox WHERE site_id = ?1')
       .bind(key)
       .all<{ id: string }>()
     expect(results.map((row) => row.id)).toEqual(['evt_first'])

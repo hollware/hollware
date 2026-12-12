@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -29,6 +30,9 @@ import { starterTemplate, VERSION_PLACEHOLDER } from './sync-starter.ts'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const OURS = ['@hollware/core', '@hollware/server', '@hollware/admin', 'hollware']
+const STEPPING_STONE = '1.15.0'
+const UNMOVED =
+  'Upgrade to Hollware 1.15.x, run hollware move-site for every site, and only then upgrade.'
 
 type Manifest = {
   dependencies: Record<string, string>
@@ -36,16 +40,58 @@ type Manifest = {
   overrides?: Record<string, string>
 }
 
-function newMigrations(from: string): number {
-  const list = (ref: string | null) =>
-    execFileSync('git', ['ls-tree', '--name-only', ref ?? 'HEAD', 'packages/server/migrations/'], {
+function newMigrations(from: string, to: string | null): number {
+  const list = (ref: string) =>
+    execFileSync('git', ['ls-tree', '--name-only', ref, 'packages/server/migrations/'], {
       cwd: ROOT,
       encoding: 'utf8',
     })
       .split('\n')
       .filter((name) => name.endsWith('.sql'))
   const before = new Set(list(`@hollware/server@${from}`))
-  return list(null).filter((name) => !before.has(name)).length
+  return list(to === null ? 'HEAD' : `@hollware/server@${to}`).filter((name) => !before.has(name))
+    .length
+}
+
+async function migrated(
+  hollware: string,
+  project: string,
+  env: NodeJS.ProcessEnv,
+  added: number,
+): Promise<void> {
+  const printed = await run(hollware, ['migrate', '--local'], project, env)
+  process.stdout.write(printed)
+  const expected =
+    added === 0
+      ? /^No pending migrations on the local database/
+      : new RegExp(`^Applied ${added} migrations? to the local database`)
+  if (!expected.test(printed))
+    fail(`migrate should apply ${added} migration(s), and printed: ${printed}`)
+}
+
+async function refusesTheDirectUpgrade(
+  project: string,
+  version: string,
+  env: NodeJS.ProcessEnv,
+): Promise<void> {
+  const direct = `${project}-direct`
+  cpSync(project, direct, {
+    recursive: true,
+    filter: (path) => !path.split(/[\\/]/).includes('node_modules'),
+  })
+  upgrade(direct, version)
+  await run('npm', ['install'], direct, env)
+  const answer = await run(
+    join(direct, 'node_modules/.bin/hollware'),
+    ['migrate', '--local'],
+    direct,
+    env,
+  ).then(
+    (printed) => fail(`migrate of a project with its content in D1 applied: ${printed}`),
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  )
+  if (!answer.includes(UNMOVED)) fail(`migrate refused without telling the way: ${answer}`)
+  rmSync(direct, { recursive: true, force: true })
 }
 
 function writeOldProject(from: string, project: string): void {
@@ -153,18 +199,14 @@ async function main(): Promise<void> {
     stopDev()
     stopDev = undefined
 
-    step(`The upgrade to ${version}`)
-    upgrade(project, version)
-    await run('npm', ['install'], project, env)
-    const migrated = await run(hollware, ['migrate', '--local'], project, env)
-    process.stdout.write(migrated)
-    const added = newMigrations(from)
-    const expected =
-      added === 0
-        ? /^No pending migrations on the local database/
-        : new RegExp(`^Applied ${added} migrations? to the local database`)
-    if (!expected.test(migrated)) {
-      fail(`the upgrade from ${from} should apply ${added} migration(s), and printed: ${migrated}`)
+    if (from !== STEPPING_STONE) {
+      step(`The upgrade straight to ${version} refuses: D1 keeps the content of its site`)
+      await refusesTheDirectUpgrade(project, version, env)
+
+      step(`The upgrade to ${STEPPING_STONE}, the release that moves sites`)
+      upgrade(project, STEPPING_STONE)
+      await run('npm', ['install'], project, env)
+      await migrated(hollware, project, env, newMigrations(from, STEPPING_STONE))
     }
 
     step('Its site moves from D1 to its SiteStore')
@@ -175,6 +217,14 @@ async function main(): Promise<void> {
     }
     stopDev = (await startDev(project, env)).stop
     await waitForTheMove(hollware, project, env)
+    stopDev()
+    stopDev = undefined
+
+    step(`The upgrade to ${version}`)
+    upgrade(project, version)
+    await run('npm', ['install'], project, env)
+    await migrated(hollware, project, env, newMigrations(STEPPING_STONE, null))
+    stopDev = (await startDev(project, env)).stop
 
     step('What the old release made still works')
     const listed = await mcp(token, 'tools/list', {})

@@ -43,6 +43,35 @@ async function database(server: TestHarness): Promise<Database> {
   return env.DB
 }
 
+interface SiteStatement {
+  readonly query: string
+  readonly params: readonly unknown[]
+}
+
+interface SiteAnswer {
+  readonly columns: readonly string[]
+  readonly rows: readonly unknown[][]
+}
+
+interface Sites {
+  idFromName(name: string): unknown
+  get(id: unknown): { run(site: string, statements: SiteStatement[]): Promise<SiteAnswer[]> }
+}
+
+export async function inSiteStore(
+  server: TestHarness,
+  site: string,
+  statements: SiteStatement[],
+): Promise<Record<string, unknown>[][]> {
+  const { SITES } = await server.getWorker<{ SITES: Sites }>(HOLLWARE_WORKER).getEnv()
+  const answers = await SITES.get(SITES.idFromName(site)).run(site, statements)
+  return answers.map((answer) =>
+    answer.rows.map((row) =>
+      Object.fromEntries(answer.columns.map((column, index) => [column, row[index]])),
+    ),
+  )
+}
+
 export interface TokenOptions {
   readonly scopes: readonly string[]
   readonly expiresAt?: string
@@ -123,6 +152,7 @@ export async function seedForeignSite(server: TestHarness, site: string): Promis
       )
       .bind(tokenId, site, userId, await hashPersonalToken(generatePersonalToken()), now),
   ]
+  const content: SiteStatement[] = []
   const entries: ForeignEntry[] = []
   for (const seed of FOREIGN) {
     const entry: ForeignEntry = {
@@ -135,14 +165,12 @@ export async function seedForeignSite(server: TestHarness, site: string): Promis
     entries.push(entry)
     const revisionId = newId('rev')
     const markdown = `---\ntitle: Another site's ${seed.slug}\ndescription: Not the playground's.\ndate: 2026-09-01\ntags:\n  - cms\ntranslationGroup: ${seed.group}\n---\n\nAnother site.\n`
-    statements.push(
-      db
-        .prepare(
-          `INSERT INTO entries (id, site_id, collection, locale, slug, translation_group, status,
+    content.push(
+      {
+        query: `INSERT INTO entries (id, site_id, collection, locale, slug, translation_group, status,
             version, head_rev, published_rev, published_at, published_sort_key, created_at, updated_at)
             VALUES (?1, ?2, 'blog', ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?9, ?10, ?10)`,
-        )
-        .bind(
+        params: [
           entry.id,
           site,
           entry.locale,
@@ -153,35 +181,32 @@ export async function seedForeignSite(server: TestHarness, site: string): Promis
           seed.published ? revisionId : null,
           seed.published ? now : null,
           now,
-        ),
-      db
-        .prepare(
-          `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document,
+        ],
+      },
+      {
+        query: `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document,
             comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id,
             actor_token_id, created_at, updated_at)
             VALUES (?1, ?2, ?3, ?4, '{}', '{"nodes":[],"frontmatter":{},"meta":{}}', 'seed', 'seed',
               2, ?5, 'token', ?6, ?7, ?8, ?8)`,
-        )
-        .bind(revisionId, site, entry.id, markdown, VERDICT, userId, tokenId, now),
-      db
-        .prepare(
-          `INSERT INTO revision_tags (id, site_id, revision_id, tag, created_at, updated_at)
+        params: [revisionId, site, entry.id, markdown, VERDICT, userId, tokenId, now],
+      },
+      {
+        query: `INSERT INTO revision_tags (id, site_id, revision_id, tag, created_at, updated_at)
             VALUES (?1, ?2, ?3, 'cms', ?4, ?4)`,
-        )
-        .bind(newId('tag'), site, revisionId, now),
+        params: [newId('tag'), site, revisionId, now],
+      },
     )
     if (seed.published) {
-      statements.push(
-        db
-          .prepare(
-            `INSERT INTO publications (id, site_id, entry_id, action, revision_id, verdict,
+      content.push({
+        query: `INSERT INTO publications (id, site_id, entry_id, action, revision_id, verdict,
               acknowledged, actor_kind, actor_user_id, actor_token_id, created_at, updated_at)
               VALUES (?1, ?2, ?3, 'publish', ?4, ?5, '[]', 'token', ?6, ?7, ?8, ?8)`,
-          )
-          .bind(newId('pub'), site, entry.id, revisionId, VERDICT, userId, tokenId, now),
-      )
+        params: [newId('pub'), site, entry.id, revisionId, VERDICT, userId, tokenId, now],
+      })
     }
   }
   await db.batch(statements)
+  await inSiteStore(server, site, content)
   return entries
 }

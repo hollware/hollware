@@ -20,7 +20,6 @@ import {
   publishDirectly,
   scheduledRuns,
   type Site,
-  type Store,
 } from './site.ts'
 
 const REWRITTEN = 'Rewritten in a ChangeSet, which the site shows only once it goes live.'
@@ -29,7 +28,7 @@ function rewritten(locale: 'en' | 'es', slug: string): string {
   return `${contentFixture(`blog/${locale}/${slug}.md`)}\n${REWRITTEN}\n`
 }
 
-export function changesetSuite(store: Store): void {
+export function changesetSuite(): void {
   const server = createPlaygroundHarness()
   let site: Site
   let changeset = ''
@@ -37,7 +36,7 @@ export function changesetSuite(store: Store): void {
   let other = ''
 
   beforeAll(async () => {
-    site = await openSite(server, store)
+    site = await openSite(server)
   })
 
   afterAll(async () => {
@@ -87,7 +86,7 @@ export function changesetSuite(store: Store): void {
     )
   }
 
-  describe(`AC-2.0-1: an agent changes five entries and a redirect in a ChangeSet, and the site publishes none of it (${store})`, () => {
+  describe(`AC-2.0-1: an agent changes five entries and a redirect in a ChangeSet, and the site publishes none of it`, () => {
     it('keeps every read of the site, over RPC and its pages, as it was', async () => {
       const before = await site.published()
       changeset = await openChangeset('Rewrite the caching posts')
@@ -145,7 +144,7 @@ export function changesetSuite(store: Store): void {
     })
   })
 
-  describe(`AC-2.0-15: a published page is never left linking to one taken off the site (${store})`, () => {
+  describe(`AC-2.0-15: a published page is never left linking to one taken off the site`, () => {
     it('names the pages that link to it before anything is taken off, directly or in a ChangeSet', async () => {
       const before = await site.published()
       const target = await entryNamed(site.agent, 'blog', 'es', 'cache-en-el-borde')
@@ -170,7 +169,7 @@ export function changesetSuite(store: Store): void {
     })
   })
 
-  describe(`AC-2.0-2: no agent approves, activates or rolls back, whatever its scopes (${store})`, () => {
+  describe(`AC-2.0-2: no agent approves, activates or rolls back, whatever its scopes`, () => {
     it('refuses the owner’s own token with every scope, and the site stays as it was', async () => {
       const before = await site.published()
       const asked = expectOutcome(
@@ -238,7 +237,7 @@ export function changesetSuite(store: Store): void {
     }
   }
 
-  describe(`AC-2.0-3: a broken contract blocks the activation (${store})`, () => {
+  describe(`AC-2.0-3: a broken contract blocks the activation`, () => {
     it('answers blocked for an approved ChangeSet whose contracts fail now, and writes nothing', async () => {
       const generation = await approve()
       const restore = await stricterBlog()
@@ -257,7 +256,7 @@ export function changesetSuite(store: Store): void {
     })
   })
 
-  describe(`AC-2.0-12: a scheduled activation checks the contracts of its time, as one now does (${store})`, () => {
+  describe(`AC-2.0-12: a scheduled activation checks the contracts of its time, as one now does`, () => {
     it('fails as blocked when its time comes under a contract that fails then, and writes nothing', async () => {
       const generation = Number(field(await read(), 'changeset', 'generation'))
       const scheduled = await site.person.call('activate_changeset', {
@@ -285,7 +284,7 @@ export function changesetSuite(store: Store): void {
     })
   })
 
-  describe(`AC-2.0-4: a concurrent change voids the approval (${store})`, () => {
+  describe(`AC-2.0-4: a concurrent change voids the approval`, () => {
     it('voids it when the ChangeSet changes after it, and the activation answers void', async () => {
       const generation = Number(field(await read(), 'changeset', 'generation'))
       await edit(
@@ -326,7 +325,7 @@ export function changesetSuite(store: Store): void {
     })
   })
 
-  describe(`AC-2.0-13: an approval of what the person no longer sees answers conflict (${store})`, () => {
+  describe(`AC-2.0-13: an approval of what the person no longer sees answers conflict`, () => {
     it('refuses an approval once the ChangeSet or the site moved since the person read it, and approves nothing', async () => {
       const shown = await seen()
       await edit(
@@ -347,7 +346,7 @@ export function changesetSuite(store: Store): void {
     })
   })
 
-  describe(`AC-2.0-5: a scheduled activation does not run once the site moved before its time (${store})`, () => {
+  describe(`AC-2.0-5: a scheduled activation does not run once the site moved before its time`, () => {
     it('drops the activation when its time comes, and the site keeps what it published meanwhile', async () => {
       const generation = await approve()
       const publishAt = new Date(Date.now() + 1500).toISOString()
@@ -381,7 +380,7 @@ export function changesetSuite(store: Store): void {
     })
   })
 
-  describe(`AC-2.0-6: the activation is atomic (${store})`, () => {
+  describe(`AC-2.0-6: the activation is atomic`, () => {
     it('puts all five entries and the redirect live in one release, when twenty activate at once', async () => {
       const generation = await approve()
       other = await openChangeset('Another change, approved before')
@@ -424,7 +423,7 @@ export function changesetSuite(store: Store): void {
     })
   })
 
-  describe(`AC-2.0-10: what goes live is what the person approved (${store})`, () => {
+  describe(`AC-2.0-10: what goes live is what the person approved`, () => {
     it('names in the release the generation and the hash of the approval', async () => {
       const approval = field(await read(), 'approval')
       const listed = await site.agent.call('list_releases', {})
@@ -439,7 +438,7 @@ export function changesetSuite(store: Store): void {
     })
   })
 
-  describe(`AC-2.0-7: the rollback leaves everything as it was (${store})`, () => {
+  describe(`AC-2.0-7: the rollback leaves everything as it was`, () => {
     it('reads the site byte for byte as before the activation, publishes after it included, and lists both releases', async () => {
       await publishDirectly(
         site.agent,
@@ -472,7 +471,7 @@ export function changesetSuite(store: Store): void {
     })
   })
 
-  describe(`AC-2.0-9: an agent without content:publish alters nothing the site publishes, whatever it writes (${store})`, () => {
+  describe(`AC-2.0-9: an agent without content:publish alters nothing the site publishes, whatever it writes`, () => {
     it('leaves every read of the site as it was through each operation that writes', async () => {
       const scopes = ['content:read', 'content:write', 'review:read', 'review:comment']
       const author = agentWith(server, await seedToken(server, { scopes }))
@@ -572,7 +571,7 @@ export function changesetSuite(store: Store): void {
     })
   })
 
-  describe(`AC-2.0-18: a campaign larger than one answer is read and reviewed whole over MCP (${store})`, () => {
+  describe(`AC-2.0-18: a campaign larger than one answer is read and reviewed whole over MCP`, () => {
     it('reads every entry a page at a time, and each one whole, under the cap of an answer', async () => {
       const opened = await site.agent.call('create_changeset', { title: 'A long campaign' })
       const campaign = String(field(opened.output, 'changeset', 'id'))

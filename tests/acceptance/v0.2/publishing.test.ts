@@ -4,8 +4,10 @@ import { contentFixture } from '../../fixtures/content.ts'
 import {
   agentWith,
   createPlaygroundHarness,
+  inSiteStore,
   migrate,
   seedOwnerToken,
+  SITE_KEY,
   type Agent,
 } from '../v0.1/support/harness.ts'
 
@@ -43,13 +45,6 @@ function entryOf(output: Record<string, unknown>): {
     throw new Error(`no entry: ${JSON.stringify(output)}`)
   }
   return { id: entry['id'], version: entry['version'], status: entry['status'] }
-}
-
-async function database() {
-  const env = await server
-    .getWorker<{ DB: { prepare(sql: string): { all(): Promise<{ results: unknown[] }> } } }>()
-    .getEnv()
-  return env.DB
 }
 
 async function eventually<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
@@ -106,12 +101,16 @@ describe('AC-0.2-3: entries that link to each other publish together', () => {
   })
 
   it('puts the events of the publications on the Queue', async () => {
-    const db = await database()
-
     const rows = await eventually(
       async () =>
-        (await db.prepare("SELECT kind, sent_at FROM outbox WHERE kind = 'entry.published'").all())
-          .results,
+        (
+          await inSiteStore(server, SITE_KEY, [
+            {
+              query: "SELECT kind, sent_at FROM outbox WHERE kind = 'entry.published'",
+              params: [],
+            },
+          ])
+        )[0] ?? [],
       (results) =>
         results.length === 10 && results.every((row) => isRecord(row) && row['sent_at'] !== null),
     )

@@ -6,7 +6,7 @@ serve them. Boundary rules for this package:
 - It owns the D1 migrations in `migrations/` and ships them (`files` in `package.json`).
 - A shipped migration is never edited or removed: fix forward.
   The guard `shipped-migrations` compares `migrations/` with every `@hollware/server@*` tag.
-- `src/db/schema.ts` is the schema. To change it, edit it and run
+- `src/db/schema.ts` is D1's schema (`site-schema.ts`: a SiteStore's). To change it, edit it and run
   `pnpm exec drizzle-kit generate --name <what>` here (`drizzle.config.ts`), then commit the SQL
   and its snapshot in `migrations/meta`. `tests/migrations.test.ts` fails while the schema has a
   change without its migration.
@@ -15,13 +15,12 @@ serve them. Boundary rules for this package:
 - D1 keeps foreign keys on: a migration cannot drop or rebuild a table that rows point at (D1
   answers "internal error"). A column of such a table comes by `ADD COLUMN` without a CHECK, and
   `entries` and `revisions` point at each other with no foreign key.
-- `revisions`, `revision_tags` and `publications` are append-only, through the triggers
-  of `migrations/0002_append_only.sql`. A migration that rebuilds one of them creates its
-  triggers again. A new column of them goes in its `_immutable` trigger or is listed as derived
+- `revisions`, `revision_tags` and `publications` are append-only, through the triggers of
+  `SITE_MIGRATIONS`. A migration that rebuilds one of them creates its triggers again. A new column of them goes in its `_immutable` trigger or is listed as derived
   in `tests/append-only.workerd.test.ts`, and a new unique key goes in its `_no_replace` trigger.
 - Never read `process.env`: configuration and bindings arrive as arguments.
 - `src/ports.ts` is what the handlers need (`ContentStore`, `Clock`). Handlers (`src/ops`)
-  import it and never `src/db`, so an adapter can hand them any store; their tests run on D1.
+  import it and never `src/db`, so an adapter can hand them any store.
   `src/ops/types.ts` pairs one handler with each spec of `@hollware/core`, by type.
 - `src/ops` has one module per operation and exports `handlers`. A handler imports the ports,
   `@hollware/core` and its siblings, never `src/db`, `src/mcp` or a `cloudflare:` module
@@ -38,8 +37,7 @@ serve them. Boundary rules for this package:
   imports `cloudflare:workers`, so whatever imports it runs in workerd
   (`tests/index.workerd.test.ts`).
 - Every method of the store takes the site first, and reads and writes only that site's rows.
-- `src/db/` is the D1 store: `createD1Store(db, { clock? })` implements `ContentStore` over a
-  `D1Database` or a D1 session, without a cast. A write is one `db.batch`: the revision or
+- `src/db/` is the SQL of the store, run in the site's SiteStore. A write is one `db.batch`: the revision or
   publication is inserted only while the entry is at `expectedVersion`, its tags only `WHERE
   EXISTS` their revision, and the entry is updated with the same predicate and `RETURNING`; an
   empty `RETURNING` is followed by one read that tells `conflict` from `not_found`
@@ -117,7 +115,7 @@ serve them. Boundary rules for this package:
 - `src` type-checks with the Workers runtime types that `wrangler types` generates for
   `wrangler.jsonc` (the test configuration, without Node.js), and nothing else.
 - Tests that need workerd (D1, `cloudflare:*`) are `*.workerd.test.ts` and run in
-  `server:workerd`, on a local D1 with `migrations/` applied; the rest run in Node.
+  `server:workerd`, on a local D1 and SiteStores; the rest run in Node.
 
 ## Decisions
 
@@ -130,8 +128,8 @@ serve them. Boundary rules for this package:
   site's own analytics. Semantic search is optional: without its bindings, full text.
 - `HOLLWARE_EMBEDDING_MODEL` can change: the cron re-embeds what another model embedded. A model
   of other dimensions needs its own Vectorize index.
-- A site's content, ChangeSets and Releases move to a SQLite Durable Object per site (#138);
-  D1 keeps what spans sites.
+- A site's content lives in its SiteStore, a SQLite Durable Object; D1 keeps what spans sites.
+- A deployment reaches 2.x only through 1.15.x with every site moved to its SiteStore.
 
 ## Accepted on purpose
 

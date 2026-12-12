@@ -595,18 +595,11 @@ describe('a former member', () => {
     ])
   })
 
-  it('is anonymized in the SiteStore of a site that keeps its content there', async () => {
-    const worker = boot({ config: WITH_REGISTRATION, bindings: { SITES: env.SITES } })
+  it('is anonymized in the SiteStore of the site, in the assets they uploaded', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
     const owner = await person(worker)
     const leaving = await person(worker)
-    await env.DB.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(SITE_KEY).run()
-    await worker.worker.scheduled(
-      { scheduledTime: Date.now(), cron: '* * * * *', noRetry: () => undefined },
-      worker.env,
-      worker.ctx,
-    )
-    await worker.settle()
-    const object = siteDb(env, 'site', SITE_KEY)
+    const object = siteDb(env, SITE_KEY)
     await object
       .prepare(
         `INSERT INTO assets (id, site_id, sha256, format, width, height, bytes, widths, original_format, original_bytes, alt, filename, created_by, created_at, updated_at)

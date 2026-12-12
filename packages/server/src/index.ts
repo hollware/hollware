@@ -35,7 +35,7 @@ export interface HollwareEnv {
    * The Durable Object namespace of `SiteStore`, which the main module exports: each site keeps its
    * content in an object of its own, named by its id.
    */
-  readonly SITES?: DurableObjectNamespace<SiteStore>
+  readonly SITES: DurableObjectNamespace<SiteStore>
   /**
    * The public URL of the Worker, such as `https://cms.example.com`. It is the only Host and
    * Origin the Worker answers; without it, every request fails.

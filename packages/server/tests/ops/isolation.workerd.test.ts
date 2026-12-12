@@ -13,7 +13,6 @@ import type * as z from 'zod'
 import { contentFixture } from '../../../../tests/fixtures/content.ts'
 import { createAnalyticsSources } from '../../src/analytics/sources.ts'
 import { backupsIn } from '../../src/backup/run.ts'
-import { createD1Store } from '../../src/db/index.ts'
 import { d1Catalog, d1Uploads, r2Files } from '../../src/media/cloudflare.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
@@ -33,6 +32,8 @@ import {
   warmUpComark,
 } from './support.ts'
 import { snapshotOf, START } from './world.ts'
+import { routed, storeOf } from '../support/store.ts'
+import { siteDb } from '../../src/site/content.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -57,7 +58,7 @@ async function seedForeign(site: SeededSite): Promise<string> {
   const actor: Actor = { kind: 'token', userId: site.userId, tokenId: site.tokenId, meta: null }
   const english = { entry: newId('ent'), revision: newId('rev') }
   const now = '2026-10-13T10:00:00.000Z'
-  await insertEntries(env.DB, { site: site.site, actor }, [
+  await insertEntries(routed(env.DB, site.site), { site: site.site, actor }, [
     {
       id: english.entry,
       slug: ONLY_THERE.slug,
@@ -105,7 +106,8 @@ const OTHER_DEFINITION = siteDefinitionData.parse({
 })
 
 async function defineStructure(site: string, definition: unknown): Promise<void> {
-  await env.DB.prepare('UPDATE sites SET definition = ?1, version = 1 WHERE id = ?2')
+  await routed(env.DB, site)
+    .prepare('UPDATE sites SET definition = ?1, version = 1 WHERE id = ?2')
     .bind(JSON.stringify(definition), site)
     .run()
 }
@@ -126,7 +128,7 @@ function withPorts(context: OperationContext, clock: Clock): OperationContext {
     ...context,
     site: { ...context.site, url: 'https://blog.example.com' },
     structure: {
-      store: createStructureStore(env.DB, now),
+      store: createStructureStore(env.DB, now, (site) => siteDb(env, site)),
       changed: async () => {},
       secrets: {
         make: async (site, name) => {
@@ -142,8 +144,8 @@ function withPorts(context: OperationContext, clock: Clock): OperationContext {
     media: {
       files: r2Files(env.MEDIA),
       images: null,
-      catalog: d1Catalog(env.DB),
-      uploads: d1Uploads(env.DB),
+      catalog: d1Catalog(siteDb(env, context.site.key)),
+      uploads: d1Uploads(siteDb(env, context.site.key)),
       baseUrl: 'https://cms.example.com/assets/',
       download: () => Promise.reject(new Error('no network in this test')),
     },
@@ -182,7 +184,7 @@ async function seedPair(callerIs: 'home' | 'stranger') {
   const stranger = await seedSite(env.DB, `stranger-${suffix}`)
   const [mine, theirs] = callerIs === 'home' ? [home, stranger] : [stranger, home]
   const time = fixedClock(START)
-  const store = createD1Store(env.DB, { clock: time.clock })
+  const store = storeOf(env.DB, time.clock)
   const options = { clock: time.clock }
   const callerTenant = tenantOf(mine.site, mine.userId, mine.tokenId)
   const otherTenant = tenantOf(theirs.site, theirs.userId, theirs.tokenId)
@@ -273,7 +275,8 @@ async function siteRow(site: string) {
 }
 
 async function rowsOf(table: string, site: string) {
-  return env.DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE site_id = ?1`)
+  return routed(env.DB, site)
+    .prepare(`SELECT count(*) AS n FROM ${table} WHERE site_id = ?1`)
     .bind(site)
     .first<number>('n')
 }
@@ -328,9 +331,9 @@ async function theirRelease(pair: Pair): Promise<string> {
 }
 
 async function unchangedThere(pair: Pair, write: () => Promise<unknown>) {
-  const before = await snapshotOf(env.DB, pair.otherSite)
+  const before = await snapshotOf(routed(env.DB, pair.otherSite), pair.otherSite)
   await write()
-  expect(await snapshotOf(env.DB, pair.otherSite)).toEqual(before)
+  expect(await snapshotOf(routed(env.DB, pair.otherSite), pair.otherSite)).toEqual(before)
 }
 
 const STRANGER: {
@@ -927,7 +930,7 @@ describe.each(['home', 'stranger'] as const)(
 
     it(COVERED_ABOVE.create_draft, async () => {
       const { caller, mine, otherSite } = await seedPair(callerIs)
-      const before = await snapshotOf(env.DB, otherSite)
+      const before = await snapshotOf(routed(env.DB, otherSite), otherSite)
       const create = (slug: string, locale: string, group: string) =>
         caller.createDraft({
           collection: 'blog',
@@ -954,12 +957,12 @@ describe.each(['home', 'stranger'] as const)(
           message: `Another entry of this collection and locale, ${mine.english.id}, already belongs to this translation group.`,
         }),
       ])
-      expect(await snapshotOf(env.DB, otherSite)).toEqual(before)
+      expect(await snapshotOf(routed(env.DB, otherSite), otherSite)).toEqual(before)
     })
 
     it(COVERED_ABOVE.update_draft, async () => {
       const { caller, mine, theirs, otherOnly, otherSite } = await seedPair(callerIs)
-      const before = await snapshotOf(env.DB, otherSite)
+      const before = await snapshotOf(routed(env.DB, otherSite), otherSite)
       const markdown = contentFixture('blog/en/from-draft-to-published.md')
       const foreign = [theirs.english.id, theirs.spanish.id, theirs.draft.id, otherOnly]
 
@@ -976,17 +979,17 @@ describe.each(['home', 'stranger'] as const)(
         expect(await caller.unpublish({ id })).toEqual({ outcome: 'not_found' })
       }
 
-      expect(await snapshotOf(env.DB, otherSite)).toEqual(before)
+      expect(await snapshotOf(routed(env.DB, otherSite), otherSite)).toEqual(before)
       expect((await caller.updateDraft({ id: mine.draft.id, version: 1, markdown })).outcome).toBe(
         'unchanged',
       )
       expect((await caller.unpublish({ id: mine.english.id })).outcome).toBe('unpublished')
-      expect(await snapshotOf(env.DB, otherSite)).toEqual(before)
+      expect(await snapshotOf(routed(env.DB, otherSite), otherSite)).toEqual(before)
     })
 
     it('writes and publishes its own entries under keys that the other site has too, and leaves the other site as it was', async () => {
       const { caller, reader, mine, otherSite } = await seedPair(callerIs)
-      const before = await snapshotOf(env.DB, otherSite)
+      const before = await snapshotOf(routed(env.DB, otherSite), otherSite)
       const english = contentFixture('blog/en/from-draft-to-published.md')
 
       const sibling = await caller.createDraft({
@@ -1014,7 +1017,7 @@ describe.each(['home', 'stranger'] as const)(
         slug: 'from-draft-to-published',
       })
       expect(live.entry?.id).toBe(mine.draft.id)
-      expect(await snapshotOf(env.DB, otherSite)).toEqual(before)
+      expect(await snapshotOf(routed(env.DB, otherSite), otherSite)).toEqual(before)
     })
 
     it('takes down only its own entries: the ones of the other site stay published', async () => {

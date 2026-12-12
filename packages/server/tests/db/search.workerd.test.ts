@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { createD1Store } from '../../src/db/index.ts'
 import { ftsQuery } from '../../src/db/reads.ts'
 import type { ContentStore, NewRevision } from '../../src/ports.ts'
 import { fixedClock, newRevision, seedOwner, siteKey, VERDICT, type Owner } from './support.ts'
-import { contentDb } from '../support/store.ts'
+import { contentDb, sqlStore } from '../support/store.ts'
 
 const content = contentDb()
 
@@ -20,7 +19,7 @@ interface Page {
 
 async function world(label: string) {
   const owner = await seedOwner(content, siteKey(label))
-  const store = createD1Store(content, { clock: fixedClock('2026-10-15T10:00:00.000Z').clock })
+  const store = sqlStore(content, { clock: fixedClock('2026-10-15T10:00:00.000Z').clock })
   return { owner, store }
 }
 

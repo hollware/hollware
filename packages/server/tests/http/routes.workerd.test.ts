@@ -1,5 +1,6 @@
 import { generatePersonalToken } from '@hollware/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { env } from 'cloudflare:workers'
 
 import { boot, brokenDb, captureLogs, restoreLogs, wire } from './support.ts'
 
@@ -158,29 +159,34 @@ describe('a route that throws', () => {
     })
   })
 
-  it('is a 503 to try again in a minute when the site moves to its own store', async () => {
-    const worker = boot({
-      db: brokenDb(
-        new Error('D1_ERROR: hollware: the site keeps its content in its SiteStore, not in D1'),
-      ),
-    })
+  it('is a 503 that asks to move every site through 1.15.x while D1 keeps the content of one', async () => {
+    const worker = boot()
+    await env.DB.batch([
+      env.DB.prepare('CREATE TABLE entries (id text PRIMARY KEY NOT NULL)'),
+      env.DB.prepare("ALTER TABLE sites ADD store text DEFAULT 'd1' NOT NULL"),
+    ])
+    try {
+      const response = await worker.send('/mcp', {
+        method: 'POST',
+        body: '{}',
+        token: generatePersonalToken(),
+      })
 
-    const response = await worker.send('/mcp', {
-      method: 'POST',
-      body: '{}',
-      token: generatePersonalToken(),
-    })
-
-    expect(await wire(response)).toEqual({
-      status: 503,
-      headers: { ...HEADERS, 'retry-after': '60' },
-      body: {
-        code: 'unavailable',
-        message:
-          'The content of this site is moving to its own store, and this write was not applied.',
-        fix: 'Try again in a minute, with the same input.',
-      },
-    })
+      expect(await wire(response)).toEqual({
+        status: 503,
+        headers: HEADERS,
+        body: {
+          code: 'not_migrated',
+          message: 'A site still keeps its content in D1, not in its SiteStore.',
+          fix: 'Upgrade to Hollware 1.15.x, run hollware move-site for every site, and only then upgrade.',
+        },
+      })
+    } finally {
+      await env.DB.batch([
+        env.DB.prepare('DROP TABLE entries'),
+        env.DB.prepare('ALTER TABLE sites DROP COLUMN store'),
+      ])
+    }
   })
 
   it('sends nothing of the cause, and logs it under the same id', async () => {

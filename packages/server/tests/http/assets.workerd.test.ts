@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { d1Catalog, imagesConverter } from '../../src/media/cloudflare.ts'
 import { seedToken } from '../auth/support.ts'
+import { routed } from '../support/store.ts'
 import { boot, PUBLIC_URL, restoreLogs, SITE_KEY } from './support.ts'
+
+const db = routed(env.DB, SITE_KEY)
 
 const LATER = '2026-11-11T12:00:00.000Z'
 const ID = 'ast_00112233445566778899aabbcc'
@@ -24,7 +27,7 @@ async function seedAsset(
   await env.MEDIA.put(`originals/${site}/${id}`, PNG, {
     httpMetadata: { contentType: 'image/png' },
   })
-  await d1Catalog(env.DB).insert({
+  await d1Catalog(db).insert({
     id,
     site,
     sha256: id.slice(4).padEnd(64, '0'),
@@ -44,7 +47,7 @@ async function seedAsset(
 
 describe('GET /assets/<site>/<id>', () => {
   it('serves an image to anyone, cached for a year, and an SVG in a sandbox', async () => {
-    const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const seeded = await seedToken(db, SITE_KEY, { expiresAt: LATER })
     const webp = new TextEncoder().encode('RIFF\0\0\0\0WEBPVP8 x')
     const svgId = 'ast_ffeeddccbbaa99887766554433'
     await seedAsset(SITE_KEY, seeded.userId, ID, 'image/webp', webp)
@@ -107,7 +110,7 @@ describe('GET /assets/<site>/<id>', () => {
 
 describe('GET /assets/<site>/<id>/<width>', () => {
   it('serves the copies of an image as the image, and asks R2 nothing for a width that is none', async () => {
-    const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const seeded = await seedToken(db, SITE_KEY, { expiresAt: LATER })
     const id = 'ast_0a0b0c0d0e0f00112233445566'
     const copy = new TextEncoder().encode('RIFF\0\0\0\0WEBPVP8 640')
     await seedAsset(SITE_KEY, seeded.userId, id, 'image/webp', new Uint8Array([1]))
@@ -143,7 +146,7 @@ describe('GET /assets/<site>/<id>/<width>', () => {
 
 describe('GET /v1/assets/<id>/original, for a site that keeps no originals', () => {
   it('gives the file it serves', async () => {
-    const owner = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const owner = await seedToken(db, SITE_KEY, { expiresAt: LATER })
     const id = 'ast_0f0e0d0c0b0a09080706050403'
     const served = new TextEncoder().encode('RIFF\0\0\0\0WEBPVP8 served')
     await seedAsset(SITE_KEY, owner.userId, id, 'image/webp', served)
@@ -159,10 +162,10 @@ describe('GET /v1/assets/<id>/original, for a site that keeps no originals', () 
 
 describe('GET /v1/assets/<id>/original', () => {
   it('gives the original to a person of the site, and to no one else', async () => {
-    const owner = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
-    const reader = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER, read: true })
-    const stranger = await seedToken(env.DB, 'elsewhere', { expiresAt: LATER })
-    const writer = await seedToken(env.DB, SITE_KEY, {
+    const owner = await seedToken(db, SITE_KEY, { expiresAt: LATER })
+    const reader = await seedToken(db, SITE_KEY, { expiresAt: LATER, read: true })
+    const stranger = await seedToken(db, 'elsewhere', { expiresAt: LATER })
+    const writer = await seedToken(db, SITE_KEY, {
       expiresAt: LATER,
       scopes: ['content:write'],
     })
@@ -187,19 +190,19 @@ describe('GET /v1/assets/<id>/original', () => {
 
 describe('the assets table', () => {
   it('keeps an asset as it is: no delete, and no change but its alt', async () => {
-    const owner = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const owner = await seedToken(db, SITE_KEY, { expiresAt: LATER })
     const id = 'ast_a1a2a3a4a5a6a7a8a9b0b1b2b3'
     await seedAsset(SITE_KEY, owner.userId, id, 'image/webp', new Uint8Array([9]))
 
-    await expect(env.DB.prepare('DELETE FROM assets WHERE id = ?').bind(id).run()).rejects.toThrow(
+    await expect(db.prepare('DELETE FROM assets WHERE id = ?').bind(id).run()).rejects.toThrow(
       'an asset is never deleted',
     )
     await expect(
-      env.DB.prepare("UPDATE assets SET format = 'image/png' WHERE id = ?").bind(id).run(),
+      db.prepare("UPDATE assets SET format = 'image/png' WHERE id = ?").bind(id).run(),
     ).rejects.toThrow('only the alt of an asset changes')
-    await env.DB.prepare("UPDATE assets SET alt = 'A better alt' WHERE id = ?").bind(id).run()
+    await db.prepare("UPDATE assets SET alt = 'A better alt' WHERE id = ?").bind(id).run()
 
-    const row = await d1Catalog(env.DB).byId(SITE_KEY, id)
+    const row = await d1Catalog(db).byId(SITE_KEY, id)
     expect([row?.alt, row?.format]).toEqual(['A better alt', 'image/webp'])
   })
 })
@@ -268,7 +271,7 @@ function put(
 
 describe('PUT /v1/assets', () => {
   it('streams the body to R2 for a token that writes content, and serves it whole and by range', async () => {
-    const writer = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const writer = await seedToken(db, SITE_KEY, { expiresAt: LATER })
     const worker = boot({ bindings: { MEDIA: env.MEDIA } })
 
     const answer = await put(
@@ -302,8 +305,8 @@ describe('PUT /v1/assets', () => {
   })
 
   it('refuses before it reads the body: no token, no scope, no filename, no length, past the limit', async () => {
-    const writer = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
-    const reader = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER, scopes: ['content:read'] })
+    const writer = await seedToken(db, SITE_KEY, { expiresAt: LATER })
+    const reader = await seedToken(db, SITE_KEY, { expiresAt: LATER, scopes: ['content:read'] })
     const worker = boot({ bindings: { MEDIA: env.MEDIA } })
     let read = false
     const untouched = () =>
@@ -331,7 +334,7 @@ describe('PUT /v1/assets', () => {
   })
 
   it('answers 400 for a body that ends short of its Content-Length, and keeps nothing', async () => {
-    const writer = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const writer = await seedToken(db, SITE_KEY, { expiresAt: LATER })
     const worker = boot({ bindings: { MEDIA: env.MEDIA } })
 
     const answer = await put(

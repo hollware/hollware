@@ -72,7 +72,7 @@ describe('the database', () => {
       env.TEST_MIGRATIONS.map((migration) => migration.name),
     )
     expect(tables.map((row) => row.name)).toEqual(
-      expect.arrayContaining(['sites', 'entries', 'revisions', 'publications', 'users', 'tokens']),
+      expect.arrayContaining(['sites', 'users', 'tokens']),
     )
   })
 })

@@ -3,7 +3,10 @@ import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { seedToken } from '../auth/support.ts'
+import { routed } from '../support/store.ts'
 import { boot, NOW, PUBLIC_URL, restoreLogs, SITE_KEY } from './support.ts'
+
+const db = routed(env.DB, SITE_KEY)
 
 vi.setConfig({ testTimeout: 60_000 })
 
@@ -50,7 +53,8 @@ function client(worker: ReturnType<typeof boot>, token: string) {
 }
 
 async function uploads(site: string): Promise<number> {
-  const row = await env.DB.prepare('SELECT count(*) AS n FROM uploads WHERE site_id = ?')
+  const row = await db
+    .prepare('SELECT count(*) AS n FROM uploads WHERE site_id = ?')
     .bind(site)
     .first<{ n: number }>()
   return row?.n ?? 0
@@ -58,7 +62,7 @@ async function uploads(site: string): Promise<number> {
 
 describe('an upload in parts', () => {
   it('streams each part to R2, and the asset it completes is the whole file', async () => {
-    const writer = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const writer = await seedToken(db, SITE_KEY, { expiresAt: LATER })
     const worker = boot({ bindings: { MEDIA: env.MEDIA } })
     const file = video(MULTIPART_PART_BYTES + 4096)
     const api = client(worker, writer.token)
@@ -89,8 +93,8 @@ describe('an upload in parts', () => {
   })
 
   it('refuses a part of the wrong size or number, a list that misses one, and the upload of someone else', async () => {
-    const writer = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
-    const other = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const writer = await seedToken(db, SITE_KEY, { expiresAt: LATER })
+    const other = await seedToken(db, SITE_KEY, { expiresAt: LATER })
     const worker = boot({ bindings: { MEDIA: env.MEDIA } })
     const api = client(worker, writer.token)
     const { upload } = await (await api.start(MULTIPART_PART_BYTES + 10)).json<Started>()
@@ -113,7 +117,7 @@ describe('an upload in parts', () => {
   })
 
   it('aborts on DELETE, refuses an upload past its 24 hours, and the cron aborts it', async () => {
-    const writer = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const writer = await seedToken(db, SITE_KEY, { expiresAt: LATER })
     const worker = boot({ bindings: { MEDIA: env.MEDIA } })
     const api = client(worker, writer.token)
     const { upload } = await (await api.start(1024)).json<Started>()
@@ -139,7 +143,7 @@ describe('an upload in parts', () => {
   })
 
   it('finishes an upload once when two requests complete it at the same time', async () => {
-    const writer = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const writer = await seedToken(db, SITE_KEY, { expiresAt: LATER })
     const worker = boot({ bindings: { MEDIA: env.MEDIA } })
     const file = video(4096)
     const api = client(worker, writer.token)
@@ -162,8 +166,8 @@ describe('an upload in parts', () => {
   })
 
   it('keeps at most ten uploads open for one person', async () => {
-    const writer = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
-    const other = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const writer = await seedToken(db, SITE_KEY, { expiresAt: LATER })
+    const other = await seedToken(db, SITE_KEY, { expiresAt: LATER })
     const worker = boot({ bindings: { MEDIA: env.MEDIA } })
     const api = client(worker, writer.token)
     const open: string[] = []
@@ -180,17 +184,18 @@ describe('an upload in parts', () => {
     expect((await eleventh.json<{ problem: { message: string } }>()).problem.message).toBe(
       'You have 10 uploads open in this site, the most one person may have.',
     )
-    await env.DB.prepare('DELETE FROM uploads WHERE site_id = ?').bind(SITE_KEY).run()
+    await db.prepare('DELETE FROM uploads WHERE site_id = ?').bind(SITE_KEY).run()
   })
 
   it('leaves an upload being finished alone, and the cron aborts one whose finish never ended', async () => {
-    const writer = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const writer = await seedToken(db, SITE_KEY, { expiresAt: LATER })
     const worker = boot({ bindings: { MEDIA: env.MEDIA } })
     const api = client(worker, writer.token)
     const { upload } = await (await api.start(1024)).json<Started>()
     const expiry = Date.parse(NOW) + 24 * 3_600_000
     const claimed = new Date(expiry - 5 * 60_000).toISOString()
-    await env.DB.prepare('UPDATE uploads SET claimed_at = ? WHERE id = ?')
+    await db
+      .prepare('UPDATE uploads SET claimed_at = ? WHERE id = ?')
       .bind(claimed, upload.id)
       .run()
     const cron = async (at: number) => {

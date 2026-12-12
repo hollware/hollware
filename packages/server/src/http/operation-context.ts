@@ -2,8 +2,7 @@ import type { ResolvedSite } from '@hollware/core'
 import { analyticsSourcesOf } from '../analytics/env.ts'
 import { backupsOf } from '../backup/run.ts'
 import { connect } from '../db/d1.ts'
-import type { D1Like } from '../db/d1.ts'
-import { contentStore, siteDb, type PlacementOf } from '../site/content.ts'
+import { contentStore, siteDb } from '../site/content.ts'
 import { enqueue } from '../events/run.ts'
 import type { HollwareEnv } from '../index.ts'
 import type { McpCall } from '../mcp/types.ts'
@@ -17,21 +16,20 @@ import type { EnqueueFailedLog } from './types.ts'
 
 export interface OperationContextDeps {
   readonly clock: Clock
-  readonly placement: PlacementOf
   readonly log: (entry: EnqueueFailedLog) => void
   readonly refresh?: (db: D1Database, options?: { readonly force?: boolean }) => Promise<void>
 }
 
 export type SharedContext = McpCall['context']
 
-export function structureOf(
-  deps: OperationContextDeps,
-  db: D1Database,
-  master?: string,
-  contentOf?: (site: string) => D1Like,
-): Structure {
+export function structureOf(deps: OperationContextDeps, env: HollwareEnv): Structure {
+  const { DB: db, HOLLWARE_SECRET: master } = env
   return {
-    store: createStructureStore(db, () => deps.clock.now(), contentOf),
+    store: createStructureStore(
+      db,
+      () => deps.clock.now(),
+      (site) => siteDb(env, site),
+    ),
     changed: async () => {
       await deps.refresh?.(db, { force: true })
     },
@@ -57,13 +55,13 @@ export function operationContext(
   const { clock, log } = deps
   return {
     site,
-    store: contentStore(env, deps.placement(site.key), { clock }),
+    store: contentStore(env, { clock }),
     clock,
     notify: (ids) => {
       executionCtx.waitUntil(
         enqueue({
           queue: env.EVENTS,
-          db: connect(siteDb(env, deps.placement(site.key), site.key)),
+          db: connect(siteDb(env, site.key)),
           site: site.key,
           ids,
           clock,
@@ -74,10 +72,8 @@ export function operationContext(
     },
     semantic: semanticOfEnv(env),
     analytics: analyticsSourcesOf(env, () => clock.now()),
-    structure: structureOf(deps, env.DB, env.HOLLWARE_SECRET, (key) =>
-      siteDb(env, deps.placement(key), key),
-    ),
-    media: mediaOfEnv(env, siteDb(env, deps.placement(site.key), site.key)),
+    structure: structureOf(deps, env),
+    media: mediaOfEnv(env, siteDb(env, site.key)),
     backups: backupsOf(env),
     previews: previewGrantsOf(env.DB, clock, env.HOLLWARE_SECRET),
   }

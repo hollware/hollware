@@ -22,7 +22,7 @@ import {
   releases,
   revisions,
   sites,
-} from './schema.ts'
+} from './site-schema.ts'
 import { publicationRow, valuesOf } from './statements.ts'
 import { guardOf, insertEventWhere, treeGuards } from './writes.ts'
 

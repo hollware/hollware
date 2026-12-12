@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, isNull, or, lt, sql } from 'drizzle-orm'
 
 import type { HistoryRevision } from '../ports.ts'
 import type { Db } from './d1.ts'
-import { entries, publications, revisions } from './schema.ts'
+import { entries, publications, revisions } from './site-schema.ts'
 
 const COLUMNS = {
   id: revisions.id,
