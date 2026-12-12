@@ -14,9 +14,15 @@ export interface Ceiling {
   readonly reason: string
 }
 
+export interface StartupCeiling {
+  readonly ms: number
+  readonly reason: string
+}
+
 export interface Budgets {
   readonly main: Ceiling
   readonly total: Ceiling
+  readonly startup: StartupCeiling
   readonly lazyPackages: { readonly packages: readonly string[]; readonly reason: string }
   readonly lazySources: { readonly files: readonly string[]; readonly reason: string }
 }
@@ -70,11 +76,25 @@ export function parseBudgets(text: string): Budgets {
       'budgets.json: "lazySources" must be { "files": [<paths from the root>], "reason": "<why>" } with at least one path',
     )
   }
+  const startup = json.startup
+  if (
+    !isRecord(startup) ||
+    typeof startup.ms !== 'number' ||
+    !Number.isFinite(startup.ms) ||
+    startup.ms <= 0 ||
+    typeof startup.reason !== 'string' ||
+    startup.reason.trim() === ''
+  ) {
+    throw new Error(
+      'budgets.json: "startup" must be { "ms": <a positive number>, "reason": "<why>" }',
+    )
+  }
   const main = readCeiling(json.main, 'main')
   const total = readCeiling(json.total, 'total')
   return {
     main,
     total,
+    startup: { ms: startup.ms, reason: startup.reason },
     lazyPackages: { packages: lazy.packages, reason: lazy.reason },
     lazySources: { files: sources.files, reason: sources.reason },
   }
@@ -206,6 +226,7 @@ export interface Violation {
     | 'not-lazy'
     | 'no-lazy-chunk'
     | 'warm-write-ceiling'
+    | 'startup-ceiling'
   readonly message: string
 }
 
@@ -269,6 +290,28 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
     }
   }
   return violations
+}
+
+export function checkStartup(samples: readonly number[], budgets: Budgets): Violation[] {
+  const ms = median(samples)
+  if (ms <= budgets.startup.ms) return []
+  return [
+    {
+      rule: 'startup-ceiling',
+      message: `startup takes ${ms.toFixed(1)} ms, the median of ${samples.length} runs of wrangler check startup, over the ceiling of ${budgets.startup.ms} ms in budgets.json. ${budgets.startup.reason} Evaluate less when the Worker loads; raising the ceiling says why in its reason.`,
+    },
+  ]
+}
+
+export function checkRun(
+  measurement: Measurement,
+  startup: readonly number[] | null,
+  budgets: Budgets,
+): Violation[] {
+  return [
+    ...checkBudgets(measurement, budgets),
+    ...(startup === null ? [] : checkStartup(startup, budgets)),
+  ]
 }
 
 export function median(samples: readonly number[]): number {
@@ -489,22 +532,24 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
   try {
     const workerDirectory = buildPlayground(root, outDir, env)
     const measurement = measureBuild(workerDirectory)
+    const startup = sizesOnly ? null : measureStartup(root, workerDirectory, env)
+    const violations = checkRun(measurement, startup, budgets)
     console.log(report(measurement, budgets))
-    const violations = [...checkBudgets(measurement, budgets)]
-    if (violations.length === 0) {
+    if (violations.every((violation) => violation.rule === 'startup-ceiling')) {
       const lazy = measurement.modules.filter((module) => !module.startup).length
       console.log(
         `  ${budgets.lazyPackages.packages.join(' and ')} and ${budgets.lazySources.files.length} sources of Hollware sit in ${lazy} lazy chunks, none in the startup modules`,
+      )
+    }
+    if (startup !== null) {
+      console.log(
+        `\nStartup, active time of \`wrangler check startup\`, ${RUNS} runs: median ${median(startup).toFixed(1)} ms (${startup.map((ms) => ms.toFixed(1)).join(', ')}) (ceiling ${budgets.startup.ms} ms)`,
       )
     }
     for (const violation of violations)
       console.error(`FAIL ${violation.rule}: ${violation.message}`)
 
     if (!sizesOnly) {
-      const startup = measureStartup(root, workerDirectory, env)
-      console.log(
-        `\nStartup, active time of \`wrangler check startup\`, ${RUNS} runs: median ${median(startup).toFixed(1)} ms (${startup.map((ms) => ms.toFixed(1)).join(', ')})`,
-      )
       const cost = await measureWrites(root, workerDirectory)
       console.log(
         [
