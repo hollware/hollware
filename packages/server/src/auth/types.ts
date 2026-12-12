@@ -29,6 +29,8 @@ export type Principal =
       readonly site: string
       /** The scopes of the grant intersected with those of the user's role, as of now. */
       readonly scopes: readonly Scope[]
+      /** Whether the grant is the admin's, minted from a session its person opened with a passkey. */
+      readonly passkey?: boolean
     }
   | {
       /**

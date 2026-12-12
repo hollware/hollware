@@ -63,6 +63,7 @@ describe('registration', () => {
     expect(await findSession(ceremony.db, answer.session, NOW)).toEqual({
       userId: owner.actor.userId,
       name: 'Owner',
+      passkey: true,
     })
     await expect(registrationOptions(ceremony, link.secret)).rejects.toThrow(
       'This link is not valid',
@@ -86,6 +87,7 @@ describe('registration', () => {
     expect(await findSession(ceremony.db, answer.session, NOW)).toEqual({
       userId: answer.userId,
       name: 'Ada',
+      passkey: true,
     })
     expect(await membershipsOf(ceremony.db, answer.userId)).toEqual([
       { site: owner.site, role: 'author' },
@@ -160,7 +162,11 @@ describe('sign-in', () => {
 
     const answer = await verifyAuthentication(ceremony, { challengeId, response })
 
-    expect((await findSession(ceremony.db, answer.session, NOW))?.userId).toBe(owner.actor.userId)
+    expect(await findSession(ceremony.db, answer.session, NOW)).toEqual({
+      userId: owner.actor.userId,
+      name: 'Owner',
+      passkey: true,
+    })
     await expect(verifyAuthentication(ceremony, { challengeId, response })).rejects.toThrow(
       'The sign-in expired',
     )

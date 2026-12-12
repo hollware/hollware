@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `passkey` integer DEFAULT false NOT NULL;

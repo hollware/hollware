@@ -1,6 +1,6 @@
 import { HollwareError } from '@hollware/core'
 import type { StoredChangesetReview } from '../ports.ts'
-import { actorOf } from './actor.ts'
+import { actorOf, personWithPasskey } from './actor.ts'
 import { itemsAnswer } from './changeset-items.ts'
 import { generationOf, notOpen } from './changesets.ts'
 import type { OperationContext } from './types.ts'
@@ -58,6 +58,7 @@ export async function approveChangesetReview(
   review: StoredChangesetReview,
   exclude: readonly string[],
 ) {
+  personWithPasskey(context, 'approve a ChangeSet')
   if (exclude.length > 0) {
     throw new HollwareError(
       'invalid_input',

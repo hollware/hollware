@@ -45,7 +45,7 @@ describe('the approval of a ChangeSet', () => {
     const asked = await ask()
     const pending = await read()
 
-    const approved = await world.writer.approveReview({ id: asked.id })
+    const approved = await world.approver.approveReview({ id: asked.id })
     const after = await read()
     const live = await agent(world.reader).getEntry({
       collection: 'help',
@@ -81,7 +81,7 @@ describe('the approval of a ChangeSet', () => {
     const { world, edit, ask, read } = await withChangeset('approval-production')
     await edit('Con tarjeta.')
     const asked = await ask()
-    await world.writer.approveReview({ id: asked.id })
+    await world.approver.approveReview({ id: asked.id })
     const envios = await world.current('envios')
 
     await world.writer.updateDraft({
@@ -114,10 +114,10 @@ describe('the approval of a ChangeSet', () => {
     const first = await ask()
     await edit('Con efectivo.')
 
-    const refused = await world.writer.approveReview({ id: first.id })
+    const refused = await world.approver.approveReview({ id: first.id })
     const second = await ask()
     const again = await world.writer.requestReview({ changeset: id })
-    const firstNow = await world.writer.approveReview({ id: first.id })
+    const firstNow = await world.approver.approveReview({ id: first.id })
 
     expect([refused.outcome, refused.changesetReview?.status]).toEqual(['conflict', 'pending'])
     expect([second.generation, (await read()).review?.id]).toEqual([2, second.id])
@@ -141,7 +141,7 @@ describe('the approval of a ChangeSet', () => {
         base: { generation, activationSeq },
       })
 
-    const excluded = world.writer.approveReview({ id: asked.id, exclude: [pagos.id] })
+    const excluded = world.approver.approveReview({ id: asked.id, exclude: [pagos.id] })
     await expect(excluded).rejects.toMatchObject({ code: 'invalid_input' })
     const staleSite = await decide(1, 1)
     const staleChangeset = await decide(0, 2)
@@ -164,7 +164,7 @@ describe('the approval of a ChangeSet', () => {
     await edit('Con tarjeta.')
     const rejected = await world.writer.rejectReview({ id: (await ask()).id, reason: 'Not now.' })
     const changes = await world.writer.requestChanges({ id: (await ask()).id, note: 'Shorter.' })
-    const approved = await world.writer.approveReview({ id: (await ask()).id })
+    const approved = await world.approver.approveReview({ id: (await ask()).id })
 
     expect(
       [rejected, changes, approved].map((answer) => [
@@ -186,7 +186,7 @@ describe('the approval of a ChangeSet', () => {
     const asked = await ask()
 
     await world.writer.abandonChangeset({ id })
-    const approved = await world.writer.approveReview({ id: asked.id })
+    const approved = await world.approver.approveReview({ id: asked.id })
 
     expect([approved.outcome, approved.changesetReview?.status]).toEqual([
       'not_pending',
@@ -203,7 +203,7 @@ describe('the approval of a ChangeSet', () => {
     const asked = await ask()
     await world.writer.unpublish({ id: (await world.current('envios')).id })
 
-    const refused = await world.writer.approveReview({ id: asked.id })
+    const refused = await world.approver.approveReview({ id: asked.id })
 
     expect([blocked.outcome, blocked.failedEntry]).toEqual(['blocked', pagos.id])
     expect([refused.outcome, refused.failedEntry, refused.changesetReview?.status]).toEqual([

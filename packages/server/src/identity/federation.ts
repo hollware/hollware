@@ -406,7 +406,7 @@ export async function resolvePerson(
 }
 
 export async function sessionFor(db: Db, userId: string, now: Date): Promise<string> {
-  return (await createSession(db, { userId, now, hours: SESSION_HOURS })).secret
+  return (await createSession(db, { userId, now, hours: SESSION_HOURS, passkey: false })).secret
 }
 
 export function isRefusal(error: unknown): boolean {

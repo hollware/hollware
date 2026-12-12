@@ -40,7 +40,12 @@ async function register(worker: Booted, name = 'Test agent'): Promise<string> {
 
 async function personOf(role: 'owner' | 'author' = 'owner') {
   const { userId } = await seedToken(env.DB, SITE_KEY, { role })
-  const session = await createSession(connect(env.DB), { userId, now: new Date(NOW), hours: 12 })
+  const session = await createSession(connect(env.DB), {
+    userId,
+    now: new Date(NOW),
+    hours: 12,
+    passkey: true,
+  })
   return { userId, cookie: `hollware_session=${session.secret}` }
 }
 

@@ -25,6 +25,7 @@ const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
 export interface GrantProps {
   readonly userId: string
   readonly site: string
+  readonly passkey?: boolean
 }
 
 export type ResourceName = 'mcp' | 'v1'
@@ -156,6 +157,7 @@ function build(issuer: string, options: OAuthOptions): OAuth {
       clientId: granted.clientId,
       site,
       scopes: effectiveScopes(role, granted.scope.filter(isScope)),
+      passkey: granted.props.passkey === true,
     }
     return {
       props: principal,

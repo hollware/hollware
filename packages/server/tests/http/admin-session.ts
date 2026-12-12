@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers'
 import type { Role } from '../../src/auth/roles.ts'
 import { connect } from '../../src/db/d1.ts'
+import { hashSecret, newSecret } from '../../src/identity/secrets.ts'
 import { createSession } from '../../src/identity/store.ts'
 import { seedToken } from '../auth/support.ts'
 import { NOW, SITE_KEY, type Booted } from './support.ts'
@@ -24,6 +25,7 @@ export async function adminPerson(
   worker: Booted,
   role: Role,
   alsoEditorOf: readonly string[] = [],
+  passkey: boolean | 'before-0055' = true,
 ): Promise<{ access: string; userId: string; token: string }> {
   const { userId, token } = await seedToken(env.DB, SITE_KEY, { role })
   for (const site of alsoEditorOf) {
@@ -38,11 +40,10 @@ export async function adminPerson(
       .bind(`mem_${crypto.randomUUID()}`, site, userId, NOW)
       .run()
   }
-  const session = await createSession(connect(env.DB), {
-    userId,
-    now: new Date(NOW),
-    hours: 12,
-  })
+  const session =
+    passkey === 'before-0055'
+      ? await sessionWithoutMethod(userId)
+      : await createSession(connect(env.DB), { userId, now: new Date(NOW), hours: 12, passkey })
   const admin = await (
     await worker.send('/admin/config.json')
   ).json<{
@@ -90,4 +91,20 @@ export function call(worker: Booted, token: string, path: string, body?: unknown
       ? {}
       : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
   })
+}
+
+async function sessionWithoutMethod(userId: string): Promise<{ secret: string }> {
+  const secret = newSecret('hw_ses')
+  await env.DB.prepare(
+    'INSERT INTO sessions (id, user_id, hash, expires_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)',
+  )
+    .bind(
+      `ses_${crypto.randomUUID()}`,
+      userId,
+      await hashSecret(secret),
+      '2099-01-01T00:00:00.000Z',
+      NOW,
+    )
+    .run()
+  return { secret }
 }
