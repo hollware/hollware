@@ -525,6 +525,7 @@
       "AssetFiles": "type",
       "AssetRow": "type",
       "Backups": "type",
+      "CandidateView": "type",
       "ChangesetEntryView": "type",
       "Clock": "type",
       "ContentStore": "type",

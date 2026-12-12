@@ -6,7 +6,7 @@ import { translationOutdated } from './translations.ts'
 import type { OperationHandler } from './types.ts'
 
 export const listEntries: OperationHandler<'list_entries'> = async (input, context) => {
-  requireCollection(context.site, input.collection)
+  const collection = requireCollection(context.site, input.collection)
   if (input.locale !== undefined) requireLocale(context.site, input.locale)
   const page = await context.store.listEntries(context.site.key, {
     collection: input.collection,
@@ -17,6 +17,7 @@ export const listEntries: OperationHandler<'list_entries'> = async (input, conte
     changedSince:
       input.changedSince === undefined ? undefined : new Date(input.changedSince).toISOString(),
     view: context.view,
+    sortField: collection.sortByField,
     limit: input.limit,
     cursor: input.cursor,
   })

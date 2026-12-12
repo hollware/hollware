@@ -58,7 +58,7 @@ export async function entryAnswer(
   const ancestors = await ancestorsOf(
     context,
     found,
-    input.published || context.reader === true ? 'published' : context.view,
+    input.published || context.reader === true ? readerView(context) : context.view,
   )
   const related = input.related ? await relatedEntries(context, entry.id) : undefined
   const references = input.references ? await referencedEntries(context, found) : undefined
@@ -100,6 +100,10 @@ export async function entryAnswer(
   }
 }
 
+function readerView(context: OperationContext): View {
+  return typeof context.view === 'string' ? 'published' : context.view
+}
+
 async function ancestorsOf(context: OperationContext, found: EntryView, view: View) {
   const collection = collectionOfEntry(context.site, found.entry)
   if (collection.nesting === null) return null
@@ -136,7 +140,7 @@ async function referencedEntries(context: OperationContext, found: EntryView) {
         context.store.findEntry(
           context.site.key,
           { collection: target, locale, slug },
-          'published',
+          readerView(context),
         ),
       ),
     )
@@ -153,7 +157,7 @@ async function relatedEntries(context: OperationContext, entryId: string) {
   const summaries = await context.store.findSummaries(
     context.site.key,
     related.map((item) => item.id),
-    'published',
+    readerView(context),
   )
   return summaries.map((summary) => forReaders(context, summaryFor(context, summary)))
 }
