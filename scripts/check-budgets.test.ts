@@ -65,12 +65,14 @@ describe('budgets.json', () => {
       readFileSync(join(import.meta.dirname, '..', 'budgets.json'), 'utf8'),
     )
 
-    expect(budgets.main.gzipKiB).toBe(264)
-    expect(budgets.total.gzipKiB).toBe(495)
+    expect(budgets.main.gzipKiB).toBe(200)
+    expect(budgets.total.gzipKiB).toBe(497)
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',
       '@simplewebauthn/server',
       '@modelcontextprotocol/server',
+      '@cloudflare/workers-oauth-provider',
+      'hono',
     ])
   })
 
