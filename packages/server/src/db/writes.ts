@@ -720,7 +720,11 @@ export async function trashEntry(
   | Extract<WriteRefusal, { readonly outcome: 'conflict' | 'not_found' }>
 > {
   const now = clock.now().toISOString()
-  const trashable = [eq(entries.status, 'draft'), isNull(entries.deletedAt)]
+  const trashable = [
+    eq(entries.status, 'draft'),
+    isNull(entries.deletedAt),
+    isNull(entries.changesetId),
+  ]
   const done = await guarded(
     db.batch([
       hasChildren(db, site, write.entryId, false),

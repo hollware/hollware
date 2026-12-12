@@ -327,6 +327,21 @@ export function changesetSuite(store: Store): void {
     })
   })
 
+  describe(`AC-2.0-10: what goes live is what the person approved (${store})`, () => {
+    it('names in the release the generation and the hash of the approval', async () => {
+      const approval = field(await read(), 'approval')
+      const listed = await site.agent.call('list_releases', {})
+      const live = Array.isArray(listed.output['releases']) ? listed.output['releases'][0] : null
+
+      expect([field(live, 'changesetId'), field(live, 'generation'), field(live, 'hash')]).toEqual([
+        changeset,
+        field(approval, 'generation'),
+        field(approval, 'hash'),
+      ])
+      expect(String(field(live, 'hash'))).toMatch(/^[0-9a-f]{64}$/)
+    })
+  })
+
   describe(`AC-2.0-7: the rollback leaves everything as it was (${store})`, () => {
     it('reads the site byte for byte as before the activation, publishes after it included, and lists both releases', async () => {
       await publishDirectly(

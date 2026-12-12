@@ -1743,6 +1743,15 @@ const release = z.object({
     .describe('How many changes the site had published once it went live.'),
   previousId: releaseId.nullable().describe('The release the site published before it.'),
   changesetId: changesetId.nullable().describe('With changeset: the ChangeSet that went live.'),
+  generation: z
+    .number()
+    .int()
+    .nullable()
+    .describe('With changeset: the generation of it that went live, the one approved.'),
+  hash: z
+    .string()
+    .nullable()
+    .describe('With changeset: the hash of that generation, the one its approval names.'),
   targetId: releaseId.nullable().describe('With rollback: the release the site went back to.'),
   createdBy: z.string().nullable().describe('The person who put it live; null for genesis.'),
   createdAt: z.string(),

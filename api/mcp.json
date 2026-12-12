@@ -5135,6 +5135,23 @@
                 "description": "Whether it is the release the site publishes now.",
                 "type": "boolean"
               },
+              "generation": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "With changeset: the generation of it that went live, the one approved."
+              },
+              "hash": {
+                "description": "With changeset: the hash of that generation, the one its approval names.",
+                "type": ["string", "null"]
+              },
               "id": {
                 "description": "The id of a release (rel_…), as list_releases returns it.",
                 "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -5184,6 +5201,8 @@
               "seq",
               "previousId",
               "changesetId",
+              "generation",
+              "hash",
               "targetId",
               "createdBy",
               "createdAt",
@@ -7320,6 +7339,23 @@
                   "description": "Whether it is the release the site publishes now.",
                   "type": "boolean"
                 },
+                "generation": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "With changeset: the generation of it that went live, the one approved."
+                },
+                "hash": {
+                  "description": "With changeset: the hash of that generation, the one its approval names.",
+                  "type": ["string", "null"]
+                },
                 "id": {
                   "description": "The id of a release (rel_…), as list_releases returns it.",
                   "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -7369,6 +7405,8 @@
                 "seq",
                 "previousId",
                 "changesetId",
+                "generation",
+                "hash",
                 "targetId",
                 "createdBy",
                 "createdAt",
@@ -10350,6 +10388,23 @@
                 "description": "Whether it is the release the site publishes now.",
                 "type": "boolean"
               },
+              "generation": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "With changeset: the generation of it that went live, the one approved."
+              },
+              "hash": {
+                "description": "With changeset: the hash of that generation, the one its approval names.",
+                "type": ["string", "null"]
+              },
               "id": {
                 "description": "The id of a release (rel_…), as list_releases returns it.",
                 "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -10399,6 +10454,8 @@
               "seq",
               "previousId",
               "changesetId",
+              "generation",
+              "hash",
               "targetId",
               "createdBy",
               "createdAt",

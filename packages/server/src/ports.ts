@@ -473,6 +473,8 @@ export interface StoredReleaseRecord {
   readonly seq: number
   readonly previousId: string | null
   readonly changesetId: string | null
+  readonly generation: number | null
+  readonly hash: string | null
   readonly targetId: string | null
   readonly createdBy: string | null
   readonly createdAt: string

@@ -32,6 +32,8 @@ const RECORD = {
   seq: releases.seq,
   previousId: releases.previousId,
   changesetId: releases.changesetId,
+  generation: releases.generation,
+  hash: releases.hash,
   targetId: releases.targetId,
   createdBy: releases.createdBy,
   createdAt: releases.createdAt,
@@ -46,6 +48,8 @@ function recordOf(row: {
   readonly seq: number
   readonly previousId: string | null
   readonly changesetId: string | null
+  readonly generation: number | null
+  readonly hash: string | null
   readonly targetId: string | null
   readonly createdBy: string | null
   readonly createdAt: string
@@ -58,6 +62,8 @@ function recordOf(row: {
     seq: row.seq,
     previousId: row.previousId,
     changesetId: row.changesetId,
+    generation: row.generation,
+    hash: row.hash,
     targetId: row.targetId,
     createdBy: row.createdBy,
     createdAt: row.createdAt,

@@ -72,7 +72,7 @@ export async function approveChangesetReview(
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const generation = await generationOf(context, review.changeset)
     if (generation === null) return { outcome: 'not_found' as const }
-    if (generation.changeset.generation !== review.generation) {
+    if (generation.changeset.generation !== review.generation || generation.hash !== review.hash) {
       return { outcome: 'conflict' as const, changesetReview: review }
     }
     const failing = await failingItem(context, review.changeset, generation)

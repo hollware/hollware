@@ -401,6 +401,61 @@ describe('the activation of a ChangeSet', () => {
     expect(await releasesOf(world.tenant.key)).toEqual([])
   })
 
+  it('is void once an entry of the ChangeSet goes to the trash, and an entry born in it never does', async () => {
+    const { world, id, edit, create, approve } = await approved('activate-trash')
+    const borrador = await world.page('borrador')
+    await edit('pagos', 'Con tarjeta.')
+    await edit('borrador', 'Revisado.')
+    const nueva = await create('nueva')
+    const generation = await approve()
+    const approvedHash = (await world.writer.getChangeset({ id })).hash
+
+    const born = await world.writer.deleteEntry({ id: nueva.id, version: nueva.version })
+    const trashed = await world.writer.deleteEntry({ id: borrador.id, version: borrador.version })
+    const read = await world.writer.getChangeset({ id })
+    const refused = await world.approver.activateChangeset({ id, generation })
+    const restored = await world.writer.restoreEntry({ id: borrador.id })
+    const back = await world.writer.getChangeset({ id })
+    const stale = await world.approver.activateChangeset({
+      id,
+      generation: back.changeset?.generation ?? -1,
+    })
+
+    expect([born.outcome, trashed.outcome, restored.outcome]).toEqual([
+      'not_found',
+      'trashed',
+      'restored',
+    ])
+    expect([read.changeset?.generation, read.approval?.status, read.approval?.reason]).toEqual([
+      generation + 1,
+      'void',
+      'changed',
+    ])
+    expect(read.hash).not.toBe(approvedHash)
+    expect([back.changeset?.generation, back.hash, back.approval?.status]).toEqual([
+      generation + 2,
+      approvedHash,
+      'void',
+    ])
+    expect([refused.outcome, stale.outcome]).toEqual(['void', 'void'])
+    expect(await releasesOf(world.tenant.key)).toEqual([])
+  })
+
+  it('writes the hash it approved in the release', async () => {
+    const { world, id, edit, approve } = await approved('activate-hash')
+    await edit('pagos', 'Con tarjeta.')
+    const generation = await approve()
+    const { hash, approval } = await world.writer.getChangeset({ id })
+
+    await world.approver.activateChangeset({ id, generation })
+    const [release] = await rows<{ hash: string }>(
+      world.tenant.key,
+      "SELECT hash FROM releases WHERE site_id = ?1 AND kind = 'changeset'",
+    )
+
+    expect([release?.hash, approval?.hash]).toEqual([hash, hash])
+  })
+
   it('is refused to an agent or a token: only a person of the admin activates', async () => {
     const { world, id, edit, approve } = await approved('activate-passkey')
     await edit('pagos', 'Con tarjeta.')

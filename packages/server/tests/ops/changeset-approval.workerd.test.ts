@@ -1,4 +1,7 @@
+import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+
+import { routed } from '../support/store.ts'
 
 import { newHelp } from './help.ts'
 import { agent, warmUpComark } from './support.ts'
@@ -156,6 +159,33 @@ describe('the approval of a ChangeSet', () => {
       ['changed', 'pending'],
       ['changed', 'pending'],
       ['decided', 'approved'],
+    ])
+  })
+
+  it('holds only for the hash it names: approving another answers conflict, and one approved for another is void', async () => {
+    const other = 'f'.repeat(64)
+    const named = async (site: string, review: string) =>
+      routed(env.DB, site)
+        .prepare('UPDATE changeset_reviews SET hash = ?2 WHERE site_id = ?1 AND id = ?3')
+        .bind(site, other, review)
+        .run()
+    const asking = await withChangeset('approval-hash-ask')
+    await asking.edit('Con tarjeta.')
+    const pending = await asking.ask()
+    await named(asking.world.tenant.key, pending.id)
+    const refused = await asking.world.approver.approveReview({ id: pending.id })
+    const approving = await withChangeset('approval-hash-read')
+    await approving.edit('Con tarjeta.')
+    const asked = await approving.ask()
+    await approving.world.approver.approveReview({ id: asked.id })
+    await named(approving.world.tenant.key, asked.id)
+    const read = await approving.read()
+
+    expect([refused.outcome, refused.changesetReview?.status]).toEqual(['conflict', 'pending'])
+    expect([read.approval?.status, read.approval?.reason, read.approval?.hash]).toEqual([
+      'void',
+      'changed',
+      other,
     ])
   })
 
