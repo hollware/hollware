@@ -112,11 +112,7 @@ describe('the candidate of a ChangeSet', () => {
       '/ayuda/devoluciones/',
       page('Devoluciones', 'Hasta 30 días.'),
     ])
-    expect(await read('suelta')).toEqual([
-      'published',
-      '/ayuda/suelta/',
-      page('Página suelto', 'Texto de suelto.'),
-    ])
+    expect(await read('suelta')).toBeNull()
     expect(await read('envios')).toBeNull()
     expect(await read('contacto')).toBeNull()
     expect(await read('borrador')).toBeNull()
@@ -179,6 +175,52 @@ describe('the candidate of a ChangeSet', () => {
     ).toEqual([['a', ['a1', 'a2', 'a3', 'b']]])
   })
 
+  it('shows before its activation what the site reads after it, a draft it only moves left out', async () => {
+    const { world, id, context, candidate } = await candidateWorld('candidate-equals-live')
+    const published = {
+      ...world.context({ view: 'published', principal: BINDING }),
+      reader: true,
+    }
+    const siteOf = async (read: typeof context) => {
+      const listed = await agent(read).listEntries({ collection: 'help', locale: 'es' })
+      const pages = await Promise.all(
+        (listed.entries ?? []).map(async ({ slug }) => {
+          const answer = await agent(read).getEntry({
+            collection: 'help',
+            locale: 'es',
+            slug,
+            formats: ['markdown'],
+          })
+          return [slug, answer.entry?.path, answer.entry?.markdown]
+        }),
+      )
+      const navigation = await getNavigation({ collection: 'help', locale: 'es' }, read)
+      return {
+        pages: pages.sort(([a], [b]) => String(a).localeCompare(String(b))),
+        navigation: navigation.groups
+          .flatMap((group) => group.entries)
+          .map((entry) => [entry.slug, entry.children.map((child) => child.path)])
+          .sort(([a], [b]) => String(a).localeCompare(String(b))),
+      }
+    }
+    const before = await siteOf(context)
+    const asked = await world.writer.requestReview({ changeset: id })
+    await world.approver.approveReview({
+      id: asked.changesetReview?.id ?? '',
+      seen: await world.seen(id),
+    })
+    const activated = await world.approver.activateChangeset({
+      id,
+      generation: (await world.writer.getChangeset({ id })).changeset?.generation ?? -1,
+    })
+
+    expect(activated.outcome).toBe('activated')
+    expect(await candidate.getEntry({ collection: 'help', locale: 'es', slug: 'suelta' })).toEqual({
+      outcome: 'not_found',
+    })
+    expect(await siteOf(published)).toEqual(before)
+  })
+
   it('lists, navigates and resolves paths in the candidate', async () => {
     const { context, candidate } = await candidateWorld('candidate-lists')
     const listed = await candidate.listEntries({ collection: 'help', locale: 'es' })
@@ -187,11 +229,11 @@ describe('the candidate of a ChangeSet', () => {
 
     expect(
       listed.entries
-        ?.slice(0, 2)
+        ?.slice(0, 1)
         .map((entry) => entry.slug)
         .sort(),
-    ).toEqual(['devoluciones', 'suelta'])
-    expect(listed.entries?.slice(2).map((entry) => entry.slug)).toEqual([
+    ).toEqual(['devoluciones'])
+    expect(listed.entries?.slice(1).map((entry) => entry.slug)).toEqual([
       'facturacion',
       'despachos',
       'pagos',
@@ -205,12 +247,12 @@ describe('the candidate of a ChangeSet', () => {
       ['devoluciones', []],
       ['facturacion', ['/ayuda/facturacion/despachos/']],
       ['pagos', []],
-      ['suelta', []],
     ])
     expect(await outcome('/ayuda/facturacion/despachos/')).toBe('ok')
     expect(await outcome('/ayuda/devoluciones/')).toBe('ok')
     expect(await outcome('/ayuda/contacto/')).toBe('not_found')
     expect(await outcome('/ayuda/borrador/')).toBe('not_found')
+    expect(await outcome('/ayuda/suelta/')).toBe('not_found')
   })
 
   it('pages through the candidate with its own cursor', async () => {
@@ -226,7 +268,7 @@ describe('the candidate of a ChangeSet', () => {
 
     expect(
       [...(first.entries ?? []), ...(rest.entries ?? [])].map((entry) => entry.slug).sort(),
-    ).toEqual(['despachos', 'devoluciones', 'facturacion', 'pagos', 'suelta'])
+    ).toEqual(['despachos', 'devoluciones', 'facturacion', 'pagos'])
     expect(rest.nextCursor).toBeNull()
     await expect(
       published.listEntries({

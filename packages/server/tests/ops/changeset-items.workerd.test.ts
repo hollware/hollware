@@ -120,7 +120,7 @@ describe('the items of get_changeset', () => {
 })
 
 describe('the verdict of an item', () => {
-  it('checks the Markdown that goes live: the published one when the ChangeSet only moves it', async () => {
+  it('checks the Markdown that goes live: the published one when the ChangeSet only moves it, and none of a draft it only moves', async () => {
     const world = await newHelp('changeset-items-live')
     const envios = await world.page('envios')
     await world.page('facturacion')
@@ -160,7 +160,7 @@ describe('the verdict of an item', () => {
     )
 
     expect(verdicts.get('despachos')).toEqual([['moved'], []])
-    expect(verdicts.get('boceto')).toEqual([['moved'], ['internal-links-resolve.missing']])
+    expect(verdicts.get('boceto')).toEqual([['moved'], undefined])
   })
 
   it('refuses Markdown that no longer goes through the pipeline', async () => {
