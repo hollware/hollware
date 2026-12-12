@@ -522,7 +522,6 @@ export interface EntryProduction {
   readonly slugPath: string
   readonly parentId: string | null
   readonly position: number | null
-  readonly translationGroup: string | null
 }
 
 /** A redirect production serves. */
@@ -542,7 +541,10 @@ export interface RollbackPlan {
     readonly collection: string
     readonly locale: string
     readonly before: EntryProduction
-    readonly now: EntryProduction & { readonly trashed: boolean }
+    readonly now: EntryProduction & {
+      readonly trashed: boolean
+      readonly translationGroup: string | null
+    }
   }[]
   readonly redirects: readonly {
     readonly id: string
@@ -1049,6 +1051,7 @@ export interface ContentStore {
     write: {
       readonly entryId: string
       readonly expectedVersion: number
+      readonly translationGroup: string | null
       readonly revision: NewRevision
     },
   ): Promise<{ readonly outcome: 'saved'; readonly view: EntryView } | WriteRefusal | NotOpen>

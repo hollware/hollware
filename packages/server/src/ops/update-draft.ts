@@ -49,6 +49,7 @@ export const updateDraft: OperationHandler<'update_draft'> = async (input, conte
       : await context.store.reviseIn(context.site.key, input.changeset, {
           entryId: entry.id,
           expectedVersion: input.version,
+          translationGroup: translationGroupOf(collection, processed.value.frontmatter),
           revision: revised,
         })
   switch (written.outcome) {

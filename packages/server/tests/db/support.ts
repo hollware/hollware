@@ -145,8 +145,9 @@ export async function insertEntries(
         .prepare(
           `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, translation_group,
             status, version, head_rev, published_rev, published_at, published_sort_key, created_at,
-            updated_at)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?12, ?12)`,
+            updated_at, published_translation_group)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?12, ?12,
+              CASE WHEN ?9 IS NULL THEN NULL ELSE ?6 END)`,
         )
         .bind(
           spec.id,
@@ -170,8 +171,8 @@ export async function insertEntries(
           .prepare(
             `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document,
               comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id,
-              actor_token_id, actor_meta, created_at, updated_at)
-              VALUES (?1, ?2, ?3, ?4, ?5, ?6, '0.7.0', '1', ?7, ?8, 'token', ?9, ?10, ?11, ?12, ?12)`,
+              actor_token_id, actor_meta, translation_group, created_at, updated_at)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, '0.7.0', '1', ?7, ?8, 'token', ?9, ?10, ?11, ?13, ?12, ?12)`,
           )
           .bind(
             revision.id,
@@ -188,6 +189,7 @@ export async function insertEntries(
               ? null
               : JSON.stringify(revision.actorMeta),
             createdAt,
+            spec.translationGroup ?? null,
           ),
       )
       for (const tag of revision.tags ?? []) {

@@ -84,8 +84,9 @@ export async function seedSite(db: D1Database, site: string): Promise<SeededSite
         .prepare(
           `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, translation_group,
             status, version, head_rev, published_rev, published_at, published_sort_key, created_at,
-            updated_at)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?10, ?11, ?11)`,
+            updated_at, published_translation_group)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?10, ?11, ?11,
+              CASE WHEN ?9 IS NULL THEN NULL ELSE ?6 END)`,
         )
         .bind(
           entry.id,
@@ -104,11 +105,21 @@ export async function seedSite(db: D1Database, site: string): Promise<SeededSite
         .prepare(
           `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document,
             comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id,
-            actor_token_id, created_at, updated_at)
+            actor_token_id, translation_group, created_at, updated_at)
             VALUES (?1, ?2, ?3, ?4, '{}', '{"nodes":[],"frontmatter":{},"meta":{}}', 'seed', 'seed',
-              0, ?5, 'token', ?6, ?7, ?8, ?8)`,
+              0, ?5, 'token', ?6, ?7, ?9, ?8, ?8)`,
         )
-        .bind(entry.revisionId, site, entry.id, markdown, VERDICT, userId, tokenId, now),
+        .bind(
+          entry.revisionId,
+          site,
+          entry.id,
+          markdown,
+          VERDICT,
+          userId,
+          tokenId,
+          now,
+          entry.translationGroup,
+        ),
       db
         .prepare(
           `INSERT INTO revision_tags (id, site_id, revision_id, tag, created_at, updated_at)

@@ -504,7 +504,7 @@ describe('the statements of a listing', () => {
 
     expect(prepared).toEqual([
       `${SELECT_A_SUMMARY} from "entries" inner join "revisions" on ("revisions"."id" = "entries"."head_rev" and "revisions"."site_id" = "entries"."site_id") where ("entries"."site_id" = ? and "entries"."collection" = ? and "entries"."locale" = ? and ("entries"."updated_at", "entries"."id") < (?, ?) and "entries"."deleted_at" is null and "entries"."changeset_id" is null) order by "entries"."updated_at" desc, "entries"."id" desc limit ?`,
-      `${SELECT_A_SUMMARY} from "entries" inner join "revisions" on ("revisions"."id" = "entries"."published_rev" and "revisions"."site_id" = "entries"."site_id") where ("entries"."site_id" = ? and "entries"."collection" = ? and "entries"."locale" = ? and "entries"."status" = 'published' and "entries"."changeset_id" is null) order by "entries"."published_sort_key" desc, "entries"."id" desc limit ?`,
+      `${SELECT_A_SUMMARY.replace('"entries"."translation_group"', '"entries"."published_translation_group"')} from "entries" inner join "revisions" on ("revisions"."id" = "entries"."published_rev" and "revisions"."site_id" = "entries"."site_id") where ("entries"."site_id" = ? and "entries"."collection" = ? and "entries"."locale" = ? and "entries"."status" = 'published' and "entries"."changeset_id" is null) order by "entries"."published_sort_key" desc, "entries"."id" desc limit ?`,
     ])
   })
 })

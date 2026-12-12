@@ -141,6 +141,7 @@ describe('publish', () => {
       published_rev: id('rev_a'),
       published_at: T3,
       published_sort_key: '2026-10-05',
+      published_translation_group: 'g1',
       scheduled_at: null,
       deleted_at: null,
       changeset_id: null,
@@ -383,6 +384,7 @@ describe('unpublish', () => {
       published_rev: null,
       published_at: T1,
       published_sort_key: null,
+      published_translation_group: null,
       updated_at: T3,
     })
     const rows = await publicationRows(entryId)

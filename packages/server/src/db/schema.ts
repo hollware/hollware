@@ -128,6 +128,7 @@ export const entries = sqliteTable(
     publishedRev: text('published_rev'),
     publishedAt: text('published_at'),
     publishedSortKey: text('published_sort_key'),
+    publishedTranslationGroup: text('published_translation_group'),
     scheduledAt: text('scheduled_at'),
     deletedAt: text('deleted_at'),
     changesetId: text('changeset_id'),
@@ -150,6 +151,9 @@ export const entries = sqliteTable(
     index('entries_slug_path').on(t.siteId, t.collection, t.locale, t.slugPath),
     index('entries_published')
       .on(t.siteId, t.collection, t.locale, t.publishedSortKey, t.id)
+      .where(sql`${t.status} = 'published'`),
+    index('entries_published_translation')
+      .on(t.siteId, t.collection, t.publishedTranslationGroup, t.locale)
       .where(sql`${t.status} = 'published'`),
     foreignKey({ name: 'entries_site', columns: [t.siteId], foreignColumns: [sites.id] }),
     check('entries_status', sql`${t.status} IN ('draft', 'scheduled', 'published')`),
@@ -185,6 +189,7 @@ export const revisions = sqliteTable(
     actorTokenId: text('actor_token_id'),
     actorMeta: text('actor_meta'),
     changesetId: text('changeset_id'),
+    translationGroup: text('translation_group'),
     ...timestamps(),
   },
   (t) => [

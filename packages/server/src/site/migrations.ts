@@ -224,4 +224,14 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
   [
     "CREATE TRIGGER `entries_trash_generation`\nAFTER UPDATE OF `deleted_at` ON `entries`\nWHEN OLD.`deleted_at` IS NOT NEW.`deleted_at`\nBEGIN\n\tUPDATE `changesets` SET `generation` = `generation` + 1 WHERE `site_id` = NEW.`site_id` AND `status` = 'open' AND `id` IN (SELECT `changeset_id` FROM `changeset_items` WHERE `site_id` = NEW.`site_id` AND `entry_id` = NEW.`id`);\nEND",
   ],
+  [
+    'ALTER TABLE `entries` ADD `published_translation_group` text',
+    'CREATE INDEX `entries_published_translation` ON `entries` (`site_id`,`collection`,`published_translation_group`,`locale`) WHERE "entries"."status" = \'published\'',
+    'ALTER TABLE `revisions` ADD `translation_group` text',
+    'UPDATE `revisions` SET `translation_group` = (SELECT `translation_group` FROM `entries` WHERE `entries`.`id` = `revisions`.`entry_id` AND `entries`.`site_id` = `revisions`.`site_id`)',
+    'UPDATE `entries` SET `published_translation_group` = `translation_group` WHERE `published_rev` IS NOT NULL',
+    'DROP TRIGGER `entries_production_change`',
+    "CREATE TRIGGER `entries_production_change`\nAFTER UPDATE ON `entries`\nWHEN (OLD.`published_rev` IS NOT NULL OR NEW.`published_rev` IS NOT NULL) AND (NEW.`published_rev` IS NOT OLD.`published_rev` OR NEW.`slug_path` IS NOT OLD.`slug_path` OR NEW.`position` IS NOT OLD.`position`)\nBEGIN\n\tUPDATE `sites` SET `activation_seq` = `activation_seq` + 1 WHERE `id` = NEW.`site_id`;\n\tINSERT INTO `production_changes` (`id`, `site_id`, `seq`, `subject`, `subject_id`, `entry_id`, `before`, `after`, `created_at`, `updated_at`)\n\tSELECT 'pch_' || upper(hex(randomblob(13))), NEW.`site_id`, `activation_seq`, 'entry', NEW.`id`, NEW.`id`, json_object('status', OLD.`status`, 'publishedRev', OLD.`published_rev`, 'publishedAt', OLD.`published_at`, 'publishedSortKey', OLD.`published_sort_key`, 'slug', OLD.`slug`, 'slugPath', OLD.`slug_path`, 'parentId', OLD.`parent_id`, 'position', OLD.`position`), json_object('status', NEW.`status`, 'publishedRev', NEW.`published_rev`, 'publishedAt', NEW.`published_at`, 'publishedSortKey', NEW.`published_sort_key`, 'slug', NEW.`slug`, 'slugPath', NEW.`slug_path`, 'parentId', NEW.`parent_id`, 'position', NEW.`position`), NEW.`updated_at`, NEW.`updated_at`\n\tFROM `sites` WHERE `id` = NEW.`site_id`;\nEND",
+    'CREATE TRIGGER `entries_published_translation`\nAFTER UPDATE OF `published_rev` ON `entries`\nBEGIN\n\tUPDATE `entries` SET `published_translation_group` = (SELECT `translation_group` FROM `revisions` WHERE `id` = NEW.`published_rev` AND `site_id` = NEW.`site_id`) WHERE `id` = NEW.`id` AND `site_id` = NEW.`site_id`;\nEND',
+  ],
 ]

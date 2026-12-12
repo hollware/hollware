@@ -31,6 +31,7 @@ export function revisionRow(input: {
   readonly entryId: string
   readonly now: string
   readonly revision: NewRevision
+  readonly translationGroup: string | null
 }): RevisionRow {
   const { revision } = input
   return {
@@ -47,6 +48,7 @@ export function revisionRow(input: {
     verdict: JSON.stringify(revision.verdict),
     ...actorColumns(revision.actor),
     changesetId: null,
+    translationGroup: input.translationGroup,
     createdAt: input.now,
     updatedAt: input.now,
   }

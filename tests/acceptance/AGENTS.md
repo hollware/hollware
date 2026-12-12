@@ -21,3 +21,4 @@ The ChangeSets of phase 1 run on a site in D1 and on one moved to its SiteStore 
 - AC-2.0-13: an approval names the generation, hash and base the person saw, and answers conflict once the ChangeSet or the site moved since.
 - AC-2.0-14: a site that moves to its SiteStore in the middle of a campaign keeps the generation and hash of its ChangeSets, so an approval stays valid and a scheduled activation runs there (`tests/acceptance/v2.0/move.test.ts`).
 - AC-2.0-15: taking a page off the site, directly or in a ChangeSet, names the published pages that link to it before anything changes.
+- AC-2.0-16: a draft that names another translation group changes nothing the site publishes, and a ChangeSet that puts a new group live moves the entry and its translations to it (`tests/acceptance/v2.0/translations.test.ts`).

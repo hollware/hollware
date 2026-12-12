@@ -102,6 +102,7 @@ describe('createEntry', () => {
       published_rev: null,
       published_at: null,
       published_sort_key: null,
+      published_translation_group: null,
       scheduled_at: null,
       deleted_at: null,
       changeset_id: null,
@@ -127,6 +128,7 @@ describe('createEntry', () => {
       actor_token_id: owner.actor.tokenId,
       actor_meta: '{"client":"claude-code"}',
       changeset_id: null,
+      translation_group: 'greetings',
       created_at: NOW,
       updated_at: NOW,
     })

@@ -39,7 +39,7 @@ function copyRevision(db: Db, site: string, from: string, id: string, now: strin
     db
       .insert(revisions)
       .select(
-        sql`select ${id}, ${revisions.siteId}, ${revisions.entryId}, ${revisions.markdown}, ${revisions.frontmatter}, ${revisions.document}, ${revisions.comarkVersion}, ${revisions.pipelineVersion}, ${revisions.wordCount}, ${revisions.codeWords}, ${revisions.verdict}, ${revisions.actorKind}, ${revisions.actorUserId}, ${revisions.actorTokenId}, ${revisions.actorMeta}, null, ${now}, ${now} from ${revisions} where ${source}`,
+        sql`select ${id}, ${revisions.siteId}, ${revisions.entryId}, ${revisions.markdown}, ${revisions.frontmatter}, ${revisions.document}, ${revisions.comarkVersion}, ${revisions.pipelineVersion}, ${revisions.wordCount}, ${revisions.codeWords}, ${revisions.verdict}, ${revisions.actorKind}, ${revisions.actorUserId}, ${revisions.actorTokenId}, ${revisions.actorMeta}, null, ${revisions.translationGroup}, ${now}, ${now} from ${revisions} where ${source}`,
       ),
     db
       .insert(revisionTags)
@@ -71,7 +71,13 @@ function itemStatements(
           publishedAt: sql`coalesce(${entries.publishedAt}, ${now})`,
           publishedSortKey: item.revision.sortKey,
         }
-  const head = item.revision === null ? {} : { headRev: item.revision.id }
+  const head =
+    item.revision === null
+      ? {}
+      : {
+          headRev: item.revision.id,
+          translationGroup: sql`(select ${revisions.translationGroup} from ${revisions} where ${and(eq(revisions.siteId, site), eq(revisions.id, item.revision.from))})`,
+        }
   if (item.born) {
     const born = and(entry, eq(entries.changesetId, write.changeset))
     statements.push(

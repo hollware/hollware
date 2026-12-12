@@ -220,7 +220,14 @@ export async function createEntry(
   const now = clock.now().toISOString()
   const entryId = newId('ent')
   const revisionId = newId('rev')
-  const row = revisionRow({ id: revisionId, site, entryId, now, revision: entry.revision })
+  const row = revisionRow({
+    id: revisionId,
+    site,
+    entryId,
+    now,
+    revision: entry.revision,
+    translationGroup: entry.translationGroup,
+  })
   const refusal = tooLarge(row)
   if (refusal !== null) return refusal
   const tags = distinctTags(entry.revision.tags)
@@ -286,6 +293,7 @@ export async function appendRevision(
     entryId: write.entryId,
     now,
     revision: write.revision,
+    translationGroup: write.translationGroup,
   })
   const refusal = tooLarge(row)
   if (refusal !== null) return refusal
