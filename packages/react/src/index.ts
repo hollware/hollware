@@ -1,9 +1,11 @@
 export const name = '@hollware/react'
 
 export {
+  changesetPreviewResponse,
   createHollware,
   flattenNavigation,
   hollwareBinding,
+  hollwarePreviewBinding,
   imageOf,
   isPreviewRequest,
   PREVIEW_COOKIE,
@@ -17,6 +19,7 @@ export {
   type GetEntryOptions,
   type Hollware,
   type HollwareOptions,
+  type HollwarePreviewReader,
   type HollwareReader,
   type ImageAttributes,
   type ListEntriesOptions,

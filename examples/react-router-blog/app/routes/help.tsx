@@ -22,7 +22,7 @@ function RouterLink({ href, ...rest }: { href: string; children?: React.ReactNod
 export async function loader({ request }: LoaderFunctionArgs) {
   let page
   try {
-    page = await hollware.getPage(new URL(request.url).pathname, { request })
+    page = await hollware.forRequest(request).getPage(new URL(request.url).pathname, { request })
   } catch (error) {
     const headers = previewHeaders(request, error)
     if (!headers.has('set-cookie')) throw error
@@ -33,7 +33,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
     throw data('Not found', { status: 404, headers: previewHeaders(request) })
   }
   const { entry } = page
-  const navigation = await hollware.getNavigation('help', { locale: entry.locale })
+  const navigation = await hollware
+    .forRequest(request)
+    .getNavigation('help', { locale: entry.locale })
   const flat = flattenNavigation(navigation)
   const at = flat.findIndex((one) => one.slug === entry.slug)
   const { title } = entry.frontmatter

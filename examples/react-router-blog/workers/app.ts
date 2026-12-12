@@ -1,3 +1,4 @@
+import { changesetPreviewResponse, hollwarePreviewBinding } from '@hollware/react'
 import { createRequestHandler } from 'react-router'
 
 const requestHandler = createRequestHandler(
@@ -6,7 +7,11 @@ const requestHandler = createRequestHandler(
 )
 
 export default {
-  fetch(request) {
-    return requestHandler(request)
+  async fetch(request, env) {
+    const preview = await changesetPreviewResponse(request, {
+      site: 'playground',
+      preview: hollwarePreviewBinding(env.HOLLWARE_PREVIEW),
+    })
+    return preview ?? requestHandler(request)
   },
-} satisfies ExportedHandler
+} satisfies ExportedHandler<Env>

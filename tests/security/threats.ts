@@ -1898,6 +1898,14 @@ export const THREATS: readonly Threat[] = [
         file: 'packages/server/tests/rpc/preview.workerd.test.ts',
         test: 'keeps a previewed draft out of the read cache, so the published read stays not found',
       },
+      {
+        file: 'apps/playground/test/harness/react-router-site.test.ts',
+        test: 'opens its link with a POST, once, reads the site as the ChangeSet makes it, and never shows a public visit what it changes',
+      },
+      {
+        file: 'packages/client/tests/changeset-preview.test.ts',
+        test: 'answers the GET of a link with a page that posts it back, and redeems nothing',
+      },
     ],
   },
 ]
