@@ -99,7 +99,9 @@ async function rollback() {
   if (target === null) return
   busy.value = true
   try {
-    const answer = await api.call('rollback_release', { id: target.id })
+    const seen = releasesQuery.data.value?.base
+    if (seen === undefined) return
+    const answer = await api.call('rollback_release', { id: target.id, seen })
     toast.add({
       title:
         answer.outcome === 'rolled_back'

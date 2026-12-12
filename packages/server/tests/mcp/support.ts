@@ -667,7 +667,14 @@ export const CANNED: Canned = {
     not_found: { outcome: 'not_found' },
   },
   list_changesets: { ok: { outcome: 'ok', changesets: [CHANGESET], nextCursor: null } },
-  list_releases: { ok: { outcome: 'ok', releases: [RELEASE], nextCursor: null } },
+  list_releases: {
+    ok: {
+      outcome: 'ok',
+      releases: [RELEASE],
+      base: { releaseId: RELEASE.id, activationSeq: 4 },
+      nextCursor: null,
+    },
+  },
   get_release: {
     ok: {
       outcome: 'ok',
@@ -900,7 +907,10 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     activate_changeset: { id: CHANGESET_ID, generation: 3 },
     list_releases: {},
     get_release: { id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX' },
-    rollback_release: { id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX' },
+    rollback_release: {
+      id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+      seen: { releaseId: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX', activationSeq: 4 },
+    },
     preview_changeset: { id: CHANGESET_ID },
     preview_entry: { id: ENTRY_ID },
     list_redirects: {},

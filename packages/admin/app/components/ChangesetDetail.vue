@@ -99,9 +99,20 @@ const handlers: Record<ChangesetAction, () => Promise<void> | void> = {
     }),
   approve: () =>
     run(m.value.changesets.notApproved, async () => {
-      const review = read.value?.review
-      if (review === null || review === undefined) return
-      const answer = await api.call('approve_review', { id: review.id })
+      const shown = read.value
+      const review = shown?.review
+      if (
+        review === null ||
+        review === undefined ||
+        shown?.changeset === undefined ||
+        shown.hash === undefined ||
+        shown.base === undefined
+      )
+        return
+      const answer = await api.call('approve_review', {
+        id: review.id,
+        seen: { generation: shown.changeset.generation, hash: shown.hash, base: shown.base },
+      })
       if (answer.outcome === 'approved') {
         toast.add({ title: m.value.changesets.approvedToast, color: 'success' })
       } else {

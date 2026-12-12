@@ -18,12 +18,13 @@ export const listReleases: OperationHandler<'list_releases'> = async (input, con
     limit: input.limit + 1,
     cursor: input.cursor === undefined ? null : Number(input.cursor),
   })
-  const current = await currentOf(context)
+  const base = await context.store.productionBase(context.site.key)
   const page = rows.slice(0, input.limit)
   const last = page.at(-1)
   return {
     outcome: 'ok',
-    releases: page.map((record) => shown(record, current)),
+    releases: page.map((record) => shown(record, base.releaseId)),
+    base,
     nextCursor: rows.length > input.limit && last !== undefined ? String(last.seq) : null,
   }
 }
@@ -73,6 +74,7 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
   const target = await context.store.findRelease(site, input.id)
   if (target === null) return { outcome: 'not_found' }
   const plan = await context.store.rollbackPlan(site, target.release)
+  if (plan.base.activationSeq !== input.seen.activationSeq) return { outcome: 'conflict' }
   if (plan.entries.length === 0 && plan.redirects.length === 0) return { outcome: 'unchanged' }
   const at = context.clock.now().toISOString()
   const trees = new Map<string, TreeScope>()

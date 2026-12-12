@@ -60,7 +60,7 @@ async function scheduled(label: string, wrap?: (store: ContentStore) => ContentS
   }
   await edit('pagos', 'Con tarjeta.')
   const review = (await world.writer.requestReview({ changeset: id })).changesetReview?.id ?? ''
-  const decided = await world.approver.approveReview({ id: review })
+  const decided = await world.approver.approveReview({ id: review, seen: await world.seen(id) })
   if (decided.outcome !== 'approved') throw new Error(`not approved: ${JSON.stringify(decided)}`)
   const generation = (await world.writer.getChangeset({ id })).changeset?.generation ?? -1
   const site = world.tenant.key

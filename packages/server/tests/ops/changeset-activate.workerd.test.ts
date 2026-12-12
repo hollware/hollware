@@ -62,7 +62,7 @@ async function approved(label: string, wrap?: (store: ContentStore) => ContentSt
   const approve = async () => {
     const asked = await world.writer.requestReview({ changeset: id })
     const review = asked.changesetReview?.id ?? ''
-    const decided = await world.approver.approveReview({ id: review })
+    const decided = await world.approver.approveReview({ id: review, seen: await world.seen(id) })
     if (decided.outcome !== 'approved') throw new Error(`not approved: ${JSON.stringify(decided)}`)
     return (await world.writer.getChangeset({ id })).changeset?.generation ?? -1
   }
@@ -289,7 +289,10 @@ describe('the activation of a ChangeSet', () => {
       changeset: second,
     })
     const asked = await world.writer.requestReview({ changeset: second })
-    await world.approver.approveReview({ id: asked.changesetReview?.id ?? '' })
+    await world.approver.approveReview({
+      id: asked.changesetReview?.id ?? '',
+      seen: await world.seen(second),
+    })
     const generation = (await world.writer.getChangeset({ id: second })).changeset?.generation ?? -1
 
     const reused = await world.approver.activateChangeset({

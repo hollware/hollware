@@ -305,8 +305,19 @@ async function theirRelease(pair: Pair): Promise<string> {
   await run(spec('unpublish'), { id: pair.theirs.english.id, changeset: theirs }, other)
   const asked = await run(spec('request_review'), { changeset: theirs }, other)
   const review = asked.changesetReview?.id ?? ''
-  await run(spec('approve_review'), { id: review }, personOf(other))
   const read = await run(spec('get_changeset'), { id: theirs }, other)
+  await run(
+    spec('approve_review'),
+    {
+      id: review,
+      seen: {
+        generation: read.changeset?.generation ?? -1,
+        hash: read.hash ?? '',
+        base: read.base ?? { releaseId: null, activationSeq: 0 },
+      },
+    },
+    personOf(other),
+  )
   const activated = await run(
     spec('activate_changeset'),
     { id: theirs, generation: read.changeset?.generation ?? -1 },
@@ -625,6 +636,7 @@ const STRANGER: {
       outcome: 'ok',
       releases: [],
       nextCursor: null,
+      base: { releaseId: null, activationSeq: 0 },
     })
   },
   get_release: async (pair) => {
@@ -642,7 +654,7 @@ const STRANGER: {
       expect(
         await run(
           spec('rollback_release'),
-          { id: genesis?.id ?? theirs },
+          { id: genesis?.id ?? theirs, seen: { releaseId: null, activationSeq: 0 } },
           personOf(pair.ports.caller),
         ),
       ).toEqual({ outcome: 'not_found' })

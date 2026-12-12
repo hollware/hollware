@@ -34,7 +34,7 @@ function isChangeset(items: readonly StoredReviewItem[]): boolean {
 export const approveReview: OperationHandler<'approve_review'> = async (input, context) => {
   const site = context.site.key
   const ofChangeset = await context.store.findChangesetReview(site, input.id)
-  if (ofChangeset !== null) return approveChangesetReview(context, ofChangeset, input.exclude)
+  if (ofChangeset !== null) return approveChangesetReview(context, ofChangeset, input)
   const review = await context.store.findReview(site, input.id)
   if (review === null) return { outcome: 'not_found' }
   if (review.status !== 'pending') return { outcome: 'not_pending', review: reviewView(review) }

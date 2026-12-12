@@ -108,10 +108,20 @@ export async function newHelp(
       }
     }
   }
+  const seen = async (id: string) => {
+    const read = await writer.getChangeset({ id })
+    if (read.changeset === undefined || read.hash === undefined || read.base === undefined) {
+      throw new Error(`no ChangeSet ${id}`)
+    }
+    return { generation: read.changeset.generation, hash: read.hash, base: read.base }
+  }
+  const base = async () => (await writer.listReleases({})).base
   return {
     tenant,
     time,
     plain,
+    seen,
+    base,
     context,
     writer,
     approver,

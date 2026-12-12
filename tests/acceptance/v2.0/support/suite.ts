@@ -48,6 +48,15 @@ export function changesetSuite(store: Store): void {
     return (await site.agent.call('get_changeset', { id })).output
   }
 
+  async function seen(id = changeset) {
+    const shown = await read(id)
+    return {
+      generation: field(shown, 'changeset', 'generation'),
+      hash: field(shown, 'hash'),
+      base: field(shown, 'base'),
+    }
+  }
+
   async function approve(id = changeset): Promise<number> {
     const asked = await site.agent.call('request_review', { changeset: id })
     if (!['pending_review', 'conflict'].includes(String(asked.output['outcome']))) {
@@ -55,6 +64,7 @@ export function changesetSuite(store: Store): void {
     }
     const approved = await site.person.call('approve_review', {
       id: field(asked.output, 'changesetReview', 'id'),
+      seen: await seen(id),
     })
     if (approved['outcome'] !== 'approved') {
       throw new Error(`not approved: ${JSON.stringify(approved)}`)
@@ -146,9 +156,12 @@ export function changesetSuite(store: Store): void {
       const generation = field(await read(), 'changeset', 'generation')
 
       const refused = [
-        await site.agent.call('approve_review', { id: review }),
+        await site.agent.call('approve_review', { id: review, seen: await seen() }),
         await site.agent.call('activate_changeset', { id: changeset, generation }),
-        await site.agent.call('rollback_release', { id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VA' }),
+        await site.agent.call('rollback_release', {
+          id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VA',
+          seen: field(await read(), 'base'),
+        }),
       ]
 
       expect(refused.map(({ isError, output }) => [isError, output['code']])).toEqual([
@@ -288,6 +301,27 @@ export function changesetSuite(store: Store): void {
     })
   })
 
+  describe(`AC-2.0-13: an approval of what the person no longer sees answers conflict (${store})`, () => {
+    it('refuses an approval once the ChangeSet or the site moved since the person read it, and approves nothing', async () => {
+      const shown = await seen()
+      await edit(
+        changeset,
+        'en',
+        'one-deployment-many-sites',
+        `${rewritten('en', 'one-deployment-many-sites')}\nA line the person never saw.\n`,
+      )
+      const again = await site.agent.call('request_review', { changeset })
+      const current = field(again.output, 'changesetReview', 'id')
+      const staleChangeset = await site.person.call('approve_review', { id: current, seen: shown })
+      const before = await seen()
+      await publishDirectly(site.agent, 'published-while-reading', 'Published while reading')
+      const staleSite = await site.person.call('approve_review', { id: current, seen: before })
+
+      expect([staleChangeset['outcome'], staleSite['outcome']]).toEqual(['conflict', 'conflict'])
+      expect(field(await read(), 'review', 'id')).toBe(current)
+    })
+  })
+
   describe(`AC-2.0-5: a scheduled activation does not run once the site moved before its time (${store})`, () => {
     it('drops the activation when its time comes, and the site keeps what it published meanwhile', async () => {
       const generation = await approve()
@@ -391,7 +425,10 @@ export function changesetSuite(store: Store): void {
       const live = Array.isArray(listed.output['releases']) ? listed.output['releases'][0] : null
       const target = field(live, 'previousId')
 
-      const back = await site.person.call('rollback_release', { id: target })
+      const back = await site.person.call('rollback_release', {
+        id: target,
+        seen: listed.output['base'],
+      })
       const after = await site.published({ bookkeeping: false })
       const history = await site.agent.call('list_releases', {})
 
