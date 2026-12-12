@@ -326,3 +326,80 @@ describe('the read API with a preview token', () => {
     expect([first.status, again.status]).toEqual([200, 304])
   })
 })
+
+describe('the preview of a draft over the read API', () => {
+  const ORIGIN = 'https://site.example'
+
+  async function opened() {
+    const { worker, seeded, idOf } = await world()
+    const author = await adminPerson(worker, 'author')
+    const made = await (
+      await call(worker, author.access, '/v1/admin/preview', { entryId: idOf(DRAFT) })
+    ).json<Made>()
+    const redeem = (ticket: string, origin = ORIGIN) =>
+      worker.send('/v1/preview/redeem', {
+        method: 'POST',
+        token: seeded.token,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ticket, origin }),
+      })
+    return { worker, seeded, idOf, made, redeem }
+  }
+
+  it('redeems the ticket of a link once, on its origin, for a session that reads the draft over the published site', async () => {
+    const { worker, seeded, idOf, made, redeem } = await opened()
+
+    const elsewhere = await redeem(ticketOf(made.url), 'https://other.example')
+    const answer = await redeem(ticketOf(made.url))
+    const again = await redeem(ticketOf(made.url))
+    const session = (await answer.json<{ session: string; entry: string }>()).session
+    const read = (headers: Record<string, string>) =>
+      worker.send(`/v1/blog/en/${DRAFT}`, { token: seeded.token, headers })
+    const previewed = await read({
+      'hollware-preview-session': session,
+      'hollware-preview-origin': ORIGIN,
+    })
+    const published = await read({})
+    const otherOrigin = await read({
+      'hollware-preview-session': session,
+      'hollware-preview-origin': 'https://other.example',
+    })
+    const noOrigin = await read({ 'hollware-preview-session': session })
+
+    expect([elsewhere.status, answer.status, again.status]).toEqual([400, 200, 400])
+    expect(answer.headers.get('cache-control')).toBe('private, no-store')
+    expect(await again.json()).toMatchObject({ code: 'invalid_preview' })
+    expect(session).toMatch(/^hw_pvs_/)
+    expect([previewed.status, previewed.headers.get('cache-control')]).toEqual([
+      200,
+      'private, no-store',
+    ])
+    expect(previewed.headers.get('etag')).toBeNull()
+    expect(await previewed.json<{ entry: { id: string } }>().then(({ entry }) => entry.id)).toBe(
+      idOf(DRAFT),
+    )
+    expect(published.status).toBe(404)
+    expect([otherOrigin.status, noOrigin.status]).toEqual([400, 400])
+    expect(otherOrigin.headers.get('cache-control')).toBe('private, no-store')
+    expect(await noOrigin.json()).toMatchObject({
+      code: 'invalid_preview',
+      message:
+        'A read with hollware-preview-session needs hollware-preview-origin, the origin the preview was opened on.',
+    })
+  })
+
+  it('refuses a body without a ticket and an origin, and any other write to the read API', async () => {
+    const { worker, seeded } = await opened()
+
+    const empty = await worker.send('/v1/preview/redeem', {
+      method: 'POST',
+      token: seeded.token,
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+    const write = await worker.send('/v1/blog', { method: 'POST', token: seeded.token })
+
+    expect([empty.status, write.status]).toEqual([400, 405])
+    expect(await empty.json()).toMatchObject({ code: 'invalid_input' })
+  })
+})

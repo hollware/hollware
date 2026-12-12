@@ -29,6 +29,7 @@ import {
   createEntrypoint,
   createOpsEntrypoint,
   createPreviewEntrypoint,
+  createPreviewRpc,
   createReadCache,
   createRpc,
 } from './rpc/index.ts'
@@ -164,6 +165,11 @@ export function createHollwareWith(
       log: writeLog,
       read: (env) =>
         createRpc({ sites, handlers, clock, placement: registry.placement, log: writeLog }, env),
+      preview: (env) =>
+        createPreviewRpc(
+          { sites, handlers, clock, placement: registry.placement, log: writeLog },
+          env,
+        ),
       auth,
       admin,
       handlers,

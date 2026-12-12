@@ -1,5 +1,6 @@
 import {
   candidateReader,
+  createPreviewClient,
   clearedSessionCookie,
   isPreviewRefusal,
   previewSessionOf,
@@ -26,7 +27,10 @@ export function previewBinding(event: H3Event): HollwarePreviewReader | undefine
     typeof env === 'object' && env !== null
       ? Reflect.get(env, configured(event, 'previewBinding'))
       : undefined
-  return isPreviewReader(binding) ? binding : undefined
+  if (isPreviewReader(binding)) return binding
+  const url = configured(event, 'url')
+  const token = configured(event, 'token')
+  return url !== '' && token !== '' ? createPreviewClient({ url, token }) : undefined
 }
 
 export function webRequest(event: H3Event): Request {

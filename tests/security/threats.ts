@@ -1880,6 +1880,10 @@ export const THREATS: readonly Threat[] = [
         file: 'packages/server/tests/rpc/changeset-preview.workerd.test.ts',
         test: 'checks the session on every read, and reads each in the candidate',
       },
+      {
+        file: 'packages/server/tests/http/preview.workerd.test.ts',
+        test: 'redeems the ticket of a link once, on its origin, for a session that reads the draft over the published site',
+      },
     ],
   },
   {
