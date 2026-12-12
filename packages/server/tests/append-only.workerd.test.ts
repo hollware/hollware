@@ -132,6 +132,7 @@ describe('append-only tables', () => {
       { name: 'audit_log_immutable', tbl_name: 'audit_log' },
       { name: 'audit_log_no_delete', tbl_name: 'audit_log' },
       { name: 'audit_log_no_replace', tbl_name: 'audit_log' },
+      { name: 'changeset_items_generation_delete', tbl_name: 'changeset_items' },
       { name: 'changeset_items_generation_insert', tbl_name: 'changeset_items' },
       { name: 'changeset_items_generation_update', tbl_name: 'changeset_items' },
       { name: 'changesets_abandon_reviews', tbl_name: 'changesets' },
