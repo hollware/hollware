@@ -172,8 +172,8 @@
                         "type": "integer"
                       },
                       "releaseId": {
-                        "description": "The release the site publishes: none yet.",
-                        "type": "null"
+                        "description": "The release the site publishes, or null before its first activation.",
+                        "type": ["string", "null"]
                       }
                     },
                     "required": ["releaseId", "activationSeq"],
@@ -3183,8 +3183,8 @@
                         "type": "integer"
                       },
                       "releaseId": {
-                        "description": "The release the site publishes: none yet.",
-                        "type": "null"
+                        "description": "The release the site publishes, or null before its first activation.",
+                        "type": ["string", "null"]
                       }
                     },
                     "required": ["releaseId", "activationSeq"],
@@ -3261,8 +3261,8 @@
                 "type": "integer"
               },
               "releaseId": {
-                "description": "The release the site publishes: none yet.",
-                "type": "null"
+                "description": "The release the site publishes, or null before its first activation.",
+                "type": ["string", "null"]
               }
             },
             "required": ["releaseId", "activationSeq"],
@@ -3678,8 +3678,8 @@
                             "type": "integer"
                           },
                           "releaseId": {
-                            "description": "The release the site publishes: none yet.",
-                            "type": "null"
+                            "description": "The release the site publishes, or null before its first activation.",
+                            "type": ["string", "null"]
                           }
                         },
                         "required": ["releaseId", "activationSeq"],
@@ -8178,8 +8178,8 @@
                         "type": "integer"
                       },
                       "releaseId": {
-                        "description": "The release the site publishes: none yet.",
-                        "type": "null"
+                        "description": "The release the site publishes, or null before its first activation.",
+                        "type": ["string", "null"]
                       }
                     },
                     "required": ["releaseId", "activationSeq"],
@@ -8369,8 +8369,8 @@
                         "type": "integer"
                       },
                       "releaseId": {
-                        "description": "The release the site publishes: none yet.",
-                        "type": "null"
+                        "description": "The release the site publishes, or null before its first activation.",
+                        "type": ["string", "null"]
                       }
                     },
                     "required": ["releaseId", "activationSeq"],
@@ -8629,8 +8629,8 @@
                         "type": "integer"
                       },
                       "releaseId": {
-                        "description": "The release the site publishes: none yet.",
-                        "type": "null"
+                        "description": "The release the site publishes, or null before its first activation.",
+                        "type": ["string", "null"]
                       }
                     },
                     "required": ["releaseId", "activationSeq"],

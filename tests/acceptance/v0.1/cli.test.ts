@@ -78,7 +78,7 @@ describe('AC-0.1-10: migrations', () => {
     ])
   })
 
-  it('leaves the triggers that keep revisions, their tags and publications append-only', async () => {
+  it('leaves the triggers that keep revisions, their tags, publications, the production journal and releases append-only', async () => {
     const [rows] = await project.query(
       "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name NOT LIKE '%content_version%' AND name NOT LIKE '%activation_seq%' AND name NOT GLOB '*_fence' ORDER BY name",
     )
@@ -94,11 +94,21 @@ describe('AC-0.1-10: migrations', () => {
       'changesets_abandon_reviews',
       'entries_fts_publication',
       'entries_fts_removal',
+      'entries_production_change',
       'entry_purges_immutable',
       'entry_purges_no_delete',
+      'production_changes_immutable',
+      'production_changes_no_delete',
+      'production_changes_no_replace',
       'publications_immutable',
       'publications_no_delete',
       'publications_no_replace',
+      'redirects_production_change_delete',
+      'redirects_production_change_insert',
+      'redirects_production_change_update',
+      'releases_immutable',
+      'releases_no_delete',
+      'releases_no_replace',
       'reviews_close_items',
       'reviews_decided_event',
       'reviews_requested_event',

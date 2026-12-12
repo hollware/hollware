@@ -31,7 +31,7 @@ function stored(row: Row): StoredChangesetReview {
     base:
       row.baseActivationSeq === null
         ? null
-        : { releaseId: null, activationSeq: row.baseActivationSeq },
+        : { releaseId: row.baseReleaseId, activationSeq: row.baseActivationSeq },
     note: row.note,
   }
 }
@@ -161,7 +161,11 @@ export async function decideChangesetReview(
     readonly status: 'approved' | 'changes_requested' | 'rejected'
     readonly userId: string
     readonly note: string | null
-    readonly base: { readonly generation: number; readonly activationSeq: number } | null
+    readonly base: {
+      readonly generation: number
+      readonly releaseId: string | null
+      readonly activationSeq: number
+    } | null
   },
 ): Promise<
   | {
@@ -187,6 +191,7 @@ export async function decideChangesetReview(
       decidedAt: now,
       decision,
       note: write.note,
+      baseReleaseId: base === null ? null : base.releaseId,
       baseActivationSeq: base === null ? null : base.activationSeq,
       updatedAt: now,
     })

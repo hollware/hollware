@@ -54,3 +54,16 @@ it('fences in D1 the inserts, updates and deletes of every table of the site but
   )
   expect(siteObjects(site).filter(isFence)).toEqual([])
 })
+
+it('journals in a SiteStore that a move left moving once it builds the journal, and in no other', () => {
+  const site = new DatabaseSync(':memory:')
+  for (const statements of SITE_MIGRATIONS.slice(0, 9)) {
+    for (const statement of statements) site.exec(statement)
+  }
+  site.exec(
+    "INSERT INTO sites (id, created_at, updated_at, store) VALUES ('moved', 'now', 'now', 'moving')",
+  )
+  for (const statement of SITE_MIGRATIONS[9] ?? []) site.exec(statement)
+
+  expect(site.prepare("SELECT store FROM sites WHERE id = 'moved'").get()).toEqual({ store: 'd1' })
+})

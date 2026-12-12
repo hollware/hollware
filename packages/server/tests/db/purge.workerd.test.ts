@@ -20,6 +20,7 @@ const TABLES = [
   'schedules',
   'unpublishes',
   'entry_embeddings',
+  'production_changes',
 ]
 
 describe('the purge of an entry', () => {
@@ -121,7 +122,7 @@ describe('the purge of an entry', () => {
 
     expect(moved.outcome).toBe('moved')
     expect(asked.outcome).toBe('pending_review')
-    expect(before).toEqual([1, 2, 1, 5, 1, 1, 1, 1, 1])
+    expect(before).toEqual([1, 2, 1, 5, 1, 1, 1, 1, 1, 4])
     expect([outcome, again, live2]).toEqual(['purged', 'not_found', 'not_in_trash'])
     expect(
       (

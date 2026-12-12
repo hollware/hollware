@@ -84,7 +84,7 @@ export async function approveChangesetReview(
       status: 'approved',
       userId: actorOf(context).userId,
       note: null,
-      base: { generation: review.generation, activationSeq: generation.activationSeq },
+      base: { generation: review.generation, ...generation.base },
     })
     if (decided.outcome === 'not_found') return { outcome: 'not_found' as const }
     if (decided.outcome === 'decided') {

@@ -105,13 +105,16 @@ export async function moveSite(
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   })
+  await content.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
   for (const table of COPIED) await copyTable(db, content, site, table, page)
   await dropEchoes(db, content, site, page)
   await content.prepare('UPDATE entries SET published_rev = published_rev').run()
-  const kept = (await columnsOf(content, 'sites')).filter((name) => name !== 'id')
+  const kept = (await columnsOf(content, 'sites')).filter(
+    (name) => name !== 'id' && name !== 'store',
+  )
   await content
     .prepare(
-      `UPDATE sites SET ${kept.map((name, index) => `${quote(name)} = ?${index + 2}`).join(', ')} WHERE id = ?1`,
+      `UPDATE sites SET ${kept.map((name, index) => `${quote(name)} = ?${index + 2}`).join(', ')}, store = 'd1' WHERE id = ?1`,
     )
     .bind(site, ...kept.map((name) => row[name]))
     .run()

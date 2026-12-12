@@ -241,7 +241,10 @@ export const review = z.object({
 })
 
 export const activationBase = z.object({
-  releaseId: z.null().describe('The release the site publishes: none yet.'),
+  releaseId: z
+    .string()
+    .nullable()
+    .describe('The release the site publishes, or null before its first activation.'),
   activationSeq: z
     .number()
     .int()

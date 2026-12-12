@@ -22,6 +22,7 @@ export const sites = sqliteTable('sites', {
   version: integer('version').notNull().default(0),
   contentVersion: integer('content_version').notNull().default(0),
   activationSeq: integer('activation_seq').notNull().default(0),
+  releaseId: text('release_id'),
   deletedAt: text('deleted_at'),
   ...timestamps(),
   store: text('store', { enum: ['d1', 'moving', 'site'] })
@@ -428,6 +429,8 @@ export const changesets = sqliteTable(
     actorMeta: text('actor_meta'),
     abandonedAt: text('abandoned_at'),
     generation: integer('generation').notNull().default(0),
+    activatedAt: text('activated_at'),
+    releaseId: text('release_id'),
     ...timestamps(),
   },
   (t) => [
@@ -440,10 +443,14 @@ export const changesets = sqliteTable(
       columns: [t.actorTokenId, t.siteId],
       foreignColumns: [tokens.id, tokens.siteId],
     }),
-    check('changesets_status', sql`${t.status} IN ('open', 'abandoned')`),
+    check('changesets_status', sql`${t.status} IN ('open', 'abandoned', 'activated')`),
     check(
       'changesets_abandoned',
       sql`(${t.status} = 'abandoned') = (${t.abandonedAt} IS NOT NULL)`,
+    ),
+    check(
+      'changesets_activated',
+      sql`(${t.status} = 'activated') = (${t.activatedAt} IS NOT NULL) AND (${t.activatedAt} IS NULL) = (${t.releaseId} IS NULL)`,
     ),
     check('changesets_actor_kind', sql`${t.actorKind} IN ('token', 'user', 'oauth_client')`),
     check('changesets_json', sql`${t.actorMeta} IS NULL OR json_valid(${t.actorMeta})`),
@@ -547,7 +554,69 @@ export const changesetReviews = sqliteTable(
     ),
     check(
       'changeset_reviews_base',
-      sql`(${t.status} = 'approved') = (${t.baseActivationSeq} IS NOT NULL) AND ${t.baseReleaseId} IS NULL`,
+      sql`(${t.status} = 'approved') = (${t.baseActivationSeq} IS NOT NULL) AND (${t.baseReleaseId} IS NULL OR ${t.status} = 'approved')`,
+    ),
+  ],
+)
+
+export const productionChanges = sqliteTable(
+  'production_changes',
+  {
+    id: id('pch'),
+    siteId: siteId(),
+    seq: integer('seq').notNull(),
+    subject: text('subject').notNull(),
+    subjectId: text('subject_id').notNull(),
+    entryId: text('entry_id').notNull(),
+    before: text('before'),
+    after: text('after'),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('production_changes_id_site').on(t.id, t.siteId),
+    index('production_changes_seq').on(t.siteId, t.seq),
+    index('production_changes_subject').on(t.siteId, t.subject, t.subjectId, t.seq),
+    foreignKey({
+      name: 'production_changes_site',
+      columns: [t.siteId],
+      foreignColumns: [sites.id],
+    }),
+    check('production_changes_subject_kind', sql`${t.subject} IN ('entry', 'redirect')`),
+    check(
+      'production_changes_json',
+      sql`(${t.before} IS NULL OR json_valid(${t.before})) AND (${t.after} IS NULL OR json_valid(${t.after})) AND (${t.before} IS NOT NULL OR ${t.after} IS NOT NULL)`,
+    ),
+  ],
+)
+
+export const releases = sqliteTable(
+  'releases',
+  {
+    id: id('rel'),
+    siteId: siteId(),
+    seq: integer('seq').notNull(),
+    previousId: text('previous_id'),
+    kind: text('kind').notNull(),
+    changesetId: text('changeset_id'),
+    reviewId: text('review_id'),
+    generation: integer('generation'),
+    hash: text('hash'),
+    createdBy: text('created_by'),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('releases_id_site').on(t.id, t.siteId),
+    index('releases_seq').on(t.siteId, t.seq),
+    foreignKey({ name: 'releases_site', columns: [t.siteId], foreignColumns: [sites.id] }),
+    foreignKey({ name: 'releases_creator', columns: [t.createdBy], foreignColumns: [users.id] }),
+    check('releases_kind', sql`${t.kind} IN ('genesis', 'changeset', 'rollback')`),
+    check(
+      'releases_chain',
+      sql`(${t.kind} = 'genesis') = (${t.previousId} IS NULL) AND (${t.kind} = 'genesis') = (${t.createdBy} IS NULL)`,
+    ),
+    check(
+      'releases_changeset',
+      sql`(${t.kind} = 'changeset') = (${t.changesetId} IS NOT NULL) AND (${t.changesetId} IS NULL) = (${t.reviewId} IS NULL) AND (${t.changesetId} IS NULL) = (${t.generation} IS NULL) AND (${t.changesetId} IS NULL) = (${t.hash} IS NULL)`,
     ),
   ],
 )

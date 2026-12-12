@@ -6,7 +6,12 @@ import {
 } from '@hollware/core'
 import { actorOf } from './actor.ts'
 import { itemsAnswer } from './changeset-items.ts'
-import type { ChangesetEntryView, StoredChangeset, StoredChangesetReview } from '../ports.ts'
+import type {
+  ChangesetEntryView,
+  ProductionBase,
+  StoredChangeset,
+  StoredChangesetReview,
+} from '../ports.ts'
 import { cursorOf, parseCursor } from './assets.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -25,7 +30,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
     outcome: 'ok',
     changeset: generation.changeset,
     hash: generation.hash,
-    base: { releaseId: null, activationSeq: generation.activationSeq },
+    base: generation.base,
     review: await context.store.pendingChangesetReview(context.site.key, input.id),
     approval: approvalOf(
       await context.store.lastChangesetDecision(context.site.key, input.id),
@@ -37,7 +42,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
 
 function approvalOf(
   last: StoredChangesetReview | null,
-  now: { readonly changeset: StoredChangeset; readonly activationSeq: number },
+  now: { readonly changeset: StoredChangeset; readonly base: ProductionBase },
 ) {
   if (last?.status !== 'approved') return null
   const { base, decision, decidedBy, decidedAt } = last
@@ -45,7 +50,7 @@ function approvalOf(
   const reason =
     last.generation !== now.changeset.generation
       ? ('changed' as const)
-      : base.activationSeq !== now.activationSeq
+      : base.activationSeq !== now.base.activationSeq
         ? ('production_moved' as const)
         : null
   return {
@@ -86,11 +91,11 @@ export async function generationOf(
   readonly changeset: StoredChangeset
   readonly items: readonly ChangesetEntryView[]
   readonly hash: string
-  readonly activationSeq: number
+  readonly base: ProductionBase
 } | null> {
   const site = context.site.key
   for (let read = 0; read < READS; read += 1) {
-    const activationSeq = await context.store.activationSeq(site)
+    const base = await context.store.productionBase(site)
     const changeset = await context.store.findChangeset(site, id)
     if (changeset === null) return null
     const items = await context.store.changesetItems(site, id)
@@ -100,7 +105,7 @@ export async function generationOf(
       changeset,
       items,
       hash: await generationHash(items.map(generationItem)),
-      activationSeq,
+      base,
     }
   }
   throw new HollwareError(
