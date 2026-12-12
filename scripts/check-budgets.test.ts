@@ -80,7 +80,7 @@ describe('budgets.json', () => {
     )
 
     expect(budgets.main.gzipKiB).toBe(145)
-    expect(budgets.total.gzipKiB).toBe(515)
+    expect(budgets.total.gzipKiB).toBe(516)
     expect(budgets.startup.ms).toBe(50)
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',

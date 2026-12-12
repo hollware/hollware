@@ -89,6 +89,21 @@ export {
   type SectionPin,
 } from './sections/match.ts'
 export {
+  collectionSchemaVersion,
+  DEFAULT_BODY,
+  FIELD_META_KEY,
+  hollware,
+  MERGE_RULES,
+  REFERENCE_KEYS,
+  type BodyDefinition,
+  type FieldMeta,
+  type FieldReference,
+  type MergeRule,
+  type ReferenceKey,
+  type ResolvedBody,
+  type ResolvedFieldMeta,
+} from './config/fields.ts'
+export {
   BUILT_IN_CONTRACT_IDS,
   canonicalJson,
   CATALOG,

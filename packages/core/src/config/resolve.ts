@@ -8,6 +8,7 @@ import { readAgents, readReview } from './agents.ts'
 import { readAuth } from './auth.ts'
 import { readCors, readEvents, readSiteUrl } from './events.ts'
 import { LOCALE_TAG } from './constants.ts'
+import { fieldMetaPath } from './fields.ts'
 import { isSiteKey, SITE_KEY_MAX_LENGTH } from './site-key.ts'
 import type {
   AdminPath,
@@ -124,6 +125,19 @@ function readCollections(
   for (const name of names) {
     const collection = readCollection(keyPath(path, name), name, raw[name], site, problems)
     if (collection !== null) collections.set(name, collection)
+  }
+  for (const collection of collections.values()) {
+    for (const [field, meta] of Object.entries(collection.fields)) {
+      if (meta.reference === null || names.includes(meta.reference.collection)) continue
+      problems.add(
+        keyPath(
+          fieldMetaPath(keyPath(keyPath(path, collection.name), 'schema'), field),
+          'reference',
+        ),
+        `points to the collection ${quote(meta.reference.collection)}, which the site does not have`,
+        `Point it to one of ${names.map((name) => quote(name)).join(', ')}.`,
+      )
+    }
   }
   return collections
 }

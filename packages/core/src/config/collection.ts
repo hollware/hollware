@@ -1,5 +1,6 @@
 import { readAutomaticFields } from './automatic.ts'
 import { readNavigation } from './navigation.ts'
+import { readBody, readFieldMeta } from './fields.ts'
 import { readNesting } from './nesting.ts'
 import { BUILT_IN_CONTRACT_IDS, isBuiltInContract } from '../contracts/index.ts'
 import type { Contract, Phase, Severity } from '../contracts/types.ts'
@@ -640,7 +641,15 @@ export function readCollection(
       'Remove nesting, or remove singleton for a collection of many entries.',
     )
   }
+  const body = readBody(keyPath(path, 'body'), raw['body'], problems)
   if (schema === null) return null
+  const fields = readFieldMeta(
+    keyPath(path, 'schema'),
+    schema.document,
+    schema.object,
+    new Set(Object.keys(automaticFields)),
+    problems,
+  )
   return {
     name,
     schema: schema.schema,
@@ -656,5 +665,7 @@ export function readCollection(
     styleGuide,
     navigation,
     nesting,
+    fields,
+    body,
   }
 }
