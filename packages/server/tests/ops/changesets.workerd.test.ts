@@ -41,6 +41,7 @@ it('opens a ChangeSet, reads it, and abandons it once', async () => {
     base: { releaseId: null, activationSeq: 0 },
     review: null,
     approval: null,
+    scheduled: null,
     items: [],
   })
   expect(abandoned).toEqual({ outcome: 'abandoned', changeset: gone })
@@ -52,6 +53,7 @@ it('opens a ChangeSet, reads it, and abandons it once', async () => {
     base: { releaseId: null, activationSeq: 0 },
     review: null,
     approval: null,
+    scheduled: null,
     items: [],
   })
   expect(await world.agent.getChangeset({ id: NO_CHANGESET })).toEqual({ outcome: 'not_found' })

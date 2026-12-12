@@ -19,6 +19,7 @@ export const RETIRED_IN_ORDER: readonly string[] = [
   'changeset_items',
   'changeset_reviews',
   'changesets',
+  'activation_jobs',
   'activation_receipts',
   'production_changes',
   'releases',

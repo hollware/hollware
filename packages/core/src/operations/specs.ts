@@ -1511,6 +1511,8 @@ export const createChangeset = defineOperation({
   outcomes: { created: { isError: false } },
 })
 
+const scheduledActivation = z.object({ id: z.string(), runAt: z.string() })
+
 export const getChangeset = defineOperation({
   name: 'get_changeset',
   title: 'Read a ChangeSet',
@@ -1548,6 +1550,10 @@ export const getChangeset = defineOperation({
       .describe(
         'With ok: the last decision when it approved, void once the ChangeSet (changed) or what the site publishes (production_moved) moves.',
       ),
+    scheduled: scheduledActivation
+      .nullable()
+      .optional()
+      .describe('With ok: the activation that waits for its time.'),
     items: z
       .array(
         z.object({
@@ -1651,10 +1657,19 @@ export const activateChangeset = defineOperation({
       .describe(
         'Names this activation: a retry with the same key answers the first. id:generation when absent.',
       ),
+    publishAt: z.iso
+      .datetime({ offset: true })
+      .nullable()
+      .optional()
+      .describe(
+        'Activate at this time instead of now: it is checked and planned now, and runs within a minute of the time in your name; it fails if the ChangeSet or what the site publishes moves before. A time that has passed activates now; scheduling again moves it; null cancels it.',
+      ),
   }),
   output: z.object({
     outcome: z.enum([
       'activated',
+      'scheduled',
+      'cancelled',
       'not_found',
       'not_open',
       'not_approved',
@@ -1682,6 +1697,10 @@ export const activateChangeset = defineOperation({
       .boolean()
       .optional()
       .describe('With activated: true when the idempotencyKey had activated it already.'),
+    job: scheduledActivation
+      .nullable()
+      .optional()
+      .describe('With scheduled, the activation that waits; with cancelled, the one cancelled.'),
     reason: z
       .enum(['changed', 'production_moved'])
       .optional()
@@ -1693,6 +1712,8 @@ export const activateChangeset = defineOperation({
   effect: 'write',
   outcomes: {
     activated: { isError: false },
+    scheduled: { isError: false },
+    cancelled: { isError: false },
     not_found: { isError: true },
     not_open: { isError: true },
     not_approved: { isError: true },

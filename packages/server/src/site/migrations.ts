@@ -207,4 +207,10 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'CREATE UNIQUE INDEX `activation_receipts_id_site` ON `activation_receipts` (`id`,`site_id`)',
     'CREATE UNIQUE INDEX `activation_receipts_key` ON `activation_receipts` (`site_id`,`key`)',
   ],
+  [
+    'CREATE TABLE `activation_jobs` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`changeset_id` text NOT NULL,\n\t`key` text NOT NULL,\n\t`run_at` text NOT NULL,\n\t`state` text NOT NULL,\n\t`write` text NOT NULL,\n\t`failure` text,\n\t`release_id` text,\n\t`actor_kind` text NOT NULL,\n\t`actor_user_id` text NOT NULL,\n\t`actor_token_id` text,\n\t`actor_meta` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "activation_jobs_state" CHECK("activation_jobs"."state" IN (\'scheduled\', \'done\', \'failed\', \'cancelled\')),\n\tCONSTRAINT "activation_jobs_done" CHECK(("activation_jobs"."state" = \'done\') = ("activation_jobs"."release_id" IS NOT NULL)),\n\tCONSTRAINT "activation_jobs_failed" CHECK(("activation_jobs"."state" = \'failed\') = ("activation_jobs"."failure" IS NOT NULL)),\n\tCONSTRAINT "activation_jobs_actor_kind" CHECK("activation_jobs"."actor_kind" IN (\'token\', \'user\', \'oauth_client\')),\n\tCONSTRAINT "activation_jobs_json" CHECK(json_valid("activation_jobs"."write") AND ("activation_jobs"."actor_meta" IS NULL OR json_valid("activation_jobs"."actor_meta")))\n)',
+    'CREATE UNIQUE INDEX `activation_jobs_scheduled` ON `activation_jobs` (`site_id`,`changeset_id`) WHERE "activation_jobs"."state" = \'scheduled\'',
+    'CREATE INDEX `activation_jobs_due` ON `activation_jobs` (`site_id`,`state`,`run_at`)',
+    'CREATE UNIQUE INDEX `activation_jobs_id_site` ON `activation_jobs` (`id`,`site_id`)',
+  ],
 ]

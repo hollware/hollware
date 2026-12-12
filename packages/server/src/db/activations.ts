@@ -13,6 +13,7 @@ import { isGuardFailure, isUniqueViolation } from './errors.ts'
 import { cancelPendingReview } from './reviews.ts'
 import { dropSchedule, dropUnpublish } from './schedules.ts'
 import {
+  activationJobs,
   activationReceipts,
   changesetReviews,
   changesets,
@@ -144,6 +145,21 @@ function itemStatements(
   return statements
 }
 
+function jobStatements(db: Db, site: string, job: string, release: string, now: string) {
+  const scheduled = and(
+    eq(activationJobs.siteId, site),
+    eq(activationJobs.id, job),
+    eq(activationJobs.state, 'scheduled'),
+  )
+  return [
+    guardOf(db, site, sql`not exists (select 1 from ${activationJobs} where ${scheduled})`),
+    db
+      .update(activationJobs)
+      .set({ state: 'done', releaseId: release, updatedAt: now })
+      .where(scheduled),
+  ]
+}
+
 function lastApproval(site: string, write: ActivationWrite) {
   return sql`not exists (select 1 from ${changesetReviews} where ${and(
     eq(changesetReviews.siteId, site),
@@ -207,6 +223,7 @@ export async function activateChangeset(
     ),
     guardOf(db, site, sql`${sites.activationSeq} <> ${write.baseSeq}`),
     guardOf(db, site, lastApproval(site, write)),
+    ...(write.job === undefined ? [] : jobStatements(db, site, write.job, write.releaseId, now)),
     db
       .insert(releases)
       .select(

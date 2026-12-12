@@ -1,4 +1,4 @@
-import { systemActor, type AuditActor, type AuditLog } from '../audit/log.ts'
+import { systemActor, type AuditActor, type AuditLog, type AuditSite } from '../audit/log.ts'
 import type { ResolvedSite, Scope } from '@hollware/core'
 import type { Handlers } from '../ops/types.ts'
 import type { Principal } from '../auth/types.ts'
@@ -178,4 +178,43 @@ export async function runDueUnpublishes(input: {
     })
   }
   return { published, cancelled }
+}
+
+export async function runDueActivations(input: {
+  readonly site: AuditSite
+  readonly store: Pick<ContentStore, 'runDueActivations'>
+  readonly clock: Clock
+  readonly activators: () => Promise<readonly string[]>
+  readonly log: (entry: object) => void
+  readonly audit?: (actor: AuditActor, requestId: string) => AuditLog
+}): Promise<number> {
+  const { site, log } = input
+  const runs = await input.store.runDueActivations(
+    site.key,
+    input.clock.now().toISOString(),
+    await input.activators(),
+  )
+  for (const run of runs) {
+    const requestId = `cron_${crypto.randomUUID()}`
+    await input.audit?.(systemActor(run.actor.userId), requestId).write(site, {
+      action: 'schedule.activate',
+      outcome: run.release === null ? 'failed' : 'ok',
+      errorCode: run.failure,
+      target: { type: 'changeset', id: run.changeset },
+      detail: {
+        runAt: run.runAt,
+        job: run.id,
+        release: run.release,
+        scheduledBy: { kind: run.actor.kind, tokenId: run.actor.tokenId },
+      },
+    })
+    log({
+      kind: 'schedule_activation',
+      requestId,
+      changeset: run.changeset,
+      runAt: run.runAt,
+      outcome: run.failure ?? 'activated',
+    })
+  }
+  return runs.filter((run) => run.release !== null).length
 }

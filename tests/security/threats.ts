@@ -2012,4 +2012,50 @@ export const THREATS: readonly Threat[] = [
       },
     ],
   },
+  {
+    id: 'T-144',
+    area: 'Content',
+    threat:
+      "A scheduled activation is lost when the Worker or the site's object restarts, runs twice when its alarm and the cron meet, or runs over what changed on the site since it was scheduled",
+    mitigation:
+      "The job lives only in the site's store, planned whole and in the name of the person with a passkey who scheduled it; the object's alarm runs it and the cron runs any due job the alarm missed; both run it through the one guarded batch that marks the job done while it is still scheduled and writes its receipt, so a second run writes nothing; a job whose ChangeSet or site moved since, or whose person may no longer activate on the site, ends failed with why, and abandoning its ChangeSet cancels it",
+    guards: [
+      {
+        file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
+        test: 'is put live by the alarm of a site in its SiteStore, after a restart, and by the cron in D1',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
+        test: 'is put live by the cron once its time comes, even with no alarm, in the name of who scheduled it',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
+        test: 'activates once when alarms and crons run together',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
+        test: 'writes nothing for a job cancelled after the run picked it',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
+        test: 'marks its job done in the write that puts it live',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
+        test: 'fails as forbidden when who scheduled it may no longer activate on the site',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
+        test: 'is cancelled, with its alarm, when its ChangeSet is abandoned',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
+        test: 'fails, writing nothing, when what the site publishes moved before its time',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
+        test: 'is scheduled only by a person signed in with a passkey',
+      },
+    ],
+  },
 ]

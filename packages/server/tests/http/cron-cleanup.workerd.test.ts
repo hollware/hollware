@@ -275,6 +275,56 @@ describe('the cron trigger, step by step', () => {
     expect(sent).toEqual([{ site: site.site, id: event }])
   })
 
+  it('runs a due activation of a ChangeSet, and fails it when the ChangeSet is gone', async () => {
+    const { site, worker, tick } = await cronOf()
+    const job = `ajb_${site.tokenId.slice(4)}`
+    const write = {
+      changeset: `chs_${site.tokenId.slice(4)}`,
+      generation: 1,
+      hash: 'h',
+      review: 'crv_gone',
+      baseSeq: 0,
+      key: `key-${job}`,
+      releaseId: `rel_${site.tokenId.slice(4)}`,
+      genesisId: `rel_g${site.tokenId.slice(5)}`,
+      replacedDrafts: [],
+      items: [],
+      trees: [],
+    }
+    await worker.env.DB.prepare(
+      `INSERT INTO activation_jobs (id, site_id, changeset_id, key, run_at, state, write,
+        actor_kind, actor_user_id, actor_token_id, created_at, updated_at)
+        VALUES (?1, ?2, ?3, ?4, ?5, 'scheduled', ?6, 'token', ?7, ?8, ?5, ?5)`,
+    )
+      .bind(
+        job,
+        site.site,
+        write.changeset,
+        write.key,
+        PAST,
+        JSON.stringify(write),
+        site.userId,
+        site.tokenId,
+      )
+      .run()
+
+    await tick()
+
+    expect(
+      await worker.env.DB.prepare('SELECT state, failure FROM activation_jobs WHERE id = ?1')
+        .bind(job)
+        .first(),
+    ).toEqual({ state: 'failed', failure: 'not_open' })
+    expect(
+      await worker.env.DB.prepare(
+        'SELECT action, outcome FROM audit_log WHERE site_id = ?1 AND target_id = ?2',
+      )
+        .bind(site.site, write.changeset)
+        .all()
+        .then((answer) => answer.results),
+    ).toEqual([{ action: 'schedule.activate', outcome: 'failed' }])
+  })
+
   it('queues an event an earlier run left unsent', async () => {
     const { site, sent, worker, tick } = await cronOf()
     const [entry] = site.entries

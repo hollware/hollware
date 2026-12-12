@@ -1,7 +1,10 @@
 import { DurableObject } from 'cloudflare:workers'
 
+import { createAuditLog } from '../audit/log.ts'
 import type { D1Like } from '../db/d1.ts'
 import { createSiteStore, type SiteContent } from '../db/store.ts'
+import { runDueActivations } from '../schedule/run.ts'
+import { activatorsOf } from '../schedule/standing.ts'
 import { migrateSite } from './migrate.ts'
 import { executeIn, sqlStorageD1, type Executed, type Statement } from './sql.ts'
 
@@ -59,6 +62,56 @@ export class SiteStore extends DurableObject<unknown> {
     const store = createSiteStore(this.#db, { clock: { now: () => new Date(now) } })
     const run: unknown = store[method as keyof SiteContent]
     if (typeof run !== 'function') throw new Error(`The store of a site has no ${method}`)
-    return run(...args)
+    const answer: unknown = await run(...args)
+    if (ARMING.has(method)) await this.#arm(store, held)
+    return answer
   }
+
+  async #arm(store: SiteContent, site: string): Promise<void> {
+    const next = await store.nextActivationAt(site)
+    if (next === null) await this.ctx.storage.deleteAlarm()
+    else await this.ctx.storage.setAlarm(Date.parse(next))
+  }
+
+  override async alarm(): Promise<void> {
+    const site = this.#site()
+    if (site === null) return
+    const store = createSiteStore(this.#db)
+    const control = controlOf(this.env)
+    const clock = { now: () => new Date() }
+    const log = (entry: object) => console.log(JSON.stringify(entry))
+    await runDueActivations({
+      site: { key: site, audit: { ipAddresses: 'off', retentionDays: null } },
+      store,
+      clock,
+      activators: () => activatorsOf(control, site),
+      log,
+      audit: (actor, requestId) =>
+        createAuditLog({
+          db: control,
+          actor,
+          requestId,
+          address: null,
+          master: undefined,
+          now: clock.now,
+          log,
+        }),
+    })
+    await this.#arm(store, site)
+  }
+}
+
+const ARMING = new Set([
+  'scheduleActivation',
+  'cancelActivation',
+  'runDueActivations',
+  'abandonChangeset',
+])
+
+function controlOf(env: unknown): D1Database {
+  const db: unknown = typeof env === 'object' && env !== null ? Reflect.get(env, 'DB') : undefined
+  if (typeof db !== 'object' || db === null || !('prepare' in db)) {
+    throw new Error('The store of a site runs its activations with no DB binding')
+  }
+  return db as D1Database
 }

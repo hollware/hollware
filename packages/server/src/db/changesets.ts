@@ -2,7 +2,7 @@ import { newId } from '@hollware/core'
 import { and, desc, eq, lt, or } from 'drizzle-orm'
 import type { Actor, Clock, StoredChangeset } from '../ports.ts'
 import type { Db } from './d1.ts'
-import { changesets, sites } from './schema.ts'
+import { activationJobs, changesets, sites } from './schema.ts'
 import { actorColumns } from './statements.ts'
 
 const COLUMNS = {
@@ -103,11 +103,23 @@ export async function abandonChangeset(
   id: string,
 ): Promise<StoredChangeset | null> {
   const now = clock.now().toISOString()
-  const [row] = await db
-    .update(changesets)
-    .set({ status: 'abandoned', abandonedAt: now, updatedAt: now })
-    .where(and(eq(changesets.siteId, site), eq(changesets.id, id), eq(changesets.status, 'open')))
-    .returning(COLUMNS)
+  const [[row]] = await db.batch([
+    db
+      .update(changesets)
+      .set({ status: 'abandoned', abandonedAt: now, updatedAt: now })
+      .where(and(eq(changesets.siteId, site), eq(changesets.id, id), eq(changesets.status, 'open')))
+      .returning(COLUMNS),
+    db
+      .update(activationJobs)
+      .set({ state: 'cancelled', updatedAt: now })
+      .where(
+        and(
+          eq(activationJobs.siteId, site),
+          eq(activationJobs.changesetId, id),
+          eq(activationJobs.state, 'scheduled'),
+        ),
+      ),
+  ])
   return row === undefined ? null : stored(row)
 }
 

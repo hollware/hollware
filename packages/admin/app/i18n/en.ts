@@ -501,6 +501,8 @@ export const en = {
       blocked: 'An entry of it breaks a contract now: fix it and ask for a review again.',
       conflict: 'It changed while it went live: read it again.',
       taken: 'A path it creates was taken on the site since: change it and ask for a review again.',
+      scheduled: 'It is scheduled to go live at its time.',
+      cancelled: 'Its time to go live was cancelled.',
     },
   },
   reviews: {
@@ -1154,6 +1156,7 @@ export const en = {
       'schedule.publish': 'Published a scheduled entry',
       'app.refresh_reused': 'Revoked an app that used a refresh token twice',
       'schedule.unpublish': 'Unpublished an entry when its time came',
+      'schedule.activate': 'Put a ChangeSet live when its time came',
       'event.abandon': 'Gave up on an event no receiver took',
       'event.retry': 'Sent an event again',
       'entry.purge': 'Deleted an entry for ever',
