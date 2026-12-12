@@ -1,5 +1,12 @@
 # @hollware/agents
 
+## 1.16.0
+
+### Patch Changes
+
+- Updated dependencies [[`27b5881`](https://github.com/hollware/hollware/commit/27b5881ecf2e528d83f331178a0d9d90d7558dc8), [`8955214`](https://github.com/hollware/hollware/commit/89552142c148ba0782d4e1c8a12cb372ffd6d1aa), [`a1ccd6e`](https://github.com/hollware/hollware/commit/a1ccd6eeedc70cb57809c0be8f65535295e86eb0), [`a1ccd6e`](https://github.com/hollware/hollware/commit/a1ccd6eeedc70cb57809c0be8f65535295e86eb0), [`e60c592`](https://github.com/hollware/hollware/commit/e60c592d80f7229798432121af84cd246de68539), [`d79ffdb`](https://github.com/hollware/hollware/commit/d79ffdb4d60228b279c366530388aa6d44d3fa7c), [`a457824`](https://github.com/hollware/hollware/commit/a45782456d392c9cdeafe69b7c57e7f5d66b0391), [`2a9f102`](https://github.com/hollware/hollware/commit/2a9f102bd87cd04c7f6ce4374975fef26c58442b), [`7a9c45d`](https://github.com/hollware/hollware/commit/7a9c45d1a4e1683ca43291b9786d3f2612696651), [`fcdcef8`](https://github.com/hollware/hollware/commit/fcdcef80e81c2ed977dea18f1a1741c829f301ef), [`a98e7ca`](https://github.com/hollware/hollware/commit/a98e7cadf998786bcabd7f4ec95d028d65beeefe), [`ab7fe98`](https://github.com/hollware/hollware/commit/ab7fe98547735188bc40869d8b26870c5b75feb0), [`2c5a07c`](https://github.com/hollware/hollware/commit/2c5a07c44af303681b22d7b64dba1ecb5e5cff99), [`248ce5d`](https://github.com/hollware/hollware/commit/248ce5d70a7605df5c6bcf903aa03593e0fff5ce), [`7b4957a`](https://github.com/hollware/hollware/commit/7b4957a572cdb7e8d3017477d9b8a6aa63f16855), [`fb2f98c`](https://github.com/hollware/hollware/commit/fb2f98c669f17310293b173d89545b372f2dbcf1), [`a654a5b`](https://github.com/hollware/hollware/commit/a654a5b6603cd002e3af6cba1d079de372ec27ef), [`a0a397e`](https://github.com/hollware/hollware/commit/a0a397e20aeb81329c6c3db7c07ff09e6b58890f), [`89e67d1`](https://github.com/hollware/hollware/commit/89e67d1d87a9913c5ed836882069cccafd3ec3dd), [`4a19791`](https://github.com/hollware/hollware/commit/4a197911bd18cf1abfb984a61a26c2a1281c38cd), [`a1ccd6e`](https://github.com/hollware/hollware/commit/a1ccd6eeedc70cb57809c0be8f65535295e86eb0)]:
+  - @hollware/core@1.16.0
+
 ## 1.15.0
 
 ### Patch Changes

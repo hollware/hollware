@@ -1,5 +1,11 @@
 # create-hollware
 
+## 1.16.0
+
+### Minor Changes
+
+- [#169](https://github.com/hollware/hollware/pull/169) [`ab7fe98`](https://github.com/hollware/hollware/commit/ab7fe98547735188bc40869d8b26870c5b75feb0) Thanks [@sergioazoc](https://github.com/sergioazoc)! - preview_changeset makes a link to the site as an open ChangeSet would make it. The link opens once, on the url of the site, and gives a session that the new `HollwarePreview` entrypoint reads the candidate with, until the ChangeSet changes or an hour passes.
+
 ## 1.15.0
 
 ### Minor Changes
