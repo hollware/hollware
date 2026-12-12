@@ -675,6 +675,8 @@ export const CANNED: Canned = {
           subject: 'entry',
           id: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
           entryId: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+          path: 'pagos',
+          entry: { collection: 'help', locale: 'es', slugPath: 'pagos', title: 'Pagos' },
         },
       ],
     },

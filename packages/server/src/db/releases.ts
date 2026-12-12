@@ -14,7 +14,15 @@ import type {
 import type { Db } from './d1.ts'
 import { isGuardFailure, isUniqueViolation } from './errors.ts'
 import { dropSchedule, dropUnpublish } from './schedules.ts'
-import { entries, productionChanges, publications, redirects, releases, sites } from './schema.ts'
+import {
+  entries,
+  productionChanges,
+  publications,
+  redirects,
+  releases,
+  revisions,
+  sites,
+} from './schema.ts'
 import { publicationRow, valuesOf } from './statements.ts'
 import { guardOf, insertEventWhere, treeGuards } from './writes.ts'
 
@@ -88,14 +96,27 @@ export async function findRelease(
     .from(releases)
     .where(and(eq(releases.siteId, site), eq(releases.id, id)))
   if (row === undefined) return null
+  const field = sql`case ${productionChanges.subject} when 'redirect' then '$.fromPath' else '$.slugPath' end`
   const changes = await db
     .select({
       seq: productionChanges.seq,
       subject: productionChanges.subject,
       id: productionChanges.subjectId,
       entryId: productionChanges.entryId,
+      path: sql<
+        string | null
+      >`coalesce(json_extract(${productionChanges.after}, ${field}), json_extract(${productionChanges.before}, ${field}))`,
+      collection: entries.collection,
+      locale: entries.locale,
+      slugPath: entries.slugPath,
+      title: sql<unknown>`json_extract(${revisions.frontmatter}, '$.title')`,
     })
     .from(productionChanges)
+    .leftJoin(entries, and(eq(entries.siteId, site), eq(entries.id, productionChanges.entryId)))
+    .leftJoin(
+      revisions,
+      eq(revisions.id, sql`coalesce(${entries.publishedRev}, ${entries.headRev})`),
+    )
     .where(
       and(
         eq(productionChanges.siteId, site),
@@ -106,9 +127,13 @@ export async function findRelease(
     .orderBy(productionChanges.seq)
   return {
     release: recordOf(row),
-    changes: changes.map((change) => ({
+    changes: changes.map(({ collection, locale, slugPath, title, ...change }) => ({
       ...change,
       subject: change.subject === 'redirect' ? 'redirect' : 'entry',
+      entry:
+        collection === null || locale === null || slugPath === null
+          ? null
+          : { collection, locale, slugPath, title: text(title) },
     })),
   }
 }

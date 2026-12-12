@@ -140,6 +140,12 @@ describe('the rollback of a release', () => {
     const forward = await world.approver.rollbackRelease({ id: second.release })
     const again = await world.approver.rollbackRelease({ id: second.release })
     const listed = await world.writer.listReleases({})
+    const draft = await world.writer.getEntry({ collection: 'help', locale: 'es', slug: 'pagos' })
+    await world.writer.updateDraft({
+      id: draft.entry?.id ?? '',
+      version: draft.entry?.version ?? 0,
+      markdown: page('Pagos, en borrador', 'Todavía no.'),
+    })
 
     expect([back.outcome, forward.outcome, again.outcome]).toEqual([
       'rolled_back',
@@ -161,6 +167,8 @@ describe('the rollback of a release', () => {
         subject: 'entry',
         id: expect.stringMatching(/^ent_/),
         entryId: expect.stringMatching(/^ent_/),
+        path: 'pagos',
+        entry: { collection: 'help', locale: 'es', slugPath: 'pagos', title: 'pagos' },
       },
     ])
   })
@@ -261,6 +269,17 @@ describe('the rollback of a release', () => {
     expect([(await live('pagos'))?.id, (await live('envios'))?.id]).toEqual([pagos.id, envios.id])
     expect((await live('devoluciones'))?.id).toBe(cambios.id)
     expect(redirects.redirects.map(({ fromPath }) => fromPath)).toEqual(['/ayuda/cambios/'])
+    const named = await world.writer.getRelease({ id: answer.release?.id ?? '' })
+    expect(
+      named.changes?.map(({ subject, path, entry }) => [subject, path, entry?.slugPath]),
+    ).toEqual([
+      ['redirect', 'devoluciones', 'devoluciones'],
+      ['redirect', 'cobros', 'pagos'],
+      ['redirect', 'cambios', 'devoluciones'],
+      ['entry', 'pagos', 'pagos'],
+      ['entry', 'envios', 'envios'],
+      ['entry', 'devoluciones', 'devoluciones'],
+    ])
   })
 
   it('writes nothing when a slug it gives back is held now by an entry it does not move', async () => {

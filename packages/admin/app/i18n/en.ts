@@ -472,26 +472,107 @@ export const en = {
     help: 'Groups of changes to the site that are seen, approved and go live together.',
     newTitle: 'What it is for',
     open: 'Open a ChangeSet',
-    none: 'No ChangeSet is open.',
+    none: (status: 'open' | 'abandoned' | 'activated'): string =>
+      status === 'open'
+        ? 'No ChangeSet is open.'
+        : status === 'activated'
+          ? 'No ChangeSet went live yet.'
+          : 'No ChangeSet was abandoned.',
+    shown: 'Which ChangeSets',
+    all: 'All ChangeSets',
     details: 'The ChangeSet',
     missing: 'There is no such ChangeSet in this site.',
     status: { open: 'Open', abandoned: 'Abandoned', activated: 'Live' },
-    openedAt: (at: string) => `opened ${at}`,
+    openedBy: (who: string, at: string) => `opened by ${who}, ${at}`,
     abandonedAt: (at: string) => `Abandoned ${at}: nothing of it reached the site.`,
+    entries: (count: number) => (count === 1 ? '1 entry' : `${String(count)} entries`),
+    generation: (generation: number, hash: string) =>
+      `Generation ${String(generation)} · ${hash.slice(0, 12)}`,
+    base: (release: string | null, seq: number) =>
+      release === null
+        ? `Read against the site before its first release, ${seq === 1 ? 'after 1 change' : `after ${String(seq)} changes`}.`
+        : `Read against the release ${release}, ${seq === 1 ? 'after 1 change' : `after ${String(seq)} changes`}.`,
+    items: 'What it changes',
+    noItems:
+      'It changes nothing yet: an agent writes in it with create_draft and update_draft and its changeset.',
+    change: {
+      created: 'Creates it',
+      edited: 'Edits it',
+      moved: 'Moves it',
+      unpublished: 'Takes it off the site',
+    },
+    movedFrom: (path: string) => `On the site at ${path}`,
+    sides: (live: boolean) =>
+      `On the left what the site publishes (${live ? 'the published revision' : 'nothing yet'}), on the right what the ChangeSet gives it.`,
+    keepsMarkdown: 'Its Markdown stays as the site has it.',
+    review: 'Review',
+    noReview: 'Nobody asked for a review yet.',
+    pending: (who: string, at: string) => `Waits for review, asked by ${who}, ${at}.`,
+    approved: (who: string, at: string, generation: number) =>
+      `Approved by ${who}, ${at}, at generation ${String(generation)}.`,
+    approvalVoid: {
+      changed: 'It changed after it was approved: ask for a review again.',
+      production_moved: 'The site changed after it was approved: ask for a review again.',
+    },
+    approvedState: { valid: 'Approved', void: 'Approval void' },
+    waits: 'Waits for review',
+    goesLive: (at: string) => `Goes live ${at}`,
     preview: 'Preview the site with it',
     openPreview: 'Open the preview: the link opens once, within 15 minutes',
     notPreviewed: 'No preview link was made',
+    actions: 'What you may do',
+    action: {
+      requestReview: 'Ask for a review',
+      approve: 'Approve',
+      requestChanges: 'Ask for changes',
+      activate: 'Put it live now',
+      schedule: 'Put it live at a time',
+      cancelSchedule: 'Cancel its time',
+      abandon: 'Abandon',
+    },
+    off: {
+      scope: 'Your role does not let you do this.',
+      passkey:
+        'Only a person signed in with a passkey approves and puts a ChangeSet live: sign out, then sign in with your passkey.',
+      empty: 'It changes nothing yet.',
+      void: 'Its approval no longer holds: ask for a review again.',
+    },
+    when: 'When',
+    whenHelp: 'In your time zone. It goes live within a minute of it, if nothing moved before.',
+    whenPast: 'Pick a time to come.',
+    scheduleTitle: 'Put it live at a time',
+    note: 'A note for whoever wrote it',
+    noteLabel: 'What to change',
+    reviewAsked: 'Sent for review',
+    notAsked: 'No review was asked for',
+    asked: {
+      pending_review: 'Sent for review',
+      blocked: 'An entry of it breaks a contract: fix it first.',
+      needs_acknowledgement: 'An entry of it has warnings: an agent accepts them as it asks.',
+      conflict: 'It changed meanwhile, or a review already waits.',
+      not_found: 'There is no such ChangeSet in this site.',
+    },
+    approvedToast: 'Approved: it may go live now',
+    notApproved: 'It was not approved',
+    decision: {
+      conflict: 'It changed since the review was asked: ask again.',
+      not_pending: 'The review was no longer pending.',
+      not_found: 'There is no such review.',
+    },
+    changesAsked: 'Sent back with the note',
+    notSentBack: 'It was not sent back',
     abandon: 'Abandon',
     abandoned: 'Abandoned: nothing of it reaches the site',
     notOpen: 'It was no longer open',
     notOpened: 'The ChangeSet was not opened',
     notAbandoned: 'The ChangeSet was not abandoned',
-    activate: 'Put it live',
     activatedAt: (at: string) => `Went live ${at}.`,
     activated: (replaced: number) =>
       replaced === 0
         ? 'Live: the site has it now'
         : `Live: the site has it now, over ${String(replaced)} newer drafts of the site`,
+    scheduled: (at: string) => `It goes live ${at}`,
+    cancelled: 'Its time was cancelled',
     notActivated: 'It did not go live',
     activation: {
       not_found: 'There is no such ChangeSet in this site.',
@@ -505,15 +586,27 @@ export const en = {
       cancelled: 'Its time to go live was cancelled.',
     },
     releases: 'Releases',
+    live: 'Live',
     releaseKind: {
       genesis: 'Before the first ChangeSet',
       changeset: 'A ChangeSet went live',
       rollback: 'Went back',
     },
     whatChanged: 'What it changed',
-    releaseChanges: (count: number) => `It changed ${String(count)} things on the site.`,
+    changedNothing: 'It changed nothing on the site.',
+    changed: {
+      entry: (name: string, at: string) => `${name} · ${at}`,
+      gone: (name: string, _at: string) => `${name}, deleted for ever`,
+      redirect: (from: string, to: string) => `Redirect ${from} → ${to}`,
+    },
     goBack: 'Go back to it',
-    rolledBack: (count: number) => `Back: ${String(count)} pages went back`,
+    goBackTitle: (at: string) => `Go back to the release of ${at}?`,
+    goBackUndoes: (count: number) =>
+      count === 1 ? 'It undoes this release:' : `It undoes these ${String(count)} releases:`,
+    goBackBody:
+      'Pages published outside a ChangeSet since go back too, and drafts stay as they are.',
+    rolledBack: (count: number) =>
+      count === 1 ? 'Back: 1 page went back' : `Back: ${String(count)} pages went back`,
     notRolledBack: 'The site did not go back',
     rollback: {
       unchanged: 'Nothing changed since.',

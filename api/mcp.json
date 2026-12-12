@@ -5054,6 +5054,33 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "entry": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "collection": {
+                          "type": "string"
+                        },
+                        "locale": {
+                          "type": "string"
+                        },
+                        "slugPath": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["collection", "locale", "slugPath", "title"],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "That entry now; null once deleted for ever."
+                },
                 "entryId": {
                   "description": "The entry it is, or the one the redirect points to.",
                   "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -5063,12 +5090,16 @@
                   "description": "The id of the entry or the redirect.",
                   "type": "string"
                 },
+                "path": {
+                  "description": "Its last known slugs, or the old path of the redirect.",
+                  "type": ["string", "null"]
+                },
                 "subject": {
                   "enum": ["entry", "redirect"],
                   "type": "string"
                 }
               },
-              "required": ["subject", "id", "entryId"],
+              "required": ["subject", "id", "entryId", "path", "entry"],
               "type": "object"
             },
             "type": "array"

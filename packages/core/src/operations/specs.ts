@@ -1783,6 +1783,19 @@ export const getRelease = defineOperation({
           subject: z.enum(['entry', 'redirect']),
           id: z.string().describe('The id of the entry or the redirect.'),
           entryId: entryId.describe('The entry it is, or the one the redirect points to.'),
+          path: z
+            .string()
+            .nullable()
+            .describe('Its last known slugs, or the old path of the redirect.'),
+          entry: z
+            .object({
+              collection: z.string(),
+              locale: z.string(),
+              slugPath: z.string(),
+              title: z.string().nullable(),
+            })
+            .nullable()
+            .describe('That entry now; null once deleted for ever.'),
         }),
       )
       .optional()

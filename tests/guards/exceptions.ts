@@ -159,17 +159,12 @@ export const WEB_TEXT_LITERALS: ExceptionList = {
 }
 
 export const OPERATIONS_WITHOUT_ADMIN: ExceptionList = {
-  max: 2,
+  max: 1,
   entries: [
     {
       value: 'get_asset',
       reason:
         'The Images page lists each image whole with list_assets; one more read adds nothing.',
-    },
-    {
-      value: 'request_review',
-      reason:
-        'In the admin, Publish without content:publish asks for the review, as publish does over MCP.',
     },
   ],
 }

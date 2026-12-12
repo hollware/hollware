@@ -1,0 +1,96 @@
+import type { Output } from './api.ts'
+
+export type ChangesetRead = Output<'get_changeset'>
+
+export type ChangesetAction =
+  | 'requestReview'
+  | 'approve'
+  | 'requestChanges'
+  | 'activate'
+  | 'schedule'
+  | 'cancelSchedule'
+  | 'abandon'
+
+export type Off = 'scope' | 'passkey' | 'empty' | 'void'
+
+export interface Person {
+  readonly scopes: readonly string[]
+  readonly passkey: boolean
+}
+
+export interface Allowed {
+  readonly action: ChangesetAction
+  readonly off: Off | null
+}
+
+function decides(person: Person): Off | null {
+  if (!person.scopes.includes('content:publish')) return 'scope'
+  return person.passkey ? null : 'passkey'
+}
+
+export function actionsOf(read: ChangesetRead, person: Person): readonly Allowed[] {
+  const { changeset, review, approval, scheduled, items } = read
+  if (changeset?.status !== 'open') return []
+  const writes = person.scopes.includes('content:write') ? null : 'scope'
+  const allowed: Allowed[] = []
+  if (review !== null && review !== undefined) {
+    allowed.push({ action: 'approve', off: decides(person) })
+    allowed.push({
+      action: 'requestChanges',
+      off: person.scopes.includes('content:publish') ? null : 'scope',
+    })
+  } else if (approval?.status !== 'valid') {
+    allowed.push({
+      action: 'requestReview',
+      off: writes ?? ((items ?? []).length === 0 ? 'empty' : null),
+    })
+  }
+  if (approval !== null && approval !== undefined) {
+    const off = approval.status === 'void' ? 'void' : decides(person)
+    allowed.push({ action: 'activate', off }, { action: 'schedule', off })
+  }
+  if (scheduled !== null && scheduled !== undefined) {
+    allowed.push({ action: 'cancelSchedule', off: decides(person) })
+  }
+  allowed.push({ action: 'abandon', off: writes })
+  return allowed
+}
+
+export function scheduledInstant(local: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return null
+  const at = new Date(local)
+  return Number.isNaN(at.getTime()) ? null : at.toISOString()
+}
+
+export function undoneBy<Release extends { readonly id: string }>(
+  releases: readonly Release[],
+  target: string,
+): readonly Release[] {
+  const at = releases.findIndex((release) => release.id === target)
+  return at === -1 ? [] : releases.slice(0, at)
+}
+
+export type ReleaseChange = NonNullable<Output<'get_release'>['changes']>[number]
+
+export interface ChangeText {
+  readonly key: 'entry' | 'gone' | 'redirect'
+  readonly name: string
+  readonly at: string
+}
+
+export function changeText(change: ReleaseChange): ChangeText {
+  const { entry, path } = change
+  if (change.subject === 'redirect') {
+    return {
+      key: 'redirect',
+      name: path ?? change.id,
+      at: entry === null ? change.entryId : (entry.title ?? entry.slugPath),
+    }
+  }
+  if (entry === null) return { key: 'gone', name: path ?? change.entryId, at: '' }
+  return {
+    key: 'entry',
+    name: entry.title ?? entry.slugPath,
+    at: `${entry.collection}/${entry.locale}/${entry.slugPath}`,
+  }
+}
