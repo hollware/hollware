@@ -65,6 +65,16 @@ export {
 } from './config/index.ts'
 export { generationHash, type GenerationItem } from './generations.ts'
 export {
+  DEFAULT_SECTION_SPLIT,
+  joinSections,
+  sectionHash,
+  splitSections,
+  type Section,
+  type SectionDocument,
+  type SplitMarkdown,
+  type SplitOptions,
+} from './sections/split.ts'
+export {
   BUILT_IN_CONTRACT_IDS,
   canonicalJson,
   CATALOG,
