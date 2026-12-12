@@ -22,7 +22,7 @@ function RouterLink({ href, ...rest }: { href: string; children?: React.ReactNod
 export async function loader({ request }: LoaderFunctionArgs) {
   let page
   try {
-    page = await hollware.forRequest(request).getPage(new URL(request.url).pathname, { request })
+    page = await hollware.forRequest(request).getPage(new URL(request.url).pathname)
   } catch (error) {
     const headers = previewHeaders(request, error)
     if (!headers.has('set-cookie')) throw error

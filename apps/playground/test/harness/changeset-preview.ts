@@ -73,7 +73,10 @@ export function changesetPreviewSuite(site: PreviewSite): void {
       shown.headers.get('set-cookie'),
     ]).toEqual([200, 'private, no-store', null])
     expect(await shown.text()).toContain('<form method="post">')
-    expect([opened.status, opened.headers.get('location')]).toEqual([303, POST])
+    expect(opened.status).toBe(303)
+    expect(opened.headers.get('location')?.replace(/[A-Za-z0-9_-]{12}$/, '<nonce>')).toBe(
+      `${POST}?hollware-view=<nonce>`,
+    )
     expect(Number(maxAge)).toBeGreaterThan(3500)
     expect(again.status).toBe(403)
     expect([previewed.status, previewed.headers.get('cache-control')]).toEqual([
@@ -169,7 +172,9 @@ export function changesetPreviewSuite(site: PreviewSite): void {
       framed.headers.get('referrer-policy'),
       framed.headers.get('set-cookie'),
     ]).toEqual([200, 'private, no-store', 'no-referrer', null])
-    expect(await framed.text()).toMatch(/<h1[^>]*>Framed in the admin<\/h1>/)
+    const html = await framed.text()
+    expect(html).toMatch(/<h1[^>]*>Framed in the admin<\/h1>/)
+    expect(html).not.toContain(location.slice(location.indexOf('hw_pvs_')))
     expect(visit.status).toBe(404)
   })
 }

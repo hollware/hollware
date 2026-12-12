@@ -7,7 +7,6 @@ import {
   isPreviewRefusal,
   hollwarePreviewBinding,
   previewHeaders,
-  previewRedirect,
   type HollwarePreviewReader,
   type HollwareReader,
 } from '../src/index.ts'
@@ -133,7 +132,7 @@ describe('forRequest', () => {
     const hollware = createHollware({ site: 's', reader, preview })
 
     await hollware
-      .forRequest(visitor(`${SITE}/`, '__Host-hollware-changeset=hw_prv_AAAA.BBBB'))
+      .forRequest(visitor(`${SITE}/`, '__Host-hollware-changeset=nonsense'))
       .listEntries('blog')
 
     expect(calls).toEqual([['published.listEntries', 's', 'blog', {}]])
@@ -159,11 +158,11 @@ describe('changesetPreviewResponse', () => {
     expect(calls).toEqual([])
   })
 
-  it('leaves alone a request with no ticket, or with a preview token of an entry', async () => {
+  it('leaves alone a request with no ticket, or with a value not shaped like one', async () => {
     const { preview } = fakes()
 
     const answers = await Promise.all(
-      [`${SITE}/blog/a`, `${SITE}/blog/a?hollware-preview=hw_prv_AAAA.BBBB`].map((url) =>
+      [`${SITE}/blog/a`, `${SITE}/blog/a?hollware-preview=hw_pvt_short`].map((url) =>
         changesetPreviewResponse(new Request(url), { site: 's', preview }),
       ),
     )
@@ -171,7 +170,7 @@ describe('changesetPreviewResponse', () => {
     expect(answers).toEqual([null, null])
   })
 
-  it('exchanges the ticket of a POST from the same origin for the session, with a 303 to the page without it', async () => {
+  it('exchanges the ticket of a POST from the same origin for the session, with a 303 to the page without it, at a URL no cache holds', async () => {
     const expiresAt = new Date(Date.now() + 3_600_000).toISOString()
     const { calls, preview } = fakes(async () => ({ session: SESSION, expiresAt, changeset: 'c' }))
 
@@ -183,8 +182,26 @@ describe('changesetPreviewResponse', () => {
       { site: 's', preview },
     )
 
-    expect(calls).toEqual([['redeem', 's', TICKET, SITE]])
-    expect([answer?.status, answer?.headers.get('location')]).toEqual([303, '/blog/a?x=1&y=2'])
+    const again = await changesetPreviewResponse(
+      new Request(`${SITE}/blog/a?hollware-preview=${TICKET}`, {
+        method: 'POST',
+        headers: { origin: SITE },
+      }),
+      { site: 's', preview },
+    )
+
+    expect(calls).toEqual([
+      ['redeem', 's', TICKET, SITE],
+      ['redeem', 's', TICKET, SITE],
+    ])
+    expect(answer?.status).toBe(303)
+    expect(answer?.headers.get('location')).toMatch(
+      /^\/blog\/a\?x=1&y=2&hollware-view=[A-Za-z0-9_-]{12}$/,
+    )
+    expect(again?.headers.get('location')).toMatch(/^\/blog\/a\?hollware-view=[A-Za-z0-9_-]{12}$/)
+    expect(again?.headers.get('location')?.slice(-12)).not.toBe(
+      answer?.headers.get('location')?.slice(-12),
+    )
     expect(answer?.headers.get('cache-control')).toBe('private, no-store')
     expect(answer?.headers.get('set-cookie')).toMatch(
       /^__Host-hollware-changeset=hw_pvs_AAAA\.BBBB; Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=(?:35\d\d|3600)$/,
@@ -322,10 +339,6 @@ describe('the headers of a page in the preview of a ChangeSet', () => {
     expect(ended.get('set-cookie')).toBe(
       '__Host-hollware-changeset=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0',
     )
-  })
-
-  it('leave a link with a ticket to the preview of a ChangeSet, not to the exchange of a token', () => {
-    expect(previewRedirect(new Request(`${SITE}/?hollware-preview=${TICKET}`))).toBeNull()
   })
 
   it('come from a binding that has redeem, and a binding without it says what to add', () => {

@@ -77,7 +77,7 @@ export const en = {
     description:
       'Every endpoint of the read API of Hollware: what it answers and the parameters it takes.',
     intro: (endpoints: number) =>
-      `The ${endpoints} endpoints of /v1, which a site outside Cloudflare reads with a read token. Each answers JSON with an ETag, and 304 when nothing changed since; a preview token reads the latest revision of one entry. A deployment serves the same, as OpenAPI, at /v1/openapi.json.`,
+      `The ${endpoints} endpoints of /v1, which a site outside Cloudflare reads with a read token. Each answers JSON with an ETag, and 304 when nothing changed since; with the session of a preview, it reads what the preview shows. A deployment serves the same, as OpenAPI, at /v1/openapi.json.`,
     untranslated: '',
     answers: 'Answers:',
     parameter: 'Parameter',

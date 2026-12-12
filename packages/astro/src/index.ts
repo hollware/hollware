@@ -120,13 +120,9 @@ export type HollwareCollectionFilter = ListOptions & {
   readonly changeset?: ChangesetPreview | undefined
 }
 
-/**
- * The filter of `getLiveEntry`: the slug, and the preview token of the page's URL
- * (`?hollware-preview=`), which reads the latest revision of its entry, a draft included.
- */
+/** The filter of `getLiveEntry`: the slug, and the preview the visitor is in. */
 export interface HollwareEntryFilter {
   readonly id: string
-  readonly preview?: string | undefined
   /** `Astro.locals.hollwareChangeset`: the entry as the ChangeSet the visitor previews has it. */
   readonly changeset?: ChangesetPreview | undefined
 }
@@ -147,9 +143,8 @@ export interface HollwareEntryFilter {
  * ```
  *
  * `getLiveEntry('blog', slug)` has the entry with its `rendered.html`; `getLiveEntry('blog', { id:
- * slug, preview })`, with the `hollware-preview` of the page's URL, has its latest revision, a
- * draft included, and the page must answer `Cache-Control: no-store` then; `getLiveCollection('blog',
- * { tag, limit })` lists the entries without it.
+ * slug, changeset: Astro.locals.hollwareChangeset })` has it as the preview the visitor is in
+ * shows it; `getLiveCollection('blog', { tag, limit })` lists the entries.
  */
 export function hollwareLiveLoader(
   options: HollwareLoaderOptions,
@@ -159,20 +154,14 @@ export function hollwareLiveLoader(
     name: `${name}:${options.collection}:${options.locale}`,
     async loadEntry({ filter }) {
       try {
-        const preview = filter.preview === '' ? undefined : filter.preview
         const live = filter.changeset !== undefined
-        const entry = await (live ? createSource(options, filter.changeset) : source).get(
-          filter.id,
-          preview === undefined ? {} : { preview },
-        )
+        const entry = await (live ? createSource(options, filter.changeset) : source).get(filter.id)
         if (entry === undefined) return undefined
         return {
           id: entry.id,
           data: entry.data,
           rendered: withMetadata(entry.html ?? '', entry),
-          ...(preview === undefined && !live
-            ? { cacheHint: { lastModified: new Date(entry.updatedAt) } }
-            : {}),
+          ...(!live ? { cacheHint: { lastModified: new Date(entry.updatedAt) } } : {}),
         }
       } catch (error) {
         return { error: asError(error) }

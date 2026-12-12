@@ -6,12 +6,10 @@ import { getLiveEntry } from 'astro:content'
 import Callout from '../../components/Callout.astro'
 import Page from '../../layouts/Page.astro'
 
-const preview = Astro.locals.hollwarePreview
 const changeset = Astro.locals.hollwareChangeset
 
 const { entry, error } = await getLiveEntry('blog', {
   id: Astro.params.slug ?? '',
-  preview,
   changeset,
 })
 if (error || !entry) {

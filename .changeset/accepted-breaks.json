@@ -1,10 +1,26 @@
 {
-  "against": "@hollware/core@1.4.0",
-  "reason": "Only the maintainer runs Hollware, and he takes these breaks in 1.5.0: an owner makes a new token with site:owner.",
+  "against": "@hollware/core@1.15.0",
+  "reason": "Only the maintainer runs Hollware and takes these breaks in 1.16.0: the preview token of one entry is gone, and a preview opens with the ticket of a link for a session, over the binding or HTTP.",
   "breaks": [
-    "mcp create_site: now asks for site:owner",
-    "mcp delete_site: now asks for site:owner",
-    "mcp list_backups: now asks for site:owner",
-    "mcp restore_site: now asks for site:owner"
+    "rpc getEntry: its signature changed, from getEntry( site: string, collection: string, slug: string, locale: string, options?: { readonly formats?: readonly ('markdown' | 'document' | 'html')[] readonly related?: boolean readonly references?: boolean readonly preview?: string }): Promise<Output<typeof getEntry>> to getEntry( site: string, collection: string, slug: string, locale: string, options?: { readonly formats?: readonly ('markdown' | 'document' | 'html')[] readonly related?: boolean readonly references?: boolean }): Promise<Output<typeof getEntry>>",
+    "rpc resolvePath: its signature changed, from resolvePath( site: string, path: string, options?: { readonly preview?: string }): Promise<ResolvedPath> to resolvePath(site: string, path: string): Promise<ResolvedPath>",
+    "exports @hollware/client . PREVIEW_COOKIE: is gone",
+    "exports @hollware/client . PreviewExchange: is gone",
+    "exports @hollware/client . clearedPreviewCookie: is gone",
+    "exports @hollware/client . embeddedPreviewToken: is gone",
+    "exports @hollware/client . exchangeHeaders: is gone",
+    "exports @hollware/client . exchangePreviewLink: is gone",
+    "exports @hollware/client . previewCookieClear: is gone",
+    "exports @hollware/client . previewRedirect: is gone",
+    "exports @hollware/client . previewTokenFromCookie: is gone",
+    "exports @hollware/core . PreviewCheck: is gone",
+    "exports @hollware/core . makePreviewToken: is gone",
+    "exports @hollware/core . verifyPreviewToken: is gone",
+    "exports @hollware/react . PREVIEW_COOKIE: is gone",
+    "exports @hollware/react . previewCookieClear: is gone",
+    "exports @hollware/react . previewRedirect: is gone",
+    "exports @hollware/vue . PREVIEW_COOKIE: is gone",
+    "exports @hollware/vue . previewCookieClear: is gone",
+    "exports @hollware/vue . previewRedirect: is gone"
   ]
 }

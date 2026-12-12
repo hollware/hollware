@@ -6,7 +6,6 @@ import {
   createDraft,
   migrate,
   moveHelpEntry,
-  previewTokenFor,
   publishHelpTree,
   publishNew,
   seedOwnerToken,
@@ -23,14 +22,7 @@ import {
 import { EVENT_ID_HEADER, SIGNATURE_HEADER, signWebhook, TIMESTAMP_HEADER } from '@hollware/core'
 
 const MANUAL = { redirect: 'manual' } as const
-const CLEARED = 'hollware_preview=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'
 
-function cookie(token: string) {
-  return { headers: { cookie: `hollware_preview=${token}` } }
-}
-
-let draftId = ''
-let publishedId = ''
 let helpAgent: Agent | undefined
 
 const server = createNuxtHarness()
@@ -41,18 +33,16 @@ beforeAll(async () => {
   const agent = agentWith(server, await seedOwnerToken(server))
   helpAgent = agent
   await publishHelpTree(agent)
-  publishedId = await publishNew(agent, {
+  await publishNew(agent, {
     locale: 'en',
     slug: 'from-draft-to-published',
     markdown: contentFixture('blog/en/from-draft-to-published.md'),
   })
-  draftId = (
-    await createDraft(agent, {
-      locale: 'en',
-      slug: 'markdown-as-source-of-truth',
-      markdown: contentFixture('blog/en/markdown-as-source-of-truth.md'),
-    })
-  ).id
+  await createDraft(agent, {
+    locale: 'en',
+    slug: 'markdown-as-source-of-truth',
+    markdown: contentFixture('blog/en/markdown-as-source-of-truth.md'),
+  })
 })
 
 afterAll(async () => {
@@ -143,110 +133,6 @@ describe('a Nuxt site with @hollware/nuxt', () => {
     const missing = await nuxtFetch(server, '/_hollware/entry/blog/en/never-written')
 
     expect([draft.status, missing.status]).toEqual([404, 404])
-  })
-
-  it('exchanges the preview link for a cookie and a redirect to the same URL without it', async () => {
-    const path = '/en/blog/markdown-as-source-of-truth/'
-    const token = await previewTokenFor(draftId)
-
-    const answer = await nuxtFetch(server, `${path}?a=1&hollware-preview=${token}&b=2`, MANUAL)
-
-    expect(answer.status).toBe(303)
-    expect(answer.headers.get('location')).toMatch(
-      new RegExp(`^${path}\\?a=1&b=2&hollware-view=[A-Za-z0-9_-]{12}$`),
-    )
-    expect(answer.headers.get('set-cookie')).toBe(
-      `hollware_preview=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=3600`,
-    )
-    expect(answer.headers.get('cache-control')).toBe('no-store')
-    expect(answer.headers.get('referrer-policy')).toBe('no-referrer')
-  })
-
-  it('sets no cookie for a value that is not shaped like a token, and redirects anyway', async () => {
-    const path = '/en/blog/markdown-as-source-of-truth/'
-
-    const answer = await nuxtFetch(server, `${path}?hollware-preview=hw_prv_nonsense`, MANUAL)
-
-    expect(answer.status).toBe(303)
-    expect(answer.headers.get('location')).toBe(path)
-    expect(answer.headers.get('set-cookie')).toBeNull()
-  })
-
-  it('serves a draft with the cookie of that entry, and never keeps the page', async () => {
-    const path = '/en/blog/markdown-as-source-of-truth/'
-    const token = await previewTokenFor(draftId)
-
-    const without = await nuxtFetch(server, path)
-    const previewed = await nuxtFetch(server, path, cookie(token))
-    const html = await previewed.text()
-
-    expect(without.status).toBe(404)
-    expect(previewed.status).toBe(200)
-    expect(html).toContain('Markdown as the source of truth</title>')
-    expect(previewed.headers.get('cache-control')).toBe('no-store')
-    expect(previewed.headers.get('cache-tag')).toBeNull()
-    expect(previewed.headers.get('cloudflare-cdn-cache-control')).toBeNull()
-    expect(previewed.headers.get('set-cookie')).toBeNull()
-  })
-
-  it('does not show the draft for a token that is expired, forged or for another entry, and clears the cookie only when Hollware says it is no good', async () => {
-    const path = '/en/blog/markdown-as-source-of-truth/'
-    const tokens = [
-      await previewTokenFor(draftId, { ageSeconds: 3601 }),
-      await previewTokenFor(draftId, { secret: 'x'.repeat(40) }),
-      await previewTokenFor(publishedId),
-      'hw_prv_nonsense',
-    ]
-
-    const answers = await Promise.all(tokens.map((token) => nuxtFetch(server, path, cookie(token))))
-    const bodies = await Promise.all(answers.map((answer) => answer.text()))
-
-    expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404, 404])
-    expect(bodies.some((body) => body.includes('Markdown as the source of truth'))).toBe(false)
-    expect(answers.map((answer) => answer.headers.get('set-cookie'))).toEqual([
-      CLEARED,
-      CLEARED,
-      null,
-      null,
-    ])
-    expect(answers.map((answer) => answer.headers.get('cache-tag'))).toEqual([
-      null,
-      null,
-      null,
-      null,
-    ])
-  })
-
-  it('answers another entry with its published version for the token of a draft, and keeps nothing', async () => {
-    const path = '/en/blog/from-draft-to-published/'
-    const token = await previewTokenFor(draftId)
-
-    const answer = await nuxtFetch(server, path, cookie(token))
-
-    expect(answer.status).toBe(200)
-    expect(await answer.text()).toContain('<title>From draft to published</title>')
-    expect(answer.headers.get('cache-control')).toBe('no-store')
-    expect(answer.headers.get('cache-tag')).toBeNull()
-  })
-
-  it('renders an embedded preview in place, with the draft, no cookie and no token in the page', async () => {
-    const path = '/en/blog/markdown-as-source-of-truth/'
-    const token = await previewTokenFor(draftId)
-
-    const answer = await nuxtFetch(
-      server,
-      `${path}?hollware-preview=${token}&hollware-embed=1`,
-      MANUAL,
-    )
-    const html = await answer.text()
-
-    expect(answer.status).toBe(200)
-    expect(html).toContain('Markdown as the source of truth</title>')
-    expect(html).not.toContain(token)
-    expect(answer.headers.get('set-cookie')).toBeNull()
-    expect(answer.headers.get('cache-control')).toBe('no-store')
-    expect(answer.headers.get('referrer-policy')).toBe('no-referrer')
-    expect(answer.headers.get('cache-tag')).toBeNull()
   })
 })
 

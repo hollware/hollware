@@ -7,6 +7,11 @@
   "cache": { "enabled": true },
   "services": [
     { "binding": "HOLLWARE", "service": "hollware-playground", "entrypoint": "Hollware" },
+    {
+      "binding": "HOLLWARE_PREVIEW",
+      "service": "hollware-playground",
+      "entrypoint": "HollwarePreview",
+    },
   ],
   "env": {
     "production": {
@@ -15,7 +20,14 @@
         { "pattern": "hollware.com", "custom_domain": true },
         { "pattern": "www.hollware.com", "custom_domain": true },
       ],
-      "services": [{ "binding": "HOLLWARE", "service": "hollware-demo", "entrypoint": "Hollware" }],
+      "services": [
+        { "binding": "HOLLWARE", "service": "hollware-demo", "entrypoint": "Hollware" },
+        {
+          "binding": "HOLLWARE_PREVIEW",
+          "service": "hollware-demo",
+          "entrypoint": "HollwarePreview",
+        },
+      ],
     },
   },
 }

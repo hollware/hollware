@@ -41,7 +41,7 @@ function tagging(event: H3Event, reader: HollwareReader): HollwareReader {
   return {
     getEntry: async (...args) => {
       const answer = await reader.getEntry(...args)
-      if (args[4]?.preview === undefined) recordTags(event, entryTags(answer.entry))
+      recordTags(event, entryTags(answer.entry))
       return answer
     },
     listEntries: async (...args) => {
@@ -61,7 +61,7 @@ function tagging(event: H3Event, reader: HollwareReader): HollwareReader {
     },
     resolvePath: async (...args) => {
       const answer = await reader.resolvePath(...args)
-      if (answer.outcome !== 'not_found' && args[2]?.preview === undefined) {
+      if (answer.outcome !== 'not_found') {
         recordTags(event, navigationTags(answer.collection, answer.locale))
       }
       return answer

@@ -1,4 +1,8 @@
-import { HollwareClientError, type HollwareReader } from '@hollware/client'
+import {
+  HollwareClientError,
+  type HollwarePreviewReader,
+  type HollwareReader,
+} from '@hollware/client'
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
@@ -47,7 +51,6 @@ function post(slug: string, title: string): Published {
 
 function fakeReader(published: readonly Published[]) {
   const calls: string[] = []
-  const previews: Array<string | undefined> = []
   const reader: HollwareReader = {
     async listEntries(site, collection, options) {
       calls.push(
@@ -63,7 +66,6 @@ function fakeReader(published: readonly Published[]) {
     },
     async getEntry(site, collection, slug, locale, options) {
       calls.push(`get ${site} ${collection} ${locale} ${slug} ${options?.formats?.join(',')}`)
-      previews.push(options?.preview)
       const found = published.find((entry) => entry.slug === slug)
       return found === undefined ? { outcome: 'not_found' } : { outcome: 'ok', entry: found }
     },
@@ -114,7 +116,7 @@ function fakeReader(published: readonly Published[]) {
       throw new Error('not read')
     },
   }
-  return { reader, calls, previews }
+  return { reader, calls }
 }
 
 const POSTS = [post('hello', 'Hello'), post('second', 'Second'), post('third', 'Third')]
@@ -137,26 +139,45 @@ describe('hollwareLiveLoader', () => {
     expect(calls).toEqual(['get playground blog en hello html,document'])
   })
 
-  it('reads the latest revision with the preview token of the filter, and lets nothing keep it', async () => {
-    const { reader, previews } = fakeReader(POSTS)
-    const loader = hollwareLiveLoader({ ...base, reader })
+  it('reads the entry in the preview of the filter, and lets nothing keep it', async () => {
+    const { reader } = fakeReader(POSTS)
+    const scopes: unknown[] = []
+    const unread = () => Promise.reject(new Error('not read'))
+    const preview: HollwarePreviewReader = {
+      redeem: unread,
+      getEntry: (scope, ...rest) => {
+        scopes.push(scope)
+        return reader.getEntry(scope.site, ...rest)
+      },
+      listEntries: unread,
+      getTranslations: unread,
+      getNavigation: unread,
+      resolvePath: unread,
+      describeSite: unread,
+      search: unread,
+      listRedirects: unread,
+    }
+    const loader = hollwareLiveLoader({ ...base, reader, preview })
 
     const previewed = await loader.loadEntry({
       collection: 'blog',
-      filter: { id: 'hello', preview: 'hw_prv_a.b' },
+      filter: {
+        id: 'hello',
+        changeset: { session: 'hw_pvs_a.b', origin: 'https://blog.example' },
+      },
     })
-    await loader.loadEntry({ collection: 'blog', filter: { id: 'hello' } })
-    await loader.loadEntry({ collection: 'blog', filter: { id: 'hello', preview: '' } })
 
     expect(previewed).toEqual({
       id: 'hello',
       data: { title: 'Hello' },
       rendered: { html: '<h1>Hello</h1>' },
     })
-    expect(previews).toEqual(['hw_prv_a.b', undefined, undefined])
+    expect(scopes).toEqual([
+      { site: 'playground', session: 'hw_pvs_a.b', origin: 'https://blog.example' },
+    ])
   })
 
-  it('hands Astro the refusal of a preview token that does not hold, not the published entry', async () => {
+  it('hands Astro the error of Hollware, not an entry', async () => {
     const { reader } = fakeReader(POSTS)
     const loader = hollwareLiveLoader({
       ...base,
@@ -173,10 +194,7 @@ describe('hollwareLiveLoader', () => {
       },
     })
 
-    const result = await loader.loadEntry({
-      collection: 'blog',
-      filter: { id: 'hello', preview: 'hw_prv_a.b' },
-    })
+    const result = await loader.loadEntry({ collection: 'blog', filter: { id: 'hello' } })
 
     expect(result).toMatchObject({
       error: {

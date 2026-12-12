@@ -10,15 +10,13 @@ The Astro content loaders of Hollware. Boundary rules for this package:
   rendered HTML that Hollware made: the loaders never render Markdown themselves.
 - It imports Astro as types only, and nothing of Cloudflare: a live loader gets its service
   binding through a function the site writes (`() => env.HOLLWARE`).
-- Drafts are left out, but for one case: a live loader's `loadEntry` takes `{ id, preview }` and
-  reads the latest revision of the entry a preview token names. The token reaches the page through
-  `hollwarePreview()` (`src/preview.ts`), a middleware that exchanges `?hollware-preview=<token>`
-  for the `hollware_preview` cookie with a `303`, puts the token on `Astro.locals`, and answers
-  every request that has one `no-store`; `refusePreview` clears the cookie for a token Hollware
-  says expired or is invalid, never for another entry's. The shape, the cookie and the URL without
-  the parameter are pure functions of `@hollware/client`. A previewed entry carries no
-  `cacheHint`. The build-time `hollwareLoader` has no preview: it is static, and holds published
-  content only.
+- Drafts are left out, but in a preview: a live loader's `loadEntry` and `loadCollection` take
+  `changeset`, the preview of `Astro.locals.hollwareChangeset`, and read through the preview
+  binding. `hollwarePreview()` (`src/preview.ts`) opens the link `?hollware-preview=hw_pvt_…` with
+  `changesetPreviewResponse` of `@hollware/client`, puts the session on `Astro.locals`, and answers
+  every request in a preview `private, no-store`; `refusePreview` ends a session Hollware refuses.
+  An entry read in a preview carries no `cacheHint`. The build-time `hollwareLoader` has no
+  preview: it is static, and holds published content only.
 - `examples/astro-blog` is its proof: `apps/playground/test/harness/astro-site.test.ts` builds it
   and reads the playground over the service binding.
 - A site that reads only Hollware sets `session: false` and `imageService: 'passthrough'`

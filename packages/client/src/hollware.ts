@@ -4,7 +4,6 @@ import {
   previewSessionOf,
   type HollwarePreviewReader,
 } from './changeset-preview.ts'
-import { embeddedPreviewToken, isPreviewToken, previewTokenFromCookie } from './preview.ts'
 
 /** Where to read from: a reader (a service binding is one), or a Hollware URL and a read token. */
 export type ReaderOptions =
@@ -135,9 +134,8 @@ export interface PageEntry extends PageSummary {
 export interface EntryAnswer {
   readonly entry: PageEntry
   /**
-   * `true` when the entry was read with a preview token or in the preview of a ChangeSet, so it
-   * may be a draft and nothing may keep the page: answer it `Cache-Control: no-store`
-   * (`previewHeaders` does).
+   * `true` when the entry was read in a preview (`forRequest`), so it may be a draft and nothing
+   * may keep the page: answer it `Cache-Control: private, no-store` (`previewHeaders` does).
    */
   readonly preview: boolean
   /** With `references`: the published entries each reference field names, in its order. */
@@ -164,16 +162,6 @@ export type PageAnswer =
 
 /** The options of `getEntry`. */
 export interface GetEntryOptions {
-  /**
-   * The incoming request: its `hollware_preview` cookie, when it has one, is the preview token
-   * (`src/preview.ts`).
-   */
-  readonly request?: Request
-  /**
-   * The value of the `hollware_preview` cookie, when the framework gives cookies on their own
-   * (`cookies()` of Next.js): it wins over `request`, and a value that is no token is ignored.
-   */
-  readonly preview?: string
   /** Also the entries its reference fields name (an author, a series): `answer.references`. */
   readonly references?: boolean
 }
@@ -253,10 +241,7 @@ export type SiteDescription = Awaited<ReturnType<HollwareReader['describeSite']>
 export interface Hollware {
   /**
    * The entry in its locale, with its Comark document, or `undefined` when it is not published
-   * (or, with a preview token, does not exist). With `request`, a preview token in its cookie
-   * reads the latest revision of the entry the token names, a draft included. A token that is
-   * expired or not valid is an error, never the published version: send it to
-   * `previewHeaders(request, error)` to clear the cookie.
+   * (in a preview, when the preview does not show it).
    */
   getEntry(
     collection: string,
@@ -342,13 +327,6 @@ function summaryOf(entry: SummaryFields): PageSummary {
   }
 }
 
-function previewOf(getOptions: GetEntryOptions): string | undefined {
-  if (isPreviewToken(getOptions.preview)) return getOptions.preview
-  const { request } = getOptions
-  if (request === undefined) return undefined
-  return embeddedPreviewToken(request.url) ?? previewTokenFromCookie(request.headers.get('cookie'))
-}
-
 /**
  * The read side of a Hollware site for any app that renders on a server, whatever its framework: a React Router
  * loader, a Next.js Server Component, a TanStack Start server function. It reads published
@@ -357,7 +335,7 @@ function previewOf(getOptions: GetEntryOptions): string | undefined {
  *
  * ```ts
  * const hollware = createHollware({ site: 'my-site', reader: () => hollwareBinding(env.HOLLWARE) })
- * const answer = await hollware.getEntry('blog', 'en', slug, { request })
+ * const answer = await hollware.forRequest(request).getEntry('blog', 'en', slug)
  * ```
  */
 export function createHollware(options: HollwareOptions): Hollware {
@@ -381,12 +359,7 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
       )
     },
     async getPage(path, getOptions = {}) {
-      const preview = previewOf(getOptions)
-      const resolved = await readerOf(options).resolvePath(
-        site,
-        path,
-        preview === undefined ? {} : { preview },
-      )
+      const resolved = await readerOf(options).resolvePath(site, path)
       if (resolved.outcome === 'not_found') return { outcome: 'not_found' }
       if (resolved.outcome === 'redirect') return { outcome: 'redirect', path: resolved.path }
       const answer = await hollware.getEntry(
@@ -398,10 +371,8 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
       return answer === undefined ? { outcome: 'not_found' } : { outcome: 'ok', ...answer }
     },
     async getEntry(collection, locale, slug, getOptions = {}) {
-      const preview = previewOf(getOptions)
       const answer = await readerOf(options).getEntry(site, collection, slug, locale, {
         formats: ['document'],
-        ...(preview === undefined ? {} : { preview }),
         ...(getOptions.references === true ? { references: true } : {}),
       })
       if (answer.outcome === 'not_found' || answer.entry === undefined) return undefined
@@ -411,7 +382,7 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
           ...summaryOf(answer.entry),
           ...(document === undefined ? {} : { document }),
         },
-        preview: candidate || preview !== undefined,
+        preview: candidate,
         ...(answer.ancestors === undefined ? {} : { ancestors: answer.ancestors }),
         ...(answer.references === undefined
           ? {}

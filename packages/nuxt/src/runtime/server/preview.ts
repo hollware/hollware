@@ -1,9 +1,9 @@
-import { embeddedPreviewSession, previewTokenFromCookie } from '@hollware/client'
+import { embeddedPreviewSession } from '@hollware/client'
 import type { ServerResponse } from 'node:http'
 import { defineNitroPlugin, useRuntimeConfig } from 'nitropack/runtime'
 import { removeResponseHeader, setResponseHeader, type H3Event } from 'h3'
 import { changesetPreviewOf } from './changeset.ts'
-import { embedFrameAncestors, embedPreviewRequest, markPreviewRequest } from '../tags.ts'
+import { embedFrameAncestors, markPreviewRequest } from '../tags.ts'
 import { requestUrl } from './url.ts'
 
 const UNCACHED = ['cache-tag', 'cloudflare-cdn-cache-control']
@@ -21,16 +21,12 @@ function withAncestors(policy: unknown, ancestors: string): string[] {
   return policies.includes(ancestors) ? policies : [...policies, ancestors]
 }
 
-function holdEmbeddedHeaders(
-  response: ServerResponse,
-  ancestors: string | null,
-  cacheControl: string,
-) {
+function holdEmbeddedHeaders(response: ServerResponse, ancestors: string | null) {
   function settle() {
     if (response.headersSent) return
     response.removeHeader('x-frame-options')
     for (const name of UNCACHED) response.removeHeader(name)
-    response.setHeader('cache-control', cacheControl)
+    response.setHeader('cache-control', 'private, no-store')
     response.setHeader('referrer-policy', 'no-referrer')
     if (ancestors !== null) {
       response.setHeader(
@@ -54,22 +50,14 @@ function holdEmbeddedHeaders(
 export default defineNitroPlugin((nitroApp) => {
   nitroApp.hooks.hook('request', (event) => {
     const url = requestUrl(event)
-    const ancestors = () => embedFrameAncestors(hollwareUrl(event))
     if (embeddedPreviewSession(url) !== undefined) {
-      holdEmbeddedHeaders(event.node.res, ancestors(), 'private, no-store')
-    } else if (embedPreviewRequest(event.node.req.headers, url)) {
-      holdEmbeddedHeaders(event.node.res, ancestors(), 'no-store')
+      holdEmbeddedHeaders(event.node.res, embedFrameAncestors(hollwareUrl(event)))
     }
-    markPreviewRequest(event.node.req.headers)
+    markPreviewRequest(event.node.req.headers, url)
   })
   nitroApp.hooks.hook('beforeResponse', (event) => {
-    if (changesetPreviewOf(event) !== undefined) {
-      setResponseHeader(event, 'cache-control', 'private, no-store')
-      for (const name of UNCACHED) removeResponseHeader(event, name)
-      return
-    }
-    if (previewTokenFromCookie(event.node.req.headers.cookie) === undefined) return
-    setResponseHeader(event, 'cache-control', 'no-store')
+    if (changesetPreviewOf(event) === undefined) return
+    setResponseHeader(event, 'cache-control', 'private, no-store')
     for (const name of UNCACHED) removeResponseHeader(event, name)
   })
 })

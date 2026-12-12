@@ -5,12 +5,11 @@ import {
   ALL_SCOPES,
   createDraft,
   migrate,
-  previewTokenFor,
   publishNew,
   seedOwnerToken,
   type Agent,
 } from './support.ts'
-import { createWebHarness, webFetch } from './workers.ts'
+import { createWebHarness, WEB_WORKER, webFetch } from './workers.ts'
 
 const server = createWebHarness()
 const settingsIds: Partial<Record<'en' | 'es', string>> = {}
@@ -323,15 +322,26 @@ describe('hollware.com', () => {
       ]),
     })
     expect(saved.output['outcome']).toBe('saved')
-    const token = await previewTokenFor(settingsIds.en ?? '', { site: 'docs' })
+    const made = await writer.call('preview_entry', { id: settingsIds.en })
+    const link = new URL(String(made.output['url']))
+    const onWeb = (
+      path: string,
+      init?: Parameters<ReturnType<typeof server.getWorker>['fetch']>[1],
+    ) => server.getWorker(WEB_WORKER).fetch(`${link.origin}${path}`, init)
 
-    const exchanged = await webFetch(server, `/?hollware-preview=${token}`, 'manual')
-    const cookie = (exchanged.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
-    const location = exchanged.headers.get('location') ?? ''
-    const previewed = await (await webFetch(server, location, 'manual', { cookie })).text()
-    const published = await (await webFetch(server, '/')).text()
+    const opened = await onWeb(`/${link.search}`, {
+      method: 'POST',
+      headers: { origin: link.origin },
+      redirect: 'manual',
+    })
+    const cookie = (opened.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+    const location = opened.headers.get('location') ?? ''
+    const previewed = await (await onWeb(location, { headers: { cookie } })).text()
+    const published = await (await onWeb('/')).text()
 
-    expect(exchanged.status).toBe(303)
+    expect(link.origin).toBe('https://hollware.com')
+    expect(opened.status).toBe(303)
+    expect(location).toMatch(/^\/\?hollware-view=[A-Za-z0-9_-]{12}$/)
     expect(previewed).toMatch(/<a[^>]*href="\/pricing\/"/)
     expect(previewed).toContain('Let your agents publish.')
     expect(published).not.toContain('href="/pricing/"')

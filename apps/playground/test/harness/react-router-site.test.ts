@@ -8,7 +8,6 @@ import {
   createDraft,
   migrate,
   moveHelpEntry,
-  previewTokenFor,
   publishHelpTree,
   publishNew,
   seedOwnerToken,
@@ -17,14 +16,7 @@ import { changesetPreviewSuite } from './changeset-preview.ts'
 import { createReactRouterHarness, REACT_ROUTER_WORKER, reactRouterFetch } from './workers.ts'
 
 const MANUAL = { redirect: 'manual' } as const
-const CLEARED = 'hollware_preview=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'
 
-function cookie(token: string) {
-  return { headers: { cookie: `hollware_preview=${token}` } }
-}
-
-let draftId = ''
-let publishedId = ''
 let helpAgent: ReturnType<typeof agentWith> | undefined
 
 const server = createReactRouterHarness()
@@ -35,18 +27,16 @@ beforeAll(async () => {
   const agent = agentWith(server, await seedOwnerToken(server))
   helpAgent = agent
   await publishHelpTree(agent)
-  publishedId = await publishNew(agent, {
+  await publishNew(agent, {
     locale: 'en',
     slug: 'from-draft-to-published',
     markdown: contentFixture('blog/en/from-draft-to-published.md'),
   })
-  draftId = (
-    await createDraft(agent, {
-      locale: 'en',
-      slug: 'markdown-as-source-of-truth',
-      markdown: contentFixture('blog/en/markdown-as-source-of-truth.md'),
-    })
-  ).id
+  await createDraft(agent, {
+    locale: 'en',
+    slug: 'markdown-as-source-of-truth',
+    markdown: contentFixture('blog/en/markdown-as-source-of-truth.md'),
+  })
 })
 
 afterAll(async () => {
@@ -86,96 +76,6 @@ describe('a React Router site with @hollware/react', () => {
     expect(await draft.text()).not.toContain('Markdown as the source of truth')
   })
 
-  it('exchanges the preview link for a cookie and a redirect to the same URL without it', async () => {
-    const path = '/blog/markdown-as-source-of-truth'
-    const token = await previewTokenFor(draftId)
-
-    const answer = await reactRouterFetch(
-      server,
-      `${path}?a=1&hollware-preview=${token}&b=2`,
-      MANUAL,
-    )
-
-    expect(answer.status).toBe(303)
-    expect(answer.headers.get('location')).toMatch(
-      new RegExp(`^${path}\\?a=1&b=2&hollware-view=[A-Za-z0-9_-]{12}$`),
-    )
-    expect(answer.headers.get('set-cookie')).toBe(
-      `hollware_preview=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=3600`,
-    )
-    expect(answer.headers.get('cache-control')).toBe('no-store')
-    expect(answer.headers.get('referrer-policy')).toBe('no-referrer')
-  })
-
-  it('sets no cookie for a value that is not shaped like a token, and redirects anyway', async () => {
-    const path = '/blog/markdown-as-source-of-truth'
-
-    const answer = await reactRouterFetch(
-      server,
-      `${path}?hollware-preview=hw_prv_nonsense`,
-      MANUAL,
-    )
-
-    expect(answer.status).toBe(303)
-    expect(answer.headers.get('location')).toBe(path)
-    expect(answer.headers.get('set-cookie')).toBeNull()
-  })
-
-  it('serves a draft with the cookie of that entry, and never keeps the page', async () => {
-    const path = '/blog/markdown-as-source-of-truth'
-    const token = await previewTokenFor(draftId)
-
-    const without = await reactRouterFetch(server, path)
-    const previewed = await reactRouterFetch(server, path, cookie(token))
-    const html = await previewed.text()
-
-    expect(without.status).toBe(404)
-    expect(previewed.status).toBe(200)
-    expect(html).toContain('<title>Markdown as the source of truth</title>')
-    expect(previewed.headers.get('cache-control')).toBe('no-store')
-    expect(previewed.headers.get('set-cookie')).toBeNull()
-  })
-
-  it('does not show the draft for a token that is expired, forged or for another entry, and clears the cookie only when Hollware says it is no good', async () => {
-    const path = '/blog/markdown-as-source-of-truth'
-    const tokens = [
-      await previewTokenFor(draftId, { ageSeconds: 3601 }),
-      await previewTokenFor(draftId, { secret: 'x'.repeat(40) }),
-      await previewTokenFor(publishedId),
-      'hw_prv_nonsense',
-    ]
-
-    const answers = await Promise.all(
-      tokens.map((token) => reactRouterFetch(server, path, cookie(token))),
-    )
-    const bodies = await Promise.all(answers.map((answer) => answer.text()))
-
-    expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404, 404])
-    expect(bodies.some((body) => body.includes('Markdown as the source of truth'))).toBe(false)
-    expect(answers.map((answer) => answer.headers.get('set-cookie'))).toEqual([
-      CLEARED,
-      CLEARED,
-      null,
-      null,
-    ])
-    expect(answers.slice(0, 3).map((answer) => answer.headers.get('cache-control'))).toEqual([
-      'no-store',
-      'no-store',
-      'no-store',
-    ])
-  })
-
-  it('answers another entry with its published version for the token of a draft, and keeps nothing', async () => {
-    const path = '/blog/from-draft-to-published'
-    const token = await previewTokenFor(draftId)
-
-    const answer = await reactRouterFetch(server, path, cookie(token))
-
-    expect(answer.status).toBe(200)
-    expect(await answer.text()).toContain('From draft to published')
-    expect(answer.headers.get('cache-control')).toBe('no-store')
-  })
-
   it('keeps Hollware’s server helpers out of the browser bundle', () => {
     const directory = fileURLToPath(
       new URL('../../../../examples/react-router-blog/build/client/assets/', import.meta.url),
@@ -185,7 +85,7 @@ describe('a React Router site with @hollware/react', () => {
 
     expect(files.length).toBeGreaterThan(0)
     expect(
-      ['invalid_preview', 'hollware_preview', 'ZodError'].filter((s) => bundle.includes(s)),
+      ['invalid_preview', 'hollware-changeset', 'ZodError'].filter((s) => bundle.includes(s)),
     ).toEqual([])
   })
 })

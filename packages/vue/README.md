@@ -51,20 +51,27 @@ const { data, error, pending } = useHollwareEntry('blog', 'en', () => props.slug
 When an argument changes, the composable reads again, keeps the previous `data` meanwhile, and
 drops the answer of a read that a newer one replaced.
 
-There is **no preview in the browser**: "Open the draft in a new tab" exchanges its link for a cookie that is
-`HttpOnly` on the site's server, so a page in the browser never holds the token. Previews need a
-server that renders the page.
+There is **no preview in the browser**: a preview link opens a session kept in a cookie that is
+`HttpOnly` on the site's server, so a page in the browser never holds it. Previews need a server
+that renders the page.
 
 ## A server that renders Vue (Vue SSR with Vite, Vike, any server)
 
 The server helpers are the same as `@hollware/react`'s: they are `@hollware/client`'s, re-exported.
 
 ```ts
-import { createHollware, previewHeaders, previewRedirect } from '@hollware/vue'
-const hollware = createHollware({ site: 'my-site', url: HOLLWARE_URL, token: HOLLWARE_TOKEN })
-const redirect = previewRedirect(request) // the 303 that exchanges a preview link, or null
-const answer = await hollware.getEntry('blog', 'en', slug, { request }) // { entry, preview } | undefined
-const headers = previewHeaders(request) // `no-store` for a visitor who previews
+import { changesetPreviewResponse, createHollware, previewHeaders } from '@hollware/vue'
+import { createPreviewClient } from '@hollware/client'
+const preview = createPreviewClient({ url: HOLLWARE_URL, token: HOLLWARE_TOKEN })
+const hollware = createHollware({
+  site: 'my-site',
+  url: HOLLWARE_URL,
+  token: HOLLWARE_TOKEN,
+  preview,
+})
+const opened = await changesetPreviewResponse(request, { site: 'my-site', preview }) // a preview link, or null
+const answer = await hollware.forRequest(request).getEntry('blog', 'en', slug) // { entry, preview } | undefined
+const headers = previewHeaders(request) // `private, no-store` for a visitor who previews
 ```
 
 Render `answer.entry` with `<HollwareContent :entry="answer.entry" />` and send the same entry to the

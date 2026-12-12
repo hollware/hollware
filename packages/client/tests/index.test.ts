@@ -54,13 +54,12 @@ it('turns a refused navigation into an error with its code and fix', async () =>
 
 const ENTRY = { outcome: 'ok', entry: { slug: 'hello', frontmatter: {} } }
 
-it('sends a preview token in a header, never in the url', async () => {
+it('sends the options of an entry in the url', async () => {
   const { reader, sent } = overHttp(200, ENTRY)
 
-  await reader.getEntry('site', 'blog', 'hello', 'en', { preview: 'hw_prv_secret', related: true })
+  await reader.getEntry('site', 'blog', 'hello', 'en', { related: true })
 
   expect(sent[0]?.url).toBe('https://cms.test/v1/blog/en/hello?related=true')
-  expect(sent[0]?.headers.get('hollware-preview')).toBe('hw_prv_secret')
 })
 
 it('refuses an answer whose outcome or fields this client does not know', async () => {

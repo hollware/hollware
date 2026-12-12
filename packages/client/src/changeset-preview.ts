@@ -142,6 +142,16 @@ function withoutTicket(url: URL): string {
   return query === '' ? path : `${path}?${query}`
 }
 
+const CACHE_BUSTING_PARAM = 'hollware-view'
+
+function withNonce(location: string): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(9))
+  const nonce = btoa(String.fromCharCode(...bytes))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+  return `${location}${location.includes('?') ? '&' : '?'}${CACHE_BUSTING_PARAM}=${nonce}`
+}
+
 const PRIVATE: Array<[string, string]> = [
   ['cache-control', 'private, no-store'],
   ['referrer-policy', 'no-referrer'],
@@ -162,8 +172,8 @@ function page(status: number, body: string, headers: Array<[string, string]> = [
  * The answer to the link of a preview of a ChangeSet, `?hollware-preview=hw_pvt_…`, or `null`
  * for any other request. A GET answers a page whose form POSTs the link back, so a scanner or a
  * prefetch that only GETs never uses it up. The POST, from the same origin, exchanges the ticket
- * for a session with Hollware, once, and answers `303` to the same URL without it, with the
- * session in the cookie `__Host-hollware-changeset` until it expires. A link Hollware refuses
+ * for a session with Hollware, once, and answers `303` to the same URL without it, plus `hollware-view=<random>` so no cache in
+ * front of the site holds that URL, with the session in the cookie `__Host-hollware-changeset` until it expires. A link Hollware refuses
  * answers `403` and ends any preview. With `hollware-embed=1`, the link of the admin's frame,
  * the POST needs no origin and sets no cookie: the `303` carries the session in
  * `hollware-session`, for the page in the frame only. Every answer is `private, no-store`, with no
@@ -202,7 +212,7 @@ export async function changesetPreviewResponse(
       status: 303,
       headers: [
         ...PRIVATE,
-        ['location', withoutTicket(url)],
+        ['location', withNonce(withoutTicket(url))],
         ['set-cookie', sessionCookie(url, opened.session, seconds)],
       ],
     })

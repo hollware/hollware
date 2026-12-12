@@ -403,20 +403,18 @@ describe('resolving paths of a nested collection', () => {
     expect(answer).toMatchObject({ outcome: 'redirect', slug: 'z', path: '/ayuda/a/z/' })
   })
 
-  it('resolves no draft with a preview token but the entry the token names', async () => {
-    const world = await newHelp('resolve-preview')
+  it('resolves no draft, even read in the head view', async () => {
+    const world = await newHelp('resolve-draft')
     await world.page('publicada')
     await world.publishAll('publicada')
     await world.page('secreta')
-    const vista = await world.page('vista')
     const head = world.context({
       view: 'head',
       principal: { kind: 'binding', scopes: ['content:read'] },
     })
 
-    const resolve = (path: string) => resolvePath({ path }, head, vista.id)
+    const resolve = (path: string) => resolvePath({ path }, head)
 
-    expect((await resolve('/ayuda/vista/')).outcome).toBe('ok')
     expect((await resolve('/ayuda/publicada/')).outcome).toBe('ok')
     expect(await resolve('/ayuda/secreta/')).toEqual({ outcome: 'not_found' })
   })

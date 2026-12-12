@@ -115,12 +115,6 @@ export interface HollwareRpc {
       readonly related?: boolean
       /** Also the published entries the reference rules of the collection name, by field. */
       readonly references?: boolean
-      /**
-       * A preview token (`hw_prv_…`, made in the admin): the entry it names is read in its latest
-       * revision, a draft included. A token that does not hold (expired, of another site or
-       * entry, forged) is an `invalid_preview` error, never the published version in its place.
-       */
-      readonly preview?: string
     },
   ): Promise<Output<typeof getEntry>>
   listEntries(
@@ -152,14 +146,7 @@ export interface HollwareRpc {
    * collection, locale and slug, to read with `getEntry`. A path the entry had (an old slug, or
    * the old place of it or of an ancestor) answers `redirect` with the path it has now.
    */
-  resolvePath(
-    site: string,
-    path: string,
-    options?: {
-      /** A preview token (`hw_prv_…`): drafts are resolved too. */
-      readonly preview?: string
-    },
-  ): Promise<ResolvedPath>
+  resolvePath(site: string, path: string): Promise<ResolvedPath>
   describeSite(site: string): Promise<Output<typeof describeSite>>
   /** The published entries that match `query`, best first: by its words, by meaning, or both. */
   search(

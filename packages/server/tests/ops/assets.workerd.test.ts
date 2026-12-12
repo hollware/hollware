@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { MAX_ASSET_BYTES, makePreviewToken, type Conversion } from '@hollware/core'
+import { MAX_ASSET_BYTES, type Conversion } from '@hollware/core'
 import { d1Catalog, d1Uploads, r2Files } from '../../src/media/cloudflare.ts'
 import {
   getAsset,
@@ -723,34 +723,32 @@ describe('asset references in reads', () => {
     if (created.entry === undefined) throw new Error(JSON.stringify(created))
     await createPost(world, { slug: 'por-rpc', locale: 'es', group: 'over-rpc' })
     await publishPost(world, created.entry)
-    const secret = 's'.repeat(32)
-    const rpc = createRpc(
-      {
-        placement: testPlacement,
-        sites: new Map([[world.tenant.key, world.tenant.site]]),
-        handlers,
-        clock: world.time.clock,
-        log: () => {},
-      },
-      {
-        DB: env.DB,
-        SITES: env.SITES,
-        MEDIA: env.MEDIA,
-        HOLLWARE_SECRET: secret,
-        HOLLWARE_PUBLIC_URL: 'https://cms.example.com',
-      },
-    )
-    const { token } = await makePreviewToken({
-      secret,
-      site: world.tenant.key,
-      entryId: created.entry.id,
-      now: world.time.clock.now(),
-    })
+    const entryId = created.entry.id
+    const rpcOf = (candidate?: () => Promise<{ entry: string }>) =>
+      createRpc(
+        {
+          placement: testPlacement,
+          sites: new Map([[world.tenant.key, world.tenant.site]]),
+          handlers,
+          clock: world.time.clock,
+          log: () => {},
+        },
+        {
+          DB: env.DB,
+          SITES: env.SITES,
+          MEDIA: env.MEDIA,
+          HOLLWARE_PUBLIC_URL: 'https://cms.example.com',
+        },
+        candidate,
+      )
 
-    const published = await rpc.getEntry(world.tenant.key, 'blog', 'over-rpc', 'en')
-    const previewed = await rpc.getEntry(world.tenant.key, 'blog', 'over-rpc', 'en', {
-      preview: token,
-    })
+    const published = await rpcOf().getEntry(world.tenant.key, 'blog', 'over-rpc', 'en')
+    const previewed = await rpcOf(() => Promise.resolve({ entry: entryId })).getEntry(
+      world.tenant.key,
+      'blog',
+      'over-rpc',
+      'en',
+    )
 
     const url = `https://cms.example.com/assets/${world.tenant.key}/${id}`
     expect([published.entry?.frontmatter['cover'], previewed.entry?.frontmatter['cover']]).toEqual([
