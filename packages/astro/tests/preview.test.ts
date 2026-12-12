@@ -46,3 +46,24 @@ describe('hollwarePreview with an embedded preview', () => {
     expect(answer.headers.get('referrer-policy')).toBe('no-referrer')
   })
 })
+
+describe('hollwarePreview with the previews of ChangeSets', () => {
+  const absent = () => {
+    throw new Error('Hollware: the Worker has no service binding HOLLWARE_PREVIEW')
+  }
+
+  it('serves a page with no preview link without reaching for the binding', async () => {
+    const context = {
+      request: new Request('https://blog.example/blog/'),
+      url: new URL('https://blog.example/blog/'),
+      locals: {},
+    }
+    const answer: Response = await Reflect.apply(
+      hollwarePreview({ site: 'blog', preview: absent }),
+      undefined,
+      [context, () => Promise.resolve(new Response('page'))],
+    )
+
+    expect([answer.status, await answer.text()]).toEqual([200, 'page'])
+  })
+})

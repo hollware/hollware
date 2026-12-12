@@ -1,4 +1,10 @@
+import { PREVIEW_QUERY_PARAM } from '@hollware/core'
 import {
+  changesetPreviewResponse,
+  isPreviewTicket,
+  clearedSessionCookie,
+  previewSessionOf,
+  type HollwarePreviewReader,
   clearedPreviewCookie,
   embeddedPreviewToken,
   exchangeHeaders,
@@ -8,6 +14,7 @@ import {
   previewTokenFromCookie,
 } from '@hollware/client'
 import type { MiddlewareHandler } from 'astro'
+import type { ChangesetPreview } from './source.ts'
 
 /**
  * What `hollwarePreview()` puts on `Astro.locals`. Declare it in the site's `src/env.d.ts`:
@@ -26,12 +33,30 @@ export interface HollwarePreviewLocals {
   hollwarePreview: string | undefined
   /** Set by `refusePreview`: the response clears the cookie. */
   hollwarePreviewRefused: boolean
+  /**
+   * The preview of a ChangeSet the visitor is in, from its cookie: pass it as `changeset` to
+   * `getLiveEntry` and `getLiveCollection`.
+   */
+  hollwareChangeset: ChangesetPreview | undefined
+}
+
+/** What `hollwarePreview` needs to open the preview links of ChangeSets. */
+export interface HollwarePreviewOptions {
+  readonly site: string
+  /** `() => hollwarePreviewBinding(env.HOLLWARE_PREVIEW)`. */
+  readonly preview: HollwarePreviewReader | (() => HollwarePreviewReader)
 }
 
 /**
  * The middleware of previews, for `src/middleware.ts`: `export const onRequest =
- * hollwarePreview()`, or `sequence(hollwarePreview(), ...)`.
+ * hollwarePreview({ site, preview: () => hollwarePreviewBinding(env.HOLLWARE_PREVIEW) })`, or
+ * `sequence(hollwarePreview(...), ...)`.
  *
+ * - With `options`, the link of a preview of a ChangeSet (`?hollware-preview=hw_pvt_…`) is
+ *   answered by `changesetPreviewResponse`: a page that POSTs it back, then the session in the
+ *   cookie `__Host-hollware-changeset`. A request with that cookie puts the preview on
+ *   `Astro.locals.hollwareChangeset`, its response is `private, no-store`, and a page that gets
+ *   a refusal calls `refusePreview` to clear the cookie.
  * - A GET with `?hollware-preview=<token>` (the link of the admin's "Open the draft in a new tab") is
  *   answered `303` to the same URL without the parameter, with the token in the `hollware_preview`
  *   cookie (HttpOnly, SameSite=Lax, an hour, Secure but on http://localhost and
@@ -46,9 +71,18 @@ export interface HollwarePreviewLocals {
  *   the token expired or is not valid, the response clears the cookie. A token for another entry
  *   is no refusal: Hollware answers that entry published.
  */
-export function hollwarePreview(): MiddlewareHandler {
+export function hollwarePreview(options?: HollwarePreviewOptions): MiddlewareHandler {
   return async (context, next) => {
     const { request, url, locals } = context
+    if (options !== undefined && isPreviewTicket(url.searchParams.get(PREVIEW_QUERY_PARAM))) {
+      const { preview } = options
+      const opened = await changesetPreviewResponse(request, {
+        site: options.site,
+        preview: typeof preview === 'function' ? preview() : preview,
+      })
+      if (opened !== null) return opened
+    }
+    const session = options === undefined ? undefined : previewSessionOf(request)
     if (request.method === 'GET' || request.method === 'HEAD') {
       const exchange = exchangePreviewLink(url)
       if (exchange !== undefined) {
@@ -60,8 +94,17 @@ export function hollwarePreview(): MiddlewareHandler {
     const slot: HollwarePreviewLocals = Object.assign(locals, {
       hollwarePreview: token,
       hollwarePreviewRefused: false,
+      hollwareChangeset: session === undefined ? undefined : { session, origin: url.origin },
     })
     const response = await next()
+    if (session !== undefined) {
+      const answer = new Response(response.body, response)
+      answer.headers.set('cache-control', 'private, no-store')
+      if (slot.hollwarePreviewRefused) {
+        answer.headers.append('set-cookie', clearedSessionCookie(url))
+      }
+      return answer
+    }
     if (token === undefined) return response
     const answer = previewResponse(
       response,

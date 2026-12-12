@@ -1,6 +1,7 @@
 import { createClient, type HollwareReader } from '@hollware/client'
 import { createError, type H3Event } from 'h3'
 import { useRuntimeConfig } from 'nitropack/runtime'
+import { changesetPreviewOf } from './changeset.ts'
 import { entryTags, groupTags, listTags, navigationTags, recordTags, siteTags } from '../tags.ts'
 
 interface HollwareConfig {
@@ -16,6 +17,8 @@ function isReader(value: unknown): value is HollwareReader {
 
 export function useHollware(event: H3Event): { site: string; reader: HollwareReader } {
   const config = useRuntimeConfig(event)['hollware'] as HollwareConfig
+  const candidate = changesetPreviewOf(event)
+  if (candidate !== undefined) return { site: config.site, reader: candidate }
   const env: unknown = event.context['cloudflare']?.env
   const binding =
     typeof env === 'object' && env !== null ? Reflect.get(env, config.binding) : undefined

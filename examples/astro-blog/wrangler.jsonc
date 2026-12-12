@@ -6,5 +6,10 @@
   "send_metrics": false,
   "services": [
     { "binding": "HOLLWARE", "service": "hollware-playground", "entrypoint": "Hollware" },
+    {
+      "binding": "HOLLWARE_PREVIEW",
+      "service": "hollware-playground",
+      "entrypoint": "HollwarePreview",
+    },
   ],
 }

@@ -12,6 +12,7 @@ import {
   seedOwnerToken,
   type Agent,
 } from './support.ts'
+import { changesetPreviewSuite } from './changeset-preview.ts'
 import {
   createNuxtHarness,
   NUXT_HOLLWARE_WEBHOOK_SECRET,
@@ -276,5 +277,14 @@ describe('a help center of nested entries with @hollware/nuxt', () => {
       301,
       '/ayuda/cuenta/pagos/reembolsos/',
     ])
+  })
+})
+
+describe('the preview of a ChangeSet on a Nuxt site', () => {
+  changesetPreviewSuite({
+    server,
+    worker: NUXT_WORKER,
+    page: '/en/blog/from-draft-to-published/',
+    agent: () => helpAgent,
   })
 })

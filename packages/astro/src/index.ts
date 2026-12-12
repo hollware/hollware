@@ -3,7 +3,9 @@ import type { CollectionNavigation } from '@hollware/client'
 import {
   asError,
   createSource,
+  type ChangesetPreview,
   type ListOptions,
+  type PreviewOptions,
   type ReaderOptions,
   type Source,
   type SourceOptions,
@@ -14,7 +16,9 @@ import {
 export const name = '@hollware/astro'
 
 export type {
+  ChangesetPreview,
   ListOptions,
+  PreviewOptions,
   ReaderOptions,
   Source,
   SourceEntry,
@@ -38,8 +42,13 @@ export {
   type HollwareEntryLike,
   type HollwareMetadata,
 } from './content.ts'
-export { hollwareBinding } from '@hollware/client'
-export { hollwarePreview, refusePreview, type HollwarePreviewLocals } from './preview.ts'
+export { hollwareBinding, hollwarePreviewBinding } from '@hollware/client'
+export {
+  hollwarePreview,
+  refusePreview,
+  type HollwarePreviewLocals,
+  type HollwarePreviewOptions,
+} from './preview.ts'
 
 function withMetadata(html: string, entry: SourceEntry) {
   const metadata = {
@@ -51,7 +60,7 @@ function withMetadata(html: string, entry: SourceEntry) {
 }
 
 /** The options of `hollwareLoader`. */
-export type HollwareLoaderOptions = SourceOptions & ReaderOptions
+export type HollwareLoaderOptions = SourceOptions & ReaderOptions & PreviewOptions
 
 /**
  * A content loader for `defineCollection` in `src/content.config.ts`: it reads the published
@@ -103,8 +112,13 @@ export async function loadInto(source: Source, context: LoadContext): Promise<vo
   logger.info(`Loaded ${seen.size} published entries`)
 }
 
-/** The filter of `getLiveCollection`. */
-export type HollwareCollectionFilter = ListOptions
+/**
+ * The filter of `getLiveCollection`: with `changeset`, `Astro.locals.hollwareChangeset`, it lists
+ * the candidate of the ChangeSet the visitor previews.
+ */
+export type HollwareCollectionFilter = ListOptions & {
+  readonly changeset?: ChangesetPreview | undefined
+}
 
 /**
  * The filter of `getLiveEntry`: the slug, and the preview token of the page's URL
@@ -113,6 +127,8 @@ export type HollwareCollectionFilter = ListOptions
 export interface HollwareEntryFilter {
   readonly id: string
   readonly preview?: string | undefined
+  /** `Astro.locals.hollwareChangeset`: the entry as the ChangeSet the visitor previews has it. */
+  readonly changeset?: ChangesetPreview | undefined
 }
 
 /**
@@ -144,13 +160,17 @@ export function hollwareLiveLoader(
     async loadEntry({ filter }) {
       try {
         const preview = filter.preview === '' ? undefined : filter.preview
-        const entry = await source.get(filter.id, preview === undefined ? {} : { preview })
+        const live = filter.changeset !== undefined
+        const entry = await (live ? createSource(options, filter.changeset) : source).get(
+          filter.id,
+          preview === undefined ? {} : { preview },
+        )
         if (entry === undefined) return undefined
         return {
           id: entry.id,
           data: entry.data,
           rendered: withMetadata(entry.html ?? '', entry),
-          ...(preview === undefined
+          ...(preview === undefined && !live
             ? { cacheHint: { lastModified: new Date(entry.updatedAt) } }
             : {}),
         }
@@ -160,7 +180,8 @@ export function hollwareLiveLoader(
     },
     async loadCollection({ filter }) {
       try {
-        const entries = await source.list(filter)
+        const { changeset, ...listing } = filter ?? {}
+        const entries = await createSource(options, changeset).list(listing)
         return {
           entries: entries.map((entry) => ({
             id: entry.id,
@@ -168,7 +189,9 @@ export function hollwareLiveLoader(
             ...(entry.images === undefined
               ? {}
               : { rendered: { html: '', metadata: { images: entry.images } } }),
-            cacheHint: { lastModified: new Date(entry.updatedAt) },
+            ...(changeset === undefined
+              ? { cacheHint: { lastModified: new Date(entry.updatedAt) } }
+              : {}),
           })),
         }
       } catch (error) {
@@ -186,14 +209,18 @@ export function hollwareLiveLoader(
 export function hollwareTranslations(
   options: HollwareLoaderOptions,
   group: string,
+  changeset?: ChangesetPreview,
 ): Promise<Translation[]> {
-  return createSource(options).translations(group)
+  return createSource(options, changeset).translations(group)
 }
 
 /**
  * The published entries of the collection in the locale of `options`, grouped and ordered as the
  * collection's navigation says, for a sidebar: `groups`, each with its `entries` and their paths.
  */
-export function hollwareNavigation(options: HollwareLoaderOptions): Promise<CollectionNavigation> {
-  return createSource(options).navigation()
+export function hollwareNavigation(
+  options: HollwareLoaderOptions,
+  changeset?: ChangesetPreview,
+): Promise<CollectionNavigation> {
+  return createSource(options, changeset).navigation()
 }
