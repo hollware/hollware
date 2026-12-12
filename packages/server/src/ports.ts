@@ -440,6 +440,24 @@ export interface ScheduledActivation {
   readonly runAt: string
 }
 
+/** What a person approved and scheduled: the activation runs only while it still holds. */
+export interface ActivationIntention {
+  readonly generation: number
+  readonly hash: string
+  readonly review: string
+  readonly baseSeq: number
+}
+
+/** A scheduled activation whose time came. */
+export interface DueActivation {
+  readonly id: string
+  readonly changeset: string
+  readonly key: string
+  readonly runAt: string
+  readonly actor: Actor
+  readonly intention: ActivationIntention
+}
+
 /** What a due job of an activation did: activated, or failed with why. */
 export interface ActivationJobRun {
   readonly id: string
@@ -936,28 +954,32 @@ export interface ContentStore {
   /** The activation an idempotency key names, or `null`. */
   activationOf(site: string, key: string): Promise<StoredActivation | null>
   /**
-   * Keeps an activation, planned whole, to run at its time with the actor that planned it; it
-   * replaces the one the ChangeSet had scheduled.
+   * Keeps what a person approved, to plan and check again at its time with the actor that
+   * scheduled it; it replaces the one the ChangeSet had scheduled.
    */
   scheduleActivation(
     site: string,
-    job: { readonly id: string; readonly runAt: string; readonly write: ActivationWrite },
+    job: {
+      readonly id: string
+      readonly runAt: string
+      readonly changeset: string
+      readonly key: string
+      readonly actor: Actor
+      readonly intention: ActivationIntention
+    },
   ): Promise<ScheduledActivation>
-  /** Cancels the scheduled activation of a ChangeSet: the one cancelled, or `null`. */
-  cancelActivation(site: string, changeset: string): Promise<ScheduledActivation | null>
+  /** Cancels the activation scheduled for a generation of a ChangeSet: the one cancelled, or `null`. */
+  cancelActivation(
+    site: string,
+    changeset: string,
+    generation: number,
+  ): Promise<ScheduledActivation | null>
   /** The scheduled activation of a ChangeSet, or `null`. */
   scheduledActivation(site: string, changeset: string): Promise<ScheduledActivation | null>
-  /** When the next scheduled activation of the site is due, or `null`. */
-  nextActivationAt(site: string): Promise<string | null>
-  /**
-   * Runs the activations due at `now`: each is written whole, or fails with why. A job scheduled by
-   * someone who is not among `activators` now fails as `forbidden`.
-   */
-  runDueActivations(
-    site: string,
-    now: string,
-    activators: readonly string[],
-  ): Promise<readonly ActivationJobRun[]>
+  /** The scheduled activations due at `now`, oldest first. */
+  dueActivations(site: string, now: string): Promise<readonly DueActivation[]>
+  /** Marks a scheduled activation failed with why; `false` once it is no longer scheduled. */
+  failActivation(site: string, id: string, failure: string): Promise<boolean>
   /** Abandons a ChangeSet that is open; `null` when there is no open one with that id. */
   abandonChangeset(site: string, id: string): Promise<StoredChangeset | null>
   /** A review of a ChangeSet by its id, or `null`. */

@@ -16,3 +16,4 @@ The ChangeSets of phase 1 run on a site in D1 and on one moved to its SiteStore 
 - AC-2.0-8: a preview link opens once and shows every page the ChangeSet changes to that browser only (`tests/acceptance/v2.0/preview.test.ts`).
 - AC-2.0-9: an agent without `content:publish` goes through every operation it may write with, and every read of the site stays as it was, but `BOOKKEEPING`.
 - AC-2.0-10: the release of a ChangeSet names the generation and the hash its approval names.
+- AC-2.0-12: a scheduled activation fails as blocked under a contract that fails at its time, as an activation then would.

@@ -1,11 +1,12 @@
-import { runInDurableObject } from 'cloudflare:test'
+import { defineCollection, defineConfig, resolveConfig } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import * as z from 'zod'
 
 import type { AuditLog } from '../../src/audit/log.ts'
 import { runDueActivations } from '../../src/schedule/run.ts'
 import { activatorsOf } from '../../src/schedule/standing.ts'
-import { SiteStore } from '../../src/site/object.ts'
+import type { ContentStore } from '../../src/ports.ts'
 import { routed } from '../support/store.ts'
 import { newHelp } from './help.ts'
 import { agent, warmUpComark } from './support.ts'
@@ -13,7 +14,6 @@ import { agent, warmUpComark } from './support.ts'
 vi.setConfig({ testTimeout: 120_000 })
 beforeAll(warmUpComark, 120_000)
 
-const ON_SITE = env.STORE_BACKEND === 'site'
 const AT = '2026-10-13T11:00:00.000Z'
 const FAR = '2099-01-01T00:00:00.000Z'
 const LATER = '2026-10-13T12:00:00.000Z'
@@ -37,27 +37,8 @@ const releasesOf = async (site: string) =>
     .map((release) => release.kind)
     .join(',')
 
-const alarmOf = (site: string) =>
-  runInDurableObject(env.SITES.get(env.SITES.idFromName(site)), (_: SiteStore, state) =>
-    state.storage.getAlarm(),
-  )
-
-const alarmAudit = async (changeset: string) =>
-  (
-    await env.DB.prepare(
-      'SELECT action, outcome, error_code AS errorCode FROM audit_log WHERE target_id = ?1',
-    )
-      .bind(changeset)
-      .all<{ action: string; outcome: string; errorCode: string | null }>()
-  ).results
-
-const restarted = (site: string) =>
-  runInDurableObject(env.SITES.get(env.SITES.idFromName(site)), (_: SiteStore, state) =>
-    new SiteStore(state, env).alarm(),
-  )
-
-async function scheduled(label: string) {
-  const world = await newHelp(label)
+async function scheduled(label: string, wrap?: (store: ContentStore) => ContentStore) {
+  const world = await newHelp(label, wrap)
   await world.page('pagos')
   await world.page('envios')
   await world.publishAll('pagos', 'envios')
@@ -94,10 +75,10 @@ async function scheduled(label: string) {
       })
     },
   })
-  const cron = () =>
+  const cron = (site = world.tenant.site) =>
     runDueActivations({
-      site: world.tenant.site,
-      store: world.plain,
+      site,
+      store: world.context().store,
       clock: world.time.clock,
       activators: () => activatorsOf(env.DB, world.tenant.key),
       log: () => undefined,
@@ -109,14 +90,39 @@ async function scheduled(label: string) {
   return { world, id, site, generation, edit, cron, live, audited }
 }
 
+function stricter(key: string) {
+  const site = resolveConfig(
+    defineConfig({
+      sites: {
+        [key]: {
+          locales: ['es', 'en'],
+          defaultLocale: 'es',
+          collections: {
+            help: defineCollection({
+              schema: z.looseObject({ title: z.string().min(1), summary: z.string() }),
+              routes: { es: '/ayuda/:slug/', en: '/en/help/:slug/' },
+              nesting: { maxDepth: 3 },
+            }),
+          },
+        },
+      },
+    }),
+  ).sites.get(key)
+  if (site === undefined) throw new Error('no site')
+  return site
+}
+
 describe('a scheduled activation of a ChangeSet', () => {
-  it('waits for its time, planned and checked, and writes nothing to the site until then', async () => {
+  it('waits for its time, keeping what the person approved, and writes nothing to the site until then', async () => {
     const { world, id, site, generation, cron, live } = await scheduled('schedule-waits')
 
     const answer = await world.approver.activateChangeset({ id, generation, publishAt: FAR })
     const read = await world.writer.getChangeset({ id })
-    const armed = await alarmOf(site)
     const early = await cron()
+    const [kept] = await rows<{ write: string }>(
+      site,
+      'SELECT write FROM activation_jobs WHERE site_id = ?1',
+    )
 
     expect([answer.outcome, answer.job?.runAt, answer.job?.id === read.scheduled?.id]).toEqual([
       'scheduled',
@@ -127,21 +133,21 @@ describe('a scheduled activation of a ChangeSet', () => {
     expect(await jobsOf(site)).toEqual([
       { state: 'scheduled', run_at: FAR, failure: null, done: 0 },
     ])
+    expect(JSON.parse(kept?.write ?? '{}')).toEqual({
+      generation,
+      hash: read.hash,
+      review: read.approval?.review,
+      baseSeq: read.base?.activationSeq,
+    })
     expect([await releasesOf(site), await live()]).toEqual([
       '',
       expect.not.stringContaining('tarjeta'),
     ])
-    expect(armed).toBe(ON_SITE ? Date.parse(FAR) : null)
   })
 
-  it('is put live by the cron once its time comes, even with no alarm, in the name of who scheduled it', async () => {
+  it('is put live by the cron once its time comes, once, in the name of who scheduled it', async () => {
     const { world, id, site, generation, cron, live, audited } = await scheduled('schedule-cron')
     await world.approver.activateChangeset({ id, generation, publishAt: AT })
-    if (ON_SITE) {
-      await runInDurableObject(env.SITES.get(env.SITES.idFromName(site)), (_: SiteStore, state) =>
-        state.storage.deleteAlarm(),
-      )
-    }
     world.time.set(AFTER)
 
     const ran = await cron()
@@ -157,39 +163,15 @@ describe('a scheduled activation of a ChangeSet', () => {
     expect(audited).toEqual([{ action: 'schedule.activate', outcome: 'ok', errorCode: null }])
   })
 
-  it('is put live by the alarm of a site in its SiteStore, after a restart, and by the cron in D1', async () => {
-    const { world, id, site, generation, cron } = await scheduled('schedule-alarm')
+  it('activates once when two crons run together', async () => {
+    const { world, id, site, generation, cron, audited } = await scheduled('schedule-both')
     await world.approver.activateChangeset({ id, generation, publishAt: AT })
     world.time.set(AFTER)
 
-    await restarted(site)
-    const ran = await cron()
+    const [first, second] = await Promise.all([cron(), cron()])
 
-    expect(ran).toBe(ON_SITE ? 0 : 1)
-    expect(await alarmAudit(id)).toEqual(
-      ON_SITE ? [{ action: 'schedule.activate', outcome: 'ok', errorCode: null }] : [],
-    )
-    expect((await world.writer.getChangeset({ id })).changeset?.status).toBe('activated')
-    expect(await jobsOf(site)).toEqual([{ state: 'done', run_at: AT, failure: null, done: 1 }])
-    expect(await releasesOf(site)).toBe('genesis,changeset')
-    expect(await alarmOf(site)).toBeNull()
-  })
-
-  it('activates once when alarms and crons run together', async () => {
-    const { world, id, site, generation, cron } = await scheduled('schedule-both')
-    await world.approver.activateChangeset({ id, generation, publishAt: AT })
-    world.time.set(AFTER)
-
-    const [, first, , second] = await Promise.all([
-      restarted(site),
-      cron(),
-      restarted(site),
-      cron(),
-    ])
-
-    const reported = (first ?? 0) + (second ?? 0)
-    expect(ON_SITE ? reported <= 1 : reported === 1).toBe(true)
-
+    expect(first + second).toBe(1)
+    expect(audited).toEqual([{ action: 'schedule.activate', outcome: 'ok', errorCode: null }])
     expect(await jobsOf(site)).toEqual([{ state: 'done', run_at: AT, failure: null, done: 1 }])
     expect(await releasesOf(site)).toBe('genesis,changeset')
     expect(
@@ -198,6 +180,23 @@ describe('a scheduled activation of a ChangeSet', () => {
         'SELECT count(*) AS n FROM activation_receipts WHERE site_id = ?1',
       ),
     ).toEqual([{ n: 1 }])
+  })
+
+  it('is blocked at its time by a contract that fails then, as an activation now is', async () => {
+    const { world, id, site, generation, cron, audited } = await scheduled('schedule-blocked')
+    await world.approver.activateChangeset({ id, generation, publishAt: AT })
+    world.time.set(AFTER)
+
+    const ran = await cron(stricter(site))
+
+    expect(ran).toBe(0)
+    expect(await jobsOf(site)).toEqual([
+      { state: 'failed', run_at: AT, failure: 'blocked', done: 0 },
+    ])
+    expect(await releasesOf(site)).toBe('')
+    expect(audited).toEqual([
+      { action: 'schedule.activate', outcome: 'failed', errorCode: 'blocked' },
+    ])
   })
 
   it('fails, writing nothing, when what the site publishes moved before its time', async () => {
@@ -242,7 +241,7 @@ describe('a scheduled activation of a ChangeSet', () => {
     expect(await releasesOf(site)).toBe('')
   })
 
-  it('is cancelled, with its alarm, when its ChangeSet is abandoned', async () => {
+  it('is cancelled when its ChangeSet is abandoned', async () => {
     const { world, id, site, generation } = await scheduled('schedule-abandoned')
     await world.approver.activateChangeset({ id, generation, publishAt: FAR })
 
@@ -251,10 +250,7 @@ describe('a scheduled activation of a ChangeSet', () => {
     expect(await jobsOf(site)).toEqual([
       { state: 'cancelled', run_at: FAR, failure: null, done: 0 },
     ])
-    expect([(await world.writer.getChangeset({ id })).scheduled, await alarmOf(site)]).toEqual([
-      null,
-      null,
-    ])
+    expect((await world.writer.getChangeset({ id })).scheduled).toBeNull()
   })
 
   it('fails as forbidden when who scheduled it may no longer activate on the site', async () => {
@@ -270,7 +266,6 @@ describe('a scheduled activation of a ChangeSet', () => {
       .run()
     world.time.set(AFTER)
 
-    await restarted(site)
     await cron()
 
     expect(await jobsOf(site)).toEqual([
@@ -280,27 +275,33 @@ describe('a scheduled activation of a ChangeSet', () => {
       (await world.writer.getChangeset({ id })).changeset?.status,
       await releasesOf(site),
     ]).toEqual(['open', ''])
-    expect([...audited, ...(await alarmAudit(id))]).toEqual([
+    expect(audited).toEqual([
       { action: 'schedule.activate', outcome: 'failed', errorCode: 'forbidden' },
     ])
   })
 
-  it('writes nothing for a job cancelled after the run picked it', async () => {
-    const { world, id, site, generation, live } = await scheduled('schedule-picked')
-    await world.approver.activateChangeset({ id, generation, publishAt: AT })
-    const [job] = await rows<{ id: string; write: string; actor_user_id: string }>(
-      site,
-      'SELECT id, write, actor_user_id FROM activation_jobs WHERE site_id = ?1',
+  it('writes nothing for a job cancelled after the run planned it', async () => {
+    let cancel = async () => {}
+    const { world, id, site, generation, cron, live } = await scheduled(
+      'schedule-picked',
+      (store) => ({
+        ...store,
+        activateChangeset: async (key, write) => {
+          await cancel()
+          return store.activateChangeset(key, write)
+        },
+      }),
     )
-    await world.approver.activateChangeset({ id, generation, publishAt: null })
+    await world.approver.activateChangeset({ id, generation, publishAt: AT })
+    cancel = async () => {
+      await world.plain.cancelActivation(site, id, generation)
+    }
+    world.time.set(AFTER)
 
-    const answer = await world.plain.activateChangeset(site, {
-      ...JSON.parse(job?.write ?? '{}'),
-      actor: { kind: 'user', userId: job?.actor_user_id ?? null, tokenId: null, meta: null },
-      job: job?.id,
-    })
+    const ran = await cron()
 
-    expect(answer.outcome).toBe('conflict')
+    expect(ran).toBe(0)
+    expect(await jobsOf(site)).toEqual([{ state: 'cancelled', run_at: AT, failure: null, done: 0 }])
     expect([
       (await world.writer.getChangeset({ id })).changeset?.status,
       await releasesOf(site),
@@ -308,35 +309,23 @@ describe('a scheduled activation of a ChangeSet', () => {
     ]).toEqual(['open', '', expect.not.stringContaining('tarjeta')])
   })
 
-  it('marks its job done in the write that puts it live', async () => {
-    const { world, id, site, generation } = await scheduled('schedule-atomic')
-    await world.approver.activateChangeset({ id, generation, publishAt: AT })
-    const [job] = await rows<{ id: string; write: string; actor_user_id: string }>(
-      site,
-      'SELECT id, write, actor_user_id FROM activation_jobs WHERE site_id = ?1',
-    )
-
-    const answer = await world.plain.activateChangeset(site, {
-      ...JSON.parse(job?.write ?? '{}'),
-      actor: { kind: 'user', userId: job?.actor_user_id ?? null, tokenId: null, meta: null },
-      job: job?.id,
-    })
-
-    expect(answer.outcome).toBe('activated')
-    expect(await jobsOf(site)).toEqual([{ state: 'done', run_at: AT, failure: null, done: 1 }])
-  })
-
-  it('moves to the time it is scheduled again, and null cancels it with its alarm', async () => {
+  it('moves to the time it is scheduled again, and null cancels the one of the generation it names', async () => {
     const { world, id, site, generation, cron } = await scheduled('schedule-cancel')
     await world.approver.activateChangeset({ id, generation, publishAt: AT })
     const moved = await world.approver.activateChangeset({ id, generation, publishAt: LATER })
 
+    const stale = await world.approver.activateChangeset({
+      id,
+      generation: generation - 1,
+      publishAt: null,
+    })
     const cancelled = await world.approver.activateChangeset({ id, generation, publishAt: null })
     const none = await world.approver.activateChangeset({ id, generation, publishAt: null })
     world.time.set(LATER)
     const ran = await cron()
 
-    expect([cancelled.outcome, cancelled.job, none.job]).toEqual([
+    expect([stale.job, cancelled.outcome, cancelled.job, none.job]).toEqual([
+      null,
       'cancelled',
       { id: moved.job?.id, runAt: LATER },
       null,
@@ -346,7 +335,6 @@ describe('a scheduled activation of a ChangeSet', () => {
       { state: 'cancelled', run_at: LATER, failure: null, done: 0 },
     ])
     expect([ran, (await world.writer.getChangeset({ id })).scheduled]).toEqual([0, null])
-    if (ON_SITE) expect(await alarmOf(site)).toBeNull()
   })
 
   it('activates now with a time that has passed', async () => {

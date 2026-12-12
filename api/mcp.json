@@ -124,7 +124,7 @@
                 "type": "null"
               }
             ],
-            "description": "Activate at this time instead of now: it is checked and planned now, and runs within a minute of the time in your name; it fails if the ChangeSet or what the site publishes moves before. A time that has passed activates now; scheduling again moves it; null cancels it."
+            "description": "Activate at this time instead of now: it is checked now, and within a minute of the time it is planned and checked again with the contracts of then, in your name; it fails if the ChangeSet or what the site publishes moves before, or a contract fails then. A time that has passed activates now; scheduling again moves it; null cancels the one scheduled for this generation."
           }
         },
         "required": ["id", "generation"],

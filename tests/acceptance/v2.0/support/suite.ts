@@ -161,47 +161,54 @@ export function changesetSuite(store: Store): void {
     })
   })
 
+  async function stricterBlog() {
+    const structure = await site.agent.call('get_structure', {})
+    const version = Number(structure.output['version'])
+    const blog = field(structure.output, 'definition', 'collections', 'blog')
+    if (!isRecord(blog) || !isRecord(blog['schema']))
+      throw new Error(`no blog: ${JSON.stringify(structure.output).slice(0, 600)}`)
+    const schema = blog['schema']
+    const strict = {
+      ...blog,
+      schema: {
+        ...schema,
+        properties: {
+          ...(isRecord(schema['properties']) ? schema['properties'] : {}),
+          subtitle: { type: 'string', minLength: 1 },
+        },
+        required: [...(Array.isArray(schema['required']) ? schema['required'] : []), 'subtitle'],
+      },
+    }
+    const setCollection = async (collection: unknown, at: number) => {
+      const asked = await site.agent.call('set_collection', {
+        version: at,
+        name: 'blog',
+        collection,
+      })
+      return asked.output['outcome'] === 'needs_confirmation'
+        ? site.agent.call('set_collection', {
+            version: at,
+            name: 'blog',
+            collection,
+            confirm: true,
+          })
+        : asked
+    }
+    expectOutcome(await setCollection(strict, version), 'updated')
+    return async () => {
+      expectOutcome(await setCollection(blog, version + 1), 'updated')
+    }
+  }
+
   describe(`AC-2.0-3: a broken contract blocks the activation (${store})`, () => {
     it('answers blocked for an approved ChangeSet whose contracts fail now, and writes nothing', async () => {
       const generation = await approve()
-      const structure = await site.agent.call('get_structure', {})
-      const version = Number(structure.output['version'])
-      const blog = field(structure.output, 'definition', 'collections', 'blog')
-      if (!isRecord(blog) || !isRecord(blog['schema']))
-        throw new Error(`no blog: ${JSON.stringify(structure.output).slice(0, 600)}`)
-      const schema = blog['schema']
-      const strict = {
-        ...blog,
-        schema: {
-          ...schema,
-          properties: {
-            ...(isRecord(schema['properties']) ? schema['properties'] : {}),
-            subtitle: { type: 'string', minLength: 1 },
-          },
-          required: [...(Array.isArray(schema['required']) ? schema['required'] : []), 'subtitle'],
-        },
-      }
-      const setCollection = async (collection: unknown, at: number) => {
-        const asked = await site.agent.call('set_collection', {
-          version: at,
-          name: 'blog',
-          collection,
-        })
-        return asked.output['outcome'] === 'needs_confirmation'
-          ? site.agent.call('set_collection', {
-              version: at,
-              name: 'blog',
-              collection,
-              confirm: true,
-            })
-          : asked
-      }
-      expectOutcome(await setCollection(strict, version), 'updated')
+      const restore = await stricterBlog()
       const before = await site.published()
 
       const blocked = await site.person.call('activate_changeset', { id: changeset, generation })
       const after = await site.published()
-      expectOutcome(await setCollection(blog, version + 1), 'updated')
+      await restore()
       const approval = field(await read(), 'approval', 'status')
 
       expect([blocked['outcome'], blocked['status']]).toEqual(['blocked', 200])
@@ -209,6 +216,34 @@ export function changesetSuite(store: Store): void {
       expect(field(await read(), 'changeset', 'status')).toBe('open')
       expect(after).toBe(before)
       expect(approval).toBe('valid')
+    })
+  })
+
+  describe(`AC-2.0-12: a scheduled activation checks the contracts of its time, as one now does (${store})`, () => {
+    it('fails as blocked when its time comes under a contract that fails then, and writes nothing', async () => {
+      const generation = Number(field(await read(), 'changeset', 'generation'))
+      const scheduled = await site.person.call('activate_changeset', {
+        id: changeset,
+        generation,
+        publishAt: new Date(Date.now() + 1500).toISOString(),
+      })
+      const restore = await stricterBlog()
+      const before = await site.published()
+
+      await new Promise((resolve) => setTimeout(resolve, 1600))
+      await cron(server)
+      const runs = await eventually(
+        () => scheduledRuns(server, changeset),
+        (rows) => rows.length > 0,
+      )
+      const after = await site.published()
+      await restore()
+
+      expect(scheduled['outcome']).toBe('scheduled')
+      expect(runs).toEqual([['failed', 'blocked']])
+      expect(field(await read(), 'scheduled')).toBeNull()
+      expect(field(await read(), 'changeset', 'status')).toBe('open')
+      expect(after).toBe(before)
     })
   })
 
@@ -273,12 +308,15 @@ export function changesetSuite(store: Store): void {
       )
       const runs = await eventually(
         () => scheduledRuns(server, changeset),
-        (rows) => rows.length > 0,
+        (rows) => rows.length > 1,
       )
 
       expect(scheduled['outcome']).toBe('scheduled')
       expect(waiting).toBeNull()
-      expect(runs).toEqual([['failed', 'production_moved']])
+      expect(runs).toEqual([
+        ['failed', 'blocked'],
+        ['failed', 'production_moved'],
+      ])
       expect(field(await read(), 'changeset', 'status')).toBe('open')
       expect(await site.published()).toBe(before)
     })

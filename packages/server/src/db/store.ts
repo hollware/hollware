@@ -86,13 +86,13 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     rollbackOf: (site, key) => releases.rollbackOf(database, site, key),
     scheduleActivation: (site, job) =>
       activationJobs.scheduleActivation(database, clock, site, job),
-    cancelActivation: (site, changeset) =>
-      activationJobs.cancelActivation(database, clock, site, changeset),
+    cancelActivation: (site, changeset, generation) =>
+      activationJobs.cancelActivation(database, clock, site, changeset, generation),
     scheduledActivation: (site, changeset) =>
       activationJobs.scheduledActivation(database, site, changeset),
-    nextActivationAt: (site) => activationJobs.nextActivationAt(database, site),
-    runDueActivations: (site, now, activators) =>
-      activationJobs.runDueActivations(database, clock, site, now, activators),
+    dueActivations: (site, now) => activationJobs.dueActivations(database, site, now),
+    failActivation: (site, id, failure) =>
+      activationJobs.failActivation(database, clock, site, id, failure),
     findChangesetReview: (site, id) => changesetReviews.findChangesetReview(database, site, id),
     pendingChangesetReview: (site, changeset) =>
       changesetReviews.pendingChangesetReview(database, site, changeset),

@@ -1,5 +1,6 @@
-import { systemActor, type AuditActor, type AuditLog, type AuditSite } from '../audit/log.ts'
+import { systemActor, type AuditActor, type AuditLog } from '../audit/log.ts'
 import type { ResolvedSite, Scope } from '@hollware/core'
+import { runScheduledActivation } from '../ops/changeset-activate.ts'
 import type { Handlers } from '../ops/types.ts'
 import type { Principal } from '../auth/types.ts'
 import type { Actor, Clock, ContentStore } from '../ports.ts'
@@ -181,40 +182,59 @@ export async function runDueUnpublishes(input: {
 }
 
 export async function runDueActivations(input: {
-  readonly site: AuditSite
-  readonly store: Pick<ContentStore, 'runDueActivations'>
+  readonly site: ResolvedSite
+  readonly store: ContentStore
   readonly clock: Clock
   readonly activators: () => Promise<readonly string[]>
   readonly log: (entry: object) => void
   readonly audit?: (actor: AuditActor, requestId: string) => AuditLog
 }): Promise<number> {
-  const { site, log } = input
-  const runs = await input.store.runDueActivations(
-    site.key,
-    input.clock.now().toISOString(),
-    await input.activators(),
-  )
-  for (const run of runs) {
+  const { site, store, clock, log } = input
+  const due = await store.dueActivations(site.key, clock.now().toISOString())
+  if (due.length === 0) return 0
+  const activators = await input.activators()
+  let activated = 0
+  for (const job of due) {
     const requestId = `cron_${crypto.randomUUID()}`
-    await input.audit?.(systemActor(run.actor.userId), requestId).write(site, {
+    const run = activators.includes(job.actor.userId)
+      ? await runScheduledActivation(
+          {
+            site,
+            principal: principalOf(job.actor, site.key, ['content:publish']),
+            view: 'head',
+            store,
+            clock,
+            client: job.actor.meta,
+            requestId,
+          },
+          job,
+        )
+      : {
+          release: null,
+          failure: 'forbidden',
+          ran: await store.failActivation(site.key, job.id, 'forbidden'),
+        }
+    if (!run.ran) continue
+    if (run.release !== null) activated += 1
+    await input.audit?.(systemActor(job.actor.userId), requestId).write(site, {
       action: 'schedule.activate',
       outcome: run.release === null ? 'failed' : 'ok',
       errorCode: run.failure,
-      target: { type: 'changeset', id: run.changeset },
+      target: { type: 'changeset', id: job.changeset },
       detail: {
-        runAt: run.runAt,
-        job: run.id,
+        runAt: job.runAt,
+        job: job.id,
         release: run.release,
-        scheduledBy: { kind: run.actor.kind, tokenId: run.actor.tokenId },
+        scheduledBy: { kind: job.actor.kind, tokenId: job.actor.tokenId },
       },
     })
     log({
       kind: 'schedule_activation',
       requestId,
-      changeset: run.changeset,
-      runAt: run.runAt,
+      changeset: job.changeset,
+      runAt: job.runAt,
       outcome: run.failure ?? 'activated',
     })
   }
-  return runs.filter((run) => run.release !== null).length
+  return activated
 }
