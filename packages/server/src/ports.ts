@@ -10,8 +10,20 @@ import type {
   Verdict,
 } from '@hollware/core'
 
-/** Which revision a read returns: the latest one (MCP) or the published one (RPC). */
-export type View = 'head' | 'published'
+/**
+ * What a ChangeSet would publish: the published site with its items over it. An item shows its own
+ * revision, or the published one, or the latest one of an entry never published; at the place the
+ * item moves it to. An entry the ChangeSet unpublishes is not there.
+ */
+export interface CandidateView {
+  readonly changeset: string
+}
+
+/**
+ * Which revision a read returns: the latest one (MCP), the published one (RPC), or the one of a
+ * ChangeSet's candidate (a preview).
+ */
+export type View = 'head' | 'published' | CandidateView
 
 /** Who wrote a revision or a publication. */
 export interface Actor {
@@ -200,6 +212,11 @@ export interface ListQuery {
   readonly trashed?: boolean
   readonly changedSince?: string
   readonly view: View
+  /**
+   * The field of the frontmatter that orders the collection (`sortBy`), or `null`: a candidate
+   * orders a revision of its own by it, as a publication would.
+   */
+  readonly sortField?: string | null
   readonly limit: number
   /** The `nextCursor` of the previous page. */
   readonly cursor?: string

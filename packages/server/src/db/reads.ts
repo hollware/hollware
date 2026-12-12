@@ -42,12 +42,59 @@ import {
 
 const publishedOnly = sql`${entries.status} = 'published'`
 
+function changesetOf(view: View): string | null {
+  return typeof view === 'string' ? null : view.changeset
+}
+
+const candidateRevision = sql<string>`coalesce(${changesetItems.revisionId}, ${entries.publishedRev}, ${entries.headRev})`
+
+function columnsOf(view: View) {
+  if (changesetOf(view) === null) {
+    return {
+      slug: sql<string>`${entries.slug}`,
+      slugPath: sql<string>`${entries.slugPath}`,
+      position: sql<number | null>`${entries.position}`,
+    }
+  }
+  return {
+    slug: sql<string>`coalesce(${changesetItems.slug}, ${entries.slug})`,
+    slugPath: sql<string>`coalesce(${changesetItems.slugPath}, ${entries.slugPath})`,
+    position: sql<
+      number | null
+    >`case when ${changesetItems.slugPath} is null or ${changesetItems.parentId} is ${entries.parentId} then ${entries.position} end`,
+  }
+}
+
+function entryFieldsOf(view: View) {
+  const columns = columnsOf(view)
+  return {
+    ...entryFields,
+    slug: columns.slug,
+    slugPath: columns.slugPath,
+    position: columns.position,
+    status: changesetOf(view) === null ? sql<string>`${entries.status}` : sql<string>`'published'`,
+  }
+}
+
 function revisionOf(view: View) {
-  const revisionId = view === 'head' ? entries.headRev : entries.publishedRev
+  const revisionId =
+    changesetOf(view) !== null
+      ? candidateRevision
+      : view === 'head'
+        ? entries.headRev
+        : entries.publishedRev
   return and(eq(revisions.id, revisionId), eq(revisions.siteId, entries.siteId))
 }
 
 function viewWhere(view: View, conditions: readonly (SQL | undefined)[], trashed = false) {
+  const changeset = changesetOf(view)
+  if (changeset !== null) {
+    return and(
+      ...conditions,
+      isNull(entries.deletedAt),
+      sql`case when ${changesetItems.id} is null then ${publishedOnly} else not ${changesetItems.unpublish} end`,
+    )
+  }
   if (view === 'published') return and(...conditions, publishedOnly, isNull(entries.changesetId))
   return and(
     ...conditions,
@@ -56,10 +103,23 @@ function viewWhere(view: View, conditions: readonly (SQL | undefined)[], trashed
   )
 }
 
+function sortKeyOf(view: View, sortField: string | null) {
+  if (changesetOf(view) === null) return sql<string | null>`${entries.publishedSortKey}`
+  const field = `$."${sortField}"`
+  const own =
+    sortField === null
+      ? sql`null`
+      : sql`case when json_type(${revisions.frontmatter}, ${field}) = 'text' then json_extract(${revisions.frontmatter}, ${field}) end`
+  return sql<string>`coalesce(case when ${changesetItems.revisionId} is null then ${entries.publishedSortKey} else ${own} end, ${entries.publishedAt}, '~')`
+}
+
 function viewQuery(db: Db, view: View, conditions: readonly (SQL | undefined)[]) {
-  return db
-    .select({ entry: entryFields, revision: revisionFields, tags: tagsOf(revisions) })
+  const changeset = changesetOf(view)
+  const query = db
+    .select({ entry: entryFieldsOf(view), revision: revisionFields, tags: tagsOf(revisions) })
     .from(entries)
+    .$dynamic()
+  return (changeset === null ? query : query.leftJoin(changesetItems, itemJoin(changeset)))
     .innerJoin(revisions, revisionOf(view))
     .where(viewWhere(view, conditions))
 }
@@ -75,15 +135,19 @@ function summaryQuery(
   view: View,
   conditions: readonly (SQL | undefined)[],
   trashed = false,
+  sortField: string | null = null,
 ) {
-  return db
+  const changeset = changesetOf(view)
+  const query = db
     .select({
-      entry: entryFields,
+      entry: entryFieldsOf(view),
       revision: revisionSummaryFields,
       tags: tagsOf(revisions),
-      sortKey: entries.publishedSortKey,
+      sortKey: sortKeyOf(view, sortField),
     })
     .from(entries)
+    .$dynamic()
+  return (changeset === null ? query : query.leftJoin(changesetItems, itemJoin(changeset)))
     .innerJoin(revisions, revisionOf(view))
     .where(viewWhere(view, conditions, trashed))
 }
@@ -104,7 +168,7 @@ export async function findEntry(
     eq(entries.siteId, site),
     eq(entries.collection, ref.collection),
     eq(entries.locale, ref.locale),
-    eq(entries.slug, ref.slug),
+    eq(columnsOf(view).slug, ref.slug),
   ]).limit(1)
   return row === undefined ? null : toEntryView(row)
 }
@@ -146,7 +210,8 @@ export function listEntriesQuery(
   query: ListQuery,
   cursor: CursorPosition | null,
 ) {
-  const sortKey = query.view === 'head' ? entries.updatedAt : entries.publishedSortKey
+  const sortField = query.sortField ?? null
+  const sortKey = query.view === 'head' ? entries.updatedAt : sortKeyOf(query.view, sortField)
   return summaryQuery(
     db,
     query.view,
@@ -168,6 +233,7 @@ export function listEntriesQuery(
         : sql`(${sortKey}, ${entries.id}) < (${cursor.key}, ${cursor.id})`,
     ],
     query.trashed === true,
+    sortField,
   )
     .orderBy(desc(sortKey), desc(entries.id))
     .limit(query.limit + 1)
@@ -279,7 +345,7 @@ export async function summariesBySlug(
     eq(entries.siteId, site),
     eq(entries.collection, ref.collection),
     eq(entries.locale, ref.locale),
-    inArray(entries.slug, [...slugs]),
+    inArray(columnsOf(view).slug, [...slugs]),
   ])
   const bySlug = new Map(rows.map((row) => [row.entry.slug, toEntrySummaryView(row)]))
   return slugs.flatMap((slug) => {
@@ -364,7 +430,7 @@ export async function listEntries(
   }
   const cursor = query.cursor === undefined ? null : decodeCursor(query.cursor, query.view)
   if (
-    query.view === 'published' &&
+    query.view !== 'head' &&
     (query.trashed === true || (query.status !== undefined && query.status !== 'published'))
   ) {
     return { entries: [], nextCursor: null }

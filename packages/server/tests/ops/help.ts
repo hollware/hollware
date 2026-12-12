@@ -26,11 +26,21 @@ const flat = defineCollection({
   routes: { es: '/notas/:slug/', en: '/en/notes/:slug/' },
 })
 
+const posts = defineCollection({
+  schema: z.looseObject({ title: z.string().min(1), date: z.iso.date() }),
+  routes: { es: '/blog/:slug/', en: '/en/blog/:slug/' },
+  sortBy: 'date',
+})
+
 export function helpSite(key: string): ResolvedSite {
   const site = resolveConfig(
     defineConfig({
       sites: {
-        [key]: { locales: ['es', 'en'], defaultLocale: 'es', collections: { help, notes: flat } },
+        [key]: {
+          locales: ['es', 'en'],
+          defaultLocale: 'es',
+          collections: { help, notes: flat, posts },
+        },
       },
     }),
   ).sites.get(key)

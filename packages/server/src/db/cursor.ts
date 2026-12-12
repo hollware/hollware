@@ -40,8 +40,12 @@ function parseJson(text: string): unknown {
   }
 }
 
+function tagOf(view: View): string {
+  return typeof view === 'string' ? view : `candidate:${view.changeset}`
+}
+
 export function encodeCursor(view: View, position: CursorPosition): string {
-  return encodeBase64Url(JSON.stringify({ v: view, k: position.key, i: position.id }))
+  return encodeBase64Url(JSON.stringify({ v: tagOf(view), k: position.key, i: position.id }))
 }
 
 export function decodeCursor(cursor: string, view: View): CursorPosition {
@@ -53,7 +57,7 @@ export function decodeCursor(cursor: string, view: View): CursorPosition {
     'v' in value &&
     'k' in value &&
     'i' in value &&
-    value.v === view &&
+    value.v === tagOf(view) &&
     typeof value.k === 'string' &&
     typeof value.i === 'string'
   ) {
