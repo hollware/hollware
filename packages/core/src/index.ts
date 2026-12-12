@@ -75,6 +75,20 @@ export {
   type SplitOptions,
 } from './sections/split.ts'
 export {
+  matchSections,
+  SECTION_AMBIGUITY,
+  SECTION_SIMILARITY,
+  sectionSimilarity,
+  type MatchSectionsOptions,
+  type NextSection,
+  type PriorSection,
+  type SectionAmbiguity,
+  type SectionMatch,
+  type SectionMatchProblem,
+  type SectionMatchResult,
+  type SectionPin,
+} from './sections/match.ts'
+export {
   BUILT_IN_CONTRACT_IDS,
   canonicalJson,
   CATALOG,
