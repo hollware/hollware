@@ -2,13 +2,7 @@ import { expect, it } from 'vite-plus/test'
 
 import { createApi } from '../app/lib/api.ts'
 import type { Auth } from '../app/lib/auth.ts'
-import {
-  embedOf,
-  isReadyMessage,
-  liveEntryMessage,
-  openPreview,
-  refreshOf,
-} from '../app/lib/site-preview.ts'
+import { embedOf, isReadyMessage, liveEntryMessage, openPreview } from '../app/lib/site-preview.ts'
 
 function world(answer: unknown, status = 200) {
   const sent: Array<{ url: string; method: string; body: string }> = []
@@ -36,52 +30,52 @@ function world(answer: unknown, status = 200) {
   return { api, sent, opened, open: (url: string) => void opened.push(url) }
 }
 
-it('opens the url the server made for the entry, and says so', async () => {
+it('opens the link preview_entry made for the entry, and says so', async () => {
   const { api, sent, opened, open } = world({
-    token: 'hw_prv_a.b',
+    outcome: 'ok',
     expiresAt: '2026-10-17T13:00:00.000Z',
-    url: 'https://site.example/blog/hello/?hollware-preview=hw_prv_a.b',
+    url: 'https://site.example/blog/hello/?hollware-preview=hw_pvt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
   })
 
   const result = await openPreview(api, 'ent_01', open)
 
   expect(result).toBe('opened')
-  expect(sent).toEqual([{ url: '/v1/admin/preview', method: 'POST', body: '{"entryId":"ent_01"}' }])
-  expect(opened).toEqual(['https://site.example/blog/hello/?hollware-preview=hw_prv_a.b'])
+  expect(sent).toEqual([{ url: '/v1/ops/preview_entry', method: 'POST', body: '{"id":"ent_01"}' }])
+  expect(opened).toEqual([
+    'https://site.example/blog/hello/?hollware-preview=hw_pvt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+  ])
 })
 
-it('opens nothing when the site has no page for the entry', async () => {
-  const { api, opened, open } = world({
-    token: 'hw_prv_a.b',
-    expiresAt: '2026-10-17T13:00:00.000Z',
-    url: null,
-  })
+it('opens nothing when the site has no page for the entry, and lets any other error through', async () => {
+  const noPage = world(
+    {
+      code: 'invalid_input',
+      message: 'The entry has no page on the site.',
+      fix: 'Give it a route.',
+    },
+    400,
+  )
+  const broken = world({ code: 'unavailable', message: 'No secret.', fix: 'Set it.' }, 503)
 
-  expect(await openPreview(api, 'ent_01', open)).toBe('no_url')
-  expect(opened).toEqual([])
+  expect(await openPreview(noPage.api, 'ent_01', noPage.open)).toBe('no_url')
+  expect(noPage.opened).toEqual([])
+  await expect(openPreview(broken.api, 'ent_01', broken.open)).rejects.toThrow('No secret.')
 })
 
 const LINK = {
-  token: 'hw_prv_a.b',
   expiresAt: '2026-10-17T13:00:00.000Z',
-  url: 'https://site.example/blog/hello/?hollware-preview=hw_prv_a.b',
-  embedUrl: 'https://site.example/_hollware/preview/hw_prv_a.b',
+  url: 'https://site.example/blog/hello/?hollware-preview=hw_pvt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+  embedUrl:
+    'https://site.example/_hollware/preview/hw_pvt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
 }
-
-it('reloads the same page after a save while the link has five minutes or more left', () => {
-  expect(refreshOf(LINK, Date.parse('2026-10-17T12:55:00.000Z'))).toBe('reload')
-  expect(refreshOf(LINK, Date.parse('2026-10-17T12:55:00.001Z'))).toBe('renew')
-  expect(refreshOf(null, Date.parse('2026-10-17T12:00:00.000Z'))).toBe('renew')
-  expect(refreshOf({ ...LINK, expiresAt: 'soon' }, 0)).toBe('renew')
-})
 
 it('frames the page of the site in a sandbox that keeps the origin of the site, never of the admin', () => {
   expect(embedOf(LINK, 'https://cms.example')).toEqual({
-    src: 'https://site.example/_hollware/preview/hw_prv_a.b',
+    src: 'https://site.example/_hollware/preview/hw_pvt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     sandbox: 'allow-scripts allow-forms allow-popups allow-same-origin',
   })
   expect(embedOf(LINK, 'https://site.example')).toEqual({
-    src: 'https://site.example/_hollware/preview/hw_prv_a.b',
+    src: 'https://site.example/_hollware/preview/hw_pvt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     sandbox: 'allow-scripts allow-forms allow-popups',
   })
 })
@@ -89,7 +83,7 @@ it('frames the page of the site in a sandbox that keeps the origin of the site, 
 it('frames nothing without a page to show, or with a url that is no web page', () => {
   expect(embedOf({ ...LINK, embedUrl: null }, 'https://cms.example')).toBeNull()
   expect(
-    embedOf({ token: 't', expiresAt: LINK.expiresAt, url: null }, 'https://cms.example'),
+    embedOf({ expiresAt: LINK.expiresAt, url: null, embedUrl: null }, 'https://cms.example'),
   ).toBeNull()
   expect(embedOf(null, 'https://cms.example')).toBeNull()
   expect(embedOf({ ...LINK, embedUrl: 'javascript:alert(1)' }, 'https://cms.example')).toBeNull()

@@ -400,7 +400,10 @@ test('AC-0.3-2: an author publishes through review, and the owner approves it', 
     'window.open = (url) => { document.body.dataset.opened = String(url); return null }',
   )
   await review.getByRole('button', { name: 'Open on the site' }).click()
-  await expect(owner.locator('body')).toHaveAttribute('data-opened', /\?hollware-preview=hw_prv_/)
+  await expect(owner.locator('body')).toHaveAttribute(
+    'data-opened',
+    /\?hollware-preview=hw_pvt_[0-9a-z]{52}$/,
+  )
   await review.getByRole('tab', { name: 'Changes' }).click()
   await owner.getByRole('textbox', { name: 'Comment', exact: true }).fill('The title reads well.')
   await owner.getByRole('button', { name: 'Comment', exact: true }).click()

@@ -1113,6 +1113,7 @@ export const es: Messages = {
       create_changeset: 'Abrió un ChangeSet',
       abandon_changeset: 'Abandonó un ChangeSet',
       preview_changeset: 'Creó un enlace de vista previa de un ChangeSet',
+      preview_entry: 'Creó un enlace de vista previa del borrador de una entrada',
       delete_entry: 'Movió una entrada a la papelera',
       restore_entry: 'Restauró una entrada de la papelera',
       restore_revision: 'Volvió a una revisión anterior de una entrada',

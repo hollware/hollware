@@ -1,4 +1,4 @@
-import { previewTokenFromCookie } from '@hollware/client'
+import { embeddedPreviewSession, previewTokenFromCookie } from '@hollware/client'
 import type { ServerResponse } from 'node:http'
 import { defineNitroPlugin, useRuntimeConfig } from 'nitropack/runtime'
 import { removeResponseHeader, setResponseHeader, type H3Event } from 'h3'
@@ -21,12 +21,16 @@ function withAncestors(policy: unknown, ancestors: string): string[] {
   return policies.includes(ancestors) ? policies : [...policies, ancestors]
 }
 
-function holdEmbeddedHeaders(response: ServerResponse, ancestors: string | null) {
+function holdEmbeddedHeaders(
+  response: ServerResponse,
+  ancestors: string | null,
+  cacheControl: string,
+) {
   function settle() {
     if (response.headersSent) return
     response.removeHeader('x-frame-options')
     for (const name of UNCACHED) response.removeHeader(name)
-    response.setHeader('cache-control', 'no-store')
+    response.setHeader('cache-control', cacheControl)
     response.setHeader('referrer-policy', 'no-referrer')
     if (ancestors !== null) {
       response.setHeader(
@@ -49,8 +53,12 @@ function holdEmbeddedHeaders(response: ServerResponse, ancestors: string | null)
 
 export default defineNitroPlugin((nitroApp) => {
   nitroApp.hooks.hook('request', (event) => {
-    if (embedPreviewRequest(event.node.req.headers, requestUrl(event))) {
-      holdEmbeddedHeaders(event.node.res, embedFrameAncestors(hollwareUrl(event)))
+    const url = requestUrl(event)
+    const ancestors = () => embedFrameAncestors(hollwareUrl(event))
+    if (embeddedPreviewSession(url) !== undefined) {
+      holdEmbeddedHeaders(event.node.res, ancestors(), 'private, no-store')
+    } else if (embedPreviewRequest(event.node.req.headers, url)) {
+      holdEmbeddedHeaders(event.node.res, ancestors(), 'no-store')
     }
     markPreviewRequest(event.node.req.headers)
   })

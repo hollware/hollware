@@ -83,6 +83,7 @@ export {
   hollwarePreviewBinding,
   isPreviewTicket,
   LOCAL_PREVIEW_COOKIE,
+  embeddedPreviewSession,
   previewSessionOf,
   type HollwarePreviewReader,
   type PreviewScope,

@@ -201,7 +201,10 @@ export interface PreviewScope {
 export interface PreviewSession {
   readonly session: string
   readonly expiresAt: string
-  readonly changeset: string
+  /** The ChangeSet it shows, or `null` when it shows the draft of one entry. */
+  readonly changeset: string | null
+  /** The entry whose draft it shows, or `null` for a ChangeSet. */
+  readonly entry: string | null
 }
 
 /**

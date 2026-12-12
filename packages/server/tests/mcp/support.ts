@@ -628,6 +628,14 @@ export const CANNED: Canned = {
     },
     not_found: { outcome: 'not_found' },
   },
+  preview_entry: {
+    ok: {
+      outcome: 'ok',
+      url: 'https://example.com/blog/hello/?hollware-preview=hw_pvt_0000000000000000000000000000000000000000000000000000',
+      expiresAt: '2026-12-11T10:15:00.000Z',
+    },
+    not_found: { outcome: 'not_found' },
+  },
   preview_changeset: {
     ok: {
       outcome: 'ok',
@@ -762,6 +770,7 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     list_changesets: {},
     abandon_changeset: { id: CHANGESET_ID },
     preview_changeset: { id: CHANGESET_ID },
+    preview_entry: { id: ENTRY_ID },
     list_redirects: {},
     get_revision: { id: REVISION_ID },
     restore_revision: { id: ENTRY_ID, version: 1, revision: REVISION_ID },
@@ -962,6 +971,11 @@ export function fakeHandlers(
       'preview_changeset',
       overrides.preview_changeset ??
         (async () => pick(CANNED.preview_changeset, outcomes.preview_changeset ?? 'ok')),
+    ),
+    preview_entry: record(
+      'preview_entry',
+      overrides.preview_entry ??
+        (async () => pick(CANNED.preview_entry, outcomes.preview_entry ?? 'ok')),
     ),
     list_backups: record(
       'list_backups',

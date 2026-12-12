@@ -48,6 +48,7 @@ describe('operation specs', () => {
       'make_webhook_secret',
       'move_entry',
       'preview_changeset',
+      'preview_entry',
       'publish',
       'reject_review',
       'request_changes',
@@ -223,6 +224,12 @@ describe('operation specs', () => {
         scopes: ['content:read'],
         outcomes: ['ok', 'not_open', 'not_found'],
         errors: ['not_open', 'not_found'],
+      },
+      preview_entry: {
+        effect: 'write',
+        scopes: ['content:read'],
+        outcomes: ['ok', 'not_found'],
+        errors: ['not_found'],
       },
       list_redirects: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
       create_changeset: {

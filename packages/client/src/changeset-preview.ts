@@ -1,4 +1,9 @@
-import { PREVIEW_COOKIE, PREVIEW_QUERY_PARAM } from '@hollware/core'
+import {
+  PREVIEW_COOKIE,
+  PREVIEW_EMBED_PARAM,
+  PREVIEW_QUERY_PARAM,
+  PREVIEW_SESSION_PARAM,
+} from '@hollware/core'
 import type { HollwareReader } from './index.ts'
 import { isPreviewRefusal, isSecureRequest } from './preview.ts'
 
@@ -13,7 +18,10 @@ export interface PreviewScope {
 export interface PreviewSession {
   readonly session: string
   readonly expiresAt: string
-  readonly changeset: string
+  /** The ChangeSet it shows, or `null` when it shows the draft of one entry. */
+  readonly changeset: string | null
+  /** The entry whose draft it shows, or `null` for a ChangeSet. */
+  readonly entry: string | null
 }
 
 type Scoped<Read> = Read extends (site: string, ...rest: infer Rest) => infer Answer
@@ -65,8 +73,28 @@ function cookieName(url: URL): string {
   return isSecureRequest(url) ? PREVIEW_COOKIE : LOCAL_PREVIEW_COOKIE
 }
 
-/** The session of the preview of a ChangeSet that the request's cookie holds, or `undefined`. */
+function isEmbedded(url: URL): boolean {
+  return url.searchParams.get(PREVIEW_EMBED_PARAM) === '1'
+}
+
+/**
+ * The session of a preview in the admin's frame, `?hollware-session=hw_pvs_…&hollware-embed=1`,
+ * or `undefined`: the page renders with it for that request only.
+ */
+export function embeddedPreviewSession(url: URL | string): string | undefined {
+  const at = typeof url === 'string' ? new URL(url) : url
+  if (!isEmbedded(at)) return undefined
+  const session = at.searchParams.get(PREVIEW_SESSION_PARAM)
+  return session !== null && SESSION_SHAPE.test(session) ? session : undefined
+}
+
+/**
+ * The session of the preview a request is in: the one of the admin's frame in its URL, or the one
+ * its cookie holds, or `undefined`.
+ */
 export function previewSessionOf(request: Request): string | undefined {
+  const embedded = embeddedPreviewSession(request.url)
+  if (embedded !== undefined) return embedded
   const header = request.headers.get('cookie')
   if (header === null) return undefined
   const name = cookieName(new URL(request.url))
@@ -136,7 +164,10 @@ function page(status: number, body: string, headers: Array<[string, string]> = [
  * prefetch that only GETs never uses it up. The POST, from the same origin, exchanges the ticket
  * for a session with Hollware, once, and answers `303` to the same URL without it, with the
  * session in the cookie `__Host-hollware-changeset` until it expires. A link Hollware refuses
- * answers `403` and ends any preview. Every answer is `private, no-store`, with no referrer.
+ * answers `403` and ends any preview. With `hollware-embed=1`, the link of the admin's frame,
+ * the POST needs no origin and sets no cookie: the `303` carries the session in
+ * `hollware-session`, for the page in the frame only. Every answer is `private, no-store`, with no
+ * referrer.
  */
 export async function changesetPreviewResponse(
   request: Request,
@@ -152,11 +183,20 @@ export async function changesetPreviewResponse(
     )
   }
   if (request.method !== 'POST') return null
-  if (request.headers.get('origin') !== url.origin) {
+  const embedded = isEmbedded(url)
+  if (!embedded && request.headers.get('origin') !== url.origin) {
     return page(403, '<p>Open the preview link itself, in the browser that will look at it.</p>')
   }
   try {
     const opened = await options.preview.redeem(options.site, ticket, url.origin)
+    if (embedded) {
+      const framed = new URL(withoutTicket(url), url)
+      framed.searchParams.set(PREVIEW_SESSION_PARAM, opened.session)
+      return new Response(null, {
+        status: 303,
+        headers: [...PRIVATE, ['location', `${framed.pathname}${framed.search}`]],
+      })
+    }
     const seconds = Math.max(0, Math.floor((Date.parse(opened.expiresAt) - Date.now()) / 1000))
     return new Response(null, {
       status: 303,

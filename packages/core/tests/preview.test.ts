@@ -104,8 +104,7 @@ describe('preview sessions of a ChangeSet', () => {
       await makePreviewSession({
         secret: SECRET,
         site: SITE,
-        changeset: 'chs_01',
-        generation: 4,
+        target: { changeset: 'chs_01', generation: 4 },
         origin: 'https://example.com',
         now: NOW,
       }),
@@ -115,8 +114,7 @@ describe('preview sessions of a ChangeSet', () => {
   it('name their ChangeSet, generation and origin until the second they expire', async () => {
     expect(await session(SESSION, new Date(1_760_003_599_000))).toEqual({
       ok: true,
-      changeset: 'chs_01',
-      generation: 4,
+      target: { changeset: 'chs_01', generation: 4 },
       origin: 'https://example.com',
       expiresAt: '2025-10-09T09:53:20.000Z',
     })
@@ -133,5 +131,28 @@ describe('preview sessions of a ChangeSet', () => {
     expect(await session(token)).toEqual({ ok: false, reason: 'signature' })
     expect(await session(TOKEN)).toEqual({ ok: false, reason: 'malformed' })
     expect(await session(SESSION, NOW, SITE, null)).toEqual({ ok: false, reason: 'no_secret' })
+  })
+})
+
+describe('preview sessions of the draft of an entry', () => {
+  const ENTRY_SESSION =
+    'hw_pvs_eyJzIjoicGxheWdyb3VuZCIsImUiOiJlbnRfMDEiLCJvIjoiaHR0cHM6Ly9leGFtcGxlLmNvbSIsIngiOjE3NjAwMDM2MDB9.hLU_2D3blntrFVijvYOllxQqVdkscXDkx6UJLj4aUmY'
+
+  it('name the entry, and no ChangeSet', async () => {
+    expect(
+      await makePreviewSession({
+        secret: SECRET,
+        site: SITE,
+        target: { entry: 'ent_01' },
+        origin: 'https://example.com',
+        now: NOW,
+      }),
+    ).toEqual({ session: ENTRY_SESSION, expiresAt: '2025-10-09T09:53:20.000Z' })
+    expect(await session(ENTRY_SESSION)).toEqual({
+      ok: true,
+      target: { entry: 'ent_01' },
+      origin: 'https://example.com',
+      expiresAt: '2025-10-09T09:53:20.000Z',
+    })
   })
 })

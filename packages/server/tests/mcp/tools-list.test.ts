@@ -38,6 +38,7 @@ const WRITER_TOOLS = [
   'list_revisions',
   'move_entry',
   'preview_changeset',
+  'preview_entry',
   'publish',
   'request_review',
   'restore_entry',
@@ -119,6 +120,7 @@ const TOOLS = [
   { name: 'make_webhook_secret', title: 'Make the secret of a webhook', annotations: CHANGE },
   { name: 'move_entry', title: 'Move an entry', annotations: CHANGE },
   { name: 'preview_changeset', title: 'Preview a ChangeSet', annotations: CHANGE },
+  { name: 'preview_entry', title: 'Preview the draft of an entry', annotations: CHANGE },
   { name: 'publish', title: 'Publish an entry', annotations: CHANGE },
   { name: 'reject_review', title: 'Reject a review', annotations: CHANGE },
   { name: 'request_changes', title: 'Ask for changes', annotations: CHANGE },
@@ -175,6 +177,7 @@ const OUTCOMES: Record<string, string[]> = {
   list_revisions: ['ok', 'not_found'],
   move_entry: ['moved', 'unchanged', 'taken', 'invalid_parent', 'conflict', 'not_found'],
   preview_changeset: ['ok', 'not_open', 'not_found'],
+  preview_entry: ['ok', 'not_found'],
   list_redirects: ['ok'],
   schedule_unpublish: [
     'scheduled',
@@ -338,7 +341,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(46)
+      expect(whole).toHaveLength(47)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -392,9 +395,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(92)
+    expect(converters).toHaveLength(94)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 92 }, () => 1),
+      Array.from({ length: 94 }, () => 1),
     )
   })
 })
@@ -434,6 +437,7 @@ describe('the tool table', () => {
       'make_webhook_secret',
       'move_entry',
       'preview_changeset',
+      'preview_entry',
       'publish',
       'reject_review',
       'request_changes',

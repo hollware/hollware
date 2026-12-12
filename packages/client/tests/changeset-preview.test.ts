@@ -260,6 +260,55 @@ describe('changesetPreviewResponse', () => {
   })
 })
 
+describe('a preview opened in the frame of the admin', () => {
+  const FRAMED = `${SITE}/blog/a?hollware-embed=1&hollware-session=${SESSION}`
+
+  it('redeems a POST with no origin, sets no cookie, and carries the session in the URL of the 303', async () => {
+    const expiresAt = new Date(Date.now() + 3_600_000).toISOString()
+    const { calls, preview } = fakes(async () => ({ session: SESSION, expiresAt, entry: 'ent_1' }))
+
+    const answer = await changesetPreviewResponse(
+      new Request(`${SITE}/blog/a?hollware-preview=${TICKET}&hollware-embed=1`, {
+        method: 'POST',
+        headers: { origin: 'null' },
+      }),
+      { site: 's', preview },
+    )
+
+    expect(calls).toEqual([['redeem', 's', TICKET, SITE]])
+    expect([answer?.status, answer?.headers.get('location')]).toEqual([
+      303,
+      `/blog/a?hollware-embed=1&hollware-session=${SESSION}`,
+    ])
+    expect(answer?.headers.get('set-cookie')).toBeNull()
+    expect(answer?.headers.get('referrer-policy')).toBe('no-referrer')
+  })
+
+  it('reads the session of the URL only with hollware-embed=1, before any cookie', async () => {
+    const { calls, reader, preview } = fakes()
+    const hollware = createHollware({ site: 's', reader, preview: () => preview })
+
+    await hollware
+      .forRequest(visitor(FRAMED, '__Host-hollware-changeset=hw_pvs_CCCC.DDDD'))
+      .listEntries('blog')
+    await hollware
+      .forRequest(visitor(`${SITE}/blog/a?hollware-session=${SESSION}`))
+      .listEntries('blog')
+
+    expect(calls).toEqual([
+      ['listEntries', { site: 's', session: SESSION, origin: SITE }, 'blog', {}],
+      ['published.listEntries', 's', 'blog', {}],
+    ])
+  })
+
+  it('answers a page that leaks no referrer', () => {
+    expect([...previewHeaders(visitor(FRAMED))]).toEqual([
+      ['cache-control', 'private, no-store'],
+      ['referrer-policy', 'no-referrer'],
+    ])
+  })
+})
+
 describe('the headers of a page in the preview of a ChangeSet', () => {
   it('are private and no-store, and clear the cookie once Hollware refuses the session', () => {
     const request = visitor(`${SITE}/`, `__Host-hollware-changeset=${SESSION}`)

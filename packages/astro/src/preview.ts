@@ -1,6 +1,7 @@
 import { PREVIEW_QUERY_PARAM } from '@hollware/core'
 import {
   changesetPreviewResponse,
+  embeddedPreviewSession,
   isPreviewTicket,
   clearedSessionCookie,
   previewSessionOf,
@@ -100,6 +101,9 @@ export function hollwarePreview(options?: HollwarePreviewOptions): MiddlewareHan
     if (session !== undefined) {
       const answer = new Response(response.body, response)
       answer.headers.set('cache-control', 'private, no-store')
+      if (embeddedPreviewSession(url) !== undefined) {
+        answer.headers.set('referrer-policy', 'no-referrer')
+      }
       if (slot.hollwarePreviewRefused) {
         answer.headers.append('set-cookie', clearedSessionCookie(url))
       }

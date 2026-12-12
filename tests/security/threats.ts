@@ -1908,4 +1908,30 @@ export const THREATS: readonly Threat[] = [
       },
     ],
   },
+  {
+    id: 'T-140',
+    area: 'Content',
+    threat:
+      "The session of a preview in the admin's frame travels in the URL, so it reaches the site's other tabs as a cookie, a referrer, or a page a cache keeps, and the draft of an entry is seen beyond the frame it was opened in",
+    mitigation:
+      'The link of the frame (`hollware-embed=1`) redeems its own ticket, once, and its POST sets no cookie: the `303` carries the session for that page only, which every adapter answers `private, no-store` with no referrer; the session of an entry names that entry and shows the published site with only its latest revision over it, until the entry is deleted',
+    guards: [
+      {
+        file: 'packages/client/tests/changeset-preview.test.ts',
+        test: 'redeems a POST with no origin, sets no cookie, and carries the session in the URL of the 303',
+      },
+      {
+        file: 'apps/playground/test/harness/changeset-preview.ts',
+        test: 'opens the link of the draft of an entry in the frame of the admin: no cookie, the session in the URL, and the draft over the published site',
+      },
+      {
+        file: 'packages/server/tests/rpc/changeset-preview.workerd.test.ts',
+        test: 'opens once and reads the published site with the latest revision of that entry over it, and nothing of a ChangeSet',
+      },
+      {
+        file: 'packages/server/tests/rpc/changeset-preview.workerd.test.ts',
+        test: 'stops reading once the entry is deleted',
+      },
+    ],
+  },
 ]

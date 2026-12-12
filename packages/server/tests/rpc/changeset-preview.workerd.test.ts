@@ -94,7 +94,25 @@ async function previewWorld(label: string, { secret = SECRET }: { secret?: strin
       markdown: page('Con tarjeta o transferencia.'),
       changeset: id,
     })
-  return { world, id, site, preview, published, unsigned, short, ticketOf, textOf, editAgain }
+  const entryTicketOf = async (entry: string) => {
+    const made = await minter.previewEntry({ id: entry })
+    return new URL(made.url ?? ORIGIN).searchParams.get('hollware-preview') ?? ''
+  }
+  return {
+    world,
+    id,
+    pagos,
+    site,
+    preview,
+    published,
+    unsigned,
+    short,
+    ticketOf,
+    entryTicketOf,
+    textOf,
+    editAgain,
+    version,
+  }
 }
 
 describe('the preview of a ChangeSet', () => {
@@ -335,5 +353,103 @@ describe('the preview of a ChangeSet', () => {
 
     expect([kept, await count()]).toEqual([1, 0])
     expect(world.tenant.key).toBe(site)
+  })
+})
+
+describe('the preview of the draft of one entry', () => {
+  it('links to the page of the entry with a ticket, and to nothing for an entry the site does not have', async () => {
+    const { world, pagos } = await previewWorld('preview-entry-link')
+    const minter = agent({
+      ...world.context(),
+      previews: previewGrantsOf(env.DB, world.time.clock, SECRET),
+    })
+
+    const made = await minter.previewEntry({ id: pagos.id })
+    const missing = await minter.previewEntry({ id: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW' })
+    const url = new URL(made.url ?? ORIGIN)
+
+    expect(made).toMatchObject({ outcome: 'ok', expiresAt: '2026-10-13T10:15:00.000Z' })
+    expect([url.origin, url.pathname, [...url.searchParams.keys()]]).toEqual([
+      ORIGIN,
+      '/ayuda/pagos/',
+      ['hollware-preview'],
+    ])
+    expect(url.searchParams.get('hollware-preview')).toMatch(/^hw_pvt_[0-9a-z]{52}$/)
+    expect(missing).toEqual({ outcome: 'not_found' })
+  })
+
+  it('opens once and reads the published site with the latest revision of that entry over it, and nothing of a ChangeSet', async () => {
+    const { world, pagos, site, preview, published, entryTicketOf, textOf, version } =
+      await previewWorld('preview-entry')
+    await world.writer.updateDraft({
+      id: pagos.id,
+      version: await version(),
+      markdown: page('En efectivo.'),
+    })
+    const ticket = await entryTicketOf(pagos.id)
+
+    const opened = await preview.redeem(site, ticket, ORIGIN)
+    const again = await refusal(preview.redeem(site, ticket, ORIGIN))
+    const scope = { site, session: opened.session, origin: ORIGIN }
+    const listed = await preview.listEntries(scope, 'help', { locale: 'es' })
+
+    expect([opened.changeset, opened.entry, again.code]).toEqual([
+      null,
+      pagos.id,
+      'invalid_preview',
+    ])
+    expect(await textOf(scope)).toContain('En efectivo.')
+    expect(listed).toMatchObject({ entries: [{ slug: 'pagos' }] })
+    expect(listed.entries).toHaveLength(1)
+    expect((await published.getEntry(site, 'help', 'pagos', 'es')).entry?.markdown).toContain(
+      'Texto de pagos.',
+    )
+  })
+
+  it('shows an entry never published at its path, and only that one', async () => {
+    const { world, site, preview, entryTicketOf } = await previewWorld('preview-entry-new')
+    const draft = await world.writer.createDraft({
+      collection: 'help',
+      locale: 'es',
+      slug: 'efectivo',
+      markdown: '---\ntitle: Efectivo\n---\n\nEn caja.\n',
+    })
+    await world.writer.createDraft({
+      collection: 'help',
+      locale: 'es',
+      slug: 'cheques',
+      markdown: '---\ntitle: Cheques\n---\n\nNo.\n',
+    })
+    const opened = await preview.redeem(site, await entryTicketOf(draft.entry?.id ?? ''), ORIGIN)
+    const scope = { site, session: opened.session, origin: ORIGIN }
+
+    expect(await preview.resolvePath(scope, '/ayuda/efectivo/')).toMatchObject({
+      outcome: 'ok',
+      slug: 'efectivo',
+    })
+    expect((await preview.getEntry(scope, 'help', 'efectivo', 'es')).entry?.markdown).toContain(
+      'En caja.',
+    )
+    expect((await preview.resolvePath(scope, '/ayuda/cheques/')).outcome).toBe('not_found')
+  })
+
+  it('stops reading once the entry is deleted', async () => {
+    const { world, site, preview, entryTicketOf } = await previewWorld('preview-entry-deleted')
+    const draft = await world.writer.createDraft({
+      collection: 'help',
+      locale: 'es',
+      slug: 'efectivo',
+      markdown: '---\ntitle: Efectivo\n---\n\nEn caja.\n',
+    })
+    const id = draft.entry?.id ?? ''
+    const opened = await preview.redeem(site, await entryTicketOf(id), ORIGIN)
+    const scope = { site, session: opened.session, origin: ORIGIN }
+    const before = await preview.resolvePath(scope, '/ayuda/efectivo/')
+
+    await world.writer.deleteEntry({ id, version: draft.entry?.version ?? 0 })
+    const gone = await refusal(preview.resolvePath(scope, '/ayuda/efectivo/'))
+
+    expect(before.outcome).toBe('ok')
+    expect(gone.message).toBe(`The entry ${id} is no longer there.`)
   })
 })

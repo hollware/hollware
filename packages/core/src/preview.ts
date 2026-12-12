@@ -9,6 +9,12 @@ export const PREVIEW_QUERY_PARAM = 'hollware-preview'
  */
 export const PREVIEW_EMBED_PARAM = 'hollware-embed'
 
+/**
+ * The query parameter that carries the session of a preview opened in the admin's frame, where a
+ * cookie of the site may not reach: with `hollware-embed=1`, for that request only.
+ */
+export const PREVIEW_SESSION_PARAM = 'hollware-session'
+
 export const PREVIEW_READY_MESSAGE = 'hollware:preview-ready'
 
 export const PREVIEW_ENTRY_MESSAGE = 'hollware:preview-entry'
@@ -171,25 +177,41 @@ export const PREVIEW_COOKIE = '__Host-hollware-changeset'
 /** Seconds a preview link of a ChangeSet can wait to be opened, once. */
 export const PREVIEW_TICKET_TTL_SECONDS = 900
 
+/** What a preview shows: the candidate of a ChangeSet at one generation, or the draft of one entry. */
+export type PreviewTarget =
+  | { readonly changeset: string; readonly generation: number }
+  | { readonly entry: string }
+
 export type PreviewSessionCheck =
   | {
       readonly ok: true
-      readonly changeset: string
-      readonly generation: number
+      readonly target: PreviewTarget
       readonly origin: string
       readonly expiresAt: string
     }
   | { readonly ok: false; readonly reason: PreviewRefusal }
 
+function claimsOf(target: PreviewTarget): Record<string, unknown> {
+  return 'entry' in target ? { e: target.entry } : { c: target.changeset, g: target.generation }
+}
+
+function targetOf(claims: Record<string, unknown>): PreviewTarget | null {
+  const { c: changeset, g: generation, e: entry } = claims
+  if (typeof entry === 'string') return { entry }
+  if (typeof changeset === 'string' && typeof generation === 'number') {
+    return { changeset, generation }
+  }
+  return null
+}
+
 /**
- * The session a preview link is exchanged for: the candidate of one ChangeSet of one site, at one
- * generation, on one origin, for `PREVIEW_TTL_SECONDS` from `now`.
+ * The session a preview link is exchanged for: what it shows of one site, on one origin, for
+ * `PREVIEW_TTL_SECONDS` from `now`.
  */
 export async function makePreviewSession(input: {
   readonly secret: string
   readonly site: string
-  readonly changeset: string
-  readonly generation: number
+  readonly target: PreviewTarget
   readonly origin: string
   readonly now: Date
 }): Promise<{ readonly session: string; readonly expiresAt: string }> {
@@ -200,8 +222,7 @@ export async function makePreviewSession(input: {
   return {
     session: await sign(input.secret, sessionInfo(input.site), PREVIEW_SESSION_PREFIX, {
       s: input.site,
-      c: input.changeset,
-      g: input.generation,
+      ...claimsOf(input.target),
       o: input.origin,
       x: expires,
     }),
@@ -211,8 +232,8 @@ export async function makePreviewSession(input: {
 
 /**
  * Checks the session of a preview for a site, under a key of its own: neither a session of
- * another site nor a preview token of an entry passes. The ChangeSet, its generation and the
- * origin it names are the caller's to compare.
+ * another site nor a preview token of an entry passes. What it shows and the origin it names are
+ * the caller's to compare.
  */
 export async function verifyPreviewSession(input: {
   readonly secret: string | undefined
@@ -228,11 +249,11 @@ export async function verifyPreviewSession(input: {
     input.session,
   )
   if (typeof claims === 'string') return { ok: false, reason: claims }
-  const { s: site, c: changeset, g: generation, o: origin, x: expires } = claims
+  const { s: site, o: origin, x: expires } = claims
+  const target = targetOf(claims)
   if (
     typeof site !== 'string' ||
-    typeof changeset !== 'string' ||
-    typeof generation !== 'number' ||
+    target === null ||
     typeof origin !== 'string' ||
     typeof expires !== 'number'
   ) {
@@ -240,11 +261,5 @@ export async function verifyPreviewSession(input: {
   }
   if (site !== input.site) return { ok: false, reason: 'site' }
   if (Math.floor(input.now.getTime() / 1000) >= expires) return { ok: false, reason: 'expired' }
-  return {
-    ok: true,
-    changeset,
-    generation,
-    origin,
-    expiresAt: new Date(expires * 1000).toISOString(),
-  }
+  return { ok: true, target, origin, expiresAt: new Date(expires * 1000).toISOString() }
 }

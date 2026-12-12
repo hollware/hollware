@@ -186,6 +186,7 @@ export {
   listRevisions,
   moveEntry,
   previewChangeset,
+  previewEntry,
   OPERATIONS,
   publish,
   rejectReview,
@@ -278,6 +279,7 @@ export {
   PREVIEW_ENTRY_MESSAGE,
   PREVIEW_READY_MESSAGE,
   PREVIEW_QUERY_PARAM,
+  PREVIEW_SESSION_PARAM,
   PREVIEW_SESSION_PREFIX,
   PREVIEW_TICKET_TTL_SECONDS,
   verifyPreviewSession,
@@ -285,6 +287,7 @@ export {
   type PreviewCheck,
   type PreviewRefusal,
   type PreviewSessionCheck,
+  type PreviewTarget,
 } from './preview.ts'
 export {
   entryEvent,

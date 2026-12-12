@@ -5,16 +5,12 @@ import {
   isPreviewTicket,
   newId,
   PREVIEW_TICKET_TTL_SECONDS,
+  type PreviewTarget,
 } from '@hollware/core'
 import { and, eq, gt, isNull } from 'drizzle-orm'
 import { connect, type D1Like } from '../db/d1.ts'
 import { previewGrants } from '../db/schema.ts'
 import type { Clock, PreviewGrants } from '../ports.ts'
-
-export interface Redeemed {
-  readonly changeset: string
-  readonly generation: number
-}
 
 export function previewGrantsOf(
   db: D1Like,
@@ -32,8 +28,9 @@ export function previewGrantsOf(
         .values({
           id: newId('pvg'),
           siteId: grant.site,
-          changesetId: grant.changeset,
-          generation: grant.generation,
+          changesetId: 'changeset' in grant.target ? grant.target.changeset : null,
+          entryId: 'entry' in grant.target ? grant.target.entry : null,
+          generation: 'changeset' in grant.target ? grant.target.generation : 0,
           origin: grant.origin,
           hash: await hashPersonalToken(ticket),
           expiresAt,
@@ -55,7 +52,7 @@ export async function redeemTicket(
     readonly origin: string
     readonly now: Date
   },
-): Promise<Redeemed | null> {
+): Promise<PreviewTarget | null> {
   if (!isPreviewTicket(input.ticket)) return null
   const at = input.now.toISOString()
   const [row] = await connect(db)
@@ -70,6 +67,12 @@ export async function redeemTicket(
         gt(previewGrants.expiresAt, at),
       ),
     )
-    .returning({ changeset: previewGrants.changesetId, generation: previewGrants.generation })
-  return row ?? null
+    .returning({
+      changeset: previewGrants.changesetId,
+      entry: previewGrants.entryId,
+      generation: previewGrants.generation,
+    })
+  if (row === undefined) return null
+  if (row.entry !== null) return { entry: row.entry }
+  return row.changeset === null ? null : { changeset: row.changeset, generation: row.generation }
 }

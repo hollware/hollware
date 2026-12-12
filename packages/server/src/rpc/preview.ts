@@ -3,6 +3,7 @@ import {
   HollwareError,
   makePreviewSession,
   verifyPreviewSession,
+  type PreviewTarget,
 } from '@hollware/core'
 import * as z from 'zod'
 import type { HollwarePreviewRpc, PreviewScope } from '../index.ts'
@@ -13,7 +14,7 @@ import { createRpc, run, type RpcDeps, type RpcEnv } from './methods.ts'
 
 const redeemInput = z.strictObject({ ticket: z.string(), origin: z.string() })
 
-const ASK_AGAIN = 'Ask for a new preview link: preview_changeset makes one.'
+const ASK_AGAIN = 'Ask for a new preview link: preview_changeset or preview_entry makes one.'
 
 function refused(message: string): HollwareError {
   return new HollwareError('invalid_preview', message, ASK_AGAIN)
@@ -41,16 +42,20 @@ async function stillCurrent(
   deps: RpcDeps,
   env: RpcEnv,
   site: string,
-  changeset: string,
-  generation: number,
+  target: PreviewTarget,
 ): Promise<void> {
-  const found = await contentStore(env, deps.placement(site), { clock: deps.clock }).findChangeset(
-    site,
-    changeset,
-  )
-  if (found?.status !== 'open') throw refused(`The ChangeSet ${changeset} is no longer open.`)
-  if (found.generation !== generation) {
-    throw refused(`The ChangeSet ${changeset} has changed since this preview was opened.`)
+  const store = contentStore(env, deps.placement(site), { clock: deps.clock })
+  if ('entry' in target) {
+    if ((await store.findEntryById(site, target.entry, 'head')) === null) {
+      throw refused(`The entry ${target.entry} is no longer there.`)
+    }
+    return
+  }
+  const found = await store.findChangeset(site, target.changeset)
+  if (found?.status !== 'open')
+    throw refused(`The ChangeSet ${target.changeset} is no longer open.`)
+  if (found.generation !== target.generation) {
+    throw refused(`The ChangeSet ${target.changeset} has changed since this preview was opened.`)
   }
 }
 
@@ -73,8 +78,10 @@ function candidateOf(
       )
     }
     if (checked.origin !== scope.origin) throw refused('This preview was opened on another origin.')
-    await stillCurrent(deps, env, site, checked.changeset, checked.generation)
-    return { changeset: checked.changeset }
+    await stillCurrent(deps, env, site, checked.target)
+    return 'entry' in checked.target
+      ? { entry: checked.target.entry }
+      : { changeset: checked.target.changeset }
   }
 }
 
@@ -102,15 +109,20 @@ export function createPreviewRpc(deps: RpcDeps, env: RpcEnv): HollwarePreviewRpc
               'This preview link is not valid here: it was opened already, it expired, or it is of another site or origin.',
             )
           }
-          await stillCurrent(deps, env, site, redeemed.changeset, redeemed.generation)
+          await stillCurrent(deps, env, site, redeemed)
           const made = await makePreviewSession({
             secret,
             site,
-            ...redeemed,
+            target: redeemed,
             origin: input.origin,
             now,
           })
-          return { session: made.session, expiresAt: made.expiresAt, changeset: redeemed.changeset }
+          return {
+            session: made.session,
+            expiresAt: made.expiresAt,
+            changeset: 'changeset' in redeemed ? redeemed.changeset : null,
+            entry: 'entry' in redeemed ? redeemed.entry : null,
+          }
         },
       ),
     getEntry: async (preview, ...rest) => {

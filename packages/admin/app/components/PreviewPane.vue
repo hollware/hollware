@@ -9,7 +9,6 @@ import {
   isReadyMessage,
   LIVE_DELAY_MS,
   liveEntryMessage,
-  refreshOf,
   type Device,
   type PreviewLink,
 } from '../lib/site-preview.ts'
@@ -44,9 +43,7 @@ async function renew() {
 }
 
 function reload() {
-  live.value = false
-  if (refreshOf(link.value, Date.now()) === 'renew') void renew()
-  else frame.value++
+  void renew()
 }
 
 let sending: ReturnType<typeof setTimeout> | undefined

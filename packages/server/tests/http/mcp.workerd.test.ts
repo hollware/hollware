@@ -41,6 +41,7 @@ const TOOLS = [
   'make_webhook_secret',
   'move_entry',
   'preview_changeset',
+  'preview_entry',
   'publish',
   'reject_review',
   'request_changes',

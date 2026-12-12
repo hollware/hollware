@@ -557,6 +557,13 @@ const STRANGER: {
       outcome: 'not_found',
     })
   },
+  preview_entry: async (pair) => {
+    expect(
+      await run(spec('preview_entry'), { id: pair.theirs.draft.id }, pair.ports.caller),
+    ).toEqual({
+      outcome: 'not_found',
+    })
+  },
   list_backups: async (pair) => {
     await env.MEDIA.put(`backups/${pair.otherSite}/2026-10-12.json`, '{}')
 

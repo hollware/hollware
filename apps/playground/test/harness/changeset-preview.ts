@@ -137,4 +137,39 @@ export function changesetPreviewSuite(site: PreviewSite): void {
       '__Host-hollware-changeset=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0',
     )
   })
+
+  it('opens the link of the draft of an entry in the frame of the admin: no cookie, the session in the URL, and the draft over the published site', async () => {
+    const agent = helpAgentOf()
+    const slug = `framed-${worker}`
+    const created = await agent.call('create_draft', {
+      collection: 'blog',
+      locale: 'en',
+      slug,
+      markdown: contentFixture('blog/en/from-draft-to-published.md')
+        .replace('translationGroup: publishing-flow\n', '')
+        .replace('# From draft to published', '# Framed in the admin'),
+    })
+    const made = await agent.call('preview_entry', { id: field(created.output['entry'], 'id') })
+    const ticket = new URL(String(made.output['url'])).searchParams.get('hollware-preview')
+    const path = POST.replace('from-draft-to-published', slug)
+
+    const posted = await onDemo(
+      `${path}?hollware-preview=${ticket}&hollware-embed=1`,
+      opening(DEMO),
+    )
+    const location = posted.headers.get('location') ?? ''
+    const framed = await onDemo(location)
+    const visit = await onDemo(path)
+
+    expect([posted.status, posted.headers.get('set-cookie')]).toEqual([303, null])
+    expect(location.startsWith(`${path}?hollware-embed=1&hollware-session=hw_pvs_`)).toBe(true)
+    expect([
+      framed.status,
+      framed.headers.get('cache-control'),
+      framed.headers.get('referrer-policy'),
+      framed.headers.get('set-cookie'),
+    ]).toEqual([200, 'private, no-store', 'no-referrer', null])
+    expect(await framed.text()).toMatch(/<h1[^>]*>Framed in the admin<\/h1>/)
+    expect(visit.status).toBe(404)
+  })
 }
