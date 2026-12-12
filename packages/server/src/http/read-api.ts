@@ -1,12 +1,13 @@
 import { HollwareError } from '@hollware/core'
 import type { Context, Hono } from 'hono'
 import { insufficientScope } from '../auth/index.ts'
-import type { HollwareEnv, HollwareRpc } from '../index.ts'
+import type { HollwareEnv, HollwarePreviewRpc, HollwareRpc } from '../index.ts'
 import type { Proceed } from '../oauth/server.ts'
 import type { GatewayEnv } from './types.ts'
 
 export interface ReadApiOptions {
   readonly read: (env: HollwareEnv) => HollwareRpc
+  readonly preview: (env: HollwareEnv) => HollwarePreviewRpc
   readonly protect: (c: Context<GatewayEnv>, proceed: Proceed) => Promise<Response>
   readonly metadataUrl: (c: Context<GatewayEnv>) => string
   readonly corsOrigins: (site: string) => readonly string[]
@@ -14,6 +15,8 @@ export interface ReadApiOptions {
 }
 
 const INDEX_PATHS: ReadonlySet<string> = new Set(['/v1', '/v1/'])
+
+const REDEEM_PATH = '/v1/preview/redeem'
 
 const PREFLIGHT_MAX_AGE = 600
 
@@ -45,7 +48,11 @@ function readRoute<Path extends string>(
       return c.json(
         { code: error.code, message: error.message, fix: error.fix },
         STATUS[error.code] ?? 500,
-        previewOf(c) === undefined ? {} : { 'cache-control': 'no-store' },
+        sessionOf(c) !== undefined
+          ? { 'cache-control': 'private, no-store' }
+          : previewOf(c) === undefined
+            ? {}
+            : { 'cache-control': 'no-store' },
       )
     }
   }
@@ -53,6 +60,36 @@ function readRoute<Path extends string>(
 
 const previewOf = (c: Context<GatewayEnv>) =>
   c.req.header('hollware-preview') ?? c.req.query('preview')
+
+const SESSION_HEADER = 'hollware-preview-session'
+const ORIGIN_HEADER = 'hollware-preview-origin'
+
+const sessionOf = (c: Context<GatewayEnv>) => c.req.header(SESSION_HEADER)
+
+function readerOf(c: Context<GatewayEnv>, options: ReadApiOptions): HollwareRpc {
+  const session = sessionOf(c)
+  if (session === undefined) return options.read(c.env)
+  const origin = c.req.header(ORIGIN_HEADER)
+  if (origin === undefined) {
+    throw new HollwareError(
+      'invalid_preview',
+      `A read with ${SESSION_HEADER} needs ${ORIGIN_HEADER}, the origin the preview was opened on.`,
+      `Send ${ORIGIN_HEADER} with the origin of the page, such as https://example.com.`,
+    )
+  }
+  const preview = options.preview(c.env)
+  const scope = (site: string) => ({ site, session, origin })
+  return {
+    getEntry: (site, ...rest) => preview.getEntry(scope(site), ...rest),
+    listEntries: (site, ...rest) => preview.listEntries(scope(site), ...rest),
+    getTranslations: (site, ...rest) => preview.getTranslations(scope(site), ...rest),
+    getNavigation: (site, ...rest) => preview.getNavigation(scope(site), ...rest),
+    resolvePath: (site, path) => preview.resolvePath(scope(site), path),
+    describeSite: (site) => preview.describeSite(scope(site)),
+    search: (site, ...rest) => preview.search(scope(site), ...rest),
+    listRedirects: (site, ...rest) => preview.listRedirects(scope(site), ...rest),
+  }
+}
 
 async function etagOf(body: string): Promise<string> {
   const digest = new Uint8Array(
@@ -81,6 +118,12 @@ async function answer(
     'outcome' in value &&
     value.outcome === 'not_found'
   const body = JSON.stringify(value)
+  if (sessionOf(c) !== undefined) {
+    return new Response(body, {
+      status: notFound ? 404 : 200,
+      headers: { 'cache-control': 'private, no-store', 'content-type': 'application/json' },
+    })
+  }
   if (preview) {
     return new Response(body, {
       status: notFound ? 404 : 200,
@@ -112,7 +155,8 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
       }
       return new Response(null, { status: 204, headers })
     }
-    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+    const redeeming = c.req.path === REDEEM_PATH && c.req.method === 'POST'
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !redeeming) {
       return c.json(
         { code: 'invalid_input', message: 'The read API only reads.', fix: 'Use GET.' },
         405,
@@ -161,9 +205,26 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
       return c.json({ openapi: `${origin}/v1/openapi.json`, site: `${origin}/v1/site` })
     })
   }
+  app.post(
+    REDEEM_PATH,
+    readRoute(async (c) => {
+      const sent: unknown = await c.req.json().catch(() => null)
+      const ticket = typeof sent === 'object' && sent !== null ? Reflect.get(sent, 'ticket') : null
+      const origin = typeof sent === 'object' && sent !== null ? Reflect.get(sent, 'origin') : null
+      if (typeof ticket !== 'string' || typeof origin !== 'string') {
+        throw new HollwareError(
+          'invalid_input',
+          'Give the ticket of the preview link and the origin it was opened on.',
+          'Send { "ticket": "hw_pvt_…", "origin": "https://example.com" }.',
+        )
+      }
+      const opened = await options.preview(c.env).redeem(c.get('site'), ticket, origin)
+      return c.json(opened, 200, { 'cache-control': 'private, no-store' })
+    }),
+  )
   app.get(
     '/v1/site',
-    readRoute(async (c) => answer(c, await options.read(c.env).describeSite(c.get('site')))),
+    readRoute(async (c) => answer(c, await readerOf(c, options).describeSite(c.get('site')))),
   )
   app.get(
     '/v1/redirects',
@@ -172,7 +233,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
       const limit = query['limit'] === undefined ? undefined : Number(query['limit'])
       return answer(
         c,
-        await options.read(c.env).listRedirects(c.get('site'), {
+        await readerOf(c, options).listRedirects(c.get('site'), {
           ...(query['collection'] === undefined ? {} : { collection: query['collection'] }),
           ...(query['locale'] === undefined ? {} : { locale: query['locale'] }),
           ...(limit === undefined ? {} : { limit }),
@@ -187,13 +248,11 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
       const preview = previewOf(c)
       return answer(
         c,
-        await options
-          .read(c.env)
-          .resolvePath(
-            c.get('site'),
-            c.req.query('path') ?? '',
-            preview === undefined ? {} : { preview },
-          ),
+        await readerOf(c, options).resolvePath(
+          c.get('site'),
+          c.req.query('path') ?? '',
+          preview === undefined ? {} : { preview },
+        ),
         { preview: preview !== undefined },
       )
     }),
@@ -205,7 +264,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
       const limit = query['limit'] === undefined ? undefined : Number(query['limit'])
       return answer(
         c,
-        await options.read(c.env).search(c.get('site'), query['q'] ?? '', {
+        await readerOf(c, options).search(c.get('site'), query['q'] ?? '', {
           ...(query['collection'] === undefined ? {} : { collection: query['collection'] }),
           ...(query['locale'] === undefined ? {} : { locale: query['locale'] }),
           ...(limit === undefined ? {} : { limit }),
@@ -223,7 +282,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
       const limit = query['limit'] === undefined ? undefined : Number(query['limit'])
       return answer(
         c,
-        await options.read(c.env).listEntries(c.get('site'), c.req.param('collection'), {
+        await readerOf(c, options).listEntries(c.get('site'), c.req.param('collection'), {
           ...(query['locale'] === undefined ? {} : { locale: query['locale'] }),
           ...(query['tag'] === undefined ? {} : { tag: query['tag'] }),
           ...(limit === undefined ? {} : { limit }),
@@ -238,13 +297,11 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
       const locale = c.req.query('locale')
       return answer(
         c,
-        await options
-          .read(c.env)
-          .getNavigation(
-            c.get('site'),
-            c.req.param('collection'),
-            locale === undefined ? {} : { locale },
-          ),
+        await readerOf(c, options).getNavigation(
+          c.get('site'),
+          c.req.param('collection'),
+          locale === undefined ? {} : { locale },
+        ),
       )
     }),
   )
@@ -253,9 +310,11 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
     readRoute<'/v1/:collection/translations/:group'>(async (c) =>
       answer(
         c,
-        await options
-          .read(c.env)
-          .getTranslations(c.get('site'), c.req.param('collection'), c.req.param('group')),
+        await readerOf(c, options).getTranslations(
+          c.get('site'),
+          c.req.param('collection'),
+          c.req.param('group'),
+        ),
       ),
     ),
   )
@@ -271,7 +330,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
       }
       return answer(
         c,
-        await options.read(c.env).getEntry(
+        await readerOf(c, options).getEntry(
           c.get('site'),
           c.req.param('collection'),
           c.req.param('slug'),
@@ -329,6 +388,7 @@ export function openApiDocument(): object {
     required,
     schema: { type: 'string' },
   })
+  const session = [param(SESSION_HEADER, 'header', false), param(ORIGIN_HEADER, 'header', false)]
   return {
     openapi: '3.1.0',
     info: { title: 'Hollware read API', version: '1' },
@@ -336,7 +396,40 @@ export function openApiDocument(): object {
     security: [{ token: [] }],
     paths: {
       '/v1/site': {
-        get: { operationId: 'describe_site', responses: { '200': ok('The site'), ...common } },
+        get: {
+          operationId: 'describe_site',
+          parameters: session,
+          responses: { '200': ok('The site'), ...common },
+        },
+      },
+      '/v1/preview/redeem': {
+        post: {
+          operationId: 'redeem_preview',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['ticket', 'origin'],
+                  properties: { ticket: { type: 'string' }, origin: { type: 'string' } },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description:
+                'The session the ticket of a preview link opens, once: send it with its origin in hollware-preview-session and hollware-preview-origin to read what the preview shows',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': {
+              description:
+                'The ticket was opened already, expired, or is of another site or origin',
+            },
+            ...common,
+          },
+        },
       },
       '/v1/redirects': {
         get: {
@@ -346,6 +439,7 @@ export function openApiDocument(): object {
             param('locale', 'query', false),
             param('limit', 'query', false),
             param('cursor', 'query', false),
+            ...session,
           ],
           responses: {
             '200': ok('The old paths of entries that moved, and where each goes now'),
@@ -356,7 +450,7 @@ export function openApiDocument(): object {
       '/v1/resolve': {
         get: {
           operationId: 'resolve_path',
-          parameters: [param('path', 'query', true), param('preview', 'query', false)],
+          parameters: [param('path', 'query', true), param('preview', 'query', false), ...session],
           responses: {
             '200': ok(
               'The entry a path of the site names, or where it is now when it moved (redirect)',
@@ -377,6 +471,7 @@ export function openApiDocument(): object {
             param('mode', 'query', false),
             param('passages', 'query', false),
             param('minScore', 'query', false),
+            ...session,
           ],
           responses: { '200': ok('The published entries that match q, best first'), ...common },
         },
@@ -390,6 +485,7 @@ export function openApiDocument(): object {
             param('tag', 'query', false),
             param('limit', 'query', false),
             param('cursor', 'query', false),
+            ...session,
           ],
           responses: { '200': ok('A page of published entries'), ...common },
         },
@@ -397,7 +493,11 @@ export function openApiDocument(): object {
       '/v1/{collection}/navigation': {
         get: {
           operationId: 'get_navigation',
-          parameters: [param('collection', 'path', true), param('locale', 'query', false)],
+          parameters: [
+            param('collection', 'path', true),
+            param('locale', 'query', false),
+            ...session,
+          ],
           responses: {
             '200': ok(
               'The published entries of the collection in the locale, grouped and ordered for a sidebar',
@@ -412,7 +512,7 @@ export function openApiDocument(): object {
       '/v1/{collection}/translations/{group}': {
         get: {
           operationId: 'get_translations',
-          parameters: [param('collection', 'path', true), param('group', 'path', true)],
+          parameters: [param('collection', 'path', true), param('group', 'path', true), ...session],
           responses: {
             '200': ok('The published entries of the group'),
             '404': { description: 'No such group' },
@@ -432,6 +532,7 @@ export function openApiDocument(): object {
             param('references', 'query', false),
             param('preview', 'query', false),
             param('hollware-preview', 'header', false),
+            ...session,
           ],
           responses: {
             '200': ok(

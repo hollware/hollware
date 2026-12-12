@@ -9,6 +9,7 @@ import type {
   search,
 } from '@hollware/core'
 import type * as z from 'zod'
+import type { HollwarePreviewReader, PreviewScope } from './changeset-preview.ts'
 
 export {
   flattenNavigation,
@@ -255,7 +256,12 @@ function fits(body: Record<string, unknown>, shape: Shape): boolean {
   })
 }
 
-function httpReader(url: string, token: string, send: (request: Request) => Promise<Response>) {
+function httpReader(
+  url: string,
+  token: string,
+  send: (request: Request) => Promise<Response>,
+  scope: Readonly<Record<string, string>> = {},
+) {
   const base = withoutTrailingSlashes(url)
   async function get(
     path: string,
@@ -273,6 +279,7 @@ function httpReader(url: string, token: string, send: (request: Request) => Prom
         headers: {
           authorization: `Bearer ${token}`,
           accept: 'application/json',
+          ...scope,
           ...(preview === undefined ? {} : { 'hollware-preview': preview }),
         },
       }),
@@ -383,7 +390,10 @@ function httpReader(url: string, token: string, send: (request: Request) => Prom
 export function createClient(options: ClientOptions): HollwareReader {
   if ('binding' in options) return options.binding
   const send = options.fetch ?? ((request: Request) => fetch(request))
-  const reader = httpReader(options.url, options.token, send)
+  return readerOver(httpReader(options.url, options.token, send))
+}
+
+function readerOver(reader: ReturnType<typeof httpReader>): HollwareReader {
   return {
     getEntry: async (...args) => narrow(await reader.getEntry(...args)),
     listEntries: async (...args) => narrow(await reader.listEntries(...args)),
@@ -393,6 +403,68 @@ export function createClient(options: ClientOptions): HollwareReader {
     describeSite: async (...args) => narrow(await reader.describeSite(...args)),
     search: async (...args) => narrow(await reader.search(...args)),
     listRedirects: async (...args) => narrow(await reader.listRedirects(...args)),
+  }
+}
+
+/** What `createPreviewClient` takes: the url of the Hollware and a read token of the site. */
+export interface PreviewClientOptions {
+  readonly url: string
+  readonly token: string
+  /** `fetch`, when not the global one. */
+  readonly fetch?: (request: Request) => Promise<Response>
+}
+
+/**
+ * The reads of previews over the HTTP read API, for a site that reads Hollware over HTTP:
+ * `redeem` posts the ticket of a preview link to `/v1/preview/redeem`, and each read sends the
+ * session and its origin in `hollware-preview-session` and `hollware-preview-origin`. Give it to
+ * `createHollware` as `preview`, as a binding to `HollwarePreview` is given.
+ */
+export function createPreviewClient(options: PreviewClientOptions): HollwarePreviewReader {
+  const send = options.fetch ?? ((request: Request) => fetch(request))
+  const over = (scope: PreviewScope) =>
+    readerOver(
+      httpReader(options.url, options.token, send, {
+        'hollware-preview-session': scope.session,
+        'hollware-preview-origin': scope.origin,
+      }),
+    )
+  return {
+    redeem: async (_site, ticket, origin) => {
+      const response = await send(
+        new Request(`${withoutTrailingSlashes(options.url)}/v1/preview/redeem`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${options.token}`,
+            accept: 'application/json',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ ticket, origin }),
+        }),
+      )
+      const body: unknown = await response.json().catch(() => null)
+      const field = (key: string) =>
+        isRecord(body) && typeof body[key] === 'string' ? body[key] : null
+      const session = field('session')
+      const expiresAt = field('expiresAt')
+      if (response.status === 200 && session !== null && expiresAt !== null) {
+        return { session, expiresAt, changeset: field('changeset'), entry: field('entry') }
+      }
+      throw new HollwareClientError(
+        response.status,
+        field('code') ?? 'http_error',
+        field('message') ?? `Hollware answered ${response.status}`,
+        field('fix'),
+      )
+    },
+    getEntry: (scope, ...rest) => over(scope).getEntry(scope.site, ...rest),
+    listEntries: (scope, ...rest) => over(scope).listEntries(scope.site, ...rest),
+    getTranslations: (scope, ...rest) => over(scope).getTranslations(scope.site, ...rest),
+    getNavigation: (scope, ...rest) => over(scope).getNavigation(scope.site, ...rest),
+    resolvePath: (scope, path) => over(scope).resolvePath(scope.site, path),
+    describeSite: (scope) => over(scope).describeSite(scope.site),
+    search: (scope, ...rest) => over(scope).search(scope.site, ...rest),
+    listRedirects: (scope, ...rest) => over(scope).listRedirects(scope.site, ...rest),
   }
 }
 

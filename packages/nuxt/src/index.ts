@@ -22,7 +22,8 @@ export interface ModuleOptions {
   /**
    * The service binding to the `HollwarePreview` entrypoint, by its name in wrangler.jsonc. With
    * it, the link of a preview of a ChangeSet opens the site as the ChangeSet makes it, for the
-   * browser that opened it, and its pages are `private, no-store`.
+   * browser that opened it, and its pages are `private, no-store`. Without it, previews read
+   * over HTTP when `url` and `token` are set.
    */
   previewBinding: string
   /**

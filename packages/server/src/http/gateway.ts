@@ -5,7 +5,7 @@ import { missingScopes } from '../auth/scopes.ts'
 import { originalKey, servedKey, variantKey } from '../ops/assets.ts'
 import { Hono, type Context } from 'hono'
 import { checkHostAndOrigin, unauthorized } from '../auth/index.ts'
-import type { HollwareEnv, HollwareRpc } from '../index.ts'
+import type { HollwareEnv, HollwarePreviewRpc, HollwareRpc } from '../index.ts'
 import type { AuditLogFor, McpEndpoint } from '../mcp/index.ts'
 import { actorOf, createAuditLog, systemActor, type AuditActor } from '../audit/log.ts'
 import {
@@ -41,6 +41,7 @@ export interface GatewayOptions {
   readonly placement: PlacementOf
   readonly log: (entry: GatewayLogEntry) => void
   readonly read?: (env: HollwareEnv) => HollwareRpc
+  readonly preview?: (env: HollwareEnv) => HollwarePreviewRpc
   readonly auth?: ResolvedAuth
   readonly admin?: ResolvedAdmin
   readonly handlers?: Handlers
@@ -494,9 +495,10 @@ export function createGateway(options: GatewayOptions): Gateway {
     }),
   )
 
-  if (options.read !== undefined) {
+  if (options.read !== undefined && options.preview !== undefined) {
     installReadApi(app, {
       read: options.read,
+      preview: options.preview,
       corsOrigins: (site) => sites.get(site)?.cors.origins ?? [],
       anyCorsOrigin,
       protect: (c, proceed) => protect(c, 'v1', proceed),

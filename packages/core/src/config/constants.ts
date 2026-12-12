@@ -21,6 +21,7 @@ export const RESERVED_COLLECTION_NAMES: readonly string[] = [
   'assets',
   'backups',
   'ops',
+  'preview',
   'redirects',
   'resolve',
   'search',

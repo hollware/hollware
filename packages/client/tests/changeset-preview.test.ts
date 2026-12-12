@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   changesetPreviewResponse,
   createHollware,
+  createPreviewClient,
+  isPreviewRefusal,
   hollwarePreviewBinding,
   previewHeaders,
   previewRedirect,
@@ -333,5 +335,82 @@ describe('the headers of a page in the preview of a ChangeSet', () => {
     expect(() => hollwarePreviewBinding({ getEntry: () => null })).toThrow(
       'Hollware: the Worker has no service binding HOLLWARE_PREVIEW to the HollwarePreview entrypoint: add it to services in wrangler.jsonc.',
     )
+  })
+})
+
+describe('createPreviewClient', () => {
+  function over(answers: Response[]) {
+    const sent: Array<{
+      method: string
+      url: string
+      headers: Record<string, string>
+      body: string
+    }> = []
+    const client = createPreviewClient({
+      url: 'https://cms.example/',
+      token: 'hw_read_1',
+      fetch: async (request) => {
+        sent.push({
+          method: request.method,
+          url: request.url,
+          headers: Object.fromEntries(request.headers),
+          body: await request.text(),
+        })
+        return answers.shift() ?? Response.json({}, { status: 500 })
+      },
+    })
+    return { client, sent }
+  }
+
+  it('redeems a ticket with a POST to the read API, and reads with the session and its origin in headers', async () => {
+    const expiresAt = '2026-12-12T13:00:00.000Z'
+    const { client, sent } = over([
+      Response.json({ session: SESSION, expiresAt, changeset: null, entry: 'ent_1' }),
+      Response.json({ outcome: 'ok', entry: ENTRY }),
+    ])
+
+    const opened = await client.redeem('s', TICKET, SITE)
+    await client.getEntry({ site: 's', session: SESSION, origin: SITE }, 'blog', 'a', 'en')
+
+    expect(opened).toEqual({ session: SESSION, expiresAt, changeset: null, entry: 'ent_1' })
+    expect(sent).toEqual([
+      {
+        method: 'POST',
+        url: 'https://cms.example/v1/preview/redeem',
+        headers: {
+          accept: 'application/json',
+          authorization: 'Bearer hw_read_1',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ ticket: TICKET, origin: SITE }),
+      },
+      {
+        method: 'GET',
+        url: 'https://cms.example/v1/blog/en/a',
+        headers: {
+          accept: 'application/json',
+          authorization: 'Bearer hw_read_1',
+          'hollware-preview-origin': SITE,
+          'hollware-preview-session': SESSION,
+        },
+        body: '',
+      },
+    ])
+  })
+
+  it('throws a refusal of Hollware as one that ends the preview', async () => {
+    const refused = () =>
+      Response.json(
+        { code: 'invalid_preview', message: 'This preview is not valid.', fix: 'Ask again.' },
+        { status: 400 },
+      )
+    const { client } = over([refused(), refused()])
+
+    const redeeming = await client.redeem('s', TICKET, SITE).catch((error: unknown) => error)
+    const reading = await client
+      .listEntries({ site: 's', session: SESSION, origin: SITE }, 'blog')
+      .catch((error: unknown) => error)
+
+    expect([isPreviewRefusal(redeeming), isPreviewRefusal(reading)]).toEqual([true, true])
   })
 })
