@@ -245,11 +245,11 @@ export function createHollwareWith(
           await dropExpired(connect(env.DB), clock.now()).catch((error: unknown) => {
             writeLog({ kind: 'cron_failed', site: null, message: String(error) })
           })
+          await refresh(env.DB)
           await moveSites(env)
           await retireCopies(env).catch((error: unknown) => {
             writeLog({ kind: 'cron_failed', site: null, message: String(error) })
           })
-          await refresh(env.DB)
           for (const site of sites.values()) {
             await each(site).catch((error: unknown) => {
               writeLog({ kind: 'cron_failed', site: site.key, message: String(error) })

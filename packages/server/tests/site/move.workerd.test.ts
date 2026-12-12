@@ -9,7 +9,16 @@ import { moveSite, type MoveTarget } from '../../src/site/move.ts'
 import { retireCopy } from '../../src/site/retire.ts'
 import { SITE_TABLES } from '../../src/site/tables.ts'
 import { seedToken } from '../auth/support.ts'
-import { boot, captureLogs, CONFIG, restoreLogs, SITE_KEY } from '../http/support.ts'
+import { createHollwareWith } from '../../src/compose.ts'
+import {
+  boot,
+  captureLogs,
+  CONFIG,
+  HOST,
+  PUBLIC_URL,
+  restoreLogs,
+  SITE_KEY,
+} from '../http/support.ts'
 
 afterEach(() => {
   restoreLogs()
@@ -120,6 +129,43 @@ describe('a site that moves from D1 to its SiteStore', () => {
       await env.DB.prepare(where).bind(site, 'after-the-move').first<number>('n'),
       await object(site).prepare(where).bind(site, 'after-the-move').first<number>('n'),
     ]).toEqual([0, 1])
+  })
+
+  it('takes the definition of its config along when it moves before its first request', async () => {
+    const site = `fresh-${crypto.randomUUID().slice(0, 8)}`
+    const definition = CONFIG.sites?.[SITE_KEY]
+    if (definition === undefined) throw new Error('The test config has no site')
+    const booted = boot({ handlers, bindings: { SITES: env.SITES } })
+    const worker = createHollwareWith(defineConfig({ sites: { [site]: definition } }), handlers)
+    const { token } = await seedToken(env.DB, site)
+    await startMove(site)
+
+    await worker.scheduled(
+      { scheduledTime: Date.now(), cron: '* * * * *', noRetry: () => undefined },
+      booted.env,
+      booted.ctx,
+    )
+    await booted.settle()
+
+    expect(await storeOf(site)).toBe('site')
+    const structure = await worker.fetch(
+      new Request(new URL('/v1/ops/get_structure', PUBLIC_URL), {
+        method: 'POST',
+        headers: {
+          host: HOST,
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+        },
+        body: '{}',
+      }),
+      booted.env,
+      booted.ctx,
+    )
+    expect(structure.status).toBe(200)
+    expect(await structure.json()).toMatchObject({
+      version: 1,
+      definition: { locales: ['en', 'es'], collections: { blog: {} } },
+    })
   })
 
   it('carries the journal of what the site publishes, with no echo of the copy, and journals on in its SiteStore', async () => {
