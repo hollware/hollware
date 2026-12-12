@@ -91,7 +91,7 @@ async function signedIn(role: 'owner' | 'editor' | 'author', site = SITE_KEY) {
     userId,
     now: new Date(NOW),
     hours: 12,
-    passkey: true,
+    method: 'passkey',
   })
   return { userId, cookie: `hollware_session=${session.secret}` }
 }
@@ -401,7 +401,6 @@ describe('an access token', () => {
       clientId,
       site: SITE_KEY,
       scopes: ['content:read', 'content:write', 'review:read', 'review:comment'],
-      passkey: false,
     })
   })
 

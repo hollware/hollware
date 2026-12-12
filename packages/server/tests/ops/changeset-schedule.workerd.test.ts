@@ -359,7 +359,7 @@ describe('a scheduled activation of a ChangeSet', () => {
     expect(await jobsOf(site)).toEqual([])
   })
 
-  it('is scheduled only by a person signed in with a passkey', async () => {
+  it('is scheduled only by a person of the admin', async () => {
     const { world, id, site, generation } = await scheduled('schedule-passkey')
 
     await expect(

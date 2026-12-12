@@ -90,9 +90,13 @@ function read(over: Partial<ChangesetRead>): ChangesetRead {
   }
 }
 
-const OWNER = { scopes: ['content:read', 'content:write', 'content:publish'], passkey: true }
-const FEDERATED = { ...OWNER, passkey: false }
-const AUTHOR = { scopes: ['content:read', 'content:write'], passkey: true }
+const OWNER = {
+  scopes: ['content:read', 'content:write', 'content:publish'],
+  signIn: 'google',
+  decideWith: null,
+}
+const ANOTHER_WAY = { ...OWNER, decideWith: ['passkey'] }
+const AUTHOR = { ...OWNER, scopes: ['content:read', 'content:write'] }
 
 describe('what a person may do with a ChangeSet', () => {
   it('asks for a review of an open ChangeSet with changes, and abandons it', () => {
@@ -104,20 +108,23 @@ describe('what a person may do with a ChangeSet', () => {
       { action: 'requestReview', off: 'empty' },
       { action: 'abandon', off: null },
     ])
-    expect(actionsOf(read({}), { scopes: ['content:read'], passkey: true })).toEqual([
+    expect(actionsOf(read({}), { ...OWNER, scopes: ['content:read'] })).toEqual([
       { action: 'requestReview', off: 'scope' },
       { action: 'abandon', off: 'scope' },
     ])
   })
 
-  it('decides a pending review only with content:publish, and approves only with a passkey', () => {
+  it('decides a pending review only with content:publish, and approves only signed in a way the installation asks for', () => {
     expect(actionsOf(read({ review: PENDING }), OWNER)).toEqual([
       { action: 'approve', off: null },
       { action: 'requestChanges', off: null },
       { action: 'abandon', off: null },
     ])
-    expect(actionsOf(read({ review: PENDING }), FEDERATED).slice(0, 2)).toEqual([
-      { action: 'approve', off: 'passkey' },
+    expect(
+      actionsOf(read({ review: PENDING }), { ...OWNER, decideWith: ['passkey', 'google'] })[0],
+    ).toEqual({ action: 'approve', off: null })
+    expect(actionsOf(read({ review: PENDING }), ANOTHER_WAY).slice(0, 2)).toEqual([
+      { action: 'approve', off: 'signIn' },
       { action: 'requestChanges', off: null },
     ])
     expect(actionsOf(read({ review: PENDING }), AUTHOR).slice(0, 2)).toEqual([
@@ -126,15 +133,15 @@ describe('what a person may do with a ChangeSet', () => {
     ])
   })
 
-  it('puts an approved ChangeSet live now or at a time, with a passkey, and asks again once void', () => {
+  it('puts an approved ChangeSet live now or at a time, signed in a way the installation asks for, and asks again once void', () => {
     expect(actionsOf(read({ approval: approval('valid') }), OWNER)).toEqual([
       { action: 'activate', off: null },
       { action: 'schedule', off: null },
       { action: 'abandon', off: null },
     ])
-    expect(actionsOf(read({ approval: approval('valid') }), FEDERATED).slice(0, 2)).toEqual([
-      { action: 'activate', off: 'passkey' },
-      { action: 'schedule', off: 'passkey' },
+    expect(actionsOf(read({ approval: approval('valid') }), ANOTHER_WAY).slice(0, 2)).toEqual([
+      { action: 'activate', off: 'signIn' },
+      { action: 'schedule', off: 'signIn' },
     ])
     expect(actionsOf(read({ approval: approval('void') }), OWNER)).toEqual([
       { action: 'requestReview', off: null },
@@ -146,10 +153,12 @@ describe('what a person may do with a ChangeSet', () => {
 
   it('cancels the time it waits for', () => {
     const scheduled = { id: 'job_1', runAt: '2026-12-13T09:00:00.000Z' }
-    expect(actionsOf(read({ approval: approval('valid'), scheduled }), FEDERATED)).toContainEqual({
-      action: 'cancelSchedule',
-      off: 'passkey',
-    })
+    expect(actionsOf(read({ approval: approval('valid'), scheduled }), ANOTHER_WAY)).toContainEqual(
+      {
+        action: 'cancelSchedule',
+        off: 'signIn',
+      },
+    )
   })
 
   it('does nothing with a ChangeSet that is no longer open', () => {

@@ -35,7 +35,7 @@ async function sessionOf(userId: string): Promise<string> {
     userId,
     now: new Date(NOW),
     hours: 12,
-    passkey: true,
+    method: 'passkey',
   })
   return `hollware_session=${session.secret}`
 }

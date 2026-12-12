@@ -7,7 +7,8 @@ export interface Me {
   readonly user: { readonly id: string; readonly name: string | null } | undefined
   readonly site: string
   readonly scopes: readonly string[]
-  readonly passkey: boolean
+  readonly signIn: string | null
+  readonly decideWith: readonly string[] | null
   readonly sites: readonly { readonly site: string; readonly role: string }[]
 }
 

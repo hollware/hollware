@@ -261,6 +261,11 @@ export interface AuthDefinition {
   readonly passkeys?: boolean
   /** The providers people sign in with, in the order the sign-in page lists them. */
   readonly providers?: readonly ProviderDefinition[]
+  /**
+   * How a person must have signed in to approve, put live or roll back: `"passkey"` or the ids of
+   * providers. Any way of signing in by default.
+   */
+  readonly decideWith?: readonly string[]
 }
 
 /** A collection once the config is resolved: checked, with every default filled in. */
@@ -416,6 +421,8 @@ export interface ResolvedAuth {
   readonly dynamicClientRegistration: boolean
   readonly passkeys: boolean
   readonly providers: readonly ResolvedProvider[]
+  /** `null` when any way of signing in lets a person decide. */
+  readonly decideWith: readonly string[] | null
 }
 
 /** A provider once the config is resolved: its id, and the name the sign-in page shows. */

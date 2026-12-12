@@ -332,6 +332,14 @@ async function endAll() {
             </template>
             <template #scopes-cell="{ row }">
               <span class="font-mono text-xs">{{ row.original.scopes.join(' ') }}</span>
+              <UBadge
+                v-if="!row.original.admin && row.original.scopes.includes('content:publish')"
+                :label="m.tokens.publishesAlone"
+                color="warning"
+                variant="subtle"
+                size="sm"
+                class="ms-2"
+              />
             </template>
             <template #site-cell="{ row }">
               <span class="font-mono text-xs">{{ row.original.site ?? '' }}</span>

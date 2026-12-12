@@ -277,7 +277,12 @@ export function resolveAdmin(admin: unknown): ResolvedAdmin {
 export function resolveConfig(config: unknown): ResolvedConfig {
   const problems = new Problems()
   let sites = new Map<string, ResolvedSite>()
-  let auth: ResolvedAuth = { dynamicClientRegistration: false, passkeys: true, providers: [] }
+  let auth: ResolvedAuth = {
+    dynamicClientRegistration: false,
+    passkeys: true,
+    providers: [],
+    decideWith: null,
+  }
   let admin: ResolvedAdmin = { favicon: null, path: '/admin' }
   if (isRecord(config)) {
     sites = readSites(config['sites'], problems)

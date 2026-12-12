@@ -519,7 +519,7 @@ export const moveEntry = defineOperation({
   name: 'move_entry',
   title: 'Move an entry',
   description:
-    "Gives an entry another slug, another parent or another place among its siblings, and so another path on the site, if the entry is still at the version you read; it keeps its revisions and its translations, and its children move with it. An entry that was ever published keeps its old slug as a redirect (list_redirects), and a site answers any old path of it or of its descendants with a 301 to the new one. Moving a published entry takes content:publish; the site's pages of it are purged. A slug another entry of the collection and locale holds answers taken; a parent that cannot take it answers invalid_parent, with the reason.",
+    "Gives an entry another slug, another parent or another place among its siblings, and so another path on the site, if the entry is still at the version you read; it keeps its revisions and its translations, and its children move with it. An entry that was ever published keeps its old slug as a redirect (list_redirects), and a site answers any old path of it or of its descendants with a 301 to the new one. Moving a published entry, its place among siblings included, takes content:publish; the site's pages of it are purged. A slug another entry of the collection and locale holds answers taken; a parent that cannot take it answers invalid_parent, with the reason.",
   input: z.strictObject({
     id: entryId,
     version,
@@ -1474,7 +1474,7 @@ export const updateAsset = defineOperation({
   name: 'update_asset',
   title: 'Change the alt of an image',
   description:
-    'Changes what an image shows for whoever cannot see it, its alt: every entry that shows it with no alt of its own reads the new one. The file never changes: a new picture is a new upload.',
+    'Changes what an image shows for whoever cannot see it, its alt: every entry that shows it with no alt of its own reads the new one, at once, so it takes content:publish. The file never changes: a new picture is a new upload.',
   input: z.strictObject({
     id: assetId,
     alt: z
@@ -1639,7 +1639,7 @@ export const activateChangeset = defineOperation({
   name: 'activate_changeset',
   title: 'Activate a ChangeSet',
   description:
-    'Puts an approved ChangeSet live, whole, in one step: its entries are published, moved or taken off the site as it has them, and the site publishes a new release. Give the generation get_changeset gave and the approval was made at. Only a person signed in to the admin with a passkey activates. It answers not_approved without a valid approval, void once the ChangeSet or what the site publishes moved since the approval, blocked when a contract fails now, taken when a slug it creates is held by now, and conflict when the site changed while it was written: nothing of it is written then. The same idempotencyKey answers the same activation again, with replayed.',
+    'Puts an approved ChangeSet live, whole, in one step: its entries are published, moved or taken off the site as it has them, and the site publishes a new release. Give the generation get_changeset gave and the approval was made at. Only a person signed in to the admin activates. It answers not_approved without a valid approval, void once the ChangeSet or what the site publishes moved since the approval, blocked when a contract fails now, taken when a slug it creates is held by now, and conflict when the site changed while it was written: nothing of it is written then. The same idempotencyKey answers the same activation again, with replayed.',
   input: z.strictObject({
     id: changesetId,
     generation: z
@@ -1810,7 +1810,7 @@ export const rollbackRelease = defineOperation({
   name: 'rollback_release',
   title: 'Roll back to a release',
   description:
-    'Brings what the site publishes back to a release, whole, in one step: every entry and redirect changed since, publishes outside a ChangeSet included, goes back, and the site publishes a release of kind rollback. Drafts stay. A later release is a target too. Only a person signed in to the admin with a passkey rolls back. unchanged: nothing changed since; taken: a slug or place it gives back is held by an entry it does not move; conflict: the site changed meanwhile. The same idempotencyKey answers again, with replayed.',
+    'Brings what the site publishes back to a release, whole, in one step: every entry and redirect changed since, publishes outside a ChangeSet included, goes back, and the site publishes a release of kind rollback. Drafts stay. A later release is a target too. Only a person signed in to the admin rolls back. unchanged: nothing changed since; taken: a slug or place it gives back is held by an entry it does not move; conflict: the site changed meanwhile. The same idempotencyKey answers again, with replayed.',
   input: z.strictObject({
     id: releaseId,
     idempotencyKey: z

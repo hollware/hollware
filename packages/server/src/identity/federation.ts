@@ -405,8 +405,13 @@ export async function resolvePerson(
   return link(userId)
 }
 
-export async function sessionFor(db: Db, userId: string, now: Date): Promise<string> {
-  return (await createSession(db, { userId, now, hours: SESSION_HOURS, passkey: false })).secret
+export async function sessionFor(
+  db: Db,
+  userId: string,
+  now: Date,
+  provider: string,
+): Promise<string> {
+  return (await createSession(db, { userId, now, hours: SESSION_HOURS, method: provider })).secret
 }
 
 export function isRefusal(error: unknown): boolean {

@@ -294,7 +294,7 @@ function personOf(context: OperationContext): OperationContext {
       clientId: 'https://hollware.test/admin/oauth-client.json',
       site: context.site.key,
       scopes: ALL_SCOPES,
-      passkey: true,
+      person: { signIn: 'passkey', decideWith: null },
     },
   }
 }
@@ -604,7 +604,7 @@ const STRANGER: {
         clientId: 'https://hollware.test/admin/oauth-client.json',
         site: caller.site.key,
         scopes: ALL_SCOPES,
-        passkey: true,
+        person: { signIn: 'passkey', decideWith: null },
       },
     }
 

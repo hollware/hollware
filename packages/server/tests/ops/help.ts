@@ -77,7 +77,7 @@ export async function newHelp(
         clientId: 'https://hollware.test/admin/oauth-client.json',
         site: owner.key,
         scopes: ALL_SCOPES,
-        passkey: true,
+        person: { signIn: 'google', decideWith: null },
       },
     }),
   )

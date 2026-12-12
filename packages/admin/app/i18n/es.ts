@@ -539,11 +539,11 @@ export const es: Messages = {
     },
     off: {
       scope: 'Tu rol no te deja hacerlo.',
-      passkey:
-        'Solo una persona que entró con una llave de acceso aprueba y pone en vivo un ChangeSet: cierra sesión y vuelve a entrar con tu llave de acceso.',
       empty: 'Todavía no cambia nada.',
       void: 'Su aprobación ya no vale: pide una revisión de nuevo.',
     },
+    signInToDecide: (ways: string) =>
+      `Este Hollware solo deja aprobar, poner en vivo o volver atrás a una persona que entró con ${ways}: cierra sesión y vuelve a entrar así.`,
     when: 'Cuándo',
     whenHelp: 'En tu zona horaria. Sale en vivo dentro del minuto, si nada se movió antes.',
     whenPast: 'Elige una hora que no haya pasado.',
@@ -1362,6 +1362,9 @@ export const es: Messages = {
     agent: 'agente',
     agentNote:
       'Lo que el agente escriba con este token queda a su nombre. Escribe borradores y pide revisión: publica una persona. Eliminar al agente lo revoca.',
+    publishesAlone: 'Publica sin revisión',
+    publishesAloneHelp:
+      'Con content:publish, quien tenga este token pone contenido en vivo al instante, sin que una persona lo revise. Dáselo a un agente solo a propósito.',
   },
   frontmatter: {
     markdownOnly: (fields: string) =>

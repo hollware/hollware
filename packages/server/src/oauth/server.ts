@@ -25,7 +25,7 @@ const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
 export interface GrantProps {
   readonly userId: string
   readonly site: string
-  readonly passkey?: boolean
+  readonly signIn?: string
 }
 
 export type ResourceName = 'mcp' | 'v1'
@@ -45,6 +45,7 @@ export interface OAuthOptions {
   readonly sites: ReadonlySet<string>
   readonly clock: Clock
   readonly dynamicClientRegistration: boolean
+  readonly decideWith: readonly string[] | null
   readonly adminPath: AdminPath
   readonly log: (entry: OAuthErrorLog) => void
   readonly placement: PlacementOf
@@ -157,7 +158,9 @@ function build(issuer: string, options: OAuthOptions): OAuth {
       clientId: granted.clientId,
       site,
       scopes: effectiveScopes(role, granted.scope.filter(isScope)),
-      passkey: granted.props.passkey === true,
+      ...(typeof granted.props.signIn === 'string'
+        ? { person: { signIn: granted.props.signIn, decideWith: options.decideWith } }
+        : {}),
     }
     return {
       props: principal,

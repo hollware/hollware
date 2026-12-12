@@ -380,7 +380,7 @@ export async function addPasskey(
 
 export async function createSession(
   db: Db,
-  input: { userId: string; now: Date; hours: number; passkey: boolean },
+  input: { userId: string; now: Date; hours: number; method: string },
 ): Promise<{ secret: string; expiresAt: string }> {
   const secret = newSecret('hw_ses')
   const at = input.now.toISOString()
@@ -390,7 +390,7 @@ export async function createSession(
     userId: input.userId,
     hash: await hashSecret(secret),
     expiresAt,
-    passkey: input.passkey,
+    method: input.method,
     createdAt: at,
     updatedAt: at,
   })
@@ -399,7 +399,7 @@ export async function createSession(
 
 export async function findSession(db: Db, secret: string, now: Date) {
   const [row] = await db
-    .select({ userId: sessions.userId, name: users.name, passkey: sessions.passkey })
+    .select({ userId: sessions.userId, name: users.name, method: sessions.method })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(

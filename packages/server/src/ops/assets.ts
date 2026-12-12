@@ -4,6 +4,7 @@ import {
   resolveAssetReferences,
   checkSvg,
   conversionOf,
+  HollwareError,
   isImageFormat,
   MAX_ASSET_BYTES,
   sniffAsset,
@@ -13,6 +14,7 @@ import {
   type AssetFormat,
   type FileFormat,
   type ImageFormat,
+  type Scope,
 } from '@hollware/core'
 import type { AssetRow, Media } from '../ports.ts'
 import { actorOf } from './actor.ts'
@@ -509,6 +511,14 @@ export const updateAsset: OperationHandler<'update_asset'> = async (input, conte
   if (media === null || row === null) return { outcome: 'not_found' }
   const alt = input.alt.trim()
   if (row.alt === alt) return { outcome: 'unchanged', asset: assetView(row, media) }
+  const granted: readonly Scope[] = context.principal.scopes
+  if (!granted.includes('content:publish')) {
+    throw new HollwareError(
+      'insufficient_scope',
+      'The alt of an image shows at once on every page that shows it, which takes content:publish.',
+      'Ask someone who may publish to change it.',
+    )
+  }
   const updated = await media.catalog.updateAlt(context.site.key, input.id, alt)
   return updated === null
     ? { outcome: 'not_found' }

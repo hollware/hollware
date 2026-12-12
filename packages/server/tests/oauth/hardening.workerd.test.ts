@@ -44,7 +44,7 @@ async function personOf(role: 'owner' | 'author' = 'owner') {
     userId,
     now: new Date(NOW),
     hours: 12,
-    passkey: true,
+    method: 'passkey',
   })
   return { userId, cookie: `hollware_session=${session.secret}` }
 }

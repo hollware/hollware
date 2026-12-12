@@ -607,6 +607,33 @@ describe('update_asset', () => {
     expect(read.entry?.html).toContain('alt="The new alt"')
     expect(read.entry?.html).toContain('alt="Its own"')
   })
+
+  it('takes content:publish, as the alt shows at once on the pages of the site', async () => {
+    const world = await newWorld(env.DB, 'alt-scope')
+    const media = mediaWith(null)
+    const uploaded = await uploadAsset(
+      { filename: 'a.png', alt: 'A first alt', data: base64(new Uint8Array([...PNG, 62])) },
+      withMedia(world.context(), media),
+    )
+    const id = uploaded.asset?.id ?? ''
+    const author = withMedia(
+      world.context({
+        principal: {
+          kind: 'token',
+          userId: world.tenant.userId,
+          tokenId: world.tenant.tokenId,
+          site: world.tenant.key,
+          scopes: ['content:read', 'content:write'],
+        },
+      }),
+      media,
+    )
+
+    await expect(updateAsset({ id, alt: 'Changed by an author' }, author)).rejects.toThrow(
+      'takes content:publish',
+    )
+    expect((await d1Catalog(env.DB).byId(world.tenant.key, id))?.alt).toBe('A first alt')
+  })
 })
 
 describe('asset references in reads', () => {

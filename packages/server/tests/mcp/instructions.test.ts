@@ -22,6 +22,19 @@ describe('the instructions of the server', () => {
     expect(modern.result.instructions).toBe(text)
   })
 
+  it('lead an agent through a ChangeSet to a person, and to publish only when asked', () => {
+    const lines = INSTRUCTIONS.split('\n')
+    const at = (name: string) => lines.findIndex((line) => line.includes(name))
+
+    expect([
+      at('create_changeset'),
+      at('get_changeset'),
+      at('request_review'),
+      at('publish puts'),
+    ]).toEqual([2, 5, 5, 6])
+    expect(lines[6]).toContain('only when you are asked to')
+  })
+
   it('name only the tools the server has and the outcomes they answer', () => {
     const known = new Set(
       OPERATIONS.flatMap((operation) => [operation.name, ...Object.keys(operation.outcomes)]),
@@ -32,11 +45,16 @@ describe('the instructions of the server', () => {
     expect(named.filter((name) => !known.has(name))).toEqual([])
     expect([...new Set(named)]).toEqual([
       'describe_site',
+      'create_changeset',
       'create_draft',
       'update_draft',
+      'move_entry',
       'get_entry',
-      'needs_acknowledgement',
+      'get_changeset',
+      'preview_changeset',
+      'request_review',
       'pending_review',
+      'needs_acknowledgement',
       'upload_asset',
       'list_entries',
     ])

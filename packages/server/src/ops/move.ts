@@ -110,11 +110,11 @@ async function moveOnce(
   const granted: readonly Scope[] = context.principal.scopes
   const slugPath = parent === null ? slug : `${parent.slugPath}/${slug}`
   const pathChanged = slugPath !== entry.slugPath
-  if (entry.status === 'published' && pathChanged && !granted.includes('content:publish')) {
+  if (entry.status === 'published' && !granted.includes('content:publish')) {
     throw new HollwareError(
       'insufficient_scope',
-      'The entry is published: moving it changes a live URL, which takes content:publish.',
-      'Ask someone who may publish to move it, or move it while it is a draft.',
+      'The entry is published: moving it changes a live URL or the order of the site, which takes content:publish.',
+      'Move it in a ChangeSet and ask for a review, or ask someone who may publish.',
     )
   }
   let position: number | null = null

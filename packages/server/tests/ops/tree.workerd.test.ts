@@ -97,6 +97,36 @@ describe('move_entry in a nested collection', () => {
     ).toEqual(['tres', 'uno', 'dos'])
   })
 
+  it('takes content:publish to change the place of a published entry among its siblings', async () => {
+    const world = await newHelp('tree-order-scope')
+    await world.page('raiz')
+    await world.page('uno', 'raiz')
+    await world.page('dos', 'raiz')
+    await world.publishAll('raiz', 'uno', 'dos')
+    const dos = await world.current('dos')
+    const author = agent(
+      world.context({
+        principal: {
+          kind: 'token',
+          userId: world.tenant.userId,
+          tokenId: world.tenant.tokenId,
+          site: world.tenant.key,
+          scopes: ['content:read', 'content:write'],
+        },
+      }),
+    )
+
+    await expect(author.moveEntry({ id: dos.id, version: dos.version, index: 0 })).rejects.toThrow(
+      'takes content:publish',
+    )
+    expect(
+      (await rowsOf(world.tenant.key))
+        .filter((row) => row.parent === 'raiz')
+        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+        .map((row) => row.slug),
+    ).toEqual(['uno', 'dos'])
+  })
+
   it('refuses a cycle, a subtree that would be too deep, and a published entry under a draft', async () => {
     const world = await newHelp('tree-invalid')
     const a = await world.page('a')

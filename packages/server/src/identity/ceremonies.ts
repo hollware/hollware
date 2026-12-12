@@ -160,7 +160,7 @@ export async function verifyRegistration(
     userId: challenge.userId,
     now: ceremony.now,
     hours: SESSION_HOURS,
-    passkey: true,
+    method: 'passkey',
   })
   return { userId: challenge.userId, session: session.secret }
 }
@@ -226,7 +226,7 @@ async function sessionOf(ceremony: Ceremony, userId: string) {
     userId,
     now: ceremony.now,
     hours: SESSION_HOURS,
-    passkey: true,
+    method: 'passkey',
   })
   return { userId, session: session.secret }
 }

@@ -186,7 +186,7 @@ export function compileSites(definitions: Readonly<Record<string, unknown>>): Re
   if (Object.keys(sites).length === 0) {
     return {
       sites: new Map(),
-      auth: { dynamicClientRegistration: false, passkeys: true, providers: [] },
+      auth: { dynamicClientRegistration: false, passkeys: true, providers: [], decideWith: null },
       admin: { favicon: null, path: '/admin' },
     }
   }

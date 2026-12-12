@@ -27,15 +27,28 @@ export function actorOf(context: OperationContext): Actor {
   )
 }
 
-export function signedInWithPasskey(context: OperationContext): boolean {
-  return context.principal.kind === 'oauth' && context.principal.passkey === true
+export function decides(context: OperationContext): boolean {
+  const person = context.principal.kind === 'oauth' ? context.principal.person : undefined
+  return (
+    person !== undefined &&
+    (person.decideWith === null || person.decideWith.includes(person.signIn))
+  )
 }
 
-export function personWithPasskey(context: OperationContext, action: string): void {
-  if (signedInWithPasskey(context)) return
+export function personInTheLoop(context: OperationContext, action: string): void {
+  if (decides(context)) return
+  const person = context.principal.kind === 'oauth' ? context.principal.person : undefined
+  if (person === undefined) {
+    throw new HollwareError(
+      'insufficient_scope',
+      `Only a person signed in to the admin may ${action}: no agent, token or other app may.`,
+      'Open the admin at /admin/, sign in, and do it there.',
+    )
+  }
+  const ways = (person.decideWith ?? []).join(' or ')
   throw new HollwareError(
     'insufficient_scope',
-    `Only a person signed in to the admin with a passkey may ${action}: no agent, token or other app may.`,
-    'Open the admin at /admin/, sign in with your passkey, and do it there.',
+    `This Hollware asks a person signed in with ${ways} to ${action}; you signed in with ${person.signIn}.`,
+    `Sign out of the admin, then sign in with ${ways}.`,
   )
 }

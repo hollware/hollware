@@ -532,11 +532,11 @@ export const en = {
     },
     off: {
       scope: 'Your role does not let you do this.',
-      passkey:
-        'Only a person signed in with a passkey approves and puts a ChangeSet live: sign out, then sign in with your passkey.',
       empty: 'It changes nothing yet.',
       void: 'Its approval no longer holds: ask for a review again.',
     },
+    signInToDecide: (ways: string) =>
+      `This Hollware lets only a person signed in with ${ways} approve, put live or go back: sign out, then sign in that way.`,
     when: 'When',
     whenHelp: 'In your time zone. It goes live within a minute of it, if nothing moved before.',
     whenPast: 'Pick a time to come.',
@@ -1335,6 +1335,9 @@ export const en = {
     agent: 'agent',
     agentNote:
       "What the agent writes with this token is the agent's. It writes drafts and asks for review: a person publishes. Removing the agent revokes it.",
+    publishesAlone: 'Publishes without review',
+    publishesAloneHelp:
+      'With content:publish, whoever holds this token puts content live at once, past any person. Give it to an agent only on purpose.',
   },
   frontmatter: {
     markdownOnly: (fields: string) =>

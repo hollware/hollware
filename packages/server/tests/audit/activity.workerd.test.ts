@@ -328,7 +328,7 @@ describe("a person's own sign-in", () => {
       userId: owner.userId,
       now: new Date(at),
       hours: 12,
-      passkey: true,
+      method: 'passkey',
     })
 
     await worker.send('/authorize/signout', {

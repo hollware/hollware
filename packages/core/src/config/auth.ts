@@ -21,7 +21,12 @@ const NAMES: Readonly<Record<string, string>> = {
 const KIND_FIX =
   'Use kind "google", "microsoft", "github", "oidc" or "cloudflare-access", as { kind: "google", clientId: "…", clientSecret: "GOOGLE_CLIENT_SECRET" }.'
 
-const OFF: ResolvedAuth = { dynamicClientRegistration: false, passkeys: true, providers: [] }
+const OFF: ResolvedAuth = {
+  dynamicClientRegistration: false,
+  passkeys: true,
+  providers: [],
+  decideWith: null,
+}
 
 function readText(path: string, raw: unknown, what: string, fix: string, problems: Problems) {
   if (typeof raw === 'string' && raw.trim() !== '') return raw
@@ -244,7 +249,44 @@ export function readAuth(raw: unknown, problems: Problems): ResolvedAuth {
       'Configure a provider in auth.providers, or leave passkeys on.',
     )
   }
-  return { dynamicClientRegistration, passkeys, providers }
+  const decideWith = readDecideWith(raw['decideWith'], passkeys, providers, problems)
+  return { dynamicClientRegistration, passkeys, providers, decideWith }
+}
+
+function readDecideWith(
+  raw: unknown,
+  passkeys: boolean,
+  providers: readonly ResolvedProvider[],
+  problems: Problems,
+): readonly string[] | null {
+  if (raw === undefined) return null
+  const ways = [...(passkeys ? ['passkey'] : []), ...providers.map((provider) => provider.id)]
+  const fix = `Name ways people sign in here, from ${ways.map(quote).join(', ')}, or leave it out to let any of them decide.`
+  if (!Array.isArray(raw) || raw.length === 0) {
+    problems.add(
+      'auth.decideWith',
+      Array.isArray(raw)
+        ? 'lists no way of signing in, so nobody could decide'
+        : wrongType(raw, 'a list of ways of signing in'),
+      fix,
+    )
+    return null
+  }
+  const items: readonly unknown[] = raw
+  const named: string[] = []
+  items.forEach((item, index) => {
+    if (typeof item === 'string' && ways.includes(item)) named.push(item)
+    else {
+      problems.add(
+        itemPath('auth.decideWith', index),
+        typeof item === 'string'
+          ? `is ${quote(item)}, which is no way people sign in here`
+          : wrongType(item, 'a way of signing in'),
+        fix,
+      )
+    }
+  })
+  return named
 }
 
 /**
