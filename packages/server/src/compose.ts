@@ -9,7 +9,7 @@ import {
   type ResolvedSite,
 } from '@hollware/core'
 import manifest from '../package.json' with { type: 'json' }
-import { createGateway } from './http/index.ts'
+import type { GatewayOptions } from './http/index.ts'
 import type { HollwareEnv, HollwareWorker } from './index.ts'
 import type { McpEndpoint } from './mcp/types.ts'
 import type { Handlers } from './ops/types.ts'
@@ -56,6 +56,20 @@ export function wakesAgents(time: number): boolean {
 }
 
 const SERVER_INFO = { name: 'hollware', title: 'Hollware', version: manifest.version }
+
+function lazyGateway(options: GatewayOptions): HollwareWorker['fetch'] {
+  let gateway: Promise<HollwareWorker['fetch']> | undefined
+  return async (request, env, ctx) => {
+    gateway ??= import('./http/index.ts').then(
+      ({ createGateway }) => createGateway(options),
+      (error: unknown) => {
+        gateway = undefined
+        throw error
+      },
+    )
+    return (await gateway)(request, env, ctx)
+  }
+}
 
 function writeLog(entry: object): void {
   console.log(JSON.stringify(entry))
@@ -155,7 +169,7 @@ export function createHollwareWith(
     binding: (name) => Reflect.get(env, name),
   })
   return {
-    fetch: createGateway({
+    fetch: lazyGateway({
       sites,
       siteKeys: registry.keys,
       refresh,
