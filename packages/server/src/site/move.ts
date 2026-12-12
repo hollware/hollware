@@ -108,6 +108,18 @@ export async function moveSite(
   await content.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(site).run()
   for (const table of COPIED) await copyTable(db, content, site, table, page)
   await dropEchoes(db, content, site, page)
+  const generations = await db
+    .prepare(
+      'SELECT json_group_array(json_array(id, generation)) AS g FROM changesets WHERE site_id = ?1',
+    )
+    .bind(site)
+    .first<string>('g')
+  await content
+    .prepare(
+      "UPDATE changesets SET generation = json_extract(j.value, '$[1]') FROM json_each(?2) AS j WHERE changesets.site_id = ?1 AND changesets.id = json_extract(j.value, '$[0]')",
+    )
+    .bind(site, generations)
+    .run()
   await content.prepare('UPDATE entries SET published_rev = published_rev').run()
   const kept = (await columnsOf(content, 'sites')).filter(
     (name) => name !== 'id' && name !== 'store',

@@ -16,6 +16,8 @@ const CHILDREN = [
   `DELETE FROM production_changes WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
   `DELETE FROM entry_embeddings WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
   `DELETE FROM publications WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
+  `UPDATE changeset_items SET parent_id = NULL WHERE site_id = ?1 AND parent_id = ?2 AND ${PURGED}`,
+  `DELETE FROM changeset_items WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
   `DELETE FROM revision_tags WHERE site_id = ?1 AND revision_id IN (SELECT id FROM revisions WHERE site_id = ?1 AND entry_id = ?2) AND ${PURGED}`,
   `DELETE FROM revisions WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
   `DELETE FROM entries WHERE site_id = ?1 AND id = ?2 AND ${PURGED}`,
@@ -33,7 +35,7 @@ export async function purgeEntry(
 ): Promise<'purged' | 'not_found' | 'not_in_trash' | 'has_children'> {
   const found = await db
     .prepare(
-      'SELECT deleted_at, EXISTS (SELECT 1 FROM entries AS c WHERE c.site_id = ?1 AND c.parent_id = ?2) AS has_children FROM entries WHERE site_id = ?1 AND id = ?2',
+      "SELECT deleted_at, (EXISTS (SELECT 1 FROM entries AS c WHERE c.site_id = ?1 AND c.parent_id = ?2) OR EXISTS (SELECT 1 FROM changeset_items AS i JOIN changesets AS c ON c.site_id = ?1 AND c.id = i.changeset_id WHERE i.site_id = ?1 AND i.parent_id = ?2 AND c.status = 'open')) AS has_children FROM entries WHERE site_id = ?1 AND id = ?2",
     )
     .bind(input.site, input.entryId)
     .first<{ deleted_at: string | null; has_children: number }>()

@@ -2,8 +2,10 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { purgeEntry } from '../../src/db/purge.ts'
+import { newHelp } from '../ops/help.ts'
 import { warmUpComark } from '../ops/support.ts'
 import { createPost, newWorld, publishPost } from '../ops/world.ts'
+import { routed } from '../support/store.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -153,5 +155,118 @@ describe('the purge of an entry', () => {
         .bind(site, kept.id)
         .run(),
     ).rejects.toThrow('append-only: a revision is never deleted')
+  })
+})
+
+describe('the purge of an entry that took part in ChangeSets', () => {
+  it('takes it out of every ChangeSet, and moves the generation of each it changed', async () => {
+    const world = await newHelp('purge-changesets')
+    const site = world.tenant.key
+    const content = routed(env.DB, site)
+    const pagos = await world.page('pagos')
+    await world.page('envios')
+    await world.publishAll('pagos', 'envios')
+    const edit = async (changeset: string, slug: string, body: string) => {
+      const there = await world.writer.getEntry({
+        collection: 'help',
+        locale: 'es',
+        slug,
+        changeset,
+      })
+      await world.writer.updateDraft({
+        id: there.entry?.id ?? '',
+        version: there.entry?.version ?? 0,
+        markdown: `---\ntitle: ${slug}\n---\n\n${body}\n`,
+        changeset,
+      })
+    }
+    const opened = async (title: string) =>
+      (await world.writer.createChangeset({ title })).changeset.id
+    const activated = await opened('Activated')
+    await edit(activated, 'pagos', 'Activated text.')
+    const asked = await world.writer.requestReview({ changeset: activated })
+    await world.approver.approveReview({
+      id: asked.changesetReview?.id ?? '',
+      seen: await world.seen(activated),
+    })
+    await world.approver.activateChangeset({
+      id: activated,
+      generation: (await world.writer.getChangeset({ id: activated })).changeset?.generation ?? 0,
+    })
+    const abandoned = await opened('Abandoned')
+    await edit(abandoned, 'pagos', 'Abandoned text.')
+    await world.writer.moveEntry({
+      id: (await world.current('envios')).id,
+      version: (await world.current('envios')).version,
+      slug: 'envios',
+      parent: 'pagos',
+      changeset: abandoned,
+    })
+    await world.writer.abandonChangeset({ id: abandoned })
+    const open = await opened('Open')
+    await edit(open, 'pagos', 'Open text.')
+    await edit(open, 'envios', 'Open text.')
+    await world.writer.unpublish({ id: pagos.id })
+    await world.writer.deleteEntry({
+      id: pagos.id,
+      version: (await world.current('pagos')).version,
+    })
+    const generations = async () =>
+      (
+        await content
+          .prepare('SELECT generation FROM changesets WHERE site_id = ?1 ORDER BY created_at, id')
+          .bind(site)
+          .all<{ generation: number }>()
+      ).results.map((row) => row.generation)
+    const before = await generations()
+
+    const outcome = await purgeEntry(content, env.DB, {
+      site,
+      entryId: pagos.id,
+      purgedBy: world.tenant.userId,
+      now: NOW,
+    })
+
+    expect(outcome).toBe('purged')
+    expect(
+      (
+        await content
+          .prepare(
+            'SELECT c.title, e.slug, i.parent_id AS parent FROM changeset_items AS i JOIN changesets AS c ON c.id = i.changeset_id JOIN entries AS e ON e.id = i.entry_id WHERE i.site_id = ?1 ORDER BY c.title',
+          )
+          .bind(site)
+          .all()
+      ).results,
+    ).toEqual([
+      { title: 'Abandoned', slug: 'envios', parent: null },
+      { title: 'Open', slug: 'envios', parent: null },
+    ])
+    expect((await generations()).map((generation, at) => generation - (before[at] ?? 0))).toEqual([
+      1, 2, 1,
+    ])
+  })
+
+  it('waits while an open ChangeSet puts an entry under it', async () => {
+    const world = await newHelp('purge-parent')
+    const pagos = await world.page('pagos')
+    const envios = await world.page('envios')
+    const open = (await world.writer.createChangeset({ title: 'Open' })).changeset.id
+    await world.writer.moveEntry({
+      id: envios.id,
+      version: envios.version,
+      slug: 'envios',
+      parent: 'pagos',
+      changeset: open,
+    })
+    await world.writer.deleteEntry({ id: pagos.id, version: pagos.version })
+
+    const outcome = await purgeEntry(routed(env.DB, world.tenant.key), env.DB, {
+      site: world.tenant.key,
+      entryId: pagos.id,
+      purgedBy: world.tenant.userId,
+      now: NOW,
+    })
+
+    expect(outcome).toBe('has_children')
   })
 })

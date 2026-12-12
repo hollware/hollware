@@ -96,7 +96,7 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
               collection,
               locale,
               slug: before.slug,
-              translationGroup: before.translationGroup,
+              translationGroup: now.translationGroup,
             },
             slugPath: before.publishedRev === null ? now.slugPath : before.slugPath,
             at,

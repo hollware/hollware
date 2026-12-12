@@ -73,6 +73,10 @@ function columnsOf(view: View) {
   }
 }
 
+function groupOf(view: View) {
+  return view === 'published' ? entries.publishedTranslationGroup : entries.translationGroup
+}
+
 function entryFieldsOf(view: View) {
   const columns = columnsOf(view)
   return {
@@ -80,6 +84,7 @@ function entryFieldsOf(view: View) {
     slug: columns.slug,
     slugPath: columns.slugPath,
     position: columns.position,
+    translationGroup: groupOf(view),
     status: changesetOf(view) === null ? sql<string>`${entries.status}` : sql<string>`'published'`,
   }
 }
@@ -465,7 +470,7 @@ export function listTranslationsQuery(
   return summaryQuery(db, view, [
     eq(entries.siteId, site),
     eq(entries.collection, collection),
-    eq(entries.translationGroup, translationGroup),
+    eq(groupOf(view), translationGroup),
   ]).orderBy(entries.locale)
 }
 
@@ -524,6 +529,10 @@ function itemJoin(changeset: string | null): SQL | undefined {
       )
 }
 
+const itemGroup = sql<
+  string | null
+>`case when ${changesetItems.revisionId} is null then ${entries.translationGroup} else (select ${revisions.translationGroup} from ${revisions} where ${revisions.id} = ${changesetItems.revisionId} and ${revisions.siteId} = ${entries.siteId}) end`
+
 const lookupFields = {
   ...factFields,
   slug: sql<string>`coalesce(${changesetItems.slug}, ${entries.slug})`.as('slug'),
@@ -574,7 +583,9 @@ export function lookup(db: Db, site: string, changeset: string | null = null): E
           and(
             eq(entries.siteId, site),
             eq(entries.collection, collection),
-            eq(entries.translationGroup, translationGroup),
+            changeset === null
+              ? eq(entries.translationGroup, translationGroup)
+              : eq(itemGroup, translationGroup),
             isNull(entries.deletedAt),
             seenIn(changeset),
           ),

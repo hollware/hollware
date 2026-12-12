@@ -60,5 +60,7 @@
   "0058_activation_jobs.sql": "ad7ab8c75ab11e99bcc7febcf46d5066e46f93034dc8f5f2ae65d98b74222579",
   "0059_release_rollback.sql": "2c794267abe722a542244e893b46ecf48e9dfad2256d65440365d33ca73e03c7",
   "0060_session_method.sql": "a8ca8b2cc89b9ce58c293c79e156128851842ed322e707b62310fe5111f87909",
-  "0061_trash_generation.sql": "64107b55eb113b78e354c364eccf957336ae8a2d3c8c960f5ace08c17c44b6b7"
+  "0061_trash_generation.sql": "64107b55eb113b78e354c364eccf957336ae8a2d3c8c960f5ace08c17c44b6b7",
+  "0062_published_translation_group.sql": "b2b65e15320fca484f025c47319d187920e80bc7ce7beeda601b1d22f67c0254",
+  "0063_changeset_items_delete.sql": "33e138492b5380ee193113ae935ffb7ff6663602be102e08abafc1237db00fa2"
 }

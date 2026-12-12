@@ -216,7 +216,12 @@ export function createHollwareWith(
         if (media !== null && work.uploads) await abortExpiredUploads(media, site.key, clock.now())
         const backups = backupBucketOf(env)
         if (backups !== undefined) {
-          const backup = await backUpSite(content, backups, site, clock.now())
+          const backup = await backUpSite(
+            content,
+            backups,
+            site,
+            new Date(controller.scheduledTime),
+          )
           if (backup === 'made') writeLog({ kind: 'backup', site: site.key, outcome: backup })
         }
         if (work.revisions)

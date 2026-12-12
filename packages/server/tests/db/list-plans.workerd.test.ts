@@ -134,8 +134,11 @@ const SHAPES: readonly Shape[] = [
   },
 ]
 
-const TRANSLATIONS_ACCESS =
-  'SEARCH entries USING INDEX entries_translation (site_id=? AND collection=? AND translation_group=?)'
+const TRANSLATIONS_ACCESS = {
+  head: 'SEARCH entries USING INDEX entries_translation (site_id=? AND collection=? AND translation_group=?)',
+  published:
+    'SEARCH entries USING INDEX entries_published_translation (site_id=? AND collection=? AND published_translation_group=?)',
+}
 
 async function plan(statement: string, params: readonly unknown[]): Promise<string[]> {
   const { results } = await content
@@ -188,7 +191,7 @@ function describePlans(when: string) {
         for (const values of boundValues(params)) {
           const lines = await plan(sql, values)
 
-          expect(lines.filter(readsEntries)).toEqual([TRANSLATIONS_ACCESS])
+          expect(lines.filter(readsEntries)).toEqual([TRANSLATIONS_ACCESS[view]])
           expect(lines).not.toContain('USE TEMP B-TREE FOR ORDER BY')
         }
       },

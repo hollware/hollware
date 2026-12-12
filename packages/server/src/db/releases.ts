@@ -161,7 +161,6 @@ function entryProduction(json: string): EntryProduction {
     slugPath: text(field('slugPath')) ?? '',
     parentId: text(field('parentId')),
     position: typeof position === 'number' ? position : null,
-    translationGroup: text(field('translationGroup')),
   }
 }
 
@@ -235,7 +234,7 @@ export async function rollbackPlan(
       })
       .from(entries)
       .where(and(eq(entries.siteId, site), inArray(entries.id, ids)))
-    for (const { id, collection, locale, deletedAt, ...now } of rows) {
+    for (const { id, collection, locale, deletedAt, translationGroup, ...now } of rows) {
       const before = entryBefore.get(id)
       if (before === undefined || sameEntry(before, now)) continue
       plan.entries.push({
@@ -243,7 +242,7 @@ export async function rollbackPlan(
         collection,
         locale,
         before,
-        now: { ...now, trashed: deletedAt !== null },
+        now: { ...now, trashed: deletedAt !== null, translationGroup },
       })
     }
   }

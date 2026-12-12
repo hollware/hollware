@@ -247,7 +247,14 @@ export async function createEntryIn(
   const entryId = newId('ent')
   const revisionId = newId('rev')
   const row = {
-    ...revisionRow({ id: revisionId, site, entryId, now, revision: entry.revision }),
+    ...revisionRow({
+      id: revisionId,
+      site,
+      entryId,
+      now,
+      revision: entry.revision,
+      translationGroup: entry.translationGroup,
+    }),
     changesetId: changeset,
   }
   const refusal = tooLarge(row)
@@ -276,6 +283,7 @@ export async function createEntryIn(
     publishedRev: null,
     publishedAt: null,
     publishedSortKey: null,
+    publishedTranslationGroup: null,
     scheduledAt: null,
     deletedAt: null,
     changesetId: changeset,
@@ -327,13 +335,21 @@ export async function reviseIn(
   write: {
     readonly entryId: string
     readonly expectedVersion: number
+    readonly translationGroup: string | null
     readonly revision: NewRevision
   },
 ): Promise<{ readonly outcome: 'saved'; readonly view: EntryView } | WriteRefusal | NotOpen> {
   const now = clock.now().toISOString()
   const revisionId = newId('rev')
   const row = {
-    ...revisionRow({ id: revisionId, site, entryId: write.entryId, now, revision: write.revision }),
+    ...revisionRow({
+      id: revisionId,
+      site,
+      entryId: write.entryId,
+      now,
+      revision: write.revision,
+      translationGroup: write.translationGroup,
+    }),
     changesetId: changeset,
   }
   const refusal = tooLarge(row)

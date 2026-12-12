@@ -5,6 +5,7 @@ import { contentFixture } from '../../../fixtures/content.ts'
 import { HOLLWARE_WORKER } from '../../../../apps/playground/test/harness/workers.ts'
 import {
   agentWith,
+  HOLLWARE_URL,
   migrate,
   seedOwnerToken,
   SITE_KEY,
@@ -96,10 +97,10 @@ export async function scheduledRuns(server: TestHarness, changeset: string): Pro
   return results.map((row) => [field(row, 'outcome'), field(row, 'code')])
 }
 
-export async function cron(server: TestHarness): Promise<void> {
+export async function cron(server: TestHarness, at = new Date()): Promise<void> {
   await server.getWorker(HOLLWARE_WORKER).scheduled({
     cron: '* * * * *',
-    scheduledTime: new Date(),
+    scheduledTime: at,
   })
 }
 
@@ -115,7 +116,7 @@ export async function eventually<T>(
   }
 }
 
-async function moveToSiteStore(server: TestHarness): Promise<void> {
+export async function moveToSiteStore(server: TestHarness): Promise<void> {
   const db = await database(server)
   await db.prepare("UPDATE sites SET store = 'moving' WHERE id = ?1").bind(SITE_KEY).run()
   const store = await eventually(
@@ -129,6 +130,15 @@ async function moveToSiteStore(server: TestHarness): Promise<void> {
     (value) => value === 'site',
   )
   if (store !== 'site') throw new Error(`the site did not move to its SiteStore: ${String(store)}`)
+}
+
+export async function seenOf(agent: Agent, id: string): Promise<Record<string, unknown>> {
+  const shown = (await agent.call('get_changeset', { id })).output
+  return {
+    generation: field(shown, 'changeset', 'generation'),
+    hash: field(shown, 'hash'),
+    base: field(shown, 'base'),
+  }
 }
 
 export function expectOutcome(answer: ToolAnswer, outcome: string): ToolAnswer {
@@ -227,6 +237,8 @@ function withoutBookkeeping(key: string, value: unknown): unknown {
 
 export interface Person {
   call(operation: string, input: Record<string, unknown>): Promise<Record<string, unknown>>
+  get(path: string): Promise<unknown>
+  post(path: string): Promise<Record<string, unknown>>
 }
 
 export interface Site {
@@ -272,6 +284,16 @@ export async function openSite(server: TestHarness, store: Store): Promise<Site>
     person: {
       async call(operation, input) {
         const answer = await adminCall(server, admin, `/v1/ops/${operation}`, input)
+        return { status: answer.status, ...answer.body }
+      },
+      async get(path) {
+        const response = await server.fetch(`${HOLLWARE_URL}${path}`, {
+          headers: { authorization: `Bearer ${admin}` },
+        })
+        return { status: response.status, body: await response.json() }
+      },
+      async post(path) {
+        const answer = await adminCall(server, admin, path, {})
         return { status: answer.status, ...answer.body }
       },
     },

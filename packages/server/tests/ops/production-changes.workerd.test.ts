@@ -142,7 +142,7 @@ describe('the journal of what a site publishes', () => {
     ])
   })
 
-  it('writes a published entry that joins another translation group, and nothing for a draft that moves', async () => {
+  it('writes nothing when the draft of a published entry names another translation group, nor for a draft that moves', async () => {
     const world = await newHelp('journal-translations')
     const pagos = await world.page('pagos')
     const borrador = await world.page('borrador')
@@ -159,15 +159,7 @@ describe('the journal of what a site publishes', () => {
       .run()
 
     const journal = await journalOf(site)
-    expect(journal.map((row) => [row.seq, row.entry_id])).toEqual([
-      [1, pagos.id],
-      [2, pagos.id],
-    ])
-    expect(
-      [journal[1]?.before, journal[1]?.after].map(
-        (side) => JSON.parse(side ?? '{}')['translationGroup'],
-      ),
-    ).toEqual([null, 'payments'])
+    expect(journal.map((row) => [row.seq, row.entry_id])).toEqual([[1, pagos.id]])
   })
 
   it('is never changed nor deleted, and nor is a release', async () => {

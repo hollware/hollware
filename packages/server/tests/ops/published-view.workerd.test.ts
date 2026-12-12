@@ -194,3 +194,59 @@ describe('get_translations in the published view', () => {
     expect(asAgent.entries?.map((entry) => entry.locale)).toEqual(['en', 'es'])
   })
 })
+
+describe('the translation group the site publishes', () => {
+  it('stays the published revision’s while a draft names another group', async () => {
+    const { world, live } = await site('view-group-draft')
+    const read = await world.agent.getEntry({ collection: 'blog', locale: 'en', slug: 'alpha' })
+    const version = read.entry?.version ?? 0
+
+    const saved = await world.agent.updateDraft({
+      id: live.alphaEn.id,
+      version,
+      markdown: blogPost({ title: 'Post alpha', date: '2026-09-01', translationGroup: 'renamed' }),
+    })
+    const entry = await world.reader.getEntry({ collection: 'blog', locale: 'en', slug: 'alpha' })
+    const alpha = await world.reader.getTranslations({
+      collection: 'blog',
+      translationGroup: 'alpha',
+    })
+    const renamed = await world.reader.getTranslations({
+      collection: 'blog',
+      translationGroup: 'renamed',
+    })
+
+    expect(saved.outcome).toBe('saved')
+    expect(entry.entry?.translationGroup).toBe('alpha')
+    expect(alpha.entries?.map((row) => row.locale)).toEqual(['en', 'es'])
+    expect(renamed).toEqual({ outcome: 'not_found' })
+  })
+
+  it('is the group of its revision in the site a ChangeSet would publish', async () => {
+    const { world } = await site('view-group-changeset')
+    const changeset = (await world.agent.createChangeset({ title: 'Regroup' })).changeset.id
+    for (const [locale, slug] of [
+      ['en', 'alpha'],
+      ['es', 'alfa'],
+    ] as const) {
+      const there = await world.agent.getEntry({ collection: 'blog', locale, slug, changeset })
+      await world.agent.updateDraft({
+        id: there.entry?.id ?? '',
+        version: there.entry?.version ?? 0,
+        markdown: blogPost({
+          title: `Post ${slug}`,
+          date: '2026-09-01',
+          translationGroup: 'regrouped',
+        }),
+        changeset,
+      })
+    }
+
+    const read = await world.agent.getChangeset({ id: changeset })
+
+    expect(read.items?.map((item) => item.verdict?.errors.map((error) => error.contract))).toEqual([
+      [],
+      [],
+    ])
+  })
+})
