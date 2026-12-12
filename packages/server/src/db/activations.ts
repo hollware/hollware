@@ -227,7 +227,7 @@ export async function activateChangeset(
     db
       .insert(releases)
       .select(
-        sql`select ${write.genesisId}, ${site}, ${sites.activationSeq}, null, 'genesis', null, null, null, null, null, ${now}, ${now} from ${sites} where ${and(atSite, sql`${sites.releaseId} is null`)}`,
+        sql`select ${write.genesisId}, ${site}, ${sites.activationSeq}, null, 'genesis', null, null, null, null, null, ${now}, ${now}, ${sites.activationSeq}, null, null from ${sites} where ${and(atSite, sql`${sites.releaseId} is null`)}`,
       ),
     db
       .update(sites)
@@ -237,7 +237,7 @@ export async function activateChangeset(
     db
       .insert(releases)
       .select(
-        sql`select ${write.releaseId}, ${site}, ${sites.activationSeq}, ${sites.releaseId}, 'changeset', ${write.changeset}, ${write.review}, ${write.generation}, ${write.hash}, ${write.actor.userId}, ${now}, ${now} from ${sites} where ${atSite}`,
+        sql`select ${write.releaseId}, ${site}, ${sites.activationSeq}, ${sites.releaseId}, 'changeset', ${write.changeset}, ${write.review}, ${write.generation}, ${write.hash}, ${write.actor.userId}, ${now}, ${now}, ${write.baseSeq}, null, null from ${sites} where ${atSite}`,
       ),
     db.update(sites).set({ releaseId: write.releaseId }).where(atSite),
     db

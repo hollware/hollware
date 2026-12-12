@@ -26,6 +26,8 @@ const chosenQuery = useQuery(() => ({
   enabled: chosenId.value !== null,
 }))
 const chosen = computed(() => (chosenId.value === null ? null : (chosenQuery.data.value ?? null)))
+const releasesQuery = useQuery(operation('list_releases', { limit: 20 }))
+const releases = computed(() => releasesQuery.data.value?.releases ?? [])
 
 function report(error: unknown, heading: string) {
   const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
@@ -85,6 +87,37 @@ async function activate(id: string, generation: number) {
     await Promise.all([openQuery.refetch(), chosenQuery.refetch()])
   } catch (error) {
     report(error, m.value.changesets.notActivated)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function changesOf(id: string) {
+  try {
+    const answer = await api.call('get_release', { id })
+    toast.add({ title: m.value.changesets.releaseChanges(answer.changes?.length ?? 0) })
+  } catch (error) {
+    report(error, m.value.changesets.notRolledBack)
+  }
+}
+
+async function rollback(id: string) {
+  busy.value = true
+  try {
+    const answer = await api.call('rollback_release', { id })
+    toast.add({
+      title:
+        answer.outcome === 'rolled_back'
+          ? m.value.changesets.rolledBack(answer.restored?.length ?? 0)
+          : m.value.changesets.notRolledBack,
+      ...(answer.outcome === 'rolled_back'
+        ? {}
+        : { description: m.value.changesets.rollback[answer.outcome] }),
+      color: answer.outcome === 'rolled_back' ? 'success' : 'warning',
+    })
+    await releasesQuery.refetch()
+  } catch (error) {
+    report(error, m.value.changesets.notRolledBack)
   } finally {
     busy.value = false
   }
@@ -195,6 +228,39 @@ async function abandon(id: string) {
           </RouterLink>
         </li>
       </ul>
+      <section v-if="releases.length > 0" class="space-y-2" :aria-label="m.changesets.releases">
+        <h2 class="font-semibold">{{ m.changesets.releases }}</h2>
+        <ul class="divide-y divide-default rounded-lg border border-default text-sm">
+          <li
+            v-for="release in releases"
+            :key="release.id"
+            class="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+          >
+            <span>
+              {{ m.changesets.releaseKind[release.kind] }} ·
+              <span class="text-muted tabular-nums">{{ formatDateTime(release.createdAt) }}</span>
+              <UBadge v-if="release.current" :label="m.changesets.status.activated" class="ms-2" />
+            </span>
+            <span class="flex gap-2">
+              <UButton
+                :label="m.changesets.whatChanged"
+                variant="ghost"
+                size="xs"
+                @click="changesOf(release.id)"
+              />
+              <UButton
+                v-if="publishes && !release.current"
+                :label="m.changesets.goBack"
+                icon="i-lucide-undo-2"
+                variant="soft"
+                size="xs"
+                :loading="busy"
+                @click="rollback(release.id)"
+              />
+            </span>
+          </li>
+        </ul>
+      </section>
     </div>
   </Page>
 </template>

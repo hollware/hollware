@@ -3,6 +3,7 @@ import { connectAnalytics, disconnectAnalytics, getAnalytics } from './analytics
 import { getAsset, listAssets, updateAsset, uploadAsset } from './assets.ts'
 import { listBackups } from './backups.ts'
 import { activateChangeset } from './changeset-activate.ts'
+import { getRelease, listReleases, rollbackRelease } from './releases.ts'
 import {
   abandonChangeset,
   createChangeset,
@@ -46,6 +47,9 @@ import { validate } from './validate.ts'
 import { defineHandlers } from './types.ts'
 
 export const handlers = defineHandlers({
+  rollback_release: rollbackRelease,
+  list_releases: listReleases,
+  get_release: getRelease,
   abandon_changeset: abandonChangeset,
   activate_changeset: activateChangeset,
   approve_review: approveReview,

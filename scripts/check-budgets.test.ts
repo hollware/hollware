@@ -65,8 +65,8 @@ describe('budgets.json', () => {
       readFileSync(join(import.meta.dirname, '..', 'budgets.json'), 'utf8'),
     )
 
-    expect(budgets.main.gzipKiB).toBe(257)
-    expect(budgets.total.gzipKiB).toBe(488)
+    expect(budgets.main.gzipKiB).toBe(260)
+    expect(budgets.total.gzipKiB).toBe(491)
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',
       '@simplewebauthn/server',

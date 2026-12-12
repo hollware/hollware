@@ -284,6 +284,38 @@ async function theirChangeset(pair: Pair): Promise<string> {
   return answer.changeset.id
 }
 
+function personOf(context: OperationContext): OperationContext {
+  const { principal } = context
+  return {
+    ...context,
+    principal: {
+      kind: 'oauth',
+      userId: principal.kind === 'oauth' || principal.kind === 'token' ? principal.userId : '',
+      clientId: 'https://hollware.test/admin/oauth-client.json',
+      site: context.site.key,
+      scopes: ALL_SCOPES,
+      passkey: true,
+    },
+  }
+}
+
+async function theirRelease(pair: Pair): Promise<string> {
+  const theirs = await theirChangeset(pair)
+  const { other } = pair.ports
+  await run(spec('unpublish'), { id: pair.theirs.english.id, changeset: theirs }, other)
+  const asked = await run(spec('request_review'), { changeset: theirs }, other)
+  const review = asked.changesetReview?.id ?? ''
+  await run(spec('approve_review'), { id: review }, personOf(other))
+  const read = await run(spec('get_changeset'), { id: theirs }, other)
+  const activated = await run(
+    spec('activate_changeset'),
+    { id: theirs, generation: read.changeset?.generation ?? -1 },
+    personOf(other),
+  )
+  if (activated.release === undefined) throw new Error(JSON.stringify(activated))
+  return activated.release.id
+}
+
 async function unchangedThere(pair: Pair, write: () => Promise<unknown>) {
   const before = await snapshotOf(env.DB, pair.otherSite)
   await write()
@@ -584,6 +616,36 @@ const STRANGER: {
     expect(await run(spec('get_changeset'), { id: theirs }, pair.ports.other)).toMatchObject({
       outcome: 'ok',
       changeset: { status: 'open' },
+    })
+  },
+  list_releases: async (pair) => {
+    await theirRelease(pair)
+
+    expect(await run(spec('list_releases'), {}, pair.ports.caller)).toEqual({
+      outcome: 'ok',
+      releases: [],
+      nextCursor: null,
+    })
+  },
+  get_release: async (pair) => {
+    const theirs = await theirRelease(pair)
+
+    expect(await run(spec('get_release'), { id: theirs }, pair.ports.caller)).toEqual({
+      outcome: 'not_found',
+    })
+  },
+  rollback_release: async (pair) => {
+    const theirs = await theirRelease(pair)
+    const [genesis] = (await run(spec('list_releases'), {}, pair.ports.other)).releases.slice(-1)
+
+    await unchangedThere(pair, async () => {
+      expect(
+        await run(
+          spec('rollback_release'),
+          { id: genesis?.id ?? theirs },
+          personOf(pair.ports.caller),
+        ),
+      ).toEqual({ outcome: 'not_found' })
     })
   },
   preview_changeset: async (pair) => {

@@ -414,6 +414,13 @@
       "when": 1797072131854,
       "tag": "0058_activation_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1797084354149,
+      "tag": "0059_release_rollback",
+      "breakpoints": true
     }
   ]
 }

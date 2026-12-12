@@ -8,6 +8,7 @@ import * as history from './history.ts'
 import * as overlay from './overlay.ts'
 import { People } from './people.ts'
 import * as reads from './reads.ts'
+import * as releases from './releases.ts'
 import * as reviews from './reviews.ts'
 import * as schedules from './schedules.ts'
 import * as writes from './writes.ts'
@@ -78,6 +79,11 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     abandonChangeset: (site, id) => changesets.abandonChangeset(database, clock, site, id),
     activateChangeset: (site, write) => activations.activateChangeset(database, clock, site, write),
     activationOf: (site, key) => activations.activationOf(database, site, key),
+    listReleases: (site, query) => releases.listReleases(database, site, query),
+    findRelease: (site, id) => releases.findRelease(database, site, id),
+    rollbackPlan: (site, release) => releases.rollbackPlan(database, site, release),
+    rollbackRelease: (site, write) => releases.rollbackRelease(database, clock, site, write),
+    rollbackOf: (site, key) => releases.rollbackOf(database, site, key),
     scheduleActivation: (site, job) =>
       activationJobs.scheduleActivation(database, clock, site, job),
     cancelActivation: (site, changeset) =>

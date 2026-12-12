@@ -1724,6 +1724,112 @@ export const activateChangeset = defineOperation({
   },
 })
 
+const releaseId = z
+  .string()
+  .regex(/^rel_[0-9A-HJKMNP-TV-Z]{26}$/)
+  .describe('The id of a release (rel_…), as list_releases returns it.')
+
+const release = z.object({
+  id: releaseId,
+  kind: z
+    .enum(['genesis', 'changeset', 'rollback'])
+    .describe(
+      'genesis: the site before its first ChangeSet went live; changeset: a ChangeSet went live; rollback: the site went back to another release.',
+    ),
+  seq: z
+    .number()
+    .int()
+    .min(0)
+    .describe('How many changes the site had published once it went live.'),
+  previousId: releaseId.nullable().describe('The release the site published before it.'),
+  changesetId: changesetId.nullable().describe('With changeset: the ChangeSet that went live.'),
+  targetId: releaseId.nullable().describe('With rollback: the release the site went back to.'),
+  createdBy: z.string().nullable().describe('The person who put it live; null for genesis.'),
+  createdAt: z.string(),
+  current: z.boolean().describe('Whether it is the release the site publishes now.'),
+})
+
+export const listReleases = defineOperation({
+  name: 'list_releases',
+  title: 'List the releases',
+  description:
+    'Lists the releases of the site, newest first, and which one it publishes now. Pass the nextCursor of an answer as cursor for the next page.',
+  input: z.strictObject({
+    limit: z.number().int().min(1).max(100).default(50),
+    cursor: z.string().regex(/^\d+$/).optional(),
+  }),
+  output: z.object({
+    outcome: z.enum(['ok']),
+    releases: z.array(release),
+    nextCursor: z.string().nullable(),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false } },
+})
+
+export const getRelease = defineOperation({
+  name: 'get_release',
+  title: 'Read a release',
+  description:
+    'Reads a release of the site: its kind, what it came from, who put it live and when, and the entries and redirects it changed.',
+  input: z.strictObject({ id: releaseId }),
+  output: z.object({
+    outcome: z.enum(['ok', 'not_found']),
+    release: release.optional(),
+    changes: z
+      .array(
+        z.object({
+          subject: z.enum(['entry', 'redirect']),
+          id: z.string().describe('The id of the entry or the redirect.'),
+          entryId: entryId.describe('The entry it is, or the one the redirect points to.'),
+        }),
+      )
+      .optional()
+      .describe('What it changed on the site, in the order it changed it.'),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false }, not_found: { isError: true } },
+})
+
+export const rollbackRelease = defineOperation({
+  name: 'rollback_release',
+  title: 'Roll back to a release',
+  description:
+    'Brings what the site publishes back to a release, whole, in one step: every entry and redirect changed since, publishes outside a ChangeSet included, goes back, and the site publishes a release of kind rollback. Drafts stay. A later release is a target too. Only a person signed in to the admin with a passkey rolls back. unchanged: nothing changed since; taken: a slug or place it gives back is held by an entry it does not move; conflict: the site changed meanwhile. The same idempotencyKey answers again, with replayed.',
+  input: z.strictObject({
+    id: releaseId,
+    idempotencyKey: z
+      .string()
+      .min(1)
+      .max(128)
+      .optional()
+      .describe('Names this rollback: a retry with the same key answers the first.'),
+  }),
+  output: z.object({
+    outcome: z.enum(['rolled_back', 'unchanged', 'not_found', 'conflict', 'taken']),
+    release: release.optional().describe('With rolled_back: the release the site publishes now.'),
+    restored: z
+      .array(entryId)
+      .optional()
+      .describe('With rolled_back: the entries whose page went back to the release.'),
+    replayed: z
+      .boolean()
+      .optional()
+      .describe('With rolled_back: true when the idempotencyKey had rolled it back already.'),
+  }),
+  scopes: ['content:publish'],
+  effect: 'write',
+  outcomes: {
+    rolled_back: { isError: false },
+    unchanged: { isError: false },
+    not_found: { isError: true },
+    conflict: { isError: true },
+    taken: { isError: true },
+  },
+})
+
 export const previewChangeset = defineOperation({
   name: 'preview_changeset',
   title: 'Preview a ChangeSet',
@@ -1803,6 +1909,7 @@ export const OPERATIONS = [
   getAsset,
   getChangeset,
   getEntry,
+  getRelease,
   getReview,
   getRevision,
   getStructure,
@@ -1812,6 +1919,7 @@ export const OPERATIONS = [
   listChangesets,
   listEntries,
   listRedirects,
+  listReleases,
   listReviews,
   listRevisions,
   makeWebhookSecret,
@@ -1825,6 +1933,7 @@ export const OPERATIONS = [
   restoreEntry,
   restoreRevision,
   restoreSite,
+  rollbackRelease,
   scheduleUnpublish,
   search,
   setCollection,

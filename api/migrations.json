@@ -57,5 +57,6 @@
   "0055_session_passkey.sql": "5a04555018055a7a5f679962729c8a6156ae9433c3268650962be578501e12cd",
   "0056_releases.sql": "bffe4eacd0f5cc42e262bc7630ebb29be3d2276c14d5819b86aaf023f5ff6ba2",
   "0057_activation_receipts.sql": "86ca8c443733bc7c1ac2396463225d83168d0ff0d088dfb072ccd20c88e44502",
-  "0058_activation_jobs.sql": "ad7ab8c75ab11e99bcc7febcf46d5066e46f93034dc8f5f2ae65d98b74222579"
+  "0058_activation_jobs.sql": "ad7ab8c75ab11e99bcc7febcf46d5066e46f93034dc8f5f2ae65d98b74222579",
+  "0059_release_rollback.sql": "2c794267abe722a542244e893b46ecf48e9dfad2256d65440365d33ca73e03c7"
 }

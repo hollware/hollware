@@ -80,6 +80,11 @@ export const STORE: ContentStore = {
   abandonChangeset: unused,
   activateChangeset: unused,
   activationOf: unused,
+  listReleases: unused,
+  findRelease: unused,
+  rollbackPlan: unused,
+  rollbackRelease: unused,
+  rollbackOf: unused,
   scheduleActivation: unused,
   cancelActivation: unused,
   scheduledActivation: unused,
@@ -367,6 +372,18 @@ const ASSET = {
 
 const MARKDOWN = '---\ntitle: Hello world\n---\nHello.'
 
+const RELEASE = {
+  id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+  kind: 'changeset',
+  seq: 4,
+  previousId: null,
+  changesetId: 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+  targetId: null,
+  createdBy: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+  createdAt: '2026-12-11T10:05:00.000Z',
+  current: true,
+} as const
+
 export const CANNED: Canned = {
   approve_review: {
     published: {
@@ -648,6 +665,41 @@ export const CANNED: Canned = {
     not_found: { outcome: 'not_found' },
   },
   list_changesets: { ok: { outcome: 'ok', changesets: [CHANGESET], nextCursor: null } },
+  list_releases: { ok: { outcome: 'ok', releases: [RELEASE], nextCursor: null } },
+  get_release: {
+    ok: {
+      outcome: 'ok',
+      release: RELEASE,
+      changes: [
+        {
+          subject: 'entry',
+          id: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+          entryId: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+        },
+      ],
+    },
+    not_found: { outcome: 'not_found' },
+  },
+  rollback_release: {
+    rolled_back: {
+      outcome: 'rolled_back',
+      release: {
+        ...RELEASE,
+        id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VY',
+        kind: 'rollback',
+        changesetId: null,
+        targetId: RELEASE.id,
+        seq: 9,
+        previousId: RELEASE.id,
+      },
+      restored: ['ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW'],
+      replayed: false,
+    },
+    unchanged: { outcome: 'unchanged' },
+    not_found: { outcome: 'not_found' },
+    conflict: { outcome: 'conflict' },
+    taken: { outcome: 'taken' },
+  },
   abandon_changeset: {
     abandoned: {
       outcome: 'abandoned',
@@ -840,6 +892,9 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     list_changesets: {},
     abandon_changeset: { id: CHANGESET_ID },
     activate_changeset: { id: CHANGESET_ID, generation: 3 },
+    list_releases: {},
+    get_release: { id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX' },
+    rollback_release: { id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX' },
     preview_changeset: { id: CHANGESET_ID },
     preview_entry: { id: ENTRY_ID },
     list_redirects: {},
@@ -1032,6 +1087,20 @@ export function fakeHandlers(
       'list_changesets',
       overrides.list_changesets ??
         (async () => pick(CANNED.list_changesets, outcomes.list_changesets ?? 'ok')),
+    ),
+    list_releases: record(
+      'list_releases',
+      overrides.list_releases ??
+        (async () => pick(CANNED.list_releases, outcomes.list_releases ?? 'ok')),
+    ),
+    get_release: record(
+      'get_release',
+      overrides.get_release ?? (async () => pick(CANNED.get_release, outcomes.get_release ?? 'ok')),
+    ),
+    rollback_release: record(
+      'rollback_release',
+      overrides.rollback_release ??
+        (async () => pick(CANNED.rollback_release, outcomes.rollback_release ?? 'rolled_back')),
     ),
     activate_changeset: record(
       'activate_changeset',

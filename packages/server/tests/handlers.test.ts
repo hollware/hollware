@@ -6,6 +6,9 @@ const notYet = (): Promise<never> => Promise.reject(new Error('implemented in WP
 
 const handlers: Handlers = {
   activate_changeset: notYet,
+  get_release: notYet,
+  list_releases: notYet,
+  rollback_release: notYet,
   approve_review: notYet,
   preview_changeset: notYet,
   preview_entry: notYet,
