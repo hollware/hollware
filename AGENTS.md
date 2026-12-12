@@ -18,7 +18,7 @@ a claim, the claim belongs in a test.
 | `vp test`                     | Run every test project; `vp test --project <name>` runs one                                      |
 | `vp run -r build`             | Build every package                                                                              |
 | `vp run bench`                | Benchmark the Markdown pipeline: fails when a write takes over 3 ms of CPU at p95                |
-| `vp run check:budgets`        | Fails when the built Worker is over a ceiling of `budgets.json`; logs its startup                |
+| `vp run check:budgets`        | Fails when the built Worker or its startup is over a ceiling of `budgets.json`                   |
 | `vp run check:push`           | The CI check job: check, test, bench, build, budgets, publint, types                             |
 | `vp run check:local`          | Pre-push hook: CI but e2e:install and e2e:upgrade, on a clean tree; a passed tree pushes at once |
 | `vp run test:conformance`     | MCP conformance: the suite against `wrangler dev`, for both revisions                            |
@@ -75,7 +75,7 @@ new process group, so the child outlives its supervisor.
 - `budgets.json` holds the ceilings of the built playground Worker, gzipped (startup modules 145 KiB,
   all 515 KiB; a write's CPU is `vp run bench`'s); raising one says why in its `reason`.
   `scripts/check-budgets.ts` keeps `lazyPackages` and `lazySources` out of the startup modules
-  (read from the source maps) and logs startup and the cost of a write.
+  (read from the source maps), fails a startup over `startup.ms`, and logs the cost of a write.
 - The conformance Worker (`tests/conformance/worker`) runs under `wrangler dev`, never `vp dev`:
   Vite's host check would answer first and hide a missing DNS-rebinding guard. The run resets
   its local D1, seeds it with the CLI, and CI runs it in a job of its own.

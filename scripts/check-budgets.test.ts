@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
   checkBudgets,
+  checkRun,
+  checkStartup,
   gzipBytes,
   measureBuild,
   median,
@@ -33,6 +35,7 @@ function write(path: string, text: string): void {
 const BUDGETS: Budgets = {
   main: { gzipKiB: 250, reason: 'The main module is evaluated at every cold start.' },
   total: { gzipKiB: 400, reason: 'Every module is uploaded.' },
+  startup: { ms: 30, reason: 'Every cold start pays it.' },
   lazyPackages: {
     packages: ['comark', '@comark/html'],
     reason: 'Both load when the first Markdown arrives.',
@@ -78,6 +81,7 @@ describe('budgets.json', () => {
 
     expect(budgets.main.gzipKiB).toBe(145)
     expect(budgets.total.gzipKiB).toBe(515)
+    expect(budgets.startup.ms).toBe(50)
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',
       '@simplewebauthn/server',
@@ -103,6 +107,7 @@ describe('budgets.json', () => {
       'a missing ceiling',
       {
         total: BUDGETS.total,
+        startup: BUDGETS.startup,
         lazyPackages: BUDGETS.lazyPackages,
         lazySources: BUDGETS.lazySources,
       },
@@ -120,6 +125,8 @@ describe('budgets.json', () => {
       { ...BUDGETS, lazyPackages: { packages: [], reason: 'x' } },
       '"lazyPackages"',
     ],
+    ['no startup ceiling', { ...BUDGETS, startup: undefined }, '"startup"'],
+    ['a startup ceiling of zero', { ...BUDGETS, startup: { ms: 0, reason: 'x' } }, '"startup"'],
     [
       'a lazy source that is not a path',
       { ...BUDGETS, lazySources: { files: [''], reason: 'x' } },
@@ -127,6 +134,40 @@ describe('budgets.json', () => {
     ],
   ])('refuses %s', (_name, json, mentions) => {
     expect(() => parseBudgets(JSON.stringify(json))).toThrow(mentions)
+  })
+})
+
+describe('checkStartup', () => {
+  it('passes a median at the ceiling', () => {
+    expect(checkStartup([31, 29, 30, 50, 12], BUDGETS)).toEqual([])
+  })
+
+  it('fails a median over the ceiling, however fast one run was', () => {
+    expect(checkStartup([30.1, 12, 31, 30.4, 40], BUDGETS)).toEqual([
+      {
+        rule: 'startup-ceiling',
+        message:
+          'startup takes 30.4 ms, the median of 5 runs of wrangler check startup, over the ceiling of 30 ms in budgets.json. Every cold start pays it. Evaluate less when the Worker loads; raising the ceiling says why in its reason.',
+      },
+    ])
+  })
+})
+
+describe('checkRun', () => {
+  it('fails a run whose sizes pass but whose startup is over its ceiling', () => {
+    expect(
+      checkRun(measurement(250 * KIB, 400 * KIB, PLACED), [31, 31, 31], BUDGETS).map(
+        (violation) => violation.rule,
+      ),
+    ).toEqual(['startup-ceiling'])
+  })
+
+  it('fails a run over its sizes when startup was not measured', () => {
+    expect(
+      checkRun(measurement(250 * KIB + 1, 400 * KIB, PLACED), null, BUDGETS).map(
+        (violation) => violation.rule,
+      ),
+    ).toEqual(['main-ceiling'])
   })
 })
 
