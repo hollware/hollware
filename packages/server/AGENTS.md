@@ -129,7 +129,7 @@ serve them. Boundary rules for this package:
 - `HOLLWARE_EMBEDDING_MODEL` can change: the cron re-embeds what another model embedded. A model
   of other dimensions needs its own Vectorize index.
 - A site's content lives in its SiteStore, a SQLite Durable Object; D1 keeps what spans sites.
-- A deployment reaches 2.x only through 1.15.x with every site moved to its SiteStore.
+- A deployment upgrades past 1.15.x only after every site moved to its SiteStore under 1.15.x.
 
 ## Accepted on purpose
 
