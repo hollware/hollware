@@ -1,7 +1,7 @@
 import { HollwareError, uniqueSlugViolation, uniqueTranslationViolation } from '@hollware/core'
 import { refusalVerdict, verdictView } from './answers.ts'
 import { requireCollection, requireLocale } from './collections.ts'
-import { requireOpen } from './changesets.ts'
+import { requireOpen } from './changeset-open.ts'
 import { judge, processFor, translationGroupOf } from './draft.ts'
 import type { OperationHandler } from './types.ts'
 

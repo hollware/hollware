@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { newId } from '../packages/core/src/ids.ts'
@@ -18,6 +18,7 @@ export interface Budgets {
   readonly main: Ceiling
   readonly total: Ceiling
   readonly lazyPackages: { readonly packages: readonly string[]; readonly reason: string }
+  readonly lazySources: { readonly files: readonly string[]; readonly reason: string }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -56,12 +57,26 @@ export function parseBudgets(text: string): Budgets {
       'budgets.json: "lazyPackages" must be { "packages": [<names>], "reason": "<why>" } with at least one name',
     )
   }
+  const sources = json.lazySources
+  if (
+    !isRecord(sources) ||
+    !Array.isArray(sources.files) ||
+    sources.files.length === 0 ||
+    !sources.files.every((file): file is string => typeof file === 'string' && file !== '') ||
+    typeof sources.reason !== 'string' ||
+    sources.reason.trim() === ''
+  ) {
+    throw new Error(
+      'budgets.json: "lazySources" must be { "files": [<paths from the root>], "reason": "<why>" } with at least one path',
+    )
+  }
   const main = readCeiling(json.main, 'main')
   const total = readCeiling(json.total, 'total')
   return {
     main,
     total,
     lazyPackages: { packages: lazy.packages, reason: lazy.reason },
+    lazySources: { files: sources.files, reason: sources.reason },
   }
 }
 
@@ -71,6 +86,7 @@ export interface ModuleSize {
   readonly gzipBytes: number
   readonly startup: boolean
   readonly packages: readonly string[]
+  readonly sources: readonly string[]
 }
 
 export interface Measurement {
@@ -105,16 +121,27 @@ function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8'))
 }
 
-function packagesIn(path: string): string[] {
+function sourcesOf(path: string): string[] {
   if (!existsSync(`${path}.map`)) return []
   const map = readJson(`${path}.map`)
   const sources = isRecord(map) && Array.isArray(map.sources) ? map.sources : []
+  return sources.filter((source): source is string => typeof source === 'string')
+}
+
+function packagesIn(sources: readonly string[]): string[] {
   const names = new Set<string>()
   for (const source of sources) {
-    const name = typeof source === 'string' ? packageOfSource(source) : null
+    const name = packageOfSource(source)
     if (name !== null) names.add(name)
   }
   return [...names].sort()
+}
+
+function ownSourcesIn(path: string, sources: readonly string[]): string[] {
+  return sources
+    .filter((source) => packageOfSource(source) === null)
+    .map((source) => resolve(dirname(path), source).split('\\').join('/'))
+    .sort()
 }
 
 function startupFiles(directory: string, main: string): Set<string> {
@@ -147,13 +174,16 @@ export function measureBuild(directory: string): Measurement {
   const modules = moduleFiles(directory)
     .sort()
     .map((file): ModuleSize => {
-      const content = readFileSync(join(directory, file))
+      const path = join(directory, file)
+      const content = readFileSync(path)
+      const sources = sourcesOf(path)
       return {
         file,
         bytes: content.length,
         gzipBytes: gzipBytes(content),
         startup: startup.has(file),
-        packages: packagesIn(join(directory, file)),
+        packages: packagesIn(sources),
+        sources: ownSourcesIn(path, sources),
       }
     })
   if (!modules.some((module) => module.file === main)) {
@@ -217,6 +247,24 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
         message: withMaps
           ? `${name} is in no module of the build, so nothing shows that it stays lazy: if it left the Worker, remove it from lazyPackages in budgets.json`
           : `the build has no source maps, so ${name} cannot be placed: build with --sourcemap hidden`,
+      })
+    }
+  }
+  for (const file of budgets.lazySources.files) {
+    const holds = (module: ModuleSize) =>
+      module.sources.some((source) => source.endsWith(`/${file}`))
+    const inStartup = measurement.modules.filter((module) => module.startup && holds(module))
+    if (inStartup.length > 0) {
+      violations.push({
+        rule: 'not-lazy',
+        message: `${file} is in the startup modules (${inStartup.map((module) => module.file).join(', ')}), so every cold start evaluates it. ${budgets.lazySources.reason}`,
+      })
+    } else if (!measurement.modules.some(holds)) {
+      violations.push({
+        rule: 'no-lazy-chunk',
+        message: withMaps
+          ? `${file} is in no module of the build, so nothing shows that it stays lazy: if it left the Worker, remove it from lazySources in budgets.json`
+          : `the build has no source maps, so ${file} cannot be placed: build with --sourcemap hidden`,
       })
     }
   }
@@ -446,7 +494,7 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
     if (violations.length === 0) {
       const lazy = measurement.modules.filter((module) => !module.startup).length
       console.log(
-        `  ${budgets.lazyPackages.packages.join(' and ')} sit in ${lazy} lazy chunks, none in the startup modules`,
+        `  ${budgets.lazyPackages.packages.join(' and ')} and ${budgets.lazySources.files.length} sources of Hollware sit in ${lazy} lazy chunks, none in the startup modules`,
       )
     }
     for (const violation of violations)

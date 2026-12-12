@@ -9,7 +9,7 @@ import { moveSite, type MoveTarget } from '../../src/site/move.ts'
 import { retireCopy } from '../../src/site/retire.ts'
 import { SITE_TABLES } from '../../src/site/tables.ts'
 import { seedToken } from '../auth/support.ts'
-import { createHollwareWith } from '../../src/compose.ts'
+import { createHollwareWith, everyHandler } from '../../src/compose.ts'
 import {
   boot,
   captureLogs,
@@ -136,7 +136,10 @@ describe('a site that moves from D1 to its SiteStore', () => {
     const definition = CONFIG.sites?.[SITE_KEY]
     if (definition === undefined) throw new Error('The test config has no site')
     const booted = boot({ handlers, bindings: { SITES: env.SITES } })
-    const worker = createHollwareWith(defineConfig({ sites: { [site]: definition } }), handlers)
+    const worker = createHollwareWith(
+      defineConfig({ sites: { [site]: definition } }),
+      everyHandler(handlers),
+    )
     const { token } = await seedToken(env.DB, site)
     await startMove(site)
 

@@ -1,17 +1,7 @@
 import type { Clock, ContentStore, StoredReview, StoredReviewComment } from '../ports.ts'
-import * as activationJobs from './activation-jobs.ts'
-import * as activations from './activations.ts'
-import * as changesetReviews from './changeset-reviews.ts'
-import * as changesets from './changesets.ts'
 import { connect, type D1Like } from './d1.ts'
-import * as history from './history.ts'
-import * as overlay from './overlay.ts'
 import { People } from './people.ts'
 import * as reads from './reads.ts'
-import * as releases from './releases.ts'
-import * as reviews from './reviews.ts'
-import * as schedules from './schedules.ts'
-import * as writes from './writes.ts'
 
 export interface StoreOptions {
   readonly clock?: Clock
@@ -26,6 +16,8 @@ export type SiteContent = Omit<ContentStore, 'requestReview'> & {
     write: ReviewRequest & { readonly requesterName: string | null },
   ): ReturnType<ContentStore['requestReview']>
 }
+
+const editorial = () => import('./editorial.ts')
 
 const systemClock: Clock = { now: () => new Date() }
 
@@ -50,88 +42,136 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       reads.listTranslations(database, site, collection, translationGroup, view),
     lookup: (site, changeset) => reads.lookup(database, site, changeset ?? null),
     lastPublication: (site, entryId) => reads.lastPublication(database, site, entryId),
-    listRevisions: (site, entryId, limit, cursor) =>
-      history.listRevisions(database, site, entryId, limit, cursor),
-    findRevision: (site, id) => history.findRevision(database, site, id),
-    sourceHeadTimes: (site, sourceLocale, pairs) =>
-      history.sourceHeadTimes(database, site, sourceLocale, pairs),
-    revisionTimes: (site, ids) => history.revisionTimes(database, site, ids),
-    createEntry: (site, entry) => writes.createEntry(database, clock, site, entry),
-    appendRevision: (site, write) => writes.appendRevision(database, clock, site, write),
-    publish: (site, write) => writes.publish(database, clock, site, write),
-    publishGroup: (site, group) => writes.publishGroup(database, clock, site, group),
-    schedule: (site, write) => schedules.schedule(database, clock, site, write),
-    scheduleGroup: (site, write) => schedules.scheduleGroup(database, clock, site, write),
-    groupSchedules: (site, group) => schedules.groupSchedules(database, site, group),
-    dueSchedules: (site, now) => schedules.dueSchedules(database, site, now),
-    cancelSchedule: (site, entryId) => schedules.cancelSchedule(database, clock, site, entryId),
-    scheduleUnpublish: (site, write) => schedules.scheduleUnpublish(database, clock, site, write),
-    cancelUnpublish: (site, entryId) => schedules.cancelUnpublish(database, site, entryId),
-    unpublishOf: (site, entryId) => schedules.unpublishOf(database, site, entryId),
-    dueUnpublishes: (site, now) => schedules.dueUnpublishes(database, site, now),
-    unpublish: (site, write) => writes.unpublish(database, clock, site, write),
-    trashEntry: (site, write) => writes.trashEntry(database, clock, site, write),
-    moveEntry: (site, write) => writes.moveEntry(database, clock, site, write),
-    listRedirects: (site, query) => writes.listRedirects(database, site, query),
-    createChangeset: (site, write) => changesets.createChangeset(database, clock, site, write),
-    findChangeset: (site, id) => changesets.findChangeset(database, site, id),
-    listChangesets: (site, query) => changesets.listChangesets(database, site, query),
-    productionBase: (site) => changesets.productionBase(database, site),
-    abandonChangeset: (site, id) => changesets.abandonChangeset(database, clock, site, id),
-    activateChangeset: (site, write) => activations.activateChangeset(database, clock, site, write),
-    activationOf: (site, key) => activations.activationOf(database, site, key),
-    listReleases: (site, query) => releases.listReleases(database, site, query),
-    findRelease: (site, id) => releases.findRelease(database, site, id),
-    rollbackPlan: (site, release) => releases.rollbackPlan(database, site, release),
-    rollbackRelease: (site, write) => releases.rollbackRelease(database, clock, site, write),
-    rollbackOf: (site, key) => releases.rollbackOf(database, site, key),
-    scheduleActivation: (site, job) =>
-      activationJobs.scheduleActivation(database, clock, site, job),
-    cancelActivation: (site, changeset, generation) =>
-      activationJobs.cancelActivation(database, clock, site, changeset, generation),
-    scheduledActivation: (site, changeset) =>
-      activationJobs.scheduledActivation(database, site, changeset),
-    dueActivations: (site, now) => activationJobs.dueActivations(database, site, now),
-    failActivation: (site, id, failure) =>
-      activationJobs.failActivation(database, clock, site, id, failure),
-    findChangesetReview: (site, id) => changesetReviews.findChangesetReview(database, site, id),
-    pendingChangesetReview: (site, changeset) =>
-      changesetReviews.pendingChangesetReview(database, site, changeset),
-    lastChangesetDecision: (site, changeset) =>
-      changesetReviews.lastChangesetDecision(database, site, changeset),
-    requestChangesetReview: (site, write) =>
-      changesetReviews.requestChangesetReview(database, clock, site, write),
-    decideChangesetReview: (site, write) =>
-      changesetReviews.decideChangesetReview(database, clock, site, write),
-    findEntryIn: (site, changeset, ref) => overlay.findEntryIn(database, site, changeset, ref),
-    findEntryByIdIn: (site, changeset, id) =>
-      overlay.findEntryByIdIn(database, site, changeset, id),
-    changesetItems: (site, changeset) => overlay.itemsOf(database, site, changeset),
-    createEntryIn: (site, changeset, entry) =>
-      overlay.createEntryIn(database, clock, site, changeset, entry),
-    reviseIn: (site, changeset, write) => overlay.reviseIn(database, clock, site, changeset, write),
-    moveIn: (site, changeset, write) => overlay.moveIn(database, clock, site, changeset, write),
-    unpublishIn: (site, changeset, entryId) =>
-      overlay.unpublishIn(database, clock, site, changeset, entryId),
-    childrenIn: (site, changeset, parentId) =>
-      overlay.childrenIn(database, site, changeset, parentId),
-    restoreEntry: (site, entryId, depths) =>
-      writes.restoreEntry(database, clock, site, entryId, depths),
-    requestReview: (site, write) =>
-      reviews.requestReview(database, clock, site, write, (entryId) =>
-        writes.whyNothingChanged(database, site, entryId),
+    listRevisions: async (site, entryId, limit, cursor) =>
+      (await editorial()).history.listRevisions(database, site, entryId, limit, cursor),
+    findRevision: async (site, id) => (await editorial()).history.findRevision(database, site, id),
+    sourceHeadTimes: async (site, sourceLocale, pairs) =>
+      (await editorial()).history.sourceHeadTimes(database, site, sourceLocale, pairs),
+    revisionTimes: async (site, ids) =>
+      (await editorial()).history.revisionTimes(database, site, ids),
+    createEntry: async (site, entry) =>
+      (await editorial()).writes.createEntry(database, clock, site, entry),
+    appendRevision: async (site, write) =>
+      (await editorial()).writes.appendRevision(database, clock, site, write),
+    publish: async (site, write) =>
+      (await editorial()).writes.publish(database, clock, site, write),
+    publishGroup: async (site, group) =>
+      (await editorial()).writes.publishGroup(database, clock, site, group),
+    schedule: async (site, write) =>
+      (await editorial()).schedules.schedule(database, clock, site, write),
+    scheduleGroup: async (site, write) =>
+      (await editorial()).schedules.scheduleGroup(database, clock, site, write),
+    groupSchedules: async (site, group) =>
+      (await editorial()).schedules.groupSchedules(database, site, group),
+    dueSchedules: async (site, now) =>
+      (await editorial()).schedules.dueSchedules(database, site, now),
+    cancelSchedule: async (site, entryId) =>
+      (await editorial()).schedules.cancelSchedule(database, clock, site, entryId),
+    scheduleUnpublish: async (site, write) =>
+      (await editorial()).schedules.scheduleUnpublish(database, clock, site, write),
+    cancelUnpublish: async (site, entryId) =>
+      (await editorial()).schedules.cancelUnpublish(database, site, entryId),
+    unpublishOf: async (site, entryId) =>
+      (await editorial()).schedules.unpublishOf(database, site, entryId),
+    dueUnpublishes: async (site, now) =>
+      (await editorial()).schedules.dueUnpublishes(database, site, now),
+    unpublish: async (site, write) =>
+      (await editorial()).writes.unpublish(database, clock, site, write),
+    trashEntry: async (site, write) =>
+      (await editorial()).writes.trashEntry(database, clock, site, write),
+    moveEntry: async (site, write) =>
+      (await editorial()).writes.moveEntry(database, clock, site, write),
+    listRedirects: (site, query) => reads.listRedirects(database, site, query),
+    createChangeset: async (site, write) =>
+      (await editorial()).changesets.createChangeset(database, clock, site, write),
+    findChangeset: async (site, id) =>
+      (await editorial()).changesets.findChangeset(database, site, id),
+    listChangesets: async (site, query) =>
+      (await editorial()).changesets.listChangesets(database, site, query),
+    productionBase: async (site) => (await editorial()).changesets.productionBase(database, site),
+    abandonChangeset: async (site, id) =>
+      (await editorial()).changesets.abandonChangeset(database, clock, site, id),
+    activateChangeset: async (site, write) =>
+      (await editorial()).activations.activateChangeset(database, clock, site, write),
+    activationOf: async (site, key) =>
+      (await editorial()).activations.activationOf(database, site, key),
+    listReleases: async (site, query) =>
+      (await editorial()).releases.listReleases(database, site, query),
+    findRelease: async (site, id) => (await editorial()).releases.findRelease(database, site, id),
+    rollbackPlan: async (site, release) =>
+      (await editorial()).releases.rollbackPlan(database, site, release),
+    rollbackRelease: async (site, write) =>
+      (await editorial()).releases.rollbackRelease(database, clock, site, write),
+    rollbackOf: async (site, key) => (await editorial()).releases.rollbackOf(database, site, key),
+    scheduleActivation: async (site, job) =>
+      (await editorial()).activationJobs.scheduleActivation(database, clock, site, job),
+    cancelActivation: async (site, changeset, generation) =>
+      (await editorial()).activationJobs.cancelActivation(
+        database,
+        clock,
+        site,
+        changeset,
+        generation,
       ),
-    reviewItems: (site, reviewIds) => reviews.reviewItemsOf(database, site, reviewIds),
-    revisionMarkdown: (site, ids) => reviews.revisionMarkdown(database, site, ids),
-    approveReview: (site, write) => writes.approveReview(database, clock, site, write),
-    findReview: (site, id) => reviews.findReview(database, site, id),
-    listReviews: (site, query) => reviews.listReviews(database, site, query),
-    requestChanges: (site, write) => reviews.requestChanges(database, clock, site, write),
-    rejectReview: (site, write) => reviews.rejectReview(database, clock, site, write),
-    commentReview: (site, write) => reviews.commentReview(database, clock, site, write),
-    reviewComments: (site, reviewIds) => reviews.reviewCommentsOf(database, site, reviewIds),
-    reviewAgentRuns: (site, reviewIds) => reviews.agentRunsOf(database, site, reviewIds),
-    markAgentRun: (site, run) => reviews.markAgentRun(database, clock, site, run),
+    scheduledActivation: async (site, changeset) =>
+      (await editorial()).activationJobs.scheduledActivation(database, site, changeset),
+    dueActivations: async (site, now) =>
+      (await editorial()).activationJobs.dueActivations(database, site, now),
+    failActivation: async (site, id, failure) =>
+      (await editorial()).activationJobs.failActivation(database, clock, site, id, failure),
+    findChangesetReview: async (site, id) =>
+      (await editorial()).changesetReviews.findChangesetReview(database, site, id),
+    pendingChangesetReview: async (site, changeset) =>
+      (await editorial()).changesetReviews.pendingChangesetReview(database, site, changeset),
+    lastChangesetDecision: async (site, changeset) =>
+      (await editorial()).changesetReviews.lastChangesetDecision(database, site, changeset),
+    requestChangesetReview: async (site, write) =>
+      (await editorial()).changesetReviews.requestChangesetReview(database, clock, site, write),
+    decideChangesetReview: async (site, write) =>
+      (await editorial()).changesetReviews.decideChangesetReview(database, clock, site, write),
+    findEntryIn: async (site, changeset, ref) =>
+      (await editorial()).overlay.findEntryIn(database, site, changeset, ref),
+    findEntryByIdIn: async (site, changeset, id) =>
+      (await editorial()).overlay.findEntryByIdIn(database, site, changeset, id),
+    changesetItems: async (site, changeset) =>
+      (await editorial()).overlay.itemsOf(database, site, changeset),
+    createEntryIn: async (site, changeset, entry) =>
+      (await editorial()).overlay.createEntryIn(database, clock, site, changeset, entry),
+    reviseIn: async (site, changeset, write) =>
+      (await editorial()).overlay.reviseIn(database, clock, site, changeset, write),
+    moveIn: async (site, changeset, write) =>
+      (await editorial()).overlay.moveIn(database, clock, site, changeset, write),
+    unpublishIn: async (site, changeset, entryId) =>
+      (await editorial()).overlay.unpublishIn(database, clock, site, changeset, entryId),
+    childrenIn: async (site, changeset, parentId) =>
+      (await editorial()).overlay.childrenIn(database, site, changeset, parentId),
+    restoreEntry: async (site, entryId, depths) =>
+      (await editorial()).writes.restoreEntry(database, clock, site, entryId, depths),
+    requestReview: async (site, write) =>
+      (await editorial()).reviews.requestReview(database, clock, site, write, async (entryId) =>
+        (await editorial()).writes.whyNothingChanged(database, site, entryId),
+      ),
+    reviewItems: async (site, reviewIds) =>
+      (await editorial()).reviews.reviewItemsOf(database, site, reviewIds),
+    revisionMarkdown: async (site, ids) =>
+      (await editorial()).reviews.revisionMarkdown(database, site, ids),
+    approveReview: async (site, write) =>
+      (await editorial()).writes.approveReview(database, clock, site, write),
+    findReview: async (site, id) => (await editorial()).reviews.findReview(database, site, id),
+    listReviews: async (site, query) =>
+      (await editorial()).reviews.listReviews(database, site, query),
+    requestChanges: async (site, write) =>
+      (await editorial()).reviews.requestChanges(database, clock, site, write),
+    rejectReview: async (site, write) =>
+      (await editorial()).reviews.rejectReview(database, clock, site, write),
+    commentReview: async (site, write) =>
+      (await editorial()).reviews.commentReview(database, clock, site, write),
+    reviewComments: async (site, reviewIds) =>
+      (await editorial()).reviews.reviewCommentsOf(database, site, reviewIds),
+    reviewAgentRuns: async (site, reviewIds) =>
+      (await editorial()).reviews.agentRunsOf(database, site, reviewIds),
+    markAgentRun: async (site, run) =>
+      (await editorial()).reviews.markAgentRun(database, clock, site, run),
   }
 }
 

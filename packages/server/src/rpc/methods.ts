@@ -19,7 +19,8 @@ import type { HollwareEnv, HollwareRpc } from '../index.ts'
 import { describeError } from '../mcp/errors.ts'
 import { getNavigation } from '../ops/navigation.ts'
 import { resolvePath } from '../ops/resolve.ts'
-import type { Handlers, OperationContext } from '../ops/types.ts'
+import type { ReadHandlers } from '../ops/read-handlers.ts'
+import type { OperationContext } from '../ops/types.ts'
 import type { CandidateView, Clock } from '../ports.ts'
 import { semanticOfEnv } from '../semantic/cloudflare.ts'
 import { mediaOfEnv } from '../media/cloudflare.ts'
@@ -36,7 +37,7 @@ export interface RpcLogEntry {
 export interface RpcDeps {
   readonly sites: ReadonlyMap<string, ResolvedSite>
   readonly refresh?: (db: D1Database) => Promise<void>
-  readonly handlers: Handlers
+  readonly handlers: ReadHandlers
   readonly clock: Clock
   readonly placement: PlacementOf
   readonly log: (entry: RpcLogEntry) => void

@@ -72,10 +72,10 @@ new process group, so the child outlives its supervisor.
 - The `Probe` entrypoint of the playground (`apps/playground/src/probe.ts`) and of the example
   (`examples/worker-site/src/probe.ts`), each bound to itself as `PROBE`, is how a Node.js test asks
   a built Worker for its Node.js globals. It is no route, so the gateway's guard has no exception.
-- `budgets.json` holds the ceilings of the built playground Worker, gzipped (startup modules 200 KiB,
-  all 497 KiB; a write's CPU is `vp run bench`'s); raising one says why in its `reason`. The HTTP gateway
-  loads on the first HTTP request. `scripts/check-budgets.ts` keeps `lazyPackages` out of the startup
-  modules (read from the source maps) and logs startup and the cost of a write.
+- `budgets.json` holds the ceilings of the built playground Worker, gzipped (startup modules 145 KiB,
+  all 515 KiB; a write's CPU is `vp run bench`'s); raising one says why in its `reason`.
+  `scripts/check-budgets.ts` keeps `lazyPackages` and `lazySources` out of the startup modules
+  (read from the source maps) and logs startup and the cost of a write.
 - The conformance Worker (`tests/conformance/worker`) runs under `wrangler dev`, never `vp dev`:
   Vite's host check would answer first and hide a missing DNS-rebinding guard. The run resets
   its local D1, seeds it with the CLI, and CI runs it in a job of its own.
