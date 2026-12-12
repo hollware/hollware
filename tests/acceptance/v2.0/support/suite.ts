@@ -1,0 +1,353 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
+
+import { contentFixture } from '../../../fixtures/content.ts'
+import { createPlaygroundHarness, SITE_KEY } from '../../v0.1/support/harness.ts'
+import {
+  cron,
+  entryNamed,
+  eventually,
+  expectOutcome,
+  field,
+  isRecord,
+  openSite,
+  post,
+  publishDirectly,
+  scheduledRuns,
+  type Site,
+  type Store,
+} from './site.ts'
+
+const REWRITTEN = 'Rewritten in a ChangeSet, which the site shows only once it goes live.'
+
+function rewritten(locale: 'en' | 'es', slug: string): string {
+  return `${contentFixture(`blog/${locale}/${slug}.md`)}\n${REWRITTEN}\n`
+}
+
+export function changesetSuite(store: Store): void {
+  const server = createPlaygroundHarness()
+  let site: Site
+  let changeset = ''
+  let beforeLive = ''
+  let other = ''
+
+  beforeAll(async () => {
+    site = await openSite(server, store)
+  })
+
+  afterAll(async () => {
+    await server.close()
+  })
+
+  async function read(id = changeset) {
+    return (await site.agent.call('get_changeset', { id })).output
+  }
+
+  async function approve(id = changeset): Promise<number> {
+    const asked = await site.agent.call('request_review', { changeset: id })
+    if (!['pending_review', 'conflict'].includes(String(asked.output['outcome']))) {
+      throw new Error(`no review: ${JSON.stringify(asked.output)}`)
+    }
+    const approved = await site.person.call('approve_review', {
+      id: field(asked.output, 'changesetReview', 'id'),
+    })
+    if (approved['outcome'] !== 'approved') {
+      throw new Error(`not approved: ${JSON.stringify(approved)}`)
+    }
+    return Number(field(await read(id), 'changeset', 'generation'))
+  }
+
+  async function openChangeset(title: string): Promise<string> {
+    const opened = await site.agent.call('create_changeset', { title })
+    const id = field(opened.output, 'changeset', 'id')
+    if (typeof id !== 'string') throw new Error(`no ChangeSet: ${JSON.stringify(opened.output)}`)
+    return id
+  }
+
+  async function edit(id: string, locale: 'en' | 'es', slug: string, markdown: string) {
+    const entry = await entryNamed(site.agent, 'blog', locale, slug, id)
+    expectOutcome(
+      await site.agent.call('update_draft', { ...entry, markdown, changeset: id }),
+      'saved',
+    )
+  }
+
+  describe(`AC-2.0-1: an agent changes five entries and a redirect in a ChangeSet, and the site publishes none of it (${store})`, () => {
+    it('keeps every read of the site, over RPC and its pages, as it was', async () => {
+      const before = await site.published()
+      changeset = await openChangeset('Rewrite the caching posts')
+
+      await edit(changeset, 'en', 'edge-caching-basics', rewritten('en', 'edge-caching-basics'))
+      await edit(changeset, 'es', 'cache-en-el-borde', rewritten('es', 'cache-en-el-borde'))
+      await edit(
+        changeset,
+        'en',
+        'one-deployment-many-sites',
+        rewritten('en', 'one-deployment-many-sites'),
+      )
+      expectOutcome(
+        await site.agent.call('create_draft', {
+          collection: 'blog',
+          locale: 'en',
+          slug: 'written-in-a-changeset',
+          markdown: post('Written in a ChangeSet', 'written-in-a-changeset'),
+          changeset,
+        }),
+        'saved',
+      )
+      const refunds = await entryNamed(site.agent, 'help', 'es', 'reembolsos')
+      expectOutcome(
+        await site.agent.call('move_entry', { ...refunds, slug: 'devoluciones', changeset }),
+        'moved',
+      )
+      const planned = await site.agent.call('list_redirects', { changeset })
+      const changes = (await read())['items']
+
+      expect(
+        Array.isArray(changes)
+          ? changes
+              .map(
+                (item) =>
+                  `${String(field(item, 'entry', 'slug'))} ${String(field(item, 'changes'))}`,
+              )
+              .toSorted()
+          : changes,
+      ).toEqual([
+        'cache-en-el-borde edited',
+        'devoluciones moved',
+        'edge-caching-basics edited',
+        'one-deployment-many-sites edited',
+        'written-in-a-changeset created',
+      ])
+      expect(
+        (Array.isArray(planned.output['redirects']) ? planned.output['redirects'] : []).map(
+          (redirect: unknown) => [field(redirect, 'fromPath'), field(redirect, 'toPath')],
+        ),
+      ).toEqual([
+        ['/ayuda/facturacion/pagos/reembolsos/', '/ayuda/facturacion/pagos/devoluciones/'],
+      ])
+      expect(await site.published()).toBe(before)
+    })
+  })
+
+  describe(`AC-2.0-2: no agent approves, activates or rolls back, whatever its scopes (${store})`, () => {
+    it('refuses the owner’s own token with every scope, and the site stays as it was', async () => {
+      const before = await site.published()
+      const asked = expectOutcome(
+        await site.agent.call('request_review', { changeset }),
+        'pending_review',
+      )
+      const review = field(asked.output, 'changesetReview', 'id')
+      const generation = field(await read(), 'changeset', 'generation')
+
+      const refused = [
+        await site.agent.call('approve_review', { id: review }),
+        await site.agent.call('activate_changeset', { id: changeset, generation }),
+        await site.agent.call('rollback_release', { id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VA' }),
+      ]
+
+      expect(refused.map(({ isError, output }) => [isError, output['code']])).toEqual([
+        [true, 'insufficient_scope'],
+        [true, 'insufficient_scope'],
+        [true, 'insufficient_scope'],
+      ])
+      expect(field(await read(), 'approval')).toBeNull()
+      expect(await site.published()).toBe(before)
+    })
+  })
+
+  describe(`AC-2.0-3: a broken contract blocks the activation (${store})`, () => {
+    it('answers blocked for an approved ChangeSet whose contracts fail now, and writes nothing', async () => {
+      const generation = await approve()
+      const structure = await site.agent.call('get_structure', {})
+      const version = Number(structure.output['version'])
+      const blog = field(structure.output, 'definition', 'collections', 'blog')
+      if (!isRecord(blog) || !isRecord(blog['schema']))
+        throw new Error(`no blog: ${JSON.stringify(structure.output).slice(0, 600)}`)
+      const schema = blog['schema']
+      const strict = {
+        ...blog,
+        schema: {
+          ...schema,
+          properties: {
+            ...(isRecord(schema['properties']) ? schema['properties'] : {}),
+            subtitle: { type: 'string', minLength: 1 },
+          },
+          required: [...(Array.isArray(schema['required']) ? schema['required'] : []), 'subtitle'],
+        },
+      }
+      const setCollection = async (collection: unknown, at: number) => {
+        const asked = await site.agent.call('set_collection', {
+          version: at,
+          name: 'blog',
+          collection,
+        })
+        return asked.output['outcome'] === 'needs_confirmation'
+          ? site.agent.call('set_collection', {
+              version: at,
+              name: 'blog',
+              collection,
+              confirm: true,
+            })
+          : asked
+      }
+      expectOutcome(await setCollection(strict, version), 'updated')
+      const before = await site.published()
+
+      const blocked = await site.person.call('activate_changeset', { id: changeset, generation })
+      const after = await site.published()
+      expectOutcome(await setCollection(blog, version + 1), 'updated')
+      const approval = field(await read(), 'approval', 'status')
+
+      expect([blocked['outcome'], blocked['status']]).toEqual(['blocked', 200])
+      expect(field(blocked, 'verdict', 'ok')).toBe(false)
+      expect(field(await read(), 'changeset', 'status')).toBe('open')
+      expect(after).toBe(before)
+      expect(approval).toBe('valid')
+    })
+  })
+
+  describe(`AC-2.0-4: a concurrent change voids the approval (${store})`, () => {
+    it('voids it when the ChangeSet changes after it, and the activation answers void', async () => {
+      const generation = Number(field(await read(), 'changeset', 'generation'))
+      await edit(
+        changeset,
+        'en',
+        'one-deployment-many-sites',
+        `${rewritten('en', 'one-deployment-many-sites')}\nOne more line.\n`,
+      )
+      const before = await site.published()
+
+      const approval = field(await read(), 'approval')
+      const stale = await site.person.call('activate_changeset', { id: changeset, generation })
+      const current = await site.person.call('activate_changeset', {
+        id: changeset,
+        generation: field(await read(), 'changeset', 'generation'),
+      })
+
+      expect([field(approval, 'status'), field(approval, 'reason')]).toEqual(['void', 'changed'])
+      expect([stale['outcome'], stale['reason']]).toEqual(['void', 'changed'])
+      expect([current['outcome'], current['reason']]).toEqual(['void', 'changed'])
+      expect(await site.published()).toBe(before)
+    })
+
+    it('voids it when the site publishes something else after it, and the activation answers void', async () => {
+      const generation = await approve()
+      await publishDirectly(site.agent, 'published-meanwhile', 'Published meanwhile')
+      const before = await site.published()
+
+      const approval = field(await read(), 'approval')
+      const activated = await site.person.call('activate_changeset', { id: changeset, generation })
+
+      expect([field(approval, 'status'), field(approval, 'reason')]).toEqual([
+        'void',
+        'production_moved',
+      ])
+      expect([activated['outcome'], activated['reason']]).toEqual(['void', 'production_moved'])
+      expect(await site.published()).toBe(before)
+    })
+  })
+
+  describe(`AC-2.0-5: a scheduled activation does not run once the site moved before its time (${store})`, () => {
+    it('drops the activation when its time comes, and the site keeps what it published meanwhile', async () => {
+      const generation = await approve()
+      const publishAt = new Date(Date.now() + 1500).toISOString()
+      const scheduled = await site.person.call('activate_changeset', {
+        id: changeset,
+        generation,
+        publishAt,
+      })
+      await publishDirectly(site.agent, 'published-before-its-time', 'Published before its time')
+      const before = await site.published()
+
+      await new Promise((resolve) => setTimeout(resolve, 1600))
+      await cron(server)
+      const waiting = await eventually(
+        async () => field(await read(), 'scheduled'),
+        (value) => value === null,
+      )
+      const runs = await eventually(
+        () => scheduledRuns(server, changeset),
+        (rows) => rows.length > 0,
+      )
+
+      expect(scheduled['outcome']).toBe('scheduled')
+      expect(waiting).toBeNull()
+      expect(runs).toEqual([['failed', 'production_moved']])
+      expect(field(await read(), 'changeset', 'status')).toBe('open')
+      expect(await site.published()).toBe(before)
+    })
+  })
+
+  describe(`AC-2.0-6: the activation is atomic (${store})`, () => {
+    it('puts all five entries and the redirect live in one release, when twenty activate at once', async () => {
+      const generation = await approve()
+      other = await openChangeset('Another change, approved before')
+      await edit(other, 'en', 'from-draft-to-published', rewritten('en', 'from-draft-to-published'))
+      await approve(other)
+      beforeLive = await site.published({ bookkeeping: false })
+
+      const answers = await Promise.all(
+        Array.from({ length: 20 }, (_, index) =>
+          site.person.call('activate_changeset', {
+            id: changeset,
+            generation,
+            idempotencyKey: `acceptance-${index}`,
+          }),
+        ),
+      )
+      const hollware = await site.rpc()
+      const listed = await site.agent.call('list_releases', {})
+      const releases = Array.isArray(listed.output['releases']) ? listed.output['releases'] : []
+      const edge = await hollware.getEntry(SITE_KEY, 'blog', 'edge-caching-basics', 'en', {
+        formats: ['markdown'],
+      })
+      const born = await hollware.getEntry(SITE_KEY, 'blog', 'written-in-a-changeset', 'en')
+      const moved = await hollware.resolvePath(SITE_KEY, '/ayuda/facturacion/pagos/reembolsos/')
+
+      expect(answers.filter((answer) => answer['outcome'] === 'activated')).toHaveLength(1)
+      expect(
+        releases.map((release: unknown) => [field(release, 'kind'), field(release, 'changesetId')]),
+      ).toEqual([
+        ['changeset', changeset],
+        ['genesis', null],
+      ])
+      expect(String(field(edge, 'entry', 'markdown'))).toContain(REWRITTEN)
+      expect(field(born, 'outcome')).toBe('ok')
+      expect([field(moved, 'outcome'), field(moved, 'path')]).toEqual([
+        'redirect',
+        '/ayuda/facturacion/pagos/devoluciones/',
+      ])
+      expect(field(await read(other), 'approval', 'reason')).toBe('production_moved')
+    })
+  })
+
+  describe(`AC-2.0-7: the rollback leaves everything as it was (${store})`, () => {
+    it('reads the site byte for byte as before the activation, publishes after it included, and lists both releases', async () => {
+      await publishDirectly(
+        site.agent,
+        'published-after-it-went-live',
+        'Published after it went live',
+      )
+      const listed = await site.agent.call('list_releases', {})
+      const live = Array.isArray(listed.output['releases']) ? listed.output['releases'][0] : null
+      const target = field(live, 'previousId')
+
+      const back = await site.person.call('rollback_release', { id: target })
+      const after = await site.published({ bookkeeping: false })
+      const history = await site.agent.call('list_releases', {})
+
+      expect(back['outcome']).toBe('rolled_back')
+      expect(after).toBe(beforeLive)
+      expect(field(await read(other), 'approval', 'reason')).toBe('production_moved')
+      expect(
+        (Array.isArray(history.output['releases']) ? history.output['releases'] : []).map(
+          (release: unknown) => [field(release, 'kind'), field(release, 'current')],
+        ),
+      ).toEqual([
+        ['rollback', true],
+        ['changeset', false],
+        ['genesis', false],
+      ])
+    })
+  })
+}
