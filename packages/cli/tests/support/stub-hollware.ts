@@ -399,7 +399,12 @@ export function startStub(options: StubOptions): Promise<StubServer> {
         const changeset = changesets.find((one) => one.id === args['id'])
         return changeset === undefined
           ? { outcome: 'not_found' }
-          : { outcome: 'ok', changeset, hash: EMPTY_GENERATION }
+          : {
+              outcome: 'ok',
+              changeset,
+              hash: EMPTY_GENERATION,
+              base: { releaseId: null, activationSeq: 3 },
+            }
       })
       register(listChangesets, (args) => {
         const listed = changesets.filter((one) => one.status === args['status'])

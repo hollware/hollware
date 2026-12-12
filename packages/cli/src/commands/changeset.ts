@@ -37,7 +37,11 @@ interface Changeset {
 const line = (changeset: Changeset) =>
   `${changeset.id}  ${changeset.createdAt}  ${printable(changeset.title)}`
 
-const described = (changeset: Changeset, hash: string | undefined) =>
+const described = (
+  changeset: Changeset,
+  hash: string | undefined,
+  base: { readonly activationSeq: number } | undefined,
+) =>
   [
     `${changeset.id}: ${printable(changeset.title)}`,
     `  status: ${changeset.status}`,
@@ -46,6 +50,7 @@ const described = (changeset: Changeset, hash: string | undefined) =>
     ...(changeset.generation === undefined || hash === undefined
       ? []
       : [`  generation: ${changeset.generation} (${hash})`]),
+    ...(base === undefined ? [] : [`  base: activation ${base.activationSeq} of the site`]),
   ].join('\n')
 
 export async function changeset(argv: readonly string[], io: Io): Promise<number> {
@@ -98,7 +103,7 @@ export async function changeset(argv: readonly string[], io: Io): Promise<number
       if (answer.changeset === undefined) {
         throw new CliError(`there is no ChangeSet ${printable(target)} in this site.`)
       }
-      io.out(described(answer.changeset, answer.hash))
+      io.out(described(answer.changeset, answer.hash, answer.base))
       return 0
     }
     if (action === 'abandon') {

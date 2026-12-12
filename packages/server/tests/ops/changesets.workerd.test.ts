@@ -32,13 +32,20 @@ it('opens a ChangeSet, reads it, and abandons it once', async () => {
   const gone = { ...open, status: 'abandoned', updatedAt: LATER, abandonedAt: LATER }
   expect(id).toMatch(/^chs_[0-9A-HJKMNP-TV-Z]{26}$/)
   expect(created).toEqual({ outcome: 'created', changeset: open })
-  expect(read).toEqual({ outcome: 'ok', changeset: open, hash: EMPTY, items: [] })
+  expect(read).toEqual({
+    outcome: 'ok',
+    changeset: open,
+    hash: EMPTY,
+    base: { releaseId: null, activationSeq: 0 },
+    items: [],
+  })
   expect(abandoned).toEqual({ outcome: 'abandoned', changeset: gone })
   expect(again).toEqual({ outcome: 'not_open', changeset: gone })
   expect(await world.agent.getChangeset({ id })).toEqual({
     outcome: 'ok',
     changeset: gone,
     hash: EMPTY,
+    base: { releaseId: null, activationSeq: 0 },
     items: [],
   })
   expect(await world.agent.getChangeset({ id: NO_CHANGESET })).toEqual({ outcome: 'not_found' })

@@ -139,4 +139,12 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'CREATE TRIGGER `changeset_items_generation_insert`\nAFTER INSERT ON `changeset_items`\nBEGIN\n\tUPDATE `changesets` SET `generation` = `generation` + 1 WHERE `id` = NEW.`changeset_id` AND `site_id` = NEW.`site_id`;\nEND',
     'CREATE TRIGGER `changeset_items_generation_update`\nAFTER UPDATE ON `changeset_items`\nBEGIN\n\tUPDATE `changesets` SET `generation` = `generation` + 1 WHERE `id` = NEW.`changeset_id` AND `site_id` = NEW.`site_id`;\nEND',
   ],
+  [
+    'ALTER TABLE `sites` ADD `activation_seq` integer DEFAULT 0 NOT NULL',
+    'CREATE TRIGGER `entries_activation_seq_update`\nAFTER UPDATE ON `entries`\nWHEN (OLD.`published_rev` IS NOT NULL OR NEW.`published_rev` IS NOT NULL) AND (NEW.`published_rev` IS NOT OLD.`published_rev` OR NEW.`slug_path` IS NOT OLD.`slug_path` OR NEW.`position` IS NOT OLD.`position` OR NEW.`translation_group` IS NOT OLD.`translation_group`)\nBEGIN\n\tUPDATE `sites` SET `activation_seq` = `activation_seq` + 1 WHERE `id` = NEW.`site_id`;\nEND',
+    'CREATE TRIGGER `redirects_activation_seq_insert`\nAFTER INSERT ON `redirects`\nBEGIN\n\tUPDATE `sites` SET `activation_seq` = `activation_seq` + 1 WHERE `id` = NEW.`site_id`;\nEND',
+    'CREATE TRIGGER `redirects_activation_seq_delete`\nAFTER DELETE ON `redirects`\nBEGIN\n\tUPDATE `sites` SET `activation_seq` = `activation_seq` + 1 WHERE `id` = OLD.`site_id`;\nEND',
+    'CREATE TRIGGER `assets_activation_seq_insert`\nAFTER INSERT ON `assets`\nBEGIN\n\tUPDATE `sites` SET `activation_seq` = `activation_seq` + 1 WHERE `id` = NEW.`site_id`;\nEND',
+    'CREATE TRIGGER `assets_activation_seq_update`\nAFTER UPDATE ON `assets`\nBEGIN\n\tUPDATE `sites` SET `activation_seq` = `activation_seq` + 1 WHERE `id` = NEW.`site_id`;\nEND',
+  ],
 ]

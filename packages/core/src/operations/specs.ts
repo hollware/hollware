@@ -1506,7 +1506,7 @@ export const getChangeset = defineOperation({
   name: 'get_changeset',
   title: 'Read a ChangeSet',
   description:
-    'Reads a ChangeSet of the site: its title, its status, who opened it and when, its generation and the hash of it, and the entries it changes, each as the ChangeSet has it: what it does to it, the diff from what the site publishes, and the verdict of its contracts checked now on the site as the ChangeSet has it.',
+    'Reads a ChangeSet of the site: its title, its status, who opened it and when, its generation and the hash of it, what the site publishes as it was read, and the entries it changes, each as the ChangeSet has it: what it does to it, the diff from what the site publishes, and the verdict of its contracts checked now on the site as the ChangeSet has it.',
   input: z.strictObject({ id: changesetId }),
   output: z.object({
     outcome: z.enum(['ok', 'not_found']),
@@ -1518,6 +1518,19 @@ export const getChangeset = defineOperation({
       .describe(
         'With ok: the SHA-256 of what the ChangeSet does at its generation. The same changes give the same hash, and any other change gives another.',
       ),
+    base: z
+      .object({
+        releaseId: z.null().describe('The release the site publishes: none yet.'),
+        activationSeq: z
+          .number()
+          .int()
+          .min(0)
+          .describe(
+            'How many times what the site publishes has changed. It only rises, and drafts and ChangeSets never move it, so an approval that names it is void once it moves.',
+          ),
+      })
+      .optional()
+      .describe('With ok: what the site publishes as the ChangeSet was read.'),
     items: z
       .array(
         z.object({

@@ -85,6 +85,7 @@ describe('hollware changeset', () => {
         '  status: open',
         '  opened: 2026-12-11T10:00:00.000Z by usr_00000000000000000000000001',
         '  generation: 0 (4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945)',
+        '  base: activation 3 of the site',
       ].join('\n'),
     ])
   })
