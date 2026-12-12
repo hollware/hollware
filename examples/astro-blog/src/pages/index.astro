@@ -1,9 +1,15 @@
 ---
+import { refusePreview } from '@hollware/astro'
 import { getLiveCollection } from 'astro:content'
 import Page from '../layouts/Page.astro'
 
-const { entries, error } = await getLiveCollection('blog')
-if (error) throw error
+const { entries, error } = await getLiveCollection('blog', {
+  changeset: Astro.locals.hollwareChangeset,
+})
+if (error) {
+  refusePreview(Astro.locals, error)
+  return new Response('Preview ended', { status: 410 })
+}
 ---
 
 <Page title="Blog">

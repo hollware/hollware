@@ -12,7 +12,8 @@ import {
   seedOwnerToken,
   type Agent,
 } from './support.ts'
-import { astroFetch, createAstroHarness } from './workers.ts'
+import { changesetPreviewSuite } from './changeset-preview.ts'
+import { ASTRO_WORKER, astroFetch, createAstroHarness } from './workers.ts'
 
 const MANUAL = { redirect: 'manual' } as const
 const CLEARED = 'hollware_preview=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'
@@ -200,5 +201,14 @@ describe('a help center of nested entries with @hollware/astro', () => {
       301,
       '/ayuda/cuenta/pagos/reembolsos/',
     ])
+  })
+})
+
+describe('the preview of a ChangeSet on an Astro site', () => {
+  changesetPreviewSuite({
+    server,
+    worker: ASTRO_WORKER,
+    page: '/blog/from-draft-to-published/',
+    agent: () => helpAgent,
   })
 })

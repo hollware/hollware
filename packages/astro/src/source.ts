@@ -1,6 +1,8 @@
 import {
+  candidateReader,
   createClient,
   HollwareClientError,
+  type HollwarePreviewReader,
   type CollectionNavigation,
   type HollwareReader,
   type PageAncestor,
@@ -35,6 +37,22 @@ export type ReaderOptions =
       /** `fetch`, when not the global one. */
       readonly fetch?: (request: Request) => Promise<Response>
     }
+
+/** The preview of a ChangeSet a visitor is in: what `hollwarePreview` puts on `Astro.locals`. */
+export interface ChangesetPreview {
+  readonly session: string
+  readonly origin: string
+}
+
+/** The binding of previews of ChangeSets, for a live collection that reads them. */
+export interface PreviewOptions {
+  /**
+   * A service binding to the `HollwarePreview` entrypoint, or a function that gives it
+   * (`() => hollwarePreviewBinding(env.HOLLWARE_PREVIEW)`): with it, a filter with `changeset`
+   * reads the candidate of the ChangeSet of that preview.
+   */
+  readonly preview?: HollwarePreviewReader | (() => HollwarePreviewReader)
+}
 
 /** A published entry as the content layer takes it. */
 export interface SourceEntry {
@@ -98,17 +116,33 @@ function readerOf(options: ReaderOptions): HollwareReader {
   return createClient({ url: options.url, token: options.token, fetch: options.fetch })
 }
 
-export function createSource(options: SourceOptions & ReaderOptions): Source {
+function scopedReader(
+  options: SourceOptions & ReaderOptions & PreviewOptions,
+  changeset: ChangesetPreview | undefined,
+): HollwareReader {
+  const { preview } = options
+  if (changeset === undefined || preview === undefined) return readerOf(options)
+  return candidateReader(typeof preview === 'function' ? preview() : preview, {
+    site: options.site,
+    ...changeset,
+  })
+}
+
+export function createSource(
+  options: SourceOptions & ReaderOptions & PreviewOptions,
+  changeset?: ChangesetPreview,
+): Source {
   const { site, collection, locale } = options
+  const reader = () => scopedReader(options, changeset)
   return {
     async list(listOptions = {}) {
-      const reader = readerOf(options)
+      const listing = reader()
       const found: SourceEntry[] = []
       let cursor: string | undefined
       do {
         const remaining = listOptions.limit === undefined ? PAGE : listOptions.limit - found.length
         if (remaining <= 0) break
-        const page = await reader.listEntries(site, collection, {
+        const page = await listing.listEntries(site, collection, {
           locale,
           tag: listOptions.tag,
           limit: Math.min(PAGE, remaining),
@@ -133,7 +167,7 @@ export function createSource(options: SourceOptions & ReaderOptions): Source {
           .split('/')
           .filter((segment) => segment !== '')
           .at(-1) ?? id
-      const answer = await readerOf(options).getEntry(site, collection, slug, locale, {
+      const answer = await reader().getEntry(site, collection, slug, locale, {
         formats: ['html', 'document'],
         ...(getOptions.preview === undefined ? {} : { preview: getOptions.preview }),
       })
@@ -150,7 +184,7 @@ export function createSource(options: SourceOptions & ReaderOptions): Source {
       }
     },
     async translations(group) {
-      const answer = await readerOf(options).getTranslations(site, collection, group)
+      const answer = await reader().getTranslations(site, collection, group)
       return (answer.entries ?? []).map((entry) => ({
         locale: entry.locale,
         slug: entry.slug,
@@ -158,7 +192,7 @@ export function createSource(options: SourceOptions & ReaderOptions): Source {
       }))
     },
     async navigation() {
-      const answer = await readerOf(options).getNavigation(site, collection, { locale })
+      const answer = await reader().getNavigation(site, collection, { locale })
       return { collection: answer.collection, locale: answer.locale, groups: answer.groups }
     },
   }

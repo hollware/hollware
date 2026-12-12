@@ -2,6 +2,7 @@ import { previewTokenFromCookie } from '@hollware/client'
 import type { ServerResponse } from 'node:http'
 import { defineNitroPlugin, useRuntimeConfig } from 'nitropack/runtime'
 import { removeResponseHeader, setResponseHeader, type H3Event } from 'h3'
+import { changesetPreviewOf } from './changeset.ts'
 import { embedFrameAncestors, embedPreviewRequest, markPreviewRequest } from '../tags.ts'
 import { requestUrl } from './url.ts'
 
@@ -54,6 +55,11 @@ export default defineNitroPlugin((nitroApp) => {
     markPreviewRequest(event.node.req.headers)
   })
   nitroApp.hooks.hook('beforeResponse', (event) => {
+    if (changesetPreviewOf(event) !== undefined) {
+      setResponseHeader(event, 'cache-control', 'private, no-store')
+      for (const name of UNCACHED) removeResponseHeader(event, name)
+      return
+    }
     if (previewTokenFromCookie(event.node.req.headers.cookie) === undefined) return
     setResponseHeader(event, 'cache-control', 'no-store')
     for (const name of UNCACHED) removeResponseHeader(event, name)

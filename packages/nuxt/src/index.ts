@@ -20,6 +20,12 @@ export interface ModuleOptions {
    */
   binding: string
   /**
+   * The service binding to the `HollwarePreview` entrypoint, by its name in wrangler.jsonc. With
+   * it, the link of a preview of a ChangeSet opens the site as the ChangeSet makes it, for the
+   * browser that opened it, and its pages are `private, no-store`.
+   */
+  previewBinding: string
+  /**
    * The public URL of the Hollware, to read over HTTP when there is no binding: at build time on
    * another host, or a site off Cloudflare. It goes with `token`.
    */
@@ -67,7 +73,7 @@ const ROUTES = [
 
 export default defineNuxtModule<ModuleOptions>({
   meta: { name, configKey: 'hollware', compatibility: { nuxt: '>=4.6.0' } },
-  defaults: { site: '', binding: 'HOLLWARE', generator: true },
+  defaults: { site: '', binding: 'HOLLWARE', previewBinding: 'HOLLWARE_PREVIEW', generator: true },
   setup(options, nuxt) {
     if (options.site === '') {
       throw new Error(
@@ -79,6 +85,7 @@ export default defineNuxtModule<ModuleOptions>({
     nuxt.options.runtimeConfig['hollware'] = {
       site: options.site,
       binding: options.binding,
+      previewBinding: options.previewBinding,
       url: options.url ?? '',
       token: options.token ?? '',
       webhookSecret: options.webhookSecret ?? '',

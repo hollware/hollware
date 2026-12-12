@@ -1,4 +1,4 @@
-import { hollwareBinding, hollwareLiveLoader } from '@hollware/astro'
+import { hollwareBinding, hollwareLiveLoader, hollwarePreviewBinding } from '@hollware/astro'
 import { defineLiveCollection } from 'astro/content/config'
 import { env } from 'cloudflare:workers'
 
@@ -8,6 +8,7 @@ const blog = defineLiveCollection({
     collection: 'blog',
     locale: 'en',
     reader: () => hollwareBinding(env.HOLLWARE),
+    preview: () => hollwarePreviewBinding(env.HOLLWARE_PREVIEW),
   }),
 })
 
@@ -17,6 +18,7 @@ const help = defineLiveCollection({
     collection: 'help',
     locale: 'es',
     reader: () => hollwareBinding(env.HOLLWARE),
+    preview: () => hollwarePreviewBinding(env.HOLLWARE_PREVIEW),
   }),
 })
 
