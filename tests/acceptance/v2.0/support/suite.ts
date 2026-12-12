@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 
+import { OPERATIONS } from '../../../../packages/core/src/index.ts'
 import { contentFixture } from '../../../fixtures/content.ts'
-import { createPlaygroundHarness, SITE_KEY } from '../../v0.1/support/harness.ts'
+import {
+  agentWith,
+  createPlaygroundHarness,
+  seedToken,
+  SITE_KEY,
+} from '../../v0.1/support/harness.ts'
 import {
   cron,
   entryNamed,
@@ -348,6 +354,106 @@ export function changesetSuite(store: Store): void {
         ['changeset', false],
         ['genesis', false],
       ])
+    })
+  })
+
+  describe(`AC-2.0-9: an agent without content:publish alters nothing the site publishes, whatever it writes (${store})`, () => {
+    it('leaves every read of the site as it was through each operation that writes', async () => {
+      const scopes = ['content:read', 'content:write', 'review:read', 'review:comment']
+      const author = agentWith(server, await seedToken(server, { scopes }))
+      const before = await site.published({ bookkeeping: false })
+      const called = new Set<string>()
+      const call = async (operation: string, input: Record<string, unknown>) => {
+        called.add(operation)
+        const answer = await author.call(operation, input)
+        return [answer.output['outcome'] ?? answer.output['code'], answer.output] as const
+      }
+      const live = await entryNamed(author, 'blog', 'en', 'markdown-as-source-of-truth')
+      const read = await author.call('get_entry', {
+        collection: 'blog',
+        locale: 'en',
+        slug: 'markdown-as-source-of-truth',
+      })
+      const publishedRevision = field(read.output, 'entry', 'lastPublication', 'revision')
+      const root = await entryNamed(author, 'help', 'es', 'facturacion')
+
+      const [, opened] = await call('create_changeset', { title: 'An author’s ChangeSet' })
+      const own = String(field(opened, 'changeset', 'id'))
+      const outcomes = [
+        (
+          await call('create_draft', {
+            collection: 'blog',
+            locale: 'en',
+            slug: 'an-authors-draft',
+            markdown: post('An author’s draft', 'an-authors-draft'),
+          })
+        )[0],
+        (
+          await call('update_draft', {
+            ...live,
+            markdown: rewritten('en', 'markdown-as-source-of-truth'),
+          })
+        )[0],
+      ]
+      const edited = await entryNamed(author, 'blog', 'en', 'markdown-as-source-of-truth')
+      const [published, asked] = await call('publish', edited)
+      const review = String(field(asked, 'review', 'id'))
+      outcomes.push(
+        published,
+        (await call('comment_review', { id: review, body: 'Looks right.' }))[0],
+        (await call('request_review', { changeset: own }))[0],
+        (await call('restore_revision', { ...edited, revision: publishedRevision }))[0],
+        (
+          await call('move_entry', {
+            ...(await entryNamed(author, 'blog', 'en', 'markdown-as-source-of-truth')),
+            slug: 'moved-by-an-author',
+          })
+        )[0],
+        (await call('move_entry', { ...root, index: 0 }))[0],
+        (
+          await call(
+            'delete_entry',
+            await entryNamed(author, 'blog', 'en', 'markdown-as-source-of-truth'),
+          )
+        )[0],
+        (await call('restore_entry', { id: live.id }))[0],
+        (await call('preview_entry', { id: live.id }))[0],
+        (await call('preview_changeset', { id: own }))[0],
+      )
+      const [uploaded, asset] = await call('upload_asset', {
+        filename: 'notes.pdf',
+        alt: 'Notes',
+        data: btoa('%PDF-1.7\n% an author\n%%EOF\n'),
+      })
+      outcomes.push(
+        uploaded,
+        (await call('update_asset', { id: field(asset, 'asset', 'id'), alt: 'Other notes' }))[0],
+        (await call('abandon_changeset', { id: own }))[0],
+      )
+      const writes = OPERATIONS.filter(
+        (operation) =>
+          operation.effect !== 'read' && operation.scopes.every((scope) => scopes.includes(scope)),
+      ).map((operation) => operation.name)
+
+      expect([...called].toSorted()).toEqual(writes.toSorted())
+      expect(outcomes).toEqual([
+        'saved',
+        'saved',
+        'pending_review',
+        'commented',
+        'invalid_input',
+        'saved',
+        'insufficient_scope',
+        'insufficient_scope',
+        'published',
+        'not_trashed',
+        'ok',
+        'ok',
+        'created',
+        'insufficient_scope',
+        'abandoned',
+      ])
+      expect(await site.published({ bookkeeping: false })).toBe(before)
     })
   })
 }

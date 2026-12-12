@@ -1,6 +1,6 @@
 import { newId, type ResolvedCollection } from '@hollware/core'
 import type { ActivationItem, ChangesetEntryView, EntryView, TreeScope } from '../ports.ts'
-import { actorOf, personWithPasskey } from './actor.ts'
+import { actorOf, personInTheLoop } from './actor.ts'
 import { itemsAnswer } from './changeset-items.ts'
 import { approvalOf, generationOf } from './changesets.ts'
 import { collectionOfEntry } from './collections.ts'
@@ -156,7 +156,7 @@ function replaced(view: ChangesetEntryView, production: EntryView | null): boole
 }
 
 export const activateChangeset: OperationHandler<'activate_changeset'> = async (input, context) => {
-  personWithPasskey(context, 'activate a ChangeSet')
+  personInTheLoop(context, 'activate a ChangeSet')
   const site = context.site.key
   if (input.publishAt === null) {
     return { outcome: 'cancelled', job: await context.store.cancelActivation(site, input.id) }

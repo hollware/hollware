@@ -1034,6 +1034,11 @@ test('the owner nests the pages of a help center, and moves them in the tree wit
 test('the owner reviews a ChangeSet an agent wrote, approves it with their passkey, puts it live and goes back', async () => {
   await owner.goto('/admin/settings/tokens')
   await owner.getByRole('textbox', { name: 'Label', exact: true }).fill('changeset agent')
+  const publishes = owner.getByRole('note').filter({ hasText: 'past any person' })
+  await owner.getByRole('checkbox', { name: 'content:publish' }).check()
+  await expect(publishes).toBeVisible()
+  await owner.getByRole('checkbox', { name: 'content:publish' }).uncheck()
+  await expect(publishes).toHaveCount(0)
   await owner.getByRole('button', { name: 'Make a token' }).click()
   const secret = ((await owner.getByText(/^hw_pat_/).textContent()) ?? '').trim()
   const agent = await connectAgent(target().url, secret, { era: '2026' })

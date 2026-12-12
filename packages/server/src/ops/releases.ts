@@ -1,6 +1,6 @@
 import { newId } from '@hollware/core'
 import type { StoredReleaseRecord, TreeScope } from '../ports.ts'
-import { actorOf, personWithPasskey } from './actor.ts'
+import { actorOf, personInTheLoop } from './actor.ts'
 import { eventFor } from './event.ts'
 import { treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -45,7 +45,7 @@ export const getRelease: OperationHandler<'get_release'> = async (input, context
 }
 
 export const rollbackRelease: OperationHandler<'rollback_release'> = async (input, context) => {
-  personWithPasskey(context, 'roll back a release')
+  personInTheLoop(context, 'roll back a release')
   const site = context.site.key
   const releaseId = newId('rel')
   const key = input.idempotencyKey ?? releaseId

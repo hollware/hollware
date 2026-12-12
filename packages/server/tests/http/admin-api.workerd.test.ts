@@ -6,7 +6,7 @@ import { createInvitation, redeemInvitation } from '../../src/identity/store.ts'
 import { seedToken } from '../auth/support.ts'
 import { insertEntries } from '../db/support.ts'
 import { adminPerson, adminToken, call } from './admin-session.ts'
-import { boot, NOW, OTHER_SITE_KEY, SITE_KEY } from './support.ts'
+import { boot, CONFIG, NOW, OTHER_SITE_KEY, SITE_KEY } from './support.ts'
 import manifest from '../../package.json' with { type: 'json' }
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -38,18 +38,19 @@ describe("the admin's own routes", () => {
       site: SITE_KEY,
       scopes: ['content:read', 'content:write', 'review:read', 'review:comment'],
       sites: [{ site: SITE_KEY, role: 'author' }],
-      passkey: true,
+      signIn: 'passkey',
+      decideWith: null,
     })
     expect(tokens.status).toBe(403)
   })
 
-  it('say whether the person signed in with a passkey, which the buttons of a ChangeSet need', async () => {
-    const worker = boot()
-    const federated = await adminPerson(worker, 'owner', [], false)
+  it('say how the person signed in, and how the installation asks a person who decides to', async () => {
+    const worker = boot({ config: { ...CONFIG, auth: { decideWith: ['passkey'] } } })
+    const federated = await adminPerson(worker, 'owner', [], 'google')
 
     const me = await call(worker, federated.access, '/v1/admin/me')
 
-    expect(await me.json()).toMatchObject({ passkey: false })
+    expect(await me.json()).toMatchObject({ signIn: 'google', decideWith: ['passkey'] })
   })
 
   it('tell anyone signed in the version installed, and a newer one npm has', async () => {

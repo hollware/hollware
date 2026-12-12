@@ -196,6 +196,13 @@ const day = (value: string | null) => (value === null ? '—' : formatDate(value
             />
           </fieldset>
           <p v-if="member !== ''" class="w-full text-sm text-muted">{{ m.tokens.agentNote }}</p>
+          <p
+            v-if="!read && chosen.includes('content:publish')"
+            class="w-full text-sm text-warning"
+            role="note"
+          >
+            {{ m.tokens.publishesAloneHelp }}
+          </p>
           <UButton type="submit" :label="m.tokens.make" :loading="busy" />
         </form>
         <UAlert
@@ -243,6 +250,14 @@ const day = (value: string | null) => (value === null ? '—' : formatDate(value
           </template>
           <template #scopes-cell="{ row }">
             <span class="font-mono text-xs">{{ row.original.scopes.join(' ') }}</span>
+            <UBadge
+              v-if="row.original.scopes.includes('content:publish')"
+              :label="m.tokens.publishesAlone"
+              color="warning"
+              variant="subtle"
+              size="sm"
+              class="ml-2"
+            />
           </template>
           <template #expiresAt-cell="{ row }">{{ day(row.original.expiresAt) }}</template>
           <template #lastUsedAt-cell="{ row }">{{ day(row.original.lastUsedAt) }}</template>

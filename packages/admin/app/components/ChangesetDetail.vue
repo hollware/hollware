@@ -20,7 +20,8 @@ const readQuery = useQuery(() => operation('get_changeset', { id: props.id }))
 const read = computed(() => readQuery.data.value ?? null)
 const person = computed(() => ({
   scopes: me.value?.scopes ?? [],
-  passkey: me.value?.passkey ?? false,
+  signIn: me.value?.signIn ?? null,
+  decideWith: me.value?.decideWith ?? null,
 }))
 const allowed = computed(() => (read.value === null ? [] : actionsOf(read.value, person.value)))
 const previewUrl = ref<string | null>(null)
@@ -258,7 +259,11 @@ async function preview() {
             @click="handlers[action]()"
           />
           <span v-if="off !== null" :id="`off-${action}`" class="text-sm text-muted">
-            {{ m.changesets.off[off] }}
+            {{
+              off === 'signIn'
+                ? m.changesets.signInToDecide((person.decideWith ?? []).join(', '))
+                : m.changesets.off[off]
+            }}
           </span>
         </li>
       </ul>

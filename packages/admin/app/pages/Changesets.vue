@@ -8,7 +8,7 @@ import ChangesetRow from '../components/ChangesetRow.vue'
 import Page from '../components/Page.vue'
 import ReleaseChanges from '../components/ReleaseChanges.vue'
 import { ApiError, type Output } from '../lib/api.ts'
-import { undoneBy } from '../lib/changesets.ts'
+import { signedInToDecide, undoneBy } from '../lib/changesets.ts'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { can, me } from '../lib/me.ts'
 import { personName } from '../lib/people.ts'
@@ -27,6 +27,16 @@ const busy = ref(false)
 const status = ref<Status>('open')
 const writes = computed(() => can(me.value, 'content:write'))
 const publishes = computed(() => can(me.value, 'content:publish'))
+const decides = computed(() =>
+  signedInToDecide({
+    scopes: me.value?.scopes ?? [],
+    signIn: me.value?.signIn ?? null,
+    decideWith: me.value?.decideWith ?? null,
+  }),
+)
+const signInMessage = computed(() =>
+  m.value.changesets.signInToDecide((me.value?.decideWith ?? []).join(', ')),
+)
 const listQuery = useQuery(() => operation('list_changesets', { status: status.value, limit: 100 }))
 const listed = computed(() => listQuery.data.value?.changesets ?? null)
 const chosenId = computed(() => (typeof route.query['id'] === 'string' ? route.query['id'] : null))
@@ -180,8 +190,8 @@ function releaseLabel(release: Release): string {
                     icon="i-lucide-undo-2"
                     variant="soft"
                     size="xs"
-                    :disabled="me?.passkey !== true"
-                    :title="me?.passkey === true ? undefined : m.changesets.off.passkey"
+                    :disabled="!decides"
+                    :title="decides ? undefined : signInMessage"
                     @click="going = release"
                   />
                 </span>
@@ -189,8 +199,8 @@ function releaseLabel(release: Release): string {
               <ReleaseChanges v-if="shownChanges === release.id" :id="release.id" />
             </li>
           </ul>
-          <p v-if="publishes && me?.passkey !== true" class="text-sm text-muted">
-            {{ m.changesets.off.passkey }}
+          <p v-if="publishes && !decides" class="text-sm text-muted">
+            {{ signInMessage }}
           </p>
         </section>
       </template>

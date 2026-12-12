@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { handlers } from '../../src/ops/index.ts'
 import { adminPerson, call } from './admin-session.ts'
-import { boot, type Booted } from './support.ts'
+import { boot, CONFIG, type Booted } from './support.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 
@@ -30,10 +30,12 @@ async function approving(worker: Booted, token: string, review: string) {
   return [answer.status, body.outcome ?? body.code]
 }
 
+const PASSKEY_ONLY = { ...CONFIG, auth: { decideWith: ['passkey'] } }
+
 describe('who approves a ChangeSet', () => {
-  it('is a person of the admin signed in with a passkey, and no token of the same person', async () => {
+  it('is a person of the admin, however they signed in, and no token of the same person', async () => {
     const worker = boot({ handlers })
-    const owner = await adminPerson(worker, 'owner')
+    const owner = await adminPerson(worker, 'owner', [], 'google')
     const review = await pendingReview(worker, owner.token)
 
     const byToken = await approving(worker, owner.token, review)
@@ -43,12 +45,19 @@ describe('who approves a ChangeSet', () => {
     expect(byAdmin).toEqual([200, 'approved'])
   })
 
-  it('refuses a session opened before sessions knew how their person signed in, as one not opened with a passkey', async () => {
-    const worker = boot({ handlers })
+  it('is signed in the way the installation asks for, when it asks for one', async () => {
+    const worker = boot({ handlers, config: PASSKEY_ONLY })
     const owner = await adminPerson(worker, 'owner')
-    const older = await adminPerson(worker, 'owner', [], 'before-0055')
+    const federated = await adminPerson(worker, 'owner', [], 'google')
     const review = await pendingReview(worker, owner.token)
 
-    expect(await approving(worker, older.access, review)).toEqual([403, 'insufficient_scope'])
+    const byProvider = await call(worker, federated.access, '/v1/ops/approve_review', {
+      id: review,
+    })
+    const refusal = await byProvider.json<{ code: string; message: string }>()
+
+    expect([byProvider.status, refusal.code]).toEqual([403, 'insufficient_scope'])
+    expect(refusal.message).toContain('signed in with passkey')
+    expect(await approving(worker, owner.access, review)).toEqual([200, 'approved'])
   })
 })

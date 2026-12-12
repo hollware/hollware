@@ -1964,17 +1964,17 @@ export const THREATS: readonly Threat[] = [
     id: 'T-142',
     area: 'Content',
     threat:
-      'An agent, a token or a stolen sign-in approves a ChangeSet, so no person with a passkey decided what goes live',
+      'An agent, a token or another app approves a ChangeSet, or a person signed in a weaker way than the installation asks for, so no person it trusts decided what goes live',
     mitigation:
-      'A session records whether its person opened it with a passkey, and only the grant the admin gets from such a session carries it; approve_review on a ChangeSet refuses every other principal, a session opened before sessions recorded it among them',
+      'A session records how its person signed in, and only the grant the admin gets from a session carries it; approve_review on a ChangeSet refuses every other principal, and with auth.decideWith a person signed in another way',
     guards: [
       {
         file: 'packages/server/tests/http/changeset-approval.workerd.test.ts',
-        test: 'is a person of the admin signed in with a passkey, and no token of the same person',
+        test: 'is a person of the admin, however they signed in, and no token of the same person',
       },
       {
         file: 'packages/server/tests/http/changeset-approval.workerd.test.ts',
-        test: 'refuses a session opened before sessions knew how their person signed in, as one not opened with a passkey',
+        test: 'is signed in the way the installation asks for, when it asks for one',
       },
       {
         file: 'packages/server/tests/oauth/flow.workerd.test.ts',
@@ -1988,7 +1988,7 @@ export const THREATS: readonly Threat[] = [
     threat:
       'Two activations of one ChangeSet race, or a retry repeats one, so the site gets it twice, half of it, or over what changed on the site since its approval',
     mitigation:
-      'An activation is one batch that aborts unless the ChangeSet is still open at the approved generation, the site still at the activation the approval saw and the review still its last decision; it writes its receipt under its idempotency key in the same batch, so a retry answers what went live, replayed, and a path taken since aborts it whole; only a person signed in with a passkey activates',
+      'An activation is one batch that aborts unless the ChangeSet is still open at the approved generation, the site still at the activation the approval saw and the review still its last decision; it writes its receipt under its idempotency key in the same batch, so a retry answers what went live, replayed, and a path taken since aborts it whole; only a person of the admin activates',
     guards: [
       {
         file: 'packages/server/tests/ops/changeset-activate.workerd.test.ts',
@@ -2008,7 +2008,7 @@ export const THREATS: readonly Threat[] = [
       },
       {
         file: 'packages/server/tests/ops/changeset-activate.workerd.test.ts',
-        test: 'is refused to an agent or a token: only a person signed in with a passkey activates',
+        test: 'is refused to an agent or a token: only a person of the admin activates',
       },
     ],
   },
@@ -2018,7 +2018,7 @@ export const THREATS: readonly Threat[] = [
     threat:
       "A scheduled activation is lost when the Worker or the site's object restarts, runs twice when its alarm and the cron meet, or runs over what changed on the site since it was scheduled",
     mitigation:
-      "The job lives only in the site's store, planned whole and in the name of the person with a passkey who scheduled it; the object's alarm runs it and the cron runs any due job the alarm missed; both run it through the one guarded batch that marks the job done while it is still scheduled and writes its receipt, so a second run writes nothing; a job whose ChangeSet or site moved since, or whose person may no longer activate on the site, ends failed with why, and abandoning its ChangeSet cancels it",
+      "The job lives only in the site's store, planned whole and in the name of the person of the admin who scheduled it; the object's alarm runs it and the cron runs any due job the alarm missed; both run it through the one guarded batch that marks the job done while it is still scheduled and writes its receipt, so a second run writes nothing; a job whose ChangeSet or site moved since, or whose person may no longer activate on the site, ends failed with why, and abandoning its ChangeSet cancels it",
     guards: [
       {
         file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
@@ -2054,7 +2054,7 @@ export const THREATS: readonly Threat[] = [
       },
       {
         file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
-        test: 'is scheduled only by a person signed in with a passkey',
+        test: 'is scheduled only by a person of the admin',
       },
     ],
   },
@@ -2064,7 +2064,7 @@ export const THREATS: readonly Threat[] = [
     threat:
       'A rollback leaves the site between two releases, keeps a publish made after the release it goes back to, runs twice, or is made by an agent',
     mitigation:
-      'It rebuilds what the release published from the journal of production, taking for each entry and redirect the state before its first change since, so publishes outside a ChangeSet are undone too; it is written in one guarded batch on the release and the count of production it was planned on, so of concurrent rollbacks one wins and a retry with its key answers the first; only a person signed in with a passkey rolls back, and approvals made before it are void',
+      'It rebuilds what the release published from the journal of production, taking for each entry and redirect the state before its first change since, so publishes outside a ChangeSet are undone too; it is written in one guarded batch on the release and the count of production it was planned on, so of concurrent rollbacks one wins and a retry with its key answers the first; only a person of the admin rolls back, and approvals made before it are void',
     guards: [
       {
         file: 'packages/server/tests/ops/release-rollback.workerd.test.ts',
@@ -2080,7 +2080,7 @@ export const THREATS: readonly Threat[] = [
       },
       {
         file: 'packages/server/tests/ops/release-rollback.workerd.test.ts',
-        test: 'is only for a person signed in with a passkey, and voids an approval made before it',
+        test: 'is only for a person of the admin, and voids an approval made before it',
       },
       {
         file: 'packages/server/tests/ops/release-rollback.workerd.test.ts',

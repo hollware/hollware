@@ -6,6 +6,7 @@ import { resolveConfig } from '../../src/config/resolve.ts'
 import { configWith, problemsOf, thrownBy } from './support.ts'
 
 const authWith = (auth: unknown) => ({ ...configWith(), auth })
+const GOOGLE = { kind: 'google', clientId: 'g-id', clientSecret: 'GOOGLE_CLIENT_SECRET' }
 
 describe('auth of the config', () => {
   it('leaves dynamic client registration off and passkeys on unless the config says otherwise', () => {
@@ -13,16 +14,19 @@ describe('auth of the config', () => {
       dynamicClientRegistration: false,
       passkeys: true,
       providers: [],
+      decideWith: null,
     })
     expect(resolveConfig(authWith({})).auth).toEqual({
       dynamicClientRegistration: false,
       passkeys: true,
       providers: [],
+      decideWith: null,
     })
     expect(resolveConfig(authWith({ dynamicClientRegistration: true })).auth).toEqual({
       dynamicClientRegistration: true,
       passkeys: true,
       providers: [],
+      decideWith: null,
     })
   })
 
@@ -109,7 +113,33 @@ describe('auth of the config', () => {
           audience: 'aud123',
         },
       ],
+      decideWith: null,
     })
+  })
+
+  it('lets any way of signing in decide unless decideWith names some, of those this Hollware has', () => {
+    expect(
+      resolveAuth({
+        providers: [GOOGLE],
+        decideWith: ['passkey', 'google'],
+      }).decideWith,
+    ).toEqual(['passkey', 'google'])
+    expect(
+      problemsOf(authWith({ passkeys: false, providers: [GOOGLE], decideWith: ['passkey'] })),
+    ).toEqual([
+      {
+        path: 'auth.decideWith[0]',
+        message: 'is "passkey", which is no way people sign in here',
+        fix: 'Name ways people sign in here, from "google", or leave it out to let any of them decide.',
+      },
+    ])
+    expect(problemsOf(authWith({ decideWith: [] }))).toEqual([
+      {
+        path: 'auth.decideWith',
+        message: 'lists no way of signing in, so nobody could decide',
+        fix: 'Name ways people sign in here, from "passkey", or leave it out to let any of them decide.',
+      },
+    ])
   })
 
   it('throws one ConfigError from resolveAuth for a deployment whose sites live in D1', () => {

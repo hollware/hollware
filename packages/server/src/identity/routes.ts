@@ -152,7 +152,7 @@ export function installIdentity(app: Hono<GatewayEnv>, options: IdentityOptions)
         ENDED_FEDERATION,
       )
     }
-    const secret = await flow.sessionFor(db, userId, now)
+    const secret = await flow.sessionFor(db, userId, now, claims.provider)
     await audited(c, userId, {
       action: 'session.sign_in',
       outcome: 'ok',

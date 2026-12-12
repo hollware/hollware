@@ -230,7 +230,7 @@ describe('the rollback of a release', () => {
     expect(other).toEqual({ outcome: 'conflict' })
   })
 
-  it('is only for a person signed in with a passkey, and voids an approval made before it', async () => {
+  it('is only for a person of the admin, and voids an approval made before it', async () => {
     const { world, first, goLive, write } = await released('rollback-gate')
     await goLive('Con efectivo.')
     const pending = (await world.writer.createChangeset({ title: 'Later' })).changeset.id

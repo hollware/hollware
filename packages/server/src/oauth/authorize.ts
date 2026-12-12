@@ -106,7 +106,7 @@ export function installAuthorize(app: Hono<GatewayEnv>, options: AuthorizeOption
         const props: GrantProps = {
           userId: signedIn.userId,
           site: membership.site,
-          passkey: signedIn.passkey,
+          signIn: signedIn.method,
         }
         const { redirectTo } = await oauth.completeAuthorization({
           request,

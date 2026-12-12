@@ -78,6 +78,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     sites: siteKeys,
     clock,
     dynamicClientRegistration: auth.dynamicClientRegistration,
+    decideWith: auth.decideWith,
     adminPath: options.admin?.path ?? '/admin',
     log,
     placement: options.placement,
@@ -520,6 +521,7 @@ const NO_PROVIDERS: ResolvedAuth = {
   dynamicClientRegistration: false,
   passkeys: true,
   providers: [],
+  decideWith: null,
 }
 
 export function limitedRoute(method: string, pathname: string): string | null {

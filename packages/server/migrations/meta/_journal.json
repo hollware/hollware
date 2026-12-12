@@ -421,6 +421,13 @@
       "when": 1797084354149,
       "tag": "0059_release_rollback",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "6",
+      "when": 1797091922841,
+      "tag": "0060_session_method",
+      "breakpoints": true
     }
   ]
 }

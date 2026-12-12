@@ -818,7 +818,7 @@ export const sessions = sqliteTable(
     userId: text('user_id').notNull(),
     hash: text('hash').notNull(),
     expiresAt: text('expires_at').notNull(),
-    passkey: integer('passkey', { mode: 'boolean' }).notNull().default(false),
+    method: text('method').notNull().default('unknown'),
     ...timestamps(),
   },
   (t) => [

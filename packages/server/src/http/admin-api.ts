@@ -328,7 +328,8 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           user,
           site: person.site,
           scopes: person.scopes,
-          passkey: person.passkey === true,
+          signIn: person.person?.signIn ?? null,
+          decideWith: person.person?.decideWith ?? null,
           sites,
           trash,
         })

@@ -7,6 +7,7 @@ import Page from '../components/Page.vue'
 import { formatDate, useMessages } from '../i18n/index.ts'
 import { ApiError, type Output } from '../lib/api.ts'
 import { ACCEPTED_FILES, kindOf, markdownOf, sizeOf } from '../lib/images.ts'
+import { can, me } from '../lib/me.ts'
 import { api } from '../lib/session.ts'
 
 type Asset = NonNullable<Output<'get_asset'>['asset']>
@@ -175,6 +176,7 @@ async function saveAlt() {
             {{ m.images.copy }}
           </UButton>
           <UButton
+            v-if="can(me, 'content:publish')"
             size="xs"
             variant="ghost"
             icon="i-lucide-pencil"

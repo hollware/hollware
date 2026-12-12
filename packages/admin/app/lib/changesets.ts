@@ -11,11 +11,12 @@ export type ChangesetAction =
   | 'cancelSchedule'
   | 'abandon'
 
-export type Off = 'scope' | 'passkey' | 'empty' | 'void'
+export type Off = 'scope' | 'signIn' | 'empty' | 'void'
 
 export interface Person {
   readonly scopes: readonly string[]
-  readonly passkey: boolean
+  readonly signIn: string | null
+  readonly decideWith: readonly string[] | null
 }
 
 export interface Allowed {
@@ -23,9 +24,13 @@ export interface Allowed {
   readonly off: Off | null
 }
 
+export function signedInToDecide(person: Person): boolean {
+  return person.decideWith === null || person.decideWith.includes(person.signIn ?? '')
+}
+
 function decides(person: Person): Off | null {
   if (!person.scopes.includes('content:publish')) return 'scope'
-  return person.passkey ? null : 'passkey'
+  return signedInToDecide(person) ? null : 'signIn'
 }
 
 export function actionsOf(read: ChangesetRead, person: Person): readonly Allowed[] {

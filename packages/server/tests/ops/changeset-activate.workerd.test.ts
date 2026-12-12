@@ -386,7 +386,7 @@ describe('the activation of a ChangeSet', () => {
           clientId: 'https://hollware.test/admin/oauth-client.json',
           site: world.tenant.key,
           scopes: ALL_SCOPES,
-          passkey: true,
+          person: { signIn: 'passkey', decideWith: null },
         },
       }),
     )
@@ -401,7 +401,7 @@ describe('the activation of a ChangeSet', () => {
     expect(await releasesOf(world.tenant.key)).toEqual([])
   })
 
-  it('is refused to an agent or a token: only a person signed in with a passkey activates', async () => {
+  it('is refused to an agent or a token: only a person of the admin activates', async () => {
     const { world, id, edit, approve } = await approved('activate-passkey')
     await edit('pagos', 'Con tarjeta.')
     const generation = await approve()
@@ -410,5 +410,42 @@ describe('the activation of a ChangeSet', () => {
       code: 'insufficient_scope',
     })
     expect((await world.writer.getChangeset({ id })).changeset?.status).toBe('open')
+  })
+
+  it('is refused to another app the person allowed, and to a person signed in another way than asked', async () => {
+    const { world, id, edit, approve } = await approved('activate-app')
+    await edit('pagos', 'Con tarjeta.')
+    const generation = await approve()
+    const as = (over: { clientId?: string; person?: { signIn: string; decideWith: string[] } }) =>
+      agent(
+        world.context({
+          principal: {
+            kind: 'oauth',
+            userId: world.tenant.userId,
+            clientId: over.clientId ?? 'https://hollware.test/admin/oauth-client.json',
+            site: world.tenant.key,
+            scopes: ALL_SCOPES,
+            ...(over.person === undefined ? {} : { person: over.person }),
+          },
+        }),
+      )
+
+    await expect(
+      as({ clientId: 'https://agent.example/client.json' }).activateChangeset({ id, generation }),
+    ).rejects.toMatchObject({ code: 'insufficient_scope' })
+    await expect(
+      as({ person: { signIn: 'google', decideWith: ['passkey'] } }).activateChangeset({
+        id,
+        generation,
+      }),
+    ).rejects.toMatchObject({
+      code: 'insufficient_scope',
+      message: expect.stringContaining('signed in with passkey'),
+    })
+    const live = await as({
+      person: { signIn: 'passkey', decideWith: ['passkey'] },
+    }).activateChangeset({ id, generation })
+
+    expect(live.outcome).toBe('activated')
   })
 })
