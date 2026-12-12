@@ -39,14 +39,18 @@ const posts = defineCollection({
   sortBy: 'date',
 })
 
-export function helpSite(key: string, url?: string): ResolvedSite {
+export function helpSite(
+  key: string,
+  url?: string,
+  more: Record<string, ReturnType<typeof defineCollection>> = {},
+): ResolvedSite {
   const site = resolveConfig(
     defineConfig({
       sites: {
         [key]: {
           locales: ['es', 'en'],
           defaultLocale: 'es',
-          collections: { help, notes: flat, posts },
+          collections: { help, notes: flat, posts, ...more },
           ...(url === undefined ? {} : { url }),
         },
       },
@@ -60,9 +64,10 @@ export async function newHelp(
   label: string,
   wrap: (store: ContentStore) => ContentStore = (one) => one,
   url?: string,
+  more?: Record<string, ReturnType<typeof defineCollection>>,
 ) {
   const owner = await newTenant(env.DB, label)
-  const tenant = { ...owner, site: helpSite(owner.key, url) }
+  const tenant = { ...owner, site: helpSite(owner.key, url, more) }
   const time = fixedClock(START)
   const plain = await storeOf(env.DB, owner.key, time.clock)
   const store = wrap(plain)

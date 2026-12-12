@@ -809,8 +809,27 @@ async function unpublish() {
   busy.value = true
   unpublishOpen.value = false
   try {
-    const answer = await api.call('unpublish', { id: entry.value.id })
+    const id = entry.value.id
+    const first = await api.call('unpublish', { id })
+    const answer =
+      first.outcome === 'needs_acknowledgement'
+        ? await api.call('unpublish', {
+            id,
+            acknowledgeWarnings: (first.referrers ?? []).flatMap(({ verdict }) =>
+              verdict.warnings.map(({ contract, path }) => ({ contract, path })),
+            ),
+          })
+        : first
     await load()
+    const linking = childNames((first.referrers ?? []).map(({ entry: page }) => page))
+    if (answer.outcome === 'blocked') {
+      toast.add({
+        title: m.value.entry.notUnpublished,
+        description: m.value.entry.linkedFrom(linking),
+        color: 'error',
+      })
+      return
+    }
     if (answer.outcome === 'has_children') {
       toast.add({
         title: m.value.entry.notUnpublished,
@@ -821,8 +840,8 @@ async function unpublish() {
     }
     toast.add({
       title: wasScheduled ? m.value.entry.scheduleCancelled : m.value.entry.unpublished,
-      description: m.value.entry.draftAgain,
-      color: 'success',
+      description: linking === '' ? m.value.entry.draftAgain : m.value.entry.stillLinked(linking),
+      color: linking === '' ? 'success' : 'warning',
     })
   } catch (error) {
     report(error, wasScheduled ? m.value.entry.notCancelled : m.value.entry.notUnpublished)

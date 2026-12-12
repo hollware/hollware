@@ -1,3 +1,4 @@
+import { slugReferrers } from './referrers.ts'
 import { HollwareError, type OperationByName, type Scope } from '@hollware/core'
 import type * as z from 'zod'
 import type { ChangesetEntryView, EntryParent, StoredRedirect } from '../ports.ts'
@@ -116,6 +117,10 @@ async function moveOnce(
       'The entry is published: moving it changes a live URL or the order of the site, which takes content:publish.',
       'Move it in a ChangeSet and ask for a review, or ask someone who may publish.',
     )
+  }
+  if (entry.status === 'published' && slug !== entry.slug) {
+    const referrers = await slugReferrers(context, entry)
+    if (referrers.length > 0) return { outcome: 'blocked', entry: entrySummary(found), referrers }
   }
   let position: number | null = null
   const positions: { id: string; position: number }[] = []

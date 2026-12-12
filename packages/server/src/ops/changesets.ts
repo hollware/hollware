@@ -1,3 +1,4 @@
+import { changesetReferrers } from './referrers.ts'
 import {
   generationHash,
   HollwareError,
@@ -38,6 +39,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
     ),
     scheduled: await context.store.scheduledActivation(context.site.key, input.id),
     items: await itemsAnswer(context, input.id, generation.items),
+    referrers: await changesetReferrers(context, input.id, generation.items),
   }
 }
 

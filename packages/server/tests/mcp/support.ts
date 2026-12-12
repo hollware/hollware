@@ -65,6 +65,7 @@ export const STORE: ContentStore = {
   redirectOf: unused,
   searchEntries: unused,
   findSummaries: unused,
+  referrers: unused,
   relatedOf: unused,
   listTranslations: unused,
   lookup: unused,
@@ -610,6 +611,16 @@ export const CANNED: Canned = {
   unpublish: {
     unpublished: { outcome: 'unpublished', entry: SUMMARY },
     has_children: { outcome: 'has_children', entry: SUMMARY, children: [SUMMARY] },
+    blocked: {
+      outcome: 'blocked',
+      entry: SUMMARY,
+      referrers: [{ entry: SUMMARY, verdict: VERDICT_FAILED }],
+    },
+    needs_acknowledgement: {
+      outcome: 'needs_acknowledgement',
+      entry: SUMMARY,
+      referrers: [{ entry: SUMMARY, verdict: VERDICT_OK }],
+    },
     not_found: { outcome: 'not_found' },
   },
   update_draft: {
@@ -794,6 +805,11 @@ export const CANNED: Canned = {
     taken: { outcome: 'taken' },
     conflict: { outcome: 'conflict', conflict: CONFLICT },
     invalid_parent: { outcome: 'invalid_parent', reason: 'cycle' },
+    blocked: {
+      outcome: 'blocked',
+      entry: SUMMARY,
+      referrers: [{ entry: SUMMARY, verdict: VERDICT_FAILED }],
+    },
     not_found: { outcome: 'not_found' },
   },
   list_redirects: {
@@ -818,6 +834,11 @@ export const CANNED: Canned = {
     unpublished: { outcome: 'unpublished', entry: SUMMARY },
     cancelled: { outcome: 'cancelled', entry: SUMMARY, unpublishAt: null },
     has_children: { outcome: 'has_children', entry: SUMMARY, children: [SUMMARY] },
+    blocked: {
+      outcome: 'blocked',
+      entry: SUMMARY,
+      referrers: [{ entry: SUMMARY, verdict: VERDICT_FAILED }],
+    },
     not_published: { outcome: 'not_published', entry: SUMMARY },
     not_found: { outcome: 'not_found' },
   },

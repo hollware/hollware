@@ -432,3 +432,9 @@ export const frontmatterFields = z
   .describe(
     'Answer only these fields of the frontmatter of each entry, to read less; every field when not given. A field an entry has not is left out.',
   )
+
+export const referrers = z
+  .array(z.object({ entry: entrySummary, verdict }))
+  .describe(
+    'The published entries that would be left with a link or a reference to an entry this takes off the site, with what breaks in each: an error blocks, a warning has to be acknowledged. Fix them, or take them off too.',
+  )

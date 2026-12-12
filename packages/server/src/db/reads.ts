@@ -591,3 +591,31 @@ export function lookup(db: Db, site: string, changeset: string | null = null): E
     },
   }
 }
+
+export async function referrers(
+  db: Db,
+  site: string,
+  needles: readonly string[],
+): Promise<readonly { readonly id: string; readonly markdown: string }[]> {
+  const wanted = [...new Set(needles)].filter((needle) => needle !== '')
+  const found = new Map<string, string>()
+  for (const some of chunk(wanted, 40)) {
+    const rows = await db
+      .select({ id: entries.id, markdown: revisions.markdown })
+      .from(entries)
+      .innerJoin(
+        revisions,
+        and(eq(revisions.siteId, entries.siteId), eq(revisions.id, entries.publishedRev)),
+      )
+      .where(
+        and(
+          eq(entries.siteId, site),
+          isNull(entries.deletedAt),
+          isNull(entries.changesetId),
+          or(...some.map((needle) => sql`instr(${revisions.markdown}, ${needle}) > 0`)),
+        ),
+      )
+    for (const row of rows) found.set(row.id, row.markdown)
+  }
+  return [...found].map(([id, markdown]) => ({ id, markdown }))
+}

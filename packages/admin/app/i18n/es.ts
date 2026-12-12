@@ -473,6 +473,9 @@ export const es: Messages = {
     notTrashed: 'No se movió a la papelera',
     hasChildren: (names: string) =>
       `Tiene entradas dentro (${names}): muévelas, o despublícalas o envíalas a la papelera, primero.`,
+    linkedFrom: (names: string) =>
+      `Páginas publicadas la enlazan o la nombran (${names}): cámbialas, o despublícalas, primero.`,
+    stillLinked: (names: string) => `Estas páginas todavía la enlazan: ${names}.`,
   },
   changesets: {
     title: 'ChangeSets',

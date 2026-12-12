@@ -11,6 +11,7 @@ import {
 import { collectionOfEntry } from './collections.ts'
 import { judge, processFor, sortKeyOf } from './draft.ts'
 import { eventFor } from './event.ts'
+import { brokenReferrers, type Retiring } from './referrers.ts'
 import { treeOf } from './tree.ts'
 import type { OperationContext } from './types.ts'
 
@@ -48,7 +49,7 @@ export function refuseOverlap(publish: readonly Member[], unpublish: readonly Me
   }
 }
 
-function lookupFor(
+export function lookupFor(
   lookup: EntryLookup,
   published: ReadonlySet<string>,
   unpublished: ReadonlySet<string>,
@@ -93,6 +94,7 @@ export async function checkChangeset(
     new Set(input.unpublish.map((member) => member.id)),
   )
   const unpublishes: UnpublishWrite[] = []
+  const retiring: Retiring[] = []
   const leaving = new Set(input.unpublish.map((member) => member.id))
   for (const member of input.unpublish) {
     const found = await context.store.findEntryById(site, member.id, 'head')
@@ -122,6 +124,7 @@ export async function checkChangeset(
         failedEntry: member.id,
       }
     }
+    retiring.push({ ...entry, unpublished: true })
     unpublishes.push({
       entryId: entry.id,
       expectedVersion: entry.version,
@@ -220,6 +223,25 @@ export async function checkChangeset(
       entry: pending.summary,
       verdict: verdictView(pending.verdict),
       failedEntry: pending.write.entryId,
+    }
+  }
+  const referrers = await brokenReferrers(
+    context,
+    retiring,
+    lookup,
+    new Set(input.publish.map((member) => member.id)),
+  )
+  const broken =
+    referrers.find(({ verdict }) => !verdict.ok) ??
+    referrers.find(({ verdict }) =>
+      verdict.warnings.some((warning) => !acknowledged.has(warningKey(warning))),
+    )
+  if (broken !== undefined) {
+    return {
+      outcome: broken.verdict.ok ? ('needs_acknowledgement' as const) : ('blocked' as const),
+      entry: broken.entry,
+      verdict: broken.verdict,
+      failedEntry: broken.entry.id,
     }
   }
   return { outcome: 'checked' as const, checked, unpublishes }

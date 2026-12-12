@@ -207,10 +207,11 @@ describe('operation specs', () => {
           'unpublished',
           'cancelled',
           'has_children',
+          'blocked',
           'not_published',
           'not_found',
         ],
-        errors: ['has_children', 'not_published', 'not_found'],
+        errors: ['has_children', 'blocked', 'not_published', 'not_found'],
       },
       list_backups: {
         effect: 'read',
@@ -221,8 +222,16 @@ describe('operation specs', () => {
       move_entry: {
         effect: 'edit',
         scopes: ['content:write'],
-        outcomes: ['moved', 'unchanged', 'taken', 'invalid_parent', 'conflict', 'not_found'],
-        errors: ['taken', 'invalid_parent', 'conflict', 'not_found'],
+        outcomes: [
+          'moved',
+          'unchanged',
+          'taken',
+          'invalid_parent',
+          'blocked',
+          'conflict',
+          'not_found',
+        ],
+        errors: ['taken', 'invalid_parent', 'blocked', 'conflict', 'not_found'],
       },
       preview_changeset: {
         effect: 'write',
@@ -364,8 +373,8 @@ describe('operation specs', () => {
       unpublish: {
         effect: 'destructive',
         scopes: ['content:publish'],
-        outcomes: ['unpublished', 'has_children', 'not_found'],
-        errors: ['has_children', 'not_found'],
+        outcomes: ['unpublished', 'has_children', 'blocked', 'needs_acknowledgement', 'not_found'],
+        errors: ['has_children', 'blocked', 'not_found'],
       },
       update_draft: {
         effect: 'edit',

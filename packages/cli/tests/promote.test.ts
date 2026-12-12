@@ -350,7 +350,7 @@ describe('hollware promote', () => {
       '1 entry waits to be unpublished with the next promotion that has an entry to publish, or with --publish: blog/en/b.',
     )
     expect(published.code).toBe(0)
-    expect(toolsOf(target, 'unpublish')).toEqual([{ id: ent(1) }])
+    expect(toolsOf(target, 'unpublish')).toEqual([{ id: ent(1), acknowledgeWarnings: [] }])
     expect(target.entries.get('blog/en/b')?.published).toBe(null)
     expect(Object.keys(state().entries)).toEqual(['blog/en/a'])
   })

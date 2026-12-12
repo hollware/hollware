@@ -13,6 +13,7 @@ import {
   entryStatus,
   entrySummary,
   format,
+  referrers,
   frontmatterFields,
   locale,
   markdown,
@@ -476,9 +477,13 @@ export const unpublish = defineOperation({
   name: 'unpublish',
   title: 'Unpublish an entry',
   description:
-    'Takes an entry off the public site and keeps it, with its revisions, as a draft. An entry that is not published stays as it is.',
+    'Takes an entry off the public site and keeps it, with its revisions, as a draft. An entry that is not published stays as it is. When published entries link to it or name it in a reference, their contracts run again as if it were gone: an error answers blocked and a warning needs_acknowledgement, with them in referrers; unpublish again with the warnings in acknowledgeWarnings.',
   input: z.strictObject({
     id: entryId,
+    acknowledgeWarnings: z
+      .array(acknowledgedWarning)
+      .default([])
+      .describe('The warnings of referrers you accept, as needs_acknowledgement listed them.'),
     changeset: changesetId
       .optional()
       .describe(
@@ -486,18 +491,27 @@ export const unpublish = defineOperation({
       ),
   }),
   output: z.object({
-    outcome: z.enum(['unpublished', 'has_children', 'not_found']),
+    outcome: z.enum([
+      'unpublished',
+      'has_children',
+      'blocked',
+      'needs_acknowledgement',
+      'not_found',
+    ]),
     entry: entrySummary.optional(),
     children: z
       .array(entrySummary)
       .optional()
       .describe('With has_children, its published children: unpublish them first.'),
+    referrers: referrers.optional(),
   }),
   scopes: ['content:publish'],
   effect: 'destructive',
   outcomes: {
     unpublished: { isError: false },
     has_children: { isError: true },
+    blocked: { isError: true },
+    needs_acknowledgement: { isError: false },
     not_found: { isError: true },
   },
 })
@@ -519,7 +533,7 @@ export const moveEntry = defineOperation({
   name: 'move_entry',
   title: 'Move an entry',
   description:
-    "Gives an entry another slug, another parent or another place among its siblings, and so another path on the site, if the entry is still at the version you read; it keeps its revisions and its translations, and its children move with it. An entry that was ever published keeps its old slug as a redirect (list_redirects), and a site answers any old path of it or of its descendants with a 301 to the new one. Moving a published entry, its place among siblings included, takes content:publish; the site's pages of it are purged. A slug another entry of the collection and locale holds answers taken; a parent that cannot take it answers invalid_parent, with the reason.",
+    "Gives an entry another slug, another parent or another place among its siblings, and so another path on the site, if the entry is still at the version you read; it keeps its revisions and its translations, and its children move with it. An entry that was ever published keeps its old slug as a redirect (list_redirects), and a site answers any old path of it or of its descendants with a 301 to the new one. Moving a published entry, its place among siblings included, takes content:publish; the site's pages of it are purged. A slug another entry of the collection and locale holds answers taken; a parent that cannot take it answers invalid_parent, with the reason. A new slug for a published entry that published entries name in a reference by slug, as an error, answers blocked, with them in referrers: a link by path follows the redirect, a reference by slug does not.",
   input: z.strictObject({
     id: entryId,
     version,
@@ -545,8 +559,17 @@ export const moveEntry = defineOperation({
       ),
   }),
   output: z.object({
-    outcome: z.enum(['moved', 'unchanged', 'taken', 'invalid_parent', 'conflict', 'not_found']),
+    outcome: z.enum([
+      'moved',
+      'unchanged',
+      'taken',
+      'invalid_parent',
+      'blocked',
+      'conflict',
+      'not_found',
+    ]),
     entry: entrySummary.optional(),
+    referrers: referrers.optional(),
     redirect: redirect.optional().describe('With moved, for an entry that was ever published.'),
     reason: z
       .enum(['not_nested', 'missing', 'cycle', 'too_deep', 'unpublished'])
@@ -563,6 +586,7 @@ export const moveEntry = defineOperation({
     unchanged: { isError: false },
     taken: { isError: true },
     invalid_parent: { isError: true },
+    blocked: { isError: true },
     conflict: { isError: true },
     not_found: { isError: true },
   },
@@ -617,7 +641,7 @@ export const scheduleUnpublish = defineOperation({
   name: 'schedule_unpublish',
   title: 'Unpublish an entry at a time',
   description:
-    'Takes a published entry off the site at a time, as an ISO 8601 date and time: for an offer, an event or a notice that ends. It stays published until then, and the cron unpublishes it within a minute of the time, in your name, if you may still publish. A time that has passed unpublishes it now; an entry with published children answers has_children and stays published. Scheduling again moves the time; unpublishAt null cancels it. get_entry says when, as unpublishAt.',
+    'Takes a published entry off the site at a time, as an ISO 8601 date and time: for an offer, an event or a notice that ends. It stays published until then, and the cron unpublishes it within a minute of the time, in your name, if you may still publish. A time that has passed unpublishes it now; an entry with published children answers has_children and stays published. When published entries link to it or name it in a reference, their contracts run again as if it were gone, now and at its time: an error answers blocked, with them in referrers, and keeps it published; a warning is accepted. Scheduling again moves the time; unpublishAt null cancels it. get_entry says when, as unpublishAt.',
   input: z.strictObject({
     id: entryId,
     unpublishAt: z.iso
@@ -631,6 +655,7 @@ export const scheduleUnpublish = defineOperation({
       'unpublished',
       'cancelled',
       'has_children',
+      'blocked',
       'not_published',
       'not_found',
     ]),
@@ -639,6 +664,7 @@ export const scheduleUnpublish = defineOperation({
       .array(entrySummary)
       .optional()
       .describe('With has_children, its published children: unpublish them first.'),
+    referrers: referrers.optional(),
     unpublishAt: z.string().nullable().optional().describe('With scheduled: the time, in UTC.'),
   }),
   scopes: ['content:publish'],
@@ -648,6 +674,7 @@ export const scheduleUnpublish = defineOperation({
     unpublished: { isError: false },
     cancelled: { isError: false },
     has_children: { isError: true },
+    blocked: { isError: true },
     not_published: { isError: true },
     not_found: { isError: true },
   },
@@ -1564,6 +1591,11 @@ export const getChangeset = defineOperation({
       .nullable()
       .optional()
       .describe('With ok: the activation that waits for its time.'),
+    referrers: referrers
+      .optional()
+      .describe(
+        'With ok: the published entries outside the ChangeSet that its unpublishes, or the slugs its moves give up, would leave with a broken link or reference. An error among them blocks its activation; a moved entry keeps its old path as a redirect, so only a reference by slug breaks when it moves.',
+      ),
     items: z
       .array(
         z.object({

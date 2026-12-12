@@ -145,6 +145,31 @@ export function changesetSuite(store: Store): void {
     })
   })
 
+  describe(`AC-2.0-15: a published page is never left linking to one taken off the site (${store})`, () => {
+    it('names the pages that link to it before anything is taken off, directly or in a ChangeSet', async () => {
+      const before = await site.published()
+      const target = await entryNamed(site.agent, 'blog', 'es', 'cache-en-el-borde')
+      const slugsOf = (referrers: unknown) =>
+        (Array.isArray(referrers) ? referrers : []).map((referrer) =>
+          field(referrer, 'entry', 'slug'),
+        )
+
+      const direct = await site.agent.call('unpublish', { id: target.id })
+      const cleanup = await openChangeset('Take a post off')
+      expectOutcome(
+        await site.agent.call('unpublish', { id: target.id, changeset: cleanup }),
+        'unpublished',
+      )
+      const planned = field(await read(cleanup), 'referrers')
+      expectOutcome(await site.agent.call('abandon_changeset', { id: cleanup }), 'abandoned')
+
+      expect(direct.output['outcome']).toBe('needs_acknowledgement')
+      expect(slugsOf(direct.output['referrers'])).toEqual(['del-borrador-a-publicado'])
+      expect(slugsOf(planned)).toEqual(['del-borrador-a-publicado'])
+      expect(await site.published()).toBe(before)
+    })
+  })
+
   describe(`AC-2.0-2: no agent approves, activates or rolls back, whatever its scopes (${store})`, () => {
     it('refuses the owner’s own token with every scope, and the site stays as it was', async () => {
       const before = await site.published()

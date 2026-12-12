@@ -197,7 +197,7 @@ const OUTCOMES: Record<string, string[]> = {
   ],
   get_asset: ['ok', 'not_found'],
   list_revisions: ['ok', 'not_found'],
-  move_entry: ['moved', 'unchanged', 'taken', 'invalid_parent', 'conflict', 'not_found'],
+  move_entry: ['moved', 'unchanged', 'taken', 'invalid_parent', 'blocked', 'conflict', 'not_found'],
   preview_changeset: ['ok', 'not_open', 'not_found'],
   preview_entry: ['ok', 'not_found'],
   list_redirects: ['ok'],
@@ -206,6 +206,7 @@ const OUTCOMES: Record<string, string[]> = {
     'unpublished',
     'cancelled',
     'has_children',
+    'blocked',
     'not_published',
     'not_found',
   ],
@@ -227,7 +228,7 @@ const OUTCOMES: Record<string, string[]> = {
   restore_site: ['restored', 'not_found'],
   search: ['ok'],
   set_collection: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
-  unpublish: ['unpublished', 'has_children', 'not_found'],
+  unpublish: ['unpublished', 'has_children', 'blocked', 'needs_acknowledgement', 'not_found'],
   update_asset: ['updated', 'unchanged', 'not_found'],
   update_draft: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
   update_site: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
@@ -287,6 +288,17 @@ describe('tools/list', () => {
           description:
             'Unpublish it when this open ChangeSet goes live, not now: inside the ChangeSet it is a draft, and has_children counts the children the ChangeSet has.',
         },
+        acknowledgeWarnings: {
+          type: 'array',
+          default: [],
+          description:
+            'The warnings of referrers you accept, as needs_acknowledgement listed them.',
+          items: {
+            type: 'object',
+            properties: { contract: { type: 'string' }, path: { type: 'string' } },
+            required: ['contract', 'path'],
+          },
+        },
       },
       required: ['id'],
       additionalProperties: false,
@@ -295,6 +307,7 @@ describe('tools/list', () => {
       'outcome',
       'entry',
       'children',
+      'referrers',
     ])
     const publishTool = tools.find((tool) => tool.name === 'publish')
     expect(publishTool?.inputSchema.required).toEqual(['id', 'version'])

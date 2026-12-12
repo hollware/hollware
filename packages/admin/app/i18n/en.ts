@@ -466,6 +466,9 @@ export const en = {
     notTrashed: 'Not moved to the trash',
     hasChildren: (names: string) =>
       `It has entries inside it (${names}): move them, or unpublish or trash them, first.`,
+    linkedFrom: (names: string) =>
+      `Published pages link to it or name it (${names}): change them, or unpublish them, first.`,
+    stillLinked: (names: string) => `These pages still link to it: ${names}.`,
   },
   changesets: {
     title: 'ChangeSets',
