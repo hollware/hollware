@@ -13,6 +13,7 @@ export const SITE_TABLES: readonly string[] = [
   'production_changes',
   'releases',
   'activation_receipts',
+  'activation_jobs',
   'redirects',
   'entry_purges',
   'outbox',

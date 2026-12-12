@@ -158,6 +158,13 @@ function replaced(view: ChangesetEntryView, production: EntryView | null): boole
 export const activateChangeset: OperationHandler<'activate_changeset'> = async (input, context) => {
   personWithPasskey(context, 'activate a ChangeSet')
   const site = context.site.key
+  if (input.publishAt === null) {
+    return { outcome: 'cancelled', job: await context.store.cancelActivation(site, input.id) }
+  }
+  const runAt =
+    input.publishAt !== undefined && Date.parse(input.publishAt) > context.clock.now().getTime()
+      ? new Date(input.publishAt).toISOString()
+      : null
   const key = input.idempotencyKey ?? `${input.id}:${input.generation}`
   const answered = async (
     release: { id: string; seq: number; previousId: string | null },
@@ -199,7 +206,7 @@ export const activateChangeset: OperationHandler<'activate_changeset'> = async (
       }
     }
   }
-  const at = context.clock.now().toISOString()
+  const at = runAt ?? context.clock.now().toISOString()
   const place = places(context)
   const ordered = generation.items.toSorted(
     (a, b) => depth(a) - depth(b) || (a.entry.id < b.entry.id ? -1 : 1),
@@ -219,7 +226,7 @@ export const activateChangeset: OperationHandler<'activate_changeset'> = async (
     const tree = treeOf(context.site, view.entry.collection, view.entry.locale)
     if (tree !== null) trees.set(`${tree.collection}\u0000${tree.locale}`, tree)
   }
-  const written = await context.store.activateChangeset(site, {
+  const write = {
     changeset: input.id,
     generation: changeset.generation,
     hash: generation.hash,
@@ -232,7 +239,12 @@ export const activateChangeset: OperationHandler<'activate_changeset'> = async (
     replacedDrafts,
     items,
     trees: [...trees.values()],
-  })
+  }
+  if (runAt !== null) {
+    const job = await context.store.scheduleActivation(site, { id: newId('ajb'), runAt, write })
+    return { outcome: 'scheduled', changeset, job }
+  }
+  const written = await context.store.activateChangeset(site, write)
   if (written.outcome !== 'activated') return { outcome: written.outcome, changeset }
   const events = items.flatMap((item) => [
     ...(item.event === null ? [] : [item.event.id]),

@@ -12,6 +12,7 @@ export interface DueWork {
   readonly outbox: boolean
   readonly vectors: boolean
   readonly related: boolean
+  readonly activations: boolean
 }
 
 const exists = (query: string) => `SELECT EXISTS (${query}) AS due`
@@ -49,6 +50,13 @@ export async function dueWork(
     db
       .prepare(
         exists('SELECT 1 FROM outbox WHERE site_id = ?1 AND sent_at IS NULL AND created_at <= ?2'),
+      )
+      .bind(site, now),
+    db
+      .prepare(
+        exists(
+          "SELECT 1 FROM activation_jobs WHERE site_id = ?1 AND state = 'scheduled' AND run_at <= ?2",
+        ),
       )
       .bind(site, now),
   ]
@@ -90,8 +98,9 @@ export async function dueWork(
     uploads = false,
     revisions = false,
     outbox = false,
+    activations = false,
     vectors = false,
     related = false,
   ] = due
-  return { schedules, unpublishes, uploads, revisions, outbox, vectors, related }
+  return { schedules, unpublishes, uploads, revisions, outbox, vectors, related, activations }
 }

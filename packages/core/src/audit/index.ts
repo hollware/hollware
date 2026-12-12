@@ -57,6 +57,7 @@ export const IDENTITY_AUDIT_ACTIONS = [
   'entry.purge',
   'schedule.publish',
   'schedule.unpublish',
+  'schedule.activate',
   'agent.create',
   'agent.remove',
 ] as const

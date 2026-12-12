@@ -1,4 +1,5 @@
 import type { Clock, ContentStore, StoredReview, StoredReviewComment } from '../ports.ts'
+import * as activationJobs from './activation-jobs.ts'
 import * as activations from './activations.ts'
 import * as changesetReviews from './changeset-reviews.ts'
 import * as changesets from './changesets.ts'
@@ -77,6 +78,14 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     abandonChangeset: (site, id) => changesets.abandonChangeset(database, clock, site, id),
     activateChangeset: (site, write) => activations.activateChangeset(database, clock, site, write),
     activationOf: (site, key) => activations.activationOf(database, site, key),
+    scheduleActivation: (site, job) =>
+      activationJobs.scheduleActivation(database, clock, site, job),
+    cancelActivation: (site, changeset) =>
+      activationJobs.cancelActivation(database, clock, site, changeset),
+    scheduledActivation: (site, changeset) =>
+      activationJobs.scheduledActivation(database, site, changeset),
+    nextActivationAt: (site) => activationJobs.nextActivationAt(database, site),
+    runDueActivations: (site, now) => activationJobs.runDueActivations(database, clock, site, now),
     findChangesetReview: (site, id) => changesetReviews.findChangesetReview(database, site, id),
     pendingChangesetReview: (site, changeset) =>
       changesetReviews.pendingChangesetReview(database, site, changeset),

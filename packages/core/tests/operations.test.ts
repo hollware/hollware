@@ -258,6 +258,8 @@ describe('operation specs', () => {
         scopes: ['content:publish'],
         outcomes: [
           'activated',
+          'scheduled',
+          'cancelled',
           'not_found',
           'not_open',
           'not_approved',

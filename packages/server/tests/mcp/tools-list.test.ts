@@ -177,6 +177,8 @@ const OUTCOMES: Record<string, string[]> = {
   abandon_changeset: ['abandoned', 'not_open', 'not_found'],
   activate_changeset: [
     'activated',
+    'scheduled',
+    'cancelled',
     'not_found',
     'not_open',
     'not_approved',

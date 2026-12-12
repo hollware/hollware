@@ -36,7 +36,7 @@ import {
 import { backupBucketOf, backUpSite } from './backup/run.ts'
 import { reparseRevisions } from './derived/reparse.ts'
 import { scopesNow } from './schedule/standing.ts'
-import { runDueSchedules, runDueUnpublishes } from './schedule/run.ts'
+import { runDueActivations, runDueSchedules, runDueUnpublishes } from './schedule/run.ts'
 import { semanticOfEnv } from './semantic/cloudflare.ts'
 import { healVectors, refreshRelated } from './semantic/index-entry.ts'
 import { createSiteRegistry } from './structure/registry.ts'
@@ -204,7 +204,8 @@ export function createHollwareWith(
         })
         if (work.schedules) await runDueSchedules(due)
         if (work.unpublishes) await runDueUnpublishes(due)
-        const published = work.schedules || work.unpublishes
+        const activated = work.activations && (await runDueActivations(due)) > 0
+        const published = work.schedules || work.unpublishes || activated
         await dropExpiredLines(env.DB, site, clock.now())
         const media = mediaOfEnv(env, content)
         if (media !== null && work.uploads) await abortExpiredUploads(media, site.key, clock.now())

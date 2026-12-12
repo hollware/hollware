@@ -509,6 +509,8 @@ export const es: Messages = {
       conflict: 'Cambió mientras salía en vivo: léelo de nuevo.',
       taken:
         'Una ruta que crea se ocupó en el sitio desde entonces: cámbiala y pide una revisión de nuevo.',
+      scheduled: 'Está programado para salir en vivo a su hora.',
+      cancelled: 'Se canceló su hora de salir en vivo.',
     },
   },
   reviews: {
@@ -1172,6 +1174,7 @@ export const es: Messages = {
       'schedule.publish': 'Publicó una entrada programada',
       'app.refresh_reused': 'Revocó una aplicación que usó dos veces un token de renovación',
       'schedule.unpublish': 'Despublicó una entrada cuando llegó su hora',
+      'schedule.activate': 'Puso en vivo un ChangeSet cuando llegó su hora',
       'event.abandon': 'Dio por perdido un evento que nadie recibió',
       'event.retry': 'Volvió a enviar un evento',
       'entry.purge': 'Borró una entrada para siempre',

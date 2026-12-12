@@ -36,6 +36,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
       await context.store.lastChangesetDecision(context.site.key, input.id),
       generation,
     ),
+    scheduled: await context.store.scheduledActivation(context.site.key, input.id),
     items: await itemsAnswer(context, input.id, generation.items),
   }
 }

@@ -644,6 +644,47 @@ export const activationReceipts = sqliteTable(
   ],
 )
 
+export const activationJobs = sqliteTable(
+  'activation_jobs',
+  {
+    id: id('ajb'),
+    siteId: siteId(),
+    changesetId: text('changeset_id').notNull(),
+    key: text('key').notNull(),
+    runAt: text('run_at').notNull(),
+    state: text('state').notNull(),
+    write: text('write').notNull(),
+    failure: text('failure'),
+    releaseId: text('release_id'),
+    actorKind: text('actor_kind').notNull(),
+    actorUserId: text('actor_user_id').notNull(),
+    actorTokenId: text('actor_token_id'),
+    actorMeta: text('actor_meta'),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('activation_jobs_id_site').on(t.id, t.siteId),
+    uniqueIndex('activation_jobs_scheduled')
+      .on(t.siteId, t.changesetId)
+      .where(sql`${t.state} = 'scheduled'`),
+    index('activation_jobs_due').on(t.siteId, t.state, t.runAt),
+    foreignKey({ name: 'activation_jobs_site', columns: [t.siteId], foreignColumns: [sites.id] }),
+    foreignKey({
+      name: 'activation_jobs_user',
+      columns: [t.actorUserId],
+      foreignColumns: [users.id],
+    }),
+    check('activation_jobs_state', sql`${t.state} IN ('scheduled', 'done', 'failed', 'cancelled')`),
+    check('activation_jobs_done', sql`(${t.state} = 'done') = (${t.releaseId} IS NOT NULL)`),
+    check('activation_jobs_failed', sql`(${t.state} = 'failed') = (${t.failure} IS NOT NULL)`),
+    check('activation_jobs_actor_kind', sql`${t.actorKind} IN ('token', 'user', 'oauth_client')`),
+    check(
+      'activation_jobs_json',
+      sql`json_valid(${t.write}) AND (${t.actorMeta} IS NULL OR json_valid(${t.actorMeta}))`,
+    ),
+  ],
+)
+
 export const outbox = sqliteTable(
   'outbox',
   {

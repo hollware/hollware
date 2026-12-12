@@ -59,6 +59,24 @@ export class SiteStore extends DurableObject<unknown> {
     const store = createSiteStore(this.#db, { clock: { now: () => new Date(now) } })
     const run: unknown = store[method as keyof SiteContent]
     if (typeof run !== 'function') throw new Error(`The store of a site has no ${method}`)
-    return run(...args)
+    const answer: unknown = await run(...args)
+    if (ARMING.has(method)) await this.#arm(store, held)
+    return answer
+  }
+
+  async #arm(store: SiteContent, site: string): Promise<void> {
+    const next = await store.nextActivationAt(site)
+    if (next === null) await this.ctx.storage.deleteAlarm()
+    else await this.ctx.storage.setAlarm(Date.parse(next))
+  }
+
+  override async alarm(): Promise<void> {
+    const site = this.#site()
+    if (site === null) return
+    const store = createSiteStore(this.#db)
+    await store.runDueActivations(site, new Date().toISOString())
+    await this.#arm(store, site)
   }
 }
+
+const ARMING = new Set(['scheduleActivation', 'cancelActivation', 'runDueActivations'])

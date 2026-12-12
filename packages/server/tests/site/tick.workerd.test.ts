@@ -16,6 +16,7 @@ const IDLE: DueWork = {
   outbox: false,
   vectors: false,
   related: false,
+  activations: false,
 }
 
 async function idleSite(): Promise<SeededSite> {
@@ -114,6 +115,20 @@ const event = (seeded: SeededSite, created: string, sent: string | null) =>
     created,
   )
 
+const job = (seeded: SeededSite, at: string, state: string) =>
+  run(
+    `INSERT INTO activation_jobs (id, site_id, changeset_id, key, run_at, state, write, failure,
+      release_id, actor_kind, actor_user_id, created_at, updated_at)
+      VALUES (?1, ?2, 'chs_none', 'k', ?3, ?4, '{}', ?5, ?6, 'oauth_client', ?7, ?3, ?3)`,
+    newId('ajb'),
+    seeded.site,
+    at,
+    state,
+    state === 'failed' ? 'changed' : null,
+    state === 'done' ? 'rel_none' : null,
+    seeded.userId,
+  )
+
 const embedding = (seeded: SeededSite, set: string, ...params: unknown[]) =>
   run(
     `UPDATE entry_embeddings SET ${set} WHERE site_id = ?1 AND entry_id = ?2`,
@@ -159,6 +174,21 @@ const CASES: readonly {
   {
     name: 'an unpublish due a millisecond later',
     change: (seeded) => unpublish(seeded, '2026-12-10T12:00:00.001Z'),
+    due: {},
+  },
+  {
+    name: 'an activation due now',
+    change: (seeded) => job(seeded, '2026-12-10T12:00:00.000Z', 'scheduled'),
+    due: { activations: true },
+  },
+  {
+    name: 'an activation due a millisecond later',
+    change: (seeded) => job(seeded, '2026-12-10T12:00:00.001Z', 'scheduled'),
+    due: {},
+  },
+  {
+    name: 'an activation that failed before now',
+    change: (seeded) => job(seeded, '2026-12-10T11:00:00.000Z', 'failed'),
     due: {},
   },
   {
