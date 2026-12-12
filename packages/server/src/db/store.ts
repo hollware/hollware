@@ -71,6 +71,7 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     createChangeset: (site, write) => changesets.createChangeset(database, clock, site, write),
     findChangeset: (site, id) => changesets.findChangeset(database, site, id),
     listChangesets: (site, query) => changesets.listChangesets(database, site, query),
+    activationSeq: (site) => changesets.activationSeq(database, site),
     abandonChangeset: (site, id) => changesets.abandonChangeset(database, clock, site, id),
     findEntryIn: (site, changeset, ref) => overlay.findEntryIn(database, site, changeset, ref),
     findEntryByIdIn: (site, changeset, id) =>

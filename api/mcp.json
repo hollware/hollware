@@ -3072,6 +3072,24 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "base": {
+            "additionalProperties": false,
+            "description": "With ok: what the site publishes as the ChangeSet was read.",
+            "properties": {
+              "activationSeq": {
+                "description": "How many times what the site publishes has changed. It only rises, and drafts and ChangeSets never move it, so an approval that names it is void once it moves.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "releaseId": {
+                "description": "The release the site publishes: none yet.",
+                "type": "null"
+              }
+            },
+            "required": ["releaseId", "activationSeq"],
+            "type": "object"
+          },
           "changeset": {
             "additionalProperties": false,
             "properties": {

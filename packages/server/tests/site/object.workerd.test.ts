@@ -60,5 +60,6 @@ it('builds the schema of a site once, however often it starts', async () => {
     { version: 5 },
     { version: 6 },
     { version: 7 },
+    { version: 8 },
   ])
 })

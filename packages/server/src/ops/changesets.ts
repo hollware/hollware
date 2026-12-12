@@ -25,6 +25,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
     outcome: 'ok',
     changeset: generation.changeset,
     hash: generation.hash,
+    base: { releaseId: null, activationSeq: generation.activationSeq },
     items: await itemsAnswer(context, input.id, generation.items),
   }
 }
@@ -54,15 +55,22 @@ export async function generationOf(
   readonly changeset: StoredChangeset
   readonly items: readonly ChangesetEntryView[]
   readonly hash: string
+  readonly activationSeq: number
 } | null> {
   const site = context.site.key
   for (let read = 0; read < READS; read += 1) {
+    const activationSeq = await context.store.activationSeq(site)
     const changeset = await context.store.findChangeset(site, id)
     if (changeset === null) return null
     const items = await context.store.changesetItems(site, id)
     const after = await context.store.findChangeset(site, id)
     if (after?.generation !== changeset.generation) continue
-    return { changeset, items, hash: await generationHash(items.map(generationItem)) }
+    return {
+      changeset,
+      items,
+      hash: await generationHash(items.map(generationItem)),
+      activationSeq,
+    }
   }
   throw new HollwareError(
     'unavailable',

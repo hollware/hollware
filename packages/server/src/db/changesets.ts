@@ -2,7 +2,7 @@ import { newId } from '@hollware/core'
 import { and, desc, eq, lt, or } from 'drizzle-orm'
 import type { Actor, Clock, StoredChangeset } from '../ports.ts'
 import type { Db } from './d1.ts'
-import { changesets } from './schema.ts'
+import { changesets, sites } from './schema.ts'
 import { actorColumns } from './statements.ts'
 
 const COLUMNS = {
@@ -103,4 +103,10 @@ export async function abandonChangeset(
     .where(and(eq(changesets.siteId, site), eq(changesets.id, id), eq(changesets.status, 'open')))
     .returning(COLUMNS)
   return row === undefined ? null : stored(row)
+}
+
+export async function activationSeq(db: Db, site: string): Promise<number> {
+  const [row] = await db.select({ seq: sites.activationSeq }).from(sites).where(eq(sites.id, site))
+  if (row === undefined) throw new Error(`the site ${site} has no row in its store`)
+  return row.seq
 }

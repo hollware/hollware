@@ -369,6 +369,7 @@ export const UNTOUCHED: ContentStore = {
   createChangeset: () => touched('createChangeset'),
   findChangeset: () => touched('findChangeset'),
   listChangesets: () => touched('listChangesets'),
+  activationSeq: () => touched('activationSeq'),
   abandonChangeset: () => touched('abandonChangeset'),
   findEntryIn: () => touched('findEntryIn'),
   findEntryByIdIn: () => touched('findEntryByIdIn'),

@@ -691,6 +691,8 @@ export interface ContentStore {
       readonly cursor: { readonly createdAt: string; readonly id: string } | null
     },
   ): Promise<readonly StoredChangeset[]>
+  /** How many times what the site publishes has changed: it only rises, and a draft never moves it. */
+  activationSeq(site: string): Promise<number>
   /** Abandons a ChangeSet that is open; `null` when there is no open one with that id. */
   abandonChangeset(site: string, id: string): Promise<StoredChangeset | null>
   /** The entry as an open ChangeSet has it, by collection, locale and slug, or `null`. */
