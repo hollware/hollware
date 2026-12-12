@@ -1073,6 +1073,8 @@ test('the owner reviews a ChangeSet an agent wrote, approves it with their passk
     await expect(changeset.getByText(/^Waits for review, asked by You/)).toBeVisible()
     const item = changeset.getByRole('article', { name: 'Summer campaign' })
     await expect(item.getByText('Creates it')).toBeVisible()
+    await expect(item.getByText('1 warning')).toBeVisible()
+    await item.getByRole('button', { name: 'Show what it changes' }).click()
     await expect(
       item.getByText(/^On the left what the site publishes \(nothing yet\)/),
     ).toBeVisible()

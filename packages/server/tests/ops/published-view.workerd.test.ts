@@ -243,8 +243,15 @@ describe('the translation group the site publishes', () => {
     }
 
     const read = await world.agent.getChangeset({ id: changeset })
+    const verdicts = await Promise.all(
+      (read.items ?? []).map(
+        async (item) =>
+          (await world.agent.getChangeset({ id: changeset, item: item.entry.id })).items?.[0]
+            ?.verdict,
+      ),
+    )
 
-    expect(read.items?.map((item) => item.verdict?.errors.map((error) => error.contract))).toEqual([
+    expect(verdicts.map((verdict) => verdict?.errors.map((error) => error.contract))).toEqual([
       [],
       [],
     ])

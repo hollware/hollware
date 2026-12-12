@@ -255,8 +255,8 @@ describe('operation specs', () => {
       get_changeset: {
         effect: 'read',
         scopes: ['content:read'],
-        outcomes: ['ok', 'not_found'],
-        errors: ['not_found'],
+        outcomes: ['ok', 'not_found', 'conflict'],
+        errors: ['not_found', 'conflict'],
       },
       list_changesets: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
       list_releases: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },

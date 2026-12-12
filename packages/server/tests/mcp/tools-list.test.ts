@@ -177,7 +177,7 @@ const OUTCOMES: Record<string, string[]> = {
   list_assets: ['ok'],
   list_backups: ['ok', 'unavailable'],
   create_changeset: ['created'],
-  get_changeset: ['ok', 'not_found'],
+  get_changeset: ['ok', 'not_found', 'conflict'],
   list_changesets: ['ok'],
   list_releases: ['ok'],
   get_release: ['ok', 'not_found'],

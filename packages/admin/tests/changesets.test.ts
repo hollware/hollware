@@ -45,10 +45,7 @@ const ITEM = {
   born: true,
   changes: ['created' as const],
   movedFrom: null,
-  published: null,
-  proposed: '# Summer\n',
-  diff: '',
-  verdict: null,
+  checks: null,
 }
 const PENDING = {
   id: 'rvw_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
@@ -86,6 +83,8 @@ function read(over: Partial<ChangesetRead>): ChangesetRead {
     approval: null,
     scheduled: null,
     items: [ITEM],
+    total: 1,
+    nextCursor: null,
     ...over,
   }
 }
@@ -104,7 +103,7 @@ describe('what a person may do with a ChangeSet', () => {
       { action: 'requestReview', off: null },
       { action: 'abandon', off: null },
     ])
-    expect(actionsOf(read({ items: [] }), AUTHOR)).toEqual([
+    expect(actionsOf(read({ items: [], total: 0 }), AUTHOR)).toEqual([
       { action: 'requestReview', off: 'empty' },
       { action: 'abandon', off: null },
     ])

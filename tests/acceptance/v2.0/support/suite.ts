@@ -571,4 +571,52 @@ export function changesetSuite(store: Store): void {
       expect(await site.published({ bookkeeping: false })).toBe(before)
     })
   })
+
+  describe(`AC-2.0-18: a campaign larger than one answer is read and reviewed whole over MCP (${store})`, () => {
+    it('reads every entry a page at a time, and each one whole, under the cap of an answer', async () => {
+      const opened = await site.agent.call('create_changeset', { title: 'A long campaign' })
+      const campaign = String(field(opened.output, 'changeset', 'id'))
+      const words = 'A line of the long campaign, written again and again. '.repeat(900)
+      const slugs = Array.from({ length: 12 }, (_, index) => `long-campaign-${index}`)
+      for (const slug of slugs) {
+        expectOutcome(
+          await site.agent.call('create_draft', {
+            collection: 'blog',
+            locale: 'en',
+            slug,
+            markdown: post(`Long campaign ${slug}`, slug, words),
+            changeset: campaign,
+          }),
+          'saved',
+        )
+      }
+      const listed: string[] = []
+      let cursor: unknown = null
+      do {
+        const page = await site.agent.call('get_changeset', {
+          id: campaign,
+          limit: 5,
+          ...(typeof cursor === 'string' ? { cursor } : {}),
+        })
+        expectOutcome(page, 'ok')
+        const items = page.output['items']
+        for (const item of Array.isArray(items) ? items : []) {
+          listed.push(String(field(item, 'entry', 'id')))
+        }
+        cursor = page.output['nextCursor']
+      } while (typeof cursor === 'string')
+      const whole = []
+      for (const id of listed) {
+        const one = await site.agent.call('get_changeset', { id: campaign, item: id })
+        const items = one.output['items']
+        whole.push(Array.isArray(items) ? String(field(items[0], 'entry', 'slug')) : '')
+        expect(
+          String(field(Array.isArray(items) ? items[0] : null, 'proposed')).length,
+        ).toBeGreaterThan(48_000)
+      }
+      expectOutcome(await site.agent.call('abandon_changeset', { id: campaign }), 'abandoned')
+
+      expect(whole.toSorted()).toEqual(slugs.toSorted())
+    })
+  })
 }

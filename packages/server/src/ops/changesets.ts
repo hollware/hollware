@@ -24,13 +24,42 @@ export const createChangeset: OperationHandler<'create_changeset'> = async (inpu
   }),
 })
 
+function pageCursor(generation: number, hash: string, offset: number): string {
+  return `${generation}.${hash.slice(0, 16)}.${offset}`
+}
+
+function cursorOffset(cursor: string, generation: number, hash: string): number | null {
+  const parts = /^(\d+)\.([0-9a-f]{16})\.(\d+)$/.exec(cursor)
+  if (parts === null) {
+    throw new HollwareError(
+      'invalid_input',
+      `The cursor ${cursor} is not one get_changeset gave.`,
+      'Pass the nextCursor of an answer as it came, or leave cursor out for the first page.',
+    )
+  }
+  if (Number(parts[1]) !== generation || parts[2] !== hash.slice(0, 16)) return null
+  return Number(parts[3])
+}
+
 export const getChangeset: OperationHandler<'get_changeset'> = async (input, context) => {
   const generation = await generationOf(context, input.id)
   if (generation === null) return { outcome: 'not_found' }
+  const { items, hash } = generation
+  const offset =
+    input.cursor === undefined
+      ? 0
+      : cursorOffset(input.cursor, generation.changeset.generation, hash)
+  if (offset === null) return { outcome: 'conflict' }
+  const page =
+    input.item === undefined
+      ? items.slice(offset, offset + input.limit)
+      : items.filter((item) => item.entry.id === input.item)
+  const next = offset + input.limit
+  const first = input.item === undefined && offset === 0
   return {
     outcome: 'ok',
     changeset: generation.changeset,
-    hash: generation.hash,
+    hash,
     base: generation.base,
     review: await context.store.pendingChangesetReview(context.site.key, input.id),
     approval: approvalOf(
@@ -38,8 +67,17 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
       generation,
     ),
     scheduled: await context.store.scheduledActivation(context.site.key, input.id),
-    items: await itemsAnswer(context, input.id, generation.items),
-    referrers: await changesetReferrers(context, input.id, generation.items),
+    items: (await itemsAnswer(context, input.id, page)).map((item) => {
+      if (input.item !== undefined) return item
+      const { entry, revision, born, changes, movedFrom, checks } = item
+      return { entry, revision, born, changes, movedFrom, checks }
+    }),
+    total: items.length,
+    nextCursor:
+      input.item === undefined && next < items.length
+        ? pageCursor(generation.changeset.generation, hash, next)
+        : null,
+    ...(first ? { referrers: await changesetReferrers(context, input.id, items) } : {}),
   }
 }
 

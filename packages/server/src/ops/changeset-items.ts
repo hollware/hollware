@@ -40,6 +40,14 @@ async function verdictOf(
   return verdictView(verdict)
 }
 
+function checksOf(
+  verdict: { readonly errors: readonly unknown[]; readonly warnings: readonly unknown[] } | null,
+) {
+  return verdict === null
+    ? null
+    : { errors: verdict.errors.length, warnings: verdict.warnings.length }
+}
+
 export async function itemsAnswer(
   context: OperationContext,
   changeset: string,
@@ -63,19 +71,21 @@ export async function itemsAnswer(
       const published = revision === undefined ? null : (markdown.get(revision) ?? null)
       const proposed = item.revised ? item.revision.markdown : null
       const live = proposed ?? published ?? item.revision.markdown
+      const verdict =
+        item.unpublish || !(item.revised || published !== null)
+          ? null
+          : await verdictOf(context, changeset, item, live)
       return {
         entry: entrySummary(item),
         revision: item.revision.id,
         born: item.born,
         changes: changesOf(item),
         movedFrom: item.movedFrom?.slugPath ?? null,
+        checks: checksOf(verdict),
         published,
         proposed,
         diff: proposed === null ? '' : unifiedDiff(published ?? '', proposed),
-        verdict:
-          item.unpublish || !(item.revised || published !== null)
-            ? null
-            : await verdictOf(context, changeset, item, live),
+        verdict,
       }
     }),
   )
