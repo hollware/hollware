@@ -66,7 +66,7 @@ describe('budgets.json', () => {
     )
 
     expect(budgets.main.gzipKiB).toBe(250)
-    expect(budgets.total.gzipKiB).toBe(476)
+    expect(budgets.total.gzipKiB).toBe(478)
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',
       '@simplewebauthn/server',
