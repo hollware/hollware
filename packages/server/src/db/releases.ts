@@ -1,0 +1,410 @@
+import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm'
+import type { BatchItem } from 'drizzle-orm/batch'
+import type {
+  Clock,
+  EntryProduction,
+  ProductionChange,
+  RedirectProduction,
+  RollbackAnswer,
+  RollbackPlan,
+  RollbackWrite,
+  StoredRelease,
+  StoredReleaseRecord,
+} from '../ports.ts'
+import type { Db } from './d1.ts'
+import { isGuardFailure, isUniqueViolation } from './errors.ts'
+import { dropSchedule, dropUnpublish } from './schedules.ts'
+import { entries, productionChanges, publications, redirects, releases, sites } from './schema.ts'
+import { publicationRow, valuesOf } from './statements.ts'
+import { guardOf, insertEventWhere, treeGuards } from './writes.ts'
+
+const RECORD = {
+  id: releases.id,
+  kind: releases.kind,
+  seq: releases.seq,
+  previousId: releases.previousId,
+  changesetId: releases.changesetId,
+  targetId: releases.targetId,
+  createdBy: releases.createdBy,
+  createdAt: releases.createdAt,
+  baseSeq: releases.baseSeq,
+}
+
+const KINDS = ['genesis', 'changeset', 'rollback'] as const
+
+function recordOf(row: {
+  readonly id: string
+  readonly kind: string
+  readonly seq: number
+  readonly previousId: string | null
+  readonly changesetId: string | null
+  readonly targetId: string | null
+  readonly createdBy: string | null
+  readonly createdAt: string
+}): StoredReleaseRecord {
+  const kind = KINDS.find((known) => known === row.kind)
+  if (kind === undefined) throw new Error(`a release has the kind ${row.kind}`)
+  return {
+    id: row.id,
+    kind,
+    seq: row.seq,
+    previousId: row.previousId,
+    changesetId: row.changesetId,
+    targetId: row.targetId,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+  }
+}
+
+export async function listReleases(
+  db: Db,
+  site: string,
+  query: { readonly limit: number; readonly cursor: number | null },
+): Promise<readonly StoredReleaseRecord[]> {
+  const rows = await db
+    .select(RECORD)
+    .from(releases)
+    .where(
+      and(
+        eq(releases.siteId, site),
+        query.cursor === null ? undefined : lt(releases.seq, query.cursor),
+      ),
+    )
+    .orderBy(desc(releases.seq))
+    .limit(query.limit)
+  return rows.map(recordOf)
+}
+
+export async function findRelease(
+  db: Db,
+  site: string,
+  id: string,
+): Promise<{
+  readonly release: StoredReleaseRecord
+  readonly changes: readonly ProductionChange[]
+} | null> {
+  const [row] = await db
+    .select(RECORD)
+    .from(releases)
+    .where(and(eq(releases.siteId, site), eq(releases.id, id)))
+  if (row === undefined) return null
+  const changes = await db
+    .select({
+      seq: productionChanges.seq,
+      subject: productionChanges.subject,
+      id: productionChanges.subjectId,
+      entryId: productionChanges.entryId,
+    })
+    .from(productionChanges)
+    .where(
+      and(
+        eq(productionChanges.siteId, site),
+        sql`${productionChanges.seq} > ${row.baseSeq ?? row.seq}`,
+        sql`${productionChanges.seq} <= ${row.seq}`,
+      ),
+    )
+    .orderBy(productionChanges.seq)
+  return {
+    release: recordOf(row),
+    changes: changes.map((change) => ({
+      ...change,
+      subject: change.subject === 'redirect' ? 'redirect' : 'entry',
+    })),
+  }
+}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' ? value : null
+}
+
+function entryProduction(json: string): EntryProduction {
+  const value: unknown = JSON.parse(json)
+  const field = (name: string): unknown =>
+    typeof value === 'object' && value !== null ? Reflect.get(value, name) : null
+  const position = field('position')
+  return {
+    publishedRev: text(field('publishedRev')),
+    publishedAt: text(field('publishedAt')),
+    publishedSortKey: text(field('publishedSortKey')),
+    slug: text(field('slug')) ?? '',
+    slugPath: text(field('slugPath')) ?? '',
+    parentId: text(field('parentId')),
+    position: typeof position === 'number' ? position : null,
+    translationGroup: text(field('translationGroup')),
+  }
+}
+
+function redirectProduction(json: string | null): RedirectProduction | null {
+  if (json === null) return null
+  const value: unknown = JSON.parse(json)
+  const field = (name: string) =>
+    text(typeof value === 'object' && value !== null ? Reflect.get(value, name) : null) ?? ''
+  return {
+    collection: field('collection'),
+    locale: field('locale'),
+    fromSlug: field('fromSlug'),
+    fromPath: field('fromPath'),
+    entryId: field('entryId'),
+  }
+}
+
+const sameEntry = (a: EntryProduction, b: EntryProduction) =>
+  (Object.keys(a) as (keyof EntryProduction)[]).every((key) => a[key] === b[key])
+
+const sameRedirect = (a: RedirectProduction | null, b: RedirectProduction | null) =>
+  a === null || b === null
+    ? a === b
+    : (Object.keys(a) as (keyof RedirectProduction)[]).every((key) => a[key] === b[key])
+
+export async function rollbackPlan(
+  db: Db,
+  site: string,
+  release: StoredReleaseRecord,
+): Promise<RollbackPlan> {
+  const [base] = await db
+    .select({ releaseId: sites.releaseId, activationSeq: sites.activationSeq })
+    .from(sites)
+    .where(eq(sites.id, site))
+  if (base === undefined) throw new Error(`the site ${site} has no row in its store`)
+  const first = await db.all<{ subject: string; subject_id: string; before: string | null }>(sql`
+    select "c"."subject", "c"."subject_id", "c"."before" from "production_changes" as "c"
+    where "c"."site_id" = ${site} and "c"."seq" = (
+      select min("f"."seq") from "production_changes" as "f"
+      where "f"."site_id" = ${site} and "f"."subject" = "c"."subject"
+        and "f"."subject_id" = "c"."subject_id" and "f"."seq" > ${release.seq})`)
+  const entryBefore = new Map(
+    first
+      .filter((row) => row.subject === 'entry' && row.before !== null)
+      .map((row) => [row.subject_id, entryProduction(row.before ?? '{}')]),
+  )
+  const redirectBefore = new Map(
+    first
+      .filter((row) => row.subject === 'redirect')
+      .map((row) => [row.subject_id, redirectProduction(row.before)]),
+  )
+  const plan: {
+    entries: RollbackPlan['entries'][number][]
+    redirects: RollbackPlan['redirects'][number][]
+  } = { entries: [], redirects: [] }
+  for (const ids of chunks([...entryBefore.keys()])) {
+    const rows = await db
+      .select({
+        id: entries.id,
+        collection: entries.collection,
+        locale: entries.locale,
+        publishedRev: entries.publishedRev,
+        publishedAt: entries.publishedAt,
+        publishedSortKey: entries.publishedSortKey,
+        slug: entries.slug,
+        slugPath: entries.slugPath,
+        parentId: entries.parentId,
+        position: entries.position,
+        translationGroup: entries.translationGroup,
+        deletedAt: entries.deletedAt,
+      })
+      .from(entries)
+      .where(and(eq(entries.siteId, site), inArray(entries.id, ids)))
+    for (const { id, collection, locale, deletedAt, ...now } of rows) {
+      const before = entryBefore.get(id)
+      if (before === undefined || sameEntry(before, now)) continue
+      plan.entries.push({
+        id,
+        collection,
+        locale,
+        before,
+        now: { ...now, trashed: deletedAt !== null },
+      })
+    }
+  }
+  for (const ids of chunks([...redirectBefore.keys()])) {
+    const rows = await db
+      .select({
+        id: redirects.id,
+        collection: redirects.collection,
+        locale: redirects.locale,
+        fromSlug: redirects.fromSlug,
+        fromPath: redirects.fromPath,
+        entryId: redirects.entryId,
+      })
+      .from(redirects)
+      .where(and(eq(redirects.siteId, site), inArray(redirects.id, ids)))
+    const current = new Map(rows.map(({ id, ...row }) => [id, row]))
+    for (const id of ids) {
+      const before = redirectBefore.get(id) ?? null
+      const now = current.get(id) ?? null
+      if (!sameRedirect(before, now)) plan.redirects.push({ id, before, now })
+    }
+  }
+  return { base, ...plan }
+}
+
+function chunks(ids: readonly string[]): string[][] {
+  const out: string[][] = []
+  for (let at = 0; at < ids.length; at += 80) out.push(ids.slice(at, at + 80))
+  return out
+}
+
+function redirectStatements(db: Db, site: string, write: RollbackWrite, now: string) {
+  const byId = (id: string) => and(eq(redirects.siteId, site), eq(redirects.id, id))
+  const statements: BatchItem<'sqlite'>[] = []
+  for (const { id, before } of write.redirects) {
+    if (before === null) statements.push(db.delete(redirects).where(byId(id)))
+  }
+  for (const { id, before, now: current } of write.redirects) {
+    if (before === null) continue
+    statements.push(
+      current === null
+        ? db
+            .insert(redirects)
+            .values({ id, siteId: site, ...before, createdAt: now, updatedAt: now })
+        : db
+            .update(redirects)
+            .set({ ...before, updatedAt: now })
+            .where(byId(id)),
+    )
+  }
+  return statements
+}
+
+function entryStatements(db: Db, site: string, write: RollbackWrite, now: string) {
+  const byId = (id: string) => and(eq(entries.siteId, site), eq(entries.id, id))
+  const statements: BatchItem<'sqlite'>[] = write.entries.map(({ id, before }) =>
+    db
+      .update(entries)
+      .set({ slug: sql`'~' || ${entries.id}` })
+      .where(and(byId(id), sql`${entries.slug} <> ${before.slug}`)),
+  )
+  for (const { id, before, published, event } of write.entries) {
+    const live = before.publishedRev !== null
+    statements.push(
+      dropSchedule(db, site, id),
+      dropUnpublish(db, site, id),
+      db
+        .update(entries)
+        .set({
+          ...before,
+          publishedSortKey: live ? before.publishedSortKey : null,
+          status: live ? 'published' : 'draft',
+          scheduledAt: null,
+          ...(live ? { deletedAt: null } : {}),
+          version: sql`${entries.version} + 1`,
+          updatedAt: now,
+        })
+        .where(byId(id)),
+    )
+    if (published) {
+      const row = publicationRow({ site, entryId: id, now, actor: write.actor, publish: null })
+      statements.push(
+        live
+          ? db.insert(publications).select(
+              sql`select ${valuesOf(publications, {
+                ...row,
+                action: 'publish',
+                revisionId: publications.revisionId,
+                verdict: publications.verdict,
+                acknowledged: publications.acknowledged,
+              })} from ${publications} where ${and(
+                eq(publications.siteId, site),
+                eq(publications.revisionId, before.publishedRev),
+              )} order by ${publications.createdAt} desc limit 1`,
+            )
+          : db.insert(publications).values(row),
+      )
+    }
+    if (event !== null) {
+      statements.push(
+        insertEventWhere(
+          db,
+          site,
+          id,
+          event,
+          live ? 'entry.published' : 'entry.unpublished',
+          now,
+          [],
+        ),
+      )
+    }
+  }
+  for (const tree of write.trees) {
+    const sameTree = sql`"entries"."site_id" = ${site} and "entries"."collection" = ${tree.collection} and "entries"."locale" = ${tree.locale} and "entries"."changeset_id" is null and "entries"."parent_id" is not null`
+    const path = sql`(select "p"."slug_path" || '/' || "entries"."slug" from "entries" as "p" where "p"."id" = "entries"."parent_id" and "p"."site_id" = "entries"."site_id")`
+    for (let level = 1; level < tree.maxDepth; level += 1) {
+      statements.push(
+        db
+          .update(entries)
+          .set({ slugPath: path })
+          .where(sql`${sameTree} and "entries"."slug_path" is not ${path}`),
+      )
+    }
+  }
+  return statements
+}
+
+export async function rollbackOf(
+  db: Db,
+  site: string,
+  key: string,
+): Promise<(StoredRelease & { readonly targetId: string }) | null> {
+  const [row] = await db
+    .select({
+      id: releases.id,
+      seq: releases.seq,
+      previousId: releases.previousId,
+      targetId: releases.targetId,
+    })
+    .from(releases)
+    .where(and(eq(releases.siteId, site), eq(releases.key, key), eq(releases.kind, 'rollback')))
+  if (row === undefined || row.targetId === null) return null
+  return { ...row, targetId: row.targetId }
+}
+
+export async function rollbackRelease(
+  db: Db,
+  clock: Clock,
+  site: string,
+  write: RollbackWrite,
+): Promise<RollbackAnswer> {
+  const now = clock.now().toISOString()
+  const atSite = eq(sites.id, site)
+  const statements: BatchItem<'sqlite'>[] = [
+    guardOf(
+      db,
+      site,
+      sql`(${sites.activationSeq} <> ${write.base.activationSeq} or ${sites.releaseId} is not ${write.base.releaseId})`,
+    ),
+    ...redirectStatements(db, site, write, now),
+    ...entryStatements(db, site, write, now),
+    db
+      .insert(releases)
+      .select(
+        sql`select ${write.releaseId}, ${site}, ${sites.activationSeq}, ${sites.releaseId}, 'rollback', null, null, null, null, ${write.actor.userId}, ${now}, ${now}, ${write.base.activationSeq}, ${write.target}, ${write.key} from ${sites} where ${atSite}`,
+      ),
+    db.update(sites).set({ releaseId: write.releaseId }).where(atSite),
+    ...treeGuards(db, site, write.trees),
+  ]
+  const [head, ...rest] = statements
+  if (head === undefined) throw new Error('A rollback has no statements')
+  try {
+    await db.batch([head, ...rest])
+  } catch (error) {
+    const unique = isUniqueViolation(error)
+    if (!unique && !isGuardFailure(error)) throw error
+    const done = await rollbackOf(db, site, write.key)
+    if (done !== null) {
+      return done.targetId === write.target
+        ? { outcome: 'rolled_back', release: done, replayed: true }
+        : { outcome: 'conflict' }
+    }
+    if (unique) return { outcome: 'taken' }
+    const [now] = await db
+      .select({ releaseId: sites.releaseId, activationSeq: sites.activationSeq })
+      .from(sites)
+      .where(atSite)
+    const moved =
+      now?.releaseId !== write.base.releaseId || now.activationSeq !== write.base.activationSeq
+    return { outcome: moved ? 'conflict' : 'taken' }
+  }
+  const done = await rollbackOf(db, site, write.key)
+  if (done === null) throw new Error(`The rollback ${write.key} left no release`)
+  return { outcome: 'rolled_back', release: done, replayed: false }
+}

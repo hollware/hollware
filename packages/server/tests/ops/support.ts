@@ -2,6 +2,9 @@ import {
   contracts,
   abandonChangeset as abandonChangesetSpec,
   activateChangeset as activateChangesetSpec,
+  getRelease as getReleaseSpec,
+  listReleases as listReleasesSpec,
+  rollbackRelease as rollbackReleaseSpec,
   createChangeset as createChangesetSpec,
   getChangeset as getChangesetSpec,
   listChangesets as listChangesetsSpec,
@@ -296,6 +299,12 @@ export function agent(context: OperationContext) {
       call(abandonChangesetSpec, handlers.abandon_changeset, input, context),
     activateChangeset: (input: z.input<typeof activateChangesetSpec.input>) =>
       call(activateChangesetSpec, handlers.activate_changeset, input, context),
+    listReleases: (input: z.input<typeof listReleasesSpec.input> = {}) =>
+      call(listReleasesSpec, handlers.list_releases, input, context),
+    getRelease: (input: z.input<typeof getReleaseSpec.input>) =>
+      call(getReleaseSpec, handlers.get_release, input, context),
+    rollbackRelease: (input: z.input<typeof rollbackReleaseSpec.input>) =>
+      call(rollbackReleaseSpec, handlers.rollback_release, input, context),
     describeSite: (input: z.input<typeof describeSiteSpec.input> = {}) =>
       call(describeSiteSpec, handlers.describe_site, input, context),
     getEntry: (input: z.input<typeof getEntrySpec.input>) =>
@@ -376,6 +385,11 @@ export const UNTOUCHED: ContentStore = {
   abandonChangeset: () => touched('abandonChangeset'),
   activateChangeset: () => touched('activateChangeset'),
   activationOf: () => touched('activationOf'),
+  listReleases: () => touched('listReleases'),
+  findRelease: () => touched('findRelease'),
+  rollbackPlan: () => touched('rollbackPlan'),
+  rollbackRelease: () => touched('rollbackRelease'),
+  rollbackOf: () => touched('rollbackOf'),
   scheduleActivation: () => touched('scheduleActivation'),
   cancelActivation: () => touched('cancelActivation'),
   scheduledActivation: () => touched('scheduledActivation'),

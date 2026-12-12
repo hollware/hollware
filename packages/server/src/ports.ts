@@ -466,6 +466,89 @@ export type ActivationAnswer =
     }
   | { readonly outcome: 'not_open' | 'conflict' | 'taken' }
 
+/** A release of the site, as the list of releases shows it. */
+export interface StoredReleaseRecord {
+  readonly id: string
+  readonly kind: 'genesis' | 'changeset' | 'rollback'
+  readonly seq: number
+  readonly previousId: string | null
+  readonly changesetId: string | null
+  readonly targetId: string | null
+  readonly createdBy: string | null
+  readonly createdAt: string
+}
+
+/** One change of what production shows, by the count it raised. */
+export interface ProductionChange {
+  readonly seq: number
+  readonly subject: 'entry' | 'redirect'
+  readonly id: string
+  readonly entryId: string
+}
+
+/** What production shows of an entry. */
+export interface EntryProduction {
+  readonly publishedRev: string | null
+  readonly publishedAt: string | null
+  readonly publishedSortKey: string | null
+  readonly slug: string
+  readonly slugPath: string
+  readonly parentId: string | null
+  readonly position: number | null
+  readonly translationGroup: string | null
+}
+
+/** A redirect production serves. */
+export interface RedirectProduction {
+  readonly collection: string
+  readonly locale: string
+  readonly fromSlug: string
+  readonly fromPath: string
+  readonly entryId: string
+}
+
+/** What production showed at a release, against what it shows now, for each subject that moved. */
+export interface RollbackPlan {
+  readonly base: ProductionBase
+  readonly entries: readonly {
+    readonly id: string
+    readonly collection: string
+    readonly locale: string
+    readonly before: EntryProduction
+    readonly now: EntryProduction & { readonly trashed: boolean }
+  }[]
+  readonly redirects: readonly {
+    readonly id: string
+    readonly before: RedirectProduction | null
+    readonly now: RedirectProduction | null
+  }[]
+}
+
+/** A rollback, written whole or not at all. */
+export interface RollbackWrite {
+  readonly target: string
+  readonly key: string
+  readonly releaseId: string
+  readonly base: ProductionBase
+  readonly actor: Actor
+  readonly entries: readonly {
+    readonly id: string
+    readonly before: EntryProduction
+    readonly published: boolean
+    readonly event: OutboxEvent | null
+  }[]
+  readonly redirects: RollbackPlan['redirects']
+  readonly trees: readonly TreeScope[]
+}
+
+export type RollbackAnswer =
+  | {
+      readonly outcome: 'rolled_back'
+      readonly release: StoredRelease & { readonly targetId: string }
+      readonly replayed: boolean
+    }
+  | { readonly outcome: 'conflict' | 'taken' }
+
 /** What an idempotency key activated. */
 export interface StoredActivation {
   readonly changeset: string
@@ -816,6 +899,31 @@ export interface ContentStore {
    * generation, the approval is still the last decision and the site still at its base.
    */
   activateChangeset(site: string, write: ActivationWrite): Promise<ActivationAnswer>
+  /** The releases of the site, newest first, a page after `cursor`. */
+  listReleases(
+    site: string,
+    query: { readonly limit: number; readonly cursor: number | null },
+  ): Promise<readonly StoredReleaseRecord[]>
+  /** A release of the site and the changes of production it made, or `null`. */
+  findRelease(
+    site: string,
+    id: string,
+  ): Promise<{
+    readonly release: StoredReleaseRecord
+    readonly changes: readonly ProductionChange[]
+  } | null>
+  /** What production showed at a release, for every subject changed since. */
+  rollbackPlan(site: string, release: StoredReleaseRecord): Promise<RollbackPlan>
+  /**
+   * Brings production back to a release in one batch: nothing is written unless the site is still
+   * at the base it was planned on.
+   */
+  rollbackRelease(site: string, write: RollbackWrite): Promise<RollbackAnswer>
+  /** The rollback an idempotency key names, or `null`. */
+  rollbackOf(
+    site: string,
+    key: string,
+  ): Promise<(StoredRelease & { readonly targetId: string }) | null>
   /** The activation an idempotency key names, or `null`. */
   activationOf(site: string, key: string): Promise<StoredActivation | null>
   /**

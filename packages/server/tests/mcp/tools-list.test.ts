@@ -26,6 +26,7 @@ const WRITER_TOOLS = [
   'get_asset',
   'get_changeset',
   'get_entry',
+  'get_release',
   'get_review',
   'get_revision',
   'get_structure',
@@ -34,6 +35,7 @@ const WRITER_TOOLS = [
   'list_changesets',
   'list_entries',
   'list_redirects',
+  'list_releases',
   'list_reviews',
   'list_revisions',
   'move_entry',
@@ -107,6 +109,7 @@ const TOOLS = [
   { name: 'get_asset', title: 'Get an image', annotations: READ },
   { name: 'get_changeset', title: 'Read a ChangeSet', annotations: READ },
   { name: 'get_entry', title: 'Get an entry', annotations: READ },
+  { name: 'get_release', title: 'Read a release', annotations: READ },
   { name: 'get_review', title: 'Read a review', annotations: READ },
   { name: 'get_revision', title: 'Get a revision of an entry', annotations: READ },
   { name: 'get_structure', title: 'Get the structure of the site', annotations: READ },
@@ -116,6 +119,7 @@ const TOOLS = [
   { name: 'list_changesets', title: 'List the ChangeSets', annotations: READ },
   { name: 'list_entries', title: 'List entries', annotations: READ },
   { name: 'list_redirects', title: 'List the redirects of the site', annotations: READ },
+  { name: 'list_releases', title: 'List the releases', annotations: READ },
   { name: 'list_reviews', title: 'List the reviews', annotations: READ },
   { name: 'list_revisions', title: 'List the revisions of an entry', annotations: READ },
   { name: 'make_webhook_secret', title: 'Make the secret of a webhook', annotations: CHANGE },
@@ -129,6 +133,7 @@ const TOOLS = [
   { name: 'restore_entry', title: 'Bring an entry back from the trash', annotations: CHANGE },
   { name: 'restore_revision', title: 'Go back to a revision', annotations: CHANGE },
   { name: 'restore_site', title: 'Bring a site back from the trash', annotations: CHANGE },
+  { name: 'rollback_release', title: 'Roll back to a release', annotations: CHANGE },
   { name: 'schedule_unpublish', title: 'Unpublish an entry at a time', annotations: DESTROY },
   { name: 'search', title: 'Search entries', annotations: READ },
   { name: 'set_collection', title: 'Add, change or remove a collection', annotations: DESTROY },
@@ -174,6 +179,9 @@ const OUTCOMES: Record<string, string[]> = {
   create_changeset: ['created'],
   get_changeset: ['ok', 'not_found'],
   list_changesets: ['ok'],
+  list_releases: ['ok'],
+  get_release: ['ok', 'not_found'],
+  rollback_release: ['rolled_back', 'unchanged', 'not_found', 'conflict', 'taken'],
   abandon_changeset: ['abandoned', 'not_open', 'not_found'],
   activate_changeset: [
     'activated',
@@ -355,7 +363,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(48)
+      expect(whole).toHaveLength(51)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -409,9 +417,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(96)
+    expect(converters).toHaveLength(102)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 96 }, () => 1),
+      Array.from({ length: 102 }, () => 1),
     )
   })
 })
@@ -438,6 +446,7 @@ describe('the tool table', () => {
       'get_asset',
       'get_changeset',
       'get_entry',
+      'get_release',
       'get_review',
       'get_revision',
       'get_structure',
@@ -447,6 +456,7 @@ describe('the tool table', () => {
       'list_changesets',
       'list_entries',
       'list_redirects',
+      'list_releases',
       'list_reviews',
       'list_revisions',
       'make_webhook_secret',
@@ -460,6 +470,7 @@ describe('the tool table', () => {
       'restore_entry',
       'restore_revision',
       'restore_site',
+      'rollback_release',
       'schedule_unpublish',
       'search',
       'set_collection',

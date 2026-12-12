@@ -2058,4 +2058,38 @@ export const THREATS: readonly Threat[] = [
       },
     ],
   },
+  {
+    id: 'T-145',
+    area: 'Content',
+    threat:
+      'A rollback leaves the site between two releases, keeps a publish made after the release it goes back to, runs twice, or is made by an agent',
+    mitigation:
+      'It rebuilds what the release published from the journal of production, taking for each entry and redirect the state before its first change since, so publishes outside a ChangeSet are undone too; it is written in one guarded batch on the release and the count of production it was planned on, so of concurrent rollbacks one wins and a retry with its key answers the first; only a person signed in with a passkey rolls back, and approvals made before it are void',
+    guards: [
+      {
+        file: 'packages/server/tests/ops/release-rollback.workerd.test.ts',
+        test: 'brings back what the release published: changed, unpublished, born later and moved entries, and redirects',
+      },
+      {
+        file: 'packages/server/tests/ops/release-rollback.workerd.test.ts',
+        test: 'lets one of twenty concurrent rollbacks win, and the others write nothing',
+      },
+      {
+        file: 'packages/server/tests/ops/release-rollback.workerd.test.ts',
+        test: 'answers a retry with the same key as the rollback it made, replayed, and refuses that key for another release',
+      },
+      {
+        file: 'packages/server/tests/ops/release-rollback.workerd.test.ts',
+        test: 'is only for a person signed in with a passkey, and voids an approval made before it',
+      },
+      {
+        file: 'packages/server/tests/ops/release-rollback.workerd.test.ts',
+        test: 'answers twenty rollbacks with one key as the one it made, and one key aimed at another release as a conflict',
+      },
+      {
+        file: 'packages/server/tests/ops/release-rollback.workerd.test.ts',
+        test: 'writes nothing when a place among siblings it gives back is held now by a draft',
+      },
+    ],
+  },
 ]

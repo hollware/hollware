@@ -15,7 +15,7 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the forty-seven operations, sorted by name, as tools/list shows them', () => {
+  it('are the fifty-one operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
@@ -35,6 +35,7 @@ describe('operation specs', () => {
       'get_asset',
       'get_changeset',
       'get_entry',
+      'get_release',
       'get_review',
       'get_revision',
       'get_structure',
@@ -44,6 +45,7 @@ describe('operation specs', () => {
       'list_changesets',
       'list_entries',
       'list_redirects',
+      'list_releases',
       'list_reviews',
       'list_revisions',
       'make_webhook_secret',
@@ -57,6 +59,7 @@ describe('operation specs', () => {
       'restore_entry',
       'restore_revision',
       'restore_site',
+      'rollback_release',
       'schedule_unpublish',
       'search',
       'set_collection',
@@ -247,6 +250,19 @@ describe('operation specs', () => {
         errors: ['not_found'],
       },
       list_changesets: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
+      list_releases: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
+      get_release: {
+        effect: 'read',
+        scopes: ['content:read'],
+        outcomes: ['ok', 'not_found'],
+        errors: ['not_found'],
+      },
+      rollback_release: {
+        effect: 'write',
+        scopes: ['content:publish'],
+        outcomes: ['rolled_back', 'unchanged', 'not_found', 'conflict', 'taken'],
+        errors: ['not_found', 'conflict', 'taken'],
+      },
       abandon_changeset: {
         effect: 'edit',
         scopes: ['content:write'],

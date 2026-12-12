@@ -5035,6 +5035,144 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "id": {
+            "description": "The id of a release (rel_…), as list_releases returns it.",
+            "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      },
+      "name": "get_release",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "description": "What it changed on the site, in the order it changed it.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "entryId": {
+                  "description": "The entry it is, or the one the redirect points to.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "The id of the entry or the redirect.",
+                  "type": "string"
+                },
+                "subject": {
+                  "enum": ["entry", "redirect"],
+                  "type": "string"
+                }
+              },
+              "required": ["subject", "id", "entryId"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "enum": ["ok", "not_found"],
+            "type": "string"
+          },
+          "release": {
+            "additionalProperties": false,
+            "properties": {
+              "changesetId": {
+                "anyOf": [
+                  {
+                    "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                    "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "With changeset: the ChangeSet that went live."
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "createdBy": {
+                "description": "The person who put it live; null for genesis.",
+                "type": ["string", "null"]
+              },
+              "current": {
+                "description": "Whether it is the release the site publishes now.",
+                "type": "boolean"
+              },
+              "id": {
+                "description": "The id of a release (rel_…), as list_releases returns it.",
+                "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "kind": {
+                "description": "genesis: the site before its first ChangeSet went live; changeset: a ChangeSet went live; rollback: the site went back to another release.",
+                "enum": ["genesis", "changeset", "rollback"],
+                "type": "string"
+              },
+              "previousId": {
+                "anyOf": [
+                  {
+                    "description": "The id of a release (rel_…), as list_releases returns it.",
+                    "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The release the site published before it."
+              },
+              "seq": {
+                "description": "How many changes the site had published once it went live.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "targetId": {
+                "anyOf": [
+                  {
+                    "description": "The id of a release (rel_…), as list_releases returns it.",
+                    "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "With rollback: the release the site went back to."
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "seq",
+              "previousId",
+              "changesetId",
+              "targetId",
+              "createdBy",
+              "createdAt",
+              "current"
+            ],
+            "type": "object"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "Read a release"
+    },
+    {
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
           "entryId": {
             "description": "Only this entry of the review: for a review too large for one answer.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -7091,6 +7229,130 @@
       },
       "scopes": ["content:read"],
       "title": "List the redirects of the site"
+    },
+    {
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "pattern": "^\\d+$",
+            "type": "string"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_releases",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "nextCursor": {
+            "type": ["string", "null"]
+          },
+          "outcome": {
+            "enum": ["ok"],
+            "type": "string"
+          },
+          "releases": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "changesetId": {
+                  "anyOf": [
+                    {
+                      "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                      "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "With changeset: the ChangeSet that went live."
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "createdBy": {
+                  "description": "The person who put it live; null for genesis.",
+                  "type": ["string", "null"]
+                },
+                "current": {
+                  "description": "Whether it is the release the site publishes now.",
+                  "type": "boolean"
+                },
+                "id": {
+                  "description": "The id of a release (rel_…), as list_releases returns it.",
+                  "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "genesis: the site before its first ChangeSet went live; changeset: a ChangeSet went live; rollback: the site went back to another release.",
+                  "enum": ["genesis", "changeset", "rollback"],
+                  "type": "string"
+                },
+                "previousId": {
+                  "anyOf": [
+                    {
+                      "description": "The id of a release (rel_…), as list_releases returns it.",
+                      "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The release the site published before it."
+                },
+                "seq": {
+                  "description": "How many changes the site had published once it went live.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "targetId": {
+                  "anyOf": [
+                    {
+                      "description": "The id of a release (rel_…), as list_releases returns it.",
+                      "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "With rollback: the release the site went back to."
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "seq",
+                "previousId",
+                "changesetId",
+                "targetId",
+                "createdBy",
+                "createdAt",
+                "current"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["outcome", "releases", "nextCursor"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "List the releases"
     },
     {
       "effect": "read",
@@ -9998,6 +10260,140 @@
       },
       "scopes": ["site:owner"],
       "title": "Bring a site back from the trash"
+    },
+    {
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The id of a release (rel_…), as list_releases returns it.",
+            "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this rollback: a retry with the same key answers the first.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      },
+      "name": "rollback_release",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "enum": ["rolled_back", "unchanged", "not_found", "conflict", "taken"],
+            "type": "string"
+          },
+          "release": {
+            "additionalProperties": false,
+            "description": "With rolled_back: the release the site publishes now.",
+            "properties": {
+              "changesetId": {
+                "anyOf": [
+                  {
+                    "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                    "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "With changeset: the ChangeSet that went live."
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "createdBy": {
+                "description": "The person who put it live; null for genesis.",
+                "type": ["string", "null"]
+              },
+              "current": {
+                "description": "Whether it is the release the site publishes now.",
+                "type": "boolean"
+              },
+              "id": {
+                "description": "The id of a release (rel_…), as list_releases returns it.",
+                "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "kind": {
+                "description": "genesis: the site before its first ChangeSet went live; changeset: a ChangeSet went live; rollback: the site went back to another release.",
+                "enum": ["genesis", "changeset", "rollback"],
+                "type": "string"
+              },
+              "previousId": {
+                "anyOf": [
+                  {
+                    "description": "The id of a release (rel_…), as list_releases returns it.",
+                    "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The release the site published before it."
+              },
+              "seq": {
+                "description": "How many changes the site had published once it went live.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "targetId": {
+                "anyOf": [
+                  {
+                    "description": "The id of a release (rel_…), as list_releases returns it.",
+                    "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "With rollback: the release the site went back to."
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "seq",
+              "previousId",
+              "changesetId",
+              "targetId",
+              "createdBy",
+              "createdAt",
+              "current"
+            ],
+            "type": "object"
+          },
+          "replayed": {
+            "description": "With rolled_back: true when the idempotencyKey had rolled it back already.",
+            "type": "boolean"
+          },
+          "restored": {
+            "description": "With rolled_back: the entries whose page went back to the release.",
+            "items": {
+              "description": "The id of an entry (ent_…), as the other operations return it.",
+              "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:publish"],
+      "title": "Roll back to a release"
     },
     {
       "effect": "destructive",

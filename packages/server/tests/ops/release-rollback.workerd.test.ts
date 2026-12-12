@@ -1,0 +1,320 @@
+import { env } from 'cloudflare:workers'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+
+import { routed } from '../support/store.ts'
+import { newHelp } from './help.ts'
+import { agent, warmUpComark } from './support.ts'
+
+vi.setConfig({ testTimeout: 120_000 })
+beforeAll(warmUpComark, 120_000)
+
+const page = (title: string, body: string) => `---\ntitle: ${title}\n---\n\n${body}\n`
+
+async function rows<Row>(site: string, query: string): Promise<Row[]> {
+  const { results } = await routed(env.DB, site).prepare(query).bind(site).all<Row>()
+  return results
+}
+
+const countOf = async (site: string, table: string) =>
+  (await rows<{ n: number }>(site, `SELECT count(*) AS n FROM ${table} WHERE site_id = ?1`))[0]?.n
+
+async function released(label: string) {
+  const world = await newHelp(label)
+  const pagos = await world.page('pagos')
+  const envios = await world.page('envios')
+  const cambios = await world.page('cambios')
+  const avisos = await world.page('avisos')
+  await world.publishAll('pagos', 'envios', 'cambios', 'avisos')
+  await world.page('plazos', 'cambios')
+  const write = async (slug: string, body: string, changeset?: string) => {
+    const inIt = await world.writer.getEntry({
+      collection: 'help',
+      locale: 'es',
+      slug,
+      ...(changeset === undefined ? {} : { changeset }),
+    })
+    const saved = await world.writer.updateDraft({
+      id: inIt.entry?.id ?? '',
+      version: inIt.entry?.version ?? 0,
+      markdown: page(slug, body),
+      ...(changeset === undefined ? {} : { changeset }),
+    })
+    if (saved.outcome !== 'saved') throw new Error(`not saved: ${JSON.stringify(saved)}`)
+    return saved.entry
+  }
+  const goLive = async (body: string) => {
+    const id = (await world.writer.createChangeset({ title: body })).changeset.id
+    await write('pagos', body, id)
+    const asked = await world.writer.requestReview({ changeset: id })
+    await world.approver.approveReview({ id: asked.changesetReview?.id ?? '' })
+    const generation = (await world.writer.getChangeset({ id })).changeset?.generation ?? -1
+    const activated = await world.approver.activateChangeset({ id, generation })
+    if (activated.release === undefined) throw new Error(JSON.stringify(activated))
+    return { changeset: id, release: activated.release.id }
+  }
+  const publishNow = async (slug: string, body: string) => {
+    const saved = await write(slug, body)
+    const published = await world.writer.publish({
+      id: saved?.id ?? '',
+      version: saved?.version ?? 0,
+    })
+    if (published.outcome !== 'published') throw new Error(JSON.stringify(published))
+  }
+  const live = async (slug: string) =>
+    (await agent(world.reader).getEntry({ collection: 'help', locale: 'es', slug })).entry
+  const first = await goLive('Con tarjeta.')
+  return { world, pagos, envios, cambios, avisos, first, goLive, write, publishNow, live }
+}
+
+describe('the rollback of a release', () => {
+  it('brings back what the release published: changed, unpublished, born later and moved entries, and redirects', async () => {
+    const { world, pagos, envios, cambios, avisos, first, write, publishNow, live } =
+      await released('rollback-whole')
+    const site = world.tenant.key
+    await world.writer.unpublish({ id: avisos.id })
+    const hidden = await world.current('avisos')
+    await world.writer.deleteEntry({ id: avisos.id, version: hidden.version })
+    await publishNow('envios', 'Por avión.')
+    await world.writer.unpublish({ id: pagos.id })
+    await write('pagos', 'Un borrador que queda.')
+    const nueva = await world.page('nueva')
+    await world.publishAll('nueva')
+    const moved = await world.current('cambios')
+    await world.writer.moveEntry({ id: cambios.id, version: moved.version, slug: 'devoluciones' })
+    const outbox = await countOf(site, 'outbox')
+    const published = await countOf(site, 'publications')
+
+    const answer = await world.approver.rollbackRelease({ id: first.release })
+    const tree = await rows<{ slug: string; slug_path: string; status: string }>(
+      site,
+      'SELECT slug, slug_path, status FROM entries WHERE site_id = ?1 AND deleted_at IS NULL ORDER BY slug_path',
+    )
+    const head = await world.writer.getEntry({ collection: 'help', locale: 'es', slug: 'pagos' })
+
+    expect(answer.outcome).toBe('rolled_back')
+    expect([answer.release?.kind, answer.release?.targetId, answer.release?.current]).toEqual([
+      'rollback',
+      first.release,
+      true,
+    ])
+    expect(answer.restored?.toSorted()).toEqual(
+      [pagos.id, envios.id, cambios.id, nueva.id, avisos.id].toSorted(),
+    )
+    expect((await live('pagos'))?.markdown).toContain('Con tarjeta.')
+    expect((await live('envios'))?.markdown).toContain('Texto de envios.')
+    expect(await live('nueva')).toBeUndefined()
+    expect((await live('cambios'))?.slugPath).toBe('cambios')
+    expect(tree).toEqual([
+      { slug: 'avisos', slug_path: 'avisos', status: 'published' },
+      { slug: 'cambios', slug_path: 'cambios', status: 'published' },
+      { slug: 'plazos', slug_path: 'cambios/plazos', status: 'draft' },
+      { slug: 'envios', slug_path: 'envios', status: 'published' },
+      { slug: 'nueva', slug_path: 'nueva', status: 'draft' },
+      { slug: 'pagos', slug_path: 'pagos', status: 'published' },
+    ])
+    expect(head.entry?.markdown).toContain('Un borrador que queda.')
+    const lastOf = async (id: string) =>
+      rows<{ action: string; live: number | null }>(
+        site,
+        `SELECT p.action, p.revision_id = e.published_rev AS live FROM publications AS p
+          JOIN entries AS e ON e.id = p.entry_id
+          WHERE p.site_id = ?1 AND p.entry_id = '${id}' ORDER BY p.rowid DESC LIMIT 1`,
+      )
+    expect([...(await lastOf(pagos.id)), ...(await lastOf(nueva.id))]).toEqual([
+      { action: 'publish', live: 1 },
+      { action: 'unpublish', live: null },
+    ])
+    expect(await countOf(site, 'redirects')).toBe(0)
+    expect((await countOf(site, 'outbox')) ?? 0).toBe((outbox ?? 0) + 5)
+    expect((await countOf(site, 'publications')) ?? 0).toBe((published ?? 0) + 4)
+    expect(await world.writer.listRedirects({ collection: 'help', locale: 'es' })).toMatchObject({
+      redirects: [],
+    })
+  })
+
+  it('goes forward again to a later release, and answers unchanged when nothing moved since', async () => {
+    const { world, first, goLive, live } = await released('rollback-forward')
+    const second = await goLive('Con efectivo.')
+
+    const back = await world.approver.rollbackRelease({ id: first.release })
+    const forward = await world.approver.rollbackRelease({ id: second.release })
+    const again = await world.approver.rollbackRelease({ id: second.release })
+    const listed = await world.writer.listReleases({})
+
+    expect([back.outcome, forward.outcome, again.outcome]).toEqual([
+      'rolled_back',
+      'rolled_back',
+      'unchanged',
+    ])
+    expect((await live('pagos'))?.markdown).toContain('Con efectivo.')
+    expect(listed.releases.map(({ kind, targetId, current }) => [kind, targetId, current])).toEqual(
+      [
+        ['rollback', second.release, true],
+        ['rollback', first.release, false],
+        ['changeset', null, false],
+        ['changeset', null, false],
+        ['genesis', null, false],
+      ],
+    )
+    expect((await world.writer.getRelease({ id: forward.release?.id ?? '' })).changes).toEqual([
+      {
+        subject: 'entry',
+        id: expect.stringMatching(/^ent_/),
+        entryId: expect.stringMatching(/^ent_/),
+      },
+    ])
+  })
+
+  it('lets one of twenty concurrent rollbacks win, and the others write nothing', async () => {
+    const { world, first, publishNow } = await released('rollback-race')
+    await publishNow('envios', 'Por avión.')
+    const site = world.tenant.key
+
+    const answers = await Promise.all(
+      Array.from({ length: 20 }, (_, at) =>
+        world.approver.rollbackRelease({ id: first.release, idempotencyKey: `race-${String(at)}` }),
+      ),
+    )
+
+    expect(answers.filter(({ outcome }) => outcome === 'rolled_back')).toHaveLength(1)
+    expect(answers.filter(({ outcome }) => outcome === 'conflict')).toHaveLength(19)
+    expect(
+      await rows(site, "SELECT id FROM releases WHERE site_id = ?1 AND kind = 'rollback'"),
+    ).toHaveLength(1)
+  })
+
+  it('answers twenty rollbacks with one key as the one it made, and one key aimed at another release as a conflict', async () => {
+    const { world, first, goLive, publishNow } = await released('rollback-one-key')
+    const second = await goLive('Con efectivo.')
+    await publishNow('envios', 'Por avión.')
+
+    const same = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        world.approver.rollbackRelease({ id: first.release, idempotencyKey: 'same' }),
+      ),
+    )
+    await publishNow('envios', 'Por barco.')
+    const [one, two] = await Promise.all([
+      world.approver.rollbackRelease({ id: first.release, idempotencyKey: 'mixed' }),
+      world.approver.rollbackRelease({ id: second.release, idempotencyKey: 'mixed' }),
+    ])
+
+    expect(same.filter(({ replayed }) => replayed === false)).toHaveLength(1)
+    expect(same.filter(({ replayed }) => replayed === true)).toHaveLength(19)
+    expect(new Set(same.map(({ release }) => release?.id)).size).toBe(1)
+    expect([one.outcome, two.outcome].toSorted()).toEqual(['conflict', 'rolled_back'])
+  })
+
+  it('answers a retry with the same key as the rollback it made, replayed, and refuses that key for another release', async () => {
+    const { world, first, goLive, publishNow } = await released('rollback-replay')
+    const second = await goLive('Con efectivo.')
+    await publishNow('envios', 'Por avión.')
+
+    const made = await world.approver.rollbackRelease({ id: first.release, idempotencyKey: 'k' })
+    const retried = await world.approver.rollbackRelease({ id: first.release, idempotencyKey: 'k' })
+    const other = await world.approver.rollbackRelease({ id: second.release, idempotencyKey: 'k' })
+
+    expect([made.replayed, retried.replayed, retried.release?.id]).toEqual([
+      false,
+      true,
+      made.release?.id,
+    ])
+    expect(other).toEqual({ outcome: 'conflict' })
+  })
+
+  it('is only for a person signed in with a passkey, and voids an approval made before it', async () => {
+    const { world, first, goLive, write } = await released('rollback-gate')
+    await goLive('Con efectivo.')
+    const pending = (await world.writer.createChangeset({ title: 'Later' })).changeset.id
+    await write('envios', 'Por barco.', pending)
+    const asked = await world.writer.requestReview({ changeset: pending })
+    await world.approver.approveReview({ id: asked.changesetReview?.id ?? '' })
+
+    await expect(world.writer.rollbackRelease({ id: first.release })).rejects.toMatchObject({
+      code: 'insufficient_scope',
+    })
+    await world.approver.rollbackRelease({ id: first.release })
+    const read = await world.writer.getChangeset({ id: pending })
+
+    expect(read.approval).toMatchObject({ status: 'void', reason: 'production_moved' })
+  })
+
+  it('gives two entries back the slugs they swapped, and the redirect a move took away', async () => {
+    const { world, pagos, envios, cambios, goLive, live } = await released('rollback-swap')
+    const at = async (id: string, slug: string) => {
+      const found = await world.writer.listEntries({ collection: 'help', locale: 'es' })
+      const entry = found.entries.find((one) => one.id === id)
+      const moved = await world.writer.moveEntry({ id, version: entry?.version ?? 0, slug })
+      if (moved.outcome !== 'moved') throw new Error(JSON.stringify(moved))
+    }
+    await at(cambios.id, 'devoluciones')
+    const second = await goLive('Con efectivo.')
+    await at(cambios.id, 'cambios')
+    await at(pagos.id, 'cobros')
+    await at(envios.id, 'pagos')
+    await at(pagos.id, 'envios')
+
+    const answer = await world.approver.rollbackRelease({ id: second.release })
+    const redirects = await world.writer.listRedirects({ collection: 'help', locale: 'es' })
+
+    expect(answer.outcome).toBe('rolled_back')
+    expect([(await live('pagos'))?.id, (await live('envios'))?.id]).toEqual([pagos.id, envios.id])
+    expect((await live('devoluciones'))?.id).toBe(cambios.id)
+    expect(redirects.redirects.map(({ fromPath }) => fromPath)).toEqual(['/ayuda/cambios/'])
+  })
+
+  it('writes nothing when a slug it gives back is held now by an entry it does not move', async () => {
+    const { world, cambios, first } = await released('rollback-taken')
+    const moved = await world.current('cambios')
+    await world.writer.moveEntry({ id: cambios.id, version: moved.version, slug: 'devoluciones' })
+    await world.page('cambios')
+    const before = await world.writer.listReleases({})
+
+    expect(await world.approver.rollbackRelease({ id: first.release })).toEqual({
+      outcome: 'taken',
+    })
+    expect(await world.writer.listReleases({})).toEqual(before)
+  })
+
+  it('writes nothing when a place among siblings it gives back is held now by a draft', async () => {
+    const { world, avisos, first } = await released('rollback-place')
+    const moved = await world.current('avisos')
+    await world.writer.moveEntry({ id: avisos.id, version: moved.version, parent: 'cambios' })
+    const nuevo = await world.page('nuevo')
+    const site = world.tenant.key
+    const tree = () =>
+      rows<{ slug: string; position: number }>(
+        site,
+        'SELECT slug, position FROM entries WHERE site_id = ?1 AND parent_id IS NULL ORDER BY position',
+      )
+    const before = await tree()
+
+    expect(await world.approver.rollbackRelease({ id: first.release })).toEqual({
+      outcome: 'taken',
+    })
+    expect(await tree()).toEqual(before)
+    expect(nuevo.position).toBe(3)
+  })
+
+  it('pages the releases, newest first', async () => {
+    const { world, first, goLive } = await released('rollback-pages')
+    const second = await goLive('Con efectivo.')
+
+    const one = await world.writer.listReleases({ limit: 2 })
+    const two = await world.writer.listReleases({ limit: 2, cursor: one.nextCursor ?? '' })
+
+    expect(one.releases.map(({ id }) => id)).toEqual([second.release, first.release])
+    expect([two.releases.map(({ kind }) => kind), two.nextCursor]).toEqual([['genesis'], null])
+  })
+
+  it('answers not_found for a release the site does not have', async () => {
+    const { world } = await released('rollback-missing')
+
+    expect(await world.approver.rollbackRelease({ id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX' })).toEqual({
+      outcome: 'not_found',
+    })
+    expect(await world.writer.getRelease({ id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX' })).toEqual({
+      outcome: 'not_found',
+    })
+  })
+})
