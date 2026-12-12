@@ -550,6 +550,13 @@ const STRANGER: {
       changeset: { status: 'open' },
     })
   },
+  preview_changeset: async (pair) => {
+    const theirs = await theirChangeset(pair)
+
+    expect(await run(spec('preview_changeset'), { id: theirs }, pair.ports.caller)).toEqual({
+      outcome: 'not_found',
+    })
+  },
   list_backups: async (pair) => {
     await env.MEDIA.put(`backups/${pair.otherSite}/2026-10-12.json`, '{}')
 

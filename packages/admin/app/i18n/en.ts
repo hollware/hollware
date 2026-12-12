@@ -1092,6 +1092,7 @@ export const en = {
       schedule_unpublish: 'Scheduled the end of an entry',
       create_changeset: 'Opened a ChangeSet',
       abandon_changeset: 'Abandoned a ChangeSet',
+      preview_changeset: 'Made a preview link of a ChangeSet',
       delete_entry: 'Moved an entry to the trash',
       restore_entry: 'Restored an entry from the trash',
       restore_revision: 'Went back to an earlier revision of an entry',

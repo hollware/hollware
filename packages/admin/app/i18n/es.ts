@@ -1109,6 +1109,7 @@ export const es: Messages = {
       schedule_unpublish: 'Programó el fin de una entrada',
       create_changeset: 'Abrió un ChangeSet',
       abandon_changeset: 'Abandonó un ChangeSet',
+      preview_changeset: 'Creó un enlace de vista previa de un ChangeSet',
       delete_entry: 'Movió una entrada a la papelera',
       restore_entry: 'Restauró una entrada de la papelera',
       restore_revision: 'Volvió a una revisión anterior de una entrada',

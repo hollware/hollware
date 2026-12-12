@@ -398,6 +398,17 @@ export interface StoredChangeset {
   readonly generation: number
 }
 
+/** The links that open the candidate of a ChangeSet, once, in a person's browser. */
+export interface PreviewGrants {
+  mint(grant: {
+    readonly site: string
+    readonly changeset: string
+    readonly generation: number
+    readonly origin: string
+    readonly createdBy: string
+  }): Promise<{ readonly ticket: string; readonly expiresAt: string }>
+}
+
 /** The daily backups of the sites, where they are kept (R2: `backup/run.ts`). */
 export interface Backups {
   /** The backups of a site, newest first: the date of each (YYYY-MM-DD) and its size. */

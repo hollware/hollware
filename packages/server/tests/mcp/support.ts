@@ -628,6 +628,19 @@ export const CANNED: Canned = {
     },
     not_found: { outcome: 'not_found' },
   },
+  preview_changeset: {
+    ok: {
+      outcome: 'ok',
+      url: 'https://example.com/?hollware-preview=hw_pvt_0000000000000000000000000000000000000000000000000000',
+      expiresAt: '2026-12-11T10:15:00.000Z',
+      changeset: CHANGESET,
+    },
+    not_open: {
+      outcome: 'not_open',
+      changeset: { ...CHANGESET, status: 'abandoned', abandonedAt: '2026-12-11T10:05:00.000Z' },
+    },
+    not_found: { outcome: 'not_found' },
+  },
   list_backups: {
     ok: { outcome: 'ok', backups: [{ date: '2026-10-18', bytes: 2048 }] },
     unavailable: { outcome: 'unavailable' },
@@ -748,6 +761,7 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     get_changeset: { id: CHANGESET_ID },
     list_changesets: {},
     abandon_changeset: { id: CHANGESET_ID },
+    preview_changeset: { id: CHANGESET_ID },
     list_redirects: {},
     get_revision: { id: REVISION_ID },
     restore_revision: { id: ENTRY_ID, version: 1, revision: REVISION_ID },
@@ -943,6 +957,11 @@ export function fakeHandlers(
       'abandon_changeset',
       overrides.abandon_changeset ??
         (async () => pick(CANNED.abandon_changeset, outcomes.abandon_changeset ?? 'abandoned')),
+    ),
+    preview_changeset: record(
+      'preview_changeset',
+      overrides.preview_changeset ??
+        (async () => pick(CANNED.preview_changeset, outcomes.preview_changeset ?? 'ok')),
     ),
     list_backups: record(
       'list_backups',

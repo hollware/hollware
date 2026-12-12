@@ -28,6 +28,7 @@ export {
   listReviews,
   listRevisions,
   moveEntry,
+  previewChangeset,
   OPERATIONS,
   publish,
   requestChanges,

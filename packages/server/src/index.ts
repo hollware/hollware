@@ -188,6 +188,92 @@ export interface HollwareRpc {
   ): Promise<Output<typeof listRedirects>>
 }
 
+/** Which preview a read is in: the session a preview link was exchanged for, on its origin. */
+export interface PreviewScope {
+  readonly site: string
+  /** The session (`hw_pvs_…`) that `redeem` gave. */
+  readonly session: string
+  /** The origin of the page that reads, such as `https://example.com`. */
+  readonly origin: string
+}
+
+/** What `redeem` gives: the session to keep in the cookie `__Host-hollware-changeset`. */
+export interface PreviewSession {
+  readonly session: string
+  readonly expiresAt: string
+  readonly changeset: string
+}
+
+/**
+ * What a site calls over a service binding to the `HollwarePreview` entrypoint: the reads of
+ * `HollwareRpc`, each on the site as an open ChangeSet would make it. A session that does not hold
+ * (expired, of another site or origin, forged, or of a ChangeSet that changed or closed since) is
+ * an `invalid_preview` error, never the published site in its place. search reads what the site
+ * publishes.
+ */
+export interface HollwarePreviewRpc {
+  /**
+   * Exchanges the ticket of a preview link (`hw_pvt_…`, the `hollware-preview` parameter of its
+   * URL) for a session, once: a ticket that was used, expired, or is of another site or origin is
+   * an `invalid_preview` error. Call it on a POST, never on the GET that opens the link.
+   */
+  redeem(site: string, ticket: string, origin: string): Promise<PreviewSession>
+  getEntry(
+    preview: PreviewScope,
+    collection: string,
+    slug: string,
+    locale: string,
+    options?: {
+      readonly formats?: readonly ('markdown' | 'document' | 'html')[]
+      readonly related?: boolean
+      readonly references?: boolean
+    },
+  ): Promise<Output<typeof getEntry>>
+  listEntries(
+    preview: PreviewScope,
+    collection: string,
+    options?: {
+      readonly locale?: string
+      readonly tag?: string
+      readonly limit?: number
+      readonly cursor?: string
+    },
+  ): Promise<Output<typeof listEntries>>
+  getTranslations(
+    preview: PreviewScope,
+    collection: string,
+    translationGroup: string,
+  ): Promise<Output<typeof getTranslations>>
+  getNavigation(
+    preview: PreviewScope,
+    collection: string,
+    options?: { readonly locale?: string },
+  ): Promise<Navigation>
+  resolvePath(preview: PreviewScope, path: string): Promise<ResolvedPath>
+  describeSite(preview: PreviewScope): Promise<Output<typeof describeSite>>
+  search(
+    preview: PreviewScope,
+    query: string,
+    options?: {
+      readonly collection?: string
+      readonly locale?: string
+      readonly limit?: number
+      readonly mode?: 'fulltext' | 'semantic' | 'hybrid'
+      readonly passages?: boolean
+      readonly minScore?: number
+    },
+  ): Promise<Output<typeof search>>
+  listRedirects(
+    preview: PreviewScope,
+    options?: {
+      readonly collection?: string
+      readonly locale?: string
+      readonly limit?: number
+      readonly cursor?: string
+    },
+  ): Promise<Output<typeof listRedirects>>
+}
+
 /**
  * What another Worker of the same account calls over a service binding to the `HollwareOps`
  * entrypoint: any operation, or MCP over `fetch`, always as the personal token it passes.
@@ -243,6 +329,14 @@ export interface HollwareWorker {
     ctx: ExecutionContext,
     env: HollwareEnv,
   ) => WorkerEntrypoint<HollwareEnv> & HollwareOpsRpc
+  /**
+   * The entrypoint of previews of ChangeSets, for the user's Worker to export under the name
+   * `HollwarePreview`, and for the sites that preview to bind as `HOLLWARE_PREVIEW`.
+   */
+  readonly HollwarePreview: new (
+    ctx: ExecutionContext,
+    env: HollwareEnv,
+  ) => WorkerEntrypoint<HollwareEnv> & HollwarePreviewRpc
 }
 
 /**

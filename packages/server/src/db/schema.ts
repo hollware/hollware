@@ -1029,3 +1029,26 @@ export const presence = sqliteTable(
     foreignKey({ name: 'presence_site', columns: [t.siteId], foreignColumns: [sites.id] }),
   ],
 )
+
+export const previewGrants = sqliteTable(
+  'preview_grants',
+  {
+    id: id('pvg'),
+    siteId: siteId(),
+    changesetId: text('changeset_id').notNull(),
+    generation: integer('generation').notNull(),
+    origin: text('origin').notNull(),
+    hash: text('hash').notNull(),
+    expiresAt: text('expires_at').notNull(),
+    redeemedAt: text('redeemed_at'),
+    createdBy: text('created_by').notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('preview_grants_id_site').on(t.id, t.siteId),
+    unique('preview_grants_hash').on(t.hash),
+    index('preview_grants_expiry').on(t.expiresAt),
+    foreignKey({ name: 'preview_grants_site', columns: [t.siteId], foreignColumns: [sites.id] }),
+    foreignKey({ name: 'preview_grants_user', columns: [t.createdBy], foreignColumns: [users.id] }),
+  ],
+)

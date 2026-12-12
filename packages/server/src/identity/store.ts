@@ -4,6 +4,7 @@ import type { Db } from '../db/d1.ts'
 import { isRole, legacyRoleOf, type Role } from '../auth/roles.ts'
 import {
   agentGrants,
+  previewGrants,
   authChallenges,
   identities,
   invitations,
@@ -513,6 +514,7 @@ export async function dropExpired(db: Db, now: Date): Promise<void> {
     db
       .delete(agentGrants)
       .where(or(lte(agentGrants.expiresAt, at), isNotNull(agentGrants.revokedAt))),
+    db.delete(previewGrants).where(lte(previewGrants.expiresAt, at)),
   ])
 }
 

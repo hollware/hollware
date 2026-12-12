@@ -47,23 +47,61 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
   }
 }
 
-async function previewKey(secret: string, site: string): Promise<CryptoKey> {
+async function keyFor(secret: string, info: string): Promise<CryptoKey> {
   const base = await crypto.subtle.importKey('raw', encoder.encode(secret), 'HKDF', false, [
     'deriveKey',
   ])
   return crypto.subtle.deriveKey(
-    {
-      name: 'HKDF',
-      hash: 'SHA-256',
-      salt: new Uint8Array(0),
-      info: encoder.encode(`hollware preview\n${site}`),
-    },
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: encoder.encode(info) },
     base,
     { name: 'HMAC', hash: 'SHA-256', length: 256 },
     false,
     ['sign', 'verify'],
   )
 }
+
+async function sign(
+  secret: string,
+  info: string,
+  prefix: string,
+  claims: Record<string, unknown>,
+): Promise<string> {
+  const payload = toBase64Url(encoder.encode(JSON.stringify(claims)))
+  const mac = await crypto.subtle.sign('HMAC', await keyFor(secret, info), encoder.encode(payload))
+  return `${prefix}${payload}.${toBase64Url(new Uint8Array(mac))}`
+}
+
+async function verify(
+  secret: string,
+  info: string,
+  prefix: string,
+  token: string,
+): Promise<Record<string, unknown> | 'malformed' | 'signature'> {
+  if (!token.startsWith(prefix)) return 'malformed'
+  const parts = token.slice(prefix.length).split('.')
+  const [payload, signature] = parts
+  if (parts.length !== 2 || payload === undefined || signature === undefined) return 'malformed'
+  const mac = fromBase64Url(signature)
+  const body = fromBase64Url(payload)
+  if (mac === null || body === null) return 'malformed'
+  const signed = await crypto.subtle.verify(
+    'HMAC',
+    await keyFor(secret, info),
+    mac,
+    encoder.encode(payload),
+  )
+  if (!signed) return 'signature'
+  try {
+    const claims: unknown = JSON.parse(new TextDecoder().decode(body))
+    return isRecord(claims) ? claims : 'malformed'
+  } catch {
+    return 'malformed'
+  }
+}
+
+const entryInfo = (site: string) => `hollware preview\n${site}`
+
+const sessionInfo = (site: string) => `hollware changeset preview\n${site}`
 
 /** A token for one entry of one site, valid for `PREVIEW_TTL_SECONDS` from `now`. */
 export async function makePreviewToken(input: {
@@ -76,16 +114,12 @@ export async function makePreviewToken(input: {
     throw new Error(`HOLLWARE_SECRET must be at least ${PREVIEW_SECRET_MIN_LENGTH} characters.`)
   }
   const expires = Math.floor(input.now.getTime() / 1000) + PREVIEW_TTL_SECONDS
-  const payload = toBase64Url(
-    encoder.encode(JSON.stringify({ s: input.site, e: input.entryId, x: expires })),
-  )
-  const mac = await crypto.subtle.sign(
-    'HMAC',
-    await previewKey(input.secret, input.site),
-    encoder.encode(payload),
-  )
   return {
-    token: `${PREVIEW_TOKEN_PREFIX}${payload}.${toBase64Url(new Uint8Array(mac))}`,
+    token: await sign(input.secret, entryInfo(input.site), PREVIEW_TOKEN_PREFIX, {
+      s: input.site,
+      e: input.entryId,
+      x: expires,
+    }),
     expiresAt: new Date(expires * 1000).toISOString(),
   }
 }
@@ -106,31 +140,14 @@ export async function verifyPreviewToken(input: {
   readonly now: Date
 }): Promise<PreviewCheck> {
   if (!canSignPreviews(input.secret)) return { ok: false, reason: 'no_secret' }
-  const { token } = input
-  if (!token.startsWith(PREVIEW_TOKEN_PREFIX)) return { ok: false, reason: 'malformed' }
-  const parts = token.slice(PREVIEW_TOKEN_PREFIX.length).split('.')
-  const [payload, signature] = parts
-  if (parts.length !== 2 || payload === undefined || signature === undefined) {
-    return { ok: false, reason: 'malformed' }
-  }
-  const mac = fromBase64Url(signature)
-  const body = fromBase64Url(payload)
-  if (mac === null || body === null) return { ok: false, reason: 'malformed' }
-  const signed = await crypto.subtle.verify(
-    'HMAC',
-    await previewKey(input.secret, input.site),
-    mac,
-    encoder.encode(payload),
+  const claims = await verify(
+    input.secret,
+    entryInfo(input.site),
+    PREVIEW_TOKEN_PREFIX,
+    input.token,
   )
-  if (!signed) return { ok: false, reason: 'signature' }
-  let claims: unknown
-  try {
-    claims = JSON.parse(new TextDecoder().decode(body))
-  } catch {
-    return { ok: false, reason: 'malformed' }
-  }
+  if (typeof claims === 'string') return { ok: false, reason: claims }
   if (
-    !isRecord(claims) ||
     typeof claims['s'] !== 'string' ||
     typeof claims['e'] !== 'string' ||
     typeof claims['x'] !== 'number'
@@ -143,5 +160,91 @@ export async function verifyPreviewToken(input: {
     ok: true,
     entryId: claims['e'],
     expiresAt: new Date(claims['x'] * 1000).toISOString(),
+  }
+}
+
+export const PREVIEW_SESSION_PREFIX = 'hw_pvs_'
+
+/** The cookie a site keeps the session of a preview in: only over HTTPS, and only for its host. */
+export const PREVIEW_COOKIE = '__Host-hollware-changeset'
+
+/** Seconds a preview link of a ChangeSet can wait to be opened, once. */
+export const PREVIEW_TICKET_TTL_SECONDS = 900
+
+export type PreviewSessionCheck =
+  | {
+      readonly ok: true
+      readonly changeset: string
+      readonly generation: number
+      readonly origin: string
+      readonly expiresAt: string
+    }
+  | { readonly ok: false; readonly reason: PreviewRefusal }
+
+/**
+ * The session a preview link is exchanged for: the candidate of one ChangeSet of one site, at one
+ * generation, on one origin, for `PREVIEW_TTL_SECONDS` from `now`.
+ */
+export async function makePreviewSession(input: {
+  readonly secret: string
+  readonly site: string
+  readonly changeset: string
+  readonly generation: number
+  readonly origin: string
+  readonly now: Date
+}): Promise<{ readonly session: string; readonly expiresAt: string }> {
+  if (!canSignPreviews(input.secret)) {
+    throw new Error(`HOLLWARE_SECRET must be at least ${PREVIEW_SECRET_MIN_LENGTH} characters.`)
+  }
+  const expires = Math.floor(input.now.getTime() / 1000) + PREVIEW_TTL_SECONDS
+  return {
+    session: await sign(input.secret, sessionInfo(input.site), PREVIEW_SESSION_PREFIX, {
+      s: input.site,
+      c: input.changeset,
+      g: input.generation,
+      o: input.origin,
+      x: expires,
+    }),
+    expiresAt: new Date(expires * 1000).toISOString(),
+  }
+}
+
+/**
+ * Checks the session of a preview for a site, under a key of its own: neither a session of
+ * another site nor a preview token of an entry passes. The ChangeSet, its generation and the
+ * origin it names are the caller's to compare.
+ */
+export async function verifyPreviewSession(input: {
+  readonly secret: string | undefined
+  readonly site: string
+  readonly session: string
+  readonly now: Date
+}): Promise<PreviewSessionCheck> {
+  if (!canSignPreviews(input.secret)) return { ok: false, reason: 'no_secret' }
+  const claims = await verify(
+    input.secret,
+    sessionInfo(input.site),
+    PREVIEW_SESSION_PREFIX,
+    input.session,
+  )
+  if (typeof claims === 'string') return { ok: false, reason: claims }
+  const { s: site, c: changeset, g: generation, o: origin, x: expires } = claims
+  if (
+    typeof site !== 'string' ||
+    typeof changeset !== 'string' ||
+    typeof generation !== 'number' ||
+    typeof origin !== 'string' ||
+    typeof expires !== 'number'
+  ) {
+    return { ok: false, reason: 'malformed' }
+  }
+  if (site !== input.site) return { ok: false, reason: 'site' }
+  if (Math.floor(input.now.getTime() / 1000) >= expires) return { ok: false, reason: 'expired' }
+  return {
+    ok: true,
+    changeset,
+    generation,
+    origin,
+    expiresAt: new Date(expires * 1000).toISOString(),
   }
 }

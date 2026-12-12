@@ -1,7 +1,13 @@
 import { connectAnalytics, disconnectAnalytics, getAnalytics } from './analytics.ts'
 import { getAsset, listAssets, updateAsset, uploadAsset } from './assets.ts'
 import { listBackups } from './backups.ts'
-import { abandonChangeset, createChangeset, getChangeset, listChangesets } from './changesets.ts'
+import {
+  abandonChangeset,
+  createChangeset,
+  getChangeset,
+  listChangesets,
+  previewChangeset,
+} from './changesets.ts'
 import { contentStats } from './content-stats.ts'
 import { createDraft } from './create-draft.ts'
 import { describeSite } from './describe-site.ts'
@@ -70,6 +76,7 @@ export const handlers = defineHandlers({
   list_revisions: listRevisions,
   make_webhook_secret: makeWebhookSecret,
   move_entry: moveEntry,
+  preview_changeset: previewChangeset,
   publish,
   request_changes: requestChanges,
   reject_review: rejectReview,

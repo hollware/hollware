@@ -20,6 +20,7 @@ export const ID_PREFIXES = {
   member: 'mbr',
   passkey: 'pky',
   presence: 'prs',
+  previewGrant: 'pvg',
   publication: 'pub',
   purge: 'prg',
   redirect: 'rdr',

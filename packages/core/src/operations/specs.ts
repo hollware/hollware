@@ -1599,6 +1599,41 @@ export const abandonChangeset = defineOperation({
   },
 })
 
+export const previewChangeset = defineOperation({
+  name: 'preview_changeset',
+  title: 'Preview a ChangeSet',
+  description:
+    "Makes a link to the site as it would be with an open ChangeSet: every page of it, the ChangeSet's changes over what the site publishes now. Give the link to the person who will look: it opens once, in their browser, within 15 minutes, and what it opens lasts an hour or until the ChangeSet changes, then they need a new link. path is the page it opens at, / when absent. The site must have its url and read previews through its HOLLWARE_PREVIEW binding.",
+  input: z.strictObject({
+    id: changesetId,
+    path: z
+      .string()
+      .startsWith('/')
+      .max(2000)
+      .default('/')
+      .describe('The path of the page the link opens at, such as /blog/summer/.'),
+  }),
+  output: z.object({
+    outcome: z.enum(['ok', 'not_open', 'not_found']),
+    url: z
+      .string()
+      .optional()
+      .describe('With ok: the link, on the url of the site. It opens once.'),
+    expiresAt: z.iso
+      .datetime()
+      .optional()
+      .describe('With ok: when the link stops opening, if it was not opened.'),
+    changeset: changeset.optional(),
+  }),
+  scopes: ['content:read'],
+  effect: 'write',
+  outcomes: {
+    ok: { isError: false },
+    not_open: { isError: true },
+    not_found: { isError: true },
+  },
+})
+
 /** Every operation, sorted by name: the order of `tools/list`. */
 export const OPERATIONS = [
   abandonChangeset,
@@ -1630,6 +1665,7 @@ export const OPERATIONS = [
   listRevisions,
   makeWebhookSecret,
   moveEntry,
+  previewChangeset,
   publish,
   rejectReview,
   requestChanges,

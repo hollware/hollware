@@ -49,5 +49,6 @@
   "0047_changeset_columns.sql": "d0a8c45b2d8a8524b8425b94cf327ffea1e008e0660800f9170749453ebd7310",
   "0048_changesets.sql": "2cf420e7a8a72c835b4301e70f0866760218b3c9df90373b76638633047f4a0a",
   "0049_changeset_items.sql": "2dfcd65af7bec9a6f75f2ad15131e0429f4668e5fd9d92d5a25e59f0e5e6ec8c",
-  "0050_changeset_generation.sql": "7a64c9ce9a8b1f95df7e0ca8991b04a5bbb9afadf2d37a4650ea2ad97aa2395a"
+  "0050_changeset_generation.sql": "7a64c9ce9a8b1f95df7e0ca8991b04a5bbb9afadf2d37a4650ea2ad97aa2395a",
+  "0051_preview_grants.sql": "66c28c0093d07b2c96ec7ea7d3bca83b971ef954ae6aab038448a5ecfcf58c10"
 }

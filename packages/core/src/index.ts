@@ -185,6 +185,7 @@ export {
   listReviews,
   listRevisions,
   moveEntry,
+  previewChangeset,
   OPERATIONS,
   publish,
   rejectReview,
@@ -222,12 +223,15 @@ export {
   AGENT_GRANT_TTL_MINUTES,
   generateAgentGrant,
   generatePersonalToken,
+  generatePreviewTicket,
   generateReadToken,
   isAgentGrant,
   hashPersonalToken,
   isPersonalToken,
+  isPreviewTicket,
   isReadToken,
   PERSONAL_TOKEN_TTL_DAYS,
+  PREVIEW_TICKET_PREFIX,
 } from './tokens.ts'
 export {
   EVENT_ID_HEADER,
@@ -267,14 +271,20 @@ export {
 } from './media/index.ts'
 export {
   canSignPreviews,
+  makePreviewSession,
   makePreviewToken,
+  PREVIEW_COOKIE,
   PREVIEW_EMBED_PARAM,
   PREVIEW_ENTRY_MESSAGE,
   PREVIEW_READY_MESSAGE,
   PREVIEW_QUERY_PARAM,
+  PREVIEW_SESSION_PREFIX,
+  PREVIEW_TICKET_TTL_SECONDS,
+  verifyPreviewSession,
   verifyPreviewToken,
   type PreviewCheck,
   type PreviewRefusal,
+  type PreviewSessionCheck,
 } from './preview.ts'
 export {
   entryEvent,

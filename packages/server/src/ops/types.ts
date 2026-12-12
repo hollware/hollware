@@ -7,6 +7,7 @@ import type {
   Clock,
   ContentStore,
   Media,
+  PreviewGrants,
   Semantic,
   Structure,
   View,
@@ -47,6 +48,8 @@ export interface OperationContext {
   readonly reader?: boolean
   /** Where the daily backups of the site are; absent or `null` when there is no bucket for them. */
   readonly backups?: Backups | null
+  /** The links that open a ChangeSet's candidate; absent or `null` without `HOLLWARE_SECRET`. */
+  readonly previews?: PreviewGrants | null
 }
 
 /** The handler of one operation: its parsed input in, its output out. */

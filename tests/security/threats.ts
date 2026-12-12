@@ -1852,4 +1852,52 @@ export const THREATS: readonly Threat[] = [
       },
     ],
   },
+  {
+    id: 'T-138',
+    area: 'Content',
+    threat:
+      'The preview link of a ChangeSet, once it leaves the browser it was meant for (a referrer, a log, a link scanner, a forwarded message), shows the drafts of the ChangeSet to whoever has it, on any site of the account and for as long as they like',
+    mitigation:
+      'The link carries a ticket (`hw_pvt_`) that only its hash names in D1: it opens once, within 15 minutes, for its site and the origin of its url, in one atomic UPDATE; what it opens is a session signed under a key of the site that names the ChangeSet, its generation and the origin, for an hour, and every read checks it, and that the ChangeSet is still open at that generation',
+    guards: [
+      {
+        file: 'packages/server/tests/rpc/changeset-preview.workerd.test.ts',
+        test: 'opens once, on its origin, and reads the candidate where the site reads what it publishes',
+      },
+      {
+        file: 'packages/server/tests/rpc/changeset-preview.workerd.test.ts',
+        test: 'refuses a ticket of another site, one opened at the second it expires, and a session after its hour',
+      },
+      {
+        file: 'packages/server/tests/rpc/changeset-preview.workerd.test.ts',
+        test: 'refuses a session of another site',
+      },
+      {
+        file: 'packages/server/tests/rpc/changeset-preview.workerd.test.ts',
+        test: 'stops reading once the ChangeSet changes, and a new link reads the change',
+      },
+      {
+        file: 'packages/server/tests/rpc/changeset-preview.workerd.test.ts',
+        test: 'checks the session on every read, and reads each in the candidate',
+      },
+    ],
+  },
+  {
+    id: 'T-139',
+    area: 'Content',
+    threat:
+      'A site reads drafts through the binding it reads what it publishes with, so a page cached or served to the public holds content that no one approved',
+    mitigation:
+      'Candidates are read only through `HollwarePreview`, an entrypoint apart that a site binds on purpose, and only with a session; `Hollware` never reads a ChangeSet, and a read of a candidate never enters the read cache of the published site',
+    guards: [
+      {
+        file: 'packages/server/tests/rpc/changeset-preview.workerd.test.ts',
+        test: 'checks the session on every read, and reads each in the candidate',
+      },
+      {
+        file: 'packages/server/tests/rpc/preview.workerd.test.ts',
+        test: 'keeps a previewed draft out of the read cache, so the published read stays not found',
+      },
+    ],
+  },
 ]

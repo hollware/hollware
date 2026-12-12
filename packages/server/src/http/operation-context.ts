@@ -9,6 +9,7 @@ import type { HollwareEnv } from '../index.ts'
 import type { McpCall } from '../mcp/types.ts'
 import { mediaOfEnv } from '../media/cloudflare.ts'
 import type { Clock, Structure } from '../ports.ts'
+import { previewGrantsOf } from '../preview/grants.ts'
 import { semanticOfEnv } from '../semantic/cloudflare.ts'
 import { newWebhookSecret, seal } from '../structure/seal.ts'
 import { createSecretStore, createStructureStore } from '../structure/store.ts'
@@ -78,5 +79,6 @@ export function operationContext(
     ),
     media: mediaOfEnv(env, siteDb(env, deps.placement(site.key), site.key)),
     backups: backupsOf(env),
+    previews: previewGrantsOf(env.DB, clock, env.HOLLWARE_SECRET),
   }
 }

@@ -4,6 +4,8 @@ export const READ_TOKEN_PREFIX = 'hw_read_'
 
 export const AGENT_GRANT_PREFIX = 'hw_agt_'
 
+export const PREVIEW_TICKET_PREFIX = 'hw_pvt_'
+
 /** Minutes an agent's grant lasts, from the delivery that carries it. */
 export const AGENT_GRANT_TTL_MINUTES = 60
 
@@ -15,6 +17,7 @@ const SECRET_LENGTH = 52
 const TOKEN_PATTERN = /^hw_pat_[0-9a-hjkmnp-tv-z]{52}$/
 const READ_TOKEN_PATTERN = /^hw_read_[0-9a-hjkmnp-tv-z]{52}$/
 const AGENT_GRANT_PATTERN = /^hw_agt_[0-9a-hjkmnp-tv-z]{52}$/
+const PREVIEW_TICKET_PATTERN = /^hw_pvt_[0-9a-hjkmnp-tv-z]{52}$/
 
 /**
  * A new personal token. Each of the 52 random bytes gives one character (its low 5 bits, which
@@ -41,6 +44,13 @@ export function generateAgentGrant(
   return AGENT_GRANT_PREFIX + secretOf(random, 'an agent grant')
 }
 
+/** A new preview link of a ChangeSet, made as a personal token is, to be opened once. */
+export function generatePreviewTicket(
+  random: Uint8Array = crypto.getRandomValues(new Uint8Array(SECRET_LENGTH)),
+): string {
+  return PREVIEW_TICKET_PREFIX + secretOf(random, 'a preview ticket')
+}
+
 function secretOf(random: Uint8Array, what: string): string {
   if (random.length !== SECRET_LENGTH) {
     throw new RangeError(`${what} takes ${SECRET_LENGTH} random bytes, got ${random.length}`)
@@ -63,6 +73,11 @@ export function isReadToken(value: string): boolean {
 /** Whether a string has the shape of an agent's grant. It says nothing about whether one exists. */
 export function isAgentGrant(value: string): boolean {
   return AGENT_GRANT_PATTERN.test(value)
+}
+
+/** Whether a string has the shape of a preview ticket. It says nothing about whether one exists. */
+export function isPreviewTicket(value: string): boolean {
+  return PREVIEW_TICKET_PATTERN.test(value)
 }
 
 /** The SHA-256 of a token, in lowercase hex: what the `tokens` table stores and looks up. */
