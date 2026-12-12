@@ -1,4 +1,5 @@
 import type { AutomaticField, AutomaticKind } from './automatic.ts'
+import type { BodyDefinition, ResolvedBody, ResolvedFieldMeta } from './fields.ts'
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec'
 import type { Contract } from '../contracts/types.ts'
 import type { Scope } from '../scopes.ts'
@@ -80,6 +81,7 @@ export interface CollectionDefinition<Schema extends DescribedSchema = Described
    * slugs of its ancestors and its own, as `:slug` of the route. Without it, entries are flat.
    */
   readonly nesting?: NestingDefinition
+  readonly body?: BodyDefinition
 }
 
 /** How deep a collection's entries may nest. */
@@ -287,6 +289,8 @@ export interface ResolvedCollection {
   readonly styleGuide: string | null
   readonly navigation: ResolvedNavigation | null
   readonly nesting: ResolvedNesting | null
+  readonly fields: Readonly<Record<string, ResolvedFieldMeta>>
+  readonly body: ResolvedBody
 }
 
 /** A collection's nesting once resolved. */

@@ -60,6 +60,14 @@ const playgroundBlog = defineCollection({
   styleGuide: 'Short paragraphs, one idea per section, and an example for every claim.',
 })
 
+const PLAIN_FIELD = {
+  merge: 'value',
+  localized: true,
+  reference: null,
+  index: false,
+  automatic: false,
+}
+
 const playground = defineConfig({
   sites: {
     playground: {
@@ -137,6 +145,15 @@ describe('resolveConfig', () => {
             styleGuide: 'Short paragraphs, one idea per section, and an example for every claim.',
             navigation: null,
             nesting: null,
+            fields: {
+              title: PLAIN_FIELD,
+              seoTitle: PLAIN_FIELD,
+              description: PLAIN_FIELD,
+              date: PLAIN_FIELD,
+              tags: PLAIN_FIELD,
+              translationGroup: PLAIN_FIELD,
+            },
+            body: { split: 2, required: [] },
           },
         ],
       ]),
@@ -232,6 +249,8 @@ describe('resolveConfig', () => {
             styleGuide: null,
             navigation: null,
             nesting: null,
+            fields: { title: PLAIN_FIELD },
+            body: { split: 2, required: [] },
           },
         ],
       ]),

@@ -94,6 +94,8 @@ export function collectionOf(parts: CollectionParts = {}): ResolvedCollection {
     styleGuide: null,
     navigation: null,
     nesting: null,
+    fields: {},
+    body: { split: 2, required: [] },
   }
 }
 
