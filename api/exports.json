@@ -334,6 +334,7 @@
       "Violation": "type",
       "WebhookCheck": "type",
       "abandonChangeset": "value",
+      "activateChangeset": "value",
       "admitsEmail": "value",
       "agentDelivery": "value",
       "agentGrant": "value",
@@ -533,6 +534,9 @@
   },
   "@hollware/server": {
     ".": {
+      "ActivationAnswer": "type",
+      "ActivationItem": "type",
+      "ActivationWrite": "type",
       "Actor": "type",
       "AgentRunStatus": "type",
       "AnalyticsConnectResult": "type",
@@ -591,6 +595,7 @@
       "Semantic": "type",
       "SiblingsRef": "type",
       "SiteStore": "value",
+      "StoredActivation": "type",
       "StoredAgentRun": "type",
       "StoredChangeset": "type",
       "StoredChangesetReview": "type",
@@ -598,6 +603,7 @@
       "StoredFile": "type",
       "StoredPublication": "type",
       "StoredRedirect": "type",
+      "StoredRelease": "type",
       "StoredReview": "type",
       "StoredReviewComment": "type",
       "StoredReviewItem": "type",

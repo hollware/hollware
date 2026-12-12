@@ -17,6 +17,8 @@ const changeset = (id: number, title: string, status: 'open' | 'abandoned'): Stu
   createdAt: `2026-12-0${id}T10:00:00.000Z`,
   updatedAt: `2026-12-0${id}T10:00:00.000Z`,
   abandonedAt: status === 'open' ? null : `2026-12-0${id}T11:00:00.000Z`,
+  activatedAt: null,
+  releaseId: null,
   generation: 0,
 })
 

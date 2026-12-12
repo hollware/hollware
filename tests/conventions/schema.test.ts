@@ -72,6 +72,7 @@ describe('D1 schema', () => {
       .map(describeTable)
     expect(tables.map((table) => table.name).sort()).toEqual([
       '_hollware_meta',
+      'activation_receipts',
       'agent_grants',
       'anonymizations',
       'assets',

@@ -1,6 +1,7 @@
 import {
   contracts,
   abandonChangeset as abandonChangesetSpec,
+  activateChangeset as activateChangesetSpec,
   createChangeset as createChangesetSpec,
   getChangeset as getChangesetSpec,
   listChangesets as listChangesetsSpec,
@@ -293,6 +294,8 @@ export function agent(context: OperationContext) {
       call(previewEntrySpec, handlers.preview_entry, input, context),
     abandonChangeset: (input: z.input<typeof abandonChangesetSpec.input>) =>
       call(abandonChangesetSpec, handlers.abandon_changeset, input, context),
+    activateChangeset: (input: z.input<typeof activateChangesetSpec.input>) =>
+      call(activateChangesetSpec, handlers.activate_changeset, input, context),
     describeSite: (input: z.input<typeof describeSiteSpec.input> = {}) =>
       call(describeSiteSpec, handlers.describe_site, input, context),
     getEntry: (input: z.input<typeof getEntrySpec.input>) =>
@@ -371,6 +374,8 @@ export const UNTOUCHED: ContentStore = {
   listChangesets: () => touched('listChangesets'),
   productionBase: () => touched('productionBase'),
   abandonChangeset: () => touched('abandonChangeset'),
+  activateChangeset: () => touched('activateChangeset'),
+  activationOf: () => touched('activationOf'),
   findChangesetReview: () => touched('findChangesetReview'),
   pendingChangesetReview: () => touched('pendingChangesetReview'),
   lastChangesetDecision: () => touched('lastChangesetDecision'),

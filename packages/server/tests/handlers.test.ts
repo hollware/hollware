@@ -5,6 +5,7 @@ import { defineHandlers, type Handlers, type OperationHandler } from '../src/ops
 const notYet = (): Promise<never> => Promise.reject(new Error('implemented in WP7'))
 
 const handlers: Handlers = {
+  activate_changeset: notYet,
   approve_review: notYet,
   preview_changeset: notYet,
   preview_entry: notYet,

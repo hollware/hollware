@@ -5,7 +5,8 @@ import { conflictAt, entrySummary } from './answers.ts'
 import { cursorOf, parseCursor } from './assets.ts'
 import { liveIn, notOpen, requireOpen } from './changesets.ts'
 import { collectionOfEntry } from './collections.ts'
-import { entryPath, eventFor } from './event.ts'
+import { entryPath } from './event.ts'
+import { plannedPaths } from './move-plan.ts'
 import { depthOf, descendantsSnapshot, heightOf, parentFor, TREE_ATTEMPTS, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -147,45 +148,16 @@ async function moveOnce(
         })
     }
   }
-  const at = context.clock.now().toISOString()
-  const live = descendants.filter((child) => child.deletedAt === null)
-  const moved = [
-    { before: entry, after: { ...entry, slug, slugPath } },
-    ...live.map((child) => ({
-      before: child,
-      after: { ...child, slugPath: `${slugPath}${child.slugPath.slice(entry.slugPath.length)}` },
-    })),
-  ]
-  const events = moved
-    .filter(
-      ({ before }) => before.status === 'published' && (before.id === entry.id || pathChanged),
-    )
-    .map(({ after }) => ({
-      entryId: after.id,
-      event: eventFor({
-        kind: 'entry.published',
-        site: context.site,
-        collection,
-        entry: {
-          id: after.id,
-          collection: after.collection,
-          locale: after.locale,
-          slug: after.slug,
-          translationGroup: after.translationGroup,
-        },
-        slugPath: after.slugPath,
-        at,
-      }),
-    }))
-  const redirects = pathChanged
-    ? moved
-        .filter(({ before }) => before.publishedAt !== null)
-        .map(({ before }) => ({
-          entryId: before.id,
-          fromSlug: before.slug,
-          fromPath: before.slugPath,
-        }))
-    : []
+  const planned = plannedPaths({
+    site: context.site,
+    collection,
+    entry,
+    slug,
+    slugPath,
+    descendants,
+    at: context.clock.now().toISOString(),
+  })
+  const { events } = planned
   const written = await context.store.moveEntry(site, {
     entryId: entry.id,
     expectedVersion: input.version,
@@ -194,11 +166,11 @@ async function moveOnce(
     parent,
     position,
     positions,
-    subtree: pathChanged && descendants.length > 0 ? { from: entry.slugPath, to: slugPath } : null,
+    subtree: planned.subtree,
     events,
-    redirects,
+    redirects: planned.redirects,
     descendants: descendantsSnapshot(descendants),
-    livePaths: moved.map(({ after }) => after.slugPath),
+    livePaths: planned.livePaths,
     tree: treeOf(context.site, entry.collection, entry.locale),
   })
   switch (written.outcome) {

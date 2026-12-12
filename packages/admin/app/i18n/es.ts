@@ -482,7 +482,7 @@ export const es: Messages = {
     none: 'No hay ningún ChangeSet abierto.',
     details: 'El ChangeSet',
     missing: 'Este sitio no tiene ese ChangeSet.',
-    status: { open: 'Abierto', abandoned: 'Abandonado' },
+    status: { open: 'Abierto', abandoned: 'Abandonado', activated: 'En vivo' },
     openedAt: (at: string) => `abierto el ${at}`,
     abandonedAt: (at: string) => `Abandonado el ${at}: nada de él llegó al sitio.`,
     preview: 'Ver el sitio con él',
@@ -493,6 +493,23 @@ export const es: Messages = {
     notOpen: 'Ya no estaba abierto',
     notOpened: 'No se abrió el ChangeSet',
     notAbandoned: 'No se abandonó el ChangeSet',
+    activate: 'Ponerlo en vivo',
+    activatedAt: (at: string) => `Salió en vivo el ${at}.`,
+    activated: (replaced: number) =>
+      replaced === 0
+        ? 'En vivo: el sitio ya lo tiene'
+        : `En vivo: el sitio ya lo tiene, sobre ${String(replaced)} borradores más nuevos del sitio`,
+    notActivated: 'No salió en vivo',
+    activation: {
+      not_found: 'Este sitio no tiene ese ChangeSet.',
+      not_open: 'Ya no estaba abierto.',
+      not_approved: 'No está aprobado: pide una revisión primero.',
+      void: 'Su aprobación ya no vale: pide una revisión de nuevo.',
+      blocked: 'Una entrada suya rompe un contrato ahora: corrígela y pide una revisión de nuevo.',
+      conflict: 'Cambió mientras salía en vivo: léelo de nuevo.',
+      taken:
+        'Una ruta que crea se ocupó en el sitio desde entonces: cámbiala y pide una revisión de nuevo.',
+    },
   },
   reviews: {
     title: 'Revisiones',
@@ -1111,6 +1128,7 @@ export const es: Messages = {
       move_entry: 'Movió una entrada a otra URL',
       schedule_unpublish: 'Programó el fin de una entrada',
       create_changeset: 'Abrió un ChangeSet',
+      activate_changeset: 'Activó un ChangeSet',
       abandon_changeset: 'Abandonó un ChangeSet',
       preview_changeset: 'Creó un enlace de vista previa de un ChangeSet',
       preview_entry: 'Creó un enlace de vista previa del borrador de una entrada',

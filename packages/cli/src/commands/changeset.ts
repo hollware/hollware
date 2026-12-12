@@ -31,6 +31,8 @@ interface Changeset {
   readonly createdBy: string
   readonly createdAt: string
   readonly abandonedAt: string | null
+  readonly activatedAt?: string | null
+  readonly releaseId?: string | null
   readonly generation?: number
 }
 
@@ -61,6 +63,11 @@ const described = (
     `  status: ${changeset.status}`,
     `  opened: ${changeset.createdAt} by ${changeset.createdBy}`,
     ...(changeset.abandonedAt === null ? [] : [`  abandoned: ${changeset.abandonedAt}`]),
+    ...(changeset.activatedAt === null || changeset.activatedAt === undefined
+      ? []
+      : [
+          `  activated: ${changeset.activatedAt} as ${changeset.releaseId ?? 'an unknown release'}`,
+        ]),
     ...(changeset.generation === undefined || hash === undefined
       ? []
       : [`  generation: ${changeset.generation} (${hash})`]),

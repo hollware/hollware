@@ -12,6 +12,7 @@ export const SITE_TABLES: readonly string[] = [
   'changeset_reviews',
   'production_changes',
   'releases',
+  'activation_receipts',
   'redirects',
   'entry_purges',
   'outbox',

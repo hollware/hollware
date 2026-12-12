@@ -621,6 +621,29 @@ export const releases = sqliteTable(
   ],
 )
 
+export const activationReceipts = sqliteTable(
+  'activation_receipts',
+  {
+    id: id('arc'),
+    siteId: siteId(),
+    key: text('key').notNull(),
+    changesetId: text('changeset_id').notNull(),
+    releaseId: text('release_id').notNull(),
+    replacedDrafts: text('replaced_drafts').notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('activation_receipts_id_site').on(t.id, t.siteId),
+    unique('activation_receipts_key').on(t.siteId, t.key),
+    foreignKey({
+      name: 'activation_receipts_site',
+      columns: [t.siteId],
+      foreignColumns: [sites.id],
+    }),
+    check('activation_receipts_json', sql`json_valid(${t.replacedDrafts})`),
+  ],
+)
+
 export const outbox = sqliteTable(
   'outbox',
   {

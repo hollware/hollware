@@ -1,6 +1,7 @@
 export * as schemas from './schemas.ts'
 export {
   abandonChangeset,
+  activateChangeset,
   ANALYTICS_PROVIDERS,
   analyticsSettings,
   approveReview,

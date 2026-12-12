@@ -1982,4 +1982,34 @@ export const THREATS: readonly Threat[] = [
       },
     ],
   },
+  {
+    id: 'T-143',
+    area: 'Content',
+    threat:
+      'Two activations of one ChangeSet race, or a retry repeats one, so the site gets it twice, half of it, or over what changed on the site since its approval',
+    mitigation:
+      'An activation is one batch that aborts unless the ChangeSet is still open at the approved generation, the site still at the activation the approval saw and the review still its last decision; it writes its receipt under its idempotency key in the same batch, so a retry answers what went live, replayed, and a path taken since aborts it whole; only a person signed in with a passkey activates',
+    guards: [
+      {
+        file: 'packages/server/tests/ops/changeset-activate.workerd.test.ts',
+        test: 'lets one of twenty concurrent activations win, and the others write nothing',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-activate.workerd.test.ts',
+        test: 'answers twenty activations with one key as the one that went live, nineteen of them replayed',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-activate.workerd.test.ts',
+        test: 'writes nothing when a slug it creates was taken on the site since it was approved',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-activate.workerd.test.ts',
+        test: 'is void once the site published something after the approval',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-activate.workerd.test.ts',
+        test: 'is refused to an agent or a token: only a person signed in with a passkey activates',
+      },
+    ],
+  },
 ]

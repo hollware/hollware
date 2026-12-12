@@ -430,7 +430,7 @@ export async function publish(
   return { outcome: 'published', view: { entry, revision } }
 }
 
-function unpublishStatements(db: Db, site: string, write: UnpublishWrite, now: string) {
+export function unpublishStatements(db: Db, site: string, write: UnpublishWrite, now: string) {
   const atVersion = and(
     eq(entries.id, write.entryId),
     eq(entries.siteId, site),
@@ -471,7 +471,7 @@ function unpublishStatements(db: Db, site: string, write: UnpublishWrite, now: s
   }
 }
 
-function guardOf(db: Db, site: string, failed: SQL) {
+export function guardOf(db: Db, site: string, failed: SQL) {
   return db
     .select({ failed: sql`json(${GUARD_FAILED})` })
     .from(sites)
@@ -487,7 +487,7 @@ export function treeBroken(site: string, tree: TreeScope): SQL {
   return sql`(exists (select 1 from "entries" as "e" left join "entries" as "p" on "p"."id" = "e"."parent_id" and "p"."site_id" = "e"."site_id" where ${scope} and (("e"."parent_id" is null and "e"."slug_path" <> "e"."slug") or ("e"."parent_id" is not null and ("p"."id" is null or "p"."collection" <> "e"."collection" or "p"."locale" <> "e"."locale" or "e"."slug_path" <> "p"."slug_path" || '/' || "e"."slug")) or ("e"."status" = 'published' and "p"."id" is not null and "p"."status" <> 'published') or (length("e"."slug_path") - length(replace("e"."slug_path", '/', '')) + 1 > ${depthLimit(site, tree)}))) or exists (select 1 from "entries" as "e" where ${scope} and "e"."deleted_at" is null and "e"."position" is not null group by "e"."parent_id", "e"."position" having count(*) > 1))`
 }
 
-function treeGuards(
+export function treeGuards(
   db: Db,
   site: string,
   trees: readonly (TreeScope | null | undefined)[],
@@ -821,7 +821,7 @@ async function findTrashed(db: Db, site: string, entryId: string): Promise<Entry
   return { entry: toEntry(row.entry), revision }
 }
 
-function dropScheduleAtVersion(db: Db, site: string, entryId: string, version: number) {
+export function dropScheduleAtVersion(db: Db, site: string, entryId: string, version: number) {
   return db
     .delete(schedules)
     .where(
@@ -833,7 +833,7 @@ function dropScheduleAtVersion(db: Db, site: string, entryId: string, version: n
     )
 }
 
-function insertEventWhere(
+export function insertEventWhere(
   db: Db,
   site: string,
   entryId: string,
@@ -864,43 +864,19 @@ function descendantsChanged(site: string, entry: EntryRef, slugPath: string, exp
   return sql`(select coalesce(group_concat("x", ','), '') from (select "d"."id" || ':' || "d"."status" || ':' || coalesce("d"."deleted_at", '') as "x" from "entries" as "d" where "d"."site_id" = ${site} and "d"."collection" = ${entry.collection} and "d"."locale" = ${entry.locale} and "d"."slug_path" >= ${`${slugPath}/`} and "d"."slug_path" < ${`${slugPath}0`} order by "x")) <> ${expected}`
 }
 
-export async function moveEntry(
+export function moveStatements(
   db: Db,
-  clock: Clock,
   site: string,
+  entry: {
+    readonly collection: string
+    readonly locale: string
+    readonly slug: string
+    readonly slugPath: string
+  },
   write: MoveWrite,
-): Promise<
-  | { readonly outcome: 'moved'; readonly view: EntryView }
-  | WriteRefusal
-  | { readonly outcome: 'tree_changed' }
-> {
-  const now = clock.now().toISOString()
-  const before = await findEntryById(db, site, write.entryId, 'head')
-  if (before === null) return { outcome: 'not_found' }
-  const { entry } = before
-  if (entry.version !== write.expectedVersion) {
-    return { outcome: 'conflict', currentVersion: entry.version, headRevision: entry.headRevision }
-  }
+  now: string,
+): BatchItem<'sqlite'>[] {
   const renamed = write.slug !== entry.slug
-  const holderOfSlug = async (): Promise<Taken | null> => {
-    const [holder] = await db
-      .select({ id: entries.id })
-      .from(entries)
-      .where(
-        and(
-          eq(entries.siteId, site),
-          eq(entries.collection, entry.collection),
-          eq(entries.locale, entry.locale),
-          eq(entries.slug, write.slug),
-          ne(entries.id, write.entryId),
-        ),
-      )
-    return holder === undefined ? null : { outcome: 'taken', field: 'slug', by: holder.id }
-  }
-  if (renamed) {
-    const taken = await holderOfSlug()
-    if (taken !== null) return taken
-  }
   const atVersion = and(
     eq(entries.id, write.entryId),
     eq(entries.siteId, site),
@@ -918,7 +894,7 @@ export async function moveEntry(
     eq(redirects.locale, entry.locale),
   ]
   const livePaths = write.livePaths
-  const statements: BatchItem<'sqlite'>[] = [
+  return [
     guardOf(db, site, sql`not exists (select 1 from ${entries} where ${atVersion})`),
     guardOf(db, site, descendantsChanged(site, entry, entry.slugPath, write.descendants)),
     ...(write.parent === null ? [] : [parentMoved(db, site, write.parent)]),
@@ -993,6 +969,48 @@ export async function moveEntry(
         updatedAt: now,
       })
       .where(atVersion),
+  ]
+}
+
+export async function moveEntry(
+  db: Db,
+  clock: Clock,
+  site: string,
+  write: MoveWrite,
+): Promise<
+  | { readonly outcome: 'moved'; readonly view: EntryView }
+  | WriteRefusal
+  | { readonly outcome: 'tree_changed' }
+> {
+  const now = clock.now().toISOString()
+  const before = await findEntryById(db, site, write.entryId, 'head')
+  if (before === null) return { outcome: 'not_found' }
+  const { entry } = before
+  if (entry.version !== write.expectedVersion) {
+    return { outcome: 'conflict', currentVersion: entry.version, headRevision: entry.headRevision }
+  }
+  const renamed = write.slug !== entry.slug
+  const holderOfSlug = async (): Promise<Taken | null> => {
+    const [holder] = await db
+      .select({ id: entries.id })
+      .from(entries)
+      .where(
+        and(
+          eq(entries.siteId, site),
+          eq(entries.collection, entry.collection),
+          eq(entries.locale, entry.locale),
+          eq(entries.slug, write.slug),
+          ne(entries.id, write.entryId),
+        ),
+      )
+    return holder === undefined ? null : { outcome: 'taken', field: 'slug', by: holder.id }
+  }
+  if (renamed) {
+    const taken = await holderOfSlug()
+    if (taken !== null) return taken
+  }
+  const statements: BatchItem<'sqlite'>[] = [
+    ...moveStatements(db, site, entry, write, now),
     ...treeGuards(db, site, [write.tree]),
   ]
   const [first, ...rest] = statements

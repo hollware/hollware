@@ -400,6 +400,13 @@
       "when": 1797065257286,
       "tag": "0056_releases",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1797069211668,
+      "tag": "0057_activation_receipts",
+      "breakpoints": true
     }
   ]
 }

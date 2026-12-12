@@ -83,6 +83,7 @@ const CHANGE_ELSEWHERE = { ...CHANGE, openWorldHint: true }
 
 const TOOLS = [
   { name: 'abandon_changeset', title: 'Abandon a ChangeSet', annotations: CHANGE },
+  { name: 'activate_changeset', title: 'Activate a ChangeSet', annotations: CHANGE },
   { name: 'approve_review', title: 'Approve a review', annotations: CHANGE },
   { name: 'comment_review', title: 'Comment on a review', annotations: CHANGE },
   {
@@ -174,6 +175,16 @@ const OUTCOMES: Record<string, string[]> = {
   get_changeset: ['ok', 'not_found'],
   list_changesets: ['ok'],
   abandon_changeset: ['abandoned', 'not_open', 'not_found'],
+  activate_changeset: [
+    'activated',
+    'not_found',
+    'not_open',
+    'not_approved',
+    'void',
+    'blocked',
+    'conflict',
+    'taken',
+  ],
   get_asset: ['ok', 'not_found'],
   list_revisions: ['ok', 'not_found'],
   move_entry: ['moved', 'unchanged', 'taken', 'invalid_parent', 'conflict', 'not_found'],
@@ -342,7 +353,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(47)
+      expect(whole).toHaveLength(48)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -396,9 +407,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(94)
+    expect(converters).toHaveLength(96)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 94 }, () => 1),
+      Array.from({ length: 96 }, () => 1),
     )
   })
 })
@@ -409,6 +420,7 @@ describe('the tool table', () => {
 
     expect(names).toEqual([
       'abandon_changeset',
+      'activate_changeset',
       'approve_review',
       'comment_review',
       'connect_analytics',

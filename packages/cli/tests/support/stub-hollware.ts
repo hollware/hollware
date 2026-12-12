@@ -134,6 +134,8 @@ export interface StubChangeset {
   createdAt: string
   updatedAt: string
   abandonedAt: string | null
+  activatedAt: string | null
+  releaseId: string | null
   generation: number
 }
 
@@ -390,6 +392,8 @@ export function startStub(options: StubOptions): Promise<StubServer> {
           createdAt: '2026-12-11T10:00:00.000Z',
           updatedAt: '2026-12-11T10:00:00.000Z',
           abandonedAt: null,
+          activatedAt: null,
+          releaseId: null,
           generation: 0,
         }
         changesets.unshift(changeset)

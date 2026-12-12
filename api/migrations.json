@@ -55,5 +55,6 @@
   "0053_activation_seq.sql": "27fa17cca56eda481dacdb642b711249cafa49259637c90347b86df80ac4d00c",
   "0054_changeset_reviews.sql": "d161e8c02617f4c0bce3ce8823fe5530b0e864c5f35a99b25b9234e06f649f36",
   "0055_session_passkey.sql": "5a04555018055a7a5f679962729c8a6156ae9433c3268650962be578501e12cd",
-  "0056_releases.sql": "bffe4eacd0f5cc42e262bc7630ebb29be3d2276c14d5819b86aaf023f5ff6ba2"
+  "0056_releases.sql": "bffe4eacd0f5cc42e262bc7630ebb29be3d2276c14d5819b86aaf023f5ff6ba2",
+  "0057_activation_receipts.sql": "86ca8c443733bc7c1ac2396463225d83168d0ff0d088dfb072ccd20c88e44502"
 }

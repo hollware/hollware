@@ -54,6 +54,8 @@ const OUTPUT_TOO_LARGE_FIX = {
   list_changesets: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   abandon_changeset:
     'The operation ran and the ChangeSet may have been abandoned: read it with get_changeset before you repeat it.',
+  activate_changeset:
+    'The operation ran and the ChangeSet may have gone live: read it with get_changeset before you repeat it, or repeat it with the same idempotencyKey.',
   preview_changeset: 'Nothing to ask for less of: the answer is one link. Ask for it again.',
   preview_entry: 'Nothing to ask for less of: the answer is one link. Ask for it again.',
   move_entry:

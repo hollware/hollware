@@ -160,6 +160,7 @@ export {
 } from './markdown/index.ts'
 export {
   abandonChangeset,
+  activateChangeset,
   ANALYTICS_PROVIDERS,
   analyticsSettings,
   approveReview,

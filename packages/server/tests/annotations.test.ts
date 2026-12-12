@@ -69,6 +69,7 @@ describe('MCP hints', () => {
       get_changeset: 'read-only',
       create_changeset: 'changes',
       abandon_changeset: 'changes',
+      activate_changeset: 'changes',
       list_entries: 'read-only',
       list_redirects: 'read-only',
       list_reviews: 'read-only',

@@ -23,7 +23,15 @@ import { seal } from '../../src/structure/seal.ts'
 import { createSecretStore, createStructureStore } from '../../src/structure/store.ts'
 import { fixedClock, insertEntries } from '../db/support.ts'
 import { seedSite, type SeededEntry, type SeededSite } from '../support/sites.ts'
-import { agent, BINDING, blogPost, contextFor, tenantOf, warmUpComark } from './support.ts'
+import {
+  agent,
+  ALL_SCOPES,
+  BINDING,
+  blogPost,
+  contextFor,
+  tenantOf,
+  warmUpComark,
+} from './support.ts'
 import { snapshotOf, START } from './world.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -542,6 +550,34 @@ const STRANGER: {
 
     await unchangedThere(pair, async () => {
       expect(await run(spec('abandon_changeset'), { id: theirs }, pair.ports.caller)).toEqual({
+        outcome: 'not_found',
+      })
+    })
+    expect(await run(spec('get_changeset'), { id: theirs }, pair.ports.other)).toMatchObject({
+      outcome: 'ok',
+      changeset: { status: 'open' },
+    })
+  },
+  activate_changeset: async (pair) => {
+    const theirs = await theirChangeset(pair)
+    const { caller } = pair.ports
+    const person = {
+      ...caller,
+      principal: {
+        kind: 'oauth' as const,
+        userId:
+          caller.principal.kind === 'oauth' || caller.principal.kind === 'token'
+            ? caller.principal.userId
+            : '',
+        clientId: 'https://hollware.test/admin/oauth-client.json',
+        site: caller.site.key,
+        scopes: ALL_SCOPES,
+        passkey: true,
+      },
+    }
+
+    await unchangedThere(pair, async () => {
+      expect(await run(spec('activate_changeset'), { id: theirs, generation: 0 }, person)).toEqual({
         outcome: 'not_found',
       })
     })

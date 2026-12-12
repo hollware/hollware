@@ -21,6 +21,8 @@ it('opens a ChangeSet, reads it, and abandons it once', async () => {
     createdAt: START,
     updatedAt: START,
     abandonedAt: null,
+    activatedAt: null,
+    releaseId: null,
     generation: 0,
   }
   world.time.set(LATER)

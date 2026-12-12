@@ -475,7 +475,7 @@ export const en = {
     none: 'No ChangeSet is open.',
     details: 'The ChangeSet',
     missing: 'There is no such ChangeSet in this site.',
-    status: { open: 'Open', abandoned: 'Abandoned' },
+    status: { open: 'Open', abandoned: 'Abandoned', activated: 'Live' },
     openedAt: (at: string) => `opened ${at}`,
     abandonedAt: (at: string) => `Abandoned ${at}: nothing of it reached the site.`,
     preview: 'Preview the site with it',
@@ -486,6 +486,22 @@ export const en = {
     notOpen: 'It was no longer open',
     notOpened: 'The ChangeSet was not opened',
     notAbandoned: 'The ChangeSet was not abandoned',
+    activate: 'Put it live',
+    activatedAt: (at: string) => `Went live ${at}.`,
+    activated: (replaced: number) =>
+      replaced === 0
+        ? 'Live: the site has it now'
+        : `Live: the site has it now, over ${String(replaced)} newer drafts of the site`,
+    notActivated: 'It did not go live',
+    activation: {
+      not_found: 'There is no such ChangeSet in this site.',
+      not_open: 'It was no longer open.',
+      not_approved: 'It has no approval: ask for a review first.',
+      void: 'Its approval no longer holds: ask for a review again.',
+      blocked: 'An entry of it breaks a contract now: fix it and ask for a review again.',
+      conflict: 'It changed while it went live: read it again.',
+      taken: 'A path it creates was taken on the site since: change it and ask for a review again.',
+    },
   },
   reviews: {
     title: 'Reviews',
@@ -1094,6 +1110,7 @@ export const en = {
       move_entry: 'Moved an entry to another URL',
       schedule_unpublish: 'Scheduled the end of an entry',
       create_changeset: 'Opened a ChangeSet',
+      activate_changeset: 'Activated a ChangeSet',
       abandon_changeset: 'Abandoned a ChangeSet',
       preview_changeset: 'Made a preview link of a ChangeSet',
       preview_entry: 'Made a preview link of the draft of an entry',

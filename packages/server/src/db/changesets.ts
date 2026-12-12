@@ -13,13 +13,19 @@ const COLUMNS = {
   createdAt: changesets.createdAt,
   updatedAt: changesets.updatedAt,
   abandonedAt: changesets.abandonedAt,
+  activatedAt: changesets.activatedAt,
+  releaseId: changesets.releaseId,
   generation: changesets.generation,
 }
+
+const STATUSES = ['open', 'abandoned', 'activated'] as const
 
 function stored(
   row: Omit<StoredChangeset, 'status'> & { readonly status: string },
 ): StoredChangeset {
-  return { ...row, status: row.status === 'abandoned' ? 'abandoned' : 'open' }
+  const status = STATUSES.find((known) => known === row.status)
+  if (status === undefined) throw new Error(`a ChangeSet has the status ${row.status}`)
+  return { ...row, status }
 }
 
 export async function createChangeset(

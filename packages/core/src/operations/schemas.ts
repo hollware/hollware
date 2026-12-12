@@ -190,18 +190,20 @@ export const changesetId = z
   .regex(/^chs_[0-9A-HJKMNP-TV-Z]{26}$/)
   .describe('The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.')
 
-export const changesetStatus = z.enum(['open', 'abandoned'])
+export const changesetStatus = z.enum(['open', 'abandoned', 'activated'])
 
 export const changeset = z.object({
   id: changesetId,
   title: z.string().describe('What it is for, as whoever opened it said.'),
   status: changesetStatus.describe(
-    'open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site.',
+    'open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site; activated once it went live.',
   ),
   createdBy: z.string().describe('The user who opened it, or whose token or app their agent used.'),
   createdAt: z.string(),
   updatedAt: z.string(),
   abandonedAt: z.string().nullable(),
+  activatedAt: z.string().nullable().describe('When it went live, or null.'),
+  releaseId: z.string().nullable().describe('The release it went live as, or null.'),
   generation: z
     .number()
     .int()

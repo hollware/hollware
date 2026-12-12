@@ -26,6 +26,10 @@
               "abandonedAt": {
                 "type": ["string", "null"]
               },
+              "activatedAt": {
+                "description": "When it went live, or null.",
+                "type": ["string", "null"]
+              },
               "createdAt": {
                 "type": "string"
               },
@@ -44,9 +48,13 @@
                 "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
               },
+              "releaseId": {
+                "description": "The release it went live as, or null.",
+                "type": ["string", "null"]
+              },
               "status": {
-                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site.",
-                "enum": ["open", "abandoned"],
+                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site; activated once it went live.",
+                "enum": ["open", "abandoned", "activated"],
                 "type": "string"
               },
               "title": {
@@ -65,6 +73,8 @@
               "createdAt",
               "updatedAt",
               "abandonedAt",
+              "activatedAt",
+              "releaseId",
               "generation"
             ],
             "type": "object"
@@ -79,6 +89,275 @@
       },
       "scopes": ["content:write"],
       "title": "Abandon a ChangeSet"
+    },
+    {
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "description": "The generation it is activated at, as get_changeset gave it and the approval names.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this activation: a retry with the same key answers the first. id:generation when absent.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["id", "generation"],
+        "type": "object"
+      },
+      "name": "activate_changeset",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "additionalProperties": false,
+            "properties": {
+              "abandonedAt": {
+                "type": ["string", "null"]
+              },
+              "activatedAt": {
+                "description": "When it went live, or null.",
+                "type": ["string", "null"]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "createdBy": {
+                "description": "The user who opened it, or whose token or app their agent used.",
+                "type": "string"
+              },
+              "generation": {
+                "description": "Its generation: 0 when opened, and one more with each change made in it.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "releaseId": {
+                "description": "The release it went live as, or null.",
+                "type": ["string", "null"]
+              },
+              "status": {
+                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site; activated once it went live.",
+                "enum": ["open", "abandoned", "activated"],
+                "type": "string"
+              },
+              "title": {
+                "description": "What it is for, as whoever opened it said.",
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "status",
+              "createdBy",
+              "createdAt",
+              "updatedAt",
+              "abandonedAt",
+              "activatedAt",
+              "releaseId",
+              "generation"
+            ],
+            "type": "object"
+          },
+          "failedEntry": {
+            "description": "With blocked: the entry whose contracts fail.",
+            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "activated",
+              "not_found",
+              "not_open",
+              "not_approved",
+              "void",
+              "blocked",
+              "conflict",
+              "taken"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "With void: whether the ChangeSet or what the site publishes moved.",
+            "enum": ["changed", "production_moved"],
+            "type": "string"
+          },
+          "release": {
+            "additionalProperties": false,
+            "description": "With activated: the release the site publishes now, and the one before it.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "previousId": {
+                "type": ["string", "null"]
+              },
+              "seq": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": ["id", "seq", "previousId"],
+            "type": "object"
+          },
+          "replacedDrafts": {
+            "description": "With activated: the entries whose newer draft on the site the ChangeSet replaced with its own revision.",
+            "items": {
+              "description": "The id of an entry (ent_…), as the other operations return it.",
+              "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "replayed": {
+            "description": "With activated: true when the idempotencyKey had activated it already.",
+            "type": "boolean"
+          },
+          "verdict": {
+            "additionalProperties": false,
+            "description": "With blocked: the verdict of its contracts.",
+            "properties": {
+              "contractsHash": {
+                "description": "A hash of the rules the content was checked against.",
+                "type": "string"
+              },
+              "errors": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                      "type": "string"
+                    },
+                    "contract": {
+                      "description": "The id of the contract.",
+                      "type": "string"
+                    },
+                    "fix": {
+                      "description": "What to change so that the problem goes away.",
+                      "type": "string"
+                    },
+                    "line": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "type": ["string", "number"]
+                      },
+                      "description": "The values the message names, for a client that says it in another language.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["contract", "severity", "path", "message", "fix"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "ok": {
+                "description": "Whether there are no errors. Warnings do not count, but publish asks about them.",
+                "type": "boolean"
+              },
+              "phase": {
+                "enum": ["write", "publish"],
+                "type": "string"
+              },
+              "warnings": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                      "type": "string"
+                    },
+                    "contract": {
+                      "description": "The id of the contract.",
+                      "type": "string"
+                    },
+                    "fix": {
+                      "description": "What to change so that the problem goes away.",
+                      "type": "string"
+                    },
+                    "line": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "type": ["string", "number"]
+                      },
+                      "description": "The values the message names, for a client that says it in another language.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["contract", "severity", "path", "message", "fix"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["ok", "phase", "errors", "warnings", "contractsHash"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:publish"],
+      "title": "Activate a ChangeSet"
     },
     {
       "effect": "write",
@@ -1167,6 +1446,10 @@
               "abandonedAt": {
                 "type": ["string", "null"]
               },
+              "activatedAt": {
+                "description": "When it went live, or null.",
+                "type": ["string", "null"]
+              },
               "createdAt": {
                 "type": "string"
               },
@@ -1185,9 +1468,13 @@
                 "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
               },
+              "releaseId": {
+                "description": "The release it went live as, or null.",
+                "type": ["string", "null"]
+              },
               "status": {
-                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site.",
-                "enum": ["open", "abandoned"],
+                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site; activated once it went live.",
+                "enum": ["open", "abandoned", "activated"],
                 "type": "string"
               },
               "title": {
@@ -1206,6 +1493,8 @@
               "createdAt",
               "updatedAt",
               "abandonedAt",
+              "activatedAt",
+              "releaseId",
               "generation"
             ],
             "type": "object"
@@ -3274,6 +3563,10 @@
               "abandonedAt": {
                 "type": ["string", "null"]
               },
+              "activatedAt": {
+                "description": "When it went live, or null.",
+                "type": ["string", "null"]
+              },
               "createdAt": {
                 "type": "string"
               },
@@ -3292,9 +3585,13 @@
                 "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
               },
+              "releaseId": {
+                "description": "The release it went live as, or null.",
+                "type": ["string", "null"]
+              },
               "status": {
-                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site.",
-                "enum": ["open", "abandoned"],
+                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site; activated once it went live.",
+                "enum": ["open", "abandoned", "activated"],
                 "type": "string"
               },
               "title": {
@@ -3313,6 +3610,8 @@
               "createdAt",
               "updatedAt",
               "abandonedAt",
+              "activatedAt",
+              "releaseId",
               "generation"
             ],
             "type": "object"
@@ -6321,7 +6620,7 @@
           },
           "status": {
             "default": "open",
-            "enum": ["open", "abandoned"],
+            "enum": ["open", "abandoned", "activated"],
             "type": "string"
           }
         },
@@ -6337,6 +6636,10 @@
               "additionalProperties": false,
               "properties": {
                 "abandonedAt": {
+                  "type": ["string", "null"]
+                },
+                "activatedAt": {
+                  "description": "When it went live, or null.",
                   "type": ["string", "null"]
                 },
                 "createdAt": {
@@ -6357,9 +6660,13 @@
                   "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                   "type": "string"
                 },
+                "releaseId": {
+                  "description": "The release it went live as, or null.",
+                  "type": ["string", "null"]
+                },
                 "status": {
-                  "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site.",
-                  "enum": ["open", "abandoned"],
+                  "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site; activated once it went live.",
+                  "enum": ["open", "abandoned", "activated"],
                   "type": "string"
                 },
                 "title": {
@@ -6378,6 +6685,8 @@
                 "createdAt",
                 "updatedAt",
                 "abandonedAt",
+                "activatedAt",
+                "releaseId",
                 "generation"
               ],
               "type": "object"
@@ -7586,6 +7895,10 @@
               "abandonedAt": {
                 "type": ["string", "null"]
               },
+              "activatedAt": {
+                "description": "When it went live, or null.",
+                "type": ["string", "null"]
+              },
               "createdAt": {
                 "type": "string"
               },
@@ -7604,9 +7917,13 @@
                 "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
               },
+              "releaseId": {
+                "description": "The release it went live as, or null.",
+                "type": ["string", "null"]
+              },
               "status": {
-                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site.",
-                "enum": ["open", "abandoned"],
+                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site; activated once it went live.",
+                "enum": ["open", "abandoned", "activated"],
                 "type": "string"
               },
               "title": {
@@ -7625,6 +7942,8 @@
               "createdAt",
               "updatedAt",
               "abandonedAt",
+              "activatedAt",
+              "releaseId",
               "generation"
             ],
             "type": "object"

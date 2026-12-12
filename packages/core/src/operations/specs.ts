@@ -1629,6 +1629,80 @@ export const abandonChangeset = defineOperation({
   },
 })
 
+export const activateChangeset = defineOperation({
+  name: 'activate_changeset',
+  title: 'Activate a ChangeSet',
+  description:
+    'Puts an approved ChangeSet live, whole, in one step: its entries are published, moved or taken off the site as it has them, and the site publishes a new release. Give the generation get_changeset gave and the approval was made at. Only a person signed in to the admin with a passkey activates. It answers not_approved without a valid approval, void once the ChangeSet or what the site publishes moved since the approval, blocked when a contract fails now, taken when a slug it creates is held by now, and conflict when the site changed while it was written: nothing of it is written then. The same idempotencyKey answers the same activation again, with replayed.',
+  input: z.strictObject({
+    id: changesetId,
+    generation: z
+      .number()
+      .int()
+      .min(0)
+      .describe(
+        'The generation it is activated at, as get_changeset gave it and the approval names.',
+      ),
+    idempotencyKey: z
+      .string()
+      .min(1)
+      .max(128)
+      .optional()
+      .describe(
+        'Names this activation: a retry with the same key answers the first. id:generation when absent.',
+      ),
+  }),
+  output: z.object({
+    outcome: z.enum([
+      'activated',
+      'not_found',
+      'not_open',
+      'not_approved',
+      'void',
+      'blocked',
+      'conflict',
+      'taken',
+    ]),
+    changeset: changeset.optional(),
+    release: z
+      .object({
+        id: z.string(),
+        seq: z.number().int().min(0),
+        previousId: z.string().nullable(),
+      })
+      .optional()
+      .describe('With activated: the release the site publishes now, and the one before it.'),
+    replacedDrafts: z
+      .array(entryId)
+      .optional()
+      .describe(
+        'With activated: the entries whose newer draft on the site the ChangeSet replaced with its own revision.',
+      ),
+    replayed: z
+      .boolean()
+      .optional()
+      .describe('With activated: true when the idempotencyKey had activated it already.'),
+    reason: z
+      .enum(['changed', 'production_moved'])
+      .optional()
+      .describe('With void: whether the ChangeSet or what the site publishes moved.'),
+    failedEntry: entryId.optional().describe('With blocked: the entry whose contracts fail.'),
+    verdict: verdict.optional().describe('With blocked: the verdict of its contracts.'),
+  }),
+  scopes: ['content:publish'],
+  effect: 'write',
+  outcomes: {
+    activated: { isError: false },
+    not_found: { isError: true },
+    not_open: { isError: true },
+    not_approved: { isError: true },
+    void: { isError: true },
+    blocked: { isError: true },
+    conflict: { isError: true },
+    taken: { isError: true },
+  },
+})
+
 export const previewChangeset = defineOperation({
   name: 'preview_changeset',
   title: 'Preview a ChangeSet',
@@ -1692,6 +1766,7 @@ export const previewEntry = defineOperation({
 /** Every operation, sorted by name: the order of `tools/list`. */
 export const OPERATIONS = [
   abandonChangeset,
+  activateChangeset,
   approveReview,
   commentReview,
   connectAnalytics,
