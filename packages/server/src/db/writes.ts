@@ -1,6 +1,6 @@
 import { newId } from '@hollware/core'
 import type { EntryRef } from '@hollware/core'
-import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import { alias } from 'drizzle-orm/sqlite-core'
 
@@ -15,7 +15,6 @@ import type {
   NewRevision,
   OutboxEvent,
   PublishWrite,
-  StoredRedirect,
   StoredReview,
   StoredRevision,
   TreeScope,
@@ -1037,53 +1036,4 @@ export async function moveEntry(
   const view = await findEntryById(db, site, write.entryId, 'head')
   if (view === null) return { outcome: 'not_found' }
   return { outcome: 'moved', view }
-}
-
-export async function listRedirects(
-  db: Db,
-  site: string,
-  query: {
-    readonly collection?: string
-    readonly locale?: string
-    readonly limit: number
-    readonly cursor: { readonly createdAt: string; readonly id: string } | null
-  },
-): Promise<readonly StoredRedirect[]> {
-  const rows = await db
-    .select({
-      id: redirects.id,
-      collection: redirects.collection,
-      locale: redirects.locale,
-      from: redirects.fromSlug,
-      entryId: redirects.entryId,
-      to: entries.slug,
-      fromSlugPath: redirects.fromPath,
-      toSlugPath: entries.slugPath,
-      createdAt: redirects.createdAt,
-    })
-    .from(redirects)
-    .innerJoin(
-      entries,
-      and(eq(entries.id, redirects.entryId), eq(entries.siteId, redirects.siteId)),
-    )
-    .where(
-      and(
-        eq(redirects.siteId, site),
-        isNull(entries.deletedAt),
-        query.collection === undefined ? undefined : eq(redirects.collection, query.collection),
-        query.locale === undefined ? undefined : eq(redirects.locale, query.locale),
-        query.cursor === null
-          ? undefined
-          : or(
-              lt(redirects.createdAt, query.cursor.createdAt),
-              and(
-                eq(redirects.createdAt, query.cursor.createdAt),
-                lt(redirects.id, query.cursor.id),
-              ),
-            ),
-      ),
-    )
-    .orderBy(desc(redirects.createdAt), desc(redirects.id))
-    .limit(query.limit)
-  return rows
 }

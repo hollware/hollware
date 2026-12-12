@@ -2,7 +2,8 @@ import { HollwareError } from '@hollware/core'
 import type { ProductionBase, StoredChangesetReview } from '../ports.ts'
 import { actorOf, personInTheLoop } from './actor.ts'
 import { itemsAnswer } from './changeset-items.ts'
-import { generationOf, notOpen } from './changesets.ts'
+import { generationOf } from './changesets.ts'
+import { notOpen } from './changeset-open.ts'
 import type { OperationContext } from './types.ts'
 
 async function failingItem(

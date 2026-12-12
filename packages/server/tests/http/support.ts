@@ -8,7 +8,7 @@ import {
 } from '@hollware/core'
 import { env, exports, tracing } from 'cloudflare:workers'
 import * as z from 'zod'
-import { createHollwareWith } from '../../src/compose.ts'
+import { createHollwareWith, everyHandler } from '../../src/compose.ts'
 import type { HollwareEnv, HollwareWorker } from '../../src/index.ts'
 import type { McpEndpoint } from '../../src/mcp/index.ts'
 import type { Handlers } from '../../src/ops/types.ts'
@@ -226,7 +226,7 @@ export function boot(options: BootOptions = {}) {
           ...(config.auth === undefined ? {} : { auth: config.auth }),
           ...(options.admin === undefined ? {} : { admin: options.admin }),
         },
-    handlers,
+    everyHandler(handlers),
     { clock },
   )
   let ready: Promise<void> | undefined

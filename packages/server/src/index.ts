@@ -16,7 +16,7 @@ import type * as z from 'zod'
 import { createHollwareWith } from './compose.ts'
 import type { SiteStore } from './site/object.ts'
 import type { EventDelivery, EventQueue } from './events/run.ts'
-import { handlers } from './ops/index.ts'
+import { readHandlers } from './ops/read-handlers.ts'
 
 export const name = '@hollware/server'
 
@@ -340,7 +340,11 @@ export type CreateHollware = (config?: HollwareConfig) => HollwareWorker
  * `export default { fetch: hollware.fetch }` and `export class Hollware extends hollware.Hollware {}`.
  * The config is resolved once, here; a broken one throws its `ConfigError`.
  */
-export const createHollware: CreateHollware = (config) => createHollwareWith(config, handlers)
+export const createHollware: CreateHollware = (config) =>
+  createHollwareWith(config, {
+    reads: readHandlers,
+    all: () => import('./ops/index.ts').then(({ handlers }) => handlers),
+  })
 
 /** What a Workers Rate Limiting binding answers: whether one more request for `key` fits. */
 export interface RateLimiter {

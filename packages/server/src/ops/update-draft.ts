@@ -1,6 +1,6 @@
 import { actorOf } from './actor.ts'
 import { conflictAt, entrySummary, refusalVerdict, verdictView, violationOf } from './answers.ts'
-import { notOpen } from './changesets.ts'
+import { notOpen } from './changeset-open.ts'
 import { collectionOfEntry } from './collections.ts'
 import { formatFor, judge, revisionOf, translationGroupOf } from './draft.ts'
 import type { OperationHandler } from './types.ts'

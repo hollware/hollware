@@ -37,12 +37,23 @@ const BUDGETS: Budgets = {
     packages: ['comark', '@comark/html'],
     reason: 'Both load when the first Markdown arrives.',
   },
+  lazySources: {
+    files: ['packages/server/src/db/writes.ts'],
+    reason: 'A read never writes.',
+  },
 }
 
 const KIB = 1024
 
-function module(file: string, startup: boolean, packages: string[] = []): ModuleSize {
-  return { file, bytes: 0, gzipBytes: 0, startup, packages }
+const WRITES = '/repo/packages/server/src/db/writes.ts'
+
+function module(
+  file: string,
+  startup: boolean,
+  packages: string[] = [],
+  sources: string[] = [],
+): ModuleSize {
+  return { file, bytes: 0, gzipBytes: 0, startup, packages, sources }
 }
 
 function measurement(
@@ -56,7 +67,7 @@ function measurement(
 const PLACED = [
   module('index.js', true, ['hono', 'zod']),
   module('assets/a.js', false, ['comark']),
-  module('assets/b.js', false, ['@comark/html']),
+  module('assets/b.js', false, ['@comark/html'], [WRITES]),
 ]
 
 describe('budgets.json', () => {
@@ -65,8 +76,8 @@ describe('budgets.json', () => {
       readFileSync(join(import.meta.dirname, '..', 'budgets.json'), 'utf8'),
     )
 
-    expect(budgets.main.gzipKiB).toBe(200)
-    expect(budgets.total.gzipKiB).toBe(497)
+    expect(budgets.main.gzipKiB).toBe(145)
+    expect(budgets.total.gzipKiB).toBe(515)
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',
       '@simplewebauthn/server',
@@ -74,10 +85,29 @@ describe('budgets.json', () => {
       '@cloudflare/workers-oauth-provider',
       'hono',
     ])
+    expect(budgets.lazySources.files).toEqual([
+      'packages/server/src/ops/index.ts',
+      'packages/server/src/ops/publish.ts',
+      'packages/server/src/rpc/ops-calls.ts',
+      'packages/server/src/cron.ts',
+      'packages/server/src/db/writes.ts',
+      'packages/server/src/db/reviews.ts',
+      'packages/server/src/db/releases.ts',
+      'packages/server/src/db/schedules.ts',
+      'packages/server/src/db/activations.ts',
+    ])
   })
 
   it.each([
-    ['a missing ceiling', { total: BUDGETS.total, lazyPackages: BUDGETS.lazyPackages }, '"main"'],
+    [
+      'a missing ceiling',
+      {
+        total: BUDGETS.total,
+        lazyPackages: BUDGETS.lazyPackages,
+        lazySources: BUDGETS.lazySources,
+      },
+      '"main"',
+    ],
     ['a ceiling of zero', { ...BUDGETS, main: { gzipKiB: 0, reason: 'x' } }, '"main"'],
     [
       'a ceiling that is not a number',
@@ -89,6 +119,11 @@ describe('budgets.json', () => {
       'no lazy package',
       { ...BUDGETS, lazyPackages: { packages: [], reason: 'x' } },
       '"lazyPackages"',
+    ],
+    [
+      'a lazy source that is not a path',
+      { ...BUDGETS, lazySources: { files: [''], reason: 'x' } },
+      '"lazySources"',
     ],
   ])('refuses %s', (_name, json, mentions) => {
     expect(() => parseBudgets(JSON.stringify(json))).toThrow(mentions)
@@ -129,7 +164,7 @@ describe('checkBudgets', () => {
     const modules = [
       module('index.js', true, ['hono', 'comark']),
       module('assets/a.js', false, ['comark']),
-      module('assets/b.js', false, ['@comark/html']),
+      module('assets/b.js', false, ['@comark/html'], [WRITES]),
     ]
 
     const violations = checkBudgets(measurement(1, 1, modules), BUDGETS)
@@ -147,7 +182,7 @@ describe('checkBudgets', () => {
     const modules = [
       module('index.js', true),
       module('assets/shared.js', true, ['@comark/html']),
-      module('assets/a.js', false, ['comark']),
+      module('assets/a.js', false, ['comark'], [WRITES]),
     ]
 
     const violations = checkBudgets(measurement(1, 1, modules), BUDGETS)
@@ -158,7 +193,10 @@ describe('checkBudgets', () => {
   })
 
   it('fails a lazy package that is in no module, so that it cannot pass by leaving', () => {
-    const modules = [module('index.js', true, ['hono']), module('assets/a.js', false, ['comark'])]
+    const modules = [
+      module('index.js', true, ['hono']),
+      module('assets/a.js', false, ['comark'], [WRITES]),
+    ]
 
     const violations = checkBudgets(measurement(1, 1, modules), BUDGETS)
 
@@ -171,6 +209,53 @@ describe('checkBudgets', () => {
     ])
   })
 
+  it('fails a source of Hollware that sits in a startup module, and names the module', () => {
+    const modules = [
+      module('index.js', true, ['hono']),
+      module('assets/shared.js', true, [], ['/repo/packages/server/src/db/reads.ts', WRITES]),
+      module('assets/a.js', false, ['comark']),
+      module('assets/b.js', false, ['@comark/html']),
+    ]
+
+    const violations = checkBudgets(measurement(1, 1, modules), BUDGETS)
+
+    expect(violations).toEqual([
+      {
+        rule: 'not-lazy',
+        message:
+          'packages/server/src/db/writes.ts is in the startup modules (assets/shared.js), so every cold start evaluates it. A read never writes.',
+      },
+    ])
+  })
+
+  it('places a source by its whole path from the root, not by its name alone', () => {
+    const modules = [
+      module('index.js', true, ['hono'], ['/repo/packages/core/src/db/writes.ts']),
+      module('assets/a.js', false, ['comark']),
+      module('assets/b.js', false, ['@comark/html'], [WRITES]),
+    ]
+
+    expect(checkBudgets(measurement(1, 1, modules), BUDGETS)).toEqual([])
+  })
+
+  it('fails a lazy source that is in no module, so that it cannot pass by leaving', () => {
+    const modules = [
+      module('index.js', true, ['hono']),
+      module('assets/a.js', false, ['comark']),
+      module('assets/b.js', false, ['@comark/html'], ['/repo/packages/server/src/db/reads.ts']),
+    ]
+
+    const violations = checkBudgets(measurement(1, 1, modules), BUDGETS)
+
+    expect(violations).toEqual([
+      {
+        rule: 'no-lazy-chunk',
+        message:
+          'packages/server/src/db/writes.ts is in no module of the build, so nothing shows that it stays lazy: if it left the Worker, remove it from lazySources in budgets.json',
+      },
+    ])
+  })
+
   it('says so when the build has no source maps to place the packages with', () => {
     const modules = [module('index.js', true), module('assets/a.js', false)]
 
@@ -179,6 +264,7 @@ describe('checkBudgets', () => {
     expect(violations.map((violation) => violation.message)).toEqual([
       'the build has no source maps, so comark cannot be placed: build with --sourcemap hidden',
       'the build has no source maps, so @comark/html cannot be placed: build with --sourcemap hidden',
+      'the build has no source maps, so packages/server/src/db/writes.ts cannot be placed: build with --sourcemap hidden',
     ])
   })
 })
@@ -265,6 +351,19 @@ describe('measureBuild', () => {
       'assets/leaf.js': [],
       'assets/shared.js': [],
       'index.js': ['hono'],
+    })
+  })
+
+  it('resolves the own sources of each module from where its source map sits', () => {
+    buildFixture()
+
+    const built = measureBuild(directory)
+
+    expect(Object.fromEntries(built.modules.map((m) => [m.file, m.sources]))).toEqual({
+      'assets/lazy.js': [],
+      'assets/leaf.js': [],
+      'assets/shared.js': [],
+      'index.js': [join(directory, '..', '..', 'src', 'index.ts')],
     })
   })
 

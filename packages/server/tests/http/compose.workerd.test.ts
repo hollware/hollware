@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import * as z from 'zod'
 
-import { createHollwareWith } from '../../src/compose.ts'
+import { createHollwareWith, everyHandler } from '../../src/compose.ts'
 import { callRaw, CANNED, fakeHandlers } from '../mcp/support.ts'
 import { seedToken } from '../auth/support.ts'
 import {
@@ -67,10 +67,10 @@ describe('createHollwareWith', () => {
       },
     })
 
-    expect(() => createHollwareWith(none, handlers)).toThrow(
+    expect(() => createHollwareWith(none, everyHandler(handlers))).toThrow(
       'sites: has no site, and a deployment serves at least one.',
     )
-    expect(() => createHollwareWith(wrongLocale, handlers)).toThrow(
+    expect(() => createHollwareWith(wrongLocale, everyHandler(handlers))).toThrow(
       'sites.blog.defaultLocale: is "es", which is not one of the locales ("en"). Set it to one of "en", or add "es" to locales.',
     )
   })
@@ -93,7 +93,7 @@ describe('createHollwareWith', () => {
 
   it('has a fetch that does not need its object: the Worker exports it detached', async () => {
     const { handlers } = fakeHandlers()
-    const { fetch } = createHollwareWith(CONFIG, handlers)
+    const { fetch } = createHollwareWith(CONFIG, everyHandler(handlers))
     const { ctx } = fakeContext()
 
     const response = await fetch(
@@ -113,7 +113,7 @@ describe('createHollwareWith', () => {
         return CANNED.search.ok
       },
     })
-    const { Hollware } = createHollwareWith(CONFIG, handlers)
+    const { Hollware } = createHollwareWith(CONFIG, everyHandler(handlers))
     const { ctx } = fakeContext()
     const instance = new Hollware(ctx, {
       DB: env.DB,
