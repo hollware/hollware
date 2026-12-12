@@ -68,17 +68,21 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
       replayed,
     }
   }
-  if (input.idempotencyKey !== undefined) {
+  const replay = async () => {
+    if (input.idempotencyKey === undefined) return null
     const prior = await context.store.rollbackOf(site, key)
-    if (prior !== null) {
-      if (prior.targetId !== input.id) return { outcome: 'conflict' }
-      return answered(prior, [], true)
-    }
+    if (prior === null) return null
+    if (prior.targetId !== input.id) return { outcome: 'conflict' as const }
+    return answered(prior, [], true)
   }
+  const early = await replay()
+  if (early !== null) return early
   const target = await context.store.findRelease(site, input.id)
   if (target === null) return { outcome: 'not_found' }
   const plan = await context.store.rollbackPlan(site, target.release)
-  if (plan.base.activationSeq !== input.seen.activationSeq) return { outcome: 'conflict' }
+  if (plan.base.activationSeq !== input.seen.activationSeq) {
+    return (await replay()) ?? { outcome: 'conflict' }
+  }
   if (plan.entries.length === 0 && plan.redirects.length === 0) return { outcome: 'unchanged' }
   const at = context.clock.now().toISOString()
   const trees = new Map<string, TreeScope>()
