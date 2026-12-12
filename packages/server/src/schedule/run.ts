@@ -1,4 +1,4 @@
-import { systemActor, type AuditActor, type AuditLog } from '../audit/log.ts'
+import { systemActor, type AuditActor, type AuditLog, type AuditSite } from '../audit/log.ts'
 import type { ResolvedSite, Scope } from '@hollware/core'
 import type { Handlers } from '../ops/types.ts'
 import type { Principal } from '../auth/types.ts'
@@ -181,14 +181,19 @@ export async function runDueUnpublishes(input: {
 }
 
 export async function runDueActivations(input: {
-  readonly site: ResolvedSite
-  readonly store: ContentStore
+  readonly site: AuditSite
+  readonly store: Pick<ContentStore, 'runDueActivations'>
   readonly clock: Clock
+  readonly activators: () => Promise<readonly string[]>
   readonly log: (entry: object) => void
   readonly audit?: (actor: AuditActor, requestId: string) => AuditLog
 }): Promise<number> {
   const { site, log } = input
-  const runs = await input.store.runDueActivations(site.key, input.clock.now().toISOString())
+  const runs = await input.store.runDueActivations(
+    site.key,
+    input.clock.now().toISOString(),
+    await input.activators(),
+  )
   for (const run of runs) {
     const requestId = `cron_${crypto.randomUUID()}`
     await input.audit?.(systemActor(run.actor.userId), requestId).write(site, {

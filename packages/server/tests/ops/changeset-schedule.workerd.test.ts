@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { AuditLog } from '../../src/audit/log.ts'
 import { runDueActivations } from '../../src/schedule/run.ts'
+import { activatorsOf } from '../../src/schedule/standing.ts'
 import { SiteStore } from '../../src/site/object.ts'
 import { routed } from '../support/store.ts'
 import { newHelp } from './help.ts'
@@ -40,6 +41,15 @@ const alarmOf = (site: string) =>
   runInDurableObject(env.SITES.get(env.SITES.idFromName(site)), (_: SiteStore, state) =>
     state.storage.getAlarm(),
   )
+
+const alarmAudit = async (changeset: string) =>
+  (
+    await env.DB.prepare(
+      'SELECT action, outcome, error_code AS errorCode FROM audit_log WHERE target_id = ?1',
+    )
+      .bind(changeset)
+      .all<{ action: string; outcome: string; errorCode: string | null }>()
+  ).results
 
 const restarted = (site: string) =>
   runInDurableObject(env.SITES.get(env.SITES.idFromName(site)), (_: SiteStore, state) =>
@@ -89,6 +99,7 @@ async function scheduled(label: string) {
       site: world.tenant.site,
       store: world.plain,
       clock: world.time.clock,
+      activators: () => activatorsOf(env.DB, world.tenant.key),
       log: () => undefined,
       audit,
     })
@@ -155,6 +166,9 @@ describe('a scheduled activation of a ChangeSet', () => {
     const ran = await cron()
 
     expect(ran).toBe(ON_SITE ? 0 : 1)
+    expect(await alarmAudit(id)).toEqual(
+      ON_SITE ? [{ action: 'schedule.activate', outcome: 'ok', errorCode: null }] : [],
+    )
     expect((await world.writer.getChangeset({ id })).changeset?.status).toBe('activated')
     expect(await jobsOf(site)).toEqual([{ state: 'done', run_at: AT, failure: null, done: 1 }])
     expect(await releasesOf(site)).toBe('genesis,changeset')
@@ -228,18 +242,47 @@ describe('a scheduled activation of a ChangeSet', () => {
     expect(await releasesOf(site)).toBe('')
   })
 
-  it('fails when the ChangeSet was abandoned before its time', async () => {
-    const { world, id, site, generation, cron } = await scheduled('schedule-abandoned')
-    await world.approver.activateChangeset({ id, generation, publishAt: AT })
+  it('is cancelled, with its alarm, when its ChangeSet is abandoned', async () => {
+    const { world, id, site, generation } = await scheduled('schedule-abandoned')
+    await world.approver.activateChangeset({ id, generation, publishAt: FAR })
+
     await world.writer.abandonChangeset({ id })
+
+    expect(await jobsOf(site)).toEqual([
+      { state: 'cancelled', run_at: FAR, failure: null, done: 0 },
+    ])
+    expect([(await world.writer.getChangeset({ id })).scheduled, await alarmOf(site)]).toEqual([
+      null,
+      null,
+    ])
+  })
+
+  it('fails as forbidden when who scheduled it may no longer activate on the site', async () => {
+    const { world, id, site, generation, cron, audited } = await scheduled('schedule-forbidden')
+    await world.approver.activateChangeset({ id, generation, publishAt: AT })
+    const job = (await world.writer.getChangeset({ id })).scheduled?.id ?? ''
+    const [owner] = await rows<{ actor_user_id: string }>(
+      site,
+      `SELECT actor_user_id FROM activation_jobs WHERE site_id = ?1 AND id = '${job}'`,
+    )
+    await env.DB.prepare("UPDATE members SET role = 'author' WHERE site_id = ?1 AND user_id = ?2")
+      .bind(site, owner?.actor_user_id ?? '')
+      .run()
     world.time.set(AFTER)
 
+    await restarted(site)
     await cron()
 
     expect(await jobsOf(site)).toEqual([
-      { state: 'failed', run_at: AT, failure: 'not_open', done: 0 },
+      { state: 'failed', run_at: AT, failure: 'forbidden', done: 0 },
     ])
-    expect(await releasesOf(site)).toBe('')
+    expect([
+      (await world.writer.getChangeset({ id })).changeset?.status,
+      await releasesOf(site),
+    ]).toEqual(['open', ''])
+    expect([...audited, ...(await alarmAudit(id))]).toEqual([
+      { action: 'schedule.activate', outcome: 'failed', errorCode: 'forbidden' },
+    ])
   })
 
   it('writes nothing for a job cancelled after the run picked it', async () => {

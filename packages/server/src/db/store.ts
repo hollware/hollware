@@ -85,7 +85,8 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     scheduledActivation: (site, changeset) =>
       activationJobs.scheduledActivation(database, site, changeset),
     nextActivationAt: (site) => activationJobs.nextActivationAt(database, site),
-    runDueActivations: (site, now) => activationJobs.runDueActivations(database, clock, site, now),
+    runDueActivations: (site, now, activators) =>
+      activationJobs.runDueActivations(database, clock, site, now, activators),
     findChangesetReview: (site, id) => changesetReviews.findChangesetReview(database, site, id),
     pendingChangesetReview: (site, changeset) =>
       changesetReviews.pendingChangesetReview(database, site, changeset),

@@ -122,6 +122,7 @@ export async function runDueActivations(
   clock: Clock,
   site: string,
   now: string,
+  activators: readonly string[],
 ): Promise<ActivationJobRun[]> {
   const jobs = await db
     .select()
@@ -133,10 +134,16 @@ export async function runDueActivations(
     const actor = actorOf(job)
     const planned: Omit<ActivationWrite, 'actor'> = JSON.parse(job.write)
     const write: ActivationWrite = { ...planned, actor, job: job.id }
-    const answer = await activateChangeset(db, clock, site, write)
-    const release = answer.outcome === 'activated' ? answer.release.id : null
+    const answer = activators.includes(actor.userId)
+      ? await activateChangeset(db, clock, site, write)
+      : null
+    const release = answer?.outcome === 'activated' ? answer.release.id : null
     const failure =
-      answer.outcome === 'activated' ? null : await failureOf(db, site, write, answer.outcome)
+      answer === null
+        ? 'forbidden'
+        : answer.outcome === 'activated'
+          ? null
+          : await failureOf(db, site, write, answer.outcome)
     const marked = await db
       .update(activationJobs)
       .set(
@@ -152,7 +159,7 @@ export async function runDueActivations(
         ),
       )
       .returning({ id: activationJobs.id })
-    const ran = answer.outcome === 'activated' && !answer.replayed
+    const ran = answer?.outcome === 'activated' && !answer.replayed
     if (marked.length > 0 || ran) {
       runs.push({
         id: job.id,

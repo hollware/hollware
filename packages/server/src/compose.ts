@@ -35,7 +35,7 @@ import {
 } from './rpc/index.ts'
 import { backupBucketOf, backUpSite } from './backup/run.ts'
 import { reparseRevisions } from './derived/reparse.ts'
-import { scopesNow } from './schedule/standing.ts'
+import { activatorsOf, scopesNow } from './schedule/standing.ts'
 import { runDueActivations, runDueSchedules, runDueUnpublishes } from './schedule/run.ts'
 import { semanticOfEnv } from './semantic/cloudflare.ts'
 import { healVectors, refreshRelated } from './semantic/index-entry.ts'
@@ -204,7 +204,12 @@ export function createHollwareWith(
         })
         if (work.schedules) await runDueSchedules(due)
         if (work.unpublishes) await runDueUnpublishes(due)
-        const activated = work.activations && (await runDueActivations(due)) > 0
+        const activated =
+          work.activations &&
+          (await runDueActivations({
+            ...due,
+            activators: () => activatorsOf(env.DB, site.key),
+          })) > 0
         const published = work.schedules || work.unpublishes || activated
         await dropExpiredLines(env.DB, site, clock.now())
         const media = mediaOfEnv(env, content)

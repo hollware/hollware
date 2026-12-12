@@ -832,8 +832,15 @@ export interface ContentStore {
   scheduledActivation(site: string, changeset: string): Promise<ScheduledActivation | null>
   /** When the next scheduled activation of the site is due, or `null`. */
   nextActivationAt(site: string): Promise<string | null>
-  /** Runs the activations due at `now`: each is written whole, or fails with why. */
-  runDueActivations(site: string, now: string): Promise<readonly ActivationJobRun[]>
+  /**
+   * Runs the activations due at `now`: each is written whole, or fails with why. A job scheduled by
+   * someone who is not among `activators` now fails as `forbidden`.
+   */
+  runDueActivations(
+    site: string,
+    now: string,
+    activators: readonly string[],
+  ): Promise<readonly ActivationJobRun[]>
   /** Abandons a ChangeSet that is open; `null` when there is no open one with that id. */
   abandonChangeset(site: string, id: string): Promise<StoredChangeset | null>
   /** A review of a ChangeSet by its id, or `null`. */

@@ -2018,7 +2018,7 @@ export const THREATS: readonly Threat[] = [
     threat:
       "A scheduled activation is lost when the Worker or the site's object restarts, runs twice when its alarm and the cron meet, or runs over what changed on the site since it was scheduled",
     mitigation:
-      "The job lives only in the site's store, planned whole and in the name of the person with a passkey who scheduled it; the object's alarm runs it and the cron runs any due job the alarm missed; both run it through the one guarded batch that marks the job done while it is still scheduled and writes its receipt, so a second run writes nothing, and a job whose ChangeSet or site moved since ends failed with why",
+      "The job lives only in the site's store, planned whole and in the name of the person with a passkey who scheduled it; the object's alarm runs it and the cron runs any due job the alarm missed; both run it through the one guarded batch that marks the job done while it is still scheduled and writes its receipt, so a second run writes nothing; a job whose ChangeSet or site moved since, or whose person may no longer activate on the site, ends failed with why, and abandoning its ChangeSet cancels it",
     guards: [
       {
         file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
@@ -2039,6 +2039,14 @@ export const THREATS: readonly Threat[] = [
       {
         file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
         test: 'marks its job done in the write that puts it live',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
+        test: 'fails as forbidden when who scheduled it may no longer activate on the site',
+      },
+      {
+        file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',
+        test: 'is cancelled, with its alarm, when its ChangeSet is abandoned',
       },
       {
         file: 'packages/server/tests/ops/changeset-schedule.workerd.test.ts',

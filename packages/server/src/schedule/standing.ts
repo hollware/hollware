@@ -1,5 +1,5 @@
 import type { Scope } from '@hollware/core'
-import { effectiveScopes } from '../auth/roles.ts'
+import { effectiveScopes, ROLE_SCOPES, ROLES } from '../auth/roles.ts'
 import { hasExpired, parseTokenScopes } from '../auth/token.ts'
 import type { Actor } from '../ports.ts'
 
@@ -59,4 +59,15 @@ async function grantScopes(
     cursor = page.list_complete ? undefined : page.cursor
   } while (cursor !== undefined)
   return parseTokenScopes(JSON.stringify([...scopes]))
+}
+
+const ACTIVATING = ROLES.filter((role) => ROLE_SCOPES[role].includes('content:publish'))
+
+export async function activatorsOf(db: D1Database, site: string): Promise<readonly string[]> {
+  const roles = ACTIVATING.map((_, index) => `?${String(index + 2)}`).join(', ')
+  const { results } = await db
+    .prepare(`SELECT user_id FROM members WHERE site_id = ?1 AND role IN (${roles})`)
+    .bind(site, ...ACTIVATING)
+    .all<{ user_id: string }>()
+  return results.map((member) => member.user_id)
 }
