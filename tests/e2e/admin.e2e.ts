@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { expect, test, type Page } from '@playwright/test'
 import manifest from '../../packages/server/package.json' with { type: 'json' }
+import { connectAgent } from '../acceptance/v0.1/support/agent.ts'
 import {
   entryAction,
   expectAccessible,
@@ -1028,6 +1029,110 @@ test('the owner nests the pages of a help center, and moves them in the tree wit
     targetPosition: { x: 80, y: 2 },
   })
   await expect.poll(order).toEqual(['1 Pagos', '1 Facturación', '2 Tarjetas'])
+})
+
+test('the owner reviews a ChangeSet an agent wrote, approves it with their passkey, puts it live and goes back', async () => {
+  await owner.goto('/admin/settings/tokens')
+  await owner.getByRole('textbox', { name: 'Label', exact: true }).fill('changeset agent')
+  await owner.getByRole('button', { name: 'Make a token' }).click()
+  const secret = ((await owner.getByText(/^hw_pat_/).textContent()) ?? '').trim()
+  const agent = await connectAgent(target().url, secret, { era: '2026' })
+  try {
+    const opened = await agent.call('create_changeset', { title: 'Summer campaign' })
+    const id = String(Reflect.get(Object(opened.output['changeset']), 'id'))
+    const draft = await agent.call('create_draft', {
+      collection: 'blog',
+      locale: 'en',
+      slug: 'summer-campaign',
+      markdown: post('Summer campaign', 'summer-campaign'),
+      changeset: id,
+    })
+    expect(draft.output['outcome']).toBe('saved')
+    const asked = await agent.call('request_review', { changeset: id })
+    expect(asked.output['outcome']).toBe('pending_review')
+
+    await owner.goto('/admin/changesets')
+    await expect(owner.getByRole('heading', { name: 'ChangeSets', level: 1 })).toBeVisible()
+    const row = owner.getByRole('link', { name: /Summer campaign/ })
+    await expect(row).toContainText('1 entry')
+    await expect(row).toContainText('Waits for review')
+    await expect(row).toContainText('opened by You')
+    await expectAccessible(owner)
+    await row.click()
+
+    const changeset = owner.getByRole('article', { name: 'The ChangeSet' })
+    await expect(
+      changeset.getByRole('heading', { name: 'Summer campaign', level: 2 }),
+    ).toBeVisible()
+    await expect(changeset.getByText(/^Generation \d+ · [0-9a-f]{12}$/)).toBeVisible()
+    await expect(changeset.getByText(/^Waits for review, asked by You/)).toBeVisible()
+    const item = changeset.getByRole('article', { name: 'Summer campaign' })
+    await expect(item.getByText('Creates it')).toBeVisible()
+    await expect(
+      item.getByText(/^On the left what the site publishes \(nothing yet\)/),
+    ).toBeVisible()
+    await expectAccessible(owner)
+    await shot(owner, 'changeset')
+
+    await changeset.getByRole('button', { name: 'Approve' }).click()
+    await expect(owner.getByText('Approved: it may go live now').first()).toBeVisible()
+    await expect(changeset.getByText(/Approved by You, .*, at generation \d+\.$/)).toBeVisible()
+
+    await changeset.getByRole('button', { name: 'Put it live at a time' }).click()
+    const later = owner.getByRole('dialog', { name: 'Put it live at a time' })
+    await expect(later.getByLabel('When')).toHaveValue(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+    await expectAccessible(owner)
+    await later.getByRole('button', { name: 'Put it live at a time' }).click()
+    await expect(changeset.getByText(/Goes live /)).toBeVisible()
+    await changeset.getByRole('button', { name: 'Cancel its time' }).click()
+    await expect(owner.getByText('Its time was cancelled').first()).toBeVisible()
+    await expect(changeset.getByText(/Goes live /)).toHaveCount(0)
+
+    await changeset.getByRole('button', { name: 'Put it live now' }).click()
+    await expect(owner.getByText('Live: the site has it now').first()).toBeVisible()
+    await expect(changeset.getByText(/^Went live /)).toBeVisible()
+    const live = await agent.call('get_entry', {
+      collection: 'blog',
+      locale: 'en',
+      slug: 'summer-campaign',
+      published: true,
+    })
+    expect(live.output['outcome']).toBe('ok')
+
+    await owner.goto('/admin/changesets')
+    const releases = owner.getByRole('region', { name: 'Releases' })
+    const current = releases.getByRole('listitem').filter({ hasText: 'A ChangeSet went live' })
+    await expect(current).toContainText('Live')
+    await current.getByRole('button', { name: 'What it changed' }).click()
+    await expect(
+      current.getByText('Summer campaign · blog/en/summer-campaign', { exact: true }),
+    ).toBeVisible()
+    await expectAccessible(owner)
+
+    const before = releases.getByRole('listitem').filter({ hasText: 'Before the first ChangeSet' })
+    await before.getByRole('button', { name: 'Go back to it' }).click()
+    const back = owner.getByRole('dialog', { name: /^Go back to the release of / })
+    await expect(back.getByText('It undoes this release:')).toBeVisible()
+    await expect(back.getByText(/^A ChangeSet went live · /)).toBeVisible()
+    await expect(
+      back.getByText('Summer campaign · blog/en/summer-campaign', { exact: true }),
+    ).toBeVisible()
+    await expectAccessible(owner)
+    await back.getByRole('button', { name: 'Go back to it' }).click()
+    await expect(owner.getByText('Back: 1 page went back').first()).toBeVisible()
+    await expect(
+      releases.getByRole('listitem').filter({ hasText: 'Went back' }).first(),
+    ).toContainText('Live')
+    const gone = await agent.call('get_entry', {
+      collection: 'blog',
+      locale: 'en',
+      slug: 'summer-campaign',
+      published: true,
+    })
+    expect(gone.output['outcome']).toBe('not_found')
+  } finally {
+    await agent.close()
+  }
 })
 
 test('the owner switches the admin to Spanish from the person menu, and it stays Spanish', async () => {

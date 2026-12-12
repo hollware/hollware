@@ -34,7 +34,13 @@ export const getRelease: OperationHandler<'get_release'> = async (input, context
   return {
     outcome: 'ok',
     release: shown(found.release, await currentOf(context)),
-    changes: found.changes.map(({ subject, id, entryId }) => ({ subject, id, entryId })),
+    changes: found.changes.map(({ subject, id, entryId, path, entry }) => ({
+      subject,
+      id,
+      entryId,
+      path,
+      entry,
+    })),
   }
 }
 

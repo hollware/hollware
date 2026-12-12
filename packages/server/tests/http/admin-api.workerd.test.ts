@@ -38,8 +38,18 @@ describe("the admin's own routes", () => {
       site: SITE_KEY,
       scopes: ['content:read', 'content:write', 'review:read', 'review:comment'],
       sites: [{ site: SITE_KEY, role: 'author' }],
+      passkey: true,
     })
     expect(tokens.status).toBe(403)
+  })
+
+  it('say whether the person signed in with a passkey, which the buttons of a ChangeSet need', async () => {
+    const worker = boot()
+    const federated = await adminPerson(worker, 'owner', [], false)
+
+    const me = await call(worker, federated.access, '/v1/admin/me')
+
+    expect(await me.json()).toMatchObject({ passkey: false })
   })
 
   it('tell anyone signed in the version installed, and a newer one npm has', async () => {

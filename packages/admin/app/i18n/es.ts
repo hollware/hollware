@@ -479,26 +479,108 @@ export const es: Messages = {
     help: 'Grupos de cambios al sitio que se ven, se aprueban y salen en vivo juntos.',
     newTitle: 'Para qué es',
     open: 'Abrir un ChangeSet',
-    none: 'No hay ningún ChangeSet abierto.',
+    none: (status: 'open' | 'abandoned' | 'activated') =>
+      status === 'open'
+        ? 'No hay ningún ChangeSet abierto.'
+        : status === 'activated'
+          ? 'Ningún ChangeSet salió en vivo todavía.'
+          : 'No se abandonó ningún ChangeSet.',
+    shown: 'Qué ChangeSets',
+    all: 'Todos los ChangeSets',
     details: 'El ChangeSet',
     missing: 'Este sitio no tiene ese ChangeSet.',
     status: { open: 'Abierto', abandoned: 'Abandonado', activated: 'En vivo' },
-    openedAt: (at: string) => `abierto el ${at}`,
+    openedBy: (who: string, at: string) => `abierto por ${who}, el ${at}`,
     abandonedAt: (at: string) => `Abandonado el ${at}: nada de él llegó al sitio.`,
+    entries: (count: number) => (count === 1 ? '1 entrada' : `${String(count)} entradas`),
+    generation: (generation: number, hash: string) =>
+      `Generación ${String(generation)} · ${hash.slice(0, 12)}`,
+    base: (release: string | null, seq: number) =>
+      release === null
+        ? `Leído contra el sitio antes de su primera versión, ${seq === 1 ? 'tras 1 cambio' : `tras ${String(seq)} cambios`}.`
+        : `Leído contra la versión ${release}, ${seq === 1 ? 'tras 1 cambio' : `tras ${String(seq)} cambios`}.`,
+    items: 'Qué cambia',
+    noItems:
+      'Todavía no cambia nada: un agente escribe en él con create_draft y update_draft y su changeset.',
+    change: {
+      created: 'La crea',
+      edited: 'La edita',
+      moved: 'La mueve',
+      unpublished: 'La saca del sitio',
+    },
+    movedFrom: (path: string) => `En el sitio está en ${path}`,
+    sides: (live: boolean) =>
+      `A la izquierda lo que publica el sitio (${live ? 'la revisión publicada' : 'nada todavía'}), a la derecha lo que le da el ChangeSet.`,
+    keepsMarkdown: 'Su Markdown queda como lo tiene el sitio.',
+    review: 'Revisión',
+    noReview: 'Nadie pidió una revisión todavía.',
+    pending: (who: string, at: string) => `Espera revisión, pedida por ${who}, el ${at}.`,
+    approved: (who: string, at: string, generation: number) =>
+      `Aprobado por ${who}, el ${at}, en la generación ${String(generation)}.`,
+    approvalVoid: {
+      changed: 'Cambió después de aprobarse: pide una revisión de nuevo.',
+      production_moved: 'El sitio cambió después de aprobarse: pide una revisión de nuevo.',
+    },
+    approvedState: { valid: 'Aprobado', void: 'Aprobación sin efecto' },
+    waits: 'Espera revisión',
+    goesLive: (at: string) => `Sale en vivo el ${at}`,
     preview: 'Ver el sitio con él',
     openPreview: 'Abrir la vista previa: el enlace abre una vez, dentro de 15 minutos',
     notPreviewed: 'No se creó el enlace de vista previa',
+    actions: 'Qué puedes hacer',
+    action: {
+      requestReview: 'Pedir una revisión',
+      approve: 'Aprobar',
+      requestChanges: 'Pedir cambios',
+      activate: 'Ponerlo en vivo ahora',
+      schedule: 'Ponerlo en vivo a una hora',
+      cancelSchedule: 'Cancelar su hora',
+      abandon: 'Abandonar',
+    },
+    off: {
+      scope: 'Tu rol no te deja hacerlo.',
+      passkey:
+        'Solo una persona que entró con una llave de acceso aprueba y pone en vivo un ChangeSet: cierra sesión y vuelve a entrar con tu llave de acceso.',
+      empty: 'Todavía no cambia nada.',
+      void: 'Su aprobación ya no vale: pide una revisión de nuevo.',
+    },
+    when: 'Cuándo',
+    whenHelp: 'En tu zona horaria. Sale en vivo dentro del minuto, si nada se movió antes.',
+    whenPast: 'Elige una hora que no haya pasado.',
+    scheduleTitle: 'Ponerlo en vivo a una hora',
+    note: 'Una nota para quien lo escribió',
+    noteLabel: 'Qué cambiar',
+    reviewAsked: 'Enviado a revisión',
+    notAsked: 'No se pidió la revisión',
+    asked: {
+      pending_review: 'Enviado a revisión',
+      blocked: 'Una entrada suya rompe un contrato: corrígela primero.',
+      needs_acknowledgement:
+        'Una entrada suya tiene advertencias: un agente las acepta al pedirla.',
+      conflict: 'Cambió mientras tanto, o ya espera una revisión.',
+      not_found: 'Este sitio no tiene ese ChangeSet.',
+    },
+    approvedToast: 'Aprobado: ya puede salir en vivo',
+    notApproved: 'No se aprobó',
+    decision: {
+      conflict: 'Cambió desde que se pidió la revisión: pídela de nuevo.',
+      not_pending: 'La revisión ya no estaba pendiente.',
+      not_found: 'No existe esa revisión.',
+    },
+    changesAsked: 'Devuelto con la nota',
+    notSentBack: 'No se devolvió',
     abandon: 'Abandonar',
     abandoned: 'Abandonado: nada de él llega al sitio',
     notOpen: 'Ya no estaba abierto',
     notOpened: 'No se abrió el ChangeSet',
     notAbandoned: 'No se abandonó el ChangeSet',
-    activate: 'Ponerlo en vivo',
     activatedAt: (at: string) => `Salió en vivo el ${at}.`,
     activated: (replaced: number) =>
       replaced === 0
         ? 'En vivo: el sitio ya lo tiene'
         : `En vivo: el sitio ya lo tiene, sobre ${String(replaced)} borradores más nuevos del sitio`,
+    scheduled: (at: string) => `Sale en vivo el ${at}`,
+    cancelled: 'Se canceló su hora',
     notActivated: 'No salió en vivo',
     activation: {
       not_found: 'Este sitio no tiene ese ChangeSet.',
@@ -513,15 +595,29 @@ export const es: Messages = {
       cancelled: 'Se canceló su hora de salir en vivo.',
     },
     releases: 'Versiones publicadas',
+    live: 'En vivo',
     releaseKind: {
       genesis: 'Antes del primer ChangeSet',
       changeset: 'Un ChangeSet salió en vivo',
       rollback: 'Se volvió atrás',
     },
     whatChanged: 'Qué cambió',
-    releaseChanges: (count: number) => `Cambió ${String(count)} cosas del sitio.`,
+    changedNothing: 'No cambió nada del sitio.',
+    changed: {
+      entry: (name: string, at: string) => `${name} · ${at}`,
+      gone: (name: string, _at: string) => `${name}, borrada para siempre`,
+      redirect: (from: string, to: string) => `Redirección ${from} → ${to}`,
+    },
     goBack: 'Volver a esta',
-    rolledBack: (count: number) => `Listo: ${String(count)} páginas volvieron atrás`,
+    goBackTitle: (at: string) => `¿Volver a la versión del ${at}?`,
+    goBackUndoes: (count: number) =>
+      count === 1 ? 'Deshace esta versión:' : `Deshace estas ${String(count)} versiones:`,
+    goBackBody:
+      'Las páginas publicadas fuera de un ChangeSet desde entonces también vuelven atrás, y los borradores quedan como están.',
+    rolledBack: (count: number) =>
+      count === 1
+        ? 'Listo: 1 página volvió atrás'
+        : `Listo: ${String(count)} páginas volvieron atrás`,
     notRolledBack: 'El sitio no volvió atrás',
     rollback: {
       unchanged: 'Nada cambió desde entonces.',

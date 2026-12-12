@@ -3,12 +3,20 @@ import { useQuery } from '@pinia/colada'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import ChangesetDetail from '../components/ChangesetDetail.vue'
+import ChangesetRow from '../components/ChangesetRow.vue'
 import Page from '../components/Page.vue'
-import { ApiError } from '../lib/api.ts'
+import ReleaseChanges from '../components/ReleaseChanges.vue'
+import { ApiError, type Output } from '../lib/api.ts'
+import { undoneBy } from '../lib/changesets.ts'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { can, me } from '../lib/me.ts'
-import { operation } from '../lib/queries.ts'
+import { personName } from '../lib/people.ts'
+import { admin, operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
+
+type Release = Output<'list_releases'>['releases'][number]
+type Status = 'open' | 'activated' | 'abandoned'
 
 const m = useMessages()
 const toast = useToast()
@@ -16,18 +24,33 @@ const route = useRoute()
 const router = useRouter()
 const title = ref('')
 const busy = ref(false)
+const status = ref<Status>('open')
 const writes = computed(() => can(me.value, 'content:write'))
 const publishes = computed(() => can(me.value, 'content:publish'))
-const openQuery = useQuery(operation('list_changesets', { status: 'open', limit: 100 }))
-const open = computed(() => openQuery.data.value?.changesets ?? null)
+const listQuery = useQuery(() => operation('list_changesets', { status: status.value, limit: 100 }))
+const listed = computed(() => listQuery.data.value?.changesets ?? null)
 const chosenId = computed(() => (typeof route.query['id'] === 'string' ? route.query['id'] : null))
-const chosenQuery = useQuery(() => ({
-  ...operation('get_changeset', { id: chosenId.value ?? '' }),
-  enabled: chosenId.value !== null,
-}))
-const chosen = computed(() => (chosenId.value === null ? null : (chosenQuery.data.value ?? null)))
 const releasesQuery = useQuery(operation('list_releases', { limit: 20 }))
 const releases = computed(() => releasesQuery.data.value?.releases ?? [])
+const peopleQuery = useQuery(() => ({
+  ...admin<{ people: { id: string; name: string | null }[] }>('people'),
+  enabled: can(me.value, 'schema:admin'),
+}))
+const names = computed(
+  () => new Map((peopleQuery.data.value?.people ?? []).map((person) => [person.id, person.name])),
+)
+
+function nameOf(id: string): string {
+  if (id === me.value?.user?.id) return m.value.person.you
+  return personName(id, names.value.get(id) ?? null, m.value.people.formerPerson)
+}
+
+const statuses = computed(() =>
+  (['open', 'activated', 'abandoned'] as const).map((value) => ({
+    value,
+    label: m.value.changesets.status[value],
+  })),
+)
 
 function report(error: unknown, heading: string) {
   const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
@@ -40,7 +63,6 @@ async function create() {
   try {
     const answer = await api.call('create_changeset', { title: title.value })
     title.value = ''
-    await openQuery.refetch()
     await router.push({ query: { id: answer.changeset.id } })
   } catch (error) {
     report(error, m.value.changesets.notOpened)
@@ -49,62 +71,25 @@ async function create() {
   }
 }
 
-const previewUrl = ref<string | null>(null)
+const shownChanges = ref<string | null>(null)
 
-async function preview(id: string) {
-  busy.value = true
-  previewUrl.value = null
-  try {
-    const answer = await api.call('preview_changeset', { id })
-    if (answer.url === undefined) {
-      toast.add({ title: m.value.changesets.notOpen, color: 'warning' })
-      return
-    }
-    previewUrl.value = answer.url
-  } catch (error) {
-    report(error, m.value.changesets.notPreviewed)
-  } finally {
-    busy.value = false
-  }
-}
+const going = ref<Release | null>(null)
+const goingOpen = computed({
+  get: () => going.value !== null,
+  set: (open: boolean) => {
+    if (!open) going.value = null
+  },
+})
+const undone = computed(() =>
+  going.value === null ? [] : undoneBy(releases.value, going.value.id),
+)
 
-async function activate(id: string, generation: number) {
+async function rollback() {
+  const target = going.value
+  if (target === null) return
   busy.value = true
   try {
-    const answer = await api.call('activate_changeset', { id, generation })
-    if (answer.outcome === 'activated') {
-      toast.add({
-        title: m.value.changesets.activated(answer.replacedDrafts?.length ?? 0),
-        color: 'success',
-      })
-    } else {
-      toast.add({
-        title: m.value.changesets.notActivated,
-        description: m.value.changesets.activation[answer.outcome],
-        color: 'warning',
-      })
-    }
-    await Promise.all([openQuery.refetch(), chosenQuery.refetch()])
-  } catch (error) {
-    report(error, m.value.changesets.notActivated)
-  } finally {
-    busy.value = false
-  }
-}
-
-async function changesOf(id: string) {
-  try {
-    const answer = await api.call('get_release', { id })
-    toast.add({ title: m.value.changesets.releaseChanges(answer.changes?.length ?? 0) })
-  } catch (error) {
-    report(error, m.value.changesets.notRolledBack)
-  }
-}
-
-async function rollback(id: string) {
-  busy.value = true
-  try {
-    const answer = await api.call('rollback_release', { id })
+    const answer = await api.call('rollback_release', { id: target.id })
     toast.add({
       title:
         answer.outcome === 'rolled_back'
@@ -115,7 +100,7 @@ async function rollback(id: string) {
         : { description: m.value.changesets.rollback[answer.outcome] }),
       color: answer.outcome === 'rolled_back' ? 'success' : 'warning',
     })
-    await releasesQuery.refetch()
+    going.value = null
   } catch (error) {
     report(error, m.value.changesets.notRolledBack)
   } finally {
@@ -123,144 +108,120 @@ async function rollback(id: string) {
   }
 }
 
-async function abandon(id: string) {
-  busy.value = true
-  try {
-    const answer = await api.call('abandon_changeset', { id })
-    toast.add({
-      title:
-        answer.outcome === 'abandoned' ? m.value.changesets.abandoned : m.value.changesets.notOpen,
-      color: answer.outcome === 'abandoned' ? 'success' : 'warning',
-    })
-    await Promise.all([openQuery.refetch(), chosenQuery.refetch()])
-  } catch (error) {
-    report(error, m.value.changesets.notAbandoned)
-  } finally {
-    busy.value = false
-  }
+function releaseLabel(release: Release): string {
+  return `${m.value.changesets.releaseKind[release.kind]} · ${formatDateTime(release.createdAt)}`
 }
 </script>
 
 <template>
   <Page :title="m.changesets.title" :description="m.changesets.help">
-    <div class="max-w-2xl space-y-6">
-      <form v-if="writes" class="flex items-end gap-2" @submit.prevent="create">
-        <UFormField :label="m.changesets.newTitle" class="flex-1">
-          <UInput v-model="title" class="w-full" maxlength="200" />
-        </UFormField>
-        <UButton
-          type="submit"
-          :label="m.changesets.open"
-          icon="i-lucide-plus"
-          :loading="busy"
-          :disabled="title.trim() === ''"
-        />
-      </form>
-      <section
-        v-if="chosen !== null"
-        class="space-y-2 rounded-lg border border-default p-4"
-        :aria-label="m.changesets.details"
-      >
-        <p v-if="chosen.changeset === undefined" class="text-sm text-muted">
-          {{ m.changesets.missing }}
-        </p>
-        <template v-else>
-          <h2 class="font-semibold">{{ chosen.changeset.title }}</h2>
-          <p class="text-sm text-muted">
-            {{ m.changesets.status[chosen.changeset.status] }} ·
-            {{ m.changesets.openedAt(formatDateTime(chosen.changeset.createdAt)) }}
-          </p>
-          <p v-if="chosen.changeset.abandonedAt !== null" class="text-sm text-muted">
-            {{ m.changesets.abandonedAt(formatDateTime(chosen.changeset.abandonedAt)) }}
-          </p>
-          <p v-if="chosen.changeset.activatedAt !== null" class="text-sm text-muted">
-            {{ m.changesets.activatedAt(formatDateTime(chosen.changeset.activatedAt)) }}
-          </p>
+    <div class="max-w-3xl space-y-8">
+      <template v-if="chosenId !== null">
+        <RouterLink :to="{ query: {} }" class="text-sm text-primary underline">
+          {{ m.changesets.all }}
+        </RouterLink>
+        <ChangesetDetail :id="chosenId" :name-of="nameOf" />
+      </template>
+      <template v-else>
+        <form v-if="writes" class="flex items-end gap-2" @submit.prevent="create">
+          <UFormField :label="m.changesets.newTitle" class="flex-1">
+            <UInput v-model="title" class="w-full" maxlength="200" />
+          </UFormField>
           <UButton
-            v-if="
-              publishes && chosen.changeset.status === 'open' && chosen.approval?.status === 'valid'
-            "
-            :label="m.changesets.activate"
-            icon="i-lucide-rocket"
+            type="submit"
+            :label="m.changesets.open"
+            icon="i-lucide-plus"
             :loading="busy"
-            @click="activate(chosen.changeset.id, chosen.changeset.generation)"
+            :disabled="title.trim() === ''"
           />
-          <div v-if="chosen.changeset.status === 'open'" class="flex flex-wrap items-center gap-2">
-            <UButton
-              :label="m.changesets.preview"
-              icon="i-lucide-eye"
-              variant="soft"
-              :loading="busy"
-              @click="preview(chosen.changeset.id)"
-            />
-            <a
-              v-if="previewUrl !== null"
-              :href="previewUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-sm text-primary underline"
-              @click="previewUrl = null"
-            >
-              {{ m.changesets.openPreview }}
-            </a>
-          </div>
-          <UButton
-            v-if="writes && chosen.changeset.status === 'open'"
-            :label="m.changesets.abandon"
-            icon="i-lucide-trash-2"
-            color="error"
-            variant="soft"
-            :loading="busy"
-            @click="abandon(chosen.changeset.id)"
+        </form>
+        <section class="space-y-3" :aria-label="m.changesets.title">
+          <URadioGroup
+            v-model="status"
+            :legend="m.changesets.shown"
+            :items="statuses"
+            orientation="horizontal"
+            variant="table"
+            size="sm"
           />
-        </template>
-      </section>
-      <p v-if="open === null" class="text-muted">{{ m.common.loading }}</p>
-      <p v-else-if="open.length === 0" class="text-sm text-muted">{{ m.changesets.none }}</p>
-      <ul v-else class="divide-y divide-default rounded-lg border border-default text-sm">
-        <li v-for="changeset in open" :key="changeset.id">
-          <RouterLink
-            :to="{ query: { id: changeset.id } }"
-            class="flex items-center justify-between gap-2 px-3 py-2 hover:bg-elevated"
-          >
-            <span>{{ changeset.title }}</span>
-            <span class="text-muted tabular-nums">{{ formatDateTime(changeset.createdAt) }}</span>
-          </RouterLink>
-        </li>
-      </ul>
-      <section v-if="releases.length > 0" class="space-y-2" :aria-label="m.changesets.releases">
-        <h2 class="font-semibold">{{ m.changesets.releases }}</h2>
-        <ul class="divide-y divide-default rounded-lg border border-default text-sm">
-          <li
-            v-for="release in releases"
-            :key="release.id"
-            class="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
-          >
-            <span>
-              {{ m.changesets.releaseKind[release.kind] }} ·
-              <span class="text-muted tabular-nums">{{ formatDateTime(release.createdAt) }}</span>
-              <UBadge v-if="release.current" :label="m.changesets.status.activated" class="ms-2" />
-            </span>
-            <span class="flex gap-2">
-              <UButton
-                :label="m.changesets.whatChanged"
-                variant="ghost"
-                size="xs"
-                @click="changesOf(release.id)"
-              />
-              <UButton
-                v-if="publishes && !release.current"
-                :label="m.changesets.goBack"
-                icon="i-lucide-undo-2"
-                variant="soft"
-                size="xs"
-                :loading="busy"
-                @click="rollback(release.id)"
-              />
-            </span>
-          </li>
-        </ul>
-      </section>
+          <p v-if="listed === null" class="text-muted">{{ m.common.loading }}</p>
+          <p v-else-if="listed.length === 0" class="text-sm text-muted">
+            {{ m.changesets.none(status) }}
+          </p>
+          <ul v-else class="divide-y divide-default rounded-lg border border-default text-sm">
+            <li v-for="changeset in listed" :key="changeset.id">
+              <ChangesetRow :changeset="changeset" :name-of="nameOf" />
+            </li>
+          </ul>
+        </section>
+        <section v-if="releases.length > 0" class="space-y-2" :aria-label="m.changesets.releases">
+          <h2 class="font-semibold">{{ m.changesets.releases }}</h2>
+          <ul class="divide-y divide-default rounded-lg border border-default text-sm">
+            <li v-for="release in releases" :key="release.id" class="space-y-2 px-3 py-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {{ releaseLabel(release) }}
+                  <span v-if="release.createdBy !== null" class="text-muted">
+                    · {{ nameOf(release.createdBy) }}
+                  </span>
+                  <UBadge v-if="release.current" :label="m.changesets.live" class="ms-2" />
+                </span>
+                <span class="flex gap-2">
+                  <UButton
+                    :label="m.changesets.whatChanged"
+                    variant="ghost"
+                    size="xs"
+                    :aria-expanded="shownChanges === release.id"
+                    @click="shownChanges = shownChanges === release.id ? null : release.id"
+                  />
+                  <UButton
+                    v-if="publishes && !release.current"
+                    :label="m.changesets.goBack"
+                    icon="i-lucide-undo-2"
+                    variant="soft"
+                    size="xs"
+                    :disabled="me?.passkey !== true"
+                    :title="me?.passkey === true ? undefined : m.changesets.off.passkey"
+                    @click="going = release"
+                  />
+                </span>
+              </div>
+              <ReleaseChanges v-if="shownChanges === release.id" :id="release.id" />
+            </li>
+          </ul>
+          <p v-if="publishes && me?.passkey !== true" class="text-sm text-muted">
+            {{ m.changesets.off.passkey }}
+          </p>
+        </section>
+      </template>
     </div>
+
+    <UModal
+      v-model:open="goingOpen"
+      :title="going === null ? '' : m.changesets.goBackTitle(formatDateTime(going.createdAt))"
+    >
+      <template #body>
+        <div class="space-y-2 text-sm">
+          <p>{{ m.changesets.goBackUndoes(undone.length) }}</p>
+          <ul class="list-disc ps-5">
+            <li v-for="release in undone" :key="release.id" class="space-y-1">
+              <p>{{ releaseLabel(release) }}</p>
+              <ReleaseChanges :id="release.id" />
+            </li>
+          </ul>
+          <p class="text-muted">{{ m.changesets.goBackBody }}</p>
+        </div>
+      </template>
+      <template #footer>
+        <UButton :label="m.common.cancel" variant="ghost" @click="going = null" />
+        <UButton
+          :label="m.changesets.goBack"
+          icon="i-lucide-undo-2"
+          color="error"
+          :loading="busy"
+          @click="rollback"
+        />
+      </template>
+    </UModal>
   </Page>
 </template>

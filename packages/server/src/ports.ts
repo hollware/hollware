@@ -484,6 +484,13 @@ export interface ProductionChange {
   readonly subject: 'entry' | 'redirect'
   readonly id: string
   readonly entryId: string
+  readonly path: string | null
+  readonly entry: {
+    readonly collection: string
+    readonly locale: string
+    readonly slugPath: string
+    readonly title: string | null
+  } | null
 }
 
 /** What production shows of an entry. */

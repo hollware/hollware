@@ -324,7 +324,14 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         const trash = trashed
           .filter((row) => owned.has(row.id))
           .map((row) => ({ site: row.id, deletedAt: row.deleted_at }))
-        return json({ user, site: person.site, scopes: person.scopes, sites, trash })
+        return json({
+          user,
+          site: person.site,
+          scopes: person.scopes,
+          passkey: person.passkey === true,
+          sites,
+          trash,
+        })
       },
       { anyone: true },
     ),
