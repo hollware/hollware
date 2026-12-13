@@ -1,27 +1,46 @@
 ---
-import { refusePreview } from '@hollware/astro'
+import { hollwareOutline, refusePreview } from '@hollware/astro'
 import HollwareContent from '@hollware/astro/HollwareContent.astro'
 import HollwareImage from '@hollware/astro/HollwareImage.astro'
 import { getLiveEntry } from 'astro:content'
+import { BLOG } from '../../blog.ts'
 import Callout from '../../components/Callout.astro'
 import Page from '../../layouts/Page.astro'
 
 const changeset = Astro.locals.hollwareChangeset
+const section = Astro.url.searchParams.get('section') ?? undefined
 
 const { entry, error } = await getLiveEntry('blog', {
   id: Astro.params.slug ?? '',
   changeset,
+  ...(section === undefined ? {} : { sections: [section] }),
 })
 if (error || !entry) {
   if (error) refusePreview(Astro.locals, error)
   return new Response('Not found', { status: 404 })
 }
+const contents = (await hollwareOutline(BLOG, entry.id, changeset) ?? []).filter(
+  (one) => one.heading !== null,
+)
 ---
 
 <Page title={String(entry.data['title'] ?? entry.id)}>
   <article>
     <h1>{String(entry.data['title'] ?? entry.id)}</h1>
     <HollwareImage entry={entry} field="cover" />
+    <nav aria-label="Contents">
+      <ol>
+        {
+          contents.map((one) => (
+            <li>
+              <a href={`?section=${one.id}`} aria-current={one.id === section ? 'page' : undefined}>
+                {one.heading}
+              </a>
+            </li>
+          ))
+        }
+      </ol>
+    </nav>
     <HollwareContent entry={entry} components={{ callout: Callout }} />
   </article>
 </Page>

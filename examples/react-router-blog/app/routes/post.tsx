@@ -1,12 +1,27 @@
-import { HollwareContent, previewHeaders } from '@hollware/react'
+import { HollwareContent, HollwareOutline, previewHeaders } from '@hollware/react'
 import { data, useLoaderData, type HeadersArgs, type LoaderFunctionArgs } from 'react-router'
 import { hollware } from '../hollware.server.ts'
 import { Callout } from '../callout.tsx'
 
+async function read(request: Request, slug: string, section: string | null) {
+  const reader = hollware.forRequest(request)
+  const outline = await reader.getEntry('blog', 'en', slug, { outline: true })
+  const sections = outline?.sections ?? []
+  if (section !== null && !sections.some(({ id }) => id === section)) return undefined
+  const answer = await reader.getEntry(
+    'blog',
+    'en',
+    slug,
+    section === null ? {} : { sections: [section] },
+  )
+  return answer === undefined ? undefined : { ...answer, sections }
+}
+
 export async function loader({ request, params }: LoaderFunctionArgs) {
+  const section = new URL(request.url).searchParams.get('section')
   let answer
   try {
-    answer = await hollware.forRequest(request).getEntry('blog', 'en', params['slug'] ?? '')
+    answer = await read(request, params['slug'] ?? '', section)
   } catch (error) {
     const headers = previewHeaders(request, error)
     if (!headers.has('set-cookie')) throw error
@@ -15,10 +30,13 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   if (answer === undefined) {
     throw data('Not found', { status: 404, headers: previewHeaders(request) })
   }
-  const { entry } = answer
+  const { entry, sections } = answer
   const { title } = entry.frontmatter
   const headers = answer.preview ? previewHeaders(request) : undefined
-  return data({ entry, title: typeof title === 'string' ? title : entry.slug }, { headers })
+  return data(
+    { entry, sections, section, title: typeof title === 'string' ? title : entry.slug },
+    { headers },
+  )
 }
 
 export function headers({ loaderHeaders }: HeadersArgs) {
@@ -30,10 +48,15 @@ export function meta({ loaderData }: { loaderData?: { title: string } }) {
 }
 
 export default function Post() {
-  const { entry, title } = useLoaderData<typeof loader>()
+  const { entry, sections, section, title } = useLoaderData<typeof loader>()
   return (
     <article>
       <h1>{title}</h1>
+      <HollwareOutline
+        sections={sections}
+        href={({ id }) => `?section=${id}`}
+        {...(section === null ? {} : { current: section })}
+      />
       <HollwareContent entry={entry} components={{ Callout }} />
     </article>
   )

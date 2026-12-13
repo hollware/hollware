@@ -13,6 +13,7 @@ import {
   seedOwnerToken,
 } from './support.ts'
 import { changesetPreviewSuite } from './changeset-preview.ts'
+import { sectionsSuite } from './sections.ts'
 import { createReactRouterHarness, REACT_ROUTER_WORKER, reactRouterFetch } from './workers.ts'
 
 const MANUAL = { redirect: 'manual' } as const
@@ -120,6 +121,13 @@ describe('a help center of nested entries with @hollware/react', () => {
       '/ayuda/cuenta/pagos/reembolsos/',
     ])
     expect(missing.status).toBe(404)
+  })
+})
+
+describe('the sections of a post', () => {
+  sectionsSuite({
+    fetch: (path) => reactRouterFetch(server, path),
+    page: '/blog/from-draft-to-published',
   })
 })
 

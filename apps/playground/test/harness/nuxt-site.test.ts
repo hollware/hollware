@@ -12,6 +12,7 @@ import {
   type Agent,
 } from './support.ts'
 import { changesetPreviewSuite } from './changeset-preview.ts'
+import { sectionsSuite } from './sections.ts'
 import {
   createNuxtHarness,
   NUXT_HOLLWARE_WEBHOOK_SECRET,
@@ -163,6 +164,13 @@ describe('a help center of nested entries with @hollware/nuxt', () => {
       301,
       '/ayuda/cuenta/pagos/reembolsos/',
     ])
+  })
+})
+
+describe('the sections of a post', () => {
+  sectionsSuite({
+    fetch: (path) => nuxtFetch(server, path),
+    page: '/en/blog/from-draft-to-published/',
   })
 })
 
