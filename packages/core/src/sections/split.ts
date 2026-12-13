@@ -112,7 +112,10 @@ export function splitSections(
   return { head: markdown.slice(0, bodyStart), sections }
 }
 
-export function joinSections(split: SplitMarkdown): string {
+export function joinSections(split: {
+  readonly head: string
+  readonly sections: readonly Pick<Section, 'markdown'>[]
+}): string {
   return split.head + split.sections.map((section) => section.markdown).join('')
 }
 

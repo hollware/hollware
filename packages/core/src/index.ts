@@ -91,6 +91,20 @@ export {
   type SectionPin,
 } from './sections/match.ts'
 export {
+  mergeEntry,
+  type EntryPlace,
+  type FieldConflict,
+  type MergeConflict,
+  type MergedEntry,
+  type MergeInput,
+  type MergeResult,
+  type MergeSection,
+  type MergeSide,
+  type OrderConflict,
+  type PlaceConflict,
+  type SectionConflict,
+} from './merge/index.ts'
+export {
   collectionSchemaVersion,
   DEFAULT_BODY,
   FIELD_META_KEY,
