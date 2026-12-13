@@ -8910,6 +8910,27 @@
             "minLength": 1,
             "type": "string"
           },
+          "orderBy": {
+            "additionalProperties": false,
+            "description": "Order the published entries by an indexed field, leaving out those without it.",
+            "properties": {
+              "direction": {
+                "default": "asc",
+                "enum": ["asc", "desc"],
+                "type": "string"
+              },
+              "field": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["field"],
+            "type": "object"
+          },
+          "published": {
+            "description": "true to list what the site publishes, each entry as it is live, instead of the drafts.",
+            "type": "boolean"
+          },
           "status": {
             "enum": ["draft", "scheduled", "published"],
             "type": "string"
@@ -8921,6 +8942,53 @@
           "trashed": {
             "description": "true to list the entries in the trash, last trashed first, instead of the others.",
             "type": "boolean"
+          },
+          "where": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "contains": {
+                  "description": "An array of strings that holds this one.",
+                  "type": "string"
+                },
+                "eq": {
+                  "type": ["string", "number", "boolean"]
+                },
+                "exists": {
+                  "type": "boolean"
+                },
+                "gt": {
+                  "type": ["string", "number"]
+                },
+                "gte": {
+                  "type": ["string", "number"]
+                },
+                "in": {
+                  "items": {
+                    "type": ["string", "number", "boolean"]
+                  },
+                  "maxItems": 100,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "lt": {
+                  "type": ["string", "number"]
+                },
+                "lte": {
+                  "type": ["string", "number"]
+                },
+                "ne": {
+                  "type": ["string", "number", "boolean"]
+                }
+              },
+              "type": "object"
+            },
+            "description": "Only the published entries whose indexed fields match, every condition at once: { \"price\": { \"gte\": 10 }, \"tags\": { \"contains\": \"edge\" } }. describe_site marks the indexed fields with x-hollware index.",
+            "propertyNames": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "required": ["collection"],

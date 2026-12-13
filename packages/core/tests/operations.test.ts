@@ -4,6 +4,7 @@ import * as z from 'zod'
 import {
   defineOperation,
   getEntry,
+  listEntries,
   OPERATION_NAMES,
   OPERATIONS,
   publish,
@@ -506,6 +507,29 @@ describe('operation specs', () => {
       true,
       false,
     ])
+  })
+
+  it('take a where of one to five fields, each with a known operator, and an orderBy ascending by default', () => {
+    const where = (filter: unknown) =>
+      listEntries.input.safeParse({ collection: 'blog', published: true, where: filter }).success
+    const six = Object.fromEntries(
+      ['a', 'b', 'c', 'd', 'e', 'f'].map((field) => [field, { exists: true }]),
+    )
+
+    expect([
+      where({ price: { gte: 10, lt: 20 }, tags: { contains: 'edge' } }),
+      where(Object.fromEntries(Object.entries(six).slice(0, 5))),
+      where(six),
+      where({ price: {} }),
+      where({ price: { between: [1, 2] } }),
+      where({ price: { lt: true } }),
+      where({ price: { in: Array.from({ length: 100 }, (_, n) => n) } }),
+      where({ price: { in: Array.from({ length: 101 }, (_, n) => n) } }),
+      where({ price: { in: [] } }),
+    ]).toEqual([true, true, false, false, false, false, true, false, false])
+    expect(
+      listEntries.input.parse({ collection: 'blog', orderBy: { field: 'date' } }).orderBy,
+    ).toEqual({ field: 'date', direction: 'asc' })
   })
 
   it('have a title and a description for the agent', () => {

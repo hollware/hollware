@@ -5,10 +5,16 @@ import { requireCollection, requireLocale } from './collections.ts'
 import { translationOutdated } from './translations.ts'
 import type { OperationHandler } from './types.ts'
 
-export const listEntries: OperationHandler<'list_entries'> = async (input, context) => {
+export const listEntries: OperationHandler<'list_entries'> = async (input, given) => {
+  const context = input.published === true ? { ...given, view: 'published' as const } : given
   const collection = requireCollection(context.site, input.collection)
   if (input.locale !== undefined) requireLocale(context.site, input.locale)
+  const indexed =
+    input.where === undefined && input.orderBy === undefined
+      ? {}
+      : (await import('./where.ts')).indexedQuery(collection, context.view, input)
   const page = await context.store.listEntries(context.site.key, {
+    ...indexed,
     collection: input.collection,
     locale: input.locale,
     tag: input.tag,

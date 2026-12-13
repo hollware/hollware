@@ -16,6 +16,7 @@ import { abandonEvents, consumeEvents, isDeadLetters, sweepOutbox } from './even
 import { backupBucketOf, backUpSite } from './backup/run.ts'
 import { reparseRevisions } from './derived/reparse.ts'
 import { backfillSections } from './derived/sections.ts'
+import { fillFieldIndex, indexedFieldsOf } from './derived/field-index.ts'
 import { activatorsOf, scopesNow } from './schedule/standing.ts'
 import { runDueActivations, runDueSchedules, runDueUnpublishes } from './schedule/run.ts'
 import { semanticOfEnv } from './semantic/cloudflare.ts'
@@ -102,6 +103,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           site: site.key,
           now: clock.now(),
           model: semantic?.embedder.model ?? null,
+          indexed: indexedFieldsOf(site),
         })
         if (work.schedules) await runDueSchedules(due)
         if (work.unpublishes) await runDueUnpublishes(due)
@@ -129,6 +131,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         if (work.revisions)
           await reparseRevisions(content, site, clock.now().toISOString(), writeLog)
         if (work.sections) await backfillSections(content, site, clock.now().toISOString())
+        if (work.fields) await fillFieldIndex(content, site, clock.now().toISOString())
         if (work.outbox || published)
           await sweepOutbox({ queue: env.EVENTS, deps: deliveryDeps(env, site) })
         if (semantic !== null) {

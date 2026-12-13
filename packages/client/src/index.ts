@@ -1,5 +1,7 @@
 import type {
   describeSite,
+  EntryOrder,
+  FieldFilter,
   getEntry,
   getTranslations,
   listEntries,
@@ -16,6 +18,8 @@ export {
   signWebhook,
   trailOf,
   verifyWebhook,
+  type EntryOrder,
+  type FieldFilter,
   type Navigation,
   type NavigationEntry,
   type NavigationGroup,
@@ -93,6 +97,18 @@ export type Format = 'markdown' | 'document' | 'html'
 /** How a search is made: by its words, by meaning, or both merged. */
 export type SearchMode = 'fulltext' | 'semantic' | 'hybrid'
 
+/** What `listEntries` narrows a page to. */
+export interface ListOptions {
+  readonly locale?: string
+  readonly tag?: string
+  readonly limit?: number
+  readonly cursor?: string
+  /** Only the entries whose indexed fields match, every condition at once. */
+  readonly where?: Readonly<Record<string, FieldFilter>>
+  /** An indexed field to order by, in place of the newest first; entries without it are left out. */
+  readonly orderBy?: EntryOrder
+}
+
 /** What `getEntry` reads of an entry. */
 export interface EntryOptions {
   readonly formats?: readonly Format[]
@@ -126,12 +142,7 @@ export interface HollwareReader {
   listEntries(
     site: string,
     collection: string,
-    options?: {
-      readonly locale?: string
-      readonly tag?: string
-      readonly limit?: number
-      readonly cursor?: string
-    },
+    options?: ListOptions,
   ): Promise<Output<typeof listEntries>>
   getTranslations(
     site: string,
@@ -303,16 +314,15 @@ function httpReader(
         sections: options?.sections?.join(','),
         outline: options?.outline === true ? 'true' : undefined,
       }),
-    listEntries: (
-      _site: string,
-      collection: string,
-      options: { locale?: string; tag?: string; limit?: number; cursor?: string } = {},
-    ) =>
+    listEntries: (_site: string, collection: string, options: ListOptions = {}) =>
       get(segment(collection), SHAPES.listEntries, {
         locale: options.locale,
         tag: options.tag,
         limit: options.limit === undefined ? undefined : String(options.limit),
         cursor: options.cursor,
+        where: options.where === undefined ? undefined : JSON.stringify(options.where),
+        orderBy: options.orderBy?.field,
+        direction: options.orderBy?.direction,
       }),
     getTranslations: (_site: string, collection: string, group: string) =>
       get(`${segment(collection)}/translations/${segment(group)}`, SHAPES.getTranslations),

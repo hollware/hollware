@@ -1,4 +1,4 @@
-import { HollwareError } from '@hollware/core'
+import { HollwareError, type FieldFilter } from '@hollware/core'
 import type { Context, Hono } from 'hono'
 import { insufficientScope } from '../auth/index.ts'
 import type { HollwareEnv, HollwarePreviewRpc, HollwareRpc } from '../index.ts'
@@ -251,6 +251,10 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
           ...(query['tag'] === undefined ? {} : { tag: query['tag'] }),
           ...(limit === undefined ? {} : { limit }),
           ...(query['cursor'] === undefined ? {} : { cursor: query['cursor'] }),
+          ...(query['where'] === undefined ? {} : { where: whereOf(query['where']) }),
+          ...(query['orderBy'] === undefined
+            ? {}
+            : { orderBy: { field: query['orderBy'], direction: directionOf(query['direction']) } }),
         }),
       )
     }),
@@ -317,6 +321,27 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
         ),
       )
     }),
+  )
+}
+
+function whereOf(value: string): Readonly<Record<string, FieldFilter>> {
+  try {
+    return JSON.parse(value)
+  } catch {
+    throw new HollwareError(
+      'invalid_input',
+      'where is not JSON.',
+      'Pass where as a JSON object, URL-encoded: where={"price":{"gte":10}}.',
+    )
+  }
+}
+
+function directionOf(value: string | undefined): 'asc' | 'desc' {
+  if (value === undefined || value === 'asc' || value === 'desc') return value ?? 'asc'
+  throw new HollwareError(
+    'invalid_input',
+    `The direction ${value} is not asc or desc.`,
+    'Pass direction as asc or desc, or leave it out for asc.',
   )
 }
 
@@ -451,9 +476,26 @@ export function openApiDocument(): object {
             param('tag', 'query', false),
             param('limit', 'query', false),
             param('cursor', 'query', false),
+            {
+              ...param('where', 'query', false),
+              description:
+                'A JSON object: by indexed field, the operators every entry must match (eq, ne, in, lt, lte, gt, gte, contains, exists), such as {"price":{"gte":10}}',
+            },
+            {
+              ...param('orderBy', 'query', false),
+              description: 'An indexed field to order by; entries without it are left out',
+            },
+            { ...param('direction', 'query', false), schema: { enum: ['asc', 'desc'] } },
             ...session,
           ],
-          responses: { '200': ok('A page of published entries'), ...common },
+          responses: {
+            '200': ok('A page of published entries'),
+            '400': { description: 'A where or orderBy on a field the collection does not index' },
+            '503': {
+              description: 'The index of a field of where or orderBy is still being filled',
+            },
+            ...common,
+          },
         },
       },
       '/v1/{collection}/navigation': {

@@ -223,6 +223,52 @@ describe.each(['home', 'stranger'] as const)(
       )
     })
 
+    it('filters and orders by the index of its own fields, ready in its own site', async () => {
+      const { caller, other, mine, theirs, store } = await seedPair(callerIs)
+      const index = (seeded: SeededSite, entry: SeededEntry, ready: string | null) =>
+        content.batch([
+          content
+            .prepare(
+              `INSERT INTO indexed_fields (id, site_id, collection, field, ready_at, created_at,
+                updated_at) VALUES (?1, ?2, 'blog', 'topic', ?3, ?4, ?4)
+                ON CONFLICT (site_id, collection, field) DO NOTHING`,
+            )
+            .bind(`ixf_${seeded.site}`, seeded.site, ready, NOW),
+          content
+            .prepare(
+              `INSERT INTO field_index (id, site_id, collection, locale, entry_id, field, value_text,
+                created_at, updated_at) VALUES (?1, ?2, 'blog', ?3, ?4, 'topic', 'edge', ?5, ?5)`,
+            )
+            .bind(`fvl_${entry.id}`, seeded.site, entry.locale, entry.id, NOW),
+        ])
+      const list = () =>
+        store.listEntries(caller.site, {
+          collection: 'blog',
+          view: 'published',
+          limit: 10,
+          where: [
+            {
+              field: 'topic',
+              column: 'text',
+              present: null,
+              compare: [{ op: 'eq', value: 'edge' }],
+            },
+          ],
+          orderBy: { field: 'topic', column: 'text', ascending: true },
+        })
+      await index(other, theirs.english, NOW)
+      await index(other, theirs.spanish, NOW)
+      await index(caller, mine.english, null)
+      const filling = await list().catch((error: unknown) => Object(error).code)
+      await content
+        .prepare('UPDATE indexed_fields SET ready_at = ?2 WHERE site_id = ?1')
+        .bind(caller.site, NOW)
+        .run()
+
+      expect(filling).toBe('unavailable')
+      expect((await list()).entries.map((view) => view.entry.id)).toEqual([mine.english.id])
+    })
+
     it('lists the translations of a group from its own site', async () => {
       const { caller, mine, store } = await seedPair(callerIs)
 

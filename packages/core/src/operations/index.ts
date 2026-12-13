@@ -63,6 +63,7 @@ export {
   type OperationByName,
   type OperationName,
 } from './specs.ts'
+export type { EntryOrder, FieldFilter } from './reads.ts'
 export {
   defineOperation,
   type Effect,

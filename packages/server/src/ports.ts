@@ -308,6 +308,37 @@ export interface ListQuery {
   readonly limit: number
   /** The `nextCursor` of the previous page. */
   readonly cursor?: string
+  /** In the published view, what each indexed field must match, all at once. */
+  readonly where?: readonly FieldMatch[]
+  /** In the published view, the indexed field to order by, in place of the sort key. */
+  readonly orderBy?: FieldOrder
+}
+
+/** The column of the index of fields a field is kept in: its strings, or its numbers and booleans. */
+export type IndexColumn = 'text' | 'number'
+
+/** A comparison of the values a field has in the index; `in` takes a list. */
+export interface FieldComparison {
+  readonly op: 'eq' | 'ne' | 'in' | 'lt' | 'lte' | 'gt' | 'gte'
+  readonly value: string | number | readonly (string | number)[]
+}
+
+/**
+ * What one indexed field must match: a value of it meets every comparison (and exists, with
+ * `present: true`), or, with `present: false`, the entry has no value of it.
+ */
+export interface FieldMatch {
+  readonly field: string
+  readonly column: IndexColumn
+  readonly present: boolean | null
+  readonly compare: readonly FieldComparison[]
+}
+
+/** An indexed field to order a listing by; entries without a value of it are left out. */
+export interface FieldOrder {
+  readonly field: string
+  readonly column: IndexColumn
+  readonly ascending: boolean
 }
 
 /** A full-text search of the published entries of a site. */

@@ -219,7 +219,10 @@ export function createRpc(
         'listEntries',
         site,
         listEntriesSpec.input,
-        () => ({ collection, ...readOptions(options, ['locale', 'tag', 'limit', 'cursor']) }),
+        () => ({
+          collection,
+          ...readOptions(options, ['locale', 'tag', 'limit', 'cursor', 'where', 'orderBy']),
+        }),
         deps.handlers.list_entries,
         candidate,
       ),

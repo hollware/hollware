@@ -48,6 +48,14 @@ describe('the instructions of the server', () => {
     )
   })
 
+  it('lead an agent to filter and order what the site publishes by its indexed fields', () => {
+    const lines = INSTRUCTIONS.split('\n')
+
+    expect(lines[10]).toContain(
+      'list_entries with published lists what the site publishes: where filters it by the fields describe_site marks with x-hollware index',
+    )
+  })
+
   it('name only the tools the server has and the outcomes they answer', () => {
     const known = new Set(
       OPERATIONS.flatMap((operation) => [operation.name, ...Object.keys(operation.outcomes)]),

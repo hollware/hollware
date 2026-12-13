@@ -3,7 +3,7 @@ import { HollwareError } from '@hollware/core'
 import type { View } from '../ports.ts'
 
 export interface CursorPosition {
-  readonly key: string
+  readonly key: string | number
   readonly id: string
 }
 
@@ -40,16 +40,16 @@ function parseJson(text: string): unknown {
   }
 }
 
-function tagOf(view: View): string {
-  if (typeof view === 'string') return view
+function tagOf(view: View, order: string): string {
+  if (typeof view === 'string') return `${view}${order}`
   return 'entry' in view ? `draft:${view.entry}` : `candidate:${view.changeset}`
 }
 
-export function encodeCursor(view: View, position: CursorPosition): string {
-  return encodeBase64Url(JSON.stringify({ v: tagOf(view), k: position.key, i: position.id }))
+export function encodeCursor(view: View, position: CursorPosition, order = ''): string {
+  return encodeBase64Url(JSON.stringify({ v: tagOf(view, order), k: position.key, i: position.id }))
 }
 
-export function decodeCursor(cursor: string, view: View): CursorPosition {
+export function decodeCursor(cursor: string, view: View, order = ''): CursorPosition {
   const text = decodeBase64Url(cursor)
   const value = text === null ? undefined : parseJson(text)
   if (
@@ -58,8 +58,8 @@ export function decodeCursor(cursor: string, view: View): CursorPosition {
     'v' in value &&
     'k' in value &&
     'i' in value &&
-    value.v === tagOf(view) &&
-    typeof value.k === 'string' &&
+    value.v === tagOf(view, order) &&
+    (typeof value.k === 'string' || (order !== '' && typeof value.k === 'number')) &&
     typeof value.i === 'string'
   ) {
     return { key: value.k, id: value.i }

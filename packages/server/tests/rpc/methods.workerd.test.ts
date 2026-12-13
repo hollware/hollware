@@ -109,7 +109,7 @@ describe('the options of a call', () => {
       expect(error).toMatchObject({
         code: 'invalid_input',
         message: 'The options of the call are not an object.',
-        fix: 'Pass an object with only these options: locale, tag, limit, cursor, or none.',
+        fix: 'Pass an object with only these options: locale, tag, limit, cursor, where, orderBy, or none.',
       })
       expect(seen).toEqual([])
       expect(sessions).toEqual([])
@@ -192,20 +192,20 @@ describe('the options of a call', () => {
     {
       method: 'listEntries',
       unknown: 'status',
-      allowed: 'locale, tag, limit, cursor',
+      allowed: 'locale, tag, limit, cursor, where, orderBy',
       call: (rpc: HollwareRpc) =>
         rpc.listEntries(SITE_KEY, 'blog', JSON.parse('{"status":"draft"}')),
     },
     {
       method: 'listEntries',
       unknown: 'lcoale',
-      allowed: 'locale, tag, limit, cursor',
+      allowed: 'locale, tag, limit, cursor, where, orderBy',
       call: (rpc: HollwareRpc) => rpc.listEntries(SITE_KEY, 'blog', JSON.parse('{"lcoale":"es"}')),
     },
     {
       method: 'listEntries',
       unknown: 'collection',
-      allowed: 'locale, tag, limit, cursor',
+      allowed: 'locale, tag, limit, cursor, where, orderBy',
       call: (rpc: HollwareRpc) =>
         rpc.listEntries(SITE_KEY, 'blog', JSON.parse('{"collection":"talks"}')),
     },

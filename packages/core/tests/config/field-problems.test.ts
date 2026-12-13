@@ -81,13 +81,14 @@ const cases: readonly Case[] = [
     ],
   },
   {
-    name: 'an index of an array',
-    config: withMeta(z.array(z.string()), { index: true }),
+    name: 'an index of an array of numbers',
+    config: withMeta(z.array(z.number()), { index: true }),
     problems: [
       {
         path: `${BLOG}.schema.properties.field.x-hollware.index`,
-        message: 'indexes a field that is not a string, a number or a boolean',
-        fix: 'Index a scalar field, or remove index.',
+        message:
+          'indexes a field that is not a string, a date, a number, a boolean or an array of strings',
+        fix: 'Index one of those, or remove index.',
       },
     ],
   },

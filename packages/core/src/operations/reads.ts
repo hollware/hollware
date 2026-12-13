@@ -45,11 +45,39 @@ export const describeSite = defineOperation({
   outcomes: { ok: { isError: false } },
 })
 
+const value = z.union([z.string(), z.number(), z.boolean()])
+const bound = z.union([z.string(), z.number()])
+
+const fieldFilter = z
+  .strictObject({
+    eq: value.optional(),
+    ne: value.optional(),
+    in: z.array(value).min(1).max(100).optional(),
+    lt: bound.optional(),
+    lte: bound.optional(),
+    gt: bound.optional(),
+    gte: bound.optional(),
+    contains: z.string().optional().describe('An array of strings that holds this one.'),
+    exists: z.boolean().optional(),
+  })
+  .refine((filter) => Object.keys(filter).length > 0, 'Give at least one operator.')
+
+const entryOrder = z.strictObject({
+  field: z.string().min(1),
+  direction: z.enum(['asc', 'desc']).default('asc'),
+})
+
+/** The operators of `where` on one indexed field: an entry matches when every one holds. */
+export type FieldFilter = z.input<typeof fieldFilter>
+
+/** An indexed field to order published entries by, ascending when no direction is given. */
+export type EntryOrder = z.input<typeof entryOrder>
+
 export const listEntries = defineOperation({
   name: 'list_entries',
   title: 'List entries',
   description:
-    'Lists the entries of a collection, newest first, filtered by locale, tag or status. Pass the nextCursor of an answer as cursor to get the next page. Entries in the trash are left out, unless trashed asks for them.',
+    'Lists the entries of a collection, newest first, filtered by locale, tag or status. Pass the nextCursor of an answer as cursor to get the next page. Entries in the trash are left out, unless trashed asks for them. With published, the entries as the site publishes them, which where filters and orderBy orders by their indexed fields.',
   input: z.strictObject({
     collection: collectionName,
     locale: locale.optional(),
@@ -70,6 +98,22 @@ export const listEntries = defineOperation({
     limit: z.number().int().min(1).max(100).default(20),
     cursor: z.string().min(1).optional(),
     fields: frontmatterFields,
+    published: z
+      .boolean()
+      .optional()
+      .describe(
+        'true to list what the site publishes, each entry as it is live, instead of the drafts.',
+      ),
+    where: z
+      .record(z.string().min(1), fieldFilter)
+      .refine((where) => Object.keys(where).length <= 5, 'Filter by five fields at most.')
+      .optional()
+      .describe(
+        'Only the published entries whose indexed fields match, every condition at once: { "price": { "gte": 10 }, "tags": { "contains": "edge" } }. describe_site marks the indexed fields with x-hollware index.',
+      ),
+    orderBy: entryOrder
+      .optional()
+      .describe('Order the published entries by an indexed field, leaving out those without it.'),
   }),
   output: z.object({
     outcome: z.enum(['ok']),

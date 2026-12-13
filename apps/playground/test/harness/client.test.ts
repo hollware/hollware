@@ -336,3 +336,99 @@ describe('the read API', () => {
     ])
   })
 })
+
+describe('what the site publishes, by its indexed fields', () => {
+  const where = (tags: string) => ({ tags: { contains: tags } })
+  const slugsOf = (page: { readonly entries?: readonly { readonly slug: string }[] }) =>
+    page.entries?.map(({ slug }) => slug)
+
+  it('answers unavailable until the cron fills the index, then filters and orders it the same over a binding and over HTTP', async () => {
+    const binding = (await readers())[0]?.[1]
+    if (binding === undefined) throw new Error('no reader over a binding')
+    const before = await codeOf(() =>
+      binding.listEntries(SITE_KEY, 'blog', { where: where('cms') }),
+    )
+    const http = await server.fetch(
+      `${HOLLWARE_URL}/v1/blog?where=${encodeURIComponent(JSON.stringify(where('cms')))}`,
+      { headers: { authorization: `Bearer ${token}` } },
+    )
+    await server
+      .getWorker(HOLLWARE_WORKER)
+      .scheduled({ cron: '* * * * *', scheduledTime: new Date() })
+    const deadline = Date.now() + 10_000
+    while (
+      (await codeOf(() => binding.listEntries(SITE_KEY, 'blog', { where: where('cms') }))) !==
+        'answered' &&
+      Date.now() < deadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    await publishNew(agentWith(server, token), corpus('en', 'agents-write-with-contracts'))
+
+    expect([before, http.status, Object(await http.json()).code]).toEqual([
+      'unavailable',
+      503,
+      'unavailable',
+    ])
+    for (const [transport, client] of await readers()) {
+      const tagged = await client.listEntries(SITE_KEY, 'blog', { where: where('cms') })
+      const agents = await client.listEntries(SITE_KEY, 'blog', {
+        where: { ...where('cms'), date: { gt: '2026-09-01' } },
+      })
+      const oldest = await client.listEntries(SITE_KEY, 'blog', {
+        locale: 'en',
+        orderBy: { field: 'date', direction: 'asc' },
+        limit: 1,
+      })
+      const next = await client.listEntries(SITE_KEY, 'blog', {
+        locale: 'en',
+        orderBy: { field: 'date', direction: 'asc' },
+        limit: 1,
+        cursor: oldest.nextCursor ?? '',
+      })
+
+      expect(
+        [
+          [...(slugsOf(tagged) ?? [])].sort(),
+          slugsOf(agents),
+          slugsOf(oldest),
+          slugsOf(next),
+          next.nextCursor,
+          await codeOf(() =>
+            client.listEntries(SITE_KEY, 'blog', { where: { title: { eq: 'x' } } }),
+          ),
+          await codeOf(() =>
+            client.listEntries(SITE_KEY, 'blog', { where: { date: { contains: 'x' } } }),
+          ),
+        ],
+        transport,
+      ).toEqual([
+        ['agents-write-with-contracts', 'cache-en-el-borde', 'edge-caching-basics'],
+        ['agents-write-with-contracts'],
+        ['edge-caching-basics'],
+        ['agents-write-with-contracts'],
+        null,
+        'invalid_input',
+        'invalid_input',
+      ])
+    }
+  })
+
+  it('refuses over HTTP a where that is no JSON and a direction that is neither asc nor desc', async () => {
+    const statusOf = async (query: string) => {
+      const response = await server.fetch(`${HOLLWARE_URL}/v1/blog?${query}`, {
+        headers: { authorization: `Bearer ${token}` },
+      })
+      const body: unknown = await response.json()
+      return [response.status, Object(body).message]
+    }
+
+    expect([
+      await statusOf('where=%7Bnot-json'),
+      await statusOf('orderBy=date&direction=up'),
+    ]).toEqual([
+      [400, 'where is not JSON.'],
+      [400, 'The direction up is not asc or desc.'],
+    ])
+  })
+})

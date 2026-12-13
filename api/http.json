@@ -409,6 +409,32 @@
             }
           },
           {
+            "description": "A JSON object: by indexed field, the operators every entry must match (eq, ne, in, lt, lte, gt, gte, contains, exists), such as {\"price\":{\"gte\":10}}",
+            "in": "query",
+            "name": "where",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "An indexed field to order by; entries without it are left out",
+            "in": "query",
+            "name": "orderBy",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "enum": ["asc", "desc"]
+            }
+          },
+          {
             "in": "header",
             "name": "hollware-preview-session",
             "required": false,
@@ -446,11 +472,17 @@
           "304": {
             "description": "Not modified: the ETag of If-None-Match is current."
           },
+          "400": {
+            "description": "A where or orderBy on a field the collection does not index"
+          },
           "401": {
             "description": "No token, or one that is unknown, expired or revoked. The challenge names the protected resource metadata."
           },
           "403": {
             "description": "The token lacks content:read."
+          },
+          "503": {
+            "description": "The index of a field of where or orderBy is still being filled"
           }
         }
       }

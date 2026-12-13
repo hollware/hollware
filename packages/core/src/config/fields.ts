@@ -10,6 +10,9 @@ export const FIELD_META_KEY = 'x-hollware'
 export const MERGE_RULES = ['value', 'union', 'latest', 'conflict'] as const
 export type MergeRule = (typeof MERGE_RULES)[number]
 
+export const INDEX_KINDS = ['string', 'date', 'number', 'boolean', 'strings'] as const
+export type IndexKind = (typeof INDEX_KINDS)[number]
+
 export const REFERENCE_KEYS = ['slug', 'id'] as const
 export type ReferenceKey = (typeof REFERENCE_KEYS)[number]
 
@@ -29,7 +32,8 @@ export interface ResolvedFieldMeta {
   readonly merge: MergeRule
   readonly localized: boolean
   readonly reference: FieldReference | null
-  readonly index: boolean
+  /** What `where` compares the field as, or `false` when the field is not indexed. */
+  readonly index: IndexKind | false
   readonly automatic: boolean
 }
 
@@ -60,6 +64,15 @@ function typesOf(node: JsonObject | null): readonly string[] {
   const type = node?.['type']
   if (typeof type === 'string') return [type]
   return Array.isArray(type) ? type.filter((name) => typeof name === 'string') : []
+}
+
+function indexKind(node: JsonObject | null, types: readonly string[], items: readonly string[]) {
+  if (types.includes('number') || types.includes('integer')) return 'number'
+  if (types.includes('boolean')) return 'boolean'
+  if (types.includes('string')) {
+    return node?.['format'] === 'date' || node?.['format'] === 'date-time' ? 'date' : 'string'
+  }
+  return types.includes('array') && items.includes('string') ? 'strings' : null
 }
 
 function readFlag(path: string, raw: unknown, problems: Problems): boolean {
@@ -139,12 +152,14 @@ function readMeta(
       merge = rule
     }
   }
-  const index = readFlag(keyPath(path, 'index'), meta['index'], problems)
-  if (index && !types.some((type) => ['string', 'number', 'integer', 'boolean'].includes(type))) {
+  const kind = readFlag(keyPath(path, 'index'), meta['index'], problems)
+    ? indexKind(node, types, items)
+    : false
+  if (kind === null) {
     problems.add(
       keyPath(path, 'index'),
-      'indexes a field that is not a string, a number or a boolean',
-      'Index a scalar field, or remove index.',
+      'indexes a field that is not a string, a date, a number, a boolean or an array of strings',
+      'Index one of those, or remove index.',
     )
   }
   return {
@@ -154,7 +169,7 @@ function readMeta(
         ? true
         : readFlag(keyPath(path, 'localized'), meta['localized'], problems),
     reference: readReference(keyPath(path, 'reference'), meta['reference'], types, items, problems),
-    index,
+    index: kind ?? false,
     automatic,
   }
 }
