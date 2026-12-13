@@ -537,18 +537,81 @@ export const en = {
     sides: (live: boolean) =>
       `On the left what the site publishes (${live ? 'the published revision' : 'nothing yet'}), on the right what the ChangeSet gives it.`,
     keepsMarkdown: 'Its Markdown stays as the site has it.',
-    stale: 'The site published it again since',
-    keepOurs: 'Keep what the ChangeSet has',
-    takeTheirs: 'Take what the site publishes',
+    stale: 'The site published or moved it since',
+    settle: 'Settle it part by part',
+    hideSettle: 'Stop settling',
+    settling: (title: string) => `Settle ${title} with the site`,
+    settleHelp:
+      'The ChangeSet and the site changed the same parts. Pick for each part what stays, or write it yourself.',
+    noConflicts: 'No part differs now: bring the ChangeSet up to date to merge it.',
+    unit: {
+      field: (name: string) => `The field ${name}`,
+      section: (title: string) => `The section ${title}`,
+      order: 'The order of the sections',
+      place: 'Where it is: its slug and parent',
+      dependency: (path: string) => `A link to ${path}`,
+    },
+    side: {
+      base: 'When the ChangeSet took it',
+      ours: 'In the ChangeSet',
+      theirs: 'On the site now',
+    },
+    nothing: 'Nothing',
+    whatStays: 'What stays',
+    changedHere: 'What the ChangeSet changed',
+    changedThere: 'What the site changed',
+    dependencyMoved: (path: string) => `The site moved the entry it names to ${path}.`,
+    dependencyGone: 'The site took the entry it names off.',
+    take: {
+      ours: 'Keep the ChangeSet’s',
+      theirs: 'Take the site’s',
+      edit: 'Write it yourself',
+      keep: 'Keep the link as it is',
+    },
+    editField: 'Its value',
+    editFieldHelp: 'Leave it empty to take the field away.',
+    editJsonHelp:
+      'A value as JSON, such as "text", 3 or ["a", "b"]. Leave it empty to take the field away.',
+    editSection: 'Its Markdown',
+    editSectionHelp: 'Its heading line first. Leave it empty to delete the section.',
+    notJson: 'This is not JSON: write it as JSON, such as "text", 3 or ["a", "b"].',
+    allOurs: 'Keep everything of the ChangeSet',
+    allTheirs: 'Take everything of the site',
+    left: (count: number) =>
+      count === 0
+        ? 'Every part is settled.'
+        : count === 1
+          ? '1 part left to settle.'
+          : `${String(count)} parts left to settle.`,
+    settleIt: 'Settle it',
+    readAgain: 'Read it again',
     resolved: 'Brought up to date with the site',
     notResolved: 'It was not brought up to date',
     resolve: {
-      unresolved: 'Some of its parts still differ: an agent settles them one by one.',
+      unresolved: 'Some parts still differ: they are shown again, settle them too.',
       unchanged: 'It was already up to date.',
-      conflict: 'The ChangeSet changed meanwhile: read it again.',
+      conflict:
+        'The ChangeSet changed while you settled it: read it again and settle what is left.',
       not_found: 'There is no such entry in this ChangeSet.',
       not_open: 'It was no longer open.',
     },
+    sinceApproval: {
+      same: 'As approved',
+      changed: 'Changed since it was approved',
+      added: 'Added since it was approved',
+    },
+    sinceSummary: (changed: number, added: number, same: number) =>
+      `Since it was approved: ${changed === 1 ? '1 entry changed' : `${String(changed)} entries changed`}, ${added === 1 ? '1 added' : `${String(added)} added`}, ${same === 1 ? '1 as approved' : `${String(same)} as approved`}.`,
+    onlyChanged: 'Show only what changed since it was approved',
+    dropped: (count: number) =>
+      count === 1
+        ? '1 entry it approved is no longer in it.'
+        : `${String(count)} entries it approved are no longer in it.`,
+    sinceSides: 'On the left what was approved, on the right what it has now.',
+    approvedNowEdits:
+      'Its approval kept the Markdown of the site: now the ChangeSet gives it its own, below.',
+    approvedKeptSite:
+      'Its approval kept the Markdown of the site: what changed is where it goes or whether it leaves the site.',
     showChanges: 'Show what it changes',
     hideChanges: 'Hide what it changes',
     more: 'Show more',
@@ -578,7 +641,7 @@ export const en = {
     notPreviewed: 'No preview link was made',
     actions: 'What you may do',
     action: {
-      rebase: 'Bring it up to date with the site',
+      rebase: 'Bring it up to date',
       requestReview: 'Ask for a review',
       approve: 'Approve',
       requestChanges: 'Ask for changes',
@@ -626,9 +689,12 @@ export const en = {
     rebased: (count: number) =>
       count === 1 ? 'Brought 1 entry up to date' : `Brought ${String(count)} entries up to date`,
     notRebased: 'It was not brought up to date',
+    rebaseConflicts: (count: number) =>
+      count === 1
+        ? '1 entry differs from the site in the same parts: settle it part by part below.'
+        : `${String(count)} entries differ from the site in the same parts: settle each part by part below.`,
     rebase: {
       unchanged: 'It was already up to date with the site.',
-      conflicts: 'Some entries differ from the site in the same parts: settle each one.',
       conflict: 'It changed meanwhile: read it again.',
       not_found: 'There is no such ChangeSet in this site.',
       not_open: 'It was no longer open.',

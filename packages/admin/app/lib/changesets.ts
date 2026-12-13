@@ -71,19 +71,6 @@ export type ItemConflict = NonNullable<ChangesetItemSummary['conflicts']>[number
 
 export type Resolution = NonNullable<Input<'resolve_item'>['resolutions']>[number]
 
-export function resolutionsOf(
-  conflicts: readonly ItemConflict[],
-  take: 'ours' | 'theirs',
-): Resolution[] {
-  return conflicts.map((conflict): Resolution => {
-    const { kind } = conflict
-    if (kind === 'field') return { kind, field: conflict.field ?? '', take }
-    if (kind === 'section') return { kind, id: conflict.id ?? '', take }
-    if (kind === 'dependency') return { kind, id: conflict.id ?? '', take: 'ours' }
-    return { kind, take }
-  })
-}
-
 export function scheduledInstant(local: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return null
   const at = new Date(local)

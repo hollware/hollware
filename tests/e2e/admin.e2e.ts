@@ -1388,6 +1388,118 @@ test('the owner reviews a ChangeSet an agent wrote, approves it with their passk
   }
 })
 
+test('the owner settles a ChangeSet behind the site part by part, reviews what changed since the approval and puts it live', async () => {
+  const words = (said: string) =>
+    post('Behind the site', 'behind-the-site').replace(
+      'Plain words, one idea, and nothing that links anywhere.',
+      said,
+    )
+  await newEntry(owner, 'en', 'Behind the site', 'behind-the-site')
+  await owner.getByRole('button', { name: 'Publish', exact: true }).click()
+  await expect(owner.getByText('Published', { exact: true }).first()).toBeVisible()
+
+  await owner.goto('/admin/settings/tokens')
+  await owner.getByRole('textbox', { name: 'Label', exact: true }).fill('rebase agent')
+  await owner.getByRole('button', { name: 'Make a token' }).click()
+  const secret = ((await owner.getByText(/^hw_pat_/).textContent()) ?? '').trim()
+  const agent = await connectAgent(target().url, secret, { era: '2026' })
+  try {
+    const opened = await agent.call('create_changeset', { title: 'Behind the site' })
+    const id = String(Reflect.get(Object(opened.output['changeset']), 'id'))
+    const inIt = await agent.call('get_entry', {
+      collection: 'blog',
+      locale: 'en',
+      slug: 'behind-the-site',
+      changeset: id,
+    })
+    const entry = Object(inIt.output['entry'])
+    const saved = await agent.call('update_draft', {
+      id: Reflect.get(entry, 'id'),
+      version: Reflect.get(entry, 'version'),
+      markdown: words('Words the ChangeSet wrote.'),
+      changeset: id,
+    })
+    expect(saved.output['outcome']).toBe('saved')
+    expect((await agent.call('request_review', { changeset: id })).output['outcome']).toBe(
+      'pending_review',
+    )
+
+    await owner.goto('/admin/changesets')
+    await owner.getByRole('link', { name: /Behind the site/ }).click()
+    const changeset = owner.getByRole('article', { name: 'The ChangeSet' })
+    await changeset.getByRole('button', { name: 'Approve' }).click()
+    await expect(changeset.getByText(/Approved by You, .*, at generation \d+\.$/)).toBeVisible()
+
+    await owner.goto('/admin/entries/blog/en/behind-the-site')
+    await writeMarkdown(owner, words('Words the site published meanwhile.'))
+    await saveNow(owner)
+    await owner.getByRole('button', { name: 'Publish', exact: true }).click()
+    await expect(owner.getByText('Published', { exact: true }).first()).toBeVisible()
+
+    await owner.goto('/admin/changesets')
+    await owner.getByRole('link', { name: /Behind the site/ }).click()
+    await expect(
+      changeset.getByText('The site changed after it was approved: ask for a review again.'),
+    ).toBeVisible()
+    const item = changeset.getByRole('article', { name: 'Behind the site' })
+    await expect(item.getByText('The site published or moved it since')).toBeVisible()
+    await changeset.getByRole('button', { name: 'Bring it up to date' }).click()
+    await expect(
+      owner
+        .getByText('1 entry differs from the site in the same parts: settle it part by part below.')
+        .first(),
+    ).toBeVisible()
+
+    await item.getByRole('button', { name: 'Settle it part by part' }).click()
+    const settling = item.getByRole('region', { name: 'Settle Behind the site with the site' })
+    const unit = settling.getByRole('group', { name: 'The section In short' })
+    await expect(unit.getByText('What the ChangeSet changed')).toBeVisible()
+    await expect(unit.getByText('What the site changed')).toBeVisible()
+    await expect(settling.getByText('1 part left to settle.')).toBeVisible()
+    await expect(settling.getByRole('button', { name: 'Settle it' })).toBeDisabled()
+    await expectAccessible(owner)
+    await unit.getByRole('radio', { name: 'Write it yourself' }).check()
+    await unit
+      .getByRole('textbox', { name: 'Its Markdown' })
+      .fill('## In short\n\nWords of the ChangeSet and of the site.\n')
+    await expect(settling.getByText('Every part is settled.')).toBeVisible()
+    await expectAccessible(owner)
+    await shot(owner, 'changeset-settle')
+    await settling.getByRole('button', { name: 'Settle it' }).click()
+    await expect(owner.getByText('Brought up to date with the site').first()).toBeVisible()
+
+    await expect(item.getByText('The site published or moved it since')).toHaveCount(0)
+    await expect(item.getByText('Changed since it was approved')).toBeVisible()
+    await expect(
+      changeset.getByText('Since it was approved: 1 entry changed, 0 added, 0 as approved.'),
+    ).toBeVisible()
+    await item.getByRole('button', { name: 'Show what it changes' }).click()
+    await expect(
+      item.getByText('On the left what was approved, on the right what it has now.'),
+    ).toBeVisible()
+    await expectAccessible(owner)
+    await shot(owner, 'changeset-since-approval')
+
+    await changeset.getByRole('button', { name: 'Ask for a review' }).click()
+    await expect(owner.getByText('Sent for review').first()).toBeVisible()
+    await changeset.getByRole('button', { name: 'Approve' }).click()
+    await expect(owner.getByText('Approved: it may go live now').first()).toBeVisible()
+    await changeset.getByRole('button', { name: 'Put it live now' }).click()
+    await expect(owner.getByText('Live: the site has it now').first()).toBeVisible()
+    const live = await agent.call('get_entry', {
+      collection: 'blog',
+      locale: 'en',
+      slug: 'behind-the-site',
+      published: true,
+    })
+    expect(String(Reflect.get(Object(live.output['entry']), 'markdown'))).toContain(
+      'Words of the ChangeSet and of the site.',
+    )
+  } finally {
+    await agent.close()
+  }
+})
+
 test('the owner switches the admin to Spanish from the person menu, and it stays Spanish', async () => {
   await owner.goto('/admin/')
   await expect(owner.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()

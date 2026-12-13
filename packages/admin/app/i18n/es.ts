@@ -544,18 +544,81 @@ export const es: Messages = {
     sides: (live: boolean) =>
       `A la izquierda lo que publica el sitio (${live ? 'la revisión publicada' : 'nada todavía'}), a la derecha lo que le da el ChangeSet.`,
     keepsMarkdown: 'Su Markdown queda como lo tiene el sitio.',
-    stale: 'El sitio la publicó de nuevo desde entonces',
-    keepOurs: 'Quedarse con lo del ChangeSet',
-    takeTheirs: 'Tomar lo que publica el sitio',
+    stale: 'El sitio la publicó o la movió desde entonces',
+    settle: 'Resolverla parte por parte',
+    hideSettle: 'Dejar de resolver',
+    settling: (title: string) => `Resolver ${title} con el sitio`,
+    settleHelp:
+      'El ChangeSet y el sitio cambiaron las mismas partes. Elige para cada parte qué queda, o escríbela tú.',
+    noConflicts: 'Ninguna parte difiere ahora: pon el ChangeSet al día para unirla.',
+    unit: {
+      field: (name: string) => `El campo ${name}`,
+      section: (title: string) => `La sección ${title}`,
+      order: 'El orden de las secciones',
+      place: 'Dónde está: su slug y su padre',
+      dependency: (path: string) => `Un enlace a ${path}`,
+    },
+    side: {
+      base: 'Cuando el ChangeSet la tomó',
+      ours: 'En el ChangeSet',
+      theirs: 'En el sitio ahora',
+    },
+    nothing: 'Nada',
+    whatStays: 'Qué queda',
+    changedHere: 'Lo que cambió el ChangeSet',
+    changedThere: 'Lo que cambió el sitio',
+    dependencyMoved: (path: string) => `El sitio movió la entrada que nombra a ${path}.`,
+    dependencyGone: 'El sitio sacó la entrada que nombra.',
+    take: {
+      ours: 'Quedarse con lo del ChangeSet',
+      theirs: 'Tomar lo del sitio',
+      edit: 'Escribirla tú',
+      keep: 'Dejar el enlace como está',
+    },
+    editField: 'Su valor',
+    editFieldHelp: 'Déjalo vacío para quitar el campo.',
+    editJsonHelp:
+      'Un valor en JSON, como "texto", 3 o ["a", "b"]. Déjalo vacío para quitar el campo.',
+    editSection: 'Su Markdown',
+    editSectionHelp: 'Primero la línea de su título. Déjalo vacío para borrar la sección.',
+    notJson: 'Esto no es JSON: escríbelo en JSON, como "texto", 3 o ["a", "b"].',
+    allOurs: 'Quedarse con todo lo del ChangeSet',
+    allTheirs: 'Tomar todo lo del sitio',
+    left: (count: number) =>
+      count === 0
+        ? 'Todas las partes están resueltas.'
+        : count === 1
+          ? 'Falta resolver 1 parte.'
+          : `Faltan resolver ${String(count)} partes.`,
+    settleIt: 'Resolverla',
+    readAgain: 'Leerla de nuevo',
     resolved: 'Al día con el sitio',
     notResolved: 'No se puso al día',
     resolve: {
-      unresolved: 'Algunas de sus partes aún difieren: un agente las resuelve una por una.',
+      unresolved: 'Algunas partes aún difieren: se muestran de nuevo, resuélvelas también.',
       unchanged: 'Ya estaba al día.',
-      conflict: 'El ChangeSet cambió entretanto: léelo de nuevo.',
+      conflict:
+        'El ChangeSet cambió mientras la resolvías: léela de nuevo y resuelve lo que falte.',
       not_found: 'Esta entrada no está en el ChangeSet.',
       not_open: 'Ya no estaba abierto.',
     },
+    sinceApproval: {
+      same: 'Como se aprobó',
+      changed: 'Cambió desde que se aprobó',
+      added: 'Se agregó desde que se aprobó',
+    },
+    sinceSummary: (changed: number, added: number, same: number) =>
+      `Desde que se aprobó: ${changed === 1 ? '1 entrada cambió' : `${String(changed)} entradas cambiaron`}, ${added === 1 ? '1 se agregó' : `${String(added)} se agregaron`}, ${same === 1 ? '1 sigue como se aprobó' : `${String(same)} siguen como se aprobaron`}.`,
+    onlyChanged: 'Ver solo lo que cambió desde que se aprobó',
+    dropped: (count: number) =>
+      count === 1
+        ? '1 entrada que aprobó ya no está en él.'
+        : `${String(count)} entradas que aprobó ya no están en él.`,
+    sinceSides: 'A la izquierda lo que se aprobó, a la derecha lo que tiene ahora.',
+    approvedNowEdits:
+      'Su aprobación dejó el Markdown del sitio: ahora el ChangeSet le da el suyo, abajo.',
+    approvedKeptSite:
+      'Su aprobación dejó el Markdown del sitio: lo que cambió es adónde va o si sale del sitio.',
     showChanges: 'Ver qué cambia',
     hideChanges: 'Ocultar qué cambia',
     more: 'Ver más',
@@ -589,7 +652,7 @@ export const es: Messages = {
     notPreviewed: 'No se creó el enlace de vista previa',
     actions: 'Qué puedes hacer',
     action: {
-      rebase: 'Ponerlo al día con el sitio',
+      rebase: 'Poner al día',
       requestReview: 'Pedir una revisión',
       approve: 'Aprobar',
       requestChanges: 'Pedir cambios',
@@ -638,9 +701,12 @@ export const es: Messages = {
     rebased: (count: number) =>
       count === 1 ? 'Se puso al día 1 entrada' : `Se pusieron al día ${String(count)} entradas`,
     notRebased: 'No se puso al día',
+    rebaseConflicts: (count: number) =>
+      count === 1
+        ? '1 entrada difiere del sitio en las mismas partes: resuélvela parte por parte abajo.'
+        : `${String(count)} entradas difieren del sitio en las mismas partes: resuelve cada una parte por parte abajo.`,
     rebase: {
       unchanged: 'Ya estaba al día con el sitio.',
-      conflicts: 'Algunas entradas difieren del sitio en las mismas partes: resuelve cada una.',
       conflict: 'Cambió entretanto: léelo de nuevo.',
       not_found: 'No hay tal ChangeSet en este sitio.',
       not_open: 'Ya no estaba abierto.',
