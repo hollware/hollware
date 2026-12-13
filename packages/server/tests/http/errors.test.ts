@@ -1,3 +1,4 @@
+import { HollwareError } from '@hollware/core'
 import { Hono } from 'hono'
 import { describe, expect, it } from 'vite-plus/test'
 
@@ -53,6 +54,38 @@ describe('a route that throws', () => {
       expect(await wire(response)).toEqual(INTERNAL)
     },
   )
+
+  it.each([
+    ['invalid_input', 400],
+    ['unauthorized', 401],
+    ['insufficient_scope', 403],
+    ['unknown_collection', 404],
+    ['conflict', 409],
+    ['output_too_large', 422],
+    ['unavailable', 503],
+    ['timeout', 504],
+  ] as const)(
+    'answers a HollwareError %s with %i, its message and its fix',
+    async (code, status) => {
+      const { app } = appThatThrows(new HollwareError(code, 'It refused.', 'Do what the fix says.'))
+
+      const response = await app.request('/boom')
+
+      expect(await wire(response)).toEqual({
+        status,
+        headers: HEADERS,
+        body: { code, message: 'It refused.', fix: 'Do what the fix says.' },
+      })
+    },
+  )
+
+  it('answers a HollwareError internal as the JSON 500, and sends nothing of it', async () => {
+    const { app } = appThatThrows(new HollwareError('internal', 'secret detail', 'secret fix'))
+
+    const response = await app.request('/boom')
+
+    expect(await wire(response)).toEqual(INTERNAL)
+  })
 
   it('logs the cause with the id, the method and the path, and drops the query string', async () => {
     const { app, logs } = appThatThrows(new Error('the database said: secret detail'))

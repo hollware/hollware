@@ -1,0 +1,16 @@
+import type { ErrorCode } from '@hollware/core'
+
+export const ERROR_STATUSES = {
+  invalid_input: 400,
+  unknown_collection: 404,
+  unknown_locale: 404,
+  unknown_section: 404,
+  invalid_preview: 400,
+  insufficient_scope: 403,
+  unauthorized: 401,
+  conflict: 409,
+  output_too_large: 422,
+  timeout: 504,
+  unavailable: 503,
+  internal: 500,
+} as const satisfies Record<ErrorCode, number>
