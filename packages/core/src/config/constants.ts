@@ -1,5 +1,7 @@
 export const DEFAULT_MAX_MARKDOWN_BYTES = 524_288
 
+export const DEFAULT_SECTION_SPLIT = 2
+
 /**
  * The largest `maxMarkdownBytes` a collection may set, 768 KiB. A revision row holds the Markdown,
  * the frontmatter and the Comark document, which is about 1.3 times the Markdown, so a row is

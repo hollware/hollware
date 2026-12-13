@@ -310,8 +310,8 @@ describe('operation specs', () => {
       restore_revision: {
         effect: 'edit',
         scopes: ['content:write'],
-        outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
-        errors: ['conflict', 'not_found', 'refused'],
+        outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused', 'ambiguous'],
+        errors: ['conflict', 'not_found', 'refused', 'ambiguous'],
       },
       make_webhook_secret: {
         effect: 'write',
@@ -379,8 +379,8 @@ describe('operation specs', () => {
       update_draft: {
         effect: 'edit',
         scopes: ['content:write'],
-        outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
-        errors: ['conflict', 'not_found', 'refused'],
+        outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused', 'ambiguous'],
+        errors: ['conflict', 'not_found', 'refused', 'ambiguous'],
       },
       update_site: {
         effect: 'destructive',

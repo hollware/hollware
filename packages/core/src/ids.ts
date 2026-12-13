@@ -29,6 +29,7 @@ export const ID_PREFIXES = {
   redirect: 'rdr',
   release: 'rel',
   revision: 'rev',
+  revisionSection: 'rsc',
   revisionTag: 'tag',
   review: 'rvw',
   reviewComment: 'rvc',

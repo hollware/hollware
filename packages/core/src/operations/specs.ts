@@ -8,6 +8,7 @@ import {
   changesetStatus,
   collectionName,
   conflict,
+  sectionChanges,
   entry,
   entryId,
   entryStatus,
@@ -280,6 +281,7 @@ export const createDraft = defineOperation({
       .optional()
       .describe('With saved, the Markdown stored: the canonical form of the file that was sent.'),
     verdict: verdict.optional(),
+    sections: sectionChanges.optional().describe('With saved, the ids of its sections.'),
   }),
   scopes: ['content:write'],
   effect: 'write',
@@ -290,11 +292,17 @@ export const updateDraft = defineOperation({
   name: 'update_draft',
   title: 'Update a draft',
   description:
-    'Saves a new revision of an entry from the whole Markdown file, if the entry is still at the version you read; otherwise it answers conflict with the current version, and nothing is saved. A file whose canonical form is the latest revision answers unchanged. Contract errors do not stop the save; the verdict says what to fix. Hollware stores the canonical Markdown of Comark, which means what you wrote: keep editing from the markdown of the answer.',
+    'Saves a new revision of an entry from the whole Markdown file, if the entry is still at the version you read; otherwise it answers conflict with the current version, and nothing is saved. A file whose canonical form is the latest revision answers unchanged. Contract errors do not stop the save; the verdict says what to fix. Each section of the body keeps its id when it is the same section, moved, renamed or edited: sections says which kept theirs. Hollware stores the canonical Markdown of Comark, which means what you wrote: keep editing from the markdown of the answer.',
   input: z.strictObject({
     id: entryId,
     version,
     markdown,
+    strictSections: z
+      .boolean()
+      .optional()
+      .describe(
+        'Save nothing when a section is about as like two of the sections before as either: the answer is ambiguous, with them in sections.',
+      ),
     changeset: changesetId
       .optional()
       .describe(
@@ -302,7 +310,7 @@ export const updateDraft = defineOperation({
       ),
   }),
   output: z.object({
-    outcome: z.enum(['saved', 'unchanged', 'conflict', 'not_found', 'refused']),
+    outcome: z.enum(['saved', 'unchanged', 'conflict', 'not_found', 'refused', 'ambiguous']),
     entry: entrySummary.optional(),
     markdown: markdown
       .optional()
@@ -311,6 +319,9 @@ export const updateDraft = defineOperation({
       ),
     verdict: verdict.optional(),
     conflict: conflict.optional(),
+    sections: sectionChanges
+      .optional()
+      .describe('With saved, the ids of its sections; with ambiguous, only what was ambiguous.'),
   }),
   scopes: ['content:write'],
   effect: 'edit',
@@ -320,6 +331,7 @@ export const updateDraft = defineOperation({
     conflict: { isError: true },
     not_found: { isError: true },
     refused: { isError: true },
+    ambiguous: { isError: true },
   },
 })
 
@@ -369,10 +381,11 @@ export const restoreRevision = defineOperation({
     revision: revisionId.describe('The revision to go back to, of this entry.'),
   }),
   output: z.object({
-    outcome: z.enum(['saved', 'unchanged', 'conflict', 'not_found', 'refused']),
+    outcome: z.enum(['saved', 'unchanged', 'conflict', 'not_found', 'refused', 'ambiguous']),
     entry: entrySummary.optional(),
     verdict: verdict.optional(),
     conflict: conflict.optional(),
+    sections: sectionChanges.optional().describe('With saved, the ids of its sections.'),
   }),
   scopes: ['content:write'],
   effect: 'edit',
@@ -382,6 +395,7 @@ export const restoreRevision = defineOperation({
     conflict: { isError: true },
     not_found: { isError: true },
     refused: { isError: true },
+    ambiguous: { isError: true },
   },
 })
 

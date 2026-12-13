@@ -1,19 +1,20 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { CONTENT_FIXTURES } from '../../../../tests/fixtures/content.ts'
-import { readMarkdown } from '../../src/markdown/process.ts'
+import { processMarkdown } from '../../src/markdown/process.ts'
 import { joinSections, sectionHash, splitSections } from '../../src/sections/split.ts'
 import { BLOG_OPTIONS, BOM, warmUpComark } from '../markdown/support.ts'
 
 warmUpComark()
 
 async function split(markdown: string, splitLevel?: number) {
-  const read = await readMarkdown(markdown, BLOG_OPTIONS)
-  if (!read.ok) throw new Error(JSON.stringify(read.violations))
-  return splitSections(markdown, read.value.document, {
-    lineOffset: read.value.lineOffset,
-    ...(splitLevel === undefined ? {} : { split: splitLevel }),
-  })
+  const processed = await processMarkdown(markdown, BLOG_OPTIONS)
+  if (!processed.ok) throw new Error(JSON.stringify(processed.violations))
+  return splitSections(
+    markdown,
+    processed.value,
+    splitLevel === undefined ? {} : { split: splitLevel },
+  )
 }
 
 const FILE = [
@@ -110,12 +111,10 @@ describe('splitSections', () => {
   it('gives the file back, byte for byte, for every shared fixture that parses', async () => {
     let parsed = 0
     for (const fixture of CONTENT_FIXTURES) {
-      const read = await readMarkdown(fixture.markdown, BLOG_OPTIONS)
-      if (!read.ok) continue
+      const processed = await processMarkdown(fixture.markdown, BLOG_OPTIONS)
+      if (!processed.ok) continue
       parsed++
-      const result = splitSections(fixture.markdown, read.value.document, {
-        lineOffset: read.value.lineOffset,
-      })
+      const result = splitSections(fixture.markdown, processed.value, {})
       expect(joinSections(result), fixture.path).toBe(fixture.markdown)
     }
     expect(parsed).toBeGreaterThan(10)
