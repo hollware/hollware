@@ -968,6 +968,202 @@ test('the owner gives a collection an image, a reference and a field of JSON, an
   )
 })
 
+test('the owner sets how each field merges, translates, sorts and points, and where sections start, and the server judges it', async () => {
+  await owner.goto('/admin/settings/collections/talks')
+  await expect(owner.getByRole('heading', { name: 'talks', level: 1 })).toBeVisible()
+  const titleSettings = owner.getByRole('button', { name: 'Settings of title' })
+  await expect(titleSettings).toHaveAttribute('aria-expanded', 'false')
+  await titleSettings.click()
+  await expect(titleSettings).toHaveAttribute('aria-expanded', 'true')
+  await owner.getByRole('switch', { name: 'Filter and sort by it' }).click()
+  await owner.getByRole('combobox', { name: 'Points to' }).click()
+  await owner.getByRole('option', { name: 'blog', exact: true }).click()
+  await owner.getByRole('combobox', { name: 'Kind' }).first().click()
+  await owner.getByRole('option', { name: 'Other (JSON Schema)', exact: true }).click()
+  await owner.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(owner.getByText('Not saved: fix these first')).toBeVisible()
+  await expect(owner.getByText(/indexes a field that is not a string/)).toBeVisible()
+  await expect(owner.getByText(/points to entries, but the field is not a string/)).toBeVisible()
+  await expect(owner.getByRole('switch', { name: 'Filter and sort by it' })).toBeChecked()
+  await expect(owner.getByRole('combobox', { name: 'Points to' })).toContainText('blog')
+  await expectAccessible(owner)
+
+  await owner.reload()
+  await owner.getByRole('button', { name: 'Settings of title' }).click()
+  await owner.getByRole('switch', { name: 'Filter and sort by it' }).click()
+  await owner.getByRole('combobox', { name: 'When two changes meet' }).click()
+  await expect(owner.getByRole('option', { name: 'Both lists, joined' })).toHaveCount(0)
+  await owner.getByRole('option', { name: 'What the site has now' }).click()
+  await owner.getByRole('button', { name: 'Settings of title' }).click()
+  await owner.getByRole('button', { name: 'Settings of related' }).click()
+  await owner.getByRole('combobox', { name: 'When two changes meet' }).click()
+  await owner.getByRole('option', { name: 'Both lists, joined' }).click()
+  await owner.getByRole('switch', { name: 'Filter and sort by it' }).click()
+  await owner.getByRole('combobox', { name: 'Points to' }).click()
+  await owner.getByRole('option', { name: 'blog', exact: true }).click()
+  await expect(owner.getByRole('combobox', { name: 'Named by' })).toContainText('Its slug')
+  await owner.getByRole('combobox', { name: 'Named by' }).click()
+  await owner.getByRole('option', { name: 'Its id' }).click()
+  await owner.getByRole('combobox', { name: 'A section starts at' }).click()
+  await owner.getByRole('option', { name: 'Heading 3 (###)' }).click()
+  await owner.getByRole('textbox', { name: 'Headings every entry has' }).fill('Summary')
+  await owner.keyboard.press('Enter')
+  await expectAccessible(owner)
+  await shot(owner, 'collection-settings')
+  await owner.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(owner.getByText('Saved: it applies at once').first()).toBeVisible()
+
+  await owner.reload()
+  await expect(owner.getByRole('combobox', { name: 'A section starts at' })).toContainText(
+    'Heading 3 (###)',
+  )
+  await expect(owner.getByText('Summary', { exact: true })).toBeVisible()
+  await owner.getByRole('button', { name: 'Settings of related' }).click()
+  await expect(owner.getByRole('combobox', { name: 'When two changes meet' })).toContainText(
+    'Both lists, joined',
+  )
+  await expect(owner.getByRole('combobox', { name: 'Points to' })).toContainText('blog')
+  await expect(owner.getByRole('combobox', { name: 'Named by' })).toContainText('Its id')
+  await expect(owner.getByRole('switch', { name: 'Filter and sort by it' })).toBeChecked()
+  await owner.getByRole('button', { name: 'Settings of related' }).click()
+  await owner.getByRole('button', { name: 'Settings of title' }).click()
+  await expect(owner.getByRole('combobox', { name: 'When two changes meet' })).toContainText(
+    'What the site has now',
+  )
+  await expect(owner.getByRole('switch', { name: 'Filter and sort by it' })).toBeChecked()
+})
+
+test('the owner goes to, moves and deletes the sections of an entry, and loads it again when an agent changed one', async () => {
+  const filler = Array.from({ length: 20 }, (_, n) => `Paragraph ${n + 1} of the part.`).join(
+    '\n\n',
+  )
+  const part = (heading: string) => `## ${heading}\n\n${filler}\n\n`
+  await owner.goto('/admin/entries/new?collection=talks&locale=en')
+  await owner.getByLabel('Title').fill('Parts')
+  await owner.getByLabel('Slug').fill('parts')
+  await owner.getByRole('button', { name: 'Create the draft' }).click()
+  await expect(owner.getByRole('button', { name: 'Publish', exact: true })).toBeVisible()
+  await writeMarkdown(
+    owner,
+    `---\ntitle: Parts\n---\n\nThe opening.\n\n${filler}\n\n## In short\n\nShort.\n\n${part('Alpha')}### Detail\n\nA detail.\n\n${part('Beta').replace('\n\n', '\n\n#### Note\n\n')}${part('Gamma')}`,
+  )
+  await saveNow(owner)
+
+  await owner.getByRole('tab', { name: 'Sections' }).click()
+  await expect(owner.getByRole('complementary', { name: 'Sections' })).toBeVisible()
+  const outline = owner.getByRole('list', { name: 'Sections of the entry' })
+  await expect(outline.locator('li')).toContainText([
+    'In short',
+    'Alpha',
+    'Detail',
+    'Beta',
+    'Gamma',
+  ])
+  await expect(outline.locator('li').filter({ hasText: 'Gamma' })).toContainText(/sec_\S+/)
+  await expect(outline.getByRole('button', { name: 'Move In short up' })).toBeDisabled()
+  await expect(outline.getByRole('button', { name: 'Move Gamma down' })).toBeDisabled()
+  await expectAccessible(owner)
+
+  await outline.getByRole('button', { name: 'Detail', exact: true }).click()
+  await expect(owner.locator('.cm-activeLine')).toHaveText('### Detail')
+  await expect(owner.locator('.cm-activeLine')).toBeInViewport()
+  await expect(owner.locator('.cm-content')).toBeFocused()
+  await owner.getByRole('button', { name: 'Edit visually' }).click()
+  const gamma = owner
+    .getByRole('textbox', { name: 'Body of the entry' })
+    .getByRole('heading', { name: 'Gamma' })
+  await outline.getByRole('button', { name: 'Before the first heading', exact: true }).click()
+  await expect(
+    owner.getByRole('textbox', { name: 'Body of the entry' }).getByText('The opening.'),
+  ).toBeInViewport()
+  await expect(gamma).not.toBeInViewport()
+  await outline.getByRole('button', { name: 'Gamma', exact: true }).click()
+  await expect(gamma).toBeInViewport()
+
+  await outline.getByRole('button', { name: 'Move Gamma up' }).click()
+  await expect(owner.getByText('Section moved', { exact: true }).first()).toBeVisible()
+  await expect(outline.locator('li')).toContainText([
+    'In short',
+    'Alpha',
+    'Detail',
+    'Gamma',
+    'Beta',
+  ])
+
+  await outline.getByRole('button', { name: 'Delete Alpha' }).click()
+  const confirm = owner.getByRole('dialog', { name: 'Delete the section Alpha?' })
+  await expect(confirm).toBeVisible()
+  await expectAccessible(owner)
+  await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(owner.getByText('Section deleted', { exact: true }).first()).toBeVisible()
+  await expect(outline.getByRole('button', { name: 'Alpha', exact: true })).toHaveCount(0)
+  await expect(
+    owner
+      .getByRole('textbox', { name: 'Body of the entry' })
+      .getByRole('heading', { name: 'Alpha' }),
+  ).toHaveCount(0)
+
+  await owner.getByRole('tab', { name: 'History' }).click()
+  await owner.getByRole('list', { name: 'History of the entry' }).getByRole('button').nth(1).click()
+  const revision = owner.getByRole('dialog')
+  await expect(
+    revision.getByRole('region', { name: 'Sections that differ from the latest revision' }),
+  ).toContainText('Alpha · only in this one')
+  await expectAccessible(owner)
+  await owner.keyboard.press('Escape')
+
+  await owner.goto('/admin/settings/tokens')
+  await owner.getByRole('textbox', { name: 'Label', exact: true }).fill('section agent')
+  await owner.getByRole('button', { name: 'Make a token' }).click()
+  const secret = ((await owner.getByText(/^hw_pat_/).textContent()) ?? '').trim()
+  await owner.route('**/v1/admin/presence', (route) => route.abort())
+  await owner.goto('/admin/entries/talks/en/parts?panel=sections')
+  await expect(outline.getByRole('button', { name: 'Beta', exact: true })).toBeVisible()
+  const agent = await connectAgent(target().url, secret, { era: '2026' })
+  try {
+    const read = await agent.call('get_entry', {
+      collection: 'talks',
+      locale: 'en',
+      slug: 'parts',
+      outline: true,
+    })
+    const entry = Object(read.output['entry'])
+    const sections: unknown[] = Array.isArray(entry['sections']) ? entry['sections'] : []
+    const beta = Object(sections.find((section) => Object(section)['heading'] === 'Beta'))
+    const changed = await agent.call('update_section', {
+      id: entry['id'],
+      section: beta['id'],
+      hash: beta['hash'],
+      markdown: '## Beta\n\nAn agent wrote this part again.\n',
+    })
+    expect(changed.output['outcome']).toBe('saved')
+  } finally {
+    await agent.close()
+  }
+
+  await outline.getByRole('button', { name: 'Move Beta up' }).click()
+  await expect(owner.getByText('Someone changed this entry since you opened it')).toBeVisible()
+  await expect(
+    owner.getByText('Changed: Beta. Load it again to see their change, then decide.'),
+  ).toBeVisible()
+  await expect(outline.getByRole('button', { name: 'Delete Beta' })).toBeDisabled()
+  await expectAccessible(owner)
+  await owner.getByRole('button', { name: 'Load again' }).click()
+  await expect(owner.getByText('Someone changed this entry since you opened it')).toHaveCount(0)
+  await expect(owner.getByText('An agent wrote this part again.')).toBeVisible()
+  await owner.unroute('**/v1/admin/presence')
+
+  await owner.getByRole('textbox', { name: 'Body of the entry' }).getByText('Short.').click()
+  await owner.keyboard.press('End')
+  await owner.keyboard.type(' More.')
+  await expect(
+    owner.getByText('Save or undo your changes first: a section changes as it was saved.'),
+  ).toBeVisible()
+  await expect(outline.getByRole('button', { name: 'Delete Beta' })).toBeDisabled()
+  await saveNow(owner)
+  await expect(outline.getByRole('button', { name: 'Delete Beta' })).toBeEnabled()
+})
+
 test('the owner reads the activity log: what was done, by whom, and the detail of a line', async () => {
   await owner.goto('/admin/settings/tokens')
   await owner.getByRole('textbox', { name: 'Label', exact: true }).fill('campaign agent')

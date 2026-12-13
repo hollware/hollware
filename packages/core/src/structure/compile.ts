@@ -1,5 +1,6 @@
 import * as z from 'zod'
 import { ConfigError, Problems } from '../config/config-error.ts'
+import type { BodyDefinition } from '../config/fields.ts'
 import { resolveConfig } from '../config/resolve.ts'
 import type {
   CollectionDefinition,
@@ -46,6 +47,13 @@ function withAutomatic(
     ...(Array.isArray(required)
       ? { required: required.filter((name) => !names.includes(String(name))) }
       : {}),
+  }
+}
+
+function bodyOf(body: NonNullable<CollectionDefinitionData['body']>): BodyDefinition {
+  return {
+    ...(body.split === undefined ? {} : { split: body.split }),
+    ...(body.required === undefined ? {} : { required: body.required }),
   }
 }
 
@@ -112,6 +120,7 @@ function compileCollection(
     ...(collection.styleGuide === null ? {} : { styleGuide: collection.styleGuide }),
     ...(collection.navigation === null ? {} : { navigation: collection.navigation }),
     ...(collection.nesting === null ? {} : { nesting: collection.nesting }),
+    ...(collection.body === null ? {} : { body: bodyOf(collection.body) }),
   }
 }
 

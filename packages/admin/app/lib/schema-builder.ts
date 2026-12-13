@@ -1,4 +1,11 @@
-import type { AutomaticKind } from '@hollware/core'
+import {
+  DEFAULT_SECTION_SPLIT,
+  FIELD_META_KEY,
+  MERGE_RULES,
+  type AutomaticKind,
+  type MergeRule,
+  type ReferenceKey,
+} from '@hollware/core'
 import type { Messages } from '../i18n/en.ts'
 
 type Json = Record<string, unknown>
@@ -15,6 +22,13 @@ export type BuilderKind =
   | 'image'
   | 'other'
 
+export interface FieldSettings {
+  merge: MergeRule
+  localized: boolean
+  index: boolean
+  reference: { collection: string; by: ReferenceKey } | null
+}
+
 export interface BuilderField {
   key: string
   kind: BuilderKind
@@ -23,6 +37,7 @@ export interface BuilderField {
   min: number | null
   max: number | null
   options: string[]
+  settings: FieldSettings
   readonly original: Json
   readonly originalKind: BuilderKind | null
 }
@@ -79,6 +94,37 @@ function boundsOf(kind: BuilderKind): readonly [string, string] | null {
   }
 }
 
+function settingsOf(raw: unknown): FieldSettings {
+  const meta = isRecord(raw) ? raw : {}
+  const reference = meta['reference']
+  return {
+    merge: MERGE_RULES.find((rule) => rule === meta['merge']) ?? 'value',
+    localized: meta['localized'] !== false,
+    index: meta['index'] === true,
+    reference:
+      isRecord(reference) && typeof reference['collection'] === 'string'
+        ? { collection: reference['collection'], by: reference['by'] === 'id' ? 'id' : 'slug' }
+        : null,
+  }
+}
+
+function metaOf(settings: FieldSettings): Json | null {
+  const meta: Json = {
+    ...(settings.merge === 'value' ? {} : { merge: settings.merge }),
+    ...(settings.localized ? {} : { localized: false }),
+    ...(settings.index ? { index: true } : {}),
+    ...(settings.reference === null
+      ? {}
+      : {
+          reference: {
+            collection: settings.reference.collection,
+            ...(settings.reference.by === 'id' ? { by: 'id' } : {}),
+          },
+        }),
+  }
+  return Object.keys(meta).length === 0 ? null : meta
+}
+
 export function fieldsFromSchema(schema: Json): BuilderSchema {
   const { properties, required, ...rest } = schema
   const names = new Set(
@@ -96,6 +142,7 @@ export function fieldsFromSchema(schema: Json): BuilderSchema {
       min: bounds === null ? null : numberOr(original[bounds[0]]),
       max: bounds === null ? null : numberOr(original[bounds[1]]),
       options: Array.isArray(original['enum']) ? original['enum'].map(String) : [],
+      settings: settingsOf(original[FIELD_META_KEY]),
       original,
       originalKind: kind,
     }
@@ -144,6 +191,9 @@ function schemaOf(field: BuilderField): Json {
     }
   }
   if (field.kind === 'choice') schema['enum'] = [...field.options]
+  const meta = metaOf(field.settings)
+  if (meta === null) delete schema[FIELD_META_KEY]
+  else schema[FIELD_META_KEY] = meta
   return schema
 }
 
@@ -166,6 +216,7 @@ export function newField(key: string, kind: BuilderKind): BuilderField {
     min: null,
     max: null,
     options: [],
+    settings: { merge: 'value', localized: true, index: false, reference: null },
     original: freshSchema(kind),
     originalKind: kind,
   }
@@ -218,4 +269,49 @@ export function automaticOf(
         : []
     }),
   )
+}
+
+const INDEXABLE: readonly BuilderKind[] = [
+  'text',
+  'choice',
+  'date',
+  'datetime',
+  'number',
+  'integer',
+  'switch',
+  'list',
+]
+
+export function indexable(kind: BuilderKind): boolean {
+  return INDEXABLE.includes(kind)
+}
+
+export function mergeChoices(kind: BuilderKind, current: MergeRule): readonly MergeRule[] {
+  return MERGE_RULES.filter((rule) => rule !== 'union' || kind === 'list' || current === 'union')
+}
+
+export function referable(kind: BuilderKind): boolean {
+  return kind === 'text' || kind === 'list'
+}
+
+export interface BodySettings {
+  readonly split: number
+  readonly required: readonly string[]
+}
+
+export interface BodyData {
+  readonly split?: number | undefined
+  readonly required?: readonly string[] | undefined
+}
+
+export function bodySettings(body: BodyData | null): BodySettings {
+  return { split: body?.split ?? DEFAULT_SECTION_SPLIT, required: body?.required ?? [] }
+}
+
+export function bodyData(settings: BodySettings): { split: number; required?: string[] } | null {
+  if (settings.split === DEFAULT_SECTION_SPLIT && settings.required.length === 0) return null
+  return {
+    split: settings.split,
+    ...(settings.required.length === 0 ? {} : { required: [...settings.required] }),
+  }
 }

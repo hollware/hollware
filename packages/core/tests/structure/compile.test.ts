@@ -129,6 +129,38 @@ describe('a 0.x config moved to a definition', () => {
     })
   })
 
+  it('keeps the body of a collection, and splits one without it at level 2', () => {
+    const withBody: HollwareConfig = {
+      sites: {
+        docs: {
+          locales: ['en'],
+          defaultLocale: 'en',
+          collections: {
+            guides: {
+              schema: z.object({ title: z.string() }),
+              routes: { en: '/:slug/' },
+              body: { split: 3, required: ['Summary'] },
+            },
+            notes: { schema: z.object({ title: z.string() }), routes: { en: '/n/:slug/' } },
+            split: {
+              schema: z.object({ title: z.string() }),
+              routes: { en: '/s/:slug/' },
+              body: { split: 1 },
+            },
+          },
+        },
+      },
+    }
+    const stored: Record<string, unknown> = JSON.parse(
+      JSON.stringify(definitionsFromConfig(withBody)),
+    )
+    const collections = compileSites(stored).sites.get('docs')?.collections
+
+    expect(collections?.get('guides')?.body).toEqual({ split: 3, required: ['Summary'] })
+    expect(collections?.get('notes')?.body).toEqual({ split: 2, required: [] })
+    expect(collections?.get('split')?.body).toEqual({ split: 1, required: [] })
+  })
+
   it('refuses a contract of the config’s own code', () => {
     const custom: HollwareConfig = {
       sites: {

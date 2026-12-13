@@ -8,12 +8,14 @@ import { formatDateTime, formatNumber, useMessages } from '../i18n/index.ts'
 import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
 import { personName } from '../lib/people.ts'
+import { sectionDiff } from '../lib/units.ts'
 
 const props = defineProps<{
   entryId: string
   version: number
   latest: string
   dirty: boolean
+  split: number
 }>()
 const emit = defineEmits<{ restored: []; conflict: [] }>()
 
@@ -51,6 +53,9 @@ const revisionQuery = useQuery(() => ({
   enabled: open.value && chosen.value !== null,
 }))
 const chosenMarkdown = computed(() => revisionQuery.data.value?.revision?.markdown ?? '')
+const changedSections = computed(() =>
+  chosenMarkdown.value === '' ? null : sectionDiff(chosenMarkdown.value, props.latest, props.split),
+)
 
 function show(revision: Revision) {
   chosen.value = revision
@@ -151,6 +156,21 @@ function author(revision: Revision): string {
     >
       <template #body>
         <div class="space-y-3">
+          <section v-if="changedSections !== null" aria-labelledby="changed-sections">
+            <h3 id="changed-sections" class="text-sm font-medium">{{ m.history.sections }}</h3>
+            <p v-if="changedSections.length === 0" class="text-sm text-muted">
+              {{ m.history.sameSections }}
+            </p>
+            <ul v-else class="mt-1 flex flex-wrap gap-1.5">
+              <li v-for="(section, index) in changedSections" :key="index">
+                <UBadge
+                  :label="`${section.heading ?? m.entry.sections.opening} · ${m.history.sectionChange[section.change]}`"
+                  :color="section.change === 'changed' ? 'warning' : 'neutral'"
+                  variant="outline"
+                />
+              </li>
+            </ul>
+          </section>
           <p class="text-muted">{{ m.history.compared }}</p>
           <DiffView
             :original="chosenMarkdown"

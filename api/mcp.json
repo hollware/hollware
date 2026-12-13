@@ -2398,6 +2398,30 @@
                       },
                       "type": "object"
                     },
+                    "body": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "required": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "split": {
+                              "type": "number"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "The sections of the body: split is the deepest heading that starts one (1 to 6), and required the headings every entry must have. null splits at level 2 and requires none."
+                    },
                     "components": {
                       "additionalProperties": {
                         "additionalProperties": false,
@@ -7475,6 +7499,30 @@
                       },
                       "type": "object"
                     },
+                    "body": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "required": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "split": {
+                              "type": "number"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "The sections of the body: split is the deepest heading that starts one (1 to 6), and required the headings every entry must have. null splits at level 2 and requires none."
+                    },
                     "components": {
                       "additionalProperties": {
                         "additionalProperties": false,
@@ -7682,7 +7730,8 @@
                     "maxMarkdownBytes",
                     "styleGuide",
                     "navigation",
-                    "nesting"
+                    "nesting",
+                    "body"
                   ],
                   "type": "object"
                 },
@@ -15488,6 +15537,30 @@
                     },
                     "type": "object"
                   },
+                  "body": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "required": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "split": {
+                            "type": "number"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "The sections of the body: split is the deepest heading that starts one (1 to 6), and required the headings every entry must have. null splits at level 2 and requires none."
+                  },
                   "components": {
                     "additionalProperties": {
                       "additionalProperties": false,
@@ -18334,6 +18407,30 @@
                         "type": "string"
                       },
                       "type": "object"
+                    },
+                    "body": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "required": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "split": {
+                              "type": "number"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "The sections of the body: split is the deepest heading that starts one (1 to 6), and required the headings every entry must have. null splits at level 2 and requires none."
                     },
                     "components": {
                       "additionalProperties": {

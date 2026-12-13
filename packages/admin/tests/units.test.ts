@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { ApiError } from '../app/lib/api.ts'
-import { changeOf, sendChange, type Change, type Units } from '../app/lib/units.ts'
+import {
+  changeOf,
+  headingOffsets,
+  sectionDiff,
+  sendChange,
+  type Change,
+  type Units,
+} from '../app/lib/units.ts'
 
 const HEAD =
   '---\ntitle: Edge caching guide\ndescription: How to cache at the edge.\ndate: 2026-10-01\ntags:\n  - cloudflare\n  - cms\ntranslationGroup: edge-caching-guide\n---\n'
@@ -197,5 +204,31 @@ describe('sending the change of a save', () => {
     ).rejects.toThrow('Bad.')
     await expect(sendChange(part, failing(unlike))).rejects.toThrow('Unlike.')
     expect(sent).toEqual([part, WHOLE, part])
+  })
+})
+
+describe('where the sections of an entry start', () => {
+  it('names the offset of each heading that starts a section, past the frontmatter and outside code', () => {
+    const markdown =
+      '---\ntitle: A\n# a comment\n---\nIntro.\n## One\n### Deep\n```\n## Code\n```\n# Two\n'
+
+    expect(headingOffsets(markdown, 2)).toEqual([36, 68])
+    expect(markdown.slice(36, 42)).toBe('## One')
+    expect(markdown.slice(68, 73)).toBe('# Two')
+    expect(headingOffsets(markdown, 3)).toEqual([36, 43, 68])
+  })
+})
+
+describe('the sections two revisions differ in', () => {
+  it('pairs sections by heading, and names those changed, only in the later one, or only in the earlier', () => {
+    const before = `${HEAD}${INTRO}${ALPHA}${BETA}`
+    const after = `${HEAD}\nIntro, rewritten.\n\n${BETA}\n## Gamma ##\n\nNew.\n`
+
+    expect(sectionDiff(before, after, 2)).toEqual([
+      { heading: null, change: 'changed' },
+      { heading: 'Gamma', change: 'added' },
+      { heading: 'Alpha', change: 'removed' },
+    ])
+    expect(sectionDiff(before, `${HEAD}${INTRO}${BETA}\n${ALPHA}`, 2)).toEqual([])
   })
 })

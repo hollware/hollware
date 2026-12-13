@@ -44,8 +44,7 @@ const CODE_FENCE = /^ {0,3}(`{3,}|~{3,})/
 
 const HEADING = /^(#{1,6})(?:[ \t]|$)/
 
-function split(markdown: string, deepest: number): string[] {
-  const body = markdown.slice(FENCE.exec(markdown)?.[0].length ?? 0)
+function cutsOf(body: string, deepest: number): number[] {
   const lines = body.match(/[^\n]*\n|[^\n]+$/g) ?? []
   const cuts: number[] = []
   let at = 0
@@ -60,10 +59,56 @@ function split(markdown: string, deepest: number): string[] {
     }
     at += line.length
   }
-  const bounds = [0, ...cuts]
+  return cuts
+}
+
+function headLength(markdown: string): number {
+  return FENCE.exec(markdown)?.[0].length ?? 0
+}
+
+function split(markdown: string, deepest: number): string[] {
+  const body = markdown.slice(headLength(markdown))
+  const bounds = [0, ...cutsOf(body, deepest)]
   return bounds
     .map((from, index) => body.slice(from, bounds[index + 1] ?? body.length))
     .filter((piece) => piece !== '')
+}
+
+export function headingOffsets(markdown: string, deepest: number): number[] {
+  const head = headLength(markdown)
+  return cutsOf(markdown.slice(head), deepest).map((at) => at + head)
+}
+
+export interface SectionDiff {
+  readonly heading: string | null
+  readonly change: 'changed' | 'added' | 'removed'
+}
+
+function headingOf(piece: string): string | null {
+  const line = piece.split('\n', 1)[0] ?? ''
+  return HEADING.test(line)
+    ? line
+        .replace(/^#+/, '')
+        .replace(/[ \t#]*\r?$/, '')
+        .trim()
+    : null
+}
+
+export function sectionDiff(before: string, after: string, deepest: number): SectionDiff[] {
+  const unpaired = split(before, deepest).map((piece) => ({ piece, heading: headingOf(piece) }))
+  const diff: SectionDiff[] = []
+  for (const piece of split(after, deepest)) {
+    const heading = headingOf(piece)
+    const at = unpaired.findIndex((old) => old.heading === heading)
+    const old = unpaired[at]
+    if (old === undefined) {
+      diff.push({ heading, change: 'added' })
+      continue
+    }
+    unpaired.splice(at, 1)
+    if (trimmed(old.piece) !== trimmed(piece)) diff.push({ heading, change: 'changed' })
+  }
+  return [...diff, ...unpaired.map(({ heading }) => ({ heading, change: 'removed' as const }))]
 }
 
 async function sha256(text: string): Promise<string> {
