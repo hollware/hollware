@@ -8,6 +8,8 @@ import {
   useHollwareEntries,
   useHollwareEntry,
   useHollwareNavigation,
+  useHollwareOutline,
+  useHollwarePage,
 } from '../src/index.ts'
 
 const AT = '2026-10-01T00:00:00.000Z'
@@ -42,6 +44,11 @@ function entry(slug: string): Found {
   }
 }
 
+const SECTIONS = [
+  { id: 'sec_0000000000000001', heading: null, level: 0, hash: 'a' },
+  { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2, hash: 'b' },
+]
+
 function fakeReader(options: { missing?: string[]; failing?: string[] } = {}) {
   const calls: unknown[][] = []
   const waiting = new Map<string, () => void>()
@@ -56,6 +63,20 @@ function fakeReader(options: { missing?: string[]; failing?: string[] } = {}) {
       await gate(slug)
       if (options.failing?.includes(slug)) throw new Error(`no read of ${slug}`)
       if (options.missing?.includes(slug)) return { outcome: 'not_found' }
+      const sections = args[4]?.sections
+      if (args[4]?.outline === true) {
+        const { document: _document, ...rest } = entry(slug)
+        return { outcome: 'ok', entry: { ...rest, sections: SECTIONS } }
+      }
+      if (sections !== undefined) {
+        return {
+          outcome: 'ok',
+          entry: {
+            ...entry(slug),
+            document: { nodes: sections.map((id) => ['h2', {}, id]), frontmatter: {}, meta: {} },
+          },
+        }
+      }
       return { outcome: 'ok', entry: entry(slug) }
     },
     async listEntries(...args) {
@@ -102,8 +123,10 @@ function fakeReader(options: { missing?: string[]; failing?: string[] } = {}) {
     async listRedirects() {
       throw new Error('not read')
     },
-    async resolvePath() {
-      throw new Error('not read')
+    async resolvePath(...args) {
+      calls.push(['resolve', ...args])
+      await gate(`resolve:${args[1]}`)
+      return { outcome: 'ok', collection: 'docs', locale: 'en', slug: 'start', path: args[1] }
     },
   }
   return {
@@ -289,5 +312,77 @@ describe('useHollwareNavigation', () => {
     await nextTick()
     await fake.release('navigation:es')
     expect(state.data.value?.groups[0]?.entries[0]?.slug).toBe('intro-es')
+  })
+})
+
+describe('a part of an entry', () => {
+  it('reads only the sections and fields asked for, and again when they change', async () => {
+    const fake = fakeReader()
+    const options = ref<{ sections: string[]; fields?: string[] }>({
+      sections: ['sec_0000000000000002'],
+      fields: ['title'],
+    })
+    const state = inApp(appWith(fake.reader), () =>
+      useHollwareEntry('blog', 'en', 'hello', options),
+    )
+    await fake.release('hello')
+
+    expect(fake.calls[0]).toEqual([
+      'get',
+      'my-site',
+      'blog',
+      'hello',
+      'en',
+      { formats: ['document'], fields: ['title'], sections: ['sec_0000000000000002'] },
+    ])
+    expect(state.data.value?.document?.nodes).toEqual([['h2', {}, 'sec_0000000000000002']])
+
+    options.value = { sections: ['sec_0000000000000001'] }
+    await nextTick()
+    await fake.release('hello')
+    expect(state.data.value?.document?.nodes).toEqual([['h2', {}, 'sec_0000000000000001']])
+  })
+
+  it('gives the outline of an entry: the id, heading and level of each section', async () => {
+    const fake = fakeReader({ missing: ['ghost'] })
+    const slug = ref('hello')
+    const state = inApp(appWith(fake.reader), () => useHollwareOutline('blog', 'en', slug))
+    await fake.release('hello')
+
+    expect(fake.calls[0]).toEqual([
+      'get',
+      'my-site',
+      'blog',
+      'hello',
+      'en',
+      { formats: ['document'], outline: true },
+    ])
+    expect(state.data.value).toEqual([
+      { id: 'sec_0000000000000001', heading: null, level: 0 },
+      { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2 },
+    ])
+
+    slug.value = 'ghost'
+    await nextTick()
+    await fake.release('ghost')
+    expect([state.data.value, state.error.value]).toEqual([undefined, undefined])
+  })
+
+  it('reads the entry of a path with the options of getEntry', async () => {
+    const fake = fakeReader()
+    const state = inApp(appWith(fake.reader), () =>
+      useHollwarePage('/docs/start/', { outline: true }),
+    )
+    await fake.release('resolve:/docs/start/')
+    await fake.release('start')
+
+    expect(fake.calls).toEqual([
+      ['resolve', 'my-site', '/docs/start/'],
+      ['get', 'my-site', 'docs', 'start', 'en', { formats: ['document'], outline: true }],
+    ])
+    expect(state.data.value?.outcome === 'ok' && state.data.value.sections).toEqual([
+      { id: 'sec_0000000000000001', heading: null, level: 0 },
+      { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2 },
+    ])
   })
 })

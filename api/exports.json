@@ -746,6 +746,7 @@
       "PageDocument": "type",
       "PageEntry": "type",
       "PageImage": "type",
+      "PageSection": "type",
       "PageSummary": "type",
       "ReaderOptions": "type",
       "Translation": "type",
@@ -764,6 +765,7 @@
       "useHollwareEntries": "value",
       "useHollwareEntry": "value",
       "useHollwareNavigation": "value",
+      "useHollwareOutline": "value",
       "useHollwarePage": "value"
     }
   },

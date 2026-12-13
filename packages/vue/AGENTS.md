@@ -15,3 +15,5 @@ Hollware for Vue 3 apps that are not Nuxt (`@hollware/nuxt` serves those). Bound
   from its own subpath so no parser reaches the bundle, as `@hollware/nuxt` renders it. It is a
   plain component, so it renders on the server and hydrates in the browser. `sideEffects: false`
   keeps the rest out of a bundle that imports only the component.
+- A part of an entry is read, never cut here: `sections` asks Hollware for the document of those
+  sections, and the component renders what comes; the outline is the client's `sections`.
