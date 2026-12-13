@@ -1,3 +1,4 @@
+import type { EntryOrder, FieldFilter } from '@hollware/core'
 import { createClient, type HollwareReader, type NavigationGroup } from './index.ts'
 import {
   candidateReader,
@@ -198,9 +199,13 @@ export interface ListEntriesOptions {
   readonly limit?: number
   /** The `nextCursor` of the previous page. */
   readonly cursor?: string
+  /** Only the entries whose indexed fields match, every condition at once. */
+  readonly where?: Readonly<Record<string, FieldFilter>>
+  /** An indexed field to order by, in place of the newest first; entries without it are left out. */
+  readonly orderBy?: EntryOrder
 }
 
-/** A page of a listing: published entries, newest first. */
+/** A page of a listing: published entries, newest first unless ordered by a field. */
 export interface EntryPage {
   readonly entries: PageSummary[]
   readonly nextCursor: string | null

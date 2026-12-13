@@ -77,6 +77,19 @@ it('sends the fields, the sections and the outline of an entry in the url', asyn
   ])
 })
 
+it('sends where as JSON and orderBy as its field and direction in the url of a list', async () => {
+  const { reader, sent } = overHttp(200, { outcome: 'ok', entries: [], nextCursor: null })
+
+  await reader.listEntries('site', 'blog', {
+    where: { tags: { contains: 'cms' } },
+    orderBy: { field: 'date', direction: 'desc' },
+  })
+
+  expect(sent[0]?.url).toBe(
+    'https://cms.test/v1/blog?where=%7B%22tags%22%3A%7B%22contains%22%3A%22cms%22%7D%7D&orderBy=date&direction=desc',
+  )
+})
+
 it('refuses an answer whose outcome or fields this client does not know', async () => {
   const answers = [
     { outcome: 'ok' },
