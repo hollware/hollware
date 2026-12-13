@@ -82,7 +82,7 @@ describe('the cron trigger and what of sign-in expired', () => {
     expect(await left('agent_grants')).toEqual([`agt_new_${tag}`])
   })
 
-  it('rebuilds a revision an older pipeline parsed', async () => {
+  it('rebuilds a revision an older pipeline parsed, and stores the sections of those written before them', async () => {
     const worker = boot()
     const seeded = await seedSite(env.DB, SITE_KEY)
     const db = routed(worker.env.DB, SITE_KEY)
@@ -92,6 +92,14 @@ describe('the cron trigger and what of sign-in expired', () => {
       .prepare("UPDATE revisions SET pipeline_version = '1', document = '{}' WHERE entry_id = ?1")
       .bind(entry)
       .run()
+    const unsectioned = () =>
+      db
+        .prepare(
+          'SELECT count(*) AS n FROM revisions WHERE site_id = ?1 AND schema_version IS NULL',
+        )
+        .bind(SITE_KEY)
+        .first<number>('n')
+    expect(await unsectioned()).toBe(seeded.entries.length)
 
     await worker.worker.scheduled(
       {
@@ -110,6 +118,7 @@ describe('the cron trigger and what of sign-in expired', () => {
       .first<{ pipeline_version: string; document: string }>()
     expect(row?.pipeline_version).toBe('3')
     expect(row?.document).not.toBe('{}')
+    expect(await unsectioned()).toBe(0)
   })
 })
 

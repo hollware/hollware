@@ -7,8 +7,10 @@ import {
   entryRow,
   fixedClock,
   newRevision,
+  sectionsOfCount,
   seedOwner,
   siteKey,
+  storedSections,
   storedTags,
   VERDICT,
 } from './support.ts'
@@ -28,7 +30,7 @@ async function created(answer: ReturnType<ContentStore['createEntry']>): Promise
 }
 
 describe('createEntry', () => {
-  it('saves a draft at version 1 with its first revision, its tags and its actor', async () => {
+  it('saves a draft at version 1 with its first revision, its tags, its sections and its actor', async () => {
     const owner = await seedOwner(content, siteKey('create'))
     const store = sqlStore(content, { clock: fixedClock(NOW).clock })
     const markdown = '---\ntitle: Hello\n---\n\nHello world\n'
@@ -40,6 +42,8 @@ describe('createEntry', () => {
         markdown,
         tags: ['news', 'agents'],
         actor: { ...owner.actor, meta: { client: 'claude-code' } },
+        fieldHashes: { title: 'hash-of-title' },
+        sections: sectionsOfCount(2),
       }),
     })
 
@@ -128,11 +132,37 @@ describe('createEntry', () => {
       actor_meta: '{"client":"claude-code"}',
       changeset_id: null,
       translation_group: 'greetings',
+      schema_version: 'schema-1',
+      field_hashes: '{"title":"hash-of-title"}',
       created_at: NOW,
       updated_at: NOW,
     })
     expect(await storedTags(content, revision.id)).toEqual(['agents', 'news'])
     expect(await countRows(content, 'revision_tags', owner.site)).toBe(2)
+    expect(await storedSections(content, revision.id)).toEqual([
+      {
+        position: 0,
+        id: 'sec_0000000000000000',
+        heading: null,
+        level: 0,
+        hash: 'hash-0',
+        mdStart: 0,
+        mdEnd: 10,
+        nodeStart: 0,
+        nodeEnd: 1,
+      },
+      {
+        position: 1,
+        id: 'sec_0000000000000001',
+        heading: 'Part 1',
+        level: 2,
+        hash: 'hash-1',
+        mdStart: 10,
+        mdEnd: 20,
+        nodeStart: 1,
+        nodeEnd: 2,
+      },
+    ])
   })
 
   it('records an actor that is a user with no token, and one that is an OAuth client', async () => {

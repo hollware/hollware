@@ -3,10 +3,10 @@ import type { AcknowledgedWarning, Verdict } from '@hollware/core'
 import { and, eq, getTableColumns, sql, type SQL } from 'drizzle-orm'
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
 
-import type { Actor, NewRevision } from '../ports.ts'
+import type { Actor, NewRevision, StoredSection } from '../ports.ts'
 import { chunk, rowsPerStatement } from './chunks.ts'
 import type { Db } from './d1.ts'
-import { entries, publications, revisions, revisionTags } from './site-schema.ts'
+import { entries, publications, revisions, revisionSections, revisionTags } from './site-schema.ts'
 
 export type RevisionRow = typeof revisions.$inferSelect
 
@@ -49,6 +49,8 @@ export function revisionRow(input: {
     ...actorColumns(revision.actor),
     changesetId: null,
     translationGroup: input.translationGroup,
+    schemaVersion: revision.schemaVersion,
+    fieldHashes: JSON.stringify(revision.fieldHashes),
     createdAt: input.now,
     updatedAt: input.now,
   }
@@ -111,6 +113,35 @@ export function insertTags(
       .insert(revisionTags)
       .select(
         sql`with "t" ("id", "tag") as (values ${sql.join(rows, sql`, `)}) select "t"."id", ${input.site}, ${input.revisionId}, "t"."tag", ${input.now}, ${input.now} from "t" where exists (select 1 from ${revisions} where ${and(
+          eq(revisions.id, input.revisionId),
+          eq(revisions.siteId, input.site),
+        )})`,
+      )
+  })
+}
+
+export function insertSections(
+  db: Db,
+  input: {
+    site: string
+    revisionId: string
+    sections: readonly StoredSection[]
+    now: string
+  },
+) {
+  const perStatement = rowsPerStatement(6, 10)
+  return chunk(
+    input.sections.map((section, position) => ({ section, position })),
+    perStatement,
+  ).map((rows) => {
+    const values = rows.map(
+      ({ section, position }) =>
+        sql`(${newId('rsc')}, ${position}, ${section.id}, ${section.heading}, ${section.level}, ${section.hash}, ${section.mdStart}, ${section.mdEnd}, ${section.nodeStart}, ${section.nodeEnd})`,
+    )
+    return db
+      .insert(revisionSections)
+      .select(
+        sql`with "s" ("id", "position", "section_id", "heading", "level", "hash", "md_start", "md_end", "node_start", "node_end") as (values ${sql.join(values, sql`, `)}) select "s"."id", ${input.site}, ${input.revisionId}, "s"."position", "s"."section_id", "s"."heading", "s"."level", "s"."hash", "s"."md_start", "s"."md_end", "s"."node_start", "s"."node_end", ${input.now}, ${input.now} from "s" where exists (select 1 from ${revisions} where ${and(
           eq(revisions.id, input.revisionId),
           eq(revisions.siteId, input.site),
         )})`,

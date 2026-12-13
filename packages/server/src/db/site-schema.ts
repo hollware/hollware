@@ -102,11 +102,16 @@ export const revisions = sqliteTable(
     actorMeta: text('actor_meta'),
     changesetId: text('changeset_id'),
     translationGroup: text('translation_group'),
+    schemaVersion: text('schema_version'),
+    fieldHashes: text('field_hashes'),
     ...timestamps(),
   },
   (t) => [
     unique('revisions_id_site').on(t.id, t.siteId),
     index('revisions_entry').on(t.entryId, t.createdAt),
+    index('revisions_unsectioned')
+      .on(t.siteId, t.id)
+      .where(sql`${t.schemaVersion} IS NULL`),
     foreignKey({ name: 'revisions_site', columns: [t.siteId], foreignColumns: [sites.id] }),
     foreignKey({
       name: 'revisions_entry',
@@ -138,6 +143,40 @@ export const revisionTags = sqliteTable(
     foreignKey({ name: 'revision_tags_site', columns: [t.siteId], foreignColumns: [sites.id] }),
     foreignKey({
       name: 'revision_tags_revision',
+      columns: [t.revisionId, t.siteId],
+      foreignColumns: [revisions.id, revisions.siteId],
+    }),
+  ],
+)
+
+export const revisionSections = sqliteTable(
+  'revision_sections',
+  {
+    id: id('rsc'),
+    siteId: siteId(),
+    revisionId: text('revision_id').notNull(),
+    position: integer('position').notNull(),
+    sectionId: text('section_id').notNull(),
+    heading: text('heading'),
+    level: integer('level').notNull(),
+    hash: text('hash').notNull(),
+    mdStart: integer('md_start').notNull(),
+    mdEnd: integer('md_end').notNull(),
+    nodeStart: integer('node_start').notNull(),
+    nodeEnd: integer('node_end').notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('revision_sections_id_site').on(t.id, t.siteId),
+    unique('revision_sections_position').on(t.revisionId, t.position),
+    unique('revision_sections_section').on(t.revisionId, t.sectionId),
+    foreignKey({
+      name: 'revision_sections_site',
+      columns: [t.siteId],
+      foreignColumns: [sites.id],
+    }),
+    foreignKey({
+      name: 'revision_sections_revision',
       columns: [t.revisionId, t.siteId],
       foreignColumns: [revisions.id, revisions.siteId],
     }),
@@ -348,6 +387,7 @@ export const changesetItems = sqliteTable(
     changesetId: text('changeset_id').notNull(),
     entryId: text('entry_id').notNull(),
     revisionId: text('revision_id'),
+    baseRevisionId: text('base_revision_id'),
     version: integer('version').notNull(),
     slug: text('slug'),
     slugPath: text('slug_path'),

@@ -141,13 +141,21 @@ describe('the purge of an entry', () => {
         .prepare(
           `SELECT (SELECT count(*) FROM entries WHERE id = ?1) AS entries,
                 (SELECT count(*) FROM revision_tags WHERE revision_id IN (SELECT value FROM json_each(?2))) AS tags,
+                (SELECT count(*) FROM revision_sections WHERE revision_id IN (SELECT value FROM json_each(?2))) AS sections,
                 (SELECT count(*) FROM review_comments WHERE site_id = ?3 AND body = 'A comment to purge.') AS comments,
                 (SELECT count(*) FROM deliveries WHERE id = 'dlv_purge') AS deliveries,
                 (SELECT purged_by FROM entry_purges WHERE site_id = ?3 AND entry_id = ?1) AS purgedBy`,
         )
         .bind(post.id, JSON.stringify(revisionIds), site)
         .first(),
-    ).toEqual({ entries: 0, tags: 0, comments: 0, deliveries: 0, purgedBy: world.tenant.userId })
+    ).toEqual({
+      entries: 0,
+      tags: 0,
+      sections: 0,
+      comments: 0,
+      deliveries: 0,
+      purgedBy: world.tenant.userId,
+    })
     expect(await count('revisions', kept.id)).toBe(1)
     await expect(
       content

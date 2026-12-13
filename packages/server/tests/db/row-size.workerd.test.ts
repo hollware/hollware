@@ -21,7 +21,7 @@ const NOW = '2026-10-12T10:00:00.000Z'
 
 const HUGE = 'a'.repeat(1_950_000)
 
-const OTHER_COLUMNS = 407
+const OTHER_COLUMNS = 417
 
 const HELLO = { collection: 'blog', locale: 'en', slug: 'hello' }
 
@@ -33,7 +33,7 @@ async function setup() {
 }
 
 describe('createEntry with a row over the limit', () => {
-  it('counts the bytes of every column, the Markdown in UTF-8: 1,000,000 two-byte characters and 407 more', async () => {
+  it('counts the bytes of every column, the Markdown in UTF-8: 1,000,000 two-byte characters and 417 more', async () => {
     const { owner, store, revision } = await setup()
 
     const answer = await store.createEntry(owner.site, {

@@ -14,6 +14,7 @@ import { failAgentRuns } from './events/agents.ts'
 import { abandonEvents, consumeEvents, isDeadLetters, sweepOutbox } from './events/run.ts'
 import { backupBucketOf, backUpSite } from './backup/run.ts'
 import { reparseRevisions } from './derived/reparse.ts'
+import { backfillSections } from './derived/sections.ts'
 import { activatorsOf, scopesNow } from './schedule/standing.ts'
 import { runDueActivations, runDueSchedules, runDueUnpublishes } from './schedule/run.ts'
 import { semanticOfEnv } from './semantic/cloudflare.ts'
@@ -125,6 +126,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         }
         if (work.revisions)
           await reparseRevisions(content, site, clock.now().toISOString(), writeLog)
+        if (work.sections) await backfillSections(content, site, clock.now().toISOString())
         if (work.outbox || published)
           await sweepOutbox({ queue: env.EVENTS, deps: deliveryDeps(env, site) })
         if (semantic !== null) {

@@ -211,7 +211,7 @@ const OUTCOMES: Record<string, string[]> = {
     'not_found',
   ],
   get_revision: ['ok', 'not_found'],
-  restore_revision: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
+  restore_revision: ['saved', 'unchanged', 'conflict', 'not_found', 'refused', 'ambiguous'],
   publish: [
     'published',
     'scheduled',
@@ -230,7 +230,7 @@ const OUTCOMES: Record<string, string[]> = {
   set_collection: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
   unpublish: ['unpublished', 'has_children', 'blocked', 'needs_acknowledgement', 'not_found'],
   update_asset: ['updated', 'unchanged', 'not_found'],
-  update_draft: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
+  update_draft: ['saved', 'unchanged', 'conflict', 'not_found', 'refused', 'ambiguous'],
   update_site: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
   validate: ['ok'],
 }

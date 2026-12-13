@@ -258,4 +258,15 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     "CREATE TRIGGER `releases_no_delete`\nBEFORE DELETE ON `releases`\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: a release is never deleted');\nEND",
     'ALTER TABLE `sites` DROP COLUMN `store`',
   ],
+  [
+    'ALTER TABLE `revisions` ADD `schema_version` text',
+    'ALTER TABLE `revisions` ADD `field_hashes` text',
+    'CREATE INDEX `revisions_unsectioned` ON `revisions` (`site_id`,`id`) WHERE "revisions"."schema_version" IS NULL',
+    'CREATE TABLE `revision_sections` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`revision_id` text NOT NULL,\n\t`position` integer NOT NULL,\n\t`section_id` text NOT NULL,\n\t`heading` text,\n\t`level` integer NOT NULL,\n\t`hash` text NOT NULL,\n\t`md_start` integer NOT NULL,\n\t`md_end` integer NOT NULL,\n\t`node_start` integer NOT NULL,\n\t`node_end` integer NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`revision_id`,`site_id`) REFERENCES `revisions`(`id`,`site_id`) ON UPDATE no action ON DELETE no action\n)',
+    'CREATE UNIQUE INDEX `revision_sections_id_site` ON `revision_sections` (`id`,`site_id`)',
+    'CREATE UNIQUE INDEX `revision_sections_position` ON `revision_sections` (`revision_id`,`position`)',
+    'CREATE UNIQUE INDEX `revision_sections_section` ON `revision_sections` (`revision_id`,`section_id`)',
+    'ALTER TABLE `changeset_items` ADD `base_revision_id` text',
+    "UPDATE `changeset_items` SET `base_revision_id` = (SELECT `published_rev` FROM `entries` WHERE `entries`.`id` = `changeset_items`.`entry_id` AND `entries`.`site_id` = `changeset_items`.`site_id`) WHERE EXISTS (SELECT 1 FROM `changesets` WHERE `changesets`.`id` = `changeset_items`.`changeset_id` AND `changesets`.`site_id` = `changeset_items`.`site_id` AND `changesets`.`status` = 'open')",
+  ],
 ]

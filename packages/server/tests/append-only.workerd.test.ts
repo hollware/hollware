@@ -15,6 +15,8 @@ const TABLES = [
       'word_count',
       'code_words',
       'translation_group',
+      'schema_version',
+      'field_hashes',
       'updated_at',
     ],
     immutable: [

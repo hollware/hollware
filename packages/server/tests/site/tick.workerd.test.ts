@@ -13,6 +13,7 @@ const IDLE: DueWork = {
   unpublishes: false,
   uploads: false,
   revisions: false,
+  sections: false,
   outbox: false,
   vectors: false,
   related: false,
@@ -25,7 +26,9 @@ async function idleSite(): Promise<SeededSite> {
   const seeded = await seedSite(db, `tick-${crypto.randomUUID().slice(0, 8)}`)
   await db.batch([
     db
-      .prepare('UPDATE revisions SET pipeline_version = ?1, comark_version = ?2 WHERE site_id = ?3')
+      .prepare(
+        "UPDATE revisions SET pipeline_version = ?1, comark_version = ?2, schema_version = 'schema-1' WHERE site_id = ?3",
+      )
       .bind(PIPELINE_VERSION, COMARK_VERSION, seeded.site),
     ...seeded.entries
       .filter((entry) => entry.status === 'published')
@@ -229,6 +232,12 @@ const CASES: readonly {
     due: { revisions: true },
   },
   {
+    name: 'a revision whose sections are not stored yet',
+    change: (seeded) =>
+      run('UPDATE revisions SET schema_version = NULL WHERE id = ?1', drafted(seeded).revisionId),
+    due: { sections: true },
+  },
+  {
     name: 'an event unsent since now',
     change: (seeded) => event(seeded, '2026-12-10T12:00:00.000Z', null),
     due: { outbox: true },
@@ -321,7 +330,10 @@ describe('the work a site has due when the cron ticks', () => {
     await unpublish(seeded, '2026-12-10T12:00:00.000Z')
     await upload(seeded, '2026-12-10T12:00:00.000Z', null)
     await event(seeded, '2026-12-10T12:00:00.000Z', null)
-    await run("UPDATE revisions SET pipeline_version = 'old' WHERE site_id = ?1", seeded.site)
+    await run(
+      "UPDATE revisions SET pipeline_version = 'old', schema_version = NULL WHERE site_id = ?1",
+      seeded.site,
+    )
     await embedding(
       seeded,
       "model = '@cf/test/other', related = '[]', updated_at = '2026-12-01T00:00:00.000Z'",

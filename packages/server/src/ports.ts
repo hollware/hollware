@@ -189,6 +189,24 @@ export interface StoredPublication {
   readonly createdAt: string
 }
 
+/** A section of the body of a revision, as Hollware stores it beside the revision. */
+export interface StoredSection {
+  /** Its id, kept from the revision before when it is the same section. */
+  readonly id: string
+  /** The text of its heading; `null` for what comes before the first heading. */
+  readonly heading: string | null
+  /** The level of its heading; 0 for what comes before the first heading. */
+  readonly level: number
+  /** The SHA-256 of its Markdown. */
+  readonly hash: string
+  /** Where its Markdown starts and ends in the file, in UTF-16 code units. */
+  readonly mdStart: number
+  readonly mdEnd: number
+  /** The nodes of the document it spans, from `nodeStart` up to `nodeEnd`. */
+  readonly nodeStart: number
+  readonly nodeEnd: number
+}
+
 /** A revision to append. The store adds its id and time. */
 export interface NewRevision {
   readonly markdown: string
@@ -201,6 +219,11 @@ export interface NewRevision {
   readonly verdict: Verdict
   readonly tags: readonly string[]
   readonly actor: Actor
+  /** The version of the schema of its collection when it was written. */
+  readonly schemaVersion: string
+  /** The SHA-256 of the canonical JSON of each field of its frontmatter. */
+  readonly fieldHashes: Readonly<Record<string, string>>
+  readonly sections: readonly StoredSection[]
 }
 
 export interface ListQuery {
@@ -755,6 +778,11 @@ export interface ContentStore {
   ): Promise<ReadonlyMap<string, { readonly first: string; readonly head: string }>>
   /** When each revision among `ids` was written. */
   revisionTimes(site: string, ids: readonly string[]): Promise<ReadonlyMap<string, string>>
+  /**
+   * The sections stored beside a revision, in order, or `null` while the backfill has not reached
+   * a revision written before Hollware stored them.
+   */
+  sectionsOf(site: string, revisionId: string): Promise<readonly StoredSection[] | null>
   /** One revision of the site by its id, with its Markdown, or `null`. */
   findRevision(
     site: string,

@@ -1,5 +1,7 @@
 import {
   assetReferencesOf,
+  collectionSchemaVersion,
+  fieldHashes,
   formatMarkdown,
   missingAssetViolation,
   type FormattedMarkdown,
@@ -16,7 +18,7 @@ import {
   type Verdict,
   type Violation,
 } from '@hollware/core'
-import type { Actor, NewRevision } from '../ports.ts'
+import type { Actor, NewRevision, StoredSection } from '../ports.ts'
 import type { OperationContext } from './types.ts'
 
 function optionsFor(site: ResolvedSite, collection: ResolvedCollection): ProcessMarkdownOptions {
@@ -145,13 +147,14 @@ export function sortKeyOf(collection: ResolvedCollection, frontmatter: Frontmatt
   return typeof value === 'string' ? value : null
 }
 
-export function revisionOf(input: {
+export async function revisionOf(input: {
   readonly markdown: string
   readonly processed: ProcessedMarkdown
   readonly collection: ResolvedCollection
   readonly verdict: Verdict
   readonly actor: Actor
-}): NewRevision {
+  readonly sections: readonly StoredSection[]
+}): Promise<NewRevision> {
   const { processed } = input
   return {
     markdown: input.markdown,
@@ -164,5 +167,8 @@ export function revisionOf(input: {
     verdict: input.verdict,
     tags: tagsOf(input.collection, processed.frontmatter),
     actor: input.actor,
+    schemaVersion: await collectionSchemaVersion(input.collection),
+    fieldHashes: await fieldHashes(processed.frontmatter),
+    sections: input.sections,
   }
 }

@@ -3,6 +3,7 @@ import { conflictAt, entrySummary, refusalVerdict, verdictView, violationOf } fr
 import { notOpen } from './changeset-open.ts'
 import { collectionOfEntry } from './collections.ts'
 import { formatFor, judge, revisionOf, translationGroupOf } from './draft.ts'
+import { sectionsFor } from './sections.ts'
 import type { OperationHandler } from './types.ts'
 
 export const updateDraft: OperationHandler<'update_draft'> = async (input, context) => {
@@ -37,7 +38,22 @@ export const updateDraft: OperationHandler<'update_draft'> = async (input, conte
     'write',
     context.store.lookup(context.site.key, input.changeset ?? null),
   )
-  const revised = revisionOf({ markdown, processed: processed.value, collection, verdict, actor })
+  const sectioned = await sectionsFor(context, {
+    collection,
+    markdown,
+    processed: processed.value,
+    prior: revision,
+    strict: input.strictSections === true,
+  })
+  if (!sectioned.ok) return { outcome: 'ambiguous', sections: sectioned.changes }
+  const revised = await revisionOf({
+    markdown,
+    processed: processed.value,
+    collection,
+    verdict,
+    actor,
+    sections: sectioned.sections,
+  })
   const written =
     input.changeset === undefined
       ? await context.store.appendRevision(context.site.key, {
@@ -59,6 +75,7 @@ export const updateDraft: OperationHandler<'update_draft'> = async (input, conte
         entry: entrySummary(written.view),
         markdown,
         verdict: verdictView(verdict),
+        sections: sectioned.changes,
       }
     case 'conflict':
       return {

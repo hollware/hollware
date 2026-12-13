@@ -72,6 +72,7 @@ export const STORE: ContentStore = {
   lastPublication: unused,
   listRevisions: unused,
   findRevision: unused,
+  sectionsOf: unused,
   moveEntry: unused,
   listRedirects: unused,
   createChangeset: unused,
@@ -629,6 +630,22 @@ export const CANNED: Canned = {
     conflict: { outcome: 'conflict', conflict: CONFLICT },
     not_found: { outcome: 'not_found' },
     refused: { outcome: 'refused', verdict: VERDICT_FAILED },
+    ambiguous: {
+      outcome: 'ambiguous',
+      sections: {
+        kept: [],
+        created: [],
+        deleted: [],
+        ambiguous: [
+          {
+            index: 1,
+            id: 'sec_0000000000000002',
+            rivalIds: ['sec_0000000000000001'],
+            rivalIndexes: [],
+          },
+        ],
+      },
+    },
   },
   validate: {
     ok: { outcome: 'ok', verdict: VERDICT_OK },
@@ -860,6 +877,22 @@ export const CANNED: Canned = {
     conflict: { outcome: 'conflict', conflict: CONFLICT },
     not_found: { outcome: 'not_found' },
     refused: { outcome: 'refused', verdict: VERDICT_FAILED },
+    ambiguous: {
+      outcome: 'ambiguous',
+      sections: {
+        kept: [],
+        created: [],
+        deleted: [],
+        ambiguous: [
+          {
+            index: 1,
+            id: 'sec_0000000000000002',
+            rivalIds: ['sec_0000000000000001'],
+            rivalIndexes: [],
+          },
+        ],
+      },
+    },
   },
   make_webhook_secret: {
     made: { outcome: 'made', secret: `whsec_${'a'.repeat(64)}` },
