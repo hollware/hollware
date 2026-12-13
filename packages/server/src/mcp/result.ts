@@ -91,6 +91,16 @@ const OUTPUT_TOO_LARGE_FIX = {
     'The operation ran and its change may have been applied: read the entry with get_entry before you repeat it.',
   update_draft:
     'The operation ran and its change may have been applied: read the entry with get_entry before you repeat it.',
+  update_section:
+    'The operation ran and its change may have been applied: read the entry with get_entry before you repeat it.',
+  insert_section:
+    'The operation ran and its change may have been applied: read the entry with get_entry before you repeat it.',
+  move_section:
+    'The operation ran and its change may have been applied: read the entry with get_entry before you repeat it.',
+  delete_section:
+    'The operation ran and its change may have been applied: read the entry with get_entry before you repeat it.',
+  update_fields:
+    'The operation ran and its change may have been applied: read the entry with get_entry before you repeat it.',
   create_site:
     'The site was made and holds little: read it with get_structure from a token of that site.',
   delete_site: 'Nothing to ask for less of: the answer is a count. Try again.',

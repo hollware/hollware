@@ -153,6 +153,20 @@ describe('a write from a principal that is not a token', () => {
         }),
     ],
     ['update_draft', () => reader.updateDraft({ id: NO_ENTRY, version: 1, markdown: MARKDOWN })],
+    [
+      'update_section',
+      () =>
+        reader.updateSection({
+          id: NO_ENTRY,
+          section: 'sec_0000000000000001',
+          hash: '0'.repeat(64),
+          markdown: '## One\n',
+        }),
+    ],
+    [
+      'update_fields',
+      () => reader.updateFields({ id: NO_ENTRY, fields: { title: { hash: null, value: 'A' } } }),
+    ],
     ['publish', () => reader.publish({ id: NO_ENTRY, version: 1 })],
     ['unpublish', () => reader.unpublish({ id: NO_ENTRY })],
   ])(

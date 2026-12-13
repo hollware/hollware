@@ -1258,6 +1258,11 @@ export const es: Messages = {
     actions: {
       create_draft: 'Creó un borrador',
       update_draft: 'Editó un borrador',
+      update_section: 'Editó una sección de un borrador',
+      insert_section: 'Agregó una sección a un borrador',
+      move_section: 'Movió una sección de un borrador',
+      delete_section: 'Borró una sección de un borrador',
+      update_fields: 'Editó campos de un borrador',
       publish: 'Publicó una entrada',
       unpublish: 'Despublicó una entrada',
       move_entry: 'Movió una entrada a otra URL',

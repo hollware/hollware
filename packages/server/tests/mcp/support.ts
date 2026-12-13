@@ -73,7 +73,7 @@ export const STORE: ContentStore = {
   lastPublication: unused,
   listRevisions: unused,
   findRevision: unused,
-  sectionsOf: unused,
+  unitsOf: unused,
   moveEntry: unused,
   listRedirects: unused,
   createChangeset: unused,
@@ -664,6 +664,41 @@ export const CANNED: Canned = {
       },
     },
   },
+  update_section: {
+    saved: { outcome: 'saved', entry: { ...SUMMARY, version: 2 }, verdict: VERDICT_OK },
+    unchanged: { outcome: 'unchanged', entry: SUMMARY },
+    conflict: { outcome: 'conflict', conflict: { ...CONFLICT, stale: ['sec_0000000000000001'] } },
+    not_found: { outcome: 'not_found' },
+    refused: { outcome: 'refused', verdict: VERDICT_FAILED },
+  },
+  insert_section: {
+    saved: { outcome: 'saved', entry: { ...SUMMARY, version: 2 }, verdict: VERDICT_OK },
+    unchanged: { outcome: 'unchanged', entry: SUMMARY },
+    conflict: { outcome: 'conflict', conflict: { ...CONFLICT, stale: ['sec_0000000000000001'] } },
+    not_found: { outcome: 'not_found' },
+    refused: { outcome: 'refused', verdict: VERDICT_FAILED },
+  },
+  move_section: {
+    saved: { outcome: 'saved', entry: { ...SUMMARY, version: 2 }, verdict: VERDICT_OK },
+    unchanged: { outcome: 'unchanged', entry: SUMMARY },
+    conflict: { outcome: 'conflict', conflict: { ...CONFLICT, stale: ['sec_0000000000000001'] } },
+    not_found: { outcome: 'not_found' },
+    refused: { outcome: 'refused', verdict: VERDICT_FAILED },
+  },
+  delete_section: {
+    saved: { outcome: 'saved', entry: { ...SUMMARY, version: 2 }, verdict: VERDICT_OK },
+    unchanged: { outcome: 'unchanged', entry: SUMMARY },
+    conflict: { outcome: 'conflict', conflict: { ...CONFLICT, stale: ['sec_0000000000000001'] } },
+    not_found: { outcome: 'not_found' },
+    refused: { outcome: 'refused', verdict: VERDICT_FAILED },
+  },
+  update_fields: {
+    saved: { outcome: 'saved', entry: { ...SUMMARY, version: 2 }, verdict: VERDICT_OK },
+    unchanged: { outcome: 'unchanged', entry: SUMMARY },
+    conflict: { outcome: 'conflict', conflict: { ...CONFLICT, stale: ['sec_0000000000000001'] } },
+    not_found: { outcome: 'not_found' },
+    refused: { outcome: 'refused', verdict: VERDICT_FAILED },
+  },
   validate: {
     ok: { outcome: 'ok', verdict: VERDICT_OK },
   },
@@ -961,6 +996,21 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     request_review: { id: ENTRY_ID, version: 1 },
     unpublish: { id: ENTRY_ID },
     update_draft: { id: ENTRY_ID, version: 1, markdown: MARKDOWN },
+    update_section: {
+      id: ENTRY_ID,
+      section: 'sec_0000000000000001',
+      hash: '0'.repeat(64),
+      markdown: '## Two\n\nText.\n',
+    },
+    insert_section: { id: ENTRY_ID, after: null, markdown: '## Two\n\nText.\n' },
+    move_section: {
+      id: ENTRY_ID,
+      section: 'sec_0000000000000001',
+      hash: '0'.repeat(64),
+      after: null,
+    },
+    delete_section: { id: ENTRY_ID, section: 'sec_0000000000000001', hash: '0'.repeat(64) },
+    update_fields: { id: ENTRY_ID, fields: { title: { hash: '0'.repeat(64), value: 'New' } } },
     validate: { collection: 'blog', locale: 'en', slug: 'hello-world', markdown: MARKDOWN },
     create_site: { key: 'notes', definition: STRUCTURE },
     delete_site: { key: 'notes' },
@@ -1128,6 +1178,31 @@ export function fakeHandlers(
       'update_draft',
       overrides.update_draft ??
         (async () => pick(CANNED.update_draft, outcomes.update_draft ?? 'saved')),
+    ),
+    update_section: record(
+      'update_section',
+      overrides.update_section ??
+        (async () => pick(CANNED.update_section, outcomes.update_section ?? 'saved')),
+    ),
+    insert_section: record(
+      'insert_section',
+      overrides.insert_section ??
+        (async () => pick(CANNED.insert_section, outcomes.insert_section ?? 'saved')),
+    ),
+    move_section: record(
+      'move_section',
+      overrides.move_section ??
+        (async () => pick(CANNED.move_section, outcomes.move_section ?? 'saved')),
+    ),
+    delete_section: record(
+      'delete_section',
+      overrides.delete_section ??
+        (async () => pick(CANNED.delete_section, outcomes.delete_section ?? 'saved')),
+    ),
+    update_fields: record(
+      'update_fields',
+      overrides.update_fields ??
+        (async () => pick(CANNED.update_fields, outcomes.update_fields ?? 'saved')),
     ),
     validate: record(
       'validate',

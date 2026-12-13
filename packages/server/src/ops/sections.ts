@@ -8,6 +8,7 @@ import {
   type ResolvedCollection,
   type ResolvedSite,
   type SectionAmbiguity,
+  type SectionPin,
 } from '@hollware/core'
 import type { StoredSection } from '../ports.ts'
 import { processFor } from './draft.ts'
@@ -79,7 +80,7 @@ async function priorOf(
   revision: PriorRevision,
 ): Promise<PriorSection[]> {
   const sections =
-    (await context.store.sectionsOf(context.site.key, revision.id)) ??
+    (await context.store.unitsOf(context.site.key, revision.id))?.sections ??
     (await firstSections(context.site, collection, revision.entryId, revision.markdown))
   return sections.map((section) => ({
     id: section.id,
@@ -97,6 +98,7 @@ export async function sectionsFor(
     readonly processed: ProcessedMarkdown
     readonly prior: PriorRevision | null
     readonly strict?: boolean
+    readonly pins?: (next: readonly HashedSection[]) => readonly SectionPin[]
   },
 ): Promise<Sectioned> {
   const next = await hashedSections(input.markdown, input.processed, input.collection.body.split)
@@ -104,6 +106,7 @@ export async function sectionsFor(
   const match = matchSections(prior, next, {
     seed: crypto.randomUUID(),
     strict: input.strict === true,
+    pins: input.pins?.(next) ?? [],
   })
   if (!match.ok) {
     return {

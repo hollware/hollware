@@ -44,6 +44,11 @@ import {
   resolveConfig,
   unpublish as unpublishSpec,
   updateDraft as updateDraftSpec,
+  updateSection as updateSectionSpec,
+  insertSection as insertSectionSpec,
+  moveSection as moveSectionSpec,
+  deleteSection as deleteSectionSpec,
+  updateFields as updateFieldsSpec,
   validate as validateSpec,
   getOperation as getOperationSpec,
   listOperations as listOperationsSpec,
@@ -340,6 +345,16 @@ export function agent(context: OperationContext) {
       call(unpublishSpec, handlers.unpublish, input, context),
     updateDraft: (input: z.input<typeof updateDraftSpec.input>) =>
       call(updateDraftSpec, handlers.update_draft, input, context),
+    updateSection: (input: z.input<typeof updateSectionSpec.input>) =>
+      call(updateSectionSpec, handlers.update_section, input, context),
+    insertSection: (input: z.input<typeof insertSectionSpec.input>) =>
+      call(insertSectionSpec, handlers.insert_section, input, context),
+    moveSection: (input: z.input<typeof moveSectionSpec.input>) =>
+      call(moveSectionSpec, handlers.move_section, input, context),
+    deleteSection: (input: z.input<typeof deleteSectionSpec.input>) =>
+      call(deleteSectionSpec, handlers.delete_section, input, context),
+    updateFields: (input: z.input<typeof updateFieldsSpec.input>) =>
+      call(updateFieldsSpec, handlers.update_fields, input, context),
     validate: (input: z.input<typeof validateSpec.input>) =>
       call(validateSpec, handlers.validate, input, context),
     getOperation: (input: z.input<typeof getOperationSpec.input>) =>
@@ -399,7 +414,7 @@ export const UNTOUCHED: ContentStore = {
   lastPublication: () => touched('lastPublication'),
   listRevisions: () => touched('listRevisions'),
   findRevision: () => touched('findRevision'),
-  sectionsOf: () => touched('sectionsOf'),
+  unitsOf: () => touched('unitsOf'),
   moveEntry: () => touched('moveEntry'),
   listRedirects: () => touched('listRedirects'),
   createChangeset: () => touched('createChangeset'),

@@ -56,6 +56,11 @@ const handlers: Handlers = {
   set_collection: notYet,
   unpublish: notYet,
   update_draft: notYet,
+  update_section: notYet,
+  insert_section: notYet,
+  move_section: notYet,
+  delete_section: notYet,
+  update_fields: notYet,
   update_site: notYet,
   validate: notYet,
 }

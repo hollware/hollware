@@ -307,7 +307,7 @@ test('the editor keeps the owner on an entry it could not save, until they choos
   await owner.goto('/admin/entries/blog/es/hola-mundo')
   const body = owner.getByRole('textbox', { name: 'Body of the entry' })
   await body.getByText('Con el botón.').click()
-  await owner.route('**/v1/ops/update_draft', (route) => route.abort('internetdisconnected'))
+  await owner.route('**/v1/ops/update_section', (route) => route.abort('internetdisconnected'))
   await owner.keyboard.press('End')
   await owner.keyboard.type(' Sin red.')
   const entries = owner
@@ -323,7 +323,7 @@ test('the editor keeps the owner on an entry it could not save, until they choos
   await unsaved.getByRole('button', { name: 'Leave without saving' }).click()
   await expect(owner).toHaveURL(/\/admin\/entries$/)
   expect(await keptCopies(owner)).toEqual([])
-  await owner.unroute('**/v1/ops/update_draft')
+  await owner.unroute('**/v1/ops/update_section')
   await owner.goto('/admin/entries/blog/es/hola-mundo')
   await expect(body).toContainText('Con el botón.')
   await expect(body).not.toContainText('Sin red.')

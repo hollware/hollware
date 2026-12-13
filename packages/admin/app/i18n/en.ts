@@ -1233,6 +1233,11 @@ export const en = {
     actions: {
       create_draft: 'Created a draft',
       update_draft: 'Edited a draft',
+      update_section: 'Edited a section of a draft',
+      insert_section: 'Added a section to a draft',
+      move_section: 'Moved a section of a draft',
+      delete_section: 'Deleted a section of a draft',
+      update_fields: 'Edited fields of a draft',
       publish: 'Published an entry',
       unpublish: 'Unpublished an entry',
       move_entry: 'Moved an entry to another URL',

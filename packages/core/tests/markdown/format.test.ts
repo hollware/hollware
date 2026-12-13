@@ -6,6 +6,7 @@ import {
   formatMarkdown,
   parseForEditing,
   stringifyBody,
+  withFrontmatter,
 } from '../../src/markdown/format.ts'
 import { processMarkdown } from '../../src/markdown/process.ts'
 import { BLOG_OPTIONS, warmUpComark } from './support.ts'
@@ -152,5 +153,24 @@ describe('formatting a write', () => {
     const odd = ' => [!NOTE]\n{<?x ?>'
     expect(await canonicalMarkdown(odd)).toBe('=> [!NOTE]\n')
     expect((await formatMarkdown(odd, BLOG_OPTIONS)).markdown).toBe(odd)
+  })
+})
+
+describe('a file with other fields', () => {
+  it('keeps the body and puts the fields given in its frontmatter, but those without a value, which the canonical form writes as YAML', async () => {
+    const file = '\ufeff---\ntitle: Hi\ntags:\n  - a\n---\n\nBody with **bold**.\n'
+    const next = await withFrontmatter(file, {
+      title: 'New: "one"',
+      tags: ['a', 'b'],
+      draft: null,
+      gone: undefined,
+    })
+
+    expect(next).toBe(
+      '---\n{"title":"New: \\"one\\"","tags":["a","b"],"draft":null}\n---\n\n\nBody with **bold**.\n',
+    )
+    expect((await formatMarkdown(next, BLOG_OPTIONS)).markdown).toBe(
+      '---\ntitle: \'New: "one"\'\ntags:\n  - a\n  - b\ndraft: null\n---\n\nBody with **bold**.\n',
+    )
   })
 })

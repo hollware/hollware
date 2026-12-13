@@ -1,4 +1,5 @@
 export * as schemas from './schemas.ts'
+export { OPERATION_NAMES } from './names.ts'
 export {
   abandonChangeset,
   activateChangeset,
@@ -10,6 +11,7 @@ export {
   contentStats,
   createChangeset,
   createDraft,
+  deleteSection,
   deleteEntry,
   describeSite,
   disconnectAnalytics,
@@ -23,6 +25,7 @@ export {
   getReview,
   getRevision,
   getTranslations,
+  insertSection,
   listAssets,
   listBackups,
   listChangesets,
@@ -33,6 +36,7 @@ export {
   listReviews,
   listRevisions,
   moveEntry,
+  moveSection,
   previewChangeset,
   previewEntry,
   OPERATIONS,
@@ -47,6 +51,8 @@ export {
   search,
   unpublish,
   updateDraft,
+  updateFields,
+  updateSection,
   uploadAsset,
   validate,
   type AnalyticsProvider,
