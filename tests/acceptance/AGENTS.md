@@ -25,3 +25,4 @@ The ChangeSets of phase 1 run on a site that keeps its content in its SiteStore 
 - AC-2.0-18: a ChangeSet of twelve entries of 48 KB, over the cap of one answer of MCP, is read a page at a time and each entry whole, over MCP.
 - AC-2.0-19: a ChangeSet whose approval the site voided by publishing one of its entries is rebased over MCP, approved again and goes live with both changes.
 - AC-2.0-20: an agent reads the outline of an entry and one section of it over MCP, changes that section alone in a ChangeSet, and once it goes live a site reads that section over RPC and HTTP with the release that put it live, the other sections keeping their ids (`tests/acceptance/v2.0/partial-reads.test.ts`).
+- AC-2.0-21: `where` answers unavailable until the cron fills the index, then filters what the site publishes alike over MCP, RPC and HTTP, and follows a ChangeSet that goes live and its rollback (`tests/acceptance/v2.0/field-index.test.ts`).
