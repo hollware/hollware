@@ -15,7 +15,7 @@ const exported = z.strictObject({
   schemaVersion: z.string().nullable(),
   sha256: schemas.unitHash,
   fieldHashes: z.record(z.string(), schemas.unitHash).nullable(),
-  sections: z.array(z.strictObject(schemas.sectionUnit.shape)).nullable(),
+  sections: z.array(z.strictObject(schemas.sectionUnit.omit({ anchor: true }).shape)).nullable(),
 })
 
 const manifest = z.strictObject({

@@ -51,7 +51,7 @@ Each composable takes `{ lazy, server }` last, as `useFetch` does: with `server:
 prerendered page reads in the browser only.
 
 `useHollwareEntry` and `useHollwarePage` take `{ fields, sections, outline }` before it, in a
-preview too. With `outline`, `data.sections` holds the `{ id, heading, level }` of each section of
+preview too. With `outline`, `data.sections` holds the `{ id, heading, level, anchor }` of each section of
 the body, for a table of contents; with `sections`, those ids, the document holds those sections
 alone, and `<HollwareContent>` renders them; a section the entry has not is a 404.
 

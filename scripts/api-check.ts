@@ -62,6 +62,18 @@ export function majorsSince(
     .map((changeset) => changeset.name)
 }
 
+export function carriersOf(
+  changesets: readonly { name: string; text: string }[],
+  released: ReadonlySet<string>,
+  version: string,
+  tag: string,
+): string[] {
+  const before = versionOf(tag)
+  const major = /^(\d+)\.\d+\.\d+(?:-.+)?$/.exec(version)?.[1]
+  const versioned = before !== null && major !== undefined && Number(major) > before[0]
+  return [...majorsSince(changesets, released), ...(versioned ? [`@hollware/core@${version}`] : [])]
+}
+
 export function acceptedBreaks(json: string | null, ref: string): Set<string> {
   if (json === null) return new Set()
   try {
@@ -127,6 +139,14 @@ function changesetsOf(root: string): { name: string; text: string }[] {
   return [...read(join(root, '.changeset')), ...read(join(root, '.changeset', 'pre'))]
 }
 
+export function coreVersionOf(root: string): string {
+  const manifest: unknown = JSON.parse(
+    readFileSync(join(root, 'packages', 'core', 'package.json'), 'utf8'),
+  )
+  const version: unknown = Reflect.get(Object(manifest), 'version')
+  return typeof version === 'string' ? version : ''
+}
+
 function releasedAt(root: string, ref: string): Set<string> {
   try {
     const list = execFileSync('git', ['ls-tree', '--name-only', `${ref}:.changeset/pre`], {
@@ -185,7 +205,7 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
       `What breaks since ${ref}, accepted in .changeset/accepted-breaks.json:\n${taken.map((line) => `  - ${line}`).join('\n')}`,
     )
   }
-  const majors = majorsSince(changesetsOf(root), releasedAt(root, ref))
+  const majors = carriersOf(changesetsOf(root), releasedAt(root, ref), coreVersionOf(root), ref)
   const list = breaks.map((line) => `  - ${line}`).join('\n')
   switch (verdictOf(breaks, majors, inPreMode(preJsonOf(root)))) {
     case 'fits':

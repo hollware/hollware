@@ -254,7 +254,7 @@ export const getEntry = defineOperation({
       .boolean()
       .default(false)
       .describe(
-        'Answer the sections of the body (id, heading, level and hash) and no body. Read it first to change or read one section of a long entry.',
+        'Answer the sections of the body (id, heading, level, anchor and hash) and no body. Read it first to change or read one section of a long entry.',
       ),
   }),
   output: z.object({

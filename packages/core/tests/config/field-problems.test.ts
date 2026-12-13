@@ -21,18 +21,18 @@ const cases: readonly Case[] = [
       {
         path: `${BLOG}.schema.properties.field.x-hollware`,
         message: 'is 3; it must be an object',
-        fix: 'Declare it with .meta(hollware({ merge, localized, reference, index })), or remove it.',
+        fix: 'Declare it with .meta(hollware({ merge, reference, index })), or remove it.',
       },
     ],
   },
   {
-    name: 'a setting Hollware does not know',
-    config: withMeta(z.string(), { automatic: true }),
+    name: 'a setting Hollware does not know, localized among them',
+    config: withMeta(z.string(), { localized: false }),
     problems: [
       {
-        path: `${BLOG}.schema.properties.field.x-hollware.automatic`,
+        path: `${BLOG}.schema.properties.field.x-hollware.localized`,
         message: 'is not a field setting Hollware knows',
-        fix: 'Declare it with .meta(hollware({ merge, localized, reference, index })), or remove it.',
+        fix: 'Declare it with .meta(hollware({ merge, reference, index })), or remove it.',
       },
     ],
   },
@@ -59,24 +59,13 @@ const cases: readonly Case[] = [
     ],
   },
   {
-    name: 'a localized that is no boolean',
-    config: withMeta(z.string(), { localized: 'yes' }),
-    problems: [
-      {
-        path: `${BLOG}.schema.properties.field.x-hollware.localized`,
-        message: 'is "yes"; it must be true or false',
-        fix: 'Declare it with .meta(hollware({ merge, localized, reference, index })), or remove it.',
-      },
-    ],
-  },
-  {
     name: 'an index that is no boolean',
     config: withMeta(z.string(), { index: 'yes' }),
     problems: [
       {
         path: `${BLOG}.schema.properties.field.x-hollware.index`,
         message: 'is "yes"; it must be true or false',
-        fix: 'Declare it with .meta(hollware({ merge, localized, reference, index })), or remove it.',
+        fix: 'Declare it with .meta(hollware({ merge, reference, index })), or remove it.',
       },
     ],
   },

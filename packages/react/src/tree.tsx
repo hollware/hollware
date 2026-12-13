@@ -141,8 +141,8 @@ export function HollwareBreadcrumbs({
 export interface HollwareOutlineProps {
   /** The `sections` of `getEntry` with `outline`. */
   readonly sections: readonly PageSection[]
-  /** The URL of a section, such as the page that reads it with `getEntry`'s `sections`. */
-  readonly href: (section: PageSection) => string
+  /** The URL of a section: `#` and its `anchor` unless given, or the page that reads it alone. */
+  readonly href?: (section: PageSection) => string
   /** The id of the section the page shows: it is marked `aria-current`. */
   readonly current?: string
   readonly link?: HollwareLinkComponent
@@ -157,7 +157,7 @@ export interface HollwareOutlineProps {
  */
 export function HollwareOutline({
   sections,
-  href,
+  href = ({ anchor }) => `#${anchor ?? ''}`,
   current,
   link: Link = Anchor,
   className,

@@ -62,7 +62,6 @@ const playgroundBlog = defineCollection({
 
 const PLAIN_FIELD = {
   merge: 'value',
-  localized: true,
   reference: null,
   index: false,
   automatic: false,

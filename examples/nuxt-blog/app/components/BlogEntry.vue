@@ -36,9 +36,11 @@ useHead({
     <nav aria-label="Contents">
       <ol>
         <li v-for="one in contents" :key="one.id">
-          <a :href="`?section=${one.id}`" :aria-current="one.id === section ? 'page' : undefined">{{
-            one.heading
-          }}</a>
+          <a
+            :href="`${route.path}#${one.anchor}`"
+            :aria-current="one.id === section ? 'page' : undefined"
+            >{{ one.heading }}</a
+          >
         </li>
       </ol>
     </nav>

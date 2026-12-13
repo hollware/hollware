@@ -5464,7 +5464,7 @@
           },
           "outline": {
             "default": false,
-            "description": "Answer the sections of the body (id, heading, level and hash) and no body. Read it first to change or read one section of a long entry.",
+            "description": "Answer the sections of the body (id, heading, level, anchor and hash) and no body. Read it first to change or read one section of a long entry.",
             "type": "boolean"
           },
           "published": {
@@ -5852,6 +5852,10 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "anchor": {
+                      "description": "The id of its heading in the document and the html, what a link names after #; null for what comes before the first heading.",
+                      "type": ["string", "null"]
+                    },
                     "hash": {
                       "description": "The SHA-256 of its Markdown, which a change of the section names.",
                       "pattern": "^[0-9a-f]{64}$",
@@ -5872,7 +5876,7 @@
                       "type": "integer"
                     }
                   },
-                  "required": ["id", "heading", "level", "hash"],
+                  "required": ["id", "heading", "level", "anchor", "hash"],
                   "type": "object"
                 },
                 "type": "array"

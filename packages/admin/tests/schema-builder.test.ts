@@ -32,7 +32,7 @@ const BLOG = {
     },
     author: {
       type: 'string',
-      'x-hollware': { localized: false, reference: { collection: 'authors', by: 'id' } },
+      'x-hollware': { reference: { collection: 'authors', by: 'id' } },
     },
     section: { type: 'string', enum: ['start', 'guides'] },
     order: { type: 'integer', minimum: 0, maximum: 999 },
@@ -62,11 +62,10 @@ describe('fieldsFromSchema', () => {
       ['meta', 'other', false, null, null, [], ''],
     ])
     expect(Object.fromEntries(fields.map((f) => [f.key, f.settings]))).toMatchObject({
-      title: { merge: 'value', localized: true, index: false, reference: null },
-      tags: { merge: 'union', localized: true, index: true, reference: null },
+      title: { merge: 'value', index: false, reference: null },
+      tags: { merge: 'union', index: true, reference: null },
       author: {
         merge: 'value',
-        localized: false,
         index: false,
         reference: { collection: 'authors', by: 'id' },
       },
@@ -120,11 +119,10 @@ describe('the settings of a field', () => {
       throw new Error('no fields')
     title.settings = {
       merge: 'latest',
-      localized: true,
       index: true,
       reference: { collection: 'pages', by: 'slug' },
     }
-    tags.settings = { merge: 'value', localized: true, index: false, reference: null }
+    tags.settings = { merge: 'value', index: false, reference: null }
     author.settings.merge = 'conflict'
 
     const properties = schemaFromFields(builder)['properties']
@@ -138,7 +136,6 @@ describe('the settings of a field', () => {
       author: {
         'x-hollware': {
           merge: 'conflict',
-          localized: false,
           reference: { collection: 'authors', by: 'id' },
         },
       },

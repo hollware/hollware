@@ -189,6 +189,8 @@ export interface PageSection {
   readonly heading: string | null
   /** The level of its heading; 0 for what comes before the first heading. */
   readonly level: number
+  /** The id of its heading in the page, what a link names after `#`; `null` with no heading. */
+  readonly anchor: string | null
 }
 
 /** What a listing narrows to. */
@@ -418,7 +420,14 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
         ...(answer.ancestors === undefined ? {} : { ancestors: answer.ancestors }),
         ...(sections === undefined
           ? {}
-          : { sections: sections.map(({ id, heading, level }) => ({ id, heading, level })) }),
+          : {
+              sections: sections.map(({ id, heading, level, anchor }) => ({
+                id,
+                heading,
+                level,
+                anchor,
+              })),
+            }),
         ...(answer.release === undefined ? {} : { release: answer.release }),
         ...(schemaVersion === undefined ? {} : { schemaVersion }),
         ...(answer.references === undefined

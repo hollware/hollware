@@ -47,15 +47,37 @@ describe('get_entry with outline', () => {
       formats: ['markdown', 'html'],
     })
 
-    expect(read.entry?.sections?.map(({ id, heading, level }) => [id, heading, level])).toEqual([
-      [intro, null, 0],
-      [install, 'Install', 2],
-      [callout, 'Callout', 2],
+    expect(
+      read.entry?.sections?.map(({ id, heading, level, anchor }) => [id, heading, level, anchor]),
+    ).toEqual([
+      [intro, null, 0, null],
+      [install, 'Install', 2, 'install'],
+      [callout, 'Callout', 2, 'callout'],
     ])
     expect([read.entry?.markdown, read.entry?.document, read.entry?.html]).toEqual([
       undefined,
       undefined,
       undefined,
+    ])
+  })
+
+  it('gives the anchor of each heading as the html names it, a repeated heading too, and none before the first', async () => {
+    const world = await newWorld(env.DB, 'partial-anchors')
+    await world.agent.createDraft({
+      ...KEY,
+      markdown: blogPost(
+        { translationGroup: 'partial' },
+        '### Note\n\nZero.\n\n## Café\n\nOne.\n\n## Café\n\nTwo.\n',
+      ),
+    })
+
+    const outline = await world.agent.getEntry({ ...KEY, outline: true })
+    const second = outline.entry?.sections?.[2]?.id ?? ''
+    const one = await world.agent.getEntry({ ...KEY, sections: [second], formats: ['html'] })
+
+    expect([outline.entry?.sections?.map(({ anchor }) => anchor), one.entry?.html]).toEqual([
+      [null, 'café', 'café-1'],
+      '<h2 id="café-1">Café</h2>\n<p>Two.</p>',
     ])
   })
 

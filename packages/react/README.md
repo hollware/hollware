@@ -103,15 +103,16 @@ sends a loader's data to the browser.
 ## Sections
 
 `getEntry(collection, locale, slug, { outline: true })` answers `sections`, the `{ id, heading,
-level }` of each section of the body, and no document. `{ sections: [id] }` answers the document of
-those sections alone, which `<HollwareContent>` renders; an id the entry has not is the error
-`unknown_section`. `<HollwareOutline>` links each section to `href(section)`, such as the page that
-reads it, and marks `current` with `aria-current`:
+level, anchor }` of each section of the body, and no document: `anchor` is the id of its heading in
+the page. `{ sections: [id] }` answers the document of those sections alone, which
+`<HollwareContent>` renders; an id the entry has not is the error `unknown_section`.
+`<HollwareOutline>` links each section to `#anchor`, or to `href(section)`, such as the page that
+reads it alone, and marks `current` with `aria-current`:
 
 ```tsx
 const outline = await reader.getEntry('blog', 'en', slug, { outline: true })
 const answer = await reader.getEntry('blog', 'en', slug, { sections: [section] })
-<HollwareOutline sections={outline?.sections ?? []} href={({ id }) => `?section=${id}`} current={section} />
+<HollwareOutline sections={outline?.sections ?? []} current={section} />
 <HollwareContent entry={answer?.entry} />
 ```
 

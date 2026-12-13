@@ -27,7 +27,7 @@ serve them. Boundary rules for this package:
   scopes and build the context; every store call takes `context.site.key` and every read
   `context.view` (`tests/ops/isolation.workerd.test.ts`).
 - A draft is saved whatever its contracts say. Only a file the pipeline cannot store, a slug or
-  translation group another entry holds, and a row over D1's limit are `refused`, with
+  translation group another entry holds, and a row over SQLite's limit are `refused`, with
   `contractsHash: ''`. `update_draft` and `publish` check the version first; `unchanged` writes
   nothing. `publish` runs the pipeline and the contracts again in the publish phase, blocks on
   errors, asks for every warning by contract and path, and records them
@@ -43,7 +43,7 @@ serve them. Boundary rules for this package:
   (`tests/db/append-revision.workerd.test.ts` pins the SQL of the batch).
 - Every statement of the store carries `site_id`, the follow-up reads included
   (`tests/db/isolation.workerd.test.ts` runs every method against two seeded sites).
-- D1's limits are kept in code: at most 90 bound values per statement (`src/db/chunks.ts`),
+- SQLite's limits (D1 and a SiteStore) are kept in code: at most 90 bound values per statement (`src/db/chunks.ts`),
   compound `SELECT`s of at most 5 terms (tags go in a `VALUES` list), and rows under
   `MAX_ROW_BYTES`, refused as `too_large` before they are written: Miniflare does not enforce
   D1's 2 MB.
@@ -55,7 +55,7 @@ serve them. Boundary rules for this package:
   tests that check one site cannot reach another seed two.
 - `src/mcp/annotations.ts` maps each effect to its MCP hints, and `src/limits.ts` holds the output
   cap, the timeouts (10 s, and 30 s for the open-world tools of the same file) and the store's
-  limits under D1's.
+  limits under SQLite's.
 - `src/auth` is what the gateway runs before the MCP endpoint, in this order:
   `checkHostAndOrigin` (fails closed: no valid `HOLLWARE_PUBLIC_URL` is a 500; another Host or
   Origin, port and scheme included, is a 403; `X-Forwarded-Host` counts for nothing),

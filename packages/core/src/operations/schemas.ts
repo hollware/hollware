@@ -185,6 +185,12 @@ export const sectionUnit = z.object({
     .min(0)
     .max(6)
     .describe('The level of its heading; 0 for what comes before the first heading.'),
+  anchor: z
+    .string()
+    .nullable()
+    .describe(
+      'The id of its heading in the document and the html, what a link names after #; null for what comes before the first heading.',
+    ),
   hash: unitHash.describe('The SHA-256 of its Markdown, which a change of the section names.'),
 })
 

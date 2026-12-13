@@ -428,7 +428,9 @@ async function readAll(
         revision: entry.revision,
         schemaVersion: entry.schemaVersion ?? null,
         fieldHashes: entry.fieldHashes ?? null,
-        sections: entry.sections ?? null,
+        sections:
+          entry.sections?.map(({ id, heading, level, hash }) => ({ id, heading, level, hash })) ??
+          null,
       },
     })
   }

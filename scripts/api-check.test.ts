@@ -1,8 +1,13 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
   acceptedBreaks,
   asksForMajor,
+  carriersOf,
+  coreVersionOf,
   inPreMode,
   majorsSince,
   promisedTag,
@@ -58,6 +63,32 @@ describe('a break of the public API carried by a major version', () => {
     ]
     expect(majorsSince(changesets, new Set(['old-major.md']))).toEqual(['beacon.md'])
     expect(majorsSince(changesets, new Set(['beacon.md', 'old-major.md']))).toEqual([])
+  })
+})
+
+describe('a break of the public API carried by the version of the packages', () => {
+  const major = "---\n'@hollware/core': major\n---\n\nHollware 2.0.\n"
+
+  it('is a major version above the release, once Version Packages consumed the major changeset', () => {
+    expect([
+      carriersOf([], new Set(), '2.0.0', '@hollware/core@1.15.0'),
+      carriersOf([], new Set(), '2.0.0-rc.1', '@hollware/core@1.15.0'),
+      carriersOf([], new Set(), '1.16.0', '@hollware/core@1.15.0'),
+      carriersOf([], new Set(), '2.0.0', '@hollware/core@2.0.0-rc.1'),
+      carriersOf([], new Set(), '2.0.0', 'main'),
+      carriersOf([{ name: 'two.md', text: major }], new Set(), '1.15.0', '@hollware/core@1.15.0'),
+    ]).toEqual([['@hollware/core@2.0.0'], ['@hollware/core@2.0.0-rc.1'], [], [], [], ['two.md']])
+  })
+
+  it('reads the version from the manifest of @hollware/core', () => {
+    const root = mkdtempSync(join(tmpdir(), 'api-check-'))
+    try {
+      mkdirSync(join(root, 'packages', 'core'), { recursive: true })
+      writeFileSync(join(root, 'packages', 'core', 'package.json'), '{ "version": "2.0.0" }')
+      expect(coreVersionOf(root)).toBe('2.0.0')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 

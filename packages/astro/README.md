@@ -63,13 +63,13 @@ const blog = defineCollection({
 export const collections = { blog }
 ```
 
-| What                                   | Does                                                                   |
-| -------------------------------------- | ---------------------------------------------------------------------- |
-| `hollwareLoader(options)`              | A loader for `defineCollection`: every published entry, with its HTML  |
-| `hollwareLiveLoader(options)`          | A loader for `defineLiveCollection`: reads at request time             |
-| `hollwareBinding(env.HOLLWARE)`        | The service binding as a reader, with a clear error when it is missing |
-| `hollwareTranslations(options, group)` | The `{ locale, slug }` of each entry of a translation group            |
-| `hollwareOutline(options, id)`         | The `{ id, heading, level }` of each section of an entry's body        |
+| What                                   | Does                                                                    |
+| -------------------------------------- | ----------------------------------------------------------------------- |
+| `hollwareLoader(options)`              | A loader for `defineCollection`: every published entry, with its HTML   |
+| `hollwareLiveLoader(options)`          | A loader for `defineLiveCollection`: reads at request time              |
+| `hollwareBinding(env.HOLLWARE)`        | The service binding as a reader, with a clear error when it is missing  |
+| `hollwareTranslations(options, group)` | The `{ locale, slug }` of each entry of a translation group             |
+| `hollwareOutline(options, id)`         | The `{ id, heading, level, anchor }` of each section of an entry's body |
 
 An entry's `id` is its slug, its `data` the frontmatter (give `defineCollection` a `schema` to
 validate it) and its rendered HTML the one Hollware made, so `render(entry)` works. The

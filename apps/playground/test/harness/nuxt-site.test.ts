@@ -171,6 +171,7 @@ describe('the sections of a post', () => {
   sectionsSuite({
     fetch: (path) => nuxtFetch(server, path),
     page: '/en/blog/from-draft-to-published/',
+    agent: () => helpAgent,
   })
 })
 
