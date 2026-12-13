@@ -71,6 +71,14 @@ export async function stringifyBody(document: MarkdownDocument): Promise<string>
   return (await getFormatter()).body(document)
 }
 
+export async function withFrontmatter(
+  markdown: string,
+  frontmatter: Readonly<Record<string, unknown>>,
+): Promise<string> {
+  const { content } = (await getFormatParser()).splitFrontmatter(withoutMark(markdown))
+  return `---\n${JSON.stringify(frontmatter)}\n---\n${content}`
+}
+
 async function readCanonical(markdown: string): Promise<MarkdownDocument | undefined> {
   const parser = await getFormatParser()
   let split: { content: string; data: unknown }

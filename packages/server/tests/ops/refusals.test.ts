@@ -71,7 +71,7 @@ function scripted(writes: Partial<ContentStore>): ContentStore {
   return {
     ...UNTOUCHED,
     findEntryById: async () => VIEW,
-    sectionsOf: async () => [],
+    unitsOf: async () => null,
     lookup: () => ({
       lookupMany: async (refs) => refs.map(() => null),
       translations: async () => TRANSLATIONS,

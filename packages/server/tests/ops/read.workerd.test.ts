@@ -306,6 +306,22 @@ describe('get_entry', () => {
       verdict: created.verdict,
       lastPublication: null,
       markdown,
+      schemaVersion: expect.stringMatching(/^[0-9a-f]{64}$/),
+      fieldHashes: expect.any(Object),
+      sections: [
+        {
+          id: created.sections?.created[0],
+          heading: null,
+          level: 0,
+          hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        },
+        {
+          id: created.sections?.created[1],
+          heading: 'Edge caching guide',
+          level: 1,
+          hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        },
+      ],
     })
   })
 

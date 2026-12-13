@@ -259,6 +259,13 @@ export interface StoredSection {
   readonly nodeEnd: number
 }
 
+/** What Hollware stores beside a revision, so that a change can name one of its parts. */
+export interface RevisionUnits {
+  readonly schemaVersion: string
+  readonly fieldHashes: Readonly<Record<string, string>>
+  readonly sections: readonly StoredSection[]
+}
+
 /** A revision to append. The store adds its id and time. */
 export interface NewRevision {
   readonly markdown: string
@@ -844,10 +851,11 @@ export interface ContentStore {
   /** When each revision among `ids` was written. */
   revisionTimes(site: string, ids: readonly string[]): Promise<ReadonlyMap<string, string>>
   /**
-   * The sections stored beside a revision, in order, or `null` while the backfill has not reached
-   * a revision written before Hollware stored them.
+   * The version of the schema, the hash of each field and the sections in order stored beside a
+   * revision, or `null` while the backfill has not reached a revision written before Hollware
+   * stored them.
    */
-  sectionsOf(site: string, revisionId: string): Promise<readonly StoredSection[] | null>
+  unitsOf(site: string, revisionId: string): Promise<RevisionUnits | null>
   /** One revision of the site by its id, with its Markdown, or `null`. */
   findRevision(
     site: string,

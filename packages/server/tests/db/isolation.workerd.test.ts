@@ -145,11 +145,18 @@ describe.each(['home', 'stranger'] as const)(
         mine.english.revisionId,
       )
       await content
-        .prepare("UPDATE revisions SET schema_version = 'schema-1' WHERE id IN (?1, ?2)")
+        .prepare(
+          `UPDATE revisions SET schema_version = 'schema-1', field_hashes = '{"title":"hash-1"}'
+            WHERE id IN (?1, ?2)`,
+        )
         .bind(theirs.english.revisionId, mine.english.revisionId)
         .run()
-      expect(await store.sectionsOf(caller.site, theirs.english.revisionId)).toBeNull()
-      expect(await store.sectionsOf(caller.site, mine.english.revisionId)).toEqual([])
+      expect(await store.unitsOf(caller.site, theirs.english.revisionId)).toBeNull()
+      expect(await store.unitsOf(caller.site, mine.english.revisionId)).toEqual({
+        schemaVersion: 'schema-1',
+        fieldHashes: { title: 'hash-1' },
+        sections: [],
+      })
       expect(await store.findReview(caller.site, foreign)).toBeNull()
       expect((await store.findReview(caller.site, own))?.id).toBe(own)
       await content

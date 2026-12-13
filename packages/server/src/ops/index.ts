@@ -46,6 +46,7 @@ import { deleteEntry, restoreEntry } from './trash.ts'
 import { unpublish } from './unpublish.ts'
 import { updateDraft } from './update-draft.ts'
 import { validate } from './validate.ts'
+import { deleteSection, insertSection, moveSection, updateFields, updateSection } from './units.ts'
 import { defineHandlers } from './types.ts'
 
 export const handlers = defineHandlers({
@@ -62,6 +63,7 @@ export const handlers = defineHandlers({
   create_draft: createDraft,
   create_site: createSite,
   delete_entry: deleteEntry,
+  delete_section: deleteSection,
   delete_site: deleteSite,
   describe_site: describeSite,
   disconnect_analytics: disconnectAnalytics,
@@ -75,6 +77,7 @@ export const handlers = defineHandlers({
   get_revision: getRevision,
   get_structure: getStructure,
   get_translations: getTranslations,
+  insert_section: insertSection,
   list_assets: listAssets,
   list_backups: listBackups,
   list_changesets: listChangesets,
@@ -87,6 +90,7 @@ export const handlers = defineHandlers({
   list_revisions: listRevisions,
   make_webhook_secret: makeWebhookSecret,
   move_entry: moveEntry,
+  move_section: moveSection,
   preview_changeset: previewChangeset,
   preview_entry: previewEntry,
   publish,
@@ -100,6 +104,8 @@ export const handlers = defineHandlers({
   unpublish,
   update_site: updateSite,
   update_draft: updateDraft,
+  update_fields: updateFields,
+  update_section: updateSection,
   upload_asset: uploadAsset,
   validate,
 })

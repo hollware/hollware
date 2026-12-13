@@ -31,8 +31,18 @@ describe('the instructions of the server', () => {
       at('get_changeset'),
       at('request_review'),
       at('publish puts'),
-    ]).toEqual([2, 5, 5, 6])
-    expect(lines[6]).toContain('only when you are asked to')
+    ]).toEqual([2, 6, 6, 7])
+    expect(lines[7]).toContain('only when you are asked to')
+  })
+
+  it('lead an agent to change one part of an entry by its hash, after the whole file', () => {
+    const lines = INSTRUCTIONS.split('\n')
+    const at = (name: string) => lines.findIndex((line) => line.includes(name))
+
+    expect([at('update_draft and the version'), at('update_section'), at('update_fields')]).toEqual(
+      [3, 4, 4],
+    )
+    expect(lines[4]).toContain('get_entry gives the id and hash of each section')
   })
 
   it('name only the tools the server has and the outcomes they answer', () => {
@@ -50,6 +60,11 @@ describe('the instructions of the server', () => {
       'update_draft',
       'move_entry',
       'get_entry',
+      'update_section',
+      'insert_section',
+      'move_section',
+      'delete_section',
+      'update_fields',
       'get_changeset',
       'preview_changeset',
       'request_review',

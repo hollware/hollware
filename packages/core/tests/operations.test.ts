@@ -16,7 +16,7 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the fifty-three operations, sorted by name, as tools/list shows them', () => {
+  it('are the fifty-eight operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
@@ -29,6 +29,7 @@ describe('operation specs', () => {
       'create_draft',
       'create_site',
       'delete_entry',
+      'delete_section',
       'delete_site',
       'describe_site',
       'disconnect_analytics',
@@ -42,6 +43,7 @@ describe('operation specs', () => {
       'get_revision',
       'get_structure',
       'get_translations',
+      'insert_section',
       'list_assets',
       'list_backups',
       'list_changesets',
@@ -53,6 +55,7 @@ describe('operation specs', () => {
       'list_revisions',
       'make_webhook_secret',
       'move_entry',
+      'move_section',
       'preview_changeset',
       'preview_entry',
       'publish',
@@ -69,6 +72,8 @@ describe('operation specs', () => {
       'unpublish',
       'update_asset',
       'update_draft',
+      'update_fields',
+      'update_section',
       'update_site',
       'upload_asset',
       'validate',
@@ -393,6 +398,36 @@ describe('operation specs', () => {
         outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused', 'ambiguous'],
         errors: ['conflict', 'not_found', 'refused', 'ambiguous'],
       },
+      update_fields: {
+        effect: 'edit',
+        scopes: ['content:write'],
+        outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
+        errors: ['conflict', 'not_found', 'refused'],
+      },
+      update_section: {
+        effect: 'edit',
+        scopes: ['content:write'],
+        outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
+        errors: ['conflict', 'not_found', 'refused'],
+      },
+      delete_section: {
+        effect: 'edit',
+        scopes: ['content:write'],
+        outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
+        errors: ['conflict', 'not_found', 'refused'],
+      },
+      insert_section: {
+        effect: 'edit',
+        scopes: ['content:write'],
+        outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
+        errors: ['conflict', 'not_found', 'refused'],
+      },
+      move_section: {
+        effect: 'edit',
+        scopes: ['content:write'],
+        outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
+        errors: ['conflict', 'not_found', 'refused'],
+      },
       update_site: {
         effect: 'destructive',
         scopes: ['schema:admin'],
@@ -445,7 +480,7 @@ describe('operation specs', () => {
         operation.effect !== 'read',
       ]),
     )
-    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(30)
+    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(35)
   })
 
   it('take an idempotencyKey of 1 to 128 characters', () => {

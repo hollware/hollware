@@ -4,6 +4,7 @@ export {
   formatMarkdown,
   parseForEditing,
   stringifyBody,
+  withFrontmatter,
   type FormattedMarkdown,
 } from './format.ts'
 export { processMarkdown } from './process.ts'

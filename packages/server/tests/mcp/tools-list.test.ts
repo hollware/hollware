@@ -22,6 +22,7 @@ const WRITER_TOOLS = [
   'create_changeset',
   'create_draft',
   'delete_entry',
+  'delete_section',
   'describe_site',
   'get_asset',
   'get_changeset',
@@ -32,6 +33,7 @@ const WRITER_TOOLS = [
   'get_revision',
   'get_structure',
   'get_translations',
+  'insert_section',
   'list_assets',
   'list_changesets',
   'list_entries',
@@ -41,6 +43,7 @@ const WRITER_TOOLS = [
   'list_reviews',
   'list_revisions',
   'move_entry',
+  'move_section',
   'preview_changeset',
   'preview_entry',
   'publish',
@@ -50,6 +53,8 @@ const WRITER_TOOLS = [
   'search',
   'update_asset',
   'update_draft',
+  'update_fields',
+  'update_section',
   'upload_asset',
   'validate',
 ]
@@ -100,6 +105,7 @@ const TOOLS = [
   { name: 'create_draft', title: 'Create a draft', annotations: CHANGE },
   { name: 'create_site', title: 'Create a site', annotations: CHANGE },
   { name: 'delete_entry', title: 'Move an entry to the trash', annotations: DESTROY },
+  { name: 'delete_section', title: 'Delete a section', annotations: CHANGE },
   { name: 'delete_site', title: 'Put a site in the trash', annotations: DESTROY },
   { name: 'describe_site', title: 'Describe the site', annotations: READ },
   {
@@ -117,6 +123,7 @@ const TOOLS = [
   { name: 'get_revision', title: 'Get a revision of an entry', annotations: READ },
   { name: 'get_structure', title: 'Get the structure of the site', annotations: READ },
   { name: 'get_translations', title: 'Get the translations of an entry', annotations: READ },
+  { name: 'insert_section', title: 'Insert a section', annotations: CHANGE },
   { name: 'list_assets', title: 'List the images, videos and PDFs of the site', annotations: READ },
   { name: 'list_backups', title: 'List the backups of the site', annotations: READ },
   { name: 'list_changesets', title: 'List the ChangeSets', annotations: READ },
@@ -128,6 +135,7 @@ const TOOLS = [
   { name: 'list_revisions', title: 'List the revisions of an entry', annotations: READ },
   { name: 'make_webhook_secret', title: 'Make the secret of a webhook', annotations: CHANGE },
   { name: 'move_entry', title: 'Move an entry', annotations: CHANGE },
+  { name: 'move_section', title: 'Move a section', annotations: CHANGE },
   { name: 'preview_changeset', title: 'Preview a ChangeSet', annotations: CHANGE },
   { name: 'preview_entry', title: 'Preview the draft of an entry', annotations: CHANGE },
   { name: 'publish', title: 'Publish an entry', annotations: CHANGE },
@@ -144,6 +152,8 @@ const TOOLS = [
   { name: 'unpublish', title: 'Unpublish an entry', annotations: DESTROY },
   { name: 'update_asset', title: 'Change the alt of an image', annotations: CHANGE },
   { name: 'update_draft', title: 'Update a draft', annotations: CHANGE },
+  { name: 'update_fields', title: 'Update fields', annotations: CHANGE },
+  { name: 'update_section', title: 'Update a section', annotations: CHANGE },
   { name: 'update_site', title: 'Change the structure of the site', annotations: DESTROY },
   { name: 'upload_asset', title: 'Upload an image, a video or a PDF', annotations: CHANGE },
   { name: 'validate', title: 'Validate a Markdown file', annotations: READ },
@@ -237,6 +247,11 @@ const OUTCOMES: Record<string, string[]> = {
   unpublish: ['unpublished', 'has_children', 'blocked', 'needs_acknowledgement', 'not_found'],
   update_asset: ['updated', 'unchanged', 'not_found'],
   update_draft: ['saved', 'unchanged', 'conflict', 'not_found', 'refused', 'ambiguous'],
+  update_fields: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
+  update_section: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
+  delete_section: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
+  insert_section: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
+  move_section: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
   update_site: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
   validate: ['ok'],
 }
@@ -390,7 +405,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(53)
+      expect(whole).toHaveLength(58)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -444,9 +459,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(106)
+    expect(converters).toHaveLength(116)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 106 }, () => 1),
+      Array.from({ length: 116 }, () => 1),
     )
   })
 })
@@ -466,6 +481,7 @@ describe('the tool table', () => {
       'create_draft',
       'create_site',
       'delete_entry',
+      'delete_section',
       'delete_site',
       'describe_site',
       'disconnect_analytics',
@@ -479,6 +495,7 @@ describe('the tool table', () => {
       'get_revision',
       'get_structure',
       'get_translations',
+      'insert_section',
       'list_assets',
       'list_backups',
       'list_changesets',
@@ -490,6 +507,7 @@ describe('the tool table', () => {
       'list_revisions',
       'make_webhook_secret',
       'move_entry',
+      'move_section',
       'preview_changeset',
       'preview_entry',
       'publish',
@@ -506,6 +524,8 @@ describe('the tool table', () => {
       'unpublish',
       'update_asset',
       'update_draft',
+      'update_fields',
+      'update_section',
       'update_site',
       'upload_asset',
       'validate',

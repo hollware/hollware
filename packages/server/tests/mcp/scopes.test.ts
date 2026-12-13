@@ -26,6 +26,8 @@ const REQUIRED = [
   ['request_changes', 'content:publish'],
   ['unpublish', 'content:publish'],
   ['update_draft', 'content:write'],
+  ['update_fields', 'content:write'],
+  ['update_section', 'content:write'],
   ['validate', 'content:read'],
 ] as const
 

@@ -662,6 +662,13 @@
                 "description": "The id of a revision (rev_…).",
                 "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
+              },
+              "stale": {
+                "description": "With a change of sections or fields: the ids of the sections and the names of the fields whose hash is no longer the one given, or that are gone.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               }
             },
             "required": ["currentVersion", "headRevision"],
@@ -3051,6 +3058,13 @@
                 "description": "The id of a revision (rev_…).",
                 "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
+              },
+              "stale": {
+                "description": "With a change of sections or fields: the ids of the sections and the names of the fields whose hash is no longer the one given, or that are gone.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               }
             },
             "required": ["currentVersion", "headRevision"],
@@ -3244,6 +3258,448 @@
       },
       "scopes": ["content:write"],
       "title": "Move an entry to the trash"
+    },
+    {
+      "effect": "edit",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "description": "Change the entry inside this open ChangeSet, as get_entry with changeset gave it: the site keeps what it has until the ChangeSet goes live.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "hash": {
+            "description": "The SHA-256 of a section or a field, in hex, as get_entry gave it.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "id": {
+            "description": "The id of an entry (ent_…), as the other operations return it.",
+            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "section": {
+            "description": "The id of a section of the body, such as sec_….",
+            "type": "string"
+          }
+        },
+        "required": ["id", "section", "hash"],
+        "type": "object"
+      },
+      "name": "delete_section",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "conflict": {
+            "additionalProperties": false,
+            "properties": {
+              "currentVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "headRevision": {
+                "description": "The id of a revision (rev_…).",
+                "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "stale": {
+                "description": "With a change of sections or fields: the ids of the sections and the names of the fields whose hash is no longer the one given, or that are gone.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["currentVersion", "headRevision"],
+            "type": "object"
+          },
+          "entry": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "type": "string"
+              },
+              "deletedAt": {
+                "description": "When the entry went to the trash, or null for one that is not in the trash.",
+                "type": ["string", "null"]
+              },
+              "frontmatter": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "hasUnpublishedChanges": {
+                "description": "Whether the latest revision differs from the published one.",
+                "type": "boolean"
+              },
+              "id": {
+                "description": "The id of an entry (ent_…), as the other operations return it.",
+                "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "images": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "alt": {
+                      "description": "What the image shows, as it was uploaded; absent from a Hollware before 1.0.0-rc.5.",
+                      "type": "string"
+                    },
+                    "height": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "srcset": {
+                      "type": ["string", "null"]
+                    },
+                    "width": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["width", "height", "srcset"],
+                  "type": "object"
+                },
+                "description": "Where asset: references are read as URLs (a site over RPC or the read API, or the published view): the images its frontmatter names, by URL, with their size and srcset, to lay out a cover. Absent when it names none.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "parent": {
+                "description": "In a nested collection, the slug of its parent; null for an entry at the root.",
+                "type": ["string", "null"]
+              },
+              "path": {
+                "description": "Where reads give it: its public path by the collection's route in its locale (the slugs of its ancestors and its own in place of :slug, or the fixed path of a singleton), for a sitemap or hreflang links; null when the collection has no route for its locale.",
+                "type": ["string", "null"]
+              },
+              "position": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "In a nested collection, its place among its siblings, from 0; null in a flat one."
+              },
+              "publishedAt": {
+                "description": "When the entry was first published, or null.",
+                "type": ["string", "null"]
+              },
+              "scheduledAt": {
+                "description": "When a scheduled entry will be published, or null for one that is not scheduled.",
+                "type": ["string", "null"]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "slugPath": {
+                "description": "The slugs of its ancestors and its own, joined by /: what takes the place of :slug in the collection's route. Its slug alone in a flat collection.",
+                "type": "string"
+              },
+              "status": {
+                "enum": ["draft", "scheduled", "published"],
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "translationGroup": {
+                "type": ["string", "null"]
+              },
+              "translationOutdated": {
+                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "type": "boolean"
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "collection",
+              "locale",
+              "slug",
+              "parent",
+              "slugPath",
+              "position",
+              "translationGroup",
+              "status",
+              "version",
+              "frontmatter",
+              "tags",
+              "hasUnpublishedChanges",
+              "publishedAt",
+              "scheduledAt",
+              "deletedAt",
+              "updatedAt"
+            ],
+            "type": "object"
+          },
+          "markdown": {
+            "description": "With saved or unchanged, the whole Markdown stored, in its canonical form.",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": ["saved", "unchanged", "conflict", "not_found", "refused"],
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "sections": {
+            "additionalProperties": false,
+            "description": "With saved, the ids of its sections.",
+            "properties": {
+              "ambiguous": {
+                "description": "Where an id went to the nearest of sections that were about as alike.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id it was given.",
+                      "type": "string"
+                    },
+                    "index": {
+                      "description": "The section of the new body, counted from 0.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "rivalIds": {
+                      "description": "The other ids it was as close to.",
+                      "items": {
+                        "description": "The id of a section of the body, such as sec_….",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "rivalIndexes": {
+                      "description": "The other sections of the new body as close to that id.",
+                      "items": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["index", "id", "rivalIds", "rivalIndexes"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "created": {
+                "description": "The sections that are new, with their new ids.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "deleted": {
+                "description": "The ids of the sections that are gone.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "kept": {
+                "description": "The sections that keep the id they had.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["kept", "created", "deleted", "ambiguous"],
+            "type": "object"
+          },
+          "verdict": {
+            "additionalProperties": false,
+            "properties": {
+              "contractsHash": {
+                "description": "A hash of the rules the content was checked against.",
+                "type": "string"
+              },
+              "errors": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                      "type": "string"
+                    },
+                    "contract": {
+                      "description": "The id of the contract.",
+                      "type": "string"
+                    },
+                    "fix": {
+                      "description": "What to change so that the problem goes away.",
+                      "type": "string"
+                    },
+                    "line": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "type": ["string", "number"]
+                      },
+                      "description": "The values the message names, for a client that says it in another language.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["contract", "severity", "path", "message", "fix"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "ok": {
+                "description": "Whether there are no errors. Warnings do not count, but publish asks about them.",
+                "type": "boolean"
+              },
+              "phase": {
+                "enum": ["write", "publish"],
+                "type": "string"
+              },
+              "warnings": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                      "type": "string"
+                    },
+                    "contract": {
+                      "description": "The id of the contract.",
+                      "type": "string"
+                    },
+                    "fix": {
+                      "description": "What to change so that the problem goes away.",
+                      "type": "string"
+                    },
+                    "line": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "type": ["string", "number"]
+                      },
+                      "description": "The values the message names, for a client that says it in another language.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["contract", "severity", "path", "message", "fix"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["ok", "phase", "errors", "warnings", "contractsHash"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:write"],
+      "title": "Delete a section"
     },
     {
       "effect": "destructive",
@@ -4969,6 +5425,18 @@
                 "required": ["nodes", "frontmatter", "meta"],
                 "type": "object"
               },
+              "fieldHashes": {
+                "additionalProperties": {
+                  "description": "The SHA-256 of a section or a field, in hex, as get_entry gave it.",
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "description": "The SHA-256 of each field of its frontmatter, which update_fields names.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "frontmatter": {
                 "additionalProperties": {},
                 "propertyNames": {
@@ -5227,6 +5695,40 @@
               "scheduledAt": {
                 "description": "When a scheduled entry will be published, or null for one that is not scheduled.",
                 "type": ["string", "null"]
+              },
+              "schemaVersion": {
+                "description": "The version of the schema of its collection when this revision was written.",
+                "type": "string"
+              },
+              "sections": {
+                "description": "The sections of its body, split at its headings, in order and without their Markdown: what update_section, insert_section, move_section and delete_section name. Absent with schemaVersion and fieldHashes in what a site reads, and for a revision Hollware has not sectioned yet.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "hash": {
+                      "description": "The SHA-256 of its Markdown, which a change of the section names.",
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "heading": {
+                      "description": "The text of its heading; null for what comes before the first heading.",
+                      "type": ["string", "null"]
+                    },
+                    "id": {
+                      "description": "The id of a section of the body, such as sec_….",
+                      "type": "string"
+                    },
+                    "level": {
+                      "description": "The level of its heading; 0 for what comes before the first heading.",
+                      "maximum": 6,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["id", "heading", "level", "hash"],
+                  "type": "object"
+                },
+                "type": "array"
               },
               "slug": {
                 "type": "string"
@@ -7495,6 +7997,456 @@
       "title": "Get the translations of an entry"
     },
     {
+      "effect": "edit",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "description": "The id of a section of the body, such as sec_….",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The id of the section to put it after, or null to put it first, after any text above the first heading."
+          },
+          "changeset": {
+            "description": "Change the entry inside this open ChangeSet, as get_entry with changeset gave it: the site keeps what it has until the ChangeSet goes live.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "id": {
+            "description": "The id of an entry (ent_…), as the other operations return it.",
+            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "markdown": {
+            "description": "The Markdown of one section: its heading line first, at a level that starts a section, then its text, with no other heading at that level or above.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["id", "after", "markdown"],
+        "type": "object"
+      },
+      "name": "insert_section",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "conflict": {
+            "additionalProperties": false,
+            "properties": {
+              "currentVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "headRevision": {
+                "description": "The id of a revision (rev_…).",
+                "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "stale": {
+                "description": "With a change of sections or fields: the ids of the sections and the names of the fields whose hash is no longer the one given, or that are gone.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["currentVersion", "headRevision"],
+            "type": "object"
+          },
+          "entry": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "type": "string"
+              },
+              "deletedAt": {
+                "description": "When the entry went to the trash, or null for one that is not in the trash.",
+                "type": ["string", "null"]
+              },
+              "frontmatter": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "hasUnpublishedChanges": {
+                "description": "Whether the latest revision differs from the published one.",
+                "type": "boolean"
+              },
+              "id": {
+                "description": "The id of an entry (ent_…), as the other operations return it.",
+                "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "images": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "alt": {
+                      "description": "What the image shows, as it was uploaded; absent from a Hollware before 1.0.0-rc.5.",
+                      "type": "string"
+                    },
+                    "height": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "srcset": {
+                      "type": ["string", "null"]
+                    },
+                    "width": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["width", "height", "srcset"],
+                  "type": "object"
+                },
+                "description": "Where asset: references are read as URLs (a site over RPC or the read API, or the published view): the images its frontmatter names, by URL, with their size and srcset, to lay out a cover. Absent when it names none.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "parent": {
+                "description": "In a nested collection, the slug of its parent; null for an entry at the root.",
+                "type": ["string", "null"]
+              },
+              "path": {
+                "description": "Where reads give it: its public path by the collection's route in its locale (the slugs of its ancestors and its own in place of :slug, or the fixed path of a singleton), for a sitemap or hreflang links; null when the collection has no route for its locale.",
+                "type": ["string", "null"]
+              },
+              "position": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "In a nested collection, its place among its siblings, from 0; null in a flat one."
+              },
+              "publishedAt": {
+                "description": "When the entry was first published, or null.",
+                "type": ["string", "null"]
+              },
+              "scheduledAt": {
+                "description": "When a scheduled entry will be published, or null for one that is not scheduled.",
+                "type": ["string", "null"]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "slugPath": {
+                "description": "The slugs of its ancestors and its own, joined by /: what takes the place of :slug in the collection's route. Its slug alone in a flat collection.",
+                "type": "string"
+              },
+              "status": {
+                "enum": ["draft", "scheduled", "published"],
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "translationGroup": {
+                "type": ["string", "null"]
+              },
+              "translationOutdated": {
+                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "type": "boolean"
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "collection",
+              "locale",
+              "slug",
+              "parent",
+              "slugPath",
+              "position",
+              "translationGroup",
+              "status",
+              "version",
+              "frontmatter",
+              "tags",
+              "hasUnpublishedChanges",
+              "publishedAt",
+              "scheduledAt",
+              "deletedAt",
+              "updatedAt"
+            ],
+            "type": "object"
+          },
+          "markdown": {
+            "description": "With saved or unchanged, the whole Markdown stored, in its canonical form.",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": ["saved", "unchanged", "conflict", "not_found", "refused"],
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "sections": {
+            "additionalProperties": false,
+            "description": "With saved, the ids of its sections.",
+            "properties": {
+              "ambiguous": {
+                "description": "Where an id went to the nearest of sections that were about as alike.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id it was given.",
+                      "type": "string"
+                    },
+                    "index": {
+                      "description": "The section of the new body, counted from 0.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "rivalIds": {
+                      "description": "The other ids it was as close to.",
+                      "items": {
+                        "description": "The id of a section of the body, such as sec_….",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "rivalIndexes": {
+                      "description": "The other sections of the new body as close to that id.",
+                      "items": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["index", "id", "rivalIds", "rivalIndexes"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "created": {
+                "description": "The sections that are new, with their new ids.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "deleted": {
+                "description": "The ids of the sections that are gone.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "kept": {
+                "description": "The sections that keep the id they had.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["kept", "created", "deleted", "ambiguous"],
+            "type": "object"
+          },
+          "verdict": {
+            "additionalProperties": false,
+            "properties": {
+              "contractsHash": {
+                "description": "A hash of the rules the content was checked against.",
+                "type": "string"
+              },
+              "errors": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                      "type": "string"
+                    },
+                    "contract": {
+                      "description": "The id of the contract.",
+                      "type": "string"
+                    },
+                    "fix": {
+                      "description": "What to change so that the problem goes away.",
+                      "type": "string"
+                    },
+                    "line": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "type": ["string", "number"]
+                      },
+                      "description": "The values the message names, for a client that says it in another language.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["contract", "severity", "path", "message", "fix"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "ok": {
+                "description": "Whether there are no errors. Warnings do not count, but publish asks about them.",
+                "type": "boolean"
+              },
+              "phase": {
+                "enum": ["write", "publish"],
+                "type": "string"
+              },
+              "warnings": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                      "type": "string"
+                    },
+                    "contract": {
+                      "description": "The id of the contract.",
+                      "type": "string"
+                    },
+                    "fix": {
+                      "description": "What to change so that the problem goes away.",
+                      "type": "string"
+                    },
+                    "line": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "type": ["string", "number"]
+                      },
+                      "description": "The values the message names, for a client that says it in another language.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["contract", "severity", "path", "message", "fix"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["ok", "phase", "errors", "warnings", "contractsHash"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:write"],
+      "title": "Insert a section"
+    },
+    {
       "effect": "read",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -9061,6 +10013,13 @@
                 "description": "The id of a revision (rev_…).",
                 "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
+              },
+              "stale": {
+                "description": "With a change of sections or fields: the ids of the sections and the names of the fields whose hash is no longer the one given, or that are gone.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               }
             },
             "required": ["currentVersion", "headRevision"],
@@ -9587,6 +10546,460 @@
       "title": "Move an entry"
     },
     {
+      "effect": "edit",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "description": "The id of a section of the body, such as sec_….",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The id of the section to put it after, or null to put it first, after any text above the first heading."
+          },
+          "changeset": {
+            "description": "Change the entry inside this open ChangeSet, as get_entry with changeset gave it: the site keeps what it has until the ChangeSet goes live.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "hash": {
+            "description": "The SHA-256 of a section or a field, in hex, as get_entry gave it.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "id": {
+            "description": "The id of an entry (ent_…), as the other operations return it.",
+            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "section": {
+            "description": "The id of a section of the body, such as sec_….",
+            "type": "string"
+          }
+        },
+        "required": ["id", "section", "hash", "after"],
+        "type": "object"
+      },
+      "name": "move_section",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "conflict": {
+            "additionalProperties": false,
+            "properties": {
+              "currentVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "headRevision": {
+                "description": "The id of a revision (rev_…).",
+                "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "stale": {
+                "description": "With a change of sections or fields: the ids of the sections and the names of the fields whose hash is no longer the one given, or that are gone.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["currentVersion", "headRevision"],
+            "type": "object"
+          },
+          "entry": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "type": "string"
+              },
+              "deletedAt": {
+                "description": "When the entry went to the trash, or null for one that is not in the trash.",
+                "type": ["string", "null"]
+              },
+              "frontmatter": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "hasUnpublishedChanges": {
+                "description": "Whether the latest revision differs from the published one.",
+                "type": "boolean"
+              },
+              "id": {
+                "description": "The id of an entry (ent_…), as the other operations return it.",
+                "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "images": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "alt": {
+                      "description": "What the image shows, as it was uploaded; absent from a Hollware before 1.0.0-rc.5.",
+                      "type": "string"
+                    },
+                    "height": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "srcset": {
+                      "type": ["string", "null"]
+                    },
+                    "width": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["width", "height", "srcset"],
+                  "type": "object"
+                },
+                "description": "Where asset: references are read as URLs (a site over RPC or the read API, or the published view): the images its frontmatter names, by URL, with their size and srcset, to lay out a cover. Absent when it names none.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "parent": {
+                "description": "In a nested collection, the slug of its parent; null for an entry at the root.",
+                "type": ["string", "null"]
+              },
+              "path": {
+                "description": "Where reads give it: its public path by the collection's route in its locale (the slugs of its ancestors and its own in place of :slug, or the fixed path of a singleton), for a sitemap or hreflang links; null when the collection has no route for its locale.",
+                "type": ["string", "null"]
+              },
+              "position": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "In a nested collection, its place among its siblings, from 0; null in a flat one."
+              },
+              "publishedAt": {
+                "description": "When the entry was first published, or null.",
+                "type": ["string", "null"]
+              },
+              "scheduledAt": {
+                "description": "When a scheduled entry will be published, or null for one that is not scheduled.",
+                "type": ["string", "null"]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "slugPath": {
+                "description": "The slugs of its ancestors and its own, joined by /: what takes the place of :slug in the collection's route. Its slug alone in a flat collection.",
+                "type": "string"
+              },
+              "status": {
+                "enum": ["draft", "scheduled", "published"],
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "translationGroup": {
+                "type": ["string", "null"]
+              },
+              "translationOutdated": {
+                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "type": "boolean"
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "collection",
+              "locale",
+              "slug",
+              "parent",
+              "slugPath",
+              "position",
+              "translationGroup",
+              "status",
+              "version",
+              "frontmatter",
+              "tags",
+              "hasUnpublishedChanges",
+              "publishedAt",
+              "scheduledAt",
+              "deletedAt",
+              "updatedAt"
+            ],
+            "type": "object"
+          },
+          "markdown": {
+            "description": "With saved or unchanged, the whole Markdown stored, in its canonical form.",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": ["saved", "unchanged", "conflict", "not_found", "refused"],
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "sections": {
+            "additionalProperties": false,
+            "description": "With saved, the ids of its sections.",
+            "properties": {
+              "ambiguous": {
+                "description": "Where an id went to the nearest of sections that were about as alike.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id it was given.",
+                      "type": "string"
+                    },
+                    "index": {
+                      "description": "The section of the new body, counted from 0.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "rivalIds": {
+                      "description": "The other ids it was as close to.",
+                      "items": {
+                        "description": "The id of a section of the body, such as sec_….",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "rivalIndexes": {
+                      "description": "The other sections of the new body as close to that id.",
+                      "items": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["index", "id", "rivalIds", "rivalIndexes"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "created": {
+                "description": "The sections that are new, with their new ids.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "deleted": {
+                "description": "The ids of the sections that are gone.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "kept": {
+                "description": "The sections that keep the id they had.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["kept", "created", "deleted", "ambiguous"],
+            "type": "object"
+          },
+          "verdict": {
+            "additionalProperties": false,
+            "properties": {
+              "contractsHash": {
+                "description": "A hash of the rules the content was checked against.",
+                "type": "string"
+              },
+              "errors": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                      "type": "string"
+                    },
+                    "contract": {
+                      "description": "The id of the contract.",
+                      "type": "string"
+                    },
+                    "fix": {
+                      "description": "What to change so that the problem goes away.",
+                      "type": "string"
+                    },
+                    "line": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "type": ["string", "number"]
+                      },
+                      "description": "The values the message names, for a client that says it in another language.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["contract", "severity", "path", "message", "fix"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "ok": {
+                "description": "Whether there are no errors. Warnings do not count, but publish asks about them.",
+                "type": "boolean"
+              },
+              "phase": {
+                "enum": ["write", "publish"],
+                "type": "string"
+              },
+              "warnings": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                      "type": "string"
+                    },
+                    "contract": {
+                      "description": "The id of the contract.",
+                      "type": "string"
+                    },
+                    "fix": {
+                      "description": "What to change so that the problem goes away.",
+                      "type": "string"
+                    },
+                    "line": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "type": ["string", "number"]
+                      },
+                      "description": "The values the message names, for a client that says it in another language.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["contract", "severity", "path", "message", "fix"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["ok", "phase", "errors", "warnings", "contractsHash"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:write"],
+      "title": "Move a section"
+    },
+    {
       "effect": "write",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -9880,6 +11293,13 @@
                 "description": "The id of a revision (rev_…).",
                 "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
+              },
+              "stale": {
+                "description": "With a change of sections or fields: the ids of the sections and the names of the fields whose hash is no longer the one given, or that are gone.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               }
             },
             "required": ["currentVersion", "headRevision"],
@@ -10906,6 +12326,13 @@
                 "description": "The id of a revision (rev_…).",
                 "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
+              },
+              "stale": {
+                "description": "With a change of sections or fields: the ids of the sections and the names of the fields whose hash is no longer the one given, or that are gone.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               }
             },
             "required": ["currentVersion", "headRevision"],
@@ -11544,6 +12971,13 @@
                 "description": "The id of a revision (rev_…).",
                 "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
+              },
+              "stale": {
+                "description": "With a change of sections or fields: the ids of the sections and the names of the fields whose hash is no longer the one given, or that are gone.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               }
             },
             "required": ["currentVersion", "headRevision"],
@@ -14460,6 +15894,13 @@
                 "description": "The id of a revision (rev_…).",
                 "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
+              },
+              "stale": {
+                "description": "With a change of sections or fields: the ids of the sections and the names of the fields whose hash is no longer the one given, or that are gone.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               }
             },
             "required": ["currentVersion", "headRevision"],
@@ -14842,6 +16283,917 @@
       },
       "scopes": ["content:write"],
       "title": "Update a draft"
+    },
+    {
+      "effect": "edit",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "description": "Change the entry inside this open ChangeSet, as get_entry with changeset gave it: the site keeps what it has until the ChangeSet goes live.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "hash": {
+                  "anyOf": [
+                    {
+                      "description": "The SHA-256 of a section or a field, in hex, as get_entry gave it.",
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Its hash in fieldHashes, or null when the entry does not have the field."
+                },
+                "value": {
+                  "description": "Its new value, as JSON; leave it out to take the field away."
+                }
+              },
+              "required": ["hash"],
+              "type": "object"
+            },
+            "description": "The fields to change, by name.",
+            "propertyNames": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "description": "The id of an entry (ent_…), as the other operations return it.",
+            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["id", "fields"],
+        "type": "object"
+      },
+      "name": "update_fields",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "conflict": {
+            "additionalProperties": false,
+            "properties": {
+              "currentVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "headRevision": {
+                "description": "The id of a revision (rev_…).",
+                "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "stale": {
+                "description": "With a change of sections or fields: the ids of the sections and the names of the fields whose hash is no longer the one given, or that are gone.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["currentVersion", "headRevision"],
+            "type": "object"
+          },
+          "entry": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "type": "string"
+              },
+              "deletedAt": {
+                "description": "When the entry went to the trash, or null for one that is not in the trash.",
+                "type": ["string", "null"]
+              },
+              "frontmatter": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "hasUnpublishedChanges": {
+                "description": "Whether the latest revision differs from the published one.",
+                "type": "boolean"
+              },
+              "id": {
+                "description": "The id of an entry (ent_…), as the other operations return it.",
+                "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "images": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "alt": {
+                      "description": "What the image shows, as it was uploaded; absent from a Hollware before 1.0.0-rc.5.",
+                      "type": "string"
+                    },
+                    "height": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "srcset": {
+                      "type": ["string", "null"]
+                    },
+                    "width": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["width", "height", "srcset"],
+                  "type": "object"
+                },
+                "description": "Where asset: references are read as URLs (a site over RPC or the read API, or the published view): the images its frontmatter names, by URL, with their size and srcset, to lay out a cover. Absent when it names none.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "parent": {
+                "description": "In a nested collection, the slug of its parent; null for an entry at the root.",
+                "type": ["string", "null"]
+              },
+              "path": {
+                "description": "Where reads give it: its public path by the collection's route in its locale (the slugs of its ancestors and its own in place of :slug, or the fixed path of a singleton), for a sitemap or hreflang links; null when the collection has no route for its locale.",
+                "type": ["string", "null"]
+              },
+              "position": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "In a nested collection, its place among its siblings, from 0; null in a flat one."
+              },
+              "publishedAt": {
+                "description": "When the entry was first published, or null.",
+                "type": ["string", "null"]
+              },
+              "scheduledAt": {
+                "description": "When a scheduled entry will be published, or null for one that is not scheduled.",
+                "type": ["string", "null"]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "slugPath": {
+                "description": "The slugs of its ancestors and its own, joined by /: what takes the place of :slug in the collection's route. Its slug alone in a flat collection.",
+                "type": "string"
+              },
+              "status": {
+                "enum": ["draft", "scheduled", "published"],
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "translationGroup": {
+                "type": ["string", "null"]
+              },
+              "translationOutdated": {
+                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "type": "boolean"
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "collection",
+              "locale",
+              "slug",
+              "parent",
+              "slugPath",
+              "position",
+              "translationGroup",
+              "status",
+              "version",
+              "frontmatter",
+              "tags",
+              "hasUnpublishedChanges",
+              "publishedAt",
+              "scheduledAt",
+              "deletedAt",
+              "updatedAt"
+            ],
+            "type": "object"
+          },
+          "markdown": {
+            "description": "With saved or unchanged, the whole Markdown stored, in its canonical form.",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": ["saved", "unchanged", "conflict", "not_found", "refused"],
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "sections": {
+            "additionalProperties": false,
+            "description": "With saved, the ids of its sections.",
+            "properties": {
+              "ambiguous": {
+                "description": "Where an id went to the nearest of sections that were about as alike.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id it was given.",
+                      "type": "string"
+                    },
+                    "index": {
+                      "description": "The section of the new body, counted from 0.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "rivalIds": {
+                      "description": "The other ids it was as close to.",
+                      "items": {
+                        "description": "The id of a section of the body, such as sec_….",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "rivalIndexes": {
+                      "description": "The other sections of the new body as close to that id.",
+                      "items": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["index", "id", "rivalIds", "rivalIndexes"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "created": {
+                "description": "The sections that are new, with their new ids.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "deleted": {
+                "description": "The ids of the sections that are gone.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "kept": {
+                "description": "The sections that keep the id they had.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["kept", "created", "deleted", "ambiguous"],
+            "type": "object"
+          },
+          "verdict": {
+            "additionalProperties": false,
+            "properties": {
+              "contractsHash": {
+                "description": "A hash of the rules the content was checked against.",
+                "type": "string"
+              },
+              "errors": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                      "type": "string"
+                    },
+                    "contract": {
+                      "description": "The id of the contract.",
+                      "type": "string"
+                    },
+                    "fix": {
+                      "description": "What to change so that the problem goes away.",
+                      "type": "string"
+                    },
+                    "line": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "type": ["string", "number"]
+                      },
+                      "description": "The values the message names, for a client that says it in another language.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["contract", "severity", "path", "message", "fix"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "ok": {
+                "description": "Whether there are no errors. Warnings do not count, but publish asks about them.",
+                "type": "boolean"
+              },
+              "phase": {
+                "enum": ["write", "publish"],
+                "type": "string"
+              },
+              "warnings": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                      "type": "string"
+                    },
+                    "contract": {
+                      "description": "The id of the contract.",
+                      "type": "string"
+                    },
+                    "fix": {
+                      "description": "What to change so that the problem goes away.",
+                      "type": "string"
+                    },
+                    "line": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "type": ["string", "number"]
+                      },
+                      "description": "The values the message names, for a client that says it in another language.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["contract", "severity", "path", "message", "fix"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["ok", "phase", "errors", "warnings", "contractsHash"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:write"],
+      "title": "Update fields"
+    },
+    {
+      "effect": "edit",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "description": "Change the entry inside this open ChangeSet, as get_entry with changeset gave it: the site keeps what it has until the ChangeSet goes live.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "hash": {
+            "description": "The SHA-256 of a section or a field, in hex, as get_entry gave it.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "id": {
+            "description": "The id of an entry (ent_…), as the other operations return it.",
+            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "markdown": {
+            "description": "The Markdown of one section: its heading line first, at a level that starts a section, then its text, with no other heading at that level or above.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "section": {
+            "description": "The id of a section of the body, such as sec_….",
+            "type": "string"
+          }
+        },
+        "required": ["id", "section", "hash", "markdown"],
+        "type": "object"
+      },
+      "name": "update_section",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "conflict": {
+            "additionalProperties": false,
+            "properties": {
+              "currentVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "headRevision": {
+                "description": "The id of a revision (rev_…).",
+                "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "stale": {
+                "description": "With a change of sections or fields: the ids of the sections and the names of the fields whose hash is no longer the one given, or that are gone.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["currentVersion", "headRevision"],
+            "type": "object"
+          },
+          "entry": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "type": "string"
+              },
+              "deletedAt": {
+                "description": "When the entry went to the trash, or null for one that is not in the trash.",
+                "type": ["string", "null"]
+              },
+              "frontmatter": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "hasUnpublishedChanges": {
+                "description": "Whether the latest revision differs from the published one.",
+                "type": "boolean"
+              },
+              "id": {
+                "description": "The id of an entry (ent_…), as the other operations return it.",
+                "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "images": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "alt": {
+                      "description": "What the image shows, as it was uploaded; absent from a Hollware before 1.0.0-rc.5.",
+                      "type": "string"
+                    },
+                    "height": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "srcset": {
+                      "type": ["string", "null"]
+                    },
+                    "width": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["width", "height", "srcset"],
+                  "type": "object"
+                },
+                "description": "Where asset: references are read as URLs (a site over RPC or the read API, or the published view): the images its frontmatter names, by URL, with their size and srcset, to lay out a cover. Absent when it names none.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "parent": {
+                "description": "In a nested collection, the slug of its parent; null for an entry at the root.",
+                "type": ["string", "null"]
+              },
+              "path": {
+                "description": "Where reads give it: its public path by the collection's route in its locale (the slugs of its ancestors and its own in place of :slug, or the fixed path of a singleton), for a sitemap or hreflang links; null when the collection has no route for its locale.",
+                "type": ["string", "null"]
+              },
+              "position": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "In a nested collection, its place among its siblings, from 0; null in a flat one."
+              },
+              "publishedAt": {
+                "description": "When the entry was first published, or null.",
+                "type": ["string", "null"]
+              },
+              "scheduledAt": {
+                "description": "When a scheduled entry will be published, or null for one that is not scheduled.",
+                "type": ["string", "null"]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "slugPath": {
+                "description": "The slugs of its ancestors and its own, joined by /: what takes the place of :slug in the collection's route. Its slug alone in a flat collection.",
+                "type": "string"
+              },
+              "status": {
+                "enum": ["draft", "scheduled", "published"],
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "translationGroup": {
+                "type": ["string", "null"]
+              },
+              "translationOutdated": {
+                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "type": "boolean"
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "collection",
+              "locale",
+              "slug",
+              "parent",
+              "slugPath",
+              "position",
+              "translationGroup",
+              "status",
+              "version",
+              "frontmatter",
+              "tags",
+              "hasUnpublishedChanges",
+              "publishedAt",
+              "scheduledAt",
+              "deletedAt",
+              "updatedAt"
+            ],
+            "type": "object"
+          },
+          "markdown": {
+            "description": "With saved or unchanged, the whole Markdown stored, in its canonical form.",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": ["saved", "unchanged", "conflict", "not_found", "refused"],
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "sections": {
+            "additionalProperties": false,
+            "description": "With saved, the ids of its sections.",
+            "properties": {
+              "ambiguous": {
+                "description": "Where an id went to the nearest of sections that were about as alike.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id it was given.",
+                      "type": "string"
+                    },
+                    "index": {
+                      "description": "The section of the new body, counted from 0.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "rivalIds": {
+                      "description": "The other ids it was as close to.",
+                      "items": {
+                        "description": "The id of a section of the body, such as sec_….",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "rivalIndexes": {
+                      "description": "The other sections of the new body as close to that id.",
+                      "items": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["index", "id", "rivalIds", "rivalIndexes"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "created": {
+                "description": "The sections that are new, with their new ids.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "deleted": {
+                "description": "The ids of the sections that are gone.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "kept": {
+                "description": "The sections that keep the id they had.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["kept", "created", "deleted", "ambiguous"],
+            "type": "object"
+          },
+          "verdict": {
+            "additionalProperties": false,
+            "properties": {
+              "contractsHash": {
+                "description": "A hash of the rules the content was checked against.",
+                "type": "string"
+              },
+              "errors": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                      "type": "string"
+                    },
+                    "contract": {
+                      "description": "The id of the contract.",
+                      "type": "string"
+                    },
+                    "fix": {
+                      "description": "What to change so that the problem goes away.",
+                      "type": "string"
+                    },
+                    "line": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "type": ["string", "number"]
+                      },
+                      "description": "The values the message names, for a client that says it in another language.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["contract", "severity", "path", "message", "fix"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "ok": {
+                "description": "Whether there are no errors. Warnings do not count, but publish asks about them.",
+                "type": "boolean"
+              },
+              "phase": {
+                "enum": ["write", "publish"],
+                "type": "string"
+              },
+              "warnings": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "description": "Which problem of its contract this is, when the contract finds more than one kind.",
+                      "type": "string"
+                    },
+                    "contract": {
+                      "description": "The id of the contract.",
+                      "type": "string"
+                    },
+                    "fix": {
+                      "description": "What to change so that the problem goes away.",
+                      "type": "string"
+                    },
+                    "line": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "type": ["string", "number"]
+                      },
+                      "description": "The values the message names, for a client that says it in another language.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "description": "A JSON Pointer into { frontmatter, body }: /frontmatter/title, or /body with a line.",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["contract", "severity", "path", "message", "fix"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["ok", "phase", "errors", "warnings", "contractsHash"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:write"],
+      "title": "Update a section"
     },
     {
       "effect": "destructive",

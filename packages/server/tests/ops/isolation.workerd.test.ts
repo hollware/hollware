@@ -387,6 +387,86 @@ const STRANGER: {
     expect(answer).toEqual({ outcome: 'not_found' })
     expect(await theirPendingReviews(pair)).toEqual([{ id: review, comments: 0 }])
   },
+  update_section: async (pair) => {
+    await unchangedThere(pair, async () => {
+      for (const id of [pair.theirs.english.id, pair.theirs.draft.id, pair.otherOnly]) {
+        expect(
+          await run(
+            spec('update_section'),
+            {
+              id,
+              section: 'sec_0000000000000001',
+              hash: '0'.repeat(64),
+              markdown: '## One\n\nText.\n',
+            },
+            pair.ports.caller,
+          ),
+        ).toEqual({
+          outcome: 'not_found',
+        })
+      }
+    })
+  },
+  insert_section: async (pair) => {
+    await unchangedThere(pair, async () => {
+      for (const id of [pair.theirs.english.id, pair.theirs.draft.id, pair.otherOnly]) {
+        expect(
+          await run(
+            spec('insert_section'),
+            { id, after: null, markdown: '## One\n\nText.\n' },
+            pair.ports.caller,
+          ),
+        ).toEqual({
+          outcome: 'not_found',
+        })
+      }
+    })
+  },
+  move_section: async (pair) => {
+    await unchangedThere(pair, async () => {
+      for (const id of [pair.theirs.english.id, pair.theirs.draft.id, pair.otherOnly]) {
+        expect(
+          await run(
+            spec('move_section'),
+            { id, section: 'sec_0000000000000001', hash: '0'.repeat(64), after: null },
+            pair.ports.caller,
+          ),
+        ).toEqual({
+          outcome: 'not_found',
+        })
+      }
+    })
+  },
+  delete_section: async (pair) => {
+    await unchangedThere(pair, async () => {
+      for (const id of [pair.theirs.english.id, pair.theirs.draft.id, pair.otherOnly]) {
+        expect(
+          await run(
+            spec('delete_section'),
+            { id, section: 'sec_0000000000000001', hash: '0'.repeat(64) },
+            pair.ports.caller,
+          ),
+        ).toEqual({
+          outcome: 'not_found',
+        })
+      }
+    })
+  },
+  update_fields: async (pair) => {
+    await unchangedThere(pair, async () => {
+      for (const id of [pair.theirs.english.id, pair.theirs.draft.id, pair.otherOnly]) {
+        expect(
+          await run(
+            spec('update_fields'),
+            { id, fields: { title: { hash: null, value: 'Theirs no more' } } },
+            pair.ports.caller,
+          ),
+        ).toEqual({
+          outcome: 'not_found',
+        })
+      }
+    })
+  },
   get_review: async (pair) => {
     const review = await theirReview(pair)
 

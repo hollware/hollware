@@ -509,6 +509,68 @@ export function changesetSuite(): void {
           })
         )[0],
       ]
+      const units = async () => {
+        const answer = await author.call('get_entry', {
+          collection: 'blog',
+          locale: 'en',
+          slug: 'markdown-as-source-of-truth',
+        })
+        const sections = field(answer.output, 'entry', 'sections')
+        return {
+          title: field(answer.output, 'entry', 'fieldHashes', 'title'),
+          sections: (Array.isArray(sections) ? sections : []).map((section: unknown) => ({
+            id: field(section, 'id'),
+            heading: field(section, 'heading'),
+            hash: field(section, 'hash'),
+          })),
+        }
+      }
+      const added = async () =>
+        (await units()).sections.find((section) => section.heading === 'Added by an author')
+      const first = await units()
+      outcomes.push(
+        (
+          await call('update_fields', {
+            id: live.id,
+            fields: { title: { hash: first.title, value: 'Markdown, kept by an author' } },
+          })
+        )[0],
+        (
+          await call('insert_section', {
+            id: live.id,
+            after: first.sections.at(-1)?.id,
+            markdown: '## Added by an author\n\nWords of an author.\n',
+          })
+        )[0],
+      )
+      const inserted = await added()
+      outcomes.push(
+        (
+          await call('move_section', {
+            id: live.id,
+            section: inserted?.id,
+            hash: inserted?.hash,
+            after: null,
+          })
+        )[0],
+      )
+      const moved = await added()
+      outcomes.push(
+        (
+          await call('update_section', {
+            id: live.id,
+            section: moved?.id,
+            hash: moved?.hash,
+            markdown: '## Added by an author\n\nOther words of an author.\n',
+          })
+        )[0],
+      )
+      const changed = await added()
+      outcomes.push(
+        (
+          await call('delete_section', { id: live.id, section: changed?.id, hash: changed?.hash })
+        )[0],
+      )
       const edited = await entryNamed(author, 'blog', 'en', 'markdown-as-source-of-truth')
       const [published, asked] = await call('publish', edited)
       const review = String(field(asked, 'review', 'id'))
@@ -551,6 +613,11 @@ export function changesetSuite(): void {
 
       expect([...called].toSorted()).toEqual(writes.toSorted())
       expect(outcomes).toEqual([
+        'saved',
+        'saved',
+        'saved',
+        'saved',
+        'saved',
         'saved',
         'saved',
         'pending_review',

@@ -37,10 +37,11 @@ export async function entryAnswer(
   found: EntryView,
 ): ReturnType<OperationHandler<'get_entry'>> {
   const { entry, revision } = found
-  const [publication, unpublishAt, outdated] = await Promise.all([
+  const [publication, unpublishAt, outdated, units] = await Promise.all([
     context.store.lastPublication(context.site.key, entry.id),
     context.store.unpublishOf(context.site.key, entry.id),
     translationOutdated(context, [found]),
+    context.reader === true ? null : context.store.unitsOf(context.site.key, revision.id),
   ])
   const stale = outdated.get(entry.id)
   const summary = summaryFor(context, found)
@@ -93,6 +94,18 @@ export async function entryAnswer(
             ),
           }
         : {}),
+      ...(units === null
+        ? {}
+        : {
+            schemaVersion: units.schemaVersion,
+            fieldHashes: units.fieldHashes,
+            sections: units.sections.map(({ id, heading, level, hash }) => ({
+              id,
+              heading,
+              level,
+              hash,
+            })),
+          }),
     },
     ...(ancestors === null ? {} : { ancestors }),
     ...(related === undefined ? {} : { related }),

@@ -48,8 +48,8 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     listRevisions: async (site, entryId, limit, cursor) =>
       (await editorial()).history.listRevisions(database, site, entryId, limit, cursor),
     findRevision: async (site, id) => (await editorial()).history.findRevision(database, site, id),
-    sectionsOf: async (site, revisionId) =>
-      (await editorial()).history.sectionsOf(database, site, revisionId),
+    unitsOf: async (site, revisionId) =>
+      (await editorial()).history.unitsOf(database, site, revisionId),
     sourceHeadTimes: async (site, sourceLocale, pairs) =>
       (await editorial()).history.sourceHeadTimes(database, site, sourceLocale, pairs),
     revisionTimes: async (site, ids) =>

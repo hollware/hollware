@@ -9,6 +9,8 @@ import {
   collectionName,
   conflict,
   sectionChanges,
+  sectionId,
+  unitHash,
   entryId,
   entrySummary,
   referrers,
@@ -1838,6 +1840,148 @@ export const previewEntry = defineOperation({
   },
 })
 
+const unitChangeset = changesetId
+  .optional()
+  .describe(
+    'Change the entry inside this open ChangeSet, as get_entry with changeset gave it: the site keeps what it has until the ChangeSet goes live.',
+  )
+
+const sectionMarkdown = z
+  .string()
+  .min(1)
+  .describe(
+    'The Markdown of one section: its heading line first, at a level that starts a section, then its text, with no other heading at that level or above.',
+  )
+
+const sectionAnchor = sectionId
+  .nullable()
+  .describe(
+    'The id of the section to put it after, or null to put it first, after any text above the first heading.',
+  )
+
+const unitOutput = () =>
+  z.object({
+    receipt: operationReceipt,
+    outcome: z.enum(['saved', 'unchanged', 'conflict', 'not_found', 'refused']),
+    entry: entrySummary.optional(),
+    markdown: markdown
+      .optional()
+      .describe('With saved or unchanged, the whole Markdown stored, in its canonical form.'),
+    verdict: verdict.optional(),
+    conflict: conflict.optional(),
+    sections: sectionChanges.optional().describe('With saved, the ids of its sections.'),
+  })
+
+const UNIT_OUTCOMES = {
+  saved: { isError: false },
+  unchanged: { isError: false },
+  conflict: { isError: true },
+  not_found: { isError: true },
+  refused: { isError: true },
+} as const
+
+const UNIT_WRITE =
+  'Hollware writes the whole file again from it, through the contracts, as update_draft does, at the version the entry has: another change of the entry elsewhere does not stand in the way, but a hash that is no longer the one given answers conflict, with the stale ones, and nothing is saved. Read the entry again with get_entry, then decide.'
+
+export const updateSection = defineOperation({
+  name: 'update_section',
+  title: 'Update a section',
+  description: `Replaces one section of the body of an entry, named by its id and the hash get_entry gave it, and the section keeps its id. ${UNIT_WRITE} Use it instead of update_draft to change one part of a long entry.`,
+  input: z.strictObject({
+    idempotencyKey,
+    id: entryId,
+    section: sectionId,
+    hash: unitHash,
+    markdown: sectionMarkdown,
+    changeset: unitChangeset,
+  }),
+  output: unitOutput(),
+  scopes: ['content:write'],
+  effect: 'edit',
+  outcomes: UNIT_OUTCOMES,
+})
+
+export const insertSection = defineOperation({
+  name: 'insert_section',
+  title: 'Insert a section',
+  description: `Adds one section to the body of an entry, after the section named, and gives it a new id. ${UNIT_WRITE}`,
+  input: z.strictObject({
+    idempotencyKey,
+    id: entryId,
+    after: sectionAnchor,
+    markdown: sectionMarkdown,
+    changeset: unitChangeset,
+  }),
+  output: unitOutput(),
+  scopes: ['content:write'],
+  effect: 'edit',
+  outcomes: UNIT_OUTCOMES,
+})
+
+export const moveSection = defineOperation({
+  name: 'move_section',
+  title: 'Move a section',
+  description: `Moves one section of the body of an entry, named by its id and hash, after another, and it keeps its id. ${UNIT_WRITE}`,
+  input: z.strictObject({
+    idempotencyKey,
+    id: entryId,
+    section: sectionId,
+    hash: unitHash,
+    after: sectionAnchor,
+    changeset: unitChangeset,
+  }),
+  output: unitOutput(),
+  scopes: ['content:write'],
+  effect: 'edit',
+  outcomes: UNIT_OUTCOMES,
+})
+
+export const deleteSection = defineOperation({
+  name: 'delete_section',
+  title: 'Delete a section',
+  description: `Takes one section, named by its id and hash, out of the body of an entry. ${UNIT_WRITE}`,
+  input: z.strictObject({
+    idempotencyKey,
+    id: entryId,
+    section: sectionId,
+    hash: unitHash,
+    changeset: unitChangeset,
+  }),
+  output: unitOutput(),
+  scopes: ['content:write'],
+  effect: 'edit',
+  outcomes: UNIT_OUTCOMES,
+})
+
+export const updateFields = defineOperation({
+  name: 'update_fields',
+  title: 'Update fields',
+  description: `Changes only the fields of the frontmatter of an entry that it names, each with the hash get_entry gave it in fieldHashes, or null for a field it does not have yet; the body and the other fields stay as they are. A field that Hollware fills (automatic) is refused. ${UNIT_WRITE}`,
+  input: z.strictObject({
+    idempotencyKey,
+    id: entryId,
+    fields: z
+      .record(
+        z.string().min(1),
+        z.strictObject({
+          hash: unitHash
+            .nullable()
+            .describe('Its hash in fieldHashes, or null when the entry does not have the field.'),
+          value: z
+            .unknown()
+            .optional()
+            .describe('Its new value, as JSON; leave it out to take the field away.'),
+        }),
+      )
+      .describe('The fields to change, by name.'),
+    changeset: unitChangeset,
+  }),
+  output: unitOutput(),
+  scopes: ['content:write'],
+  effect: 'edit',
+  outcomes: UNIT_OUTCOMES,
+})
+
 export const getOperation = defineOperation({
   name: 'get_operation',
   title: 'Read an operation',
@@ -1905,6 +2049,7 @@ export const OPERATIONS = [
   createDraft,
   createSite,
   deleteEntry,
+  deleteSection,
   deleteSite,
   describeSite,
   disconnectAnalytics,
@@ -1918,6 +2063,7 @@ export const OPERATIONS = [
   getRevision,
   getStructure,
   getTranslations,
+  insertSection,
   listAssets,
   listBackups,
   listChangesets,
@@ -1929,6 +2075,7 @@ export const OPERATIONS = [
   listRevisions,
   makeWebhookSecret,
   moveEntry,
+  moveSection,
   previewChangeset,
   previewEntry,
   publish,
@@ -1945,6 +2092,8 @@ export const OPERATIONS = [
   unpublish,
   updateAsset,
   updateDraft,
+  updateFields,
+  updateSection,
   updateSite,
   uploadAsset,
   validate,

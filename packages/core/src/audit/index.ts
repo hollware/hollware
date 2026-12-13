@@ -2,6 +2,11 @@
 export const OPERATION_AUDIT_ACTIONS = [
   'create_draft',
   'update_draft',
+  'update_section',
+  'insert_section',
+  'move_section',
+  'delete_section',
+  'update_fields',
   'publish',
   'unpublish',
   'move_entry',

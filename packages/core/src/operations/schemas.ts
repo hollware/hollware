@@ -166,6 +166,28 @@ export const document = z.object({
   meta: z.record(z.string(), z.unknown()),
 })
 
+export const sectionId = z.string().describe('The id of a section of the body, such as sec_….')
+
+export const unitHash = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/)
+  .describe('The SHA-256 of a section or a field, in hex, as get_entry gave it.')
+
+export const sectionUnit = z.object({
+  id: sectionId,
+  heading: z
+    .string()
+    .nullable()
+    .describe('The text of its heading; null for what comes before the first heading.'),
+  level: z
+    .number()
+    .int()
+    .min(0)
+    .max(6)
+    .describe('The level of its heading; 0 for what comes before the first heading.'),
+  hash: unitHash.describe('The SHA-256 of its Markdown, which a change of the section names.'),
+})
+
 export const entry = entrySummary.extend({
   revision: revisionId.describe('The revision this view shows.'),
   automatic: z
@@ -183,6 +205,20 @@ export const entry = entrySummary.extend({
   markdown: z.string().optional(),
   document: document.optional(),
   html: z.string().optional(),
+  schemaVersion: z
+    .string()
+    .optional()
+    .describe('The version of the schema of its collection when this revision was written.'),
+  fieldHashes: z
+    .record(z.string(), unitHash)
+    .optional()
+    .describe('The SHA-256 of each field of its frontmatter, which update_fields names.'),
+  sections: z
+    .array(sectionUnit)
+    .optional()
+    .describe(
+      'The sections of its body, split at its headings, in order and without their Markdown: what update_section, insert_section, move_section and delete_section name. Absent with schemaVersion and fieldHashes in what a site reads, and for a revision Hollware has not sectioned yet.',
+    ),
 })
 
 export const changesetId = z
@@ -332,9 +368,13 @@ export const reviewAction = z
 export const conflict = z.object({
   currentVersion: z.number().int().min(1),
   headRevision: revisionId,
+  stale: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'With a change of sections or fields: the ids of the sections and the names of the fields whose hash is no longer the one given, or that are gone.',
+    ),
 })
-
-const sectionId = z.string().describe('The id of a section of the body, such as sec_….')
 
 export const sectionChanges = z
   .object({
