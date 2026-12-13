@@ -13,38 +13,69 @@ import { decodeCursor, type CursorPosition } from './cursor.ts'
 import type { Db } from './d1.ts'
 import { fieldIndex, indexedFields } from './field-index-schema.ts'
 import { listEntriesQuery, pageOf } from './reads.ts'
-import { entries } from './site-schema.ts'
+import { entries, revisions } from './site-schema.ts'
 
 const OPERATORS = { eq: '=', ne: '<>', lt: '<', lte: '<=', gt: '>', gte: '>=' } as const
 
-function valueOf(
-  index: { readonly valueText: AnyColumn; readonly valueNumber: AnyColumn },
-  column: IndexColumn,
-): SQL<string | number | null> {
+interface IndexValues {
+  readonly valueText: AnyColumn | SQL
+  readonly valueNumber: AnyColumn | SQL
+}
+
+const revisionValues: IndexValues = {
+  valueText: sql`iif(v.type = 'text', v.value, null)`,
+  valueNumber: sql`iif(v.type = 'text', null, v.value)`,
+}
+
+function valueOf(index: IndexValues, column: IndexColumn): SQL<string | number | null> {
   return sql`${column === 'text' ? index.valueText : index.valueNumber}`
 }
 
-function comparison(column: IndexColumn, { op, value }: FieldComparison): SQL {
-  const values = valueOf(fieldIndex, column)
+function comparison(index: IndexValues, column: IndexColumn, { op, value }: FieldComparison): SQL {
+  const values = valueOf(index, column)
   if (op === 'in') return sql`${values} in (select value from json_each(${JSON.stringify(value)}))`
   return sql`${values} ${sql.raw(OPERATORS[op])} ${value}`
 }
 
-function matching(site: string, collection: string, match: FieldMatch): SQL[] {
-  const rows = (...conditions: (SQL | undefined)[]) =>
-    sql`(select ${fieldIndex.entryId} from ${fieldIndex} where ${and(
-      eq(fieldIndex.siteId, site),
-      eq(fieldIndex.collection, collection),
-      eq(fieldIndex.field, match.field),
-      ...conditions,
-    )})`
+function valuesInRevision(field: string, ...conditions: SQL[]): SQL {
+  return sql`from json_each(${revisions.frontmatter}) j, json_each(iif(j.type = 'array', j.value, json_array(j.value))) v where ${and(
+    sql`j.key = ${field} and v.type in ('text', 'integer', 'real')`,
+    ...conditions,
+  )}`
+}
+
+function matching(
+  match: FieldMatch,
+  index: IndexValues,
+  rows: (...conditions: SQL[]) => SQL,
+): SQL[] {
   const found =
     match.present === true || match.compare.length > 0
-      ? [
-          sql`${entries.id} in ${rows(...match.compare.map((one) => comparison(match.column, one)))}`,
-        ]
+      ? [rows(...match.compare.map((one) => comparison(index, match.column, one)))]
       : []
-  return match.present === false ? [...found, sql`${entries.id} not in ${rows()}`] : found
+  return match.present === false ? [...found, sql`not ${rows()}`] : found
+}
+
+function inRevision(match: FieldMatch): SQL[] {
+  return matching(
+    match,
+    revisionValues,
+    (...conditions) => sql`exists (select 1 ${valuesInRevision(match.field, ...conditions)})`,
+  )
+}
+
+function inIndex(site: string, collection: string, match: FieldMatch): SQL[] {
+  return matching(
+    match,
+    fieldIndex,
+    (...conditions) =>
+      sql`${entries.id} in (select ${fieldIndex.entryId} from ${fieldIndex} where ${and(
+        eq(fieldIndex.siteId, site),
+        eq(fieldIndex.collection, collection),
+        eq(fieldIndex.field, match.field),
+        ...conditions,
+      )})`,
+  )
 }
 
 async function requireReady(
@@ -84,9 +115,22 @@ export function indexedListQuery(
   query: ListQuery,
   cursor: CursorPosition | null,
 ) {
-  const conditions = (query.where ?? []).flatMap((match) => matching(site, query.collection, match))
+  const candidate = query.view !== 'published'
+  const conditions = (query.where ?? []).flatMap((match) =>
+    candidate ? inRevision(match) : inIndex(site, query.collection, match),
+  )
   const order = query.orderBy
   if (order === undefined) return listEntriesQuery(db, site, query, cursor, { conditions })
+  if (candidate) {
+    const key = sql<
+      string | number | null
+    >`(select ${valueOf(revisionValues, order.column)} ${valuesInRevision(order.field)})`
+    return listEntriesQuery(db, site, query, cursor, {
+      conditions: [...conditions, sql`${key} is not null`],
+      key,
+      ascending: order.ascending,
+    })
+  }
   const by = alias(fieldIndex, 'o')
   const key = valueOf(by, order.column)
   return listEntriesQuery(db, site, query, cursor, {
@@ -111,10 +155,12 @@ export async function listIndexed(
   site: string,
   query: ListQuery,
 ): Promise<{ readonly entries: readonly EntrySummaryView[]; readonly nextCursor: string | null }> {
-  await requireReady(db, site, query.collection, [
-    ...(query.where ?? []).map((match) => match.field),
-    ...(query.orderBy === undefined ? [] : [query.orderBy.field]),
-  ])
+  if (query.view === 'published') {
+    await requireReady(db, site, query.collection, [
+      ...(query.where ?? []).map((match) => match.field),
+      ...(query.orderBy === undefined ? [] : [query.orderBy.field]),
+    ])
+  }
   const tag = tagOf(query)
   const cursor = query.cursor === undefined ? null : decodeCursor(query.cursor, query.view, tag)
   return pageOf(query, await indexedListQuery(db, site, query, cursor), tag)

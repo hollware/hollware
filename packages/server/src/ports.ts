@@ -308,9 +308,12 @@ export interface ListQuery {
   readonly limit: number
   /** The `nextCursor` of the previous page. */
   readonly cursor?: string
-  /** In the published view, what each indexed field must match, all at once. */
+  /**
+   * Outside the head view, what each indexed field must match, all at once: in the published view
+   * by the index, in a candidate by the frontmatter of the revision it shows.
+   */
   readonly where?: readonly FieldMatch[]
-  /** In the published view, the indexed field to order by, in place of the sort key. */
+  /** Outside the head view, the indexed field to order by, in place of the sort key. */
   readonly orderBy?: FieldOrder
 }
 

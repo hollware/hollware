@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { fillFieldIndex } from '../../src/derived/field-index.ts'
 import { routed } from '../support/store.ts'
 import { helpSite, newHelp } from './help.ts'
-import { agent, contextFor, warmUpComark } from './support.ts'
+import { agent, BINDING, contextFor, warmUpComark } from './support.ts'
 
 vi.setConfig({ testTimeout: 120_000 })
 beforeAll(warmUpComark, 120_000)
@@ -392,7 +392,7 @@ describe('where on the published entries', () => {
       ),
     ).toEqual({
       code: 'invalid_input',
-      message: 'where and orderBy read what the site publishes, not drafts or a preview.',
+      message: 'where and orderBy read what the site publishes or a preview shows, not drafts.',
       fix: 'Pass published: true, or leave where and orderBy out.',
     })
     expect(
@@ -408,6 +408,128 @@ describe('where on the published entries', () => {
       message: 'The field "title" of "notes" is not indexed, so where and orderBy cannot use it.',
       fix: '"notes" indexes no field: declare one with .meta(hollware({ index: true })).',
     })
+  })
+})
+
+async function staged(label: string, filled: boolean) {
+  const shop = await catalog(label)
+  if (filled) await shop.fill()
+  await shop.publish('lampara', { price: 25.5, category: 'luz', released: '2026-11-02' })
+  await shop.publish('mesa', { price: 120, category: 'muebles', released: '2026-10-15' })
+  await shop.publish('silla', { price: 9, category: 'muebles', released: '2026-12-01' })
+  const vela = await shop.publish('vela', { category: 'luz', released: '2026-09-30' })
+  const borrador = await shop.write('borrador', { price: 10, category: 'luz' })
+  const changeset = (await shop.world.writer.createChangeset({ title: 'Precios' })).changeset.id
+  await shop.write('silla', { price: 200, category: 'oferta', released: '2026-12-01' }, changeset)
+  await shop.write('nueva', { price: 50, category: 'luz', released: '2026-12-05' }, changeset)
+  await shop.world.writer.createDraft({
+    collection: 'products',
+    locale: 'es',
+    slug: 'sin-precio',
+    markdown:
+      '---\ntitle: Sin precio\nprice: null\nreleased: 2026-12-06\ninStock: true\n---\n\nTexto.\n',
+    changeset,
+  })
+  await shop.world.writer.unpublish({ id: vela, changeset })
+  const readerOf = (view: { readonly changeset: string } | { readonly entry: string }) => {
+    const reader = agent({ ...shop.world.context({ view, principal: BINDING }), reader: true })
+    return async (
+      where?: Readonly<Record<string, FieldFilter>>,
+      more: {
+        readonly orderBy?: { readonly field: string; readonly direction?: 'asc' | 'desc' }
+        readonly limit?: number
+        readonly cursor?: string
+      } = {},
+    ) => {
+      const page = await reader.listEntries({
+        collection: 'products',
+        ...(where === undefined ? {} : { where }),
+        ...more,
+      })
+      return { slugs: page.entries.map((entry) => entry.slug), nextCursor: page.nextCursor }
+    }
+  }
+  return {
+    ...shop,
+    candidate: readerOf({ changeset }),
+    draft: readerOf({ entry: borrador.id }),
+  }
+}
+
+describe('where on a preview', () => {
+  it('filters what a ChangeSet would publish: its items over the published entries', async () => {
+    const { candidate, slugs } = await staged('where-candidate', true)
+    const sorted = async (where: Readonly<Record<string, FieldFilter>>) =>
+      (await candidate(where)).slugs.toSorted()
+
+    expect({
+      luz: await sorted({ category: { eq: 'luz' } }),
+      muebles: await sorted({ category: { eq: 'muebles' } }),
+      over: await sorted({ price: { gt: 100 } }),
+      between: await sorted({ price: { gte: 25.5, lte: 120 } }),
+      priced: await sorted({ price: { exists: true } }),
+      unpriced: await sorted({ price: { exists: false } }),
+      both: await sorted({ category: { in: ['luz', 'oferta'] }, price: { lt: 100 } }),
+    }).toEqual({
+      luz: ['lampara', 'nueva'],
+      muebles: ['mesa'],
+      over: ['mesa', 'silla'],
+      between: ['lampara', 'mesa', 'nueva'],
+      priced: ['lampara', 'mesa', 'nueva', 'silla'],
+      unpriced: ['sin-precio'],
+      both: ['lampara', 'nueva'],
+    })
+    expect(await slugs({ price: { gt: 100 } })).toEqual(['mesa'])
+  })
+
+  it('filters what a preview of one entry shows: its latest revision over the published entries', async () => {
+    const { draft } = await staged('where-draft', true)
+
+    expect((await draft({ category: { eq: 'luz' } })).slugs.toSorted()).toEqual([
+      'borrador',
+      'lampara',
+      'vela',
+    ])
+    expect((await draft({ price: { lte: 10 } })).slugs.toSorted()).toEqual(['borrador', 'silla'])
+    expect((await draft({ price: { exists: false } })).slugs).toEqual(['vela'])
+  })
+
+  it('orders a ChangeSet by the values it would publish, a page at a time, either way', async () => {
+    const { candidate } = await staged('where-candidate-order', true)
+    const pages = async (direction: 'asc' | 'desc') => {
+      const first = await candidate(undefined, { orderBy: { field: 'price', direction }, limit: 2 })
+      const second = await candidate(undefined, {
+        orderBy: { field: 'price', direction },
+        limit: 2,
+        cursor: first.nextCursor ?? '',
+      })
+      return [first.slugs, second.slugs, second.nextCursor]
+    }
+    const ascending = await candidate(undefined, { orderBy: { field: 'price' }, limit: 1 })
+
+    expect(await pages('asc')).toEqual([['lampara', 'nueva'], ['mesa', 'silla'], null])
+    expect(await pages('desc')).toEqual([['silla', 'mesa'], ['nueva', 'lampara'], null])
+    expect(
+      (await candidate({ category: { eq: 'luz' } }, { orderBy: { field: 'released' } })).slugs,
+    ).toEqual(['lampara', 'nueva'])
+    expect(
+      await reasonOf(
+        candidate(undefined, {
+          orderBy: { field: 'price', direction: 'desc' },
+          cursor: ascending.nextCursor ?? '',
+        }),
+      ),
+    ).toMatchObject({ code: 'invalid_input' })
+    expect(
+      await reasonOf(candidate(undefined, { cursor: ascending.nextCursor ?? '' })),
+    ).toMatchObject({ code: 'invalid_input' })
+  })
+
+  it('answers before the cron fills the index, which it does not read', async () => {
+    const { candidate, slugs } = await staged('where-candidate-unfilled', false)
+
+    expect((await candidate({ price: { gt: 100 } })).slugs.toSorted()).toEqual(['mesa', 'silla'])
+    expect(await reasonOf(slugs({ price: { gt: 100 } }))).toMatchObject({ code: 'unavailable' })
   })
 })
 

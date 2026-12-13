@@ -47,6 +47,21 @@ describe('a cursor', () => {
     expect(decodeCursor(encodeCursor('head', padded), 'head')).toEqual(padded)
   })
 
+  it('of a preview is of the order it was made in', () => {
+    const view = { changeset: 'chg_1' }
+    const ordered = encodeCursor(view, { key: 25.5, id: 'ent_9' }, ':price:asc')
+
+    expect(decodeCursor(ordered, view, ':price:asc')).toEqual({ key: 25.5, id: 'ent_9' })
+    expect(rejection(() => decodeCursor(ordered, view, ':price:desc')).code).toBe('invalid_input')
+    expect(
+      rejection(() =>
+        decodeCursor(encodeCursor({ entry: 'ent_1' }, { key: 'a', id: 'ent_9' }, ':price:asc'), {
+          entry: 'ent_1',
+        }),
+      ).code,
+    ).toBe('invalid_input')
+  })
+
   it('holds a number as its key only in a listing ordered by an indexed field, and only in that order', () => {
     const ordered = encodeCursor('published', { key: 25.5, id: 'ent_9' }, ':price:asc')
 
