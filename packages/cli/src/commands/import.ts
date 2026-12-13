@@ -2,6 +2,7 @@ import {
   REFUSAL_CONTRACT_IDS,
   createDraft,
   describeSite,
+  getChangeset,
   getEntry,
   isPersonalToken,
   moveEntry,
@@ -29,25 +30,37 @@ import {
 } from '../import/from-notion.ts'
 import { corpusFromNuxtContent, type NuxtContentOptions } from '../import/from-nuxt-content.ts'
 import { localImages, type LocalImages } from '../import/local-images.ts'
+import { keyOf, MANIFEST_FILE, readManifest, sha256, type Manifest } from '../import/manifest.ts'
 import { openSession, ToolFailure, type Session } from '../import/session.ts'
 import type { Io } from '../io.ts'
 import { readVersion } from '../version.ts'
 
 export const IMPORT_USAGE = [
   'Usage: hollware import <directory> --url <hollware url> (--token-file <file> | token on stdin)',
-  '                       [--publish] [--dry-run] [--from markdown | nuxt-content]',
+  '                       [--publish | --changeset <id>] [--dry-run] [--from markdown | nuxt-content]',
   '       hollware import --from notion --root <page> --collection <name> --url <hollware url>',
   '',
   'Sends the Markdown files of a directory to a running Hollware over MCP, as drafts. The files',
   'are <directory>/<collection>/<locale>/<slug>.md; in a nested collection, a file in a folder',
   'goes under the entry of that folder, as <locale>/billing/refunds.md under billing.md. Every file',
   'is validated first: if one would be refused, nothing is written. Running it again changes',
-  'nothing: an entry that is already there with the same Markdown is "unchanged".',
+  'nothing: an entry that is already there with the same Markdown is "unchanged". Each write',
+  'names itself by its content (idempotencyKey), so a retry after a lost answer writes nothing twice.',
+  '',
+  'A directory that "hollware export" wrote has _export.json, the ids and revisions it exported.',
+  'Then a file that is as exported is "unchanged" and nothing is sent for it; an edited one is',
+  'written on the revision exported, so its sections keep their ids. If the site changed that',
+  'entry since the export, the file is "in conflict" and nothing is written over the site: export',
+  'again, carry your edits over and import that. The ids are of the site exported: into another',
+  'site, the files are imported as new Markdown. After an import, export again to keep editing.',
   '',
   'Options:',
   '  --url <url>          The address of your Hollware, such as https://cms.example.com (MCP is at <url>/mcp)',
   '  --token-file <file>  A file with a personal token; without it, the token is read from stdin',
   '  --publish            Then publish the entries that have unpublished changes, acknowledging no warnings',
+  '  --changeset <id>     Write into this open ChangeSet (chs_…, "hollware changeset create" opens one):',
+  '                       the site sees nothing until a person activates it. A new entry goes at the',
+  '                       root, so a new file in a folder of a nested collection is refused',
   '  --dry-run            Only validate: write nothing, publish nothing',
   '  --from <source>      What the directory is: markdown (the default), or the content/ of a',
   '                       Nuxt Content site; notion reads a public Notion page and its subpages',
@@ -91,6 +104,7 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
       url: { type: 'string' },
       'token-file': { type: 'string' },
       publish: { type: 'boolean' },
+      changeset: { type: 'string' },
       'dry-run': { type: 'boolean' },
       from: { type: 'string' },
       collection: { type: 'string' },
@@ -119,6 +133,17 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
   if (from !== 'markdown' && from !== 'nuxt-content' && from !== 'notion') {
     throw new UsageError(`--from takes markdown, nuxt-content or notion, not "${printable(from)}".`)
   }
+  const changeset = values.changeset
+  if (changeset !== undefined && !schemas.changesetId.safeParse(changeset).success) {
+    throw new UsageError(
+      `--changeset takes the id of an open ChangeSet, chs_ and 26 characters, not "${printable(changeset)}": "hollware changeset create <title>" opens one.`,
+    )
+  }
+  if (changeset !== undefined && values.publish === true) {
+    throw new UsageError(
+      '--changeset and --publish do not go together: a ChangeSet goes live when a person activates it.',
+    )
+  }
   const notionFlags = NOTION_FLAGS.filter((flag) => values[flag] !== undefined)
   if (from !== 'notion' && notionFlags.length > 0) {
     throw new UsageError(`--${notionFlags[0] ?? 'root'} is for --from notion.`)
@@ -140,6 +165,7 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
       idMap: values['id-map'],
       report: values.report,
       publish: values.publish === true,
+      changeset,
       dryRun: values['dry-run'] === true,
     })
   }
@@ -174,6 +200,7 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
     groupField: values['group-field'] ?? 'translationGroup',
     ...(found === undefined ? {} : { images: { found, shown: values['public-dir'] ?? '' } }),
   })
+  const manifest = from === 'markdown' ? readManifest(root, directory) : undefined
   const token = await readToken(io, values['token-file'])
   try {
     return await importFiles({
@@ -181,6 +208,8 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
       token,
       endpoint,
       directory,
+      manifest,
+      changeset,
       early: corpus,
       load: () =>
         Promise.resolve({
@@ -226,6 +255,7 @@ interface NotionFlags {
   idMap: string | undefined
   report: string | undefined
   publish: boolean
+  changeset: string | undefined
   dryRun: boolean
 }
 
@@ -279,6 +309,8 @@ async function importNotion(
       token,
       endpoint,
       directory: 'Notion',
+      manifest: undefined,
+      changeset: flags.changeset,
       early: undefined,
       load: async (session, out) => {
         const loaded = await corpusFromNotion({
@@ -435,6 +467,8 @@ interface Plan {
   token: string
   endpoint: URL
   directory: string
+  manifest: Manifest | undefined
+  changeset: string | undefined
   early: Corpus | undefined
   load: (session: Session, out: (message: string) => void) => Promise<Loaded>
   publish: boolean
@@ -446,6 +480,8 @@ async function importFiles({
   token,
   endpoint,
   directory,
+  manifest: given,
+  changeset: asked,
   early,
   load,
   publish: publishToo,
@@ -459,9 +495,13 @@ async function importFiles({
     const { corpus, images } = await load(session, out)
     if (early === undefined) checkCorpus(corpus, directory, out)
     const nested = await checkNesting(session, corpus.files)
+    const manifest =
+      given === undefined ? undefined : await ofThisSite(session, given, directory, out)
+    const changeset = asked === undefined ? undefined : await openChangeset(session, asked)
     const moved = await uploadImages(session, images, dryRun, out)
     const files = withAssetIds(corpus.files, moved)
-    const checks = await validateAll(session, files)
+    const checks = await validateAll(session, files, changeset)
+    if (changeset !== undefined) checkRoots(checks, changeset)
     if (dryRun) out(dryRunReport(checks))
     const refused = checks.filter(
       (check) => check.refusals.length > 0 || check.failure !== undefined,
@@ -475,14 +515,32 @@ async function importFiles({
     }
     out(`Validated ${count(checks.length, 'file')}: none would be refused.`)
 
-    const drafts = await writeDrafts(session, files, out, checks)
+    const drafts = await writeDrafts(session, files, out, checks, { manifest, changeset })
     out(
-      `Drafts: ${drafts.created} created, ${drafts.updated} updated, ${drafts.unchanged} unchanged${drafts.failed === 0 ? '' : `, ${drafts.failed} failed`}.`,
+      `Drafts: ${drafts.created} created, ${drafts.updated} updated, ${drafts.unchanged} unchanged${drafts.conflicts === 0 ? '' : `, ${drafts.conflicts} in conflict`}${drafts.failed === 0 ? '' : `, ${drafts.failed} failed`}.`,
     )
-    if (drafts.failed > 0) {
+    if (drafts.failed > 0 || drafts.conflicts > 0) {
+      const unpublished = publishToo ? ' Nothing was published.' : ''
       throw new CliError(
-        `${count(drafts.failed, 'file')} could not be imported (see above).${publishToo ? ' Nothing was published.' : ''} Fix ${drafts.failed === 1 ? 'it' : 'them'} and run the import again: what is already there stays unchanged.`,
+        [
+          ...(drafts.failed === 0
+            ? []
+            : [
+                `${count(drafts.failed, 'file')} could not be imported (see above).${unpublished} Fix ${drafts.failed === 1 ? 'it' : 'them'} and run the import again: what is already there stays unchanged.`,
+              ]),
+          ...(drafts.conflicts === 0
+            ? []
+            : [
+                `${count(drafts.conflicts, 'entry', 'entries')} changed on the site since the export, so nothing was written over ${drafts.conflicts === 1 ? 'it' : 'them'} (see above).${drafts.failed === 0 ? unpublished : ''} Export again into a new directory, carry your edits over to its files and import that.`,
+              ]),
+        ].join(' '),
       )
+    }
+    if (changeset !== undefined) {
+      out(
+        `Wrote into the ChangeSet ${changeset}: the site sees nothing of it until a person activates it in the admin.`,
+      )
+      return 0
     }
     const arranged = await arrange(session, drafts.entries, nested, out)
     if (arranged.moved > 0 || arranged.failed > 0) {
@@ -512,6 +570,54 @@ async function importFiles({
   } finally {
     await session.close()
   }
+}
+
+async function ofThisSite(
+  session: Session,
+  manifest: Manifest,
+  directory: string,
+  out: (message: string) => void,
+): Promise<Manifest | undefined> {
+  const { site } = await session.call(describeSite, {})
+  if (site.key === manifest.site) return manifest
+  out(
+    `${printable(directory)}/${MANIFEST_FILE} is of the site ${printable(manifest.site)}, and this is ${printable(site.key)}: its files go in as new Markdown, by collection, locale and slug.`,
+  )
+  return undefined
+}
+
+async function openChangeset(session: Session, id: string): Promise<string> {
+  if (!(await session.has(getChangeset.name))) {
+    throw new CliError(
+      'this Hollware has no ChangeSets yet: update it, or import without --changeset.',
+    )
+  }
+  const answer = await session.call(getChangeset, { id })
+  if (answer.changeset === undefined) {
+    throw new CliError(
+      `there is no ChangeSet ${id} in this site: "hollware changeset list" shows the open ones. Nothing was sent.`,
+    )
+  }
+  if (answer.changeset.status !== 'open') {
+    throw new CliError(
+      `the ChangeSet ${id} is ${answer.changeset.status}, and takes no more changes: "hollware changeset create <title>" opens another. Nothing was sent.`,
+    )
+  }
+  return id
+}
+
+function checkRoots(checks: readonly Check[], changeset: string): void {
+  const nested = checks.filter(
+    (check) => check.file.parent !== undefined && check.found?.outcome === 'not_found',
+  )
+  if (nested.length === 0) return
+  throw new CliError(
+    [
+      `${count(nested.length, 'new file')} would go under a parent, and the ChangeSet ${changeset} creates entries at the root only, so nothing was sent:`,
+      ...nested.map((check) => `  ${printable(check.file.path)}`),
+      'Import them without --changeset, or move them up to <collection>/<locale>/.',
+    ].join('\n'),
+  )
 }
 
 async function checkNesting(
@@ -736,20 +842,25 @@ interface Check {
   failure: string | undefined
 }
 
-function findEntry(session: Session, file: ContentFile) {
+function findEntry(session: Session, file: ContentFile, changeset: string | undefined) {
   return session.call(getEntry, {
     collection: file.collection,
     locale: file.locale,
     slug: file.slug,
     formats: ['markdown'],
+    ...(changeset === undefined ? {} : { changeset }),
   })
 }
 
-async function validateAll(session: Session, files: readonly ContentFile[]): Promise<Check[]> {
+async function validateAll(
+  session: Session,
+  files: readonly ContentFile[],
+  changeset: string | undefined,
+): Promise<Check[]> {
   const checks: Check[] = []
   for (const file of files) {
     try {
-      const found = await findEntry(session, file)
+      const found = await findEntry(session, file, changeset)
       const id = found.entry?.id
       const answer = await session.call(validate, {
         collection: file.collection,
@@ -823,30 +934,59 @@ interface Drafts {
   created: number
   updated: number
   unchanged: number
+  conflicts: number
   failed: number
   entries: Imported[]
+}
+
+interface Target {
+  manifest: Manifest | undefined
+  changeset: string | undefined
+}
+
+class Conflict extends ToolFailure {
+  override readonly name: string = 'Conflict'
 }
 
 async function writeDrafts(
   session: Session,
   files: readonly ContentFile[],
   out: (message: string) => void,
-  checks: readonly Check[] = [],
+  checks: readonly Check[],
+  { manifest, changeset }: Target,
 ): Promise<Drafts> {
-  const drafts: Drafts = { created: 0, updated: 0, unchanged: 0, failed: 0, entries: [] }
+  const drafts: Drafts = {
+    created: 0,
+    updated: 0,
+    unchanged: 0,
+    conflicts: 0,
+    failed: 0,
+    entries: [],
+  }
   const fresh = new Map(checks.map((check) => [check.file, check.verdict]))
   const known = new Map(checks.map((check) => [check.file, check.found]))
+  const inside = changeset === undefined ? {} : { changeset }
   for (const file of files) {
     const label = printable(file.path.replace(/\.md$/, ''))
     try {
-      const found = known.get(file) ?? (await findEntry(session, file))
-      if (found.outcome === 'not_found' || found.entry === undefined) {
-        const created = await session.call(createDraft, {
+      const found = known.get(file) ?? (await findEntry(session, file, changeset))
+      const exported = manifest?.entries[file.path]
+      const current = found.entry
+      if (current === undefined) {
+        if (exported !== undefined) {
+          throw new Conflict('the entry is gone from the site since the export')
+        }
+        const input = {
           collection: file.collection,
           locale: file.locale,
           slug: file.slug,
           markdown: file.markdown,
           ...(file.parent === undefined ? {} : { parent: file.parent }),
+          ...inside,
+        }
+        const created = await session.call(createDraft, {
+          ...input,
+          idempotencyKey: keyOf(createDraft.name, input),
         })
         if (created.outcome !== 'saved' || created.entry === undefined) {
           throw new ToolFailure(`create_draft ${created.outcome}${refusalReasons(created.verdict)}`)
@@ -856,22 +996,36 @@ async function writeDrafts(
         out(draftLine('created', label, created.entry, created.verdict))
         continue
       }
+      if (exported === undefined && manifest !== undefined) {
+        throw new Conflict(
+          `the site has an entry at this path, ${current.id}, that the export did not have`,
+        )
+      }
+      if (exported !== undefined && sha256(file.markdown) === exported.sha256) {
+        drafts.unchanged += 1
+        drafts.entries.push({ file, summary: current })
+        out(draftLine('unchanged', label, current, fresh.get(file)))
+        continue
+      }
+      const base = exported ?? current
+      const input = { id: base.id, version: base.version, markdown: file.markdown, ...inside }
       const updated = await session.call(updateDraft, {
-        id: found.entry.id,
-        version: found.entry.version,
-        markdown: file.markdown,
+        ...input,
+        idempotencyKey: keyOf(updateDraft.name, input),
       })
       if (updated.outcome === 'conflict') {
-        const current =
-          updated.conflict === undefined
-            ? ''
-            : ` (it is at version ${updated.conflict.currentVersion} now)`
+        const now = updated.conflict?.currentVersion
+        if (exported !== undefined) {
+          throw new Conflict(
+            `the site is at version ${now ?? 'another'}, and the export was of version ${exported.version}`,
+          )
+        }
         throw new ToolFailure(
-          `update_draft conflict: someone changed the entry while it was imported${current}`,
+          `update_draft conflict: someone changed the entry while it was imported${now === undefined ? '' : ` (it is at version ${now} now)`}`,
         )
       }
       if (updated.outcome === 'saved' || updated.outcome === 'unchanged') {
-        const entry = updated.entry ?? found.entry
+        const entry = updated.entry ?? current
         const kind = updated.outcome === 'saved' ? 'updated' : 'unchanged'
         drafts[kind] += 1
         drafts.entries.push({ file, summary: entry })
@@ -882,6 +1036,11 @@ async function writeDrafts(
       }
       throw new ToolFailure(`update_draft ${updated.outcome}${refusalReasons(updated.verdict)}`)
     } catch (error) {
+      if (error instanceof Conflict) {
+        drafts.conflicts += 1
+        out(`${'conflict'.padEnd(9)}  ${label}  ${error.message}`)
+        continue
+      }
       if (!(error instanceof ToolFailure)) throw error
       drafts.failed += 1
       out(`${'failed'.padEnd(9)}  ${label}  ${error.message}`)

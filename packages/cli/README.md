@@ -116,6 +116,25 @@ included; `--published` writes only the published entries, as they are published
 the trash are left out. `--collection` and `--locale` narrow it (repeat them for several),
 `--dry-run` lists the files and writes nothing, and a token with `content:read` is enough.
 
+The Markdown holds no ids: _export.json, beside the files, holds by file the entry id, the
+version and revision exported, the `schemaVersion`, the SHA-256 of the file, the hashes of the
+fields and the ids of the sections. Edit the files by hand or with an agent, then import the
+directory back:
+
+```sh
+hollware import ./backup --url https://cms.example.com --token-file ./token.txt
+hollware changeset create "Copy edits" --url https://cms.example.com --token-file ./token.txt
+hollware import ./backup --url https://cms.example.com --token-file ./token.txt --changeset chs_…
+```
+
+A file as exported sends nothing. An edited one is written on the revision exported, so its
+sections keep their ids; if the site changed the entry since the export, it is reported
+`in conflict` and the site keeps what it has: export again, carry the edits over and import that.
+Every write names itself by its content (`idempotencyKey`), so running the same import again
+writes nothing twice. With `--changeset` the edits go into an open ChangeSet, which a person
+reviews and activates in the admin. `--published` and `--assets` write files for a site, with
+no _export.json.
+
 ## How it works
 
 `init`, `migrate`, `deploy`, `doctor` and `token` run the project's own `wrangler` (the nearest

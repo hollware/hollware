@@ -116,7 +116,12 @@ describe('hollware export', () => {
       ].join('\n'),
     ])
     const root = join(base, 'out')
-    expect(filesOf(root)).toEqual(['blog/en/a.md', 'blog/es/b.md', 'docs/en/start.md'])
+    expect(filesOf(root)).toEqual([
+      '_export.json',
+      'blog/en/a.md',
+      'blog/es/b.md',
+      'docs/en/start.md',
+    ])
     expect(readFileSync(join(root, 'blog/en/a.md'))).toEqual(
       Buffer.from('---\ntitle: A\n---\n\n# A\nEdited.\n'),
     )
@@ -250,6 +255,7 @@ describe('hollware export', () => {
 
     expect(exported.code).toBe(0)
     expect(filesOf(join(base, 'out'))).toEqual([
+      '_export.json',
       '_order.json',
       'help/es/facturacion.md',
       'help/es/facturacion/pagos.md',
@@ -270,7 +276,7 @@ describe('hollware export', () => {
     const one = await runExport(base, 'one', stub.url, ['--collection', 'blog', '--locale', 'es'])
 
     expect(one.code).toBe(0)
-    expect(filesOf(join(base, 'one'))).toEqual(['blog/es/b.md'])
+    expect(filesOf(join(base, 'one'))).toEqual(['_export.json', 'blog/es/b.md'])
     expect(calls(stub, 'list_entries')).toEqual([{ collection: 'blog', locale: 'es', limit: 100 }])
     expect(one.out).toEqual([
       'Exported 1 entry of the site blog to one (the latest revisions, drafts included):\n  blog/es: 1',
@@ -280,7 +286,12 @@ describe('hollware export', () => {
     const two = await runExport(base, 'two', stub.url, ['--locale', 'en', '--locale', 'es'])
 
     expect(two.code).toBe(0)
-    expect(filesOf(join(base, 'two'))).toEqual(['blog/en/a.md', 'blog/es/b.md', 'docs/en/start.md'])
+    expect(filesOf(join(base, 'two'))).toEqual([
+      '_export.json',
+      'blog/en/a.md',
+      'blog/es/b.md',
+      'docs/en/start.md',
+    ])
     expect(
       stub.calls
         .slice(before)
@@ -347,6 +358,7 @@ describe('hollware export', () => {
       { collection: 'blog', limit: 100, cursor: '4' },
     ])
     expect(filesOf(join(base, 'out'))).toEqual([
+      '_export.json',
       'blog/en/p1.md',
       'blog/en/p2.md',
       'blog/en/p3.md',
@@ -471,12 +483,13 @@ describe('a round trip through export and import', () => {
 
       expect(exported.err).toEqual([])
       expect(exported.code).toBe(0)
-      const files = filesOf(dir)
+      const files = filesOf(dir).filter((path) => path !== '_export.json')
       expect(files).toHaveLength(10)
       for (const path of files) {
         expect(readFileSync(join(dir, path))).toEqual(readFileSync(join(FIXTURES, path)))
       }
 
+      const before = stub.calls.length
       const again = await run(['import', dir, '--url', stub.url], {
         cwd: dir,
         readStdin: () => Promise.resolve(TOKEN),
@@ -485,6 +498,7 @@ describe('a round trip through export and import', () => {
       expect(again.err).toEqual([])
       expect(again.code).toBe(0)
       expect(again.out.at(-1)).toBe('Drafts: 0 created, 0 updated, 10 unchanged.')
+      expect(stub.calls.slice(before).filter((call) => call.tool.endsWith('_draft'))).toEqual([])
       for (const entry of stub.entries.values()) {
         expect([entry.version, entry.revisions.length]).toEqual([1, 1])
       }
@@ -631,6 +645,21 @@ describe('hollware export and its images', () => {
       `---\ntitle: Talk\nimg: /img/${id}.webp\n---\n\n![The stage](/img/${id}.webp)\n`,
     )
     expect(out).toContain('Wrote 1 image to public/img.')
+    expect(filesOf(join(base, 'content'))).toEqual(['blog/en/talk.md'])
+  })
+
+  it('writes no _export.json for a site: with --assets, the files name images by their address, not to edit', async () => {
+    const { stub } = await siteWithAnImage()
+    const base = temp.make()
+
+    const { code } = await runExport(base, 'content', stub.url, [
+      '--assets',
+      'public/img',
+      '--assets-url',
+      '/img/',
+    ])
+
+    expect(code).toBe(0)
     expect(filesOf(join(base, 'content'))).toEqual(['blog/en/talk.md'])
   })
 

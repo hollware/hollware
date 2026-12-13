@@ -19,6 +19,7 @@ import type { Io } from '../io.ts'
 import { readVersion } from '../version.ts'
 import { withFrontmatterValues } from '../import/frontmatter-values.ts'
 import { ORDER_FILE, orderOf } from '../import/order.ts'
+import { MANIFEST_FILE, sha256, type Exported, type Manifest } from '../import/manifest.ts'
 import { mcpEndpoint, readToken, redact, withoutToken } from './import.ts'
 
 export const EXPORT_USAGE = [
@@ -31,6 +32,13 @@ export const EXPORT_USAGE = [
   'the revision byte for byte as Hollware keeps it, frontmatter included, so an import of the',
   'export into the same site changes nothing. Entries in the trash are left out. The directory',
   'must be empty or not exist: nothing of yours is overwritten.',
+  '',
+  'The Markdown holds no ids. _export.json holds them, by file: the id of each entry, the',
+  'version and revision exported, its schemaVersion, the SHA-256 of the file, the hashes of its',
+  'fields and the ids of its sections. Edit the Markdown by hand or with an agent, then',
+  '"hollware import" the directory: it writes only the files that changed, each on the revision',
+  'exported, and the sections keep their ids. With --published or --assets the files are for a',
+  'site, not for editing, and there is no _export.json.',
   '',
   'Options:',
   '  --url <url>          The address of your Hollware, such as https://cms.example.com (MCP is at <url>/mcp)',
@@ -169,6 +177,7 @@ interface ExportFile {
   slug: string
   path: string
   markdown: string
+  exported: Omit<Exported, 'sha256'>
 }
 
 async function exportEntries(plan: Plan): Promise<number> {
@@ -249,6 +258,15 @@ async function exportEntries(plan: Plan): Promise<number> {
   }
   if (order !== null) {
     writeFileSync(join(root, ORDER_FILE), `${JSON.stringify(order, null, 2)}\n`, { flag: 'wx' })
+  }
+  if (!published && plan.assets === undefined) {
+    writeFileSync(
+      join(root, MANIFEST_FILE),
+      `${JSON.stringify(manifestOf(siteKey, files), null, 2)}\n`,
+      {
+        flag: 'wx',
+      },
+    )
   }
   if (moved.length > 0) {
     writeFileSync(join(root, 'redirects.json'), `${JSON.stringify(moved, null, 2)}\n`, {
@@ -391,19 +409,27 @@ async function readAll(
         `could not read ${printable(item.path)}: ${sentence(error.message)}. Nothing was written.`,
       )
     }
-    const markdown = answer.entry?.markdown
-    if (answer.outcome === 'not_found' || markdown === undefined) {
+    const { entry } = answer
+    if (answer.outcome === 'not_found' || entry?.markdown === undefined) {
       throw new CliError(
         `${printable(item.path)} is gone: it was ${published ? 'unpublished' : 'moved to the trash or renamed'} while the export ran. Nothing was written: run the export again.`,
       )
     }
-    const automatic = published ? answer.entry?.automatic : undefined
+    const automatic = published ? entry.automatic : undefined
     files.push({
       ...item,
       markdown:
         automatic === undefined
-          ? markdown
-          : withFrontmatterValues(markdown, automatic, answer.entry?.frontmatter ?? {}),
+          ? entry.markdown
+          : withFrontmatterValues(entry.markdown, automatic, entry.frontmatter),
+      exported: {
+        id: entry.id,
+        version: entry.version,
+        revision: entry.revision,
+        schemaVersion: entry.schemaVersion ?? null,
+        fieldHashes: entry.fieldHashes ?? null,
+        sections: entry.sections ?? null,
+      },
     })
   }
   return files
@@ -473,6 +499,23 @@ async function download(url: URL, token: string | null, id: string): Promise<Uin
     )
   }
   return new Uint8Array(await response.arrayBuffer())
+}
+
+function manifestOf(site: string, files: readonly ExportFile[]): Manifest {
+  const entries: Manifest['entries'] = {}
+  for (const file of files) {
+    const { id, version, revision, schemaVersion, fieldHashes, sections } = file.exported
+    entries[file.path] = {
+      id,
+      version,
+      revision,
+      schemaVersion,
+      sha256: sha256(file.markdown),
+      fieldHashes,
+      sections,
+    }
+  }
+  return { site, entries }
 }
 
 function sentence(message: string): string {
