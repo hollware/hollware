@@ -8,7 +8,7 @@ CI runs no check. `vp run check:local` runs on the maintainer's machine, from th
 
 - A squash merge gives `main` the tree of the pull request only when the pull request was up to date with `main`. Merge only up-to-date pull requests; otherwise check out `main` and run `node scripts/pre-push.ts --attest origin`.
 - A commit made elsewhere (the Version Packages pull request, a contributor's pull request) gets its attestation the same way: check it out, run `node scripts/pre-push.ts --attest origin`, then run the failed job again.
-- zizmor stays in `security.yml`: it is no npm package, and running it here would need a global install. The weekly audit of the whole lockfile stays too: advisories appear without a push. `check:local` audits the published packages, as `promotion-check` does.
+- zizmor stays in `security.yml`: it is no npm package, and running it here would need a global install. The weekly audit of the whole lockfile stays too: advisories appear without a push. `check:local` audits the whole lockfile, dev dependencies, private apps and examples included, and fails on a moderate advisory; `promotion-check` audits the published packages.
 
 ## Workflows
 

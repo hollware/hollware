@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { CHECK, HOOK as DELEGATE, localChecks } from '../../scripts/pre-push.ts'
 import rootConfig from '../../vite.config.ts'
 import {
+  AUDIT,
   checkPrePush,
   GATES,
   type PrePushInput,
@@ -15,8 +16,12 @@ import { taskGraph } from '../support/vp.ts'
 
 const GRAPH = { 'check:local': ['check:push'], 'check:push': [] }
 const HOOK = 'vp run check:local\n'
-const LOCAL = ['EVENT_NAME=local bash .github/scripts/changeset-check.sh', 'vp run check:push']
-const VERIFY = `required=(\n  "EVENT_NAME=local bash .github/scripts/changeset-check.sh"\n  "vp run check:push"\n)\n`
+const LOCAL = [
+  'EVENT_NAME=local bash .github/scripts/changeset-check.sh',
+  AUDIT,
+  'vp run check:push',
+]
+const VERIFY = `required=(\n  "EVENT_NAME=local bash .github/scripts/changeset-check.sh"\n  "${AUDIT}"\n  "vp run check:push"\n)\n`
 
 const step = (sha: string) =>
   `      - env:\n          CHECKED_SHA: ${sha}\n        run: bash .github/scripts/verify-local-checks.sh\n`
@@ -109,12 +114,30 @@ describe('pre-push', () => {
         rules(
           checkPrePush(
             input({
-              local: ['vp run check:push'],
-              verifier: 'required=(\n  "vp run check:push"\n)\n',
+              local: [AUDIT, 'vp run check:push'],
+              verifier: `required=(\n  "${AUDIT}"\n  "vp run check:push"\n)\n`,
             }),
           ),
         ),
       ).toEqual(['pre-push/changeset'])
+    })
+
+    it('reports a check:local that no longer audits the whole lockfile', () => {
+      for (const audit of [
+        "pnpm --filter './packages/*' audit --prod --audit-level=high",
+        'pnpm audit --audit-level=high',
+      ]) {
+        const local = LOCAL.map((command) => (command === AUDIT ? audit : command))
+        const verifier = VERIFY.replace(AUDIT, audit)
+        expect(checkPrePush(input({ local, verifier }))).toEqual([
+          {
+            rule: 'pre-push/audit',
+            file: 'vite.config.ts',
+            message:
+              'check:local must run "pnpm audit --audit-level=moderate": the whole lockfile, private apps and examples too, stays free of moderate and high advisories',
+          },
+        ])
+      }
     })
 
     it('reports a verifier whose checks are not the commands of check:local, in their order', () => {

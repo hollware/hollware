@@ -108,7 +108,7 @@ export default defineConfig({
         command: [
           'node scripts/commit-subjects.ts',
           'EVENT_NAME=local bash .github/scripts/changeset-check.sh',
-          "pnpm --filter './packages/*' audit --prod --audit-level=high",
+          'pnpm audit --audit-level=moderate',
           'node scripts/api-check.ts --against-promise',
           'vp run check:push',
           'vp run test:conformance',
