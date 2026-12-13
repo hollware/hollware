@@ -264,6 +264,14 @@ export interface HollwarePreviewRpc {
   ): Promise<Output<typeof listRedirects>>
 }
 
+/** Who runs an operation over `HollwareOps`, and the run it declares. */
+export interface OpsOptions {
+  readonly token: string
+  readonly run?: string
+  readonly parent?: string
+  readonly onBehalfOf?: string
+}
+
 /**
  * What another Worker of the same account calls over a service binding to the `HollwareOps`
  * entrypoint: any operation, or MCP over `fetch`, always as the personal token it passes.
@@ -272,12 +280,13 @@ export interface HollwareOpsRpc {
   /**
    * Runs one operation as the personal token (`hw_pat_…`) or the agent grant (`hw_agt_…`) of
    * `options`, on its site. A read token, or a token that is unknown, expired or revoked, is an
-   * `unauthorized` error.
+   * `unauthorized` error. `run`, `parent` and `onBehalfOf` declare the run the operation is part
+   * of, the operation it came from and the person of the site it is for: its receipt keeps them.
    */
   ops<Name extends OperationName>(
     name: Name,
     input: z.input<OperationByName<Name>['input']>,
-    options: { readonly token: string },
+    options: OpsOptions,
   ): Promise<z.output<OperationByName<Name>['output']>>
   /** MCP, as the token of `Authorization: Bearer`, with no check of Host or Origin. */
   fetch(request: Request): Promise<Response>

@@ -296,4 +296,11 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'ALTER TABLE `activation_jobs` DROP COLUMN `key`',
     'ALTER TABLE `activation_jobs` ADD `operation_id` text',
   ],
+  [
+    'ALTER TABLE `operations` ADD `run` text',
+    'ALTER TABLE `operations` ADD `parent_operation_id` text',
+    'ALTER TABLE `operations` ADD `on_behalf_of` text',
+    'ALTER TABLE `operations` ADD `agent_id` text',
+    'CREATE INDEX `operations_run` ON `operations` (`site_id`,`run`,`id`)',
+  ],
 ]

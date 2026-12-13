@@ -6,7 +6,7 @@ serve them. Boundary rules for this package:
 - It owns the D1 migrations in `migrations/` and ships them (`files` in `package.json`).
 - A shipped migration is never edited or removed: fix forward.
   The guard `shipped-migrations` compares `migrations/` with every `@hollware/server@*` tag.
-- `src/db/schema.ts` is D1's schema (`site-schema.ts`: a SiteStore's). To change it, edit it and run
+- `src/db/schema.ts` is D1's schema (`site-tables.ts`: a SiteStore's). To change it, edit it and run
   `pnpm exec drizzle-kit generate --name <what>` here (`drizzle.config.ts`), then commit the SQL
   and its snapshot in `migrations/meta`. `tests/migrations.test.ts` fails while the schema has a
   change without its migration.

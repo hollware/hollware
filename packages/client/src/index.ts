@@ -66,6 +66,7 @@ export {
   type OpsBinding,
   type OpsClient,
   type OpsClientOptions,
+  type RunOptions,
 } from './ops.ts'
 export {
   candidateReader,

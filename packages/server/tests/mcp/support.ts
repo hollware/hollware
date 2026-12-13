@@ -397,6 +397,10 @@ const OPERATION = {
   state: 'succeeded',
   outcome: 'activated',
   actor: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+  agent: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+  onBehalfOf: null,
+  run: 'launch-week',
+  parent: null,
   createdAt: '2026-12-13T10:00:00.000Z',
   updatedAt: '2026-12-13T10:00:01.000Z',
 } as const
@@ -1378,6 +1382,7 @@ export interface RawOptions {
   readonly clientInfo?: Record<string, unknown>
   readonly inputResponses?: Record<string, unknown>
   readonly requestState?: string
+  readonly meta?: Record<string, unknown>
 }
 
 export interface Raw {
@@ -1410,15 +1415,20 @@ export async function rpc(
       ...params,
       ...(options.inputResponses === undefined ? {} : { inputResponses: options.inputResponses }),
       ...(options.requestState === undefined ? {} : { requestState: options.requestState }),
-      ...(modern
+      ...(modern || options.meta !== undefined
         ? {
             _meta: {
-              'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-              'io.modelcontextprotocol/clientInfo': options.clientInfo ?? {
-                name: 'raw-client',
-                version: '0.0.0',
-              },
-              'io.modelcontextprotocol/clientCapabilities': options.capabilities ?? {},
+              ...(modern
+                ? {
+                    'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+                    'io.modelcontextprotocol/clientInfo': options.clientInfo ?? {
+                      name: 'raw-client',
+                      version: '0.0.0',
+                    },
+                    'io.modelcontextprotocol/clientCapabilities': options.capabilities ?? {},
+                  }
+                : {}),
+              ...options.meta,
             },
           }
         : {}),

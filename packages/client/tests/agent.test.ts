@@ -37,6 +37,33 @@ describe('hollwareAgentClient', () => {
     ])
   })
 
+  it('sends the run it declares as headers, and none it leaves out', async () => {
+    const sent: [string, string][][] = []
+    const client = hollwareAgentClient(GRANT, {
+      fetch: async (request) => {
+        sent.push([...request.headers].filter(([name]) => name.startsWith('hollware-')))
+        return Response.json({ outcome: 'ok' })
+      },
+    })
+
+    await client.call(
+      'describe_site',
+      {},
+      { run: 'nightly', onBehalfOf: 'usr_01J9ZQ3X5V7K2M4N6P8R0T1W3Y' },
+    )
+    await client.call('describe_site', {}, { parent: 'opn_01J9ZQ3X5V7K2M4N6P8R0T1W3Y' })
+    await client.call('describe_site', {})
+
+    expect(sent).toEqual([
+      [
+        ['hollware-on-behalf-of', 'usr_01J9ZQ3X5V7K2M4N6P8R0T1W3Y'],
+        ['hollware-run', 'nightly'],
+      ],
+      [['hollware-parent-operation', 'opn_01J9ZQ3X5V7K2M4N6P8R0T1W3Y']],
+      [],
+    ])
+  })
+
   it('throws what Hollware answered when it refuses', async () => {
     const client = hollwareAgentClient(GRANT, {
       fetch: async () =>

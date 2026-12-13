@@ -16,6 +16,7 @@ const stamp = (id: string, key: string): OperationStamp => ({
   name: 'update_site',
   argsHash: 'hash',
   actor: { kind: 'token', userId: 'usr_owner', tokenId: 'tok_owner', meta: { name: 'Claude' } },
+  identity: { run: 'nightly', parent: 'opn_parent', onBehalfOf: 'usr_person', agent: 'tok_owner' },
   at: AT,
 })
 
@@ -55,7 +56,8 @@ describe('the stamp of an operation on the batches of a site store', () => {
         after: rowsOf(storage, 'SELECT version, operation_id FROM sites'),
         receipts: rowsOf(
           storage,
-          'SELECT id, key, name, args_hash, state, outcome, result, actor_kind, actor_user_id, actor_token_id, actor_meta, created_at FROM operations',
+          `SELECT id, key, name, args_hash, state, outcome, result, actor_kind, actor_user_id, actor_token_id,
+            actor_meta, run, parent_operation_id, on_behalf_of, agent_id, created_at FROM operations`,
         ),
       }
     })
@@ -76,6 +78,10 @@ describe('the stamp of an operation on the batches of a site store', () => {
           actor_user_id: 'usr_owner',
           actor_token_id: 'tok_owner',
           actor_meta: '{"name":"Claude"}',
+          run: 'nightly',
+          parent_operation_id: 'opn_parent',
+          on_behalf_of: 'usr_person',
+          agent_id: 'tok_owner',
           created_at: AT,
         },
       ],

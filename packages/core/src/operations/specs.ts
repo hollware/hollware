@@ -20,6 +20,7 @@ import {
   operationReceipt,
   operationSummary,
   operationId,
+  runId,
   locale,
   markdown,
   review,
@@ -2113,13 +2114,14 @@ export const listOperations = defineOperation({
   name: 'list_operations',
   title: 'List the operations',
   description:
-    'Lists the receipts of the changes of the site, newest first, of one operation when named. Pass nextCursor as cursor for the next page.',
+    'Lists the receipts of the changes of the site, newest first, of one operation or run when named. Pass nextCursor as cursor for the next page.',
   input: z.strictObject({
     name: z
       .string()
       .min(1)
       .optional()
       .describe('Only the receipts of this operation, such as publish.'),
+    run: runId.optional(),
     limit: z.number().int().min(1).max(100).default(50),
     cursor: operationId.optional(),
   }),

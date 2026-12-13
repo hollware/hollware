@@ -1,5 +1,6 @@
 import type { ResolvedSite } from '@hollware/core'
 import { analyticsSourcesOf } from '../analytics/env.ts'
+import { membersOf } from '../auth/members.ts'
 import { backupsOf } from '../backup/run.ts'
 import { connect } from '../db/d1.ts'
 import { contentStore, siteDb } from '../site/content.ts'
@@ -77,5 +78,6 @@ export function operationContext(
     backups: backupsOf(env),
     previews: previewGrantsOf(env.DB, clock, env.HOLLWARE_SECRET),
     receipts: true,
+    members: membersOf(env.DB),
   }
 }

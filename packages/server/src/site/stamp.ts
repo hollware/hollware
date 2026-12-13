@@ -5,7 +5,7 @@ import type { Execute, Statement } from './sql.ts'
 const READ = /^\s*select\b/i
 
 export function stamped(execute: Execute, site: string, operation: OperationStamp): Execute {
-  const { id, key, name, argsHash, actor, at } = operation
+  const { id, key, name, argsHash, actor, identity, at } = operation
   const opening: readonly Statement[] = [
     {
       query:
@@ -14,8 +14,9 @@ export function stamped(execute: Execute, site: string, operation: OperationStam
     },
     {
       query: `INSERT INTO operations (id, site_id, key, name, args_hash, state, actor_kind,
-        actor_user_id, actor_token_id, actor_meta, created_at, updated_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, 'running', ?6, ?7, ?8, ?9, ?10, ?10)
+        actor_user_id, actor_token_id, actor_meta, run, parent_operation_id, on_behalf_of, agent_id,
+        created_at, updated_at)
+        VALUES (?1, ?2, ?3, ?4, ?5, 'running', ?6, ?7, ?8, ?9, ?11, ?12, ?13, ?14, ?10, ?10)
         ON CONFLICT (id) DO NOTHING`,
       params: [
         id,
@@ -28,6 +29,10 @@ export function stamped(execute: Execute, site: string, operation: OperationStam
         actor.tokenId,
         actor.meta === null ? null : JSON.stringify(actor.meta),
         at,
+        identity.run,
+        identity.parent,
+        identity.onBehalfOf,
+        identity.agent,
       ],
     },
     { query: 'UPDATE sites SET operation_id = ?1 WHERE id = ?2', params: [id, site] },

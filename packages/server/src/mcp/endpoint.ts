@@ -24,6 +24,7 @@ import { operationLine } from '../audit/operations.ts'
 import type { McpCall, McpEndpoint, McpEndpointOptions, McpLogEntry } from './types.ts'
 import { REFRESH_CONTENT, refreshContentText } from './prompts.ts'
 import { invoke } from '../ops/invoke.ts'
+import { declaredRun, RUN_META } from '../ops/declared-run.ts'
 
 const TOOLS_LIST_CACHE_HINT = { ttlMs: 300_000, cacheScope: 'public' } as const
 const OWN_TOOLS_LIST_CACHE_HINT = { ttlMs: 300_000, cacheScope: 'private' } as const
@@ -100,8 +101,12 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
 
     const perform = async (operationInput: unknown): Promise<Answer> => {
       const limit = OPEN_WORLD.has(spec.name) ? openWorldTimeoutMs : timeoutMs
+      const meta: unknown = mcp.mcpReq._meta
+      const run = declaredRun('_meta', (field) =>
+        typeof meta === 'object' && meta !== null ? Reflect.get(meta, RUN_META[field]) : undefined,
+      )
       const value = await within(
-        invoke(options.handlers, spec, operationInput, context),
+        invoke(options.handlers, spec, operationInput, { ...context, run }),
         limit,
         () => timeoutError(spec, limit),
       )

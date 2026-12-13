@@ -4,9 +4,23 @@ import type * as z from 'zod'
 export type OperationInput<Name extends OperationName> = z.input<OperationByName<Name>['input']>
 export type OperationOutput<Name extends OperationName> = z.output<OperationByName<Name>['output']>
 
+/**
+ * The run an operation is part of, the operation it came from (`opn_…`) and the person of the
+ * site it is for (`usr_…`): the receipt of a change keeps them.
+ */
+export interface RunOptions {
+  readonly run?: string
+  readonly parent?: string
+  readonly onBehalfOf?: string
+}
+
 /** A service binding to the `HollwareOps` entrypoint of a Hollware Worker. */
 export interface OpsBinding {
-  ops(name: string, input: unknown, options: { readonly token: string }): Promise<unknown>
+  ops(
+    name: string,
+    input: unknown,
+    options: { readonly token: string } & RunOptions,
+  ): Promise<unknown>
 }
 
 export interface OpsClientOptions {
@@ -21,6 +35,7 @@ export interface OpsClient {
   call<Name extends OperationName>(
     name: Name,
     input: OperationInput<Name>,
+    run?: RunOptions,
   ): Promise<OperationOutput<Name>>
 }
 
@@ -40,7 +55,10 @@ export function createOpsClient(options: OpsClientOptions): OpsClient {
     )
   }
   return {
-    call: async <Name extends OperationName>(name: Name, input: OperationInput<Name>) =>
-      (await binding.ops(name, input, { token })) as OperationOutput<Name>,
+    call: async <Name extends OperationName>(
+      name: Name,
+      input: OperationInput<Name>,
+      run: RunOptions = {},
+    ) => (await binding.ops(name, input, { ...run, token })) as OperationOutput<Name>,
   }
 }

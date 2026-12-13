@@ -24,7 +24,8 @@ export function keyHeldBy(error: unknown, key: string): HollwareError | null {
   )
 }
 
-const RECORD = 'id, key, name, args_hash, state, outcome, actor_user_id, created_at, updated_at'
+const RECORD = `id, key, name, args_hash, state, outcome, actor_user_id, run, parent_operation_id,
+  on_behalf_of, agent_id, created_at, updated_at`
 
 interface RecordRow {
   readonly id: string
@@ -34,6 +35,10 @@ interface RecordRow {
   readonly state: OperationState
   readonly outcome: string | null
   readonly actor_user_id: string
+  readonly run: string | null
+  readonly parent_operation_id: string | null
+  readonly on_behalf_of: string | null
+  readonly agent_id: string | null
   readonly created_at: string
   readonly updated_at: string
 }
@@ -47,6 +52,12 @@ function toRecord(row: RecordRow): OperationRecord {
     state: row.state,
     outcome: row.outcome,
     actorUserId: row.actor_user_id,
+    identity: {
+      run: row.run,
+      parent: row.parent_operation_id,
+      onBehalfOf: row.on_behalf_of,
+      agent: row.agent_id,
+    },
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -70,14 +81,20 @@ export async function findOperation(
 export async function listOperations(
   db: D1Like,
   site: string,
-  query: { readonly limit: number; readonly cursor: string | null; readonly name: string | null },
+  query: {
+    readonly limit: number
+    readonly cursor: string | null
+    readonly name: string | null
+    readonly run: string | null
+  },
 ): Promise<OperationRecord[]> {
+  const { run } = query
   const { results } = await db
     .prepare(
-      `SELECT ${RECORD} FROM operations WHERE site_id = ?1 AND (?2 IS NULL OR id < ?2)
-        AND (?3 IS NULL OR name = ?3) ORDER BY id DESC LIMIT ?4`,
+      `SELECT ${RECORD} FROM operations WHERE site_id = ?1 ${run === null ? '' : 'AND run = ?5 '}AND
+        (?2 IS NULL OR id < ?2) AND (?3 IS NULL OR name = ?3) ORDER BY id DESC LIMIT ?4`,
     )
-    .bind(site, query.cursor, query.name, query.limit)
+    .bind(site, query.cursor, query.name, query.limit, ...(run === null ? [] : [run]))
     .all<RecordRow>()
   return results.map(toRecord)
 }
@@ -89,7 +106,7 @@ export async function settleOperation(
   settled: SettledOperation,
 ): Promise<boolean> {
   const now = clock.now().toISOString()
-  const { actor } = settled
+  const { actor, identity } = settled
   const [, written] = await db.batch([
     db
       .prepare(
@@ -99,8 +116,9 @@ export async function settleOperation(
     db
       .prepare(
         `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind,
-            actor_user_id, actor_token_id, actor_meta, created_at, updated_at)
-            SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
+            actor_user_id, actor_token_id, actor_meta, run, parent_operation_id, on_behalf_of, agent_id,
+            created_at, updated_at)
+            SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?15, ?16, ?17, ?18, ?13, ?14
             WHERE NOT EXISTS (SELECT 1 FROM operations WHERE site_id = ?2 AND key = ?3 AND id <> ?1)
             ON CONFLICT (id) DO UPDATE SET state = ?6, outcome = ?7, result = ?8, updated_at = ?14`,
       )
@@ -119,6 +137,10 @@ export async function settleOperation(
         actor.meta === null ? null : JSON.stringify(actor.meta),
         settled.at,
         now,
+        identity.run,
+        identity.parent,
+        identity.onBehalfOf,
+        identity.agent,
       ),
   ])
   return (written?.meta.changes ?? 0) > 0

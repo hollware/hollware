@@ -969,6 +969,33 @@ test('the owner gives a collection an image, a reference and a field of JSON, an
 })
 
 test('the owner reads the activity log: what was done, by whom, and the detail of a line', async () => {
+  await owner.goto('/admin/settings/tokens')
+  await owner.getByRole('textbox', { name: 'Label', exact: true }).fill('campaign agent')
+  await owner.getByRole('button', { name: 'Make a token' }).click()
+  const secret = ((await owner.getByText(/^hw_pat_/).textContent()) ?? '').trim()
+  const agent = await connectAgent(target().url, secret, { era: '2026' })
+  let parent = ''
+  try {
+    const run = { 'com.hollware/run': 'campana-verano' }
+    const markdown = post('Summer run', 'summer-run')
+    const drafted = await agent.call(
+      'create_draft',
+      { collection: 'blog', locale: 'en', slug: 'summer-run', markdown },
+      run,
+    )
+    const entry = Object(drafted.output['entry'])
+    parent = String(Object(drafted.output['receipt'])['id'])
+    const first = Object((await agent.call('get_operation', { id: parent })).output['operation'])
+    const edited = await agent.call(
+      'update_draft',
+      { id: entry['id'], version: entry['version'], markdown: `${markdown}\nMore.\n` },
+      { ...run, 'com.hollware/parent': parent, 'com.hollware/onBehalfOf': first['actor'] },
+    )
+    expect(edited.output['outcome']).toBe('saved')
+  } finally {
+    await agent.close()
+  }
+
   await owner.goto('/admin/settings/activity')
   await expect(owner.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible()
   const published = owner.getByRole('row', { name: /Published an entry/ }).first()
@@ -988,6 +1015,20 @@ test('the owner reads the activity log: what was done, by whom, and the detail o
   await shot(owner, 'activity-filtered')
 
   await owner.getByRole('tab', { name: 'Operations' }).click()
+  const inRun = owner.getByRole('row', { name: /campana-verano/ })
+  await expect(inRun).toHaveCount(2)
+  const edit = inRun.filter({ hasText: 'Edited a draft' })
+  await expect(edit).toContainText(/Olga\s*via tok_/)
+  await expect(edit.getByRole('cell').nth(4)).toHaveText('Olga')
+  await expect(inRun.filter({ hasText: 'Created a draft' }).getByRole('cell').nth(4)).toHaveText('')
+  await edit.getByRole('button', { name: 'Show the detail of Edited a draft' }).click()
+  const detail = owner.getByRole('dialog')
+  await expect(detail.getByText('campana-verano')).toBeVisible()
+  await expect(detail.getByText(parent, { exact: true })).toBeVisible()
+  await expectAccessible(owner)
+  await shot(owner, 'operation-run')
+  await owner.keyboard.press('Escape')
+
   const receipt = owner.getByRole('row', { name: /Published an entry/ }).first()
   await expect(receipt).toContainText('Olga')
   await expect(receipt).toContainText('succeeded')

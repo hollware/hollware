@@ -29,6 +29,40 @@ describe('createOpsClient', () => {
     ])
   })
 
+  it('passes the run it declares with the token, which it never lets the run replace', async () => {
+    const calls: unknown[][] = []
+    const client = createOpsClient({
+      binding: {
+        ops: async (...args: unknown[]) => {
+          calls.push(args)
+          return { outcome: 'ok' }
+        },
+      },
+      token: TOKEN,
+    })
+    const run = {
+      run: 'nightly',
+      parent: 'opn_01J9ZQ3X5V7K2M4N6P8R0T1W3Y',
+      onBehalfOf: 'usr_01J9ZQ3X5V7K2M4N6P8R0T1W3Y',
+      token: 'hw_pat_another',
+    }
+
+    await client.call('describe_site', {}, run)
+
+    expect(calls).toEqual([
+      [
+        'describe_site',
+        {},
+        {
+          run: 'nightly',
+          parent: 'opn_01J9ZQ3X5V7K2M4N6P8R0T1W3Y',
+          onBehalfOf: 'usr_01J9ZQ3X5V7K2M4N6P8R0T1W3Y',
+          token: TOKEN,
+        },
+      ],
+    ])
+  })
+
   it('names a binding that is not one to HollwareOps', () => {
     expect(() => createOpsClient({ binding: { getEntry: () => null }, token: TOKEN })).toThrow(
       'Hollware: the binding is no service binding to the HollwareOps entrypoint',
