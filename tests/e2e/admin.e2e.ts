@@ -986,6 +986,15 @@ test('the owner reads the activity log: what was done, by whom, and the detail o
   await expect(owner.getByRole('row', { name: /Approved a review/ }).first()).toBeVisible()
   await expect(owner.getByRole('row', { name: /Published an entry/ })).toHaveCount(0)
   await shot(owner, 'activity-filtered')
+
+  await owner.getByRole('tab', { name: 'Operations' }).click()
+  const receipt = owner.getByRole('row', { name: /Published an entry/ }).first()
+  await expect(receipt).toContainText('Olga')
+  await expect(receipt).toContainText('succeeded')
+  await receipt.getByRole('button', { name: 'Show the detail of Published an entry' }).click()
+  await expect(owner.getByRole('dialog').getByText('Key', { exact: true })).toBeVisible()
+  await expectAccessible(owner)
+  await owner.keyboard.press('Escape')
 })
 
 test('the owner nests the pages of a help center, and moves them in the tree with the keyboard and by dragging', async () => {

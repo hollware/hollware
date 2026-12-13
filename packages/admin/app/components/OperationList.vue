@@ -66,10 +66,7 @@ const json = (value: unknown) => JSON.stringify(value, null, 2)
 
 <template>
   <section class="space-y-3">
-    <div>
-      <h2 class="text-lg font-semibold">{{ m.activity.operations.title }}</h2>
-      <p class="text-sm text-muted">{{ m.activity.operations.intro }}</p>
-    </div>
+    <p class="text-sm text-muted">{{ m.activity.operations.intro }}</p>
     <DataTable
       :data="rows"
       :columns="columns"
@@ -128,9 +125,12 @@ const json = (value: unknown) => JSON.stringify(value, null, 2)
           <div>
             <dt class="font-semibold">{{ m.activity.operations.answer }}</dt>
             <dd>
-              <pre class="overflow-x-auto font-mono text-xs">{{
-                detail.answer === null ? m.activity.none : json(detail.answer)
-              }}</pre>
+              <pre
+                tabindex="0"
+                role="region"
+                :aria-label="m.activity.operations.answer"
+                class="max-h-96 overflow-auto font-mono text-xs"
+                >{{ detail.answer === null ? m.activity.none : json(detail.answer) }}</pre>
             </dd>
           </div>
         </dl>

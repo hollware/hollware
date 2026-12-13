@@ -1229,6 +1229,7 @@ export const en = {
     title: 'Activity',
     ownerOnly: 'Only an owner or an admin reads the activity log',
     intro: 'Who did what in this site, and every attempt that was refused. Newest first.',
+    log: 'Log',
     actions: {
       create_draft: 'Created a draft',
       update_draft: 'Edited a draft',

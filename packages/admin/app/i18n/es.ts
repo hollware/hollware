@@ -1254,6 +1254,7 @@ export const es: Messages = {
     ownerOnly: 'Solo un dueño o un admin lee el registro de actividad',
     intro:
       'Quién hizo qué en este sitio, y cada intento que fue rechazado. Lo más reciente primero.',
+    log: 'Registro',
     actions: {
       create_draft: 'Creó un borrador',
       update_draft: 'Editó un borrador',
