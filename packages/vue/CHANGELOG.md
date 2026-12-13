@@ -1,5 +1,24 @@
 # @hollware/vue
 
+## 2.0.0
+
+### Major Changes
+
+- [#212](https://github.com/hollware/hollware/pull/212) [`3f44566`](https://github.com/hollware/hollware/commit/3f44566be1108ef50a417576670e4b6c240a6b0f) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Hollware 2.0. Every site keeps its content in its SiteStore alone, so `hollware move-site` is gone: a deployment moves its sites with 1.15.x first. A preview opens with the ticket of a link for a session, over the binding or HTTP: the preview token of one entry, its cookie helpers in `@hollware/client`, `@hollware/react` and `@hollware/vue`, and `makePreviewToken`, `verifyPreviewToken` and `PreviewCheck` of `@hollware/core` are gone, and so is the `preview` option of `getEntry` and `resolvePath` over RPC. The options of `getEntry` are `EntryOptions` (`fields`, `sections`, `outline`), those of `listEntries` are `ListOptions` (`where`, `orderBy`), and those of `HollwareOps.ops` are `OpsOptions` (`run`, `parent`, `onBehalfOf`).
+
+### Minor Changes
+
+- [#170](https://github.com/hollware/hollware/pull/170) [`a6e0d4a`](https://github.com/hollware/hollware/commit/a6e0d4a1bc0aebf077127f58e259d7832a29ac01) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A site previews a ChangeSet. `changesetPreviewResponse(request, { site, preview })` answers the link that `preview_changeset` makes: a page whose form posts it back, then a `303` that keeps the session in the cookie `__Host-hollware-changeset`. With `preview: () => hollwarePreviewBinding(env.HOLLWARE_PREVIEW)`, `hollware.forRequest(request)` reads the candidate for that visitor, and its pages are `private, no-store`.
+
+- [#174](https://github.com/hollware/hollware/pull/174) [`a0a397e`](https://github.com/hollware/hollware/commit/a0a397e20aeb81329c6c3db7c07ff09e6b58890f) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The preview token of one entry (`hw_prv_…`) is gone, with its `hollware_preview` cookie: every preview, of a ChangeSet or of the draft of an entry, opens with the ticket of a link for a session. `getEntry` and `resolvePath` take no `preview` option over the binding, the read API takes no `?preview=` and no `hollware-preview` header, `makePreviewToken` and `verifyPreviewToken` leave `@hollware/core`, and `previewRedirect`, `previewCookieClear`, `exchangePreviewLink`, `previewTokenFromCookie`, `embeddedPreviewToken` and `PREVIEW_COOKIE` leave `@hollware/client`, `@hollware/react` and `@hollware/vue`. A page reads a preview with `createHollware({ preview }).forRequest(request)`; `getEntry` takes no `request` and no `preview`. Astro's `hollwarePreview` needs its `{ site, preview }`, and `Astro.locals.hollwarePreview` and the `preview` filter of `getLiveEntry` are gone.
+
+- [#206](https://github.com/hollware/hollware/pull/206) [`c666335`](https://github.com/hollware/hollware/commit/c666335cc6bab0e02142001b9d8be6f02675b2dd) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `useHollwareEntry` takes `{ sections, fields }`: with the ids of sections, the document holds those sections alone, and `<HollwareContent>` renders them. `useHollwareOutline` gives the id, heading and level of each section of an entry, for a table of contents, and `useHollwarePage` takes the options of `getEntry`. `PageSection` is exported.
+
+### Patch Changes
+
+- Updated dependencies [[`a6e0d4a`](https://github.com/hollware/hollware/commit/a6e0d4a1bc0aebf077127f58e259d7832a29ac01), [`248ce5d`](https://github.com/hollware/hollware/commit/248ce5d70a7605df5c6bcf903aa03593e0fff5ce), [`5ce53d8`](https://github.com/hollware/hollware/commit/5ce53d861f6e12aeb55b6b0de657921e473a1858), [`3f44566`](https://github.com/hollware/hollware/commit/3f44566be1108ef50a417576670e4b6c240a6b0f), [`b0c4244`](https://github.com/hollware/hollware/commit/b0c42447a7027f9a301ecf8e124a6ffd82d41f9f), [`3f44566`](https://github.com/hollware/hollware/commit/3f44566be1108ef50a417576670e4b6c240a6b0f), [`351ba6c`](https://github.com/hollware/hollware/commit/351ba6cd22b326b8a7d4e72d1b275455993c69b9), [`a0a397e`](https://github.com/hollware/hollware/commit/a0a397e20aeb81329c6c3db7c07ff09e6b58890f), [`3e8ad79`](https://github.com/hollware/hollware/commit/3e8ad79f55e6c085d7f426c26af9b6bc212b191b)]:
+  - @hollware/client@2.0.0
+
 ## 1.15.0
 
 ### Patch Changes
