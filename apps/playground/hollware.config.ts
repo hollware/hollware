@@ -3,6 +3,7 @@ import {
   defineCollection,
   defineComponent,
   defineConfig,
+  hollware,
   OPERATION_NAMES,
 } from '@hollware/core'
 import * as z from 'zod'
@@ -12,8 +13,11 @@ const blog = defineCollection({
     title: z.string().min(1),
     seoTitle: z.string().min(1).max(60).optional(),
     description: z.string().min(1).max(160),
-    date: z.iso.date(),
-    tags: z.array(z.string().min(1)).min(1),
+    date: z.iso.date().meta(hollware({ index: true })),
+    tags: z
+      .array(z.string().min(1))
+      .min(1)
+      .meta(hollware({ index: true })),
     translationGroup: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   }),
   routes: { es: '/blog/:slug/', en: '/en/blog/:slug/' },
