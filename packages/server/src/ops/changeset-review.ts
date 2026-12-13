@@ -2,7 +2,7 @@ import { HollwareError } from '@hollware/core'
 import type { ProductionBase, StoredChangesetReview } from '../ports.ts'
 import { actorOf, personInTheLoop } from './actor.ts'
 import { itemsAnswer } from './changeset-items.ts'
-import { generationOf } from './changesets.ts'
+import { generationOf, reviewedOf } from './changesets.ts'
 import { notOpen } from './changeset-open.ts'
 import type { OperationContext } from './types.ts'
 
@@ -38,6 +38,7 @@ export async function requestChangesetReview(context: OperationContext, id: stri
     generation: generation.changeset.generation,
     hash: generation.hash,
     userId: actorOf(context).userId,
+    items: generation.items.map(reviewedOf),
   })
   if (asked.review === null) {
     throw new HollwareError(

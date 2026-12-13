@@ -43,6 +43,7 @@ function overlayQuery(
       itemVersion: changesetItems.version,
       itemRevision: changesetItems.revisionId,
       itemBase: changesetItems.baseRevisionId,
+      itemBasePlace: changesetItems.baseSlugPath,
       itemSlug: changesetItems.slug,
       itemSlugPath: changesetItems.slugPath,
       itemParent: changesetItems.parentId,
@@ -109,6 +110,7 @@ function overlayView(row: OverlayRow): ChangesetEntryView {
     changedAt: row.changedAt,
     movedFrom: moved === null ? null : { slug: entry.slug, slugPath: entry.slugPath },
     baseRevision: row.itemBase,
+    basePlace: row.itemBasePlace,
   }
 }
 
@@ -180,6 +182,10 @@ function itemRow(input: {
     entryId: input.entryId,
     revisionId: input.revisionId,
     baseRevisionId: sql`(select ${entries.publishedRev} from ${entries} where ${and(
+      eq(entries.id, input.entryId),
+      eq(entries.siteId, input.site),
+    )})`,
+    baseSlugPath: sql`(select ${entries.slugPath} from ${entries} where ${and(
       eq(entries.id, input.entryId),
       eq(entries.siteId, input.site),
     )})`,
@@ -520,13 +526,18 @@ function rebaseStatements(
       eq(entries.id, item.entryId),
       eq(entries.siteId, site),
       sql`${entries.publishedRev} is ${item.base}`,
+      eq(entries.slugPath, item.basePlace),
     )})`,
   )
+  const bumped = sql`${changesetItems.version} + 1`
+  const based = {
+    baseRevisionId: item.base,
+    baseSlugPath: item.basePlace,
+    updatedAt: now,
+    ...(item.dropMove ? { slug: null, slugPath: null, parentId: null, version: bumped } : {}),
+  }
   if (item.revision === null) {
-    return [
-      guard,
-      db.update(changesetItems).set({ baseRevisionId: item.base, updatedAt: now }).where(atItem),
-    ]
+    return [guard, db.update(changesetItems).set(based).where(atItem)]
   }
   const row = {
     ...revisionRow({
@@ -546,12 +557,7 @@ function rebaseStatements(
     ...insertSections(db, { site, revisionId, sections: item.revision.sections, now }),
     db
       .update(changesetItems)
-      .set({
-        revisionId,
-        baseRevisionId: item.base,
-        version: sql`${changesetItems.version} + 1`,
-        updatedAt: now,
-      })
+      .set({ ...based, revisionId, version: bumped })
       .where(atItem),
   ]
 }

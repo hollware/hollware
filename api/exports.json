@@ -693,6 +693,7 @@
       "RelatedEntry": "type",
       "ReviewAction": "type",
       "ReviewStatus": "type",
+      "ReviewedItem": "type",
       "RevisionSummary": "type",
       "RevisionUnits": "type",
       "RollbackAnswer": "type",

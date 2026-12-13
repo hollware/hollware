@@ -1,5 +1,7 @@
+import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { routed } from '../support/store.ts'
 import { newHelp } from './help.ts'
 import { warmUpComark } from './support.ts'
 
@@ -328,5 +330,318 @@ describe('the dependency conflict', () => {
     const answer = await world.writer.rebaseChangeset({ id })
 
     expect(answer.outcome).toBe('rebased')
+  })
+})
+
+describe('the place conflict', () => {
+  const at = (slug: string) => ({ slug, parent: null, position: null })
+
+  async function moved(label: string, edit: boolean) {
+    const setup = await campaign(label)
+    const { world, pagos, id, inIt, ours } = setup
+    if (edit) await ours(file('Pagos', '## Uno\n\nUno nuestro.\n', DOS))
+    await world.writer.moveEntry({
+      id: pagos.id,
+      version: (await inIt()).version,
+      slug: 'cobros',
+      changeset: id,
+    })
+    const there = async (slug: string) => {
+      const live = await setup.live()
+      await world.writer.moveEntry({ id: pagos.id, version: live?.version ?? 0, slug })
+    }
+    const item = async () => (await setup.read()).items?.[0]
+    const live = async (slug: string) =>
+      (await world.writer.getEntry({ collection: 'help', locale: 'es', slug })).entry
+    return { ...setup, there, item, live }
+  }
+
+  it('names the place both moved apart, writes nothing, and takes the site’s when told theirs', async () => {
+    const { world, pagos, id, there, item, read } = await moved('place-theirs', true)
+    await there('pagar')
+    const before = await world.seen(id)
+    const stale = await item()
+
+    const answer = await world.writer.rebaseChangeset({ id })
+    const unchanged = await world.seen(id)
+    const resolved = await world.writer.resolveItem({
+      id,
+      item: pagos.id,
+      generation: unchanged.generation,
+      resolutions: [{ kind: 'place', take: 'theirs' }],
+    })
+    const after = await item()
+
+    expect(stale?.stale).toBe(true)
+    expect(answer.conflicts).toEqual([
+      {
+        entry: pagos.id,
+        conflicts: [{ kind: 'place', base: at('pagos'), ours: at('cobros'), theirs: at('pagar') }],
+      },
+    ])
+    expect(unchanged.generation).toBe(before.generation)
+    expect(resolved.outcome).toBe('resolved')
+    expect([after?.stale, after?.changes, after?.entry.slug, after?.movedFrom]).toEqual([
+      false,
+      ['edited'],
+      'pagar',
+      null,
+    ])
+    expect((await read()).items?.[0]?.entry.version).toBe((stale?.entry.version ?? 0) + 1)
+  })
+
+  it('keeps the ChangeSet’s place when told ours, and puts it there once it goes live', async () => {
+    const { world, pagos, id, there, item, approve, live } = await moved('place-ours', false)
+    await there('pagar')
+
+    const answer = await world.writer.rebaseChangeset({ id })
+    const resolved = await world.writer.resolveItem({
+      id,
+      item: pagos.id,
+      generation: (await world.seen(id)).generation,
+      resolutions: [{ kind: 'place', take: 'ours' }],
+    })
+    const after = await item()
+    await approve()
+    const activated = await world.approver.activateChangeset({
+      id,
+      generation: (await world.seen(id)).generation,
+    })
+
+    expect(answer.conflicts?.[0]?.conflicts).toEqual([
+      { kind: 'place', base: at('pagos'), ours: at('cobros'), theirs: at('pagar') },
+    ])
+    expect(resolved.outcome).toBe('resolved')
+    expect([after?.stale, after?.changes, after?.entry.slug, after?.movedFrom]).toEqual([
+      false,
+      ['moved'],
+      'cobros',
+      'pagar',
+    ])
+    expect(activated.outcome).toBe('activated')
+    expect((await live('cobros'))?.id).toBe(pagos.id)
+  })
+
+  it('takes the site’s move of an entry the ChangeSet only edits, and goes live there', async () => {
+    const { world, pagos, id, ours, read, approve } = await campaign('place-site-moved')
+    await ours(file('Pagos', '## Uno\n\nUno nuestro.\n', DOS))
+    await world.writer.moveEntry({
+      id: pagos.id,
+      version: (await world.current('pagos')).version,
+      slug: 'pagar',
+    })
+    const item = async () => (await read()).items?.[0]
+    const live = async (slug: string) =>
+      (await world.writer.getEntry({ collection: 'help', locale: 'es', slug })).entry
+    const stale = await item()
+
+    const rebased = await world.writer.rebaseChangeset({ id })
+    const after = await item()
+    await approve()
+    const activated = await world.approver.activateChangeset({
+      id,
+      generation: (await world.seen(id)).generation,
+    })
+
+    expect(stale?.stale).toBe(true)
+    expect(rebased).toMatchObject({ outcome: 'rebased', rebased: [pagos.id] })
+    expect([after?.stale, after?.changes, after?.entry.slug]).toEqual([false, ['edited'], 'pagar'])
+    expect(activated.outcome).toBe('activated')
+    expect((await live('pagar'))?.markdown).toBe(file('Pagos', '## Uno\n\nUno nuestro.\n', DOS))
+  })
+
+  it('keeps the ChangeSet’s move over an edit of the site', async () => {
+    const { world, pagos, id, theirs, item } = await moved('place-site-edited', true)
+    await theirs(file('Pagos', UNO, '## Dos\n\nDos del sitio.\n'))
+
+    const rebased = await world.writer.rebaseChangeset({ id })
+    const after = await item()
+
+    expect(rebased).toMatchObject({ outcome: 'rebased', rebased: [pagos.id] })
+    expect([after?.changes, after?.entry.slug, after?.movedFrom]).toEqual([
+      ['edited', 'moved'],
+      'cobros',
+      'pagos',
+    ])
+  })
+
+  it.each([
+    ['an edited', true, ['edited']],
+    ['a moved', false, []],
+  ])('drops the move of %s entry the site moved to the same place', async (_, edit, changes) => {
+    const { world, pagos, id, there, item } = await moved(`place-same-${String(edit)}`, edit)
+    await there('cobros')
+    const before = await item()
+
+    const rebased = await world.writer.rebaseChangeset({ id })
+    const after = await item()
+
+    expect(rebased).toMatchObject({ outcome: 'rebased', rebased: [pagos.id] })
+    expect([after?.stale, after?.changes, after?.entry.slug, after?.movedFrom]).toEqual([
+      false,
+      changes,
+      'cobros',
+      null,
+    ])
+    expect(after?.entry.version).toBe((before?.entry.version ?? 0) + 1)
+  })
+})
+
+describe('the place of an entry the ChangeSet takes off the site', () => {
+  it('follows the site’s move, and keeps the version of the item', async () => {
+    const { world, pagos, id, inIt, read } = await campaign('place-unpublished')
+    await world.writer.unpublish({ id: (await inIt()).id, changeset: id })
+    const live = await world.current('pagos')
+    await world.writer.moveEntry({ id: pagos.id, version: live.version, slug: 'pagar' })
+    const before = (await read()).items?.[0]
+
+    const rebased = await world.writer.rebaseChangeset({ id })
+    const after = (await read()).items?.[0]
+
+    expect(rebased).toMatchObject({ outcome: 'rebased', rebased: [pagos.id] })
+    expect([before?.stale, after?.stale, after?.changes, after?.entry.slug]).toEqual([
+      true,
+      false,
+      ['unpublished'],
+      'pagar',
+    ])
+    expect(after?.entry.version).toBe(before?.entry.version)
+  })
+})
+
+describe('the place under a parent', () => {
+  async function underEnvios(label: string) {
+    const setup = await campaign(label)
+    const { world, pagos, id, inIt } = setup
+    await world.writer.moveEntry({
+      id: pagos.id,
+      version: (await inIt()).version,
+      parent: 'envios',
+      changeset: id,
+    })
+    const item = async () => (await setup.read()).items?.[0]
+    return { ...setup, item }
+  }
+
+  it('names the parent of each side, and the slug alone', async () => {
+    const { world, pagos, id } = await underEnvios('place-parent')
+    const live = await world.current('pagos')
+    await world.writer.moveEntry({ id: pagos.id, version: live.version, slug: 'pagar' })
+
+    const answer = await world.writer.rebaseChangeset({ id })
+
+    expect(answer.conflicts?.[0]?.conflicts).toEqual([
+      {
+        kind: 'place',
+        base: { slug: 'pagos', parent: null, position: null },
+        ours: { slug: 'pagos', parent: 'envios', position: null },
+        theirs: { slug: 'pagar', parent: null, position: null },
+      },
+    ])
+  })
+
+  it('keeps the ChangeSet’s move under another parent over an edit of the site', async () => {
+    const { world, pagos, id, theirs, item } = await underEnvios('place-parent-kept')
+    await theirs(file('Pagos', UNO, '## Dos\n\nDos del sitio.\n'))
+
+    const rebased = await world.writer.rebaseChangeset({ id })
+    const after = await item()
+
+    expect(rebased).toMatchObject({ outcome: 'rebased', rebased: [pagos.id] })
+    expect([after?.changes, after?.entry.slugPath, after?.movedFrom]).toEqual([
+      ['moved'],
+      'envios/pagos',
+      'pagos',
+    ])
+  })
+
+  it('leaves an item with no place of its base, as version 22 leaves those of closed ChangeSets, behind the site only by what it publishes', async () => {
+    const { world, pagos, id, ours, read } = await campaign('place-unknown')
+    await ours(file('Pagos', '## Uno\n\nUno nuestro.\n', DOS))
+    const live = await world.current('pagos')
+    await world.writer.moveEntry({ id: pagos.id, version: live.version, slug: 'pagar' })
+    const stale = (await read()).items?.[0]?.stale
+    await routed(env.DB, world.tenant.key)
+      .prepare('UPDATE changeset_items SET base_slug_path = NULL WHERE site_id = ?1')
+      .bind(world.tenant.key)
+      .run()
+
+    const after = (await read()).items?.[0]?.stale
+    const rebased = await world.writer.rebaseChangeset({ id })
+
+    expect([stale, after, rebased.outcome]).toEqual([true, false, 'unchanged'])
+  })
+})
+
+describe('what changed since the approval', () => {
+  it('marks each entry as approved, changed or added since, names those it no longer changes, and gives the Markdown approved', async () => {
+    const { world, pagos, id, inIt, ours, theirs, approve, read } = await campaign('since')
+    for (const slug of ['otra', 'cuarta', 'borrar']) await world.page(slug)
+    await world.publishAll('otra', 'cuarta')
+    const inCs = async (slug: string) => {
+      const found = await world.writer.getEntry({
+        collection: 'help',
+        locale: 'es',
+        slug,
+        changeset: id,
+      })
+      if (found.entry === undefined) throw new Error(`${slug} is gone`)
+      return found.entry
+    }
+    const write = async (slug: string, title: string) => {
+      const entry = await inCs(slug)
+      await world.writer.updateDraft({
+        id: entry.id,
+        version: entry.version,
+        markdown: file(title, UNO),
+        changeset: id,
+      })
+    }
+    const move = async (slug: string) => {
+      const entry = await inCs(slug)
+      await world.writer.moveEntry({
+        id: entry.id,
+        version: entry.version,
+        slug: `${slug}-movida`,
+        changeset: id,
+      })
+    }
+    await ours(file('Pagos', '## Uno\n\nUno nuestro.\n', DOS))
+    const approvedMarkdown = (await inIt()).markdown
+    await write('envios', 'Envíos')
+    await write('otra', 'Otra')
+    await write('borrar', 'Borrar')
+    await move('cuarta')
+    await approve()
+    await theirs(file('Pagos', UNO, '## Dos\n\nDos del sitio.\n'))
+    const moved = await read()
+    await world.writer.rebaseChangeset({ id })
+    await world.page('nueva')
+    await write('nueva', 'Nueva')
+    await move('otra')
+    await world.writer.unpublish({ id: (await inCs('cuarta-movida')).id, changeset: id })
+    const borrar = await world.current('borrar')
+    await world.writer.deleteEntry({ id: borrar.id, version: borrar.version })
+
+    const after = await read()
+    const whole = await world.writer.getChangeset({ id, item: pagos.id })
+    const same = await world.writer.getChangeset({ id, item: (await inCs('envios')).id })
+    const kept = await world.writer.getChangeset({ id, item: (await inCs('cuarta-movida')).id })
+
+    expect(moved.items?.some((item) => 'sinceApproval' in item)).toBe(false)
+    expect(
+      Object.fromEntries(after.items?.map((item) => [item.entry.slug, item.sinceApproval]) ?? []),
+    ).toEqual({
+      pagos: 'changed',
+      envios: 'same',
+      nueva: 'added',
+      'otra-movida': 'changed',
+      'cuarta-movida': 'changed',
+    })
+    expect(after.approval?.dropped).toEqual([borrar.id])
+    expect(whole.items?.[0]?.approved).toBe(approvedMarkdown)
+    expect(same.items?.[0]).not.toHaveProperty('approved')
+    expect(kept.items?.[0]?.approved).toBeNull()
+    expect(after.items?.some((item) => 'approved' in item)).toBe(false)
   })
 })

@@ -755,4 +755,69 @@ export function changesetSuite(): void {
       ]).toEqual([true, true])
     })
   })
+
+  describe(`AC-2.0-22: a ChangeSet that moves an entry the site moved elsewhere since is settled by its place over MCP and goes live there`, () => {
+    it('names the place both moved, keeps the ChangeSet’s once told, and puts the entry there when approved again', async () => {
+      const slug = 'placed-twice'
+      const at = (where: string) => ({ slug: where, parent: null, position: null })
+      await publishDirectly(site.agent, slug, 'Placed twice')
+      const campaign = await openChangeset('Move the post')
+      const inIt = await entryNamed(site.agent, 'blog', 'en', slug, campaign)
+      expectOutcome(
+        await site.agent.call('move_entry', {
+          ...inIt,
+          slug: 'placed-by-the-changeset',
+          changeset: campaign,
+        }),
+        'moved',
+      )
+      const approved = await approve(campaign)
+      const live = await entryNamed(site.agent, 'blog', 'en', slug)
+      expectOutcome(
+        await site.agent.call('move_entry', { ...live, slug: 'placed-by-the-site' }),
+        'moved',
+      )
+      const behind = await site.person.call('activate_changeset', {
+        id: campaign,
+        generation: approved,
+      })
+      const stale = await read(campaign)
+      const rebased = await site.agent.call('rebase_changeset', { id: campaign })
+      const resolved = await site.agent.call('resolve_item', {
+        id: campaign,
+        item: inIt.id,
+        generation: field(await read(campaign), 'changeset', 'generation'),
+        resolutions: [{ kind: 'place', take: 'ours' }],
+      })
+      const generation = await approve(campaign)
+      const activated = await site.person.call('activate_changeset', { id: campaign, generation })
+      const rpc = await site.rpc()
+      const there = await rpc.getEntry(SITE_KEY, 'blog', 'placed-by-the-changeset', 'en')
+
+      expect([behind['outcome'], behind['reason']]).toEqual(['void', 'production_moved'])
+      expect(
+        Array.isArray(stale['items']) ? stale['items'].map((item) => field(item, 'stale')) : [],
+      ).toEqual([true])
+      expect([rebased.output['outcome'], rebased.output['conflicts']]).toEqual([
+        'conflicts',
+        [
+          {
+            entry: inIt.id,
+            conflicts: [
+              {
+                kind: 'place',
+                base: at(slug),
+                ours: at('placed-by-the-changeset'),
+                theirs: at('placed-by-the-site'),
+              },
+            ],
+          },
+        ],
+      ])
+      expect(resolved.output['outcome']).toBe('resolved')
+      expect(generation).toBeGreaterThan(approved)
+      expect(activated['outcome']).toBe('activated')
+      expect(field(there, 'entry', 'id')).toBe(inIt.id)
+    })
+  })
 }

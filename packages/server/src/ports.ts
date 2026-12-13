@@ -501,13 +501,29 @@ export interface ChangesetEntryView extends EntryView {
   readonly movedFrom: { readonly slug: string; readonly slugPath: string } | null
   /** The revision the site published when the ChangeSet took the entry, or `null`. */
   readonly baseRevision: string | null
+  /** The path of slugs the site had the entry at when the ChangeSet took it, or `null`. */
+  readonly basePlace: string | null
 }
 
 export interface RebaseItem {
   readonly entryId: string
   readonly base: string | null
+  /** The path of slugs the site has the entry at now, which the rebase takes as its base. */
+  readonly basePlace: string
+  /** Whether the merge gave the entry the site's place: the ChangeSet's move is dropped. */
+  readonly dropMove: boolean
   readonly revision: NewRevision | null
   readonly translationGroup: string | null
+}
+
+/** An entry of a ChangeSet as a review of it saw it. */
+export interface ReviewedItem {
+  readonly entry: string
+  /** Its revision in the ChangeSet, or `null` when it keeps the site's Markdown. */
+  readonly revision: string | null
+  /** The path of slugs the ChangeSet moves it to, or `null`. */
+  readonly slugPath: string | null
+  readonly unpublish: boolean
 }
 
 /** What an entry of a ChangeSet does when the ChangeSet goes live, as its handler worked it out. */
@@ -739,6 +755,8 @@ export interface StoredChangesetReview {
   readonly decision: number | null
   readonly base: ProductionBase | null
   readonly note: string | null
+  /** The entries it reviews, as the ChangeSet had them at its generation; `null` when unknown. */
+  readonly items: readonly ReviewedItem[] | null
 }
 
 /** The links that open the candidate of a ChangeSet, or an entry's draft, once, in a person's browser. */
@@ -1148,6 +1166,7 @@ export interface ContentStore {
       readonly generation: number
       readonly hash: string
       readonly userId: string
+      readonly items: readonly ReviewedItem[]
     },
   ): Promise<{
     readonly outcome: 'pending_review' | 'conflict' | 'changed'

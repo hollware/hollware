@@ -10,6 +10,7 @@ import { itemsAnswer } from './changeset-items.ts'
 import type {
   ChangesetEntryView,
   ProductionBase,
+  ReviewedItem,
   StoredChangeset,
   StoredChangesetReview,
 } from '../ports.ts'
@@ -57,16 +58,27 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
       : items.filter((item) => item.entry.id === input.item)
   const next = offset + input.limit
   const first = input.item === undefined && offset === 0
+  const last = await context.store.lastChangesetDecision(context.site.key, input.id)
+  const approval = approvalOf(last, generation)
+  const reviewed =
+    approval === null || approval.generation === generation.changeset.generation
+      ? null
+      : last?.items
+  const approved =
+    reviewed === null || reviewed === undefined
+      ? null
+      : new Map(reviewed.map((item) => [item.entry, item]))
+  const kept = new Set(items.map((item) => item.entry.id))
   return {
     outcome: 'ok',
     changeset: generation.changeset,
     hash,
     base: generation.base,
     review: await context.store.pendingChangesetReview(context.site.key, input.id),
-    approval: approvalOf(
-      await context.store.lastChangesetDecision(context.site.key, input.id),
-      generation,
-    ),
+    approval:
+      approval === null || approved === null
+        ? approval
+        : { ...approval, dropped: [...approved.keys()].filter((entry) => !kept.has(entry)) },
     scheduled: await context.store.scheduledActivation(context.site.key, input.id),
     items: await Promise.all(
       (await itemsAnswer(context, input.id, page)).map(async (item, index) => {
@@ -75,9 +87,13 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
           input.conflicts && item.stale && view !== undefined
             ? { conflicts: await conflictsOf(context, input.id, view) }
             : {}
-        if (input.item !== undefined) return { ...item, ...conflicts }
+        const since =
+          approved === null || view === undefined
+            ? {}
+            : await sinceApproval(context, approved.get(view.entry.id), view, input.item)
+        if (input.item !== undefined) return { ...item, ...conflicts, ...since }
         const { entry, revision, born, changes, movedFrom, stale, checks } = item
-        return { entry, revision, born, changes, movedFrom, stale, checks, ...conflicts }
+        return { entry, revision, born, changes, movedFrom, stale, checks, ...conflicts, ...since }
       }),
     ),
     total: items.length,
@@ -87,6 +103,39 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
         : null,
     ...(first ? { referrers: await changesetReferrers(context, input.id, items) } : {}),
   }
+}
+
+export function reviewedOf(view: ChangesetEntryView): ReviewedItem {
+  return {
+    entry: view.entry.id,
+    revision: view.revised ? view.revision.id : null,
+    slugPath: view.movedFrom === null ? null : view.entry.slugPath,
+    unpublish: view.unpublish,
+  }
+}
+
+async function sinceApproval(
+  context: OperationContext,
+  was: ReviewedItem | undefined,
+  view: ChangesetEntryView,
+  whole: string | undefined,
+) {
+  if (was === undefined) return { sinceApproval: 'added' as const }
+  const now = reviewedOf(view)
+  if (
+    now.revision === was.revision &&
+    now.slugPath === was.slugPath &&
+    now.unpublish === was.unpublish
+  ) {
+    return { sinceApproval: 'same' as const }
+  }
+  if (whole === undefined) return { sinceApproval: 'changed' as const }
+  const { revision } = was
+  const approved =
+    revision === null
+      ? null
+      : ((await context.store.revisionMarkdown(context.site.key, [revision])).get(revision) ?? null)
+  return { sinceApproval: 'changed' as const, approved }
 }
 
 async function conflictsOf(context: OperationContext, changeset: string, view: ChangesetEntryView) {

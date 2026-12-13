@@ -333,13 +333,18 @@ describe('the store of a rebase', () => {
       tokenId: world.tenant.tokenId,
       meta: null,
     }
-    const rebase = async (overrides: Parameters<typeof newRevision>[1]) =>
+    const rebase = async (
+      overrides: Parameters<typeof newRevision>[1],
+      basePlace = production?.entry.slugPath ?? '',
+    ) =>
       world.plain.rebaseIn(site, id, {
         generation: (await world.seen(id)).generation,
         items: [
           {
             entryId: pagos.id,
             base: production?.entry.publishedRevision ?? null,
+            basePlace,
+            dropMove: false,
             revision: newRevision(actor, overrides),
             translationGroup: null,
           },
@@ -355,6 +360,16 @@ describe('the store of a rebase', () => {
     const answer = await rebase({ markdown: 'a'.repeat(1_950_000) })
 
     expect(answer).toMatchObject({ outcome: 'too_large', entryId: pagos.id, limit: 1_900_000 })
+    expect(await world.seen(id)).toEqual(before)
+  })
+
+  it('answers conflict once the site moved the entry from the place the rebase read, and writes nothing', async () => {
+    const { world, id, rebase } = await item('store-moved')
+    const before = await world.seen(id)
+
+    const answer = await rebase({}, 'elsewhere')
+
+    expect(answer).toEqual({ outcome: 'conflict' })
     expect(await world.seen(id)).toEqual(before)
   })
 

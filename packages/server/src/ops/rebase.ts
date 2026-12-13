@@ -10,7 +10,7 @@ import {
   type ResolvedCollection,
 } from '@hollware/core'
 import type * as z from 'zod'
-import type { ChangesetEntryView, RebaseItem, StoredEntry } from '../ports.ts'
+import type { ChangesetEntryView, RebaseItem } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import { entrySummary, verdictView } from './answers.ts'
 import { generationOf } from './changesets.ts'
@@ -40,8 +40,17 @@ type Plan =
 
 const NO_CHOICES: Choices = { merge: [], kept: new Set() }
 
-function placeOf(entry: StoredEntry): EntryPlace {
-  return { slug: entry.slug, parent: entry.parent, position: entry.position }
+function placeAt(slugPath: string): EntryPlace {
+  const slugs = slugPath.split('/')
+  return { slug: slugs.at(-1) ?? slugPath, parent: slugs.at(-2) ?? null, position: null }
+}
+
+function dropsMove(view: ChangesetEntryView, merged: EntryPlace, there: EntryPlace): boolean {
+  return view.movedFrom !== null && merged.slug === there.slug && merged.parent === there.parent
+}
+
+function placeOnly(place: EntryPlace): MergeSide {
+  return { markdown: '', frontmatter: {}, sections: [], place }
 }
 
 interface Side {
@@ -105,11 +114,25 @@ export async function planItem(
   const site = context.site.key
   const production = await context.store.findEntryById(site, view.entry.id, 'head')
   const theirs = production?.entry.publishedRevision ?? null
-  if (production === null || theirs === null || theirs === view.baseRevision) return null
-  const base = { entryId: view.entry.id, base: theirs, translationGroup: null }
-  if (!view.revised) return { ok: true, item: { ...base, revision: null }, written: null }
+  if (production === null || theirs === null) return null
+  const there = production.entry.slugPath
+  const was = view.basePlace ?? there
+  if (theirs === view.baseRevision && was === there) return null
+  const places = { base: placeAt(was), ours: placeAt(view.entry.slugPath), theirs: placeAt(there) }
+  const base = { entryId: view.entry.id, base: theirs, basePlace: there, translationGroup: null }
+  if (!view.revised) {
+    const moved = mergeEntry({
+      base: placeOnly(places.base),
+      ours: placeOnly(places.ours),
+      theirs: placeOnly(places.theirs),
+      fields: {},
+      resolutions: choices.merge,
+    })
+    if (!moved.ok) return { ok: false, conflicts: moved.conflicts }
+    const dropMove = dropsMove(view, moved.place, places.theirs)
+    return { ok: true, item: { ...base, dropMove, revision: null }, written: null }
+  }
   const collection = collectionOfEntry(context.site, view.entry)
-  const there = placeOf(production.entry)
   const id = view.entry.id
   const merged = mergeEntry({
     base: await sideOf(
@@ -117,10 +140,16 @@ export async function planItem(
       collection,
       id,
       await published(context, id, view.baseRevision),
-      there,
+      places.base,
     ),
-    ours: await sideOf(context, collection, id, view.revision, there),
-    theirs: await sideOf(context, collection, id, await published(context, id, theirs), there),
+    ours: await sideOf(context, collection, id, view.revision, places.ours),
+    theirs: await sideOf(
+      context,
+      collection,
+      id,
+      await published(context, id, theirs),
+      places.theirs,
+    ),
     fields: collection.fields,
     resolutions: choices.merge,
   })
@@ -165,6 +194,7 @@ export async function planItem(
     ok: true,
     item: {
       ...base,
+      dropMove: dropsMove(view, merged.place, places.theirs),
       translationGroup: translationGroupOf(collection, processed.value.frontmatter),
       revision: await revisionOf({
         markdown,

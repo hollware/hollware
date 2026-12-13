@@ -390,6 +390,7 @@ export const changesetItems = sqliteTable(
     entryId: text('entry_id').notNull(),
     revisionId: text('revision_id'),
     baseRevisionId: text('base_revision_id'),
+    baseSlugPath: text('base_slug_path'),
     version: integer('version').notNull(),
     slug: text('slug'),
     slugPath: text('slug_path'),
@@ -445,6 +446,7 @@ export const changesetReviews = sqliteTable(
     baseReleaseId: text('base_release_id'),
     baseActivationSeq: integer('base_activation_seq'),
     note: text('note'),
+    items: text('items'),
     ...timestamps(),
   },
   (t) => [

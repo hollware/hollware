@@ -114,3 +114,110 @@ it('bases each item of an open ChangeSet on what its entry publishes, at version
     { id: 'chs_open-ent_live', base_revision_id: 'rev_live' },
   ])
 })
+
+it('bases each item of an open ChangeSet on the place of its entry, and gives each review at the generation of its ChangeSet what it saw, at version 22 of a site', () => {
+  const site = migratedSite(21)
+  site.exec('PRAGMA foreign_keys = OFF')
+  const at = '2026-12-13T00:00:00.000Z'
+  site.exec(`INSERT INTO sites (id, created_at, updated_at) VALUES ('s', '${at}', '${at}')`)
+  for (const [entry, path, changeset] of [
+    ['ent_live', 'docs/live', null],
+    ['ent_born', 'born', 'chs_open'],
+    ['ent_gone', 'gone', null],
+  ] as const) {
+    site
+      .prepare(
+        `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version,
+          head_rev, changeset_id, deleted_at, created_at, updated_at)
+          VALUES (?1, 's', 'blog', 'en', ?1, ?2, 'draft', 1, 'rev_head', ?3, ?4, ?5, ?5)`,
+      )
+      .run(entry, path, changeset, entry === 'ent_gone' ? at : null, at)
+  }
+  for (const [changeset, status, abandoned] of [
+    ['chs_open', 'open', null],
+    ['chs_gone', 'abandoned', at],
+  ] as const) {
+    site
+      .prepare(
+        `INSERT INTO changesets (id, site_id, title, status, actor_kind, actor_user_id, abandoned_at,
+          created_at, updated_at) VALUES (?1, 's', 'A', ?2, 'user', 'usr_a', ?3, ?4, ?4)`,
+      )
+      .run(changeset, status, abandoned, at)
+  }
+  for (const [id, changeset, entry, revision, slug, unpublish] of [
+    ['csi_live', 'chs_open', 'ent_live', null, 'moved', 1],
+    ['csi_born', 'chs_open', 'ent_born', 'rev_born', null, 0],
+    ['csi_gone', 'chs_open', 'ent_gone', null, null, 1],
+    ['csi_old', 'chs_gone', 'ent_live', 'rev_old', null, 0],
+  ] as const) {
+    site
+      .prepare(
+        `INSERT INTO changeset_items (id, site_id, changeset_id, entry_id, revision_id, version,
+          slug, slug_path, unpublish, created_at, updated_at)
+          VALUES (?1, 's', ?2, ?3, ?4, 2, ?5, ?5, ?6, ?7, ?7)`,
+      )
+      .run(id, changeset, entry, revision, slug, unpublish, at)
+  }
+  const generation = Number(
+    site.prepare("SELECT generation FROM changesets WHERE id = 'chs_open'").get()?.['generation'],
+  )
+  for (const [id, changeset, status, seen, decided] of [
+    ['rvw_now', 'chs_open', 'approved', generation, 1],
+    ['rvw_sent_back', 'chs_open', 'changes_requested', generation, 2],
+    ['rvw_before', 'chs_open', 'approved', generation - 1, 3],
+    ['rvw_pending', 'chs_gone', 'pending', 1, null],
+  ] as const) {
+    site
+      .prepare(
+        `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status,
+          requested_by, decided_by, decided_at, decision, base_activation_seq, created_at, updated_at)
+          VALUES (?1, 's', ?2, ?3, 'h', ?4, 'usr_a', ?5, ?6, ?7, ?8, ?9, ?9)`,
+      )
+      .run(
+        id,
+        changeset,
+        seen,
+        status,
+        decided === null ? null : 'usr_b',
+        decided === null ? null : at,
+        decided,
+        status === 'approved' ? 0 : null,
+        at,
+      )
+  }
+
+  for (const statement of SITE_MIGRATIONS[21] ?? []) site.exec(statement)
+
+  expect(site.prepare('SELECT id, base_slug_path FROM changeset_items ORDER BY id').all()).toEqual([
+    { id: 'csi_born', base_slug_path: 'born' },
+    { id: 'csi_gone', base_slug_path: 'gone' },
+    { id: 'csi_live', base_slug_path: 'docs/live' },
+    { id: 'csi_old', base_slug_path: null },
+  ])
+  expect(
+    site
+      .prepare('SELECT id, items FROM changeset_reviews ORDER BY id')
+      .all()
+      .map((row) => {
+        const items: { entry: string }[] | null = JSON.parse(String(row['items'] ?? 'null'))
+        return {
+          id: row['id'],
+          items: items?.sort((a, b) => a.entry.localeCompare(b.entry)) ?? null,
+        }
+      }),
+  ).toEqual([
+    { id: 'rvw_before', items: null },
+    {
+      id: 'rvw_now',
+      items: [
+        { entry: 'ent_born', revision: 'rev_born', slugPath: null, unpublish: false },
+        { entry: 'ent_live', revision: null, slugPath: 'moved', unpublish: true },
+      ],
+    },
+    { id: 'rvw_pending', items: null },
+    { id: 'rvw_sent_back', items: null },
+  ])
+  expect(
+    site.prepare("SELECT generation FROM changesets WHERE id = 'chs_open'").get()?.['generation'],
+  ).toBe(generation)
+})
