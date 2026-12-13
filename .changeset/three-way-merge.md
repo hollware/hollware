@@ -1,5 +1,0 @@
----
-'@hollware/core': minor
----
-
-`mergeEntry` merges three versions of an entry, pure and synchronous: the published revision an item of a ChangeSet started from (`base`), the item (`ours`) and what the site publishes now (`theirs`), each as its Markdown, frontmatter, sections with their ids and place. Each field, each section by id, the order of the sections and the place merge apart: what one side changed wins and what both changed alike is kept. A field both changed differently is a conflict by `value`; `union` keeps what each side added and drops what either removed, theirs first; `latest` takes theirs; `conflict` is a conflict whenever both changed it. A section edited on one side and deleted on the other is a conflict, a section one side inserted stays after the section before it, theirs first when both inserted at one point, and two different reorders are a conflict. It answers the merged Markdown, joined from the sections after the head of the side whose frontmatter won, or a head written anew, or one conflict per unit, `field`, `section`, `order` or `place`, with its three values. `joinSections` takes any sections that have their Markdown.
