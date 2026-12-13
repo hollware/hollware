@@ -185,6 +185,9 @@
         "callouts": {
           "type": "string"
         },
+        "changeset": {
+          "type": "string"
+        },
         "collection": {
           "type": "string"
         },

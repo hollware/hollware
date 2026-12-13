@@ -108,6 +108,14 @@ The `hollware` command. Boundary rules for this package:
   it. `--published` lists `status: 'published'` and reads `published: true`; the head view leaves
   out the trash. A token reads the one site it is of, so `--site` only checks that site's key.
   Bound by `tests/export.test.ts`.
+- The Markdown holds no ids. _export.json (`src/import/manifest.ts`) holds, by file, the entry
+  id, the version and revision exported, `schemaVersion`, the SHA-256 of the file, `fieldHashes`
+  and the sections; `--published` and `--assets` write none. An import with it of the same site
+  sends nothing for a file as exported, writes an edited one with `update_draft` at the version
+  exported (the server's matcher keeps the section ids), and counts a change of the site since
+  as `in conflict`, never written over; with `--changeset <id>` it writes into an open ChangeSet
+  and moves nothing in the tree. `create_draft` and `update_draft` carry an `idempotencyKey`
+  derived from their input. Bound by `tests/edited-export.test.ts` and AC-2.0-23.
 
 ## Promote
 

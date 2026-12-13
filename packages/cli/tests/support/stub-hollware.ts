@@ -72,6 +72,18 @@ export interface StubEntry {
   automatic?: Record<string, unknown>
   updatedAt?: string
   tags?: string[]
+  schemaVersion?: string
+  fieldHashes?: Record<string, string>
+  sections?: StubSection[]
+  bornIn?: string
+  staged?: { changeset: string; version: number; markdown: string; sections: StubSection[] }
+}
+
+export interface StubSection {
+  id: string
+  heading: string | null
+  level: number
+  hash: string
 }
 
 export interface StubReview {
@@ -155,6 +167,7 @@ export interface StubServer {
   assets: Map<string, StubAsset>
   reviews: Map<string, StubReview>
   calls: RecordedCall[]
+  replays: RecordedCall[]
   authorizations: (string | null)[]
   close: () => Promise<void>
 }
@@ -173,6 +186,54 @@ function revisionId(entry: StubEntry): string {
 
 function revisionAt(index: number): string {
   return `rev_${String(index + 1).padStart(26, '0')}`
+}
+
+const SECTION_HEADING = /^(#{1,2}) (.*)$/
+
+function splitSections(
+  markdown: string,
+): { heading: string | null; level: number; text: string }[] {
+  const body = markdown.replace(FRONTMATTER, '')
+  const parts: { heading: string | null; level: number; text: string }[] = []
+  for (const line of body.split(/(?<=\n)/)) {
+    const heading = SECTION_HEADING.exec(line.trimEnd())
+    if (heading !== null) {
+      parts.push({ heading: heading[2] ?? '', level: heading[1]?.length ?? 1, text: line })
+      continue
+    }
+    const last = parts.at(-1)
+    if (last === undefined) {
+      if (line.trim() !== '') parts.push({ heading: null, level: 0, text: line })
+      continue
+    }
+    last.text += line
+  }
+  return parts
+}
+
+export function stubSections(
+  markdown: string,
+  prior: readonly StubSection[],
+  newId: () => string,
+): { sections: StubSection[]; kept: string[]; created: string[]; deleted: string[] } {
+  const free = [...prior]
+  const sections = splitSections(markdown).map((part) => {
+    const at = free.findIndex((one) => one.heading === part.heading)
+    const id = at === -1 ? newId() : (free.splice(at, 1)[0]?.id ?? newId())
+    return {
+      id,
+      heading: part.heading,
+      level: part.level,
+      hash: createHash('sha256').update(part.text).digest('hex'),
+    }
+  })
+  const before = new Set(prior.map((one) => one.id))
+  return {
+    sections,
+    kept: sections.filter((one) => before.has(one.id)).map((one) => one.id),
+    created: sections.filter((one) => !before.has(one.id)).map((one) => one.id),
+    deleted: free.map((one) => one.id),
+  }
 }
 
 export function startStub(options: StubOptions): Promise<StubServer> {
@@ -195,6 +256,10 @@ export function startStub(options: StubOptions): Promise<StubServer> {
     createdAt: '2026-10-13T10:00:00.000Z',
   })
   const calls: RecordedCall[] = []
+  const replays: RecordedCall[] = []
+  const keyed = new Map<string, { args: string; result: CallToolResult }>()
+  let sectionCount = 0
+  const newSectionId = (): string => `sec_${String((sectionCount += 1)).padStart(26, '0')}`
   let connection: { outcome: string; [field: string]: unknown } | null = null
   const authorizations: (string | null)[] = []
   const granted = withImplied(
@@ -313,8 +378,39 @@ export function startStub(options: StubOptions): Promise<StubServer> {
         return { content: [{ type: 'text', text: failure }], isError: true }
       }
       options.before?.(call, entries)
-      return handler(args)
+      const key = args['idempotencyKey']
+      if (typeof key !== 'string') return handler(args)
+      const { idempotencyKey: _, ...rest } = args
+      const held = keyed.get(key)
+      if (held !== undefined) {
+        if (held.args !== JSON.stringify([tool, rest])) {
+          return {
+            content: [{ type: 'text', text: `The idempotencyKey ${key} named another change.` }],
+            isError: true,
+          }
+        }
+        replays.push(call)
+        return held.result
+      }
+      const result = handler(args)
+      if (result.isError !== true) keyed.set(key, { args: JSON.stringify([tool, rest]), result })
+      return result
     }
+
+  function headSections(entry: StubEntry): StubSection[] {
+    entry.sections ??= stubSections(entry.revisions.at(-1) ?? '', [], newSectionId).sections
+    return entry.sections
+  }
+
+  function inChangeset(entry: StubEntry, changeset: unknown) {
+    const staged = entry.staged?.changeset === changeset ? entry.staged : undefined
+    return {
+      visible: (entry.bornIn ?? null) === null || entry.bornIn === changeset,
+      version: staged?.version ?? entry.version,
+      markdown: staged?.markdown ?? entry.revisions.at(-1) ?? '',
+      sections: staged?.sections ?? headSections(entry),
+    }
+  }
 
   function buildServer(): McpServer {
     const server = new McpServer({ name: 'stub-hollware', version: '0.0.0' })
@@ -334,21 +430,26 @@ export function startStub(options: StubOptions): Promise<StubServer> {
         guarded(getEntry.name, (args) => {
           const entry = entries.get(key(args))
           if (entry === undefined) return reply(getEntry.outcomes, { outcome: 'not_found' })
-          if (args.published && entry.published === null) {
+          const view = inChangeset(entry, args.changeset)
+          if (!view.visible || (args.published && entry.published === null)) {
             return reply(getEntry.outcomes, { outcome: 'not_found' })
           }
           const markdown =
-            (args.published ? entry.revisions[entry.published ?? -1] : entry.revisions.at(-1)) ?? ''
+            (args.published ? entry.revisions[entry.published ?? -1] : view.markdown) ?? ''
           return reply(getEntry.outcomes, {
             outcome: 'ok',
             entry: {
               ...summaryOf(entry),
+              version: view.version,
               revision: args.published ? revisionAt(entry.published ?? 0) : revisionId(entry),
               verdict: verdictOf(fileOf(entry, markdown), 'write'),
               lastPublication: null,
               unpublishAt: null,
               ...(entry.automatic === undefined ? {} : { automatic: entry.automatic }),
               markdown,
+              ...(entry.schemaVersion === undefined ? {} : { schemaVersion: entry.schemaVersion }),
+              ...(entry.fieldHashes === undefined ? {} : { fieldHashes: entry.fieldHashes }),
+              ...(args.published ? {} : { sections: view.sections }),
             },
           })
         }),
@@ -636,6 +737,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
                 (args.tag === undefined || (entry.tags ?? []).includes(args.tag)) &&
                 (args.changedSince === undefined ||
                   (entry.updatedAt ?? STUB_TIME) >= new Date(args.changedSince).toISOString()) &&
+                (entry.bornIn ?? null) === null &&
                 (args.trashed === true) === ((entry.deletedAt ?? null) !== null),
             )
           const start = args.cursor === undefined ? 0 : Number(args.cursor)
@@ -713,6 +815,12 @@ export function startStub(options: StubOptions): Promise<StubServer> {
           if (verdict.errors.some((found) => REFUSALS.includes(found.contract))) {
             return reply(createDraft.outcomes, { outcome: 'refused', verdict })
           }
+          if (args.changeset !== undefined && args.parent !== undefined) {
+            return {
+              content: [{ type: 'text', text: 'A ChangeSet creates an entry at the root.' }],
+              isError: true,
+            }
+          }
           if (entries.has(key(args))) {
             const taken = violation(
               'slug-taken',
@@ -760,9 +868,17 @@ export function startStub(options: StubOptions): Promise<StubServer> {
             revisions: [args.markdown],
             published: null,
             written: verdict,
+            ...(args.changeset === undefined ? {} : { bornIn: args.changeset }),
           }
+          const sectioned = stubSections(args.markdown, [], newSectionId)
+          entry.sections = sectioned.sections
           entries.set(key(args), entry)
-          return reply(createDraft.outcomes, { outcome: 'saved', entry: summaryOf(entry), verdict })
+          return reply(createDraft.outcomes, {
+            outcome: 'saved',
+            entry: summaryOf(entry),
+            verdict,
+            sections: { kept: [], created: sectioned.created, deleted: [], ambiguous: [] },
+          })
         }),
       ),
     )
@@ -778,24 +894,49 @@ export function startStub(options: StubOptions): Promise<StubServer> {
         },
         guarded(updateDraft.name, (args) => {
           const entry = byId(args.id)
-          if (entry === undefined) return reply(updateDraft.outcomes, { outcome: 'not_found' })
-          if (entry.version !== args.version) {
+          const view = entry === undefined ? undefined : inChangeset(entry, args.changeset)
+          if (entry === undefined || view?.visible !== true || (entry.deletedAt ?? null) !== null) {
+            return reply(updateDraft.outcomes, { outcome: 'not_found' })
+          }
+          if (view.version !== args.version) {
             return reply(updateDraft.outcomes, {
               outcome: 'conflict',
-              conflict: { currentVersion: entry.version, headRevision: revisionId(entry) },
+              conflict: { currentVersion: view.version, headRevision: revisionId(entry) },
             })
           }
           const verdict = verdictOf(fileOf(entry, args.markdown), 'write')
           if (verdict.errors.some((found) => REFUSALS.includes(found.contract))) {
             return reply(updateDraft.outcomes, { outcome: 'refused', verdict })
           }
-          if (entry.revisions.at(-1) === args.markdown) {
+          if (view.markdown === args.markdown) {
             return reply(updateDraft.outcomes, {
               outcome: 'unchanged',
-              entry: summaryOf(entry),
+              entry: { ...summaryOf(entry), version: view.version },
               verdict: entry.written ?? verdict,
             })
           }
+          const sectioned = stubSections(args.markdown, view.sections, newSectionId)
+          const changes = {
+            kept: sectioned.kept,
+            created: sectioned.created,
+            deleted: sectioned.deleted,
+            ambiguous: [],
+          }
+          if (args.changeset !== undefined && entry.bornIn !== args.changeset) {
+            entry.staged = {
+              changeset: args.changeset,
+              version: view.version + 1,
+              markdown: args.markdown,
+              sections: sectioned.sections,
+            }
+            return reply(updateDraft.outcomes, {
+              outcome: 'saved',
+              entry: { ...summaryOf(entry), version: view.version + 1 },
+              verdict,
+              sections: changes,
+            })
+          }
+          entry.sections = sectioned.sections
           entry.revisions.push(args.markdown)
           entry.version += 1
           entry.written = verdict
@@ -807,7 +948,12 @@ export function startStub(options: StubOptions): Promise<StubServer> {
               review.status = 'cancelled'
             }
           }
-          return reply(updateDraft.outcomes, { outcome: 'saved', entry: summaryOf(entry), verdict })
+          return reply(updateDraft.outcomes, {
+            outcome: 'saved',
+            entry: summaryOf(entry),
+            verdict,
+            sections: changes,
+          })
         }),
       ),
     )
@@ -1220,6 +1366,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
         assets,
         reviews,
         calls,
+        replays,
         authorizations,
         close: async () => {
           await handler.close()

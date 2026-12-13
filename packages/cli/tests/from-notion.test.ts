@@ -629,6 +629,40 @@ describe('hollware import --from notion', () => {
     expect(second.out.at(-1)).toBe('Drafts: 0 created, 0 updated, 8 unchanged.')
   })
 
+  it('writes the pages into the ChangeSet that --changeset names', async () => {
+    const changeset = `chs_${'1'.padStart(26, '0')}`
+    const stub = await startStub({
+      token: TOKEN,
+      site: { key: 'blog', locales: ['en'], collections: ['docs'] },
+      declared: { docs: { components: ['callout', 'details'], routes: { en: '/docs/:slug' } } },
+      changesets: [
+        {
+          id: changeset,
+          title: 'From Notion',
+          status: 'open',
+          createdBy: 'usr_00000000000000000000000001',
+          createdAt: '2026-12-11T10:00:00.000Z',
+          updatedAt: '2026-12-11T10:00:00.000Z',
+          abandonedAt: null,
+          activatedAt: null,
+          releaseId: null,
+          generation: 0,
+        },
+      ],
+    })
+    stubs.push(stub)
+
+    const { code, out } = await runNotion(temp.make(), stub.url, ['--changeset', changeset])
+
+    expect(code).toBe(0)
+    expect(out.at(-1)).toBe(
+      `Wrote into the ChangeSet ${changeset}: the site sees nothing of it until a person activates it in the admin.`,
+    )
+    expect(new Set([...stub.entries.values()].map((entry) => entry.bornIn))).toEqual(
+      new Set([changeset]),
+    )
+  })
+
   it('takes the sections from the headings of the root and leaves the root out, with --sections headings and --skip-root', async () => {
     const stub = await serve(['callout', 'details'])
     const cwd = temp.make()

@@ -319,9 +319,24 @@ describe('hollware import writes the drafts in phase one, then publishes in phas
     expect(stub.calls.slice(first).filter((call) => call.tool === 'update_draft')).toEqual([
       {
         tool: 'update_draft',
-        args: { id: id(1), version: 1, markdown: post('A', 'More words.\n') },
+        args: {
+          id: id(1),
+          version: 1,
+          markdown: post('A', 'More words.\n'),
+          idempotencyKey:
+            'hollware-import:8bbdae57600844b21b42acb93c0d6221279b4d4893623b28d54bbe7d3972674d',
+        },
       },
-      { tool: 'update_draft', args: { id: id(2), version: 1, markdown: post('B') } },
+      {
+        tool: 'update_draft',
+        args: {
+          id: id(2),
+          version: 1,
+          markdown: post('B'),
+          idempotencyKey:
+            'hollware-import:572989958429525d9419d31e54c220a73d53432b48892e129183a93b65c1996a',
+        },
+      },
     ])
     expect(tools(stub.calls.slice(first))).not.toContain('create_draft')
     expect(stub.entries.get('blog/en/a')?.revisions).toEqual([
