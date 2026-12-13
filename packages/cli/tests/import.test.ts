@@ -299,7 +299,7 @@ describe('hollware import writes the drafts in phase one, then publishes in phas
     expect(stub.entries.get('blog/en/a')?.published).toBeNull()
   })
 
-  it('updates what changed at the version it read, and leaves what did not change alone', async () => {
+  it('updates what changed at the version it read, leaves what did not change alone, and writes no _export.json beside Markdown that had none', async () => {
     const stub = await serve()
     const dir = temp.make({ 'blog/en/a.md': post('A'), 'blog/es/b.md': post('B') })
     await runImport(dir, stub.url)
@@ -345,6 +345,7 @@ describe('hollware import writes the drafts in phase one, then publishes in phas
     ])
     expect(stub.entries.get('blog/en/a')?.version).toBe(2)
     expect(stub.entries.get('blog/es/b')?.version).toBe(1)
+    expect(readdirSync(dir)).toEqual(['blog'])
   })
 
   it('shows an unchanged entry with the verdict of this run, not the one kept since it was written', async () => {

@@ -19,7 +19,7 @@ import type { Io } from '../io.ts'
 import { readVersion } from '../version.ts'
 import { withFrontmatterValues } from '../import/frontmatter-values.ts'
 import { ORDER_FILE, orderOf } from '../import/order.ts'
-import { MANIFEST_FILE, sha256, type Exported, type Manifest } from '../import/manifest.ts'
+import { MANIFEST_FILE, recordOf, type Exported, type Manifest } from '../import/manifest.ts'
 import { mcpEndpoint, readToken, redact, withoutToken } from './import.ts'
 
 export const EXPORT_USAGE = [
@@ -177,7 +177,7 @@ interface ExportFile {
   slug: string
   path: string
   markdown: string
-  exported: Omit<Exported, 'sha256'>
+  exported: Exported
 }
 
 async function exportEntries(plan: Plan): Promise<number> {
@@ -416,23 +416,11 @@ async function readAll(
       )
     }
     const automatic = published ? entry.automatic : undefined
-    files.push({
-      ...item,
-      markdown:
-        automatic === undefined
-          ? entry.markdown
-          : withFrontmatterValues(entry.markdown, automatic, entry.frontmatter),
-      exported: {
-        id: entry.id,
-        version: entry.version,
-        revision: entry.revision,
-        schemaVersion: entry.schemaVersion ?? null,
-        fieldHashes: entry.fieldHashes ?? null,
-        sections:
-          entry.sections?.map(({ id, heading, level, hash }) => ({ id, heading, level, hash })) ??
-          null,
-      },
-    })
+    const markdown =
+      automatic === undefined
+        ? entry.markdown
+        : withFrontmatterValues(entry.markdown, automatic, entry.frontmatter)
+    files.push({ ...item, markdown, exported: recordOf(entry, markdown) })
   }
   return files
 }
@@ -504,20 +492,7 @@ async function download(url: URL, token: string | null, id: string): Promise<Uin
 }
 
 function manifestOf(site: string, files: readonly ExportFile[]): Manifest {
-  const entries: Manifest['entries'] = {}
-  for (const file of files) {
-    const { id, version, revision, schemaVersion, fieldHashes, sections } = file.exported
-    entries[file.path] = {
-      id,
-      version,
-      revision,
-      schemaVersion,
-      sha256: sha256(file.markdown),
-      fieldHashes,
-      sections,
-    }
-  }
-  return { site, entries }
+  return { site, entries: Object.fromEntries(files.map((file) => [file.path, file.exported])) }
 }
 
 function sentence(message: string): string {

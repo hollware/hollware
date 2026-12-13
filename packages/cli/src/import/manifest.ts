@@ -1,6 +1,6 @@
 import { schemas } from '@hollware/core'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as z from 'zod'
 import { CliError } from '../errors.ts'
@@ -26,6 +26,8 @@ const manifest = z.strictObject({
 export type Exported = z.output<typeof exported>
 
 export type Manifest = z.output<typeof manifest>
+
+type Entry = z.output<typeof schemas.entry>
 
 export function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex')
@@ -54,4 +56,29 @@ export function readManifest(root: string, directory: string): Manifest | undefi
     )
   }
   return checked.data
+}
+
+export function recordOf(entry: Entry, markdown: string): Exported {
+  return {
+    id: entry.id,
+    version: entry.version,
+    revision: entry.revision,
+    schemaVersion: entry.schemaVersion ?? null,
+    sha256: sha256(markdown),
+    fieldHashes: entry.fieldHashes ?? null,
+    sections:
+      entry.sections?.map(({ id, heading, level, hash }) => ({ id, heading, level, hash })) ?? null,
+  }
+}
+
+export function writeManifest(root: string, directory: string, manifest: Manifest): void {
+  const temporary = join(root, `.${MANIFEST_FILE}.tmp`)
+  try {
+    writeFileSync(temporary, `${JSON.stringify(manifest, null, 2)}\n`)
+    renameSync(temporary, join(root, MANIFEST_FILE))
+  } catch (error) {
+    throw new CliError(
+      `could not write ${printable(directory)}/${MANIFEST_FILE}: ${error instanceof Error ? error.message : String(error)}. The drafts above are written: export again into a new directory before you edit more.`,
+    )
+  }
 }

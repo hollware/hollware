@@ -1,4 +1,12 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 
@@ -220,11 +228,13 @@ describe('hollware import of an export edited outside Hollware', () => {
     ])
   })
 
-  it('a second run of the same import replays its write instead of meeting the version it made', async () => {
+  it('a second run of the same import whose _export.json was not written replays its write instead of meeting the version it made', async () => {
     const stub = await site()
     const dir = await exported(stub)
+    const before = readFileSync(join(dir, '_export.json'), 'utf8')
     edit(dir, 'blog/en/guide.md', EDITED)
     await importOf(dir, stub.url)
+    writeFileSync(join(dir, '_export.json'), before)
 
     const again = await importOf(dir, stub.url)
 
@@ -338,9 +348,10 @@ describe('hollware import of an export edited outside Hollware', () => {
     expect(stub.entries.get('blog/es/taken')?.revisions).toHaveLength(1)
   })
 
-  it('imports an export of another site as new Markdown, by collection, locale and slug', async () => {
+  it('imports an export of another site as new Markdown, by collection, locale and slug, and leaves its _export.json as it is', async () => {
     const stub = await site()
     const dir = await exported(stub)
+    const manifest = readFileSync(join(dir, '_export.json'), 'utf8')
     const other = await startStub({
       token: TOKEN,
       site: { key: 'docs', locales: ['en'], collections: ['blog'] },
@@ -351,9 +362,10 @@ describe('hollware import of an export edited outside Hollware', () => {
 
     expect(code).toBe(0)
     expect(out).toContain(
-      `${dir}/_export.json is of the site blog, and this is docs: its files go in as new Markdown, by collection, locale and slug.`,
+      `${dir}/_export.json is of the site blog, and this is docs: its files go in as new Markdown, by collection, locale and slug, and it stays as it is.`,
     )
     expect(out.at(-1)).toBe('Drafts: 2 created, 0 updated, 0 unchanged.')
+    expect(readFileSync(join(dir, '_export.json'), 'utf8')).toBe(manifest)
   })
 
   it('refuses an _export.json that is not as an export writes it, before it connects', async () => {
@@ -375,6 +387,192 @@ describe('hollware import of an export edited outside Hollware', () => {
       `hollware import: ${broken}/_export.json is not JSON: put back the one the export wrote, or remove it to import the files as new Markdown. Nothing was sent.`,
     ])
     expect(stub.calls.length).toBe(from)
+  })
+})
+
+const AGAIN = EDITED.replace('First.', 'First, edited.')
+
+const manifestOf = (dir: string): { site: string; entries: Record<string, unknown> } =>
+  JSON.parse(readFileSync(join(dir, '_export.json'), 'utf8'))
+
+describe('hollware import writes back into _export.json what it wrote', () => {
+  it('edit, import, edit again and import: the second import writes on the revision the first wrote, with no conflict', async () => {
+    const stub = await site()
+    const dir = await exported(stub)
+    edit(dir, 'blog/en/guide.md', EDITED)
+    const first = await importOf(dir, stub.url)
+    edit(dir, 'blog/en/guide.md', AGAIN)
+    const from = stub.calls.length
+
+    const second = await importOf(dir, stub.url)
+
+    expect([first.code, second.code, second.err]).toEqual([0, 0, []])
+    expect(second.out.slice(-3)).toEqual([
+      `updated    blog/en/guide  ${id(901)}  v4`,
+      `unchanged  blog/en/note  ${id(902)}  v1`,
+      'Drafts: 0 created, 1 updated, 1 unchanged.',
+    ])
+    expect(writes(stub, from).map((call) => [call.args['id'], call.args['version']])).toEqual([
+      [id(901), 3],
+    ])
+    expect(stub.entries.get('blog/en/guide')?.revisions.at(-1)).toBe(AGAIN)
+    expect(manifestOf(dir).entries['blog/en/guide.md']).toEqual({
+      id: id(901),
+      version: 4,
+      revision: 'rev_00000000000000000000000004',
+      schemaVersion: 'sv_blog_3',
+      sha256: 'bfadb8db2386f29e7eafd0e7c9847877a6914b8c4c611fd1953fdf319b4c3bd3',
+      fieldHashes: { title: 'f'.repeat(64) },
+      sections: [
+        {
+          id: sec(1),
+          heading: null,
+          level: 0,
+          hash: 'a4209f80acf231e84bb6e0efafa86be4b58e8b1e62c1e82836de1772a3dfd2c6',
+        },
+        {
+          id: sec(2),
+          heading: 'One',
+          level: 2,
+          hash: '8cca353192d3f8b875a68462cc1d386f5b1458b12ac56f9a8bac3d8bf341b184',
+        },
+        {
+          id: sec(3),
+          heading: 'Two',
+          level: 2,
+          hash: 'dd4e02db2915d952343ea56775af56b3302104f0431e59f29c92542df03caca3',
+        },
+      ],
+    })
+  })
+
+  it('adds a file the import created, and keeps the entry of a file in conflict as it was', async () => {
+    const stub = await site()
+    const dir = await exported(stub)
+    const before = manifestOf(dir)
+    edit(dir, 'blog/en/note.md', `${NOTE}Mine.\n`)
+    edit(dir, 'blog/en/fresh.md', '---\ntitle: Fresh\n---\n\n# Fresh\n')
+    const note = stub.entries.get('blog/en/note')
+    note?.revisions.push(`${NOTE}Theirs.\n`)
+    if (note !== undefined) note.version = 2
+
+    const { code } = await importOf(dir, stub.url)
+
+    expect(code).toBe(1)
+    expect(manifestOf(dir)).toEqual({
+      site: 'blog',
+      entries: {
+        ...before.entries,
+        'blog/en/fresh.md': {
+          id: id(1),
+          version: 1,
+          revision: 'rev_00000000000000000000000001',
+          schemaVersion: null,
+          sha256: '04cb4eef249e6ae462f40ac54f8b8cf92af7d7704ea6be380cd81d6cf01eca65',
+          fieldHashes: null,
+          sections: [
+            {
+              id: sec(5),
+              heading: 'Fresh',
+              level: 1,
+              hash: '4e46388551b050b7bd5ed986922c4ef27f9b186e4d89c87705b576bab1b54a62',
+            },
+          ],
+        },
+      },
+    })
+  })
+
+  it('keeps what it wrote in _export.json when the import stops halfway, and the next run replays the write it did not record', async () => {
+    let armed = true
+    let down = false
+    const stub = await site({
+      before: (call) => {
+        if (armed && call.tool === 'update_draft' && call.args['id'] === id(902)) {
+          armed = false
+          down = true
+        }
+      },
+      respond: () => (down ? new Response('maintenance', { status: 503 }) : undefined),
+    })
+    const dir = await exported(stub)
+    edit(dir, 'blog/en/guide.md', EDITED)
+    edit(dir, 'blog/en/note.md', `${NOTE}Mine.\n`)
+    const before = manifestOf(dir)
+
+    const stopped = await importOf(dir, stub.url)
+
+    expect(stopped.code).toBe(1)
+    expect(manifestOf(dir).entries).toEqual({
+      ...before.entries,
+      'blog/en/guide.md': expect.objectContaining({
+        version: 3,
+        revision: 'rev_00000000000000000000000003',
+      }),
+    })
+    down = false
+    const from = stub.calls.length
+
+    const again = await importOf(dir, stub.url)
+
+    expect([again.code, again.err]).toEqual([0, []])
+    expect(writes(stub, from).map((call) => [call.args['id'], call.args['version']])).toEqual([
+      [id(902), 1],
+    ])
+    expect(stub.replays.map((call) => call.args['id'])).toEqual([id(902)])
+    expect(manifestOf(dir).entries['blog/en/note.md']).toMatchObject({
+      version: 2,
+      revision: 'rev_00000000000000000000000002',
+    })
+  })
+
+  it('writes an edit on an entry the site only published since, at the version it is at now', async () => {
+    const stub = await site()
+    const dir = await exported(stub)
+    const guide = stub.entries.get('blog/en/guide')
+    if (guide !== undefined) Object.assign(guide, { version: 3, published: 1 })
+    edit(dir, 'blog/en/guide.md', EDITED)
+
+    const { code, out } = await importOf(dir, stub.url)
+
+    expect(code).toBe(0)
+    expect(out).toContain(`updated    blog/en/guide  ${id(901)}  v4`)
+    expect(guide?.revisions.at(-1)).toBe(EDITED)
+  })
+
+  it('replaces _export.json whole, by a rename, and leaves no temporary file', async () => {
+    const stub = await site()
+    const dir = await exported(stub)
+    const inode = statSync(join(dir, '_export.json')).ino
+    edit(dir, 'blog/en/guide.md', EDITED)
+
+    const { code } = await importOf(dir, stub.url)
+
+    expect(code).toBe(0)
+    expect(statSync(join(dir, '_export.json')).ino).not.toBe(inode)
+    expect(readdirSync(dir).sort()).toEqual(['_export.json', 'blog'])
+  })
+
+  it('says the drafts are written when _export.json cannot be written', async () => {
+    const stub = await site({
+      before: (call) => {
+        if (call.tool === 'update_draft') chmodSync(dir, 0o555)
+      },
+    })
+    const dir = await exported(stub)
+    const before = readFileSync(join(dir, '_export.json'), 'utf8')
+    edit(dir, 'blog/en/guide.md', EDITED)
+
+    const { code, err } = await importOf(dir, stub.url).finally(() => chmodSync(dir, 0o755))
+
+    expect(code).toBe(1)
+    expect(err).toEqual([
+      expect.stringMatching(
+        /^hollware import: could not write .+\/_export\.json: EACCES: .+\. The drafts above are written: export again into a new directory before you edit more\.$/,
+      ),
+    ])
+    expect(readFileSync(join(dir, '_export.json'), 'utf8')).toBe(before)
+    expect(stub.entries.get('blog/en/guide')?.revisions.at(-1)).toBe(EDITED)
   })
 })
 
@@ -409,6 +607,58 @@ describe('hollware import --changeset', () => {
       EDITED,
     ])
     expect(stub.entries.get('blog/en/fresh')?.bornIn).toBe(CHANGESET)
+  })
+
+  it('writes the revision of the ChangeSet into _export.json: a second import into it writes on it, one into the site is in conflict', async () => {
+    const stub = await site({ changesets: [changesetOf('open')] })
+    const dir = await exported(stub)
+    edit(dir, 'blog/en/guide.md', EDITED)
+    await importOf(dir, stub.url, ['--changeset', CHANGESET])
+    edit(dir, 'blog/en/guide.md', AGAIN)
+    const from = stub.calls.length
+
+    const inside = await importOf(dir, stub.url, ['--changeset', CHANGESET])
+
+    expect([inside.code, inside.err]).toEqual([0, []])
+    expect(
+      writes(stub, from).map((call) => [call.args['version'], call.args['changeset']]),
+    ).toEqual([[3, CHANGESET]])
+    const guide = stub.entries.get('blog/en/guide')
+    expect([guide?.version, guide?.staged?.version, guide?.staged?.markdown]).toEqual([2, 4, AGAIN])
+    expect(manifestOf(dir).entries['blog/en/guide.md']).toMatchObject({
+      version: 4,
+      revision: 'rev_S0000000000000000000000002',
+    })
+    edit(dir, 'blog/en/guide.md', `${AGAIN}More.\n`)
+
+    const outside = await importOf(dir, stub.url)
+
+    expect(outside.code).toBe(1)
+    expect(outside.out).toContain(
+      'conflict   blog/en/guide  the site is at version 2, and the export was of version 4',
+    )
+    expect(guide?.revisions.at(-1)).toBe(GUIDE)
+  })
+
+  it('does not write into the site on the version of the ChangeSet, when the site reached that version with another revision', async () => {
+    const stub = await site({ changesets: [changesetOf('open')] })
+    const dir = await exported(stub)
+    edit(dir, 'blog/en/guide.md', EDITED)
+    await importOf(dir, stub.url, ['--changeset', CHANGESET])
+    const guide = stub.entries.get('blog/en/guide')
+    guide?.revisions.push(`${GUIDE}Theirs.\n`)
+    if (guide !== undefined) guide.version = 3
+    edit(dir, 'blog/en/guide.md', AGAIN)
+    const from = stub.calls.length
+
+    const { code, out } = await importOf(dir, stub.url)
+
+    expect(code).toBe(1)
+    expect(out).toContain(
+      'conflict   blog/en/guide  the site is at version 3 with another revision than rev_S0000000000000000000000001, the one the export or the last import had',
+    )
+    expect(writes(stub, from)).toEqual([])
+    expect(guide?.revisions.at(-1)).toBe(`${GUIDE}Theirs.\n`)
   })
 
   it('refuses a ChangeSet that is not open, or not there, before it writes', async () => {

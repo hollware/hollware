@@ -116,6 +116,15 @@ The `hollware` command. Boundary rules for this package:
   as `in conflict`, never written over; with `--changeset <id>` it writes into an open ChangeSet
   and moves nothing in the tree. `create_draft` and `update_draft` carry an `idempotencyKey`
   derived from their input. Bound by `tests/edited-export.test.ts` and AC-2.0-23.
+- The import writes back into _export.json, even when it stops halfway, what `get_entry` reads
+  after each write (in the ChangeSet with `--changeset`), new files included; a file in conflict
+  or not written keeps its entry. The revision decides the base: where the site, or the
+  ChangeSet, holds the revision recorded, the import writes at its version, so versions of
+  another scope or a publish never conflict; elsewhere at the version recorded, which only an
+  idempotent replay passes, and never when the site is at that version with another revision.
+  It replaces the file by a rename. An export of another site, or Markdown without one, gets
+  none: such a directory is the source, imported by collection, locale and slug. Bound by
+  `tests/edited-export.test.ts` and `tests/import.test.ts`.
 
 ## Promote
 

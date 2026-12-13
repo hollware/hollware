@@ -76,7 +76,13 @@ export interface StubEntry {
   fieldHashes?: Record<string, string>
   sections?: StubSection[]
   bornIn?: string
-  staged?: { changeset: string; version: number; markdown: string; sections: StubSection[] }
+  staged?: {
+    changeset: string
+    version: number
+    revision: string
+    markdown: string
+    sections: StubSection[]
+  }
 }
 
 export interface StubSection {
@@ -261,6 +267,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
   const replays: RecordedCall[] = []
   const keyed = new Map<string, { args: string; result: CallToolResult }>()
   let sectionCount = 0
+  let stagedCount = 0
   const newSectionId = (): string => `sec_${String((sectionCount += 1)).padStart(26, '0')}`
   let connection: { outcome: string; [field: string]: unknown } | null = null
   const authorizations: (string | null)[] = []
@@ -409,6 +416,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
     return {
       visible: (entry.bornIn ?? null) === null || entry.bornIn === changeset,
       version: staged?.version ?? entry.version,
+      revision: staged?.revision ?? revisionId(entry),
       markdown: staged?.markdown ?? entry.revisions.at(-1) ?? '',
       sections: staged?.sections ?? headSections(entry),
     }
@@ -443,7 +451,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
             entry: {
               ...summaryOf(entry),
               version: view.version,
-              revision: args.published ? revisionAt(entry.published ?? 0) : revisionId(entry),
+              revision: args.published ? revisionAt(entry.published ?? 0) : view.revision,
               verdict: verdictOf(fileOf(entry, markdown), 'write'),
               lastPublication: null,
               unpublishAt: null,
@@ -928,6 +936,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
             entry.staged = {
               changeset: args.changeset,
               version: view.version + 1,
+              revision: `rev_S${String((stagedCount += 1)).padStart(25, '0')}`,
               markdown: args.markdown,
               sections: sectioned.sections,
             }
