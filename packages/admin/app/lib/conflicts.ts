@@ -163,9 +163,9 @@ export function sinceApprovalCount(
   return known ? count : null
 }
 
-export function shownItems<Item extends Pick<ChangesetItemSummary, 'sinceApproval'>>(
+export function shownItems<Item extends Pick<ChangesetItemSummary, 'sinceApproval' | 'stale'>>(
   items: readonly Item[],
   onlyChanged: boolean,
 ): readonly Item[] {
-  return onlyChanged ? items.filter((item) => item.sinceApproval !== 'same') : items
+  return onlyChanged ? items.filter((item) => item.sinceApproval !== 'same' || item.stale) : items
 }

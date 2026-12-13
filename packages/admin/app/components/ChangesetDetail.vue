@@ -116,8 +116,6 @@ const handlers: Record<ChangesetAction, () => Promise<void> | void> = {
           m.value.changesets.notRebased,
           m.value.changesets.rebaseConflicts(answer.conflicts?.length ?? 0),
         )
-      } else if (answer.outcome === 'unchanged') {
-        toast.add({ title: m.value.changesets.rebase.unchanged, color: 'neutral' })
       } else {
         warn(m.value.changesets.notRebased, m.value.changesets.rebase[answer.outcome])
       }

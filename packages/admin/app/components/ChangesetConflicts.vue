@@ -25,7 +25,6 @@ import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
 
 const props = defineProps<{ changeset: string; item: string; title: string }>()
-const emit = defineEmits<{ done: [] }>()
 const m = useMessages()
 const toast = useToast()
 const busy = ref(false)
@@ -108,7 +107,6 @@ async function submit() {
     })
     if (answer.outcome === 'resolved') {
       toast.add({ title: text.resolved, color: 'success' })
-      emit('done')
     } else {
       notice.value = { text: text.resolve[answer.outcome], reload: answer.outcome === 'conflict' }
     }
@@ -211,6 +209,7 @@ async function submit() {
       <p class="text-sm" aria-live="polite">{{ m.changesets.left(left) }}</p>
       <UAlert
         v-if="notice !== null"
+        role="alert"
         color="warning"
         variant="subtle"
         icon="i-lucide-triangle-alert"

@@ -67,7 +67,6 @@ const whole = computed(() => wholeQuery.data.value?.items?.[0] ?? null)
       :changeset="changeset"
       :item="item.entry.id"
       :title="titleOf(item.entry)"
-      @done="settling = false"
     />
     <UButton
       :label="open ? m.changesets.hideChanges : m.changesets.showChanges"

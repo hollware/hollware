@@ -191,19 +191,20 @@ describe('what a side of a unit shows', () => {
 
 describe('what changed since the approval', () => {
   const items = [
-    { id: 1, sinceApproval: 'same' as const },
-    { id: 2, sinceApproval: 'changed' as const },
-    { id: 3, sinceApproval: 'added' as const },
-    { id: 4, sinceApproval: 'same' as const },
+    { id: 1, sinceApproval: 'same' as const, stale: false },
+    { id: 2, sinceApproval: 'changed' as const, stale: false },
+    { id: 3, sinceApproval: 'added' as const, stale: false },
+    { id: 4, sinceApproval: 'same' as const, stale: false },
+    { id: 5, sinceApproval: 'same' as const, stale: true },
   ]
 
   it('counts the entries as approved, changed and added, and nothing without an approval to compare', () => {
-    expect(sinceApprovalCount(items)).toEqual({ same: 2, changed: 1, added: 1 })
+    expect(sinceApprovalCount(items)).toEqual({ same: 3, changed: 1, added: 1 })
     expect(sinceApprovalCount([{}])).toBeNull()
   })
 
-  it('shows only the entries that changed or were added, when asked', () => {
-    expect(shownItems(items, true).map((item) => item.id)).toEqual([2, 3])
-    expect(shownItems(items, false).map((item) => item.id)).toEqual([1, 2, 3, 4])
+  it('shows only the entries that changed, were added or wait to be settled with the site, when asked', () => {
+    expect(shownItems(items, true).map((item) => item.id)).toEqual([2, 3, 5])
+    expect(shownItems(items, false).map((item) => item.id)).toEqual([1, 2, 3, 4, 5])
   })
 })
