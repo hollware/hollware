@@ -71,24 +71,25 @@ describe('<HollwareBreadcrumbs>', () => {
 
 describe('<HollwareOutline>', () => {
   const sections = [
-    { id: 'sec_0000000000000001', heading: null, level: 0 },
-    { id: 'sec_0000000000000002', heading: 'From draft to published', level: 1 },
-    { id: 'sec_0000000000000003', heading: 'Why it matters', level: 2 },
+    { id: 'sec_0000000000000001', heading: null, level: 0, anchor: null },
+    {
+      id: 'sec_0000000000000002',
+      heading: 'From draft to published',
+      level: 1,
+      anchor: 'from-draft-to-published',
+    },
+    { id: 'sec_0000000000000003', heading: 'Why it matters', level: 2, anchor: 'why-it-matters' },
   ]
 
-  it('links each section with a heading where the site reads it, and marks the one shown', () => {
+  it('links each section with a heading to its anchor, and marks the one shown', () => {
     const html = renderToString(
-      <HollwareOutline
-        sections={sections}
-        href={(section) => `?section=${section.id}`}
-        current="sec_0000000000000003"
-      />,
+      <HollwareOutline sections={sections} current="sec_0000000000000003" />,
     )
 
     expect(html).toBe(
       '<nav aria-label="Contents"><ol>' +
-        '<li data-level="1"><a href="?section=sec_0000000000000002">From draft to published</a></li>' +
-        '<li data-level="2"><a href="?section=sec_0000000000000003" aria-current="page">Why it matters</a></li>' +
+        '<li data-level="1"><a href="#from-draft-to-published">From draft to published</a></li>' +
+        '<li data-level="2"><a href="#why-it-matters" aria-current="page">Why it matters</a></li>' +
         '</ol></nav>',
     )
   })
@@ -104,7 +105,7 @@ describe('<HollwareOutline>', () => {
     const html = renderToString(
       <HollwareOutline
         sections={sections.slice(2)}
-        href={(section) => `#${section.id}`}
+        href={(section) => `?section=${section.id}`}
         link={Link}
         label="On this page"
         className="toc"
@@ -112,7 +113,7 @@ describe('<HollwareOutline>', () => {
     )
 
     expect(html).toBe(
-      '<nav aria-label="On this page" class="toc"><ol><li data-level="2"><a data-router="" href="#sec_0000000000000003">Why it matters</a></li></ol></nav>',
+      '<nav aria-label="On this page" class="toc"><ol><li data-level="2"><a data-router="" href="?section=sec_0000000000000003">Why it matters</a></li></ol></nav>',
     )
   })
 })

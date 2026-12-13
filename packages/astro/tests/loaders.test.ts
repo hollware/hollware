@@ -51,8 +51,14 @@ function post(slug: string, title: string): Published {
 }
 
 const SECTIONS = [
-  { id: 'sec_0000000000000001', heading: null, level: 0, hash: 'a' },
-  { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2, hash: 'b' },
+  { id: 'sec_0000000000000001', heading: null, level: 0, anchor: null, hash: 'a' },
+  {
+    id: 'sec_0000000000000002',
+    heading: 'Why it matters',
+    level: 2,
+    anchor: 'why-it-matters',
+    hash: 'b',
+  },
 ]
 
 function fakeReader(published: readonly Published[]) {
@@ -485,8 +491,13 @@ describe('a part of an entry', () => {
 
     expect([outline, missing]).toEqual([
       [
-        { id: 'sec_0000000000000001', heading: null, level: 0 },
-        { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2 },
+        { id: 'sec_0000000000000001', heading: null, level: 0, anchor: null },
+        {
+          id: 'sec_0000000000000002',
+          heading: 'Why it matters',
+          level: 2,
+          anchor: 'why-it-matters',
+        },
       ],
       undefined,
     ])

@@ -16,8 +16,14 @@ const entryRoute = (await import('../src/runtime/server/routes/entry.ts')).defau
 const pageRoute = (await import('../src/runtime/server/routes/page.ts')).default
 
 const SECTIONS = [
-  { id: 'sec_0000000000000001', heading: null, level: 0, hash: 'a' },
-  { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2, hash: 'b' },
+  { id: 'sec_0000000000000001', heading: null, level: 0, anchor: null, hash: 'a' },
+  {
+    id: 'sec_0000000000000002',
+    heading: 'Why it matters',
+    level: 2,
+    anchor: 'why-it-matters',
+    hash: 'b',
+  },
 ]
 
 const ENTRY = {
@@ -138,8 +144,8 @@ describe('the entry route', () => {
     )
 
     expect(Object(read).sections).toEqual([
-      { id: 'sec_0000000000000001', heading: null, level: 0 },
-      { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2 },
+      { id: 'sec_0000000000000001', heading: null, level: 0, anchor: null },
+      { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2, anchor: 'why-it-matters' },
     ])
   })
 

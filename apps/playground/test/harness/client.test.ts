@@ -150,7 +150,7 @@ describe('a read of parts of an entry', () => {
 
       expect(
         [
-          outline.entry?.sections?.map(({ heading, level }) => [heading, level]),
+          outline.entry?.sections?.map(({ heading, level, anchor }) => [heading, level, anchor]),
           outline.entry?.markdown,
           outline.release,
           outline.entry?.schemaVersion?.length,
@@ -164,10 +164,10 @@ describe('a read of parts of an entry', () => {
         transport,
       ).toEqual([
         [
-          [null, 0],
-          ['Edge caching basics', 1],
-          ['Why it matters', 2],
-          ['How it works', 2],
+          [null, 0, null],
+          ['Edge caching basics', 1, 'edge-caching-basics'],
+          ['Why it matters', 2, 'why-it-matters'],
+          ['How it works', 2, 'how-it-works'],
         ],
         undefined,
         null,

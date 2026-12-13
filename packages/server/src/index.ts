@@ -127,7 +127,7 @@ export interface EntryOptions {
    * the revision has not is an `unknown_section` error.
    */
   readonly sections?: readonly string[]
-  /** The sections of the body (id, heading, level and hash) and no body. */
+  /** The sections of the body (id, heading, level, anchor and hash) and no body. */
   readonly outline?: boolean
 }
 

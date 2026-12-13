@@ -44,7 +44,7 @@ const { data, error, pending } = useHollwareEntry('blog', 'en', () => props.slug
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `createHollwarePlugin({ site, url, token })`   | The plugin that provides Hollware to the app; `provideHollware(app, options)` is the same           |
 | `useHollwareEntry(collection, locale, slug)`   | `{ data, error, pending }` for one published entry; each argument may be a ref or a getter          |
-| `useHollwareOutline(collection, locale, slug)` | The `{ id, heading, level }` of each section of its body, for a table of contents                   |
+| `useHollwareOutline(collection, locale, slug)` | The `{ id, heading, level, anchor }` of each section of its body, for a table of contents           |
 | `useHollwareEntries(collection, options?)`     | `{ data, error, pending }` for a page of entries, newest first (`locale`, `tag`, `limit`, `cursor`) |
 
 `useHollwareEntry` takes `{ sections, fields }` last: with `sections`, the ids the outline gave,

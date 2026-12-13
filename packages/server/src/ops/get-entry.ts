@@ -1,5 +1,11 @@
-import { HollwareError, referencedSlugs, renderHtml, resolveAssetReferences } from '@hollware/core'
-import type { EntryView, View } from '../ports.ts'
+import {
+  HollwareError,
+  referencedSlugs,
+  renderHtml,
+  resolveAssetReferences,
+  type EntryDocument,
+} from '@hollware/core'
+import type { EntryView, StoredSection, View } from '../ports.ts'
 import { assetUrlOf, forReaders, imagesNamed, readsUrls, summaryImages } from './assets.ts'
 import { automaticValues, summaryFor } from './automatic.ts'
 import { translationOutdated } from './translations.ts'
@@ -133,11 +139,12 @@ export async function entryAnswer(
       ...(sections === undefined
         ? {}
         : {
-            sections: sections.map(({ id, heading, level, hash }) => ({
-              id,
-              heading,
-              level,
-              hash,
+            sections: sections.map((section) => ({
+              id: section.id,
+              heading: section.heading,
+              level: section.level,
+              anchor: anchorOf(revision.document, section),
+              hash: section.hash,
             })),
           }),
     },
@@ -146,6 +153,12 @@ export async function entryAnswer(
     ...(related === undefined ? {} : { related }),
     ...(references === undefined ? {} : { references }),
   }
+}
+
+function anchorOf(document: EntryDocument, section: StoredSection): string | null {
+  const node = section.level === 0 ? undefined : document.nodes[section.nodeStart]
+  const id = Array.isArray(node) ? Reflect.get(Object(node[1]), 'id') : undefined
+  return typeof id === 'string' ? id : null
 }
 
 function unsectioned(): never {

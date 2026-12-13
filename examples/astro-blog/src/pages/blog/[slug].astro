@@ -33,7 +33,10 @@ const contents = (await hollwareOutline(BLOG, entry.id, changeset) ?? []).filter
         {
           contents.map((one) => (
             <li>
-              <a href={`?section=${one.id}`} aria-current={one.id === section ? 'page' : undefined}>
+              <a
+                href={`${Astro.url.pathname}#${one.anchor}`}
+                aria-current={one.id === section ? 'page' : undefined}
+              >
                 {one.heading}
               </a>
             </li>

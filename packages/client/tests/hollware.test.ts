@@ -220,8 +220,8 @@ describe('createHollware', () => {
   it('reads some fields or sections of an entry, its outline, and the release it is read from', async () => {
     const { reader, calls } = fakeReader()
     const sections = [
-      { id: 'sec_a', heading: null, level: 0, hash: 'a'.repeat(64) },
-      { id: 'sec_b', heading: 'Install', level: 2, hash: 'b'.repeat(64) },
+      { id: 'sec_a', heading: null, level: 0, anchor: null, hash: 'a'.repeat(64) },
+      { id: 'sec_b', heading: 'Install', level: 2, anchor: 'install', hash: 'b'.repeat(64) },
     ]
     const outlined: HollwareReader = {
       ...reader,
@@ -253,8 +253,8 @@ describe('createHollware', () => {
     ])
     expect([outline?.sections, outline?.release, outline?.schemaVersion]).toEqual([
       [
-        { id: 'sec_a', heading: null, level: 0 },
-        { id: 'sec_b', heading: 'Install', level: 2 },
+        { id: 'sec_a', heading: null, level: 0, anchor: null },
+        { id: 'sec_b', heading: 'Install', level: 2, anchor: 'install' },
       ],
       'rel_01KC0000000000000000000000',
       'c'.repeat(64),

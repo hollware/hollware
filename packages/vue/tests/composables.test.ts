@@ -45,8 +45,14 @@ function entry(slug: string): Found {
 }
 
 const SECTIONS = [
-  { id: 'sec_0000000000000001', heading: null, level: 0, hash: 'a' },
-  { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2, hash: 'b' },
+  { id: 'sec_0000000000000001', heading: null, level: 0, anchor: null, hash: 'a' },
+  {
+    id: 'sec_0000000000000002',
+    heading: 'Why it matters',
+    level: 2,
+    anchor: 'why-it-matters',
+    hash: 'b',
+  },
 ]
 
 function fakeReader(options: { missing?: string[]; failing?: string[] } = {}) {
@@ -358,8 +364,8 @@ describe('a part of an entry', () => {
       { formats: ['document'], outline: true },
     ])
     expect(state.data.value).toEqual([
-      { id: 'sec_0000000000000001', heading: null, level: 0 },
-      { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2 },
+      { id: 'sec_0000000000000001', heading: null, level: 0, anchor: null },
+      { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2, anchor: 'why-it-matters' },
     ])
 
     slug.value = 'ghost'
@@ -381,8 +387,8 @@ describe('a part of an entry', () => {
       ['get', 'my-site', 'docs', 'start', 'en', { formats: ['document'], outline: true }],
     ])
     expect(state.data.value?.outcome === 'ok' && state.data.value.sections).toEqual([
-      { id: 'sec_0000000000000001', heading: null, level: 0 },
-      { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2 },
+      { id: 'sec_0000000000000001', heading: null, level: 0, anchor: null },
+      { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2, anchor: 'why-it-matters' },
     ])
   })
 })

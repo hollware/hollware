@@ -1,5 +1,11 @@
 import { HollwareContent, HollwareOutline, previewHeaders } from '@hollware/react'
-import { data, useLoaderData, type HeadersArgs, type LoaderFunctionArgs } from 'react-router'
+import {
+  data,
+  useLoaderData,
+  useLocation,
+  type HeadersArgs,
+  type LoaderFunctionArgs,
+} from 'react-router'
 import { hollware } from '../hollware.server.ts'
 import { Callout } from '../callout.tsx'
 
@@ -49,12 +55,13 @@ export function meta({ loaderData }: { loaderData?: { title: string } }) {
 
 export default function Post() {
   const { entry, sections, section, title } = useLoaderData<typeof loader>()
+  const { pathname } = useLocation()
   return (
     <article>
       <h1>{title}</h1>
       <HollwareOutline
         sections={sections}
-        href={({ id }) => `?section=${id}`}
+        href={({ anchor }) => `${pathname}#${anchor ?? ''}`}
         {...(section === null ? {} : { current: section })}
       />
       <HollwareContent entry={entry} components={{ Callout }} />

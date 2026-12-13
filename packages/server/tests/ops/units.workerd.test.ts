@@ -37,7 +37,7 @@ async function countOf(world: World, id: string): Promise<number> {
 }
 
 describe('get_entry, to an agent', () => {
-  it('gives the id, heading, level and hash of each section, the hash of each field and the version of the schema', async () => {
+  it('gives the id, heading, level, anchor and hash of each section, the hash of each field and the version of the schema', async () => {
     const world = await newWorld(env.DB, 'units-read')
     const { intro, alpha, beta } = await drafted(world)
     const blog = world.tenant.site.collections.get('blog')
@@ -46,9 +46,9 @@ describe('get_entry, to an agent', () => {
     const read = await world.agent.getEntry(KEY)
 
     expect(read.entry?.sections).toEqual([
-      { id: intro, heading: null, level: 0, hash: INTRO },
-      { id: alpha, heading: 'Alpha', level: 2, hash: ALPHA },
-      { id: beta, heading: 'Beta', level: 2, hash: BETA },
+      { id: intro, heading: null, level: 0, anchor: null, hash: INTRO },
+      { id: alpha, heading: 'Alpha', level: 2, anchor: 'alpha', hash: ALPHA },
+      { id: beta, heading: 'Beta', level: 2, anchor: 'beta', hash: BETA },
     ])
     expect(read.entry?.fieldHashes).toEqual({
       title: TITLE,

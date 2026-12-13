@@ -109,6 +109,7 @@ describe('the sections of a post', () => {
   sectionsSuite({
     fetch: (path) => astroFetch(server, path),
     page: '/blog/from-draft-to-published/',
+    agent: () => helpAgent,
   })
 })
 
