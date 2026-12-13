@@ -83,6 +83,7 @@ export interface StubSection {
   id: string
   heading: string | null
   level: number
+  anchor: string | null
   hash: string
 }
 
@@ -224,6 +225,7 @@ export function stubSections(
       id,
       heading: part.heading,
       level: part.level,
+      anchor: part.heading === null ? null : part.heading.toLowerCase().replaceAll(' ', '-'),
       hash: createHash('sha256').update(part.text).digest('hex'),
     }
   })

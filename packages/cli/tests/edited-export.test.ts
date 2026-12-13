@@ -200,18 +200,21 @@ describe('hollware import of an export edited outside Hollware', () => {
         id: sec(1),
         heading: null,
         level: 0,
+        anchor: null,
         hash: 'a4209f80acf231e84bb6e0efafa86be4b58e8b1e62c1e82836de1772a3dfd2c6',
       },
       {
         id: sec(2),
         heading: 'One',
         level: 2,
+        anchor: 'one',
         hash: '8f353c2a35fc4a133c1187f1f1941334e733f880dd2b532f6f2586006d961b8a',
       },
       {
         id: sec(3),
         heading: 'Two',
         level: 2,
+        anchor: 'two',
         hash: 'dd4e02db2915d952343ea56775af56b3302104f0431e59f29c92542df03caca3',
       },
     ])
