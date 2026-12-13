@@ -70,6 +70,16 @@ function collectionOf(
     ...(collection.nesting === undefined
       ? {}
       : { nesting: { maxDepth: collection.nesting.maxDepth } }),
+    ...(collection.body === undefined
+      ? {}
+      : {
+          body: {
+            ...(collection.body.split === undefined ? {} : { split: collection.body.split }),
+            ...(collection.body.required === undefined
+              ? {}
+              : { required: [...collection.body.required] }),
+          },
+        }),
   }
 }
 

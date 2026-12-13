@@ -90,6 +90,16 @@ export const collectionDefinitionData = z.strictObject({
     .describe(
       'Nested entries: an entry may have a parent of its collection and locale, at most maxDepth levels deep (2 to 10), and its path is the slugs of its ancestors and its own in place of :slug. In a nested collection, getNavigation answers a tree whose children follow the order set by move_entry. null keeps entries flat.',
     ),
+  body: z
+    .strictObject({
+      split: z.number().optional(),
+      required: z.array(z.string()).optional(),
+    })
+    .nullable()
+    .default(null)
+    .describe(
+      'The sections of the body: split is the deepest heading that starts one (1 to 6), and required the headings every entry must have. null splits at level 2 and requires none.',
+    ),
 })
 
 export const webhookDefinition = z.strictObject({

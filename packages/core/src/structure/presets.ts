@@ -40,6 +40,7 @@ export function collectionPreset(
     styleGuide: null,
     navigation: null,
     nesting: null,
+    body: null,
   }
   switch (preset) {
     case 'empty':
