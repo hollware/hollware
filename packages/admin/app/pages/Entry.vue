@@ -43,6 +43,7 @@ import { api } from '../lib/session.ts'
 import { pageUrl } from '../lib/site.ts'
 import { kindOf } from '../lib/singleton.ts'
 import { translationsOf } from '../lib/translations.ts'
+import { changeOf, sendChange, type Change } from '../lib/units.ts'
 import { openPreview } from '../lib/site-preview.ts'
 import { useNarrow } from '../lib/narrow.ts'
 import { usePageTitle } from '../lib/title.ts'
@@ -350,6 +351,39 @@ function report(error: unknown, heading: string) {
 
 let saving: Promise<boolean> | null = null
 
+async function writeChange(current: Entry, sent: string, change: Change) {
+  const id = current.id
+  switch (change.op) {
+    case 'update_fields':
+      return api.call('update_fields', { id, fields: change.fields })
+    case 'update_section':
+      return api.call('update_section', {
+        id,
+        section: change.section,
+        hash: change.hash,
+        markdown: change.markdown,
+      })
+    case 'insert_section':
+      return api.call('insert_section', { id, after: change.after, markdown: change.markdown })
+    case 'move_section':
+      return api.call('move_section', {
+        id,
+        section: change.section,
+        hash: change.hash,
+        after: change.after,
+      })
+    case 'delete_section':
+      return api.call('delete_section', { id, section: change.section, hash: change.hash })
+    case 'update_draft':
+      return api.call('update_draft', { id, version: current.version, markdown: sent })
+  }
+}
+
+async function write(current: Entry, sent: string) {
+  const change = await changeOf(saved.value, sent, current)
+  return sendChange(change, (next) => writeChange(current, sent, next))
+}
+
 async function persist(): Promise<boolean> {
   if (entry.value === null || !dirty.value || !writable.value) return true
   if (holdsSave(pendingReview.value, overrideReview.value)) {
@@ -359,11 +393,7 @@ async function persist(): Promise<boolean> {
   const sent = text.value
   saveState.value = 'saving'
   try {
-    const answer = await api.call('update_draft', {
-      id: entry.value.id,
-      version: entry.value.version,
-      markdown: sent,
-    })
+    const answer = await write(entry.value, sent)
     switch (answer.outcome) {
       case 'saved':
       case 'unchanged': {
