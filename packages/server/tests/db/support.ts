@@ -2,7 +2,7 @@ import { newId } from '@hollware/core'
 import type { Verdict } from '@hollware/core'
 
 import type { D1Like } from '../../src/db/d1.ts'
-import type { Actor, Clock, NewRevision } from '../../src/ports.ts'
+import type { Actor, Clock, NewRevision, StoredSection } from '../../src/ports.ts'
 
 export function siteKey(label: string): string {
   return `${label}-${crypto.randomUUID()}`
@@ -76,8 +76,36 @@ export function newRevision(actor: Actor, overrides: Partial<NewRevision> = {}):
     verdict: VERDICT,
     tags: [],
     actor,
+    schemaVersion: 'schema-1',
+    fieldHashes: {},
+    sections: [],
     ...overrides,
   }
+}
+
+export function sectionsOfCount(count: number): StoredSection[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `sec_${String(index).padStart(16, '0')}`,
+    heading: index === 0 ? null : `Part ${index}`,
+    level: index === 0 ? 0 : 2,
+    hash: `hash-${index}`,
+    mdStart: index * 10,
+    mdEnd: index * 10 + 10,
+    nodeStart: index,
+    nodeEnd: index + 1,
+  }))
+}
+
+export async function storedSections(db: D1Database, revisionId: string): Promise<unknown[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT position, section_id AS id, heading, level, hash, md_start AS mdStart, md_end AS mdEnd,
+        node_start AS nodeStart, node_end AS nodeEnd FROM revision_sections WHERE revision_id = ?1
+        ORDER BY position`,
+    )
+    .bind(revisionId)
+    .all()
+  return results
 }
 
 export async function countRows(db: D1Database, table: string, site: string): Promise<number> {

@@ -1791,6 +1791,76 @@
             "enum": ["saved", "refused", "in_trash"],
             "type": "string"
           },
+          "sections": {
+            "additionalProperties": false,
+            "description": "With saved, the ids of its sections.",
+            "properties": {
+              "ambiguous": {
+                "description": "Where an id went to the nearest of sections that were about as alike.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id it was given.",
+                      "type": "string"
+                    },
+                    "index": {
+                      "description": "The section of the new body, counted from 0.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "rivalIds": {
+                      "description": "The other ids it was as close to.",
+                      "items": {
+                        "description": "The id of a section of the body, such as sec_….",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "rivalIndexes": {
+                      "description": "The other sections of the new body as close to that id.",
+                      "items": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["index", "id", "rivalIds", "rivalIndexes"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "created": {
+                "description": "The sections that are new, with their new ids.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "deleted": {
+                "description": "The ids of the sections that are gone.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "kept": {
+                "description": "The sections that keep the id they had.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["kept", "created", "deleted", "ambiguous"],
+            "type": "object"
+          },
           "verdict": {
             "additionalProperties": false,
             "properties": {
@@ -10862,8 +10932,78 @@
             "type": "object"
           },
           "outcome": {
-            "enum": ["saved", "unchanged", "conflict", "not_found", "refused"],
+            "enum": ["saved", "unchanged", "conflict", "not_found", "refused", "ambiguous"],
             "type": "string"
+          },
+          "sections": {
+            "additionalProperties": false,
+            "description": "With saved, the ids of its sections.",
+            "properties": {
+              "ambiguous": {
+                "description": "Where an id went to the nearest of sections that were about as alike.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id it was given.",
+                      "type": "string"
+                    },
+                    "index": {
+                      "description": "The section of the new body, counted from 0.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "rivalIds": {
+                      "description": "The other ids it was as close to.",
+                      "items": {
+                        "description": "The id of a section of the body, such as sec_….",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "rivalIndexes": {
+                      "description": "The other sections of the new body as close to that id.",
+                      "items": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["index", "id", "rivalIds", "rivalIndexes"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "created": {
+                "description": "The sections that are new, with their new ids.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "deleted": {
+                "description": "The ids of the sections that are gone.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "kept": {
+                "description": "The sections that keep the id they had.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["kept", "created", "deleted", "ambiguous"],
+            "type": "object"
           },
           "verdict": {
             "additionalProperties": false,
@@ -13335,6 +13475,10 @@
             "description": "The whole Markdown file: the YAML frontmatter between two --- lines, then the body. The collection schema in describe_site says what the frontmatter needs.",
             "type": "string"
           },
+          "strictSections": {
+            "description": "Save nothing when a section is about as like two of the sections before as either: the answer is ambiguous, with them in sections.",
+            "type": "boolean"
+          },
           "version": {
             "description": "The version of the entry you read. A change against an older version answers conflict.",
             "maximum": 9007199254740991,
@@ -13529,8 +13673,78 @@
             "type": "string"
           },
           "outcome": {
-            "enum": ["saved", "unchanged", "conflict", "not_found", "refused"],
+            "enum": ["saved", "unchanged", "conflict", "not_found", "refused", "ambiguous"],
             "type": "string"
+          },
+          "sections": {
+            "additionalProperties": false,
+            "description": "With saved, the ids of its sections; with ambiguous, only what was ambiguous.",
+            "properties": {
+              "ambiguous": {
+                "description": "Where an id went to the nearest of sections that were about as alike.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id it was given.",
+                      "type": "string"
+                    },
+                    "index": {
+                      "description": "The section of the new body, counted from 0.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "rivalIds": {
+                      "description": "The other ids it was as close to.",
+                      "items": {
+                        "description": "The id of a section of the body, such as sec_….",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "rivalIndexes": {
+                      "description": "The other sections of the new body as close to that id.",
+                      "items": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["index", "id", "rivalIds", "rivalIndexes"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "created": {
+                "description": "The sections that are new, with their new ids.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "deleted": {
+                "description": "The ids of the sections that are gone.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "kept": {
+                "description": "The sections that keep the id they had.",
+                "items": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["kept", "created", "deleted", "ambiguous"],
+            "type": "object"
           },
           "verdict": {
             "additionalProperties": false,

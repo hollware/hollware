@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { matchSections, sectionSimilarity } from '../../src/sections/match.ts'
+import { firstSectionIds, matchSections, sectionSimilarity } from '../../src/sections/match.ts'
 import { sectionHash } from '../../src/sections/split.ts'
 
 interface Draft {
@@ -335,6 +335,32 @@ describe('matchSections', () => {
         { seed: 's' },
       ),
     ).toMatchObject({ ids: ['sec_b', 'sec_a'], ambiguous: [] })
+  })
+})
+
+describe('firstSectionIds', () => {
+  it('names a section by its seed, its heading and how many sections before it share the heading', () => {
+    expect(
+      firstSectionIds('ent_1', [
+        { heading: null },
+        { heading: 'Alpha' },
+        { heading: '  ALPHA ' },
+        { heading: 'Beta' },
+      ]),
+    ).toStrictEqual([
+      'sec_8d621f41016487c1',
+      'sec_7139047b2cefda24',
+      'sec_9899575ae71e2328',
+      'sec_c6149f450f7c3b97',
+    ])
+  })
+
+  it('gives a heading the same id wherever it stands, and another seed other ids', () => {
+    expect(firstSectionIds('ent_1', [{ heading: 'Beta' }, { heading: 'alpha' }])).toStrictEqual([
+      'sec_c6149f450f7c3b97',
+      'sec_7139047b2cefda24',
+    ])
+    expect(firstSectionIds('ent_2', [{ heading: null }])).toStrictEqual(['sec_f1b7e81912970dc5'])
   })
 })
 

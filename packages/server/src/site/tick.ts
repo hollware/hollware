@@ -9,6 +9,7 @@ export interface DueWork {
   readonly unpublishes: boolean
   readonly uploads: boolean
   readonly revisions: boolean
+  readonly sections: boolean
   readonly outbox: boolean
   readonly vectors: boolean
   readonly related: boolean
@@ -47,6 +48,9 @@ export async function dueWork(
         ),
       )
       .bind(site, PIPELINE_VERSION, COMARK_VERSION),
+    db
+      .prepare(exists('SELECT 1 FROM revisions WHERE site_id = ?1 AND schema_version IS NULL'))
+      .bind(site),
     db
       .prepare(
         exists('SELECT 1 FROM outbox WHERE site_id = ?1 AND sent_at IS NULL AND created_at <= ?2'),
@@ -97,10 +101,21 @@ export async function dueWork(
     unpublishes = false,
     uploads = false,
     revisions = false,
+    sections = false,
     outbox = false,
     activations = false,
     vectors = false,
     related = false,
   ] = due
-  return { schedules, unpublishes, uploads, revisions, outbox, vectors, related, activations }
+  return {
+    schedules,
+    unpublishes,
+    uploads,
+    revisions,
+    sections,
+    outbox,
+    vectors,
+    related,
+    activations,
+  }
 }

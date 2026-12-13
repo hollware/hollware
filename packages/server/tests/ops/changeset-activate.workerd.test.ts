@@ -126,6 +126,56 @@ describe('the activation of a ChangeSet', () => {
     ]).toEqual([4, 1])
   })
 
+  it('bases each item on what the site published, and copies the sections and field hashes of its revision live', async () => {
+    const { world, pagos, id, edit, create, approve } = await approved('activate-sections')
+    await edit('pagos', 'Con tarjeta.')
+    const nueva = await create('nueva')
+    const site = world.tenant.key
+    const db = routed(env.DB, site)
+    const published = await db
+      .prepare('SELECT published_rev FROM entries WHERE site_id = ?1 AND id = ?2')
+      .bind(site, pagos.id)
+      .first<string>('published_rev')
+    const bases = await rows<{ entry_id: string; base_revision_id: string | null }>(
+      site,
+      'SELECT entry_id, base_revision_id FROM changeset_items WHERE site_id = ?1 ORDER BY base_revision_id IS NULL',
+    )
+    const metadata = (revision: string) =>
+      db
+        .prepare(
+          `SELECT r.schema_version, r.field_hashes, (SELECT json_group_array(json_array(s.position,
+            s.section_id, s.heading, s.level, s.hash, s.md_start, s.md_end, s.node_start, s.node_end))
+            FROM revision_sections AS s WHERE s.revision_id = r.id) AS sections
+            FROM revisions AS r WHERE r.site_id = ?1 AND r.id = ?2`,
+        )
+        .bind(site, revision)
+        .first()
+    const drafted = (
+      await world.writer.getEntry({
+        collection: 'help',
+        locale: 'es',
+        slug: 'pagos',
+        changeset: id,
+      })
+    ).entry?.revision
+
+    await world.approver.activateChangeset({ id, generation: await approve() })
+
+    const live = await db
+      .prepare('SELECT published_rev FROM entries WHERE site_id = ?1 AND id = ?2')
+      .bind(site, pagos.id)
+      .first<string>('published_rev')
+    expect(bases).toEqual([
+      { entry_id: pagos.id, base_revision_id: published },
+      { entry_id: nueva.id, base_revision_id: null },
+    ])
+    expect(live).not.toBe(drafted)
+    expect(await metadata(live ?? '')).toEqual(await metadata(drafted ?? ''))
+    expect(
+      JSON.parse(String(Reflect.get(Object(await metadata(live ?? '')), 'sections'))),
+    ).toHaveLength(1)
+  })
+
   it('lets one of twenty concurrent activations win, and the others write nothing', async () => {
     const { world, id, edit, approve } = await approved('activate-race')
     await edit('pagos', 'Con tarjeta.')

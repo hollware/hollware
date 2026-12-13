@@ -106,6 +106,20 @@ function newId(seed: string, attempt: string): string {
   return `sec_${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`
 }
 
+export function firstSectionIds(
+  seed: string,
+  sections: readonly { readonly heading: string | null }[],
+): string[] {
+  const seen = new Map<string, number>()
+  return sections.map((section) => {
+    const heading = normalHeading(section.heading)
+    const key = heading === null ? 'intro' : `heading:${heading}`
+    const count = seen.get(key) ?? 0
+    seen.set(key, count + 1)
+    return newId(seed, `${key}:${count}`)
+  })
+}
+
 function pinProblems(
   pins: readonly SectionPin[],
   prior: readonly PriorSection[],

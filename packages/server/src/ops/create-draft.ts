@@ -5,6 +5,7 @@ import { requireCollection, requireLocale } from './collections.ts'
 import { formatFor, judge, revisionOf, translationGroupOf } from './draft.ts'
 import { notOpen } from './changeset-open.ts'
 import { unexpectedAnswer } from './errors.ts'
+import { sectionsFor } from './sections.ts'
 import { parentFor, TREE_ATTEMPTS, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -34,13 +35,27 @@ export const createDraft: OperationHandler<'create_draft'> = async (input, conte
     'write',
     context.store.lookup(context.site.key, input.changeset ?? null),
   )
+  const sectioned = await sectionsFor(context, {
+    collection,
+    markdown,
+    processed: processed.value,
+    prior: null,
+  })
+  const revision = await revisionOf({
+    markdown,
+    processed: processed.value,
+    collection,
+    verdict,
+    actor,
+    sections: sectioned.sections,
+  })
   if (input.changeset !== undefined) {
     const written = await context.store.createEntryIn(context.site.key, input.changeset, {
       collection: input.collection,
       locale: input.locale,
       slug: input.slug,
       translationGroup: translationGroupOf(collection, processed.value.frontmatter),
-      revision: revisionOf({ markdown, processed: processed.value, collection, verdict, actor }),
+      revision,
     })
     switch (written.outcome) {
       case 'saved':
@@ -49,6 +64,7 @@ export const createDraft: OperationHandler<'create_draft'> = async (input, conte
           entry: entrySummary(written.view),
           markdown,
           verdict: verdictView(verdict),
+          sections: sectioned.changes,
         }
       case 'taken':
       case 'too_large':
@@ -85,13 +101,7 @@ export const createDraft: OperationHandler<'create_draft'> = async (input, conte
       translationGroup: translationGroupOf(collection, processed.value.frontmatter),
       tree: treeOf(context.site, input.collection, input.locale),
       parent: placed === null ? null : { id: placed.parent.id, slugPath: placed.parent.slugPath },
-      revision: revisionOf({
-        markdown,
-        processed: processed.value,
-        collection,
-        verdict,
-        actor,
-      }),
+      revision,
     })
     switch (written.outcome) {
       case 'saved':
@@ -100,6 +110,7 @@ export const createDraft: OperationHandler<'create_draft'> = async (input, conte
           entry: entrySummary(written.view),
           markdown,
           verdict: verdictView(verdict),
+          sections: sectioned.changes,
         }
       case 'in_trash':
         return { outcome: 'in_trash', entry: entrySummary(written.view) }

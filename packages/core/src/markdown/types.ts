@@ -85,6 +85,13 @@ export interface ProcessedMarkdown {
   readonly frontmatter: Readonly<Record<string, unknown>>
   readonly document: EntryDocument
   readonly extracted: ExtractedContent
+  /** The lines of the file before its body: the frontmatter and its fences. */
+  readonly lineOffset: number
+  /**
+   * The line of the body where each node of `document.nodes` starts, counted from 0, as the parser
+   * gave it before the pipeline took the lines out of the document; `NaN` for a node without one.
+   */
+  readonly blockLines: readonly number[]
   /** The version of Comark that parsed it, stored as `comark_version`. */
   readonly comarkVersion: string
   /**

@@ -149,6 +149,8 @@ export function markdownOf(parts: MarkdownParts = {}): ProcessedMarkdown {
       words: 0,
       disallowed: parts.disallowed ?? [],
     },
+    lineOffset: 0,
+    blockLines: [],
     comarkVersion: '0.7.0',
     pipelineVersion: 'test',
   }

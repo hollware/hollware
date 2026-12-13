@@ -16,7 +16,7 @@ import { seenIn } from './reads.ts'
 import { entryFields, revisionFields, tagsOf, toEntry, toRevision } from './rows.ts'
 import { changesetItems, changesets, entries, revisions } from './site-schema.ts'
 import { tooLarge } from './size.ts'
-import { distinctTags, insertTags, revisionRow, valuesOf } from './statements.ts'
+import { distinctTags, insertSections, insertTags, revisionRow, valuesOf } from './statements.ts'
 
 const viewSlug = sql<string>`coalesce(${changesetItems.slug}, ${entries.slug})`
 const viewParent = sql<
@@ -173,6 +173,10 @@ function itemRow(input: {
     changesetId: input.changeset,
     entryId: input.entryId,
     revisionId: input.revisionId,
+    baseRevisionId: sql`(select ${entries.publishedRev} from ${entries} where ${and(
+      eq(entries.id, input.entryId),
+      eq(entries.siteId, input.site),
+    )})`,
     version: input.version,
     slug: input.move?.slug ?? null,
     slugPath: input.move?.slugPath ?? null,
@@ -304,6 +308,7 @@ export async function createEntryIn(
           )})`,
         ),
       ...insertTags(db, { site, revisionId, tags: distinctTags(entry.revision.tags), now }),
+      ...insertSections(db, { site, revisionId, sections: entry.revision.sections, now }),
       db
         .insert(changesetItems)
         .select(
@@ -366,6 +371,7 @@ export async function reviseIn(
         )} and ${openChangeset(site, changeset)}`,
       ),
     ...insertTags(db, { site, revisionId, tags: distinctTags(write.revision.tags), now }),
+    ...insertSections(db, { site, revisionId, sections: write.revision.sections, now }),
     db
       .insert(changesetItems)
       .select(

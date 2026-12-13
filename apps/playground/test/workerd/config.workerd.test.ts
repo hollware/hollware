@@ -80,6 +80,8 @@ describe('the playground config', () => {
             words: 0,
             disallowed: [],
           },
+          lineOffset: 0,
+          blockLines: [],
           comarkVersion: '0.7.0',
           pipelineVersion: 'test',
         },

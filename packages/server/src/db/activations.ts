@@ -21,6 +21,7 @@ import {
   publications,
   releases,
   revisions,
+  revisionSections,
   revisionTags,
   sites,
 } from './site-schema.ts'
@@ -39,12 +40,17 @@ function copyRevision(db: Db, site: string, from: string, id: string, now: strin
     db
       .insert(revisions)
       .select(
-        sql`select ${id}, ${revisions.siteId}, ${revisions.entryId}, ${revisions.markdown}, ${revisions.frontmatter}, ${revisions.document}, ${revisions.comarkVersion}, ${revisions.pipelineVersion}, ${revisions.wordCount}, ${revisions.codeWords}, ${revisions.verdict}, ${revisions.actorKind}, ${revisions.actorUserId}, ${revisions.actorTokenId}, ${revisions.actorMeta}, null, ${revisions.translationGroup}, ${now}, ${now} from ${revisions} where ${source}`,
+        sql`select ${id}, ${revisions.siteId}, ${revisions.entryId}, ${revisions.markdown}, ${revisions.frontmatter}, ${revisions.document}, ${revisions.comarkVersion}, ${revisions.pipelineVersion}, ${revisions.wordCount}, ${revisions.codeWords}, ${revisions.verdict}, ${revisions.actorKind}, ${revisions.actorUserId}, ${revisions.actorTokenId}, ${revisions.actorMeta}, null, ${revisions.translationGroup}, ${revisions.schemaVersion}, ${revisions.fieldHashes}, ${now}, ${now} from ${revisions} where ${source}`,
       ),
     db
       .insert(revisionTags)
       .select(
         sql`select 'tag_' || upper(hex(randomblob(13))), ${site}, ${id}, ${revisionTags.tag}, ${now}, ${now} from ${revisionTags} where ${and(eq(revisionTags.siteId, site), eq(revisionTags.revisionId, from))}`,
+      ),
+    db
+      .insert(revisionSections)
+      .select(
+        sql`select 'rsc_' || upper(hex(randomblob(13))), ${site}, ${id}, ${revisionSections.position}, ${revisionSections.sectionId}, ${revisionSections.heading}, ${revisionSections.level}, ${revisionSections.hash}, ${revisionSections.mdStart}, ${revisionSections.mdEnd}, ${revisionSections.nodeStart}, ${revisionSections.nodeEnd}, ${now}, ${now} from ${revisionSections} where ${and(eq(revisionSections.siteId, site), eq(revisionSections.revisionId, from))}`,
       ),
   ]
 }

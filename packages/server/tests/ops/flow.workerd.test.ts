@@ -10,6 +10,7 @@ beforeAll(warmUpComark, 120_000)
 const ENTRY_ID = expect.stringMatching(/^ent_[0-9A-HJKMNP-TV-Z]{26}$/)
 const REVISION_ID = expect.stringMatching(/^rev_[0-9A-HJKMNP-TV-Z]{26}$/)
 const HASH = expect.stringMatching(/^[0-9a-f]{64}$/)
+const SECTION_ID = expect.stringMatching(/^sec_[0-9a-f]{16}$/)
 
 const TITLE = 'A guide to caching at the edge of the network with Workers and D1 tonight'
 const TITLE_WARNING = {
@@ -73,6 +74,7 @@ describe('an agent writes and publishes a post, from an invalid draft to a publi
         warnings: [],
         contractsHash: HASH,
       },
+      sections: { kept: [], created: [SECTION_ID, SECTION_ID], deleted: [], ambiguous: [] },
     })
     const id = created.entry?.id ?? ''
 
@@ -106,6 +108,7 @@ describe('an agent writes and publishes a post, from an invalid draft to a publi
         warnings: [TITLE_WARNING],
         contractsHash: HASH,
       },
+      sections: { kept: created.sections?.created, created: [], deleted: [], ambiguous: [] },
     })
     const head = (await agent.getEntry({ ...english })).entry?.revision
     expect(head).toEqual(REVISION_ID)

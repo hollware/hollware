@@ -1,7 +1,5 @@
 import { sha256Hex } from '../contracts/hash.ts'
-import { LINE_KEY } from '../markdown/policy.ts'
-
-export const DEFAULT_SECTION_SPLIT = 2
+import { DEFAULT_SECTION_SPLIT } from '../config/constants.ts'
 
 export interface Section {
   readonly heading: string | null
@@ -20,11 +18,12 @@ export interface SplitMarkdown {
 
 export interface SplitOptions {
   readonly split?: number
-  readonly lineOffset: number
 }
 
-export interface SectionDocument {
-  readonly nodes: readonly unknown[]
+export interface SectionSource {
+  readonly document: { readonly nodes: readonly unknown[] }
+  readonly lineOffset: number
+  readonly blockLines: readonly number[]
 }
 
 const HEADING = /^h([1-6])$/
@@ -59,13 +58,13 @@ interface Cut {
   readonly line: number
 }
 
-function cutsOf(document: SectionDocument, split: number): Cut[] {
+function cutsOf(parsed: SectionSource, split: number): Cut[] {
   const cuts: Cut[] = []
-  document.nodes.forEach((node, index) => {
+  parsed.document.nodes.forEach((node, index) => {
     if (!Array.isArray(node)) return
     const level = HEADING.exec(String(node[0]))?.[1]
     if (level === undefined || Number(level) > split) return
-    const line = Number(Reflect.get(Object(node[1]), LINE_KEY))
+    const line = parsed.blockLines[index] ?? Number.NaN
     cuts.push({ node: index, level: Number(level), heading: textOf(node.slice(2)), line })
   })
   return cuts
@@ -73,16 +72,17 @@ function cutsOf(document: SectionDocument, split: number): Cut[] {
 
 export function splitSections(
   markdown: string,
-  document: SectionDocument,
+  parsed: SectionSource,
   options: SplitOptions,
 ): SplitMarkdown {
+  const { document, lineOffset } = parsed
   const shift = markdown.charCodeAt(0) === 0xfeff ? 1 : 0
   const source = markdown.slice(shift)
   const starts = lineStarts(source)
   const offsetOf = (line: number) => (starts[line] ?? source.length) + shift
-  const bodyStart = options.lineOffset === 0 ? shift : offsetOf(options.lineOffset + 1)
-  const cuts = cutsOf(document, options.split ?? DEFAULT_SECTION_SPLIT)
-  const bounds = cuts.map((cut) => offsetOf(options.lineOffset + cut.line))
+  const bodyStart = lineOffset === 0 ? shift : offsetOf(lineOffset + 1)
+  const cuts = cutsOf(parsed, options.split ?? DEFAULT_SECTION_SPLIT)
+  const bounds = cuts.map((cut) => offsetOf(lineOffset + cut.line))
   const sections: Section[] = []
   const firstCut = bounds[0] ?? markdown.length
   if (firstCut > bodyStart) {

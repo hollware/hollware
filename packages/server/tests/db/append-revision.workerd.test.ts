@@ -8,9 +8,12 @@ import {
   idFactory,
   insertEntries,
   newRevision,
+  placeholders,
   recordStatements,
+  sectionsOfCount,
   seedOwner,
   siteKey,
+  storedSections,
   storedTags,
   VERDICT,
 } from './support.ts'
@@ -381,6 +384,40 @@ describe('appendRevision with writes at the same time', () => {
 })
 
 describe('appendRevision with many tags', () => {
+  it('saves 20 sections in order, 8 to a statement under the limit of bound values', async () => {
+    const { owner, entryId } = await seedDraft('append-sections')
+    const { db, prepared } = recordStatements(content)
+    const store = sqlStore(db, { clock: fixedClock(T2).clock })
+
+    const view = await saved(
+      store.appendRevision(owner.site, {
+        entryId,
+        expectedVersion: 1,
+        translationGroup: null,
+        revision: newRevision(owner.actor, { sections: sectionsOfCount(20) }),
+      }),
+    )
+
+    const stored = await storedSections(content, view.revision.id)
+    expect(stored).toHaveLength(20)
+    expect(stored[19]).toEqual({
+      position: 19,
+      id: 'sec_0000000000000019',
+      heading: 'Part 19',
+      level: 2,
+      hash: 'hash-19',
+      mdStart: 190,
+      mdEnd: 200,
+      nodeStart: 19,
+      nodeEnd: 20,
+    })
+    expect(
+      prepared
+        .filter((query) => query.startsWith('insert into "revision_sections"'))
+        .map((query) => placeholders(query)),
+    ).toEqual([86, 86, 46])
+  })
+
   it('saves 150 tags, in as many statements as the limit of bound values needs', async () => {
     const { owner, entryId, store } = await seedDraft('append-150')
     const tags = Array.from({ length: 150 }, (_, i) => `tag-${String(i).padStart(3, '0')}`)
@@ -455,7 +492,7 @@ describe('appendRevision to a translation group that another entry holds', () =>
 })
 
 describe('the optimistic write, as SQL', () => {
-  it('is one batch of the revision inserted at the version, its tags inserted where the revision is, a pending review cancelled at the version, and the entry updated at the version, returning it', async () => {
+  it('is one batch of the revision inserted at the version, its tags and sections inserted where the revision is, a pending review cancelled at the version, and the entry updated at the version, returning it', async () => {
     const { owner, entryId } = await seedDraft('append-sql')
     const { db, prepared, batches } = recordStatements(content)
     const store = sqlStore(db, { clock: fixedClock(T2).clock })
@@ -464,14 +501,15 @@ describe('the optimistic write, as SQL', () => {
       entryId,
       expectedVersion: 1,
       translationGroup: null,
-      revision: newRevision(owner.actor, { tags: ['a', 'b'] }),
+      revision: newRevision(owner.actor, { tags: ['a', 'b'], sections: sectionsOfCount(1) }),
     })
 
     expect(answer.outcome).toBe('saved')
-    expect(batches).toEqual([4])
+    expect(batches).toEqual([5])
     expect(prepared).toEqual([
-      'insert into "revisions" ("id", "site_id", "entry_id", "markdown", "frontmatter", "document", "comark_version", "pipeline_version", "word_count", "code_words", "verdict", "actor_kind", "actor_user_id", "actor_token_id", "actor_meta", "changeset_id", "translation_group", "created_at", "updated_at") select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? from "entries" where ("entries"."id" = ? and "entries"."site_id" = ? and "entries"."version" = ?)',
+      'insert into "revisions" ("id", "site_id", "entry_id", "markdown", "frontmatter", "document", "comark_version", "pipeline_version", "word_count", "code_words", "verdict", "actor_kind", "actor_user_id", "actor_token_id", "actor_meta", "changeset_id", "translation_group", "schema_version", "field_hashes", "created_at", "updated_at") select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? from "entries" where ("entries"."id" = ? and "entries"."site_id" = ? and "entries"."version" = ?)',
       'insert into "revision_tags" ("id", "site_id", "revision_id", "tag", "created_at", "updated_at") with "t" ("id", "tag") as (values (?, ?), (?, ?)) select "t"."id", ?, ?, "t"."tag", ?, ? from "t" where exists (select 1 from "revisions" where ("revisions"."id" = ? and "revisions"."site_id" = ?))',
+      'insert into "revision_sections" ("id", "site_id", "revision_id", "position", "section_id", "heading", "level", "hash", "md_start", "md_end", "node_start", "node_end", "created_at", "updated_at") with "s" ("id", "position", "section_id", "heading", "level", "hash", "md_start", "md_end", "node_start", "node_end") as (values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)) select "s"."id", ?, ?, "s"."position", "s"."section_id", "s"."heading", "s"."level", "s"."hash", "s"."md_start", "s"."md_end", "s"."node_start", "s"."node_end", ?, ? from "s" where exists (select 1 from "revisions" where ("revisions"."id" = ? and "revisions"."site_id" = ?))',
       'update "reviews" set "status" = ?, "updated_at" = ? where ("reviews"."site_id" = ? and "reviews"."status" = ? and "reviews"."id" in (select "review_id" from "review_items" where ("review_items"."site_id" = ? and "review_items"."entry_id" = ? and "review_items"."active" = ?)) and exists (select 1 from "entries" where ("entries"."id" = ? and "entries"."site_id" = ? and "entries"."version" = ?)))',
       'update "entries" set "translation_group" = ?, "version" = "entries"."version" + 1, "head_rev" = ?, "updated_at" = ? where ("entries"."id" = ? and "entries"."site_id" = ? and "entries"."version" = ?) returning "id", "collection", "locale", "slug", "parent_id", "position", "slug_path", "translation_group", "status", "version", "head_rev", "published_rev", "published_at", "scheduled_at", "deleted_at", "updated_at"',
     ])

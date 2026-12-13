@@ -111,6 +111,7 @@ function notesWith(maxMarkdownBytes: number) {
   return defineCollection({
     schema: z.looseObject({ title: z.string().min(1) }),
     routes: { es: '/notas/:slug/', en: '/en/notes/:slug/' },
+    body: { split: 1 },
     contracts: [
       {
         id: 'entry-id',
@@ -377,6 +378,7 @@ export const UNTOUCHED: ContentStore = {
   lastPublication: () => touched('lastPublication'),
   listRevisions: () => touched('listRevisions'),
   findRevision: () => touched('findRevision'),
+  sectionsOf: () => touched('sectionsOf'),
   moveEntry: () => touched('moveEntry'),
   listRedirects: () => touched('listRedirects'),
   createChangeset: () => touched('createChangeset'),

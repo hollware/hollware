@@ -17,6 +17,7 @@ vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
 
 const ENTRY_ID = expect.stringMatching(/^ent_[0-9A-HJKMNP-TV-Z]{26}$/)
+const SECTION_ID = expect.stringMatching(/^sec_[0-9a-f]{16}$/)
 const HASH = expect.stringMatching(/^[0-9a-f]{64}$/)
 const english = { collection: 'blog', locale: 'en', slug: 'edge-caching-guide' }
 const T0 = '2026-10-13T10:00:00.000Z'
@@ -87,6 +88,7 @@ describe('create_draft', () => {
       },
       markdown: CANONICAL,
       verdict: CLEAN,
+      sections: { kept: [], created: [SECTION_ID, SECTION_ID], deleted: [], ambiguous: [] },
     })
     const id = created.entry?.id ?? ''
     const [revision, ...others] = await revisionsOf(world.db, id)
@@ -427,6 +429,7 @@ describe('update_draft', () => {
       },
       markdown: editedCanonical,
       verdict: CLEAN,
+      sections: { kept: [SECTION_ID, SECTION_ID], created: [], deleted: [], ambiguous: [] },
     })
     const [first, second, ...others] = await revisionsOf(world.db, created.id)
     expect(others).toEqual([])

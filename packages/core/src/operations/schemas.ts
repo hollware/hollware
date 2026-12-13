@@ -334,6 +334,30 @@ export const conflict = z.object({
   headRevision: revisionId,
 })
 
+const sectionId = z.string().describe('The id of a section of the body, such as sec_….')
+
+export const sectionChanges = z
+  .object({
+    kept: z.array(sectionId).describe('The sections that keep the id they had.'),
+    created: z.array(sectionId).describe('The sections that are new, with their new ids.'),
+    deleted: z.array(sectionId).describe('The ids of the sections that are gone.'),
+    ambiguous: z
+      .array(
+        z.object({
+          index: z.number().int().min(0).describe('The section of the new body, counted from 0.'),
+          id: sectionId.describe('The id it was given.'),
+          rivalIds: z.array(sectionId).describe('The other ids it was as close to.'),
+          rivalIndexes: z
+            .array(z.number().int().min(0))
+            .describe('The other sections of the new body as close to that id.'),
+        }),
+      )
+      .describe('Where an id went to the nearest of sections that were about as alike.'),
+  })
+  .describe(
+    'How the sections of the body, split at its headings, kept their ids from the revision before.',
+  )
+
 export const format = z.enum(['markdown', 'document', 'html'])
 
 export const searchMode = z.enum(['fulltext', 'semantic', 'hybrid'])

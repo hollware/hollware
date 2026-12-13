@@ -1,9 +1,9 @@
 import type { Verdict } from '@hollware/core'
 import { and, desc, eq, inArray, isNull, or, lt, sql } from 'drizzle-orm'
 
-import type { HistoryRevision } from '../ports.ts'
+import type { HistoryRevision, StoredSection } from '../ports.ts'
 import type { Db } from './d1.ts'
-import { entries, publications, revisions } from './site-schema.ts'
+import { entries, publications, revisions, revisionSections } from './site-schema.ts'
 
 const COLUMNS = {
   id: revisions.id,
@@ -95,6 +95,33 @@ export async function findRevision(
     .where(and(eq(revisions.siteId, site), eq(revisions.id, id), isNull(revisions.changesetId)))
     .limit(1)
   return row === undefined ? null : { ...toHistory(row), markdown: row.markdown }
+}
+
+export async function sectionsOf(
+  db: Db,
+  site: string,
+  revisionId: string,
+): Promise<readonly StoredSection[] | null> {
+  const [revision] = await db
+    .select({ schemaVersion: revisions.schemaVersion })
+    .from(revisions)
+    .where(and(eq(revisions.siteId, site), eq(revisions.id, revisionId)))
+    .limit(1)
+  if ((revision?.schemaVersion ?? null) === null) return null
+  return db
+    .select({
+      id: revisionSections.sectionId,
+      heading: revisionSections.heading,
+      level: revisionSections.level,
+      hash: revisionSections.hash,
+      mdStart: revisionSections.mdStart,
+      mdEnd: revisionSections.mdEnd,
+      nodeStart: revisionSections.nodeStart,
+      nodeEnd: revisionSections.nodeEnd,
+    })
+    .from(revisionSections)
+    .where(and(eq(revisionSections.siteId, site), eq(revisionSections.revisionId, revisionId)))
+    .orderBy(revisionSections.position)
 }
 
 export async function sourceHeadTimes(

@@ -2,6 +2,7 @@ import type { MarkdownDocument } from 'comark'
 import { analyzeDocument } from './analyze.ts'
 import { jsonProblem } from './json.ts'
 import { getParser } from './parser.ts'
+import { LINE_KEY } from './policy.ts'
 import { compileRoutes } from './routes.ts'
 import type { ProcessMarkdown, ProcessMarkdownOptions, ProcessResult } from './types.ts'
 import {
@@ -126,6 +127,9 @@ async function read(markdown: unknown, options: ProcessMarkdownOptions): Promise
 
 function finish(read: ReadMarkdown, options: ProcessMarkdownOptions): ProcessResult {
   const { frontmatter, document } = read
+  const blockLines = document.nodes.map((node) =>
+    Array.isArray(node) ? Number(Reflect.get(Object(node[1]), LINE_KEY)) : Number.NaN,
+  )
   const analysis = analyzeDocument(document, {
     components: new Set(options.components),
     routes: compileRoutes(options.routes, options.depths),
@@ -140,6 +144,8 @@ function finish(read: ReadMarkdown, options: ProcessMarkdownOptions): ProcessRes
       frontmatter,
       document,
       extracted: analysis.extracted,
+      lineOffset: read.lineOffset,
+      blockLines,
       comarkVersion: COMARK_VERSION,
       pipelineVersion: PIPELINE_VERSION,
     },

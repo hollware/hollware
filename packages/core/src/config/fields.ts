@@ -1,5 +1,5 @@
 import { canonicalJson, sha256Hex } from '../contracts/hash.ts'
-import { DEFAULT_SECTION_SPLIT } from '../sections/split.ts'
+import { DEFAULT_SECTION_SPLIT } from './constants.ts'
 import type { Problems } from './config-error.ts'
 import { resolveSchema, toJsonSchema } from './json-schema.ts'
 import type { ResolvedCollection } from './types.ts'

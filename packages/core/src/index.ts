@@ -64,17 +64,19 @@ export {
   type SiteDescription,
 } from './config/index.ts'
 export { generationHash, type GenerationItem } from './generations.ts'
+export { DEFAULT_SECTION_SPLIT } from './config/constants.ts'
 export {
-  DEFAULT_SECTION_SPLIT,
   joinSections,
   sectionHash,
   splitSections,
   type Section,
-  type SectionDocument,
+  type SectionSource,
   type SplitMarkdown,
   type SplitOptions,
 } from './sections/split.ts'
+export { fieldHashes, hashedSections, type HashedSection } from './sections/revision.ts'
 export {
+  firstSectionIds,
   matchSections,
   SECTION_AMBIGUITY,
   SECTION_SIMILARITY,
