@@ -18,6 +18,7 @@ const IDLE: DueWork = {
   vectors: false,
   related: false,
   activations: false,
+  operations: false,
 }
 
 const db = contentDb()
@@ -122,9 +123,9 @@ const event = (seeded: SeededSite, created: string, sent: string | null) =>
 
 const job = (seeded: SeededSite, at: string, state: string) =>
   run(
-    `INSERT INTO activation_jobs (id, site_id, changeset_id, key, run_at, state, write, failure,
+    `INSERT INTO activation_jobs (id, site_id, changeset_id, run_at, state, write, failure,
       release_id, actor_kind, actor_user_id, created_at, updated_at)
-      VALUES (?1, ?2, 'chs_none', 'k', ?3, ?4, '{}', ?5, ?6, 'oauth_client', ?7, ?3, ?3)`,
+      VALUES (?1, ?2, 'chs_none', ?3, ?4, '{}', ?5, ?6, 'oauth_client', ?7, ?3, ?3)`,
     newId('ajb'),
     seeded.site,
     at,
@@ -132,6 +133,17 @@ const job = (seeded: SeededSite, at: string, state: string) =>
     state === 'failed' ? 'changed' : null,
     state === 'done' ? 'rel_none' : null,
     seeded.userId,
+  )
+
+const operation = (seeded: SeededSite, created: string) =>
+  run(
+    `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind,
+      actor_user_id, created_at, updated_at)
+      VALUES (?1, ?2, ?1, 'create_changeset', 'h', 'succeeded', 'created', '{}', 'token', ?3, ?4, ?4)`,
+    newId('opn'),
+    seeded.site,
+    seeded.userId,
+    created,
   )
 
 const embedding = (seeded: SeededSite, set: string, ...params: unknown[]) =>
@@ -179,6 +191,16 @@ const CASES: readonly {
   {
     name: 'an unpublish due a millisecond later',
     change: (seeded) => unpublish(seeded, '2026-12-10T12:00:00.001Z'),
+    due: {},
+  },
+  {
+    name: 'a receipt made ninety days and a millisecond ago',
+    change: (seeded) => operation(seeded, '2026-09-11T11:59:59.999Z'),
+    due: { operations: true },
+  },
+  {
+    name: 'a receipt made ninety days ago',
+    change: (seeded) => operation(seeded, '2026-09-11T12:00:00.000Z'),
     due: {},
   },
   {

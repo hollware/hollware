@@ -244,6 +244,13 @@ describe('the journal of what a site publishes', () => {
     ).rejects.toThrow('append-only: a release is never changed')
     await expect(
       db
+        .prepare(
+          `${former}, operation_id = 'opn_01M9PRVZEPNMS2XMNAQMBC5N60' WHERE id = 'rel_back_author'`,
+        )
+        .run(),
+    ).rejects.toThrow('append-only: a release is never changed')
+    await expect(
+      db
         .prepare("UPDATE releases SET created_by = ?1 WHERE id = 'rel_back_author'")
         .bind(author)
         .run(),

@@ -1,0 +1,140 @@
+<script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
+import { useInfiniteQuery, useQuery } from '@pinia/colada'
+import { computed, ref } from 'vue'
+import { formatDateTime, useMessages } from '../i18n/index.ts'
+import type { Output } from '../lib/api.ts'
+import { operation } from '../lib/queries.ts'
+import { api } from '../lib/session.ts'
+import DataTable from './DataTable.vue'
+
+type Row = Output<'list_operations'>['operations'][number] & Record<string, unknown>
+
+const props = defineProps<{ names: ReadonlyMap<string, string | null> }>()
+
+const PAGE = 50
+
+const m = useMessages()
+const columns = computed<TableColumn<Row>[]>(() => [
+  { accessorKey: 'createdAt', header: m.value.activity.columns.when },
+  { id: 'who', header: m.value.activity.columns.who },
+  { accessorKey: 'name', header: m.value.activity.columns.action },
+  { id: 'state', header: m.value.activity.columns.outcome },
+  { id: 'detail', header: '' },
+])
+
+const listQuery = useInfiniteQuery({
+  key: ['op', 'list_operations', { limit: PAGE }],
+  query: ({ pageParam }: { pageParam: string | null }) =>
+    api.call('list_operations', {
+      limit: PAGE,
+      ...(pageParam === null ? {} : { cursor: pageParam }),
+    }),
+  initialPageParam: null as string | null,
+  getNextPageParam: (page: Output<'list_operations'>) => page.nextCursor,
+})
+const rows = computed(
+  () => (listQuery.data.value?.pages.flatMap((page) => page.operations) ?? []) as Row[],
+)
+
+const chosen = ref<string | null>(null)
+const detailOpen = computed({
+  get: () => chosen.value !== null,
+  set: (value: boolean) => {
+    if (!value) chosen.value = null
+  },
+})
+const detailQuery = useQuery(() => ({
+  ...operation('get_operation', { id: chosen.value ?? '' }),
+  enabled: chosen.value !== null,
+}))
+const detail = computed(
+  () =>
+    (detailQuery.data.value?.outcome === 'ok' ? detailQuery.data.value.operation : null) ?? null,
+)
+
+const stateColor = {
+  running: 'info',
+  succeeded: 'success',
+  refused: 'warning',
+  failed: 'error',
+} as const
+const actionLabel = (name: string) =>
+  (m.value.activity.actions as Record<string, string>)[name] ?? name
+const json = (value: unknown) => JSON.stringify(value, null, 2)
+</script>
+
+<template>
+  <section class="space-y-3">
+    <div>
+      <h2 class="text-lg font-semibold">{{ m.activity.operations.title }}</h2>
+      <p class="text-sm text-muted">{{ m.activity.operations.intro }}</p>
+    </div>
+    <DataTable
+      :data="rows"
+      :columns="columns"
+      :empty="m.activity.operations.empty"
+      :loading="listQuery.isLoading.value"
+      :page-size="1000"
+    >
+      <template #createdAt-cell="{ row }">
+        <span class="whitespace-nowrap">{{ formatDateTime(row.original.createdAt) }}</span>
+      </template>
+      <template #who-cell="{ row }">
+        {{ props.names.get(row.original.actor) ?? row.original.actor }}
+      </template>
+      <template #name-cell="{ row }">
+        {{ actionLabel(row.original.name) }}
+      </template>
+      <template #state-cell="{ row }">
+        <UBadge
+          :label="m.activity.operations.states[row.original.state]"
+          :color="stateColor[row.original.state]"
+          variant="subtle"
+        />
+      </template>
+      <template #detail-cell="{ row }">
+        <div class="text-right">
+          <UButton
+            icon="i-lucide-chevron-right"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :aria-label="m.activity.showDetail(actionLabel(row.original.name))"
+            @click="chosen = row.original.id"
+          />
+        </div>
+      </template>
+    </DataTable>
+    <div v-if="listQuery.hasNextPage.value" class="flex justify-center">
+      <UButton
+        :label="m.activity.loadMore"
+        color="neutral"
+        variant="outline"
+        :loading="listQuery.isLoading.value"
+        @click="listQuery.loadNextPage()"
+      />
+    </div>
+    <UModal
+      v-model:open="detailOpen"
+      :title="detail === null ? m.activity.operations.title : actionLabel(detail.name)"
+    >
+      <template #body>
+        <dl v-if="detail !== null" class="space-y-3 text-sm">
+          <div>
+            <dt class="font-semibold">{{ m.activity.operations.key }}</dt>
+            <dd class="font-mono text-xs break-all">{{ detail.key }}</dd>
+          </div>
+          <div>
+            <dt class="font-semibold">{{ m.activity.operations.answer }}</dt>
+            <dd>
+              <pre class="overflow-x-auto font-mono text-xs">{{
+                detail.answer === null ? m.activity.none : json(detail.answer)
+              }}</pre>
+            </dd>
+          </div>
+        </dl>
+      </template>
+    </UModal>
+  </section>
+</template>

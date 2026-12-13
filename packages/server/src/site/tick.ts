@@ -1,6 +1,7 @@
 import { CHUNKER_VERSION, COMARK_VERSION, PIPELINE_VERSION } from '@hollware/core'
 
 import type { D1Like } from '../db/d1.ts'
+import { OPERATION_RETENTION_DAYS } from '../db/operations.ts'
 import { CLAIM_MINUTES } from '../ops/uploads.ts'
 import { RELATED_REFRESH_MS, RELATED_RETRY_MS } from '../semantic/index-entry.ts'
 
@@ -14,6 +15,7 @@ export interface DueWork {
   readonly vectors: boolean
   readonly related: boolean
   readonly activations: boolean
+  readonly operations: boolean
 }
 
 const exists = (query: string) => `SELECT EXISTS (${query}) AS due`
@@ -63,6 +65,9 @@ export async function dueWork(
         ),
       )
       .bind(site, now),
+    db
+      .prepare(exists('SELECT 1 FROM operations WHERE site_id = ?1 AND created_at < ?2'))
+      .bind(site, at(OPERATION_RETENTION_DAYS * 86_400_000)),
   ]
   if (model !== null) {
     statements.push(
@@ -104,6 +109,7 @@ export async function dueWork(
     sections = false,
     outbox = false,
     activations = false,
+    operations = false,
     vectors = false,
     related = false,
   ] = due
@@ -117,5 +123,6 @@ export async function dueWork(
     vectors,
     related,
     activations,
+    operations,
   }
 }

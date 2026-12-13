@@ -147,11 +147,18 @@ describe('a scheduled activation of a ChangeSet', () => {
 
   it('is put live by the cron once its time comes, once, in the name of who scheduled it', async () => {
     const { world, id, site, generation, cron, live, audited } = await scheduled('schedule-cron')
-    await world.approver.activateChangeset({ id, generation, publishAt: AT })
+    const asked = await world.operator.activateChangeset({ id, generation, publishAt: AT })
     world.time.set(AFTER)
 
     const ran = await cron()
     const again = await cron()
+    const pointers = await rows<{ kind: string; operation_id: string | null }>(
+      site,
+      `SELECT 'release' AS kind, operation_id FROM releases WHERE site_id = ?1
+        UNION ALL SELECT 'publication', operation_id FROM publications WHERE site_id = ?1
+          AND created_at = (SELECT max(created_at) FROM publications WHERE site_id = ?1)
+        UNION ALL SELECT 'site', operation_id FROM sites WHERE id = ?1`,
+    )
 
     expect([ran, again]).toEqual([1, 0])
     expect((await world.writer.getChangeset({ id })).changeset?.status).toBe('activated')
@@ -161,6 +168,13 @@ describe('a scheduled activation of a ChangeSet', () => {
       expect.stringContaining('Con tarjeta.'),
     ])
     expect(audited).toEqual([{ action: 'schedule.activate', outcome: 'ok', errorCode: null }])
+    expect([asked.outcome, asked.receipt?.replayed]).toEqual(['scheduled', false])
+    expect(pointers).toEqual([
+      { kind: 'release', operation_id: asked.receipt?.id },
+      { kind: 'release', operation_id: asked.receipt?.id },
+      { kind: 'publication', operation_id: asked.receipt?.id },
+      { kind: 'site', operation_id: null },
+    ])
   })
 
   it('activates once when two crons run together', async () => {
@@ -174,12 +188,6 @@ describe('a scheduled activation of a ChangeSet', () => {
     expect(audited).toEqual([{ action: 'schedule.activate', outcome: 'ok', errorCode: null }])
     expect(await jobsOf(site)).toEqual([{ state: 'done', run_at: AT, failure: null, done: 1 }])
     expect(await releasesOf(site)).toBe('genesis,changeset')
-    expect(
-      await rows<{ n: number }>(
-        site,
-        'SELECT count(*) AS n FROM activation_receipts WHERE site_id = ?1',
-      ),
-    ).toEqual([{ n: 1 }])
   })
 
   it('is blocked at its time by a contract that fails then, as an activation now is', async () => {

@@ -1345,6 +1345,20 @@ export const es: Messages = {
     declared: 'Declarado por el cliente',
     none: 'Ninguno',
     notLoaded: 'No se cargó el registro de actividad',
+    operations: {
+      title: 'Operaciones',
+      intro:
+        'Cada cambio hecho por MCP, el admin o un binding deja un recibo por 90 días: un reintento con su clave lo responde de nuevo.',
+      empty: 'Aún no hay operaciones.',
+      key: 'Clave',
+      answer: 'Respuesta',
+      states: {
+        running: 'en curso',
+        succeeded: 'hecha',
+        refused: 'rechazada',
+        failed: 'fallida',
+      },
+    },
   },
   tokens: {
     never: 'Sin vencimiento',

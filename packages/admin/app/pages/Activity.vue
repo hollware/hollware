@@ -5,6 +5,7 @@ import { useToast } from '@nuxt/ui/composables'
 import { useInfiniteQuery, useQuery } from '@pinia/colada'
 import { computed, ref } from 'vue'
 import DataTable from '../components/DataTable.vue'
+import OperationList from '../components/OperationList.vue'
 import Page from '../components/Page.vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import {
@@ -76,6 +77,7 @@ const failure = computed(() =>
 )
 const peopleQuery = useQuery(admin<{ people: { id: string; name: string | null }[] }>('people'))
 const people = computed(() => peopleQuery.data.value?.people ?? [])
+const names = computed(() => new Map(people.value.map((person) => [person.id, person.name])))
 
 const filtered = computed(
   () => actor.value !== ALL || action.value !== ALL || from.value !== '' || to.value !== '',
@@ -257,6 +259,7 @@ const json = (value: unknown) => JSON.stringify(value, null, 2)
             @click="linesQuery.loadNextPage()"
           />
         </div>
+        <OperationList :names="names" />
       </template>
       <UModal v-model:open="detailOpen" :title="open === null ? '' : actionLabel(open.action)">
         <template #body>

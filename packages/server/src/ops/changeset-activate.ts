@@ -175,7 +175,7 @@ type Prepared =
 
 async function prepare(
   context: OperationContext,
-  input: { readonly id: string; readonly generation: number; readonly key: string },
+  input: { readonly id: string; readonly generation: number },
   at: string,
 ): Promise<Prepared> {
   const site = context.site.key
@@ -245,7 +245,6 @@ async function prepare(
       hash: generation.hash,
       review: last.id,
       baseSeq: approval.base.activationSeq,
-      key: input.key,
       releaseId: newId('rel'),
       genesisId: newId('rel'),
       actor: actorOf(context),
@@ -277,29 +276,9 @@ export const activateChangeset: OperationHandler<'activate_changeset'> = async (
     input.publishAt !== undefined && Date.parse(input.publishAt) > context.clock.now().getTime()
       ? new Date(input.publishAt).toISOString()
       : null
-  const key = input.idempotencyKey ?? `${input.id}:${input.generation}`
-  const answered = async (
-    release: { id: string; seq: number; previousId: string | null },
-    drafts: readonly string[],
-    replayed: boolean,
-  ) => {
-    const changeset = await context.store.findChangeset(site, input.id)
-    return {
-      outcome: 'activated' as const,
-      ...(changeset === null ? {} : { changeset }),
-      release,
-      replacedDrafts: [...drafts],
-      replayed,
-    }
-  }
-  const prior = await context.store.activationOf(site, key)
-  if (prior !== null) {
-    if (prior.changeset !== input.id) return { outcome: 'conflict' }
-    return answered(prior.release, prior.replacedDrafts, true)
-  }
   const prepared = await prepare(
     context,
-    { id: input.id, generation: input.generation, key },
+    { id: input.id, generation: input.generation },
     runAt ?? context.clock.now().toISOString(),
   )
   if ('answer' in prepared) return prepared.answer
@@ -309,7 +288,6 @@ export const activateChangeset: OperationHandler<'activate_changeset'> = async (
       id: newId('ajb'),
       runAt,
       changeset: input.id,
-      key,
       actor: write.actor,
       intention: {
         generation: write.generation,
@@ -322,8 +300,14 @@ export const activateChangeset: OperationHandler<'activate_changeset'> = async (
   }
   const written = await context.store.activateChangeset(site, write)
   if (written.outcome !== 'activated') return { outcome: written.outcome, changeset }
-  if (!written.replayed) notifyOf(context, write)
-  return answered(written.release, written.replacedDrafts, written.replayed)
+  notifyOf(context, write)
+  const activated = await context.store.findChangeset(site, input.id)
+  return {
+    outcome: 'activated',
+    ...(activated === null ? {} : { changeset: activated }),
+    release: written.release,
+    replacedDrafts: [...written.replacedDrafts],
+  }
 }
 
 export async function runScheduledActivation(
@@ -337,7 +321,7 @@ export async function runScheduledActivation(
   const site = context.site.key
   const prepared = await prepare(
     context,
-    { id: job.changeset, generation: job.intention.generation, key: job.key },
+    { id: job.changeset, generation: job.intention.generation },
     context.clock.now().toISOString(),
   )
   let failure: string
@@ -346,8 +330,8 @@ export async function runScheduledActivation(
   } else {
     const written = await context.store.activateChangeset(site, { ...prepared.write, job: job.id })
     if (written.outcome === 'activated') {
-      if (!written.replayed) notifyOf(context, prepared.write)
-      return { release: written.release.id, failure: null, ran: !written.replayed }
+      notifyOf(context, prepared.write)
+      return { release: written.release.id, failure: null, ran: true }
     }
     failure = written.outcome
   }

@@ -6,11 +6,22 @@ import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { Actor, NewRevision, StoredSection } from '../ports.ts'
 import { chunk, rowsPerStatement } from './chunks.ts'
 import type { Db } from './d1.ts'
-import { entries, publications, revisions, revisionSections, revisionTags } from './site-schema.ts'
+import {
+  entries,
+  publications,
+  revisions,
+  revisionSections,
+  revisionTags,
+  sites,
+} from './site-schema.ts'
 
 export type RevisionRow = typeof revisions.$inferSelect
 
-export type PublicationRow = typeof publications.$inferSelect
+export type PublicationRow = Omit<typeof publications.$inferSelect, 'operationId'> & {
+  readonly operationId: SQL
+}
+
+export const currentOperation: SQL = sql`(select ${sites.operationId} from ${sites})`
 
 export function actorColumns(actor: Actor) {
   return {
@@ -78,6 +89,7 @@ export function publicationRow(input: {
     ...actorColumns(input.actor),
     createdAt: input.now,
     updatedAt: input.now,
+    operationId: currentOperation,
   }
 }
 

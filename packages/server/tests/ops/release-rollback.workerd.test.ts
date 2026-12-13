@@ -237,27 +237,35 @@ describe('the rollback of a release', () => {
     const seen = await world.base()
     const same = await Promise.all(
       Array.from({ length: 20 }, () =>
-        world.approver.rollbackRelease({ id: first.release, seen, idempotencyKey: 'same' }),
+        world.operator.rollbackRelease({ id: first.release, seen, idempotencyKey: 'same' }),
       ),
     )
     await publishNow('envios', 'Por barco.')
-    const [one, two] = await Promise.all([
-      world.approver.rollbackRelease({
+    const mixed = await Promise.allSettled([
+      world.operator.rollbackRelease({
         id: first.release,
         seen: await world.base(),
         idempotencyKey: 'mixed',
       }),
-      world.approver.rollbackRelease({
+      world.operator.rollbackRelease({
         id: second.release,
         seen: await world.base(),
         idempotencyKey: 'mixed',
       }),
     ])
 
-    expect(same.filter(({ replayed }) => replayed === false)).toHaveLength(1)
-    expect(same.filter(({ replayed }) => replayed === true)).toHaveLength(19)
+    expect(same.filter(({ receipt }) => receipt?.replayed === false)).toHaveLength(1)
+    expect(same.filter(({ receipt }) => receipt?.replayed === true)).toHaveLength(19)
     expect(new Set(same.map(({ release }) => release?.id)).size).toBe(1)
-    expect([one.outcome, two.outcome].toSorted()).toEqual(['conflict', 'rolled_back'])
+    expect(
+      mixed
+        .map((settled) =>
+          settled.status === 'fulfilled'
+            ? settled.value.outcome
+            : String(Reflect.get(Object(settled.reason), 'code')),
+        )
+        .toSorted(),
+    ).toEqual(['conflict', 'rolled_back'])
   })
 
   it('answers a retry with the same key as the rollback it made, replayed, and refuses that key for another release', async () => {
@@ -265,28 +273,35 @@ describe('the rollback of a release', () => {
     const second = await goLive('Con efectivo.')
     await publishNow('envios', 'Por avión.')
 
-    const made = await world.approver.rollbackRelease({
+    const seen = await world.base()
+    const made = await world.operator.rollbackRelease({
       id: first.release,
-      seen: await world.base(),
+      seen,
       idempotencyKey: 'k',
     })
-    const retried = await world.approver.rollbackRelease({
+    const retried = await world.operator.rollbackRelease({
       id: first.release,
-      seen: await world.base(),
+      seen,
       idempotencyKey: 'k',
     })
-    const other = await world.approver.rollbackRelease({
+    const other = world.operator.rollbackRelease({
       id: second.release,
       seen: await world.base(),
       idempotencyKey: 'k',
     })
 
-    expect([made.replayed, retried.replayed, retried.release?.id]).toEqual([
+    expect([made.receipt?.replayed, retried.receipt?.replayed, retried.release?.id]).toEqual([
       false,
       true,
       made.release?.id,
     ])
-    expect(other).toEqual({ outcome: 'conflict' })
+    await expect(other).rejects.toMatchObject({ code: 'conflict' })
+    expect(
+      await rows(
+        world.tenant.key,
+        "SELECT operation_id FROM releases WHERE site_id = ?1 AND kind = 'rollback'",
+      ),
+    ).toEqual([{ operation_id: made.receipt?.id }])
   })
 
   it('is only for a person of the admin, and voids an approval made before it', async () => {
@@ -326,7 +341,7 @@ describe('the rollback of a release', () => {
     await at(envios.id, 'pagos')
     await at(pagos.id, 'envios')
 
-    const answer = await world.approver.rollbackRelease({
+    const answer = await world.operator.rollbackRelease({
       id: second.release,
       seen: await world.base(),
     })
@@ -346,6 +361,20 @@ describe('the rollback of a release', () => {
       ['entry', 'pagos', 'pagos'],
       ['entry', 'envios', 'envios'],
       ['entry', 'devoluciones', 'devoluciones'],
+    ])
+    expect(
+      await rows(
+        world.tenant.key,
+        `SELECT subject, before IS NULL AS born, after IS NULL AS gone FROM production_changes
+          WHERE site_id = ?1 AND operation_id = '${answer.receipt?.id ?? ''}' ORDER BY seq`,
+      ),
+    ).toEqual([
+      { subject: 'redirect', born: 0, gone: 1 },
+      { subject: 'redirect', born: 0, gone: 1 },
+      { subject: 'redirect', born: 1, gone: 0 },
+      { subject: 'entry', born: 0, gone: 0 },
+      { subject: 'entry', born: 0, gone: 0 },
+      { subject: 'entry', born: 0, gone: 0 },
     ])
     const pages = [
       await world.writer.getRelease({ id: answer.release?.id ?? '', limit: 4 }),

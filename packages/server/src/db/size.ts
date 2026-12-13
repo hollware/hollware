@@ -9,7 +9,7 @@ export function utf8Bytes(text: string): number {
 
 const INTEGER_BYTES = 8
 
-export type RowValues = Readonly<Record<string, string | number | null>>
+export type RowValues = Readonly<Record<string, unknown>>
 
 export function rowBytes(row: RowValues): number {
   let bytes = 0

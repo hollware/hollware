@@ -1,7 +1,7 @@
 import { HollwareError } from '@hollware/core'
 
 import { createSiteStore, type SiteContent } from '../db/store.ts'
-import type { Clock } from '../ports.ts'
+import type { Clock, OperationStamp } from '../ports.ts'
 import type { Answer, SiteStore } from './object.ts'
 
 const METHODS = Object.keys(
@@ -25,6 +25,7 @@ function valueOf(answer: Answer): unknown {
 export function remoteSiteStore(
   namespace: DurableObjectNamespace<SiteStore>,
   clock: Clock = { now: () => new Date() },
+  operation?: OperationStamp,
 ): SiteContent {
   const call =
     (method: string) =>
@@ -32,7 +33,7 @@ export function remoteSiteStore(
       valueOf(
         await namespace
           .get(namespace.idFromName(site))
-          .call(method, [site, ...rest], clock.now().toISOString()),
+          .call(method, [site, ...rest], clock.now().toISOString(), operation),
       )
   const lookup = (site: string, changeset?: string | null) => ({
     lookupMany: (...rest: unknown[]) => call('lookup.lookupMany')(site, changeset ?? null, ...rest),

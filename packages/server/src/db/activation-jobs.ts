@@ -8,7 +8,7 @@ import type {
 } from '../ports.ts'
 import type { Db } from './d1.ts'
 import { activationJobs } from './site-schema.ts'
-import { actorColumns } from './statements.ts'
+import { actorColumns, currentOperation } from './statements.ts'
 
 const scheduledOf = (site: string, changeset: string) =>
   and(
@@ -27,7 +27,6 @@ export async function scheduleActivation(
     readonly id: string
     readonly runAt: string
     readonly changeset: string
-    readonly key: string
     readonly actor: Actor
     readonly intention: ActivationIntention
   },
@@ -42,13 +41,13 @@ export async function scheduleActivation(
       id: job.id,
       siteId: site,
       changesetId: job.changeset,
-      key: job.key,
       runAt: job.runAt,
       state: 'scheduled',
       write: JSON.stringify(job.intention),
       ...actorColumns(job.actor),
       createdAt: now,
       updatedAt: now,
+      operationId: currentOperation,
     }),
   ])
   return { id: job.id, runAt: job.runAt }
@@ -129,7 +128,6 @@ export async function dueActivations(
   return jobs.map((job) => ({
     id: job.id,
     changeset: job.changesetId,
-    key: job.key,
     runAt: job.runAt,
     actor: actorOf(job),
     intention: intentionOf(job.write),

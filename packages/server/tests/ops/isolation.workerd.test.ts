@@ -642,6 +642,33 @@ const STRANGER: {
       base: { releaseId: null, activationSeq: 0 },
     })
   },
+  get_operation: async (pair) => {
+    const made = await run(
+      spec('create_changeset'),
+      { title: 'Theirs', idempotencyKey: 'theirs' },
+      { ...pair.ports.other, receipts: true },
+    )
+
+    expect(
+      await Promise.all([
+        run(spec('get_operation'), { key: 'theirs' }, pair.ports.caller),
+        run(spec('get_operation'), { id: made.receipt?.id ?? '' }, pair.ports.caller),
+      ]),
+    ).toEqual([{ outcome: 'not_found' }, { outcome: 'not_found' }])
+  },
+  list_operations: async (pair) => {
+    await run(
+      spec('create_changeset'),
+      { title: 'Theirs' },
+      { ...pair.ports.other, receipts: true },
+    )
+
+    expect(await run(spec('list_operations'), {}, pair.ports.caller)).toEqual({
+      outcome: 'ok',
+      operations: [],
+      nextCursor: null,
+    })
+  },
   get_release: async (pair) => {
     const theirs = await theirRelease(pair)
 

@@ -19,6 +19,7 @@ import { getTranslations } from './get-translations.ts'
 import { getRevision, listRevisions, restoreRevision } from './history.ts'
 import { listEntries } from './list-entries.ts'
 import { moveEntry } from './move.ts'
+import { getOperation, listOperations } from './operations.ts'
 import { listRedirects } from './redirects.ts'
 import { scheduleUnpublish } from './schedule-unpublish.ts'
 import { search } from './search.ts'
@@ -69,6 +70,7 @@ export const handlers = defineHandlers({
   get_changeset: getChangeset,
   update_asset: updateAsset,
   get_entry: getEntry,
+  get_operation: getOperation,
   get_review: getReview,
   get_revision: getRevision,
   get_structure: getStructure,
@@ -77,6 +79,7 @@ export const handlers = defineHandlers({
   list_backups: listBackups,
   list_changesets: listChangesets,
   list_entries: listEntries,
+  list_operations: listOperations,
   list_redirects: listRedirects,
   schedule_unpublish: scheduleUnpublish,
   search,

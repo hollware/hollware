@@ -61,6 +61,7 @@ const TABLES = [
       'actor_user_id',
       'actor_token_id',
       'actor_meta',
+      'operation_id',
       'created_at',
     ],
     uniqueKeys: ['id', 'id, site_id'],
@@ -304,11 +305,19 @@ describe('append-only tables', () => {
         .prepare(`UPDATE audit_log SET ${actor}, ip_hash = NULL, detail = '{}' WHERE id = ?1`)
         .bind(line.actor),
     )
+    const operation = await attempt(
+      db
+        .prepare(
+          `UPDATE publications SET ${actor}, operation_id = 'opn_01M9PRVZEPNMS2XMNAQMBC5N60' WHERE id = ?1`,
+        )
+        .bind(ids.publications),
+    )
     const open = await changes((anonymize) => anonymize)
 
     expect(closed).toEqual(refused)
     expect(more).toEqual(refused)
     expect(detail).toBe('append-only: a line of the activity log never changes')
+    expect(operation).toBe('append-only: a publication never changes')
     expect(open).toEqual(rows.map(() => 'ok'))
     expect(
       await db

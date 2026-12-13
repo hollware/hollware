@@ -87,6 +87,13 @@ describe('the purge of an entry', () => {
           "INSERT INTO unpublishes (id, site_id, entry_id, unpublish_at, actor_kind, actor_user_id, actor_token_id, actor_meta, created_at, updated_at) VALUES ('unp_purge', ?1, ?2, ?3, 'user', ?4, NULL, NULL, ?3, ?3)",
         )
         .bind(site, post.id, NOW, user),
+      ...[post.id, kept.id].map((entry, index) =>
+        content
+          .prepare(
+            "INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind, actor_user_id, created_at, updated_at) VALUES (?1, ?2, ?1, 'publish', 'h', 'succeeded', 'published', json_object('entry', json_object('id', ?3)), 'user', ?4, ?5, ?5)",
+          )
+          .bind(`opn_01M9PRVZEPNMS2XMNAQMBC5N6${index}`, site, entry, user, NOW),
+      ),
     ])
     const count = async (table: string, entry: string) =>
       (
@@ -144,6 +151,7 @@ describe('the purge of an entry', () => {
                 (SELECT count(*) FROM revision_sections WHERE revision_id IN (SELECT value FROM json_each(?2))) AS sections,
                 (SELECT count(*) FROM review_comments WHERE site_id = ?3 AND body = 'A comment to purge.') AS comments,
                 (SELECT count(*) FROM deliveries WHERE id = 'dlv_purge') AS deliveries,
+                (SELECT group_concat(id) FROM operations WHERE site_id = ?3) AS operations,
                 (SELECT purged_by FROM entry_purges WHERE site_id = ?3 AND entry_id = ?1) AS purgedBy`,
         )
         .bind(post.id, JSON.stringify(revisionIds), site)
@@ -154,6 +162,7 @@ describe('the purge of an entry', () => {
       sections: 0,
       comments: 0,
       deliveries: 0,
+      operations: 'opn_01M9PRVZEPNMS2XMNAQMBC5N61',
       purgedBy: world.tenant.userId,
     })
     expect(await count('revisions', kept.id)).toBe(1)

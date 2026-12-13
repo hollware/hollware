@@ -20,6 +20,7 @@ export const sites = sqliteTable('sites', {
   releaseId: text('release_id'),
   deletedAt: text('deleted_at'),
   ...timestamps(),
+  operationId: text('operation_id'),
 })
 
 export const entries = sqliteTable(
@@ -198,6 +199,7 @@ export const publications = sqliteTable(
     actorTokenId: text('actor_token_id'),
     actorMeta: text('actor_meta'),
     ...timestamps(),
+    operationId: text('operation_id'),
   },
   (t) => [
     unique('publications_id_site').on(t.id, t.siteId),
@@ -484,6 +486,7 @@ export const productionChanges = sqliteTable(
     before: text('before'),
     after: text('after'),
     ...timestamps(),
+    operationId: text('operation_id'),
   },
   (t) => [
     unique('production_changes_id_site').on(t.id, t.siteId),
@@ -518,12 +521,11 @@ export const releases = sqliteTable(
     ...timestamps(),
     baseSeq: integer('base_seq'),
     targetId: text('target_id'),
-    key: text('key'),
+    operationId: text('operation_id'),
   },
   (t) => [
     unique('releases_id_site').on(t.id, t.siteId),
     index('releases_seq').on(t.siteId, t.seq),
-    uniqueIndex('releases_key').on(t.siteId, t.key),
     foreignKey({ name: 'releases_site', columns: [t.siteId], foreignColumns: [sites.id] }),
     check('releases_kind', sql`${t.kind} IN ('genesis', 'changeset', 'rollback')`),
     check(
@@ -537,36 +539,12 @@ export const releases = sqliteTable(
   ],
 )
 
-export const activationReceipts = sqliteTable(
-  'activation_receipts',
-  {
-    id: id('arc'),
-    siteId: siteId(),
-    key: text('key').notNull(),
-    changesetId: text('changeset_id').notNull(),
-    releaseId: text('release_id').notNull(),
-    replacedDrafts: text('replaced_drafts').notNull(),
-    ...timestamps(),
-  },
-  (t) => [
-    unique('activation_receipts_id_site').on(t.id, t.siteId),
-    unique('activation_receipts_key').on(t.siteId, t.key),
-    foreignKey({
-      name: 'activation_receipts_site',
-      columns: [t.siteId],
-      foreignColumns: [sites.id],
-    }),
-    check('activation_receipts_json', sql`json_valid(${t.replacedDrafts})`),
-  ],
-)
-
 export const activationJobs = sqliteTable(
   'activation_jobs',
   {
     id: id('ajb'),
     siteId: siteId(),
     changesetId: text('changeset_id').notNull(),
-    key: text('key').notNull(),
     runAt: text('run_at').notNull(),
     state: text('state').notNull(),
     write: text('write').notNull(),
@@ -577,6 +555,7 @@ export const activationJobs = sqliteTable(
     actorTokenId: text('actor_token_id'),
     actorMeta: text('actor_meta'),
     ...timestamps(),
+    operationId: text('operation_id'),
   },
   (t) => [
     unique('activation_jobs_id_site').on(t.id, t.siteId),
@@ -885,5 +864,40 @@ export const reviewAgentRuns = sqliteTable(
       foreignColumns: [reviews.id, reviews.siteId],
     }),
     check('review_agent_runs_status', sql`${t.status} IN ('queued', 'commented', 'failed')`),
+  ],
+)
+
+export const operations = sqliteTable(
+  'operations',
+  {
+    id: id('opn'),
+    siteId: siteId(),
+    key: text('key').notNull(),
+    name: text('name').notNull(),
+    argsHash: text('args_hash').notNull(),
+    state: text('state').notNull(),
+    outcome: text('outcome'),
+    result: text('result'),
+    actorKind: text('actor_kind').notNull(),
+    actorUserId: text('actor_user_id').notNull(),
+    actorTokenId: text('actor_token_id'),
+    actorMeta: text('actor_meta'),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('operations_id_site').on(t.id, t.siteId),
+    unique('operations_key').on(t.siteId, t.key),
+    index('operations_created').on(t.siteId, t.createdAt),
+    foreignKey({ name: 'operations_site', columns: [t.siteId], foreignColumns: [sites.id] }),
+    check('operations_state', sql`${t.state} IN ('running', 'succeeded', 'refused', 'failed')`),
+    check(
+      'operations_settled',
+      sql`(${t.state} = 'running') = (${t.result} IS NULL) AND (${t.result} IS NULL) = (${t.outcome} IS NULL)`,
+    ),
+    check('operations_actor_kind', sql`${t.actorKind} IN ('token', 'user', 'oauth_client')`),
+    check(
+      'operations_json',
+      sql`(${t.result} IS NULL OR json_valid(${t.result})) AND (${t.actorMeta} IS NULL OR json_valid(${t.actorMeta}))`,
+    ),
   ],
 )

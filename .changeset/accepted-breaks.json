@@ -1,6 +1,6 @@
 {
   "against": "@hollware/core@1.15.0",
-  "reason": "Only the maintainer runs Hollware and takes these breaks in 1.16.0: the preview token of one entry is gone, and a preview opens with the ticket of a link for a session, over the binding or HTTP; and the content of every site lives in its SiteStore alone, so hollware move-site is gone: a deployment moves its sites with 1.15.x first.",
+  "reason": "Only the maintainer runs Hollware and takes these breaks in 1.16.0: the preview token of one entry is gone, and a preview opens with the ticket of a link for a session, over the binding or HTTP; and the content of every site lives in its SiteStore alone, so hollware move-site is gone: a deployment moves its sites with 1.15.x first; and a retry of activate_changeset or rollback_release answers from the receipt of its operation, whose receipt.replayed replaces their own replayed.",
   "breaks": [
     "cli move-site: the command is gone",
     "rpc getEntry: its signature changed, from getEntry( site: string, collection: string, slug: string, locale: string, options?: { readonly formats?: readonly ('markdown' | 'document' | 'html')[] readonly related?: boolean readonly references?: boolean readonly preview?: string }): Promise<Output<typeof getEntry>> to getEntry( site: string, collection: string, slug: string, locale: string, options?: { readonly formats?: readonly ('markdown' | 'document' | 'html')[] readonly related?: boolean readonly references?: boolean }): Promise<Output<typeof getEntry>>",
@@ -22,6 +22,9 @@
     "exports @hollware/react . previewRedirect: is gone",
     "exports @hollware/vue . PREVIEW_COOKIE: is gone",
     "exports @hollware/vue . previewCookieClear: is gone",
-    "exports @hollware/vue . previewRedirect: is gone"
+    "exports @hollware/vue . previewRedirect: is gone",
+    "mcp activate_changeset output.replayed: is no longer sent",
+    "mcp rollback_release output.replayed: is no longer sent",
+    "exports @hollware/server . StoredActivation: is gone"
   ]
 }

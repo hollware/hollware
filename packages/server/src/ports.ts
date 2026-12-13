@@ -25,6 +25,39 @@ export type CandidateView = { readonly changeset: string } | { readonly entry: s
  */
 export type View = 'head' | 'published' | CandidateView
 
+export interface OperationStamp {
+  readonly id: string
+  readonly key: string
+  readonly name: string
+  readonly argsHash: string
+  readonly actor: Actor
+  readonly at: string
+}
+
+export type OperationState = 'running' | 'succeeded' | 'refused' | 'failed'
+
+export interface SettledOperation extends OperationStamp {
+  readonly state: Exclude<OperationState, 'running'>
+  readonly outcome: string
+  readonly result: Readonly<Record<string, unknown>>
+}
+
+export interface OperationRecord {
+  readonly id: string
+  readonly key: string
+  readonly name: string
+  readonly argsHash: string
+  readonly state: OperationState
+  readonly outcome: string | null
+  readonly actorUserId: string
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
+export interface StoredOperation extends OperationRecord {
+  readonly result: Readonly<Record<string, unknown>> | null
+}
+
 /** Who wrote a revision or a publication. */
 export interface Actor {
   readonly kind: 'token' | 'user' | 'oauth_client'
@@ -446,7 +479,6 @@ export interface ActivationWrite {
   readonly hash: string
   readonly review: string
   readonly baseSeq: number
-  readonly key: string
   readonly releaseId: string
   readonly genesisId: string
   readonly actor: Actor
@@ -475,7 +507,6 @@ export interface ActivationIntention {
 export interface DueActivation {
   readonly id: string
   readonly changeset: string
-  readonly key: string
   readonly runAt: string
   readonly actor: Actor
   readonly intention: ActivationIntention
@@ -503,7 +534,6 @@ export type ActivationAnswer =
       readonly outcome: 'activated'
       readonly release: StoredRelease
       readonly replacedDrafts: readonly string[]
-      readonly replayed: boolean
     }
   | { readonly outcome: 'not_open' | 'conflict' | 'taken' }
 
@@ -579,7 +609,6 @@ export interface RollbackPlan {
 /** A rollback, written whole or not at all. */
 export interface RollbackWrite {
   readonly target: string
-  readonly key: string
   readonly releaseId: string
   readonly base: ProductionBase
   readonly actor: Actor
@@ -596,17 +625,9 @@ export interface RollbackWrite {
 export type RollbackAnswer =
   | {
       readonly outcome: 'rolled_back'
-      readonly release: StoredRelease & { readonly targetId: string }
-      readonly replayed: boolean
+      readonly release: StoredRelease
     }
   | { readonly outcome: 'conflict' | 'taken' }
-
-/** What an idempotency key activated. */
-export interface StoredActivation {
-  readonly changeset: string
-  readonly release: StoredRelease
-  readonly replacedDrafts: readonly string[]
-}
 
 export interface NotOpen {
   readonly outcome: 'not_open'
@@ -695,6 +716,26 @@ export interface InTrash {
  * not there until it is restored. Only `listEntries` with `trashed` reads the trash.
  */
 export interface ContentStore {
+  /**
+   * The same store, whose writes carry an operation: the first batch that writes inserts its
+   * receipt, running, and every publication, release and change of production it makes points to it.
+   */
+  within(operation: OperationStamp): ContentStore
+  /** The receipt of an operation, by its id or its key, or `null`. */
+  findOperation(
+    site: string,
+    ref: { readonly id: string } | { readonly key: string },
+  ): Promise<StoredOperation | null>
+  /** A page of the receipts, newest first, after the cursor (the id of the last one) and of one name. */
+  listOperations(
+    site: string,
+    query: { readonly limit: number; readonly cursor: string | null; readonly name: string | null },
+  ): Promise<OperationRecord[]>
+  /**
+   * Writes what an operation answered on its receipt, which it inserts when no write did; it
+   * throws when another operation holds the key and runs or succeeded.
+   */
+  settleOperation(site: string, settled: SettledOperation): Promise<void>
   /** The entry with that collection, locale and slug, in the given view, or `null`. */
   findEntry(site: string, ref: EntryRef, view: View): Promise<EntryView | null>
   /** The entry with that id, in the given view, or `null`. */
@@ -981,13 +1022,6 @@ export interface ContentStore {
    * at the base it was planned on.
    */
   rollbackRelease(site: string, write: RollbackWrite): Promise<RollbackAnswer>
-  /** The rollback an idempotency key names, or `null`. */
-  rollbackOf(
-    site: string,
-    key: string,
-  ): Promise<(StoredRelease & { readonly targetId: string }) | null>
-  /** The activation an idempotency key names, or `null`. */
-  activationOf(site: string, key: string): Promise<StoredActivation | null>
   /**
    * Keeps what a person approved, to plan and check again at its time with the actor that
    * scheduled it; it replaces the one the ChangeSet had scheduled.
@@ -998,7 +1032,6 @@ export interface ContentStore {
       readonly id: string
       readonly runAt: string
       readonly changeset: string
-      readonly key: string
       readonly actor: Actor
       readonly intention: ActivationIntention
     },

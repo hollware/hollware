@@ -50,6 +50,11 @@ export interface OperationContext {
   readonly backups?: Backups | null
   /** The links that open a ChangeSet's candidate; absent or `null` without `HOLLWARE_SECRET`. */
   readonly previews?: PreviewGrants | null
+  /**
+   * Whether every change leaves its receipt in the site, under its idempotency key: set by the
+   * gateway and HollwareOps; absent where an adapter is tested without a site.
+   */
+  readonly receipts?: boolean
 }
 
 /** The handler of one operation: its parsed input in, its output out. */

@@ -45,12 +45,16 @@ import {
   unpublish as unpublishSpec,
   updateDraft as updateDraftSpec,
   validate as validateSpec,
+  getOperation as getOperationSpec,
+  listOperations as listOperationsSpec,
+  OPERATIONS,
   type ResolvedSite,
   type Scope,
 } from '@hollware/core'
 import * as z from 'zod'
 import type { Principal } from '../../src/auth/types.ts'
 import { handlers } from '../../src/ops/index.ts'
+import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import type { Clock, ContentStore, View } from '../../src/ports.ts'
 import { seedOwner, siteKey } from '../db/support.ts'
@@ -199,6 +203,7 @@ export interface ContextOptions {
   readonly principal?: Principal
   readonly client?: Readonly<Record<string, unknown>> | null
   readonly requestId?: string
+  readonly receipts?: boolean
 }
 
 export function contextFor(
@@ -220,6 +225,7 @@ export function contextFor(
     clock: options.clock,
     client: options.client ?? null,
     requestId: options.requestId ?? 'req_test_1',
+    ...(options.receipts === undefined ? {} : { receipts: options.receipts }),
   }
 }
 
@@ -237,7 +243,13 @@ async function call<Input extends z.ZodType, Output extends z.ZodType>(
   raw: z.input<Input>,
   context: OperationContext,
 ): Promise<z.output<Output>> {
-  const answer = await handler(spec.input.parse(raw), context)
+  const operation = OPERATIONS.find((one) => one.name === spec.name)
+  if (operation === undefined) throw new Error(`There is no operation ${spec.name}`)
+  const parsed = spec.input.parse(raw)
+  if (context.receipts === true) {
+    return spec.output.parse(await invoke(handlers, operation, parsed, context))
+  }
+  const answer = await handler(parsed, context)
   const checked = spec.output.safeParse(answer)
   if (!checked.success) {
     throw new Error(
@@ -326,6 +338,10 @@ export function agent(context: OperationContext) {
       call(updateDraftSpec, handlers.update_draft, input, context),
     validate: (input: z.input<typeof validateSpec.input>) =>
       call(validateSpec, handlers.validate, input, context),
+    getOperation: (input: z.input<typeof getOperationSpec.input>) =>
+      call(getOperationSpec, handlers.get_operation, input, context),
+    listOperations: (input: z.input<typeof listOperationsSpec.input> = {}) =>
+      call(listOperationsSpec, handlers.list_operations, input, context),
   }
 }
 
@@ -361,6 +377,7 @@ function touched(method: string): never {
 }
 
 export const UNTOUCHED: ContentStore = {
+  within: () => touched('within'),
   findEntry: () => touched('findEntry'),
   findEntryById: () => touched('findEntryById'),
   listEntries: () => touched('listEntries'),
@@ -387,12 +404,13 @@ export const UNTOUCHED: ContentStore = {
   productionBase: () => touched('productionBase'),
   abandonChangeset: () => touched('abandonChangeset'),
   activateChangeset: () => touched('activateChangeset'),
-  activationOf: () => touched('activationOf'),
+  findOperation: () => touched('findOperation'),
+  listOperations: () => touched('listOperations'),
+  settleOperation: () => touched('settleOperation'),
   listReleases: () => touched('listReleases'),
   findRelease: () => touched('findRelease'),
   rollbackPlan: () => touched('rollbackPlan'),
   rollbackRelease: () => touched('rollbackRelease'),
-  rollbackOf: () => touched('rollbackOf'),
   scheduleActivation: () => touched('scheduleActivation'),
   cancelActivation: () => touched('cancelActivation'),
   scheduledActivation: () => touched('scheduledActivation'),

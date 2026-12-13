@@ -55,6 +55,7 @@ const unused = (): never => {
 }
 
 export const STORE: ContentStore = {
+  within: unused,
   findEntry: unused,
   findEntryById: unused,
   listEntries: unused,
@@ -81,12 +82,13 @@ export const STORE: ContentStore = {
   productionBase: unused,
   abandonChangeset: unused,
   activateChangeset: unused,
-  activationOf: unused,
+  findOperation: unused,
+  listOperations: unused,
+  settleOperation: unused,
   listReleases: unused,
   findRelease: unused,
   rollbackPlan: unused,
   rollbackRelease: unused,
-  rollbackOf: unused,
   scheduleActivation: unused,
   cancelActivation: unused,
   scheduledActivation: unused,
@@ -386,6 +388,17 @@ const RELEASE = {
   createdBy: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
   createdAt: '2026-12-11T10:05:00.000Z',
   current: true,
+} as const
+
+const OPERATION = {
+  id: 'opn_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+  key: 'launch',
+  name: 'activate_changeset',
+  state: 'succeeded',
+  outcome: 'activated',
+  actor: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+  createdAt: '2026-12-13T10:00:00.000Z',
+  updatedAt: '2026-12-13T10:00:01.000Z',
 } as const
 
 export const CANNED: Canned = {
@@ -704,6 +717,16 @@ export const CANNED: Canned = {
       nextCursor: null,
     },
   },
+  get_operation: {
+    ok: {
+      outcome: 'ok',
+      operation: { ...OPERATION, answer: { outcome: 'activated' } },
+    },
+    not_found: { outcome: 'not_found' },
+  },
+  list_operations: {
+    ok: { outcome: 'ok', operations: [OPERATION], nextCursor: null },
+  },
   get_release: {
     ok: {
       outcome: 'ok',
@@ -735,7 +758,6 @@ export const CANNED: Canned = {
         previousId: RELEASE.id,
       },
       restored: ['ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW'],
-      replayed: false,
     },
     unchanged: { outcome: 'unchanged' },
     not_found: { outcome: 'not_found' },
@@ -768,7 +790,6 @@ export const CANNED: Canned = {
         previousId: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VA',
       },
       replacedDrafts: [],
-      replayed: false,
     },
     scheduled: {
       outcome: 'scheduled',
@@ -962,6 +983,8 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     activate_changeset: { id: CHANGESET_ID, generation: 3 },
     list_releases: {},
     get_release: { id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX' },
+    get_operation: { key: 'launch' },
+    list_operations: {},
     rollback_release: {
       id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
       seen: { releaseId: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX', activationSeq: 4 },
@@ -1163,6 +1186,16 @@ export function fakeHandlers(
       'list_releases',
       overrides.list_releases ??
         (async () => pick(CANNED.list_releases, outcomes.list_releases ?? 'ok')),
+    ),
+    get_operation: record(
+      'get_operation',
+      overrides.get_operation ??
+        (async () => pick(CANNED.get_operation, outcomes.get_operation ?? 'ok')),
+    ),
+    list_operations: record(
+      'list_operations',
+      overrides.list_operations ??
+        (async () => pick(CANNED.list_operations, outcomes.list_operations ?? 'ok')),
     ),
     get_release: record(
       'get_release',

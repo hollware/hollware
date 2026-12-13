@@ -1,11 +1,17 @@
-import type { Clock, ContentStore, StoredReview, StoredReviewComment } from '../ports.ts'
+import type {
+  Clock,
+  ContentStore,
+  OperationStamp,
+  StoredReview,
+  StoredReviewComment,
+} from '../ports.ts'
 import { connect, type D1Like } from './d1.ts'
 import { People } from './people.ts'
 import * as reads from './reads.ts'
 
 type ReviewRequest = Parameters<ContentStore['requestReview']>[1]
 
-export type SiteContent = Omit<ContentStore, 'requestReview'> & {
+export type SiteContent = Omit<ContentStore, 'requestReview' | 'within'> & {
   requestReview(
     site: string,
     write: ReviewRequest & { readonly requesterName: string | null },
@@ -13,6 +19,8 @@ export type SiteContent = Omit<ContentStore, 'requestReview'> & {
 }
 
 const editorial = () => import('./editorial.ts')
+
+const receipts = () => import('./operations.ts')
 
 const systemClock: Clock = { now: () => new Date() }
 
@@ -90,8 +98,6 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await editorial()).changesets.abandonChangeset(database, clock, site, id),
     activateChangeset: async (site, write) =>
       (await editorial()).activations.activateChangeset(database, clock, site, write),
-    activationOf: async (site, key) =>
-      (await editorial()).activations.activationOf(database, site, key),
     listReleases: async (site, query) =>
       (await editorial()).releases.listReleases(database, site, query),
     findRelease: async (site, id) => (await editorial()).releases.findRelease(database, site, id),
@@ -99,7 +105,6 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await editorial()).releases.rollbackPlan(database, site, release),
     rollbackRelease: async (site, write) =>
       (await editorial()).releases.rollbackRelease(database, clock, site, write),
-    rollbackOf: async (site, key) => (await editorial()).releases.rollbackOf(database, site, key),
     scheduleActivation: async (site, job) =>
       (await editorial()).activationJobs.scheduleActivation(database, clock, site, job),
     cancelActivation: async (site, changeset, generation) =>
@@ -169,6 +174,10 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await editorial()).reviews.agentRunsOf(database, site, reviewIds),
     markAgentRun: async (site, run) =>
       (await editorial()).reviews.markAgentRun(database, clock, site, run),
+    findOperation: async (site, ref) => (await receipts()).findOperation(db, site, ref),
+    listOperations: async (site, query) => (await receipts()).listOperations(db, site, query),
+    settleOperation: async (site, settled) =>
+      (await receipts()).settleOperation(db, clock, site, settled),
   }
 }
 
@@ -176,7 +185,11 @@ function isReview(value: unknown): value is StoredReview {
   return typeof value === 'object' && value !== null && 'requestedBy' in value
 }
 
-export function withPeople(store: SiteContent, db: D1Like): ContentStore {
+export function withPeople(
+  store: SiteContent,
+  db: D1Like,
+  within: (operation: OperationStamp) => SiteContent = () => store,
+): ContentStore {
   const people = new People(connect(db))
   const named = async <Result extends object>(result: Result): Promise<Result> =>
     'review' in result && isReview(result.review)
@@ -184,6 +197,7 @@ export function withPeople(store: SiteContent, db: D1Like): ContentStore {
       : result
   return {
     ...store,
+    within: (operation) => withPeople(within(operation), db),
     listRevisions: async (site, entryId, limit, cursor) =>
       people.revisions(await store.listRevisions(site, entryId, limit, cursor)),
     findRevision: async (site, id) => {

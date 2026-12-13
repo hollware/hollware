@@ -16,6 +16,10 @@ import {
   format,
   referrers,
   frontmatterFields,
+  idempotencyKey,
+  operationReceipt,
+  operationSummary,
+  operationId,
   locale,
   markdown,
   review,
@@ -257,6 +261,7 @@ export const createDraft = defineOperation({
   description:
     'Creates an entry from a Markdown file and saves it as a draft at version 1. A singleton collection holds one entry per locale: a second one in a locale is refused, so change the one it has with update_draft. Contract errors do not stop the draft: it is saved, and the verdict says what to fix before publishing. It is refused only when it cannot be stored: the file is too large, its frontmatter or syntax does not parse, or the slug or translation is taken. An entry in the trash keeps its slug and translation: the answer is in_trash with that entry, and restore_entry brings it back. Hollware stores the canonical Markdown of Comark, which means what you wrote: keep editing from the markdown of the answer.',
   input: z.strictObject({
+    idempotencyKey,
     collection: collectionName,
     locale,
     slug,
@@ -273,6 +278,7 @@ export const createDraft = defineOperation({
       ),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['saved', 'refused', 'in_trash']),
     entry: entrySummary
       .optional()
@@ -294,6 +300,7 @@ export const updateDraft = defineOperation({
   description:
     'Saves a new revision of an entry from the whole Markdown file, if the entry is still at the version you read; otherwise it answers conflict with the current version, and nothing is saved. A file whose canonical form is the latest revision answers unchanged. Contract errors do not stop the save; the verdict says what to fix. Each section of the body keeps its id when it is the same section, moved, renamed or edited: sections says which kept theirs. Hollware stores the canonical Markdown of Comark, which means what you wrote: keep editing from the markdown of the answer.',
   input: z.strictObject({
+    idempotencyKey,
     id: entryId,
     version,
     markdown,
@@ -310,6 +317,7 @@ export const updateDraft = defineOperation({
       ),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['saved', 'unchanged', 'conflict', 'not_found', 'refused', 'ambiguous']),
     entry: entrySummary.optional(),
     markdown: markdown
@@ -376,11 +384,13 @@ export const restoreRevision = defineOperation({
   description:
     "Saves an earlier revision's Markdown as a new revision of the entry, if the entry is still at the version you read: nothing is deleted, and the history keeps every revision, the restored one included. It is a draft until it is published, as any change. Answers as update_draft does; unchanged when the latest revision already holds that Markdown.",
   input: z.strictObject({
+    idempotencyKey,
     id: entryId,
     version,
     revision: revisionId.describe('The revision to go back to, of this entry.'),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['saved', 'unchanged', 'conflict', 'not_found', 'refused', 'ambiguous']),
     entry: entrySummary.optional(),
     verdict: verdict.optional(),
@@ -432,6 +442,7 @@ export const publish = defineOperation({
   description:
     'Publishes the latest revision of an entry, if the entry is still at the version you read, and with group, other entries in the same step. It is blocked while the contracts report errors. Warnings have to be acknowledged: an answer of needs_acknowledgement lists them, and publish again with them in acknowledgeWarnings. Publish entries that link to each other as one group. Without content:publish, the same checks run and the answer is pending_review: a person who may publish approves the revision, with its group, or asks for changes, and a new revision of any of them cancels the request. A review is for now: never with publishAt. With publishAt, the entry and its group are checked now and published together at that time.',
   input: z.strictObject({
+    idempotencyKey,
     id: entryId,
     version,
     acknowledgeWarnings: z
@@ -453,6 +464,7 @@ export const publish = defineOperation({
       ),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum([
       'published',
       'scheduled',
@@ -493,6 +505,7 @@ export const unpublish = defineOperation({
   description:
     'Takes an entry off the public site and keeps it, with its revisions, as a draft. An entry that is not published stays as it is. When published entries link to it or name it in a reference, their contracts run again as if it were gone: an error answers blocked and a warning needs_acknowledgement, with them in referrers; unpublish again with the warnings in acknowledgeWarnings.',
   input: z.strictObject({
+    idempotencyKey,
     id: entryId,
     acknowledgeWarnings: z
       .array(acknowledgedWarning)
@@ -505,6 +518,7 @@ export const unpublish = defineOperation({
       ),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum([
       'unpublished',
       'has_children',
@@ -549,6 +563,7 @@ export const moveEntry = defineOperation({
   description:
     "Gives an entry another slug, another parent or another place among its siblings, and so another path on the site, if the entry is still at the version you read; it keeps its revisions and its translations, and its children move with it. An entry that was ever published keeps its old slug as a redirect (list_redirects), and a site answers any old path of it or of its descendants with a 301 to the new one. Moving a published entry, its place among siblings included, takes content:publish; the site's pages of it are purged. A slug another entry of the collection and locale holds answers taken; a parent that cannot take it answers invalid_parent, with the reason. A new slug for a published entry that published entries name in a reference by slug, as an error, answers blocked, with them in referrers: a link by path follows the redirect, a reference by slug does not.",
   input: z.strictObject({
+    idempotencyKey,
     id: entryId,
     version,
     slug: slug.optional().describe('The new slug.'),
@@ -573,6 +588,7 @@ export const moveEntry = defineOperation({
       ),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum([
       'moved',
       'unchanged',
@@ -657,6 +673,7 @@ export const scheduleUnpublish = defineOperation({
   description:
     'Takes a published entry off the site at a time, as an ISO 8601 date and time: for an offer, an event or a notice that ends. It stays published until then, and the cron unpublishes it within a minute of the time, in your name, if you may still publish. A time that has passed unpublishes it now; an entry with published children answers has_children and stays published. When published entries link to it or name it in a reference, their contracts run again as if it were gone, now and at its time: an error answers blocked, with them in referrers, and keeps it published; a warning is accepted. Scheduling again moves the time; unpublishAt null cancels it. get_entry says when, as unpublishAt.',
   input: z.strictObject({
+    idempotencyKey,
     id: entryId,
     unpublishAt: z.iso
       .datetime({ offset: true })
@@ -664,6 +681,7 @@ export const scheduleUnpublish = defineOperation({
       .describe('When to unpublish it, or null to cancel the unpublication it has.'),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum([
       'scheduled',
       'unpublished',
@@ -699,8 +717,9 @@ export const deleteEntry = defineOperation({
   title: 'Move an entry to the trash',
   description:
     'Moves a draft to the trash, if it is still at the version you read: every operation treats it as gone, its pending review is cancelled, and nothing is deleted. It keeps its slug and translation, and restore_entry brings it back as the draft it was. A published or scheduled entry answers published: unpublish it first. An entry with children answers has_children: move them or trash them first.',
-  input: z.strictObject({ id: entryId, version }),
+  input: z.strictObject({ id: entryId, version, idempotencyKey }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['trashed', 'published', 'has_children', 'conflict', 'not_found']),
     entry: entrySummary.optional(),
     children: z.array(entrySummary).optional().describe('With has_children, the children it has.'),
@@ -722,8 +741,9 @@ export const restoreEntry = defineOperation({
   title: 'Bring an entry back from the trash',
   description:
     'Brings an entry back from the trash as the draft it was, with its revisions, at the next version. An entry that is not in the trash answers not_trashed; one whose parent is in the trash answers parent_in_trash: restore the parent first.',
-  input: z.strictObject({ id: entryId }),
+  input: z.strictObject({ id: entryId, idempotencyKey }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['restored', 'not_trashed', 'parent_in_trash', 'not_found']),
     entry: entrySummary.optional(),
   }),
@@ -820,6 +840,7 @@ export const approveReview = defineOperation({
   description:
     'Publishes what a review asked for, in your name, after the contracts run again as publish runs them: every entry of the review in one step, all or none, but those you exclude. The warnings the request acknowledged count as acknowledged; a new one answers needs_acknowledgement, and you approve again with it in acknowledgeWarnings. A review of a ChangeSet is approved, not published, for the generation, hash and base you saw: it answers conflict when the ChangeSet or what the site publishes moved since.',
   input: z.strictObject({
+    idempotencyKey,
     id: reviewId,
     acknowledgeWarnings: z
       .array(acknowledgedWarning)
@@ -850,6 +871,7 @@ export const approveReview = defineOperation({
       ),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum([
       'published',
       'approved',
@@ -895,6 +917,7 @@ export const requestReview = defineOperation({
   description:
     'Asks a person who may publish to review the latest revision of an entry, after the same checks publish makes, if the entry is still at the version you read. With group and unpublish, one review holds every change, which the reviewer approves as one step. With changeset instead of id and version, it asks for the review of a ChangeSet at its generation. It never publishes, whatever your scopes: the answer is pending_review, or why not (blocked by the contracts, warnings to acknowledge, a conflict). A new revision of any of its entries cancels the request.',
   input: z.strictObject({
+    idempotencyKey,
     id: entryId.optional(),
     version: version.optional(),
     changeset: changesetId.optional().describe('Instead of id and version.'),
@@ -918,6 +941,7 @@ export const requestReview = defineOperation({
       ),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum([
       'pending_review',
       'blocked',
@@ -957,6 +981,7 @@ export const commentReview = defineOperation({
   description:
     'Adds a comment to a pending review, for the person who decides it and for the author: what to change, what reads well, what the contracts cannot check. It neither approves nor closes the review.',
   input: z.strictObject({
+    idempotencyKey,
     id: reviewId,
     body: z.string().trim().min(1).max(4000).describe('The comment, in Markdown.'),
     entryId: entryId
@@ -970,6 +995,7 @@ export const commentReview = defineOperation({
       ),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['commented', 'not_pending', 'not_found']),
     comment: reviewComment.optional(),
   }),
@@ -988,10 +1014,12 @@ export const requestChanges = defineOperation({
   description:
     'Closes a pending review without publishing, with a note that says what to change. The author saves a new revision and asks again.',
   input: z.strictObject({
+    idempotencyKey,
     id: reviewId,
     note: z.string().trim().min(1).max(4000).describe('What to change, for the author.'),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['changes_requested', 'not_pending', 'not_found']),
     review: review.optional(),
     changesetReview: changesetReview.optional(),
@@ -1011,10 +1039,12 @@ export const rejectReview = defineOperation({
   description:
     'Closes a pending review without publishing, saying why this change is not to be published at all: unlike request_changes, it does not ask the author for another try. The entry stays as it is, published or not.',
   input: z.strictObject({
+    idempotencyKey,
     id: reviewId,
     reason: z.string().trim().min(1).max(4000).describe('Why it is rejected, for the author.'),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['rejected', 'not_pending', 'not_found']),
     review: review.optional(),
     changesetReview: changesetReview.optional(),
@@ -1122,6 +1152,7 @@ export const connectAnalytics = defineOperation({
   description:
     'Connects the site to the analytics it already has, so content_stats can say what readers read: Cloudflare Web Analytics, PostHog, Plausible or GA4. It asks the provider for the last 7 days with the credential first, and saves nothing unless the provider answers; the credential is then kept sealed and never shown again. A new connection replaces the old one. Prefer the admin (Site, Analytics) or `hollware analytics connect`, so the credential does not pass through an agent. refused when the provider turned the credential down, with the permission to give it; unreachable when it did not answer; unavailable when the deployment has no HOLLWARE_SECRET to seal it with.',
   input: z.strictObject({
+    idempotencyKey,
     provider: analyticsProvider,
     credential: z
       .string()
@@ -1133,6 +1164,7 @@ export const connectAnalytics = defineOperation({
     settings: analyticsSettings.optional(),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['connected', 'refused', 'unreachable', 'invalid', 'unavailable']),
     settings: analyticsSettings
       .optional()
@@ -1158,8 +1190,11 @@ export const disconnectAnalytics = defineOperation({
   title: 'Disconnect the analytics of the site',
   description:
     'Forgets the analytics connection of the site and its credential. content_stats is unavailable until another is connected.',
-  input: z.strictObject({}),
-  output: z.object({ outcome: z.enum(['disconnected', 'not_connected']) }),
+  input: z.strictObject({ idempotencyKey }),
+  output: z.object({
+    outcome: z.enum(['disconnected', 'not_connected']),
+    receipt: operationReceipt,
+  }),
   scopes: ['schema:admin'],
   effect: 'write',
   outcomes: { disconnected: { isError: false }, not_connected: { isError: true } },
@@ -1248,6 +1283,7 @@ const impact = z.object({
 })
 
 const structureChange = z.object({
+  receipt: operationReceipt,
   outcome: z.enum(['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict']),
   version: z.number().int().optional().describe('The version of the structure now.'),
   problems: z.array(problem).optional().describe('With invalid: every problem, each with its fix.'),
@@ -1294,7 +1330,12 @@ export const updateSite = defineOperation({
   title: 'Change the structure of the site',
   description:
     'Replaces the definition of the site with another, at once and with no deploy: read it with get_structure, change it, and send it with the version you read. Every problem is answered at its path with its fix, and nothing changes. A change that removes a collection or a locale with entries, or a schema that refuses entries the site holds, answers needs_confirmation with what it would do; send it again with confirm to go ahead. Entries are never deleted: a removed collection keeps them out of reach until it comes back.',
-  input: z.strictObject({ version: structureVersion, definition: siteDefinitionData, confirm }),
+  input: z.strictObject({
+    version: structureVersion,
+    definition: siteDefinitionData,
+    confirm,
+    idempotencyKey,
+  }),
   output: structureChange.describe('What became of the definition.'),
   scopes: ['schema:admin'],
   effect: 'destructive',
@@ -1307,6 +1348,7 @@ export const setCollection = defineOperation({
   description:
     'Adds the collection name to the site, replaces it, or removes it with collection null, leaving the rest of the definition as it is; with the version of the structure you read. Answers as update_site does.',
   input: z.strictObject({
+    idempotencyKey,
     version: structureVersion,
     name: z
       .string()
@@ -1328,8 +1370,9 @@ export const createSite = defineOperation({
   title: 'Create a site',
   description:
     'Creates a site in this deployment, with its definition, and makes you its owner. It is served at once; to work in it, get a token of that site (the admin switches to it).',
-  input: z.strictObject({ key: siteKey, definition: siteDefinitionData }),
+  input: z.strictObject({ key: siteKey, definition: siteDefinitionData, idempotencyKey }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['created', 'taken', 'invalid']),
     version: z.number().int().optional(),
     problems: z
@@ -1347,8 +1390,9 @@ export const deleteSite = defineOperation({
   title: 'Put a site in the trash',
   description:
     'Puts a site you own in the trash: it is served no more, and its tokens stop working. Nothing is deleted; restore_site brings it back, from a token of another site you own. The first call answers needs_confirmation with how many entries the site holds; call again with confirm.',
-  input: z.strictObject({ key: siteKey, confirm }),
+  input: z.strictObject({ key: siteKey, confirm, idempotencyKey }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['trashed', 'needs_confirmation', 'not_found']),
     entries: z
       .number()
@@ -1370,8 +1414,11 @@ export const restoreSite = defineOperation({
   title: 'Bring a site back from the trash',
   description:
     'Brings back a site you own from the trash, as it was: served again, with its entries and tokens.',
-  input: z.strictObject({ key: siteKey }),
-  output: z.object({ outcome: z.enum(['restored', 'not_found']) }),
+  input: z.strictObject({ key: siteKey, idempotencyKey }),
+  output: z.object({
+    outcome: z.enum(['restored', 'not_found']),
+    receipt: operationReceipt,
+  }),
   scopes: ['site:owner'],
   effect: 'write',
   outcomes: { restored: { isError: false }, not_found: { isError: true } },
@@ -1383,12 +1430,14 @@ export const makeWebhookSecret = defineOperation({
   description:
     "Makes a new secret for a webhook of the site, or for an agent of the site delivered by webhook, that names no Worker secret of its own, keeps it sealed, and answers it once: give it to the receiver, which checks each delivery's signature with it. A new one replaces the old at once. unavailable when the deployment has no HOLLWARE_SECRET to seal it with.",
   input: z.strictObject({
+    idempotencyKey,
     webhook: z
       .string()
       .min(1)
       .describe('The name of the webhook, or of the agent, as the definition of the site has it.'),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['made', 'not_found', 'unavailable']),
     secret: z.string().optional().describe('With made: the secret, shown this once.'),
   }),
@@ -1446,6 +1495,7 @@ export const uploadAsset = defineOperation({
   description:
     "Uploads a file to the site: an image (JPEG, PNG, WebP, AVIF, GIF or SVG, at most 10 MB), or a video (MP4, WebM) or a PDF, up to the site's media maxBytes (100 MB by default). Send it in base64 as data (at most 10 MB), or name a public https url that Hollware downloads and streams to R2. A larger file from a computer goes to PUT /v1/assets, which streams the request body, or, past what one request carries, up in parts of 50 MiB: POST /v1/uploads, PUT /v1/uploads/<id>/parts/<n>, POST /v1/uploads/<id>/complete. What it is comes from its bytes, never from its name. The site's media setting converts an image once (to WebP at 85 by default; PNG lossless; GIF with its frames; nothing wider than its maxWidth) and makes the narrower copies of its widths for srcset (640 and 1280 pixels by default), and an SVG is kept as it is when nothing in it can run, or refused with what to remove. A video or a PDF is kept as it came. The same file uploaded again answers exists with the same asset. Write its reference in content: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, or [text](asset:ast_…) for a link to a video or a PDF.",
   input: z.strictObject({
+    idempotencyKey,
     filename: z.string().min(1).max(200).describe('Its name, such as continuum.png.'),
     alt: z
       .string()
@@ -1470,6 +1520,7 @@ export const uploadAsset = defineOperation({
       ),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['created', 'exists', 'refused', 'unavailable']),
     asset: asset.optional(),
     problem: z
@@ -1527,6 +1578,7 @@ export const updateAsset = defineOperation({
   description:
     'Changes what an image shows for whoever cannot see it, its alt: every entry that shows it with no alt of its own reads the new one, at once, so it takes content:publish. The file never changes: a new picture is a new upload.',
   input: z.strictObject({
+    idempotencyKey,
     id: assetId,
     alt: z
       .string()
@@ -1536,6 +1588,7 @@ export const updateAsset = defineOperation({
       .describe('What the image shows, for whoever cannot see it.'),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['updated', 'unchanged', 'not_found']),
     asset: asset.optional(),
   }),
@@ -1554,9 +1607,14 @@ export const createChangeset = defineOperation({
   description:
     'Opens a ChangeSet: a group of changes to the site that are seen, approved and go live together. Its title says what it is for, such as "Summer campaign". Write in it with create_draft and update_draft and their changeset; get_entry with changeset reads an entry as it has it, get_changeset reads it with what it changes, list_changesets lists them and abandon_changeset drops it.',
   input: z.strictObject({
+    idempotencyKey,
     title: z.string().trim().min(1).max(200).describe('What the ChangeSet is for.'),
   }),
-  output: z.object({ outcome: z.enum(['created']), changeset }),
+  output: z.object({
+    outcome: z.enum(['created']),
+    changeset,
+    receipt: operationReceipt,
+  }),
   scopes: ['content:write'],
   effect: 'write',
   outcomes: { created: { isError: false } },
@@ -1727,8 +1785,9 @@ export const abandonChangeset = defineOperation({
   title: 'Abandon a ChangeSet',
   description:
     'Drops an open ChangeSet for good: nothing of it reaches the site, and it takes no more changes. A ChangeSet that is not open answers not_open.',
-  input: z.strictObject({ id: changesetId }),
+  input: z.strictObject({ id: changesetId, idempotencyKey }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['abandoned', 'not_open', 'not_found']),
     changeset: changeset.optional(),
   }),
@@ -1745,7 +1804,7 @@ export const activateChangeset = defineOperation({
   name: 'activate_changeset',
   title: 'Activate a ChangeSet',
   description:
-    'Puts an approved ChangeSet live, whole, in one step: its entries are published, moved or taken off the site as it has them, and the site publishes a new release. Give the generation get_changeset gave and the approval was made at. Only a person signed in to the admin activates. It answers not_approved without a valid approval, void once the ChangeSet or what the site publishes moved since the approval, blocked when a contract fails now, taken when a slug it creates is held by now, and conflict when the site changed while it was written: nothing of it is written then. The same idempotencyKey answers the same activation again, with replayed.',
+    'Puts an approved ChangeSet live, whole, in one step: its entries are published, moved or taken off the site as it has them, and the site publishes a new release. Give the generation get_changeset gave and the approval was made at. Only a person signed in to the admin activates. It answers not_approved without a valid approval, void once the ChangeSet or what the site publishes moved since the approval, blocked when a contract fails now, taken when a slug it creates is held by now, and conflict when the site changed while it was written: nothing of it is written then.',
   input: z.strictObject({
     id: changesetId,
     generation: z
@@ -1755,14 +1814,7 @@ export const activateChangeset = defineOperation({
       .describe(
         'The generation it is activated at, as get_changeset gave it and the approval names.',
       ),
-    idempotencyKey: z
-      .string()
-      .min(1)
-      .max(128)
-      .optional()
-      .describe(
-        'Names this activation: a retry with the same key answers the first. id:generation when absent.',
-      ),
+    idempotencyKey,
     publishAt: z.iso
       .datetime({ offset: true })
       .nullable()
@@ -1772,6 +1824,7 @@ export const activateChangeset = defineOperation({
       ),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum([
       'activated',
       'scheduled',
@@ -1799,10 +1852,6 @@ export const activateChangeset = defineOperation({
       .describe(
         'With activated: the entries whose newer draft on the site the ChangeSet replaced with its own revision.',
       ),
-    replayed: z
-      .boolean()
-      .optional()
-      .describe('With activated: true when the idempotencyKey had activated it already.'),
     job: scheduledActivation
       .nullable()
       .optional()
@@ -1939,30 +1988,22 @@ export const rollbackRelease = defineOperation({
   name: 'rollback_release',
   title: 'Roll back to a release',
   description:
-    'Brings what the site publishes back to a release, whole, in one step: every entry and redirect changed since, publishes outside a ChangeSet included, goes back, and the site publishes a release of kind rollback. Drafts stay. A later release is a target too. Only a person signed in to the admin rolls back. unchanged: nothing changed since; taken: a slug or place it gives back is held by an entry it does not move; conflict: the site changed meanwhile. The same idempotencyKey answers again, with replayed.',
+    'Brings what the site publishes back to a release, whole, in one step: every entry and redirect changed since, publishes outside a ChangeSet included, goes back, and the site publishes a release of kind rollback. Drafts stay. A later release is a target too. Only a person signed in to the admin rolls back. unchanged: nothing changed since; taken: a slug or place it gives back is held by an entry it does not move; conflict: the site changed meanwhile.',
   input: z.strictObject({
     id: releaseId,
     seen: activationBase.describe(
       'What the site publishes as list_releases showed it: the rollback undoes what you saw, and answers conflict once it moved.',
     ),
-    idempotencyKey: z
-      .string()
-      .min(1)
-      .max(128)
-      .optional()
-      .describe('Names this rollback: a retry with the same key answers the first.'),
+    idempotencyKey,
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['rolled_back', 'unchanged', 'not_found', 'conflict', 'taken']),
     release: release.optional().describe('With rolled_back: the release the site publishes now.'),
     restored: z
       .array(entryId)
       .optional()
       .describe('With rolled_back: the entries whose page went back to the release.'),
-    replayed: z
-      .boolean()
-      .optional()
-      .describe('With rolled_back: true when the idempotencyKey had rolled it back already.'),
   }),
   scopes: ['content:publish'],
   effect: 'write',
@@ -1981,6 +2022,7 @@ export const previewChangeset = defineOperation({
   description:
     "Makes a link to the site as it would be with an open ChangeSet: every page of it, the ChangeSet's changes over what the site publishes now. Give the link to the person who will look: it opens once, in their browser, within 15 minutes, and what it opens lasts an hour or until the ChangeSet changes, then they need a new link. path is the page it opens at, / when absent. The site must have its url and read previews through its HOLLWARE_PREVIEW binding.",
   input: z.strictObject({
+    idempotencyKey,
     id: changesetId,
     path: z
       .string()
@@ -1990,6 +2032,7 @@ export const previewChangeset = defineOperation({
       .describe('The path of the page the link opens at, such as /blog/summer/.'),
   }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['ok', 'not_open', 'not_found']),
     url: z
       .string()
@@ -2015,8 +2058,9 @@ export const previewEntry = defineOperation({
   title: 'Preview the draft of an entry',
   description:
     "Makes a link to the entry's page on the site with its latest revision, its draft, over what the site publishes now: the rest of the site as it is. Give the link to the person who will look: it opens once, in their browser, within 15 minutes, and what it opens lasts an hour or until the entry is deleted, showing each new revision of it. The site must have its url, the entry a page, and the site read previews through its HOLLWARE_PREVIEW binding.",
-  input: z.strictObject({ id: entryId }),
+  input: z.strictObject({ id: entryId, idempotencyKey }),
   output: z.object({
+    receipt: operationReceipt,
     outcome: z.enum(['ok', 'not_found']),
     url: z
       .string()
@@ -2033,6 +2077,60 @@ export const previewEntry = defineOperation({
     ok: { isError: false },
     not_found: { isError: true },
   },
+})
+
+export const getOperation = defineOperation({
+  name: 'get_operation',
+  title: 'Read an operation',
+  description:
+    'Reads the receipt of a change, kept 90 days, by its id or its idempotencyKey: who ran which operation, its state and its answer. Not sure a change went through? Repeat it with its key.',
+  input: z.strictObject({
+    id: operationId.optional().describe('The id of the operation, as its receipt gave it.'),
+    key: z
+      .string()
+      .min(1)
+      .max(128)
+      .optional()
+      .describe('The idempotencyKey it ran under; give id or key.'),
+  }),
+  output: z.object({
+    outcome: z.enum(['ok', 'not_found']),
+    operation: operationSummary
+      .extend({
+        answer: z
+          .record(z.string(), z.unknown())
+          .nullable()
+          .describe('Its output, or the code, message and fix of its error; null while running.'),
+      })
+      .optional(),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false }, not_found: { isError: true } },
+})
+
+export const listOperations = defineOperation({
+  name: 'list_operations',
+  title: 'List the operations',
+  description:
+    'Lists the receipts of the changes of the site, newest first, of one operation when named. Pass nextCursor as cursor for the next page.',
+  input: z.strictObject({
+    name: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Only the receipts of this operation, such as publish.'),
+    limit: z.number().int().min(1).max(100).default(50),
+    cursor: operationId.optional(),
+  }),
+  output: z.object({
+    outcome: z.enum(['ok']),
+    operations: z.array(operationSummary),
+    nextCursor: z.string().nullable(),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false } },
 })
 
 /** Every operation, sorted by name: the order of `tools/list`. */
@@ -2054,6 +2152,7 @@ export const OPERATIONS = [
   getAsset,
   getChangeset,
   getEntry,
+  getOperation,
   getRelease,
   getReview,
   getRevision,
@@ -2063,6 +2162,7 @@ export const OPERATIONS = [
   listBackups,
   listChangesets,
   listEntries,
+  listOperations,
   listRedirects,
   listReleases,
   listReviews,

@@ -57,6 +57,9 @@ const OUTPUT_TOO_LARGE_FIX = {
     'The operation ran and the ChangeSet may have been abandoned: read it with get_changeset before you repeat it.',
   list_releases: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   get_release: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
+  get_operation:
+    'What the operation answered does not fit in one answer: read what it changed with the read operations instead.',
+  list_operations: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   rollback_release:
     'The operation ran and the site may have gone back: read list_releases before you repeat it, or repeat it with the same idempotencyKey.',
   activate_changeset:

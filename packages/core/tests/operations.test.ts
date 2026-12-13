@@ -15,7 +15,7 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the fifty-one operations, sorted by name, as tools/list shows them', () => {
+  it('are the fifty-three operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
@@ -35,6 +35,7 @@ describe('operation specs', () => {
       'get_asset',
       'get_changeset',
       'get_entry',
+      'get_operation',
       'get_release',
       'get_review',
       'get_revision',
@@ -44,6 +45,7 @@ describe('operation specs', () => {
       'list_backups',
       'list_changesets',
       'list_entries',
+      'list_operations',
       'list_redirects',
       'list_releases',
       'list_reviews',
@@ -179,6 +181,13 @@ describe('operation specs', () => {
         errors: ['not_found'],
       },
       list_entries: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
+      get_operation: {
+        effect: 'read',
+        scopes: ['content:read'],
+        outcomes: ['ok', 'not_found'],
+        errors: ['not_found'],
+      },
+      list_operations: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
       list_reviews: { effect: 'read', scopes: ['review:read'], outcomes: ['ok'], errors: [] },
       upload_asset: {
         effect: 'write',
@@ -416,6 +425,36 @@ describe('operation specs', () => {
         outcome: { type: 'string', enum: Object.keys(operation.outcomes) },
       })),
     )
+  })
+
+  it('take an optional idempotencyKey and answer a receipt when they change the site, and only then', () => {
+    const receipts = OPERATIONS.map((operation) => {
+      const input = jsonSchema(operation.input, 'input')
+      const output = jsonSchema(operation.output, 'output')
+      const has = (schema: Record<string, unknown>, field: string) =>
+        Object.keys(Object(schema['properties'])).includes(field) &&
+        !(Array.isArray(schema['required']) && schema['required'].includes(field))
+      return [operation.name, has(input, 'idempotencyKey'), has(output, 'receipt')]
+    })
+    expect(receipts).toEqual(
+      OPERATIONS.map((operation) => [
+        operation.name,
+        operation.effect !== 'read',
+        operation.effect !== 'read',
+      ]),
+    )
+    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(30)
+  })
+
+  it('take an idempotencyKey of 1 to 128 characters', () => {
+    const keyed = (idempotencyKey: string) =>
+      publish.input.safeParse({ id: ENTRY_ID, version: 3, idempotencyKey }).success
+
+    expect([keyed(''), keyed('k'.repeat(128)), keyed('k'.repeat(129))]).toEqual([
+      false,
+      true,
+      false,
+    ])
   })
 
   it('have a title and a description for the agent', () => {
