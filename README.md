@@ -3,7 +3,7 @@
 A headless CMS for the agent era, native to Cloudflare.
 
 > [!NOTE]
-> **1.0.** `npm create hollware` installs it. Agents write and publish over MCP with contracts on every write, people review in an admin with passkeys, sites read over a service binding or HTTP, images live in R2, and one deployment serves several sites. The API follows semver ([Versions and stability](https://hollware.com/docs/versions/)). The docs are at [hollware.com](https://hollware.com).
+> **1.0.** `npm create hollware` installs it. Agents write and publish over MCP with contracts on every write, people review and edit in the admin, sites read over a service binding or HTTP, images live in R2, and one deployment serves several sites. The API follows semver ([Versions and stability](https://hollware.com/docs/versions/)). The docs are at [hollware.com](https://hollware.com).
 
 ## Get started
 
@@ -20,7 +20,7 @@ Hollware is designed for teams that already have a frontend and want their AI ag
 Hollware's thesis is stated as five principles. They describe what Hollware is committed to be, not what exists today. If a future decision contradicts one, the decision changes or the principle is rewritten here, never silently.
 
 1. **Headless, always.** Hollware does not render sites and has no themes. It delivers content to any frontend: Nuxt, Astro, Next or the app of a product.
-2. **The agent is the primary editor.** MCP is the first-class interface: whatever the admin does to content and to the structure of a site, an agent can do over MCP. The admin exists to review and approve. Who may sign in, and what a token may do, stays with people: invitations, roles and tokens are made in the admin or the CLI, never over MCP.
+2. **The agent is the primary editor.** MCP is the first-class interface: whatever the admin does to content and to the structure of a site, an agent can do over MCP. The admin exists for people to review, approve and edit. Who may sign in, and what a token may do, stays with people: invitations, roles and tokens are made in the admin or the CLI, never over MCP.
 3. **Contracts at write time.** Quality rules run when content is written. The error goes back to the agent within milliseconds, with an instruction on how to fix it, instead of failing a CI pipeline ten minutes later.
 4. **Markdown is the source of truth.** It is what agents write and read best, and it produces readable diffs. [Comark](https://comark.dev) compiles it into a derived document that can be regenerated at any time.
 5. **Cloudflare-native.** Every piece is a Cloudflare primitive, and it all deploys to your own account. What it costs follows what your sites use, at Cloudflare's prices.
