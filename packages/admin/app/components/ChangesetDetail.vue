@@ -10,6 +10,7 @@ import {
   type ChangesetAction,
   type ChangesetItemSummary,
 } from '../lib/changesets.ts'
+import { shownItems, sinceApprovalCount } from '../lib/conflicts.ts'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { me } from '../lib/me.ts'
 import { operation } from '../lib/queries.ts'
@@ -28,6 +29,9 @@ watch(read, (now) => {
   nextCursor.value = now?.nextCursor ?? null
 })
 const items = computed(() => [...(read.value?.items ?? []), ...more.value])
+const since = computed(() => sinceApprovalCount(items.value))
+const onlyChanged = ref(true)
+const shown = computed(() => shownItems(items.value, since.value !== null && onlyChanged.value))
 const person = computed(() => ({
   scopes: me.value?.scopes ?? [],
   signIn: me.value?.signIn ?? null,
@@ -107,6 +111,11 @@ const handlers: Record<ChangesetAction, () => Promise<void> | void> = {
           title: m.value.changesets.rebased(answer.rebased?.length ?? 0),
           color: 'success',
         })
+      } else if (answer.outcome === 'conflicts') {
+        warn(
+          m.value.changesets.notRebased,
+          m.value.changesets.rebaseConflicts(answer.conflicts?.length ?? 0),
+        )
       } else {
         warn(m.value.changesets.notRebased, m.value.changesets.rebase[answer.outcome])
       }
@@ -276,6 +285,15 @@ async function preview() {
         <p v-if="read.approval.reason !== null" class="text-sm text-warning">
           {{ m.changesets.approvalVoid[read.approval.reason] }}
         </p>
+        <template v-if="since !== null">
+          <p class="text-sm">
+            {{ m.changesets.sinceSummary(since.changed, since.added, since.same) }}
+          </p>
+          <p v-if="(read.approval.dropped?.length ?? 0) > 0" class="text-sm text-muted">
+            {{ m.changesets.dropped(read.approval.dropped?.length ?? 0) }}
+          </p>
+          <USwitch v-model="onlyChanged" :label="m.changesets.onlyChanged" />
+        </template>
       </template>
       <p v-if="!read.review && !read.approval" class="text-sm text-muted">
         {{ m.changesets.noReview }}
@@ -342,10 +360,9 @@ async function preview() {
         {{ m.changesets.noItems }}
       </p>
       <ChangesetItem
-        v-for="item in items"
+        v-for="item in shown"
         :key="item.entry.id"
         :changeset="read.changeset.id"
-        :generation="read.changeset.generation"
         :item="item"
       />
       <UButton

@@ -1483,6 +1483,12 @@ export const getChangeset = defineOperation({
         decision: z.number().int().min(1),
         decidedBy: z.string(),
         decidedAt: z.string(),
+        dropped: z
+          .array(entryId)
+          .optional()
+          .describe(
+            'Once the ChangeSet changed since the approval: the entries it approved that the ChangeSet no longer changes.',
+          ),
       })
       .nullable()
       .optional()
@@ -1515,7 +1521,20 @@ export const getChangeset = defineOperation({
           stale: z
             .boolean()
             .describe(
-              'Whether the site published another revision of it since the ChangeSet took it: rebase_changeset brings it up to date.',
+              'Whether the site published another revision of it, or moved it, since the ChangeSet took it: rebase_changeset brings it up to date.',
+            ),
+          sinceApproval: z
+            .enum(['same', 'changed', 'added'])
+            .optional()
+            .describe(
+              'Once the ChangeSet changed since its approval: whether the entry is as approved, changed since, or added since.',
+            ),
+          approved: z
+            .string()
+            .nullable()
+            .optional()
+            .describe(
+              'With item and changed since the approval: the Markdown the approval saw, or null when it kept the Markdown of the site.',
             ),
           conflicts: z
             .array(mergeConflict)
@@ -2048,7 +2067,7 @@ export const rebaseChangeset = defineOperation({
   name: 'rebase_changeset',
   title: 'Rebase a ChangeSet',
   description:
-    'Brings a ChangeSet up to date with what the site publishes now. For each entry the site published again since the ChangeSet took it, it merges three versions: what the site published then, what the ChangeSet has and what the site publishes now, field by field, section by section, the order of the sections and the place, by the merge rule of each field. When every entry merges, it writes the merged revisions in one step, and the ChangeSet takes a new generation, so its approval goes void and a person approves it again. When any does not, it writes nothing and answers conflicts, by entry and unit: settle each entry with resolve_item. unchanged when nothing the ChangeSet changes was published since.',
+    'Brings a ChangeSet up to date with what the site publishes now. For each entry the site published again or moved since the ChangeSet took it, it merges three versions: what the site published then, what the ChangeSet has and what the site publishes now, field by field, section by section, the order of the sections and the place, by the merge rule of each field. When every entry merges, it writes the merged revisions in one step, and the ChangeSet takes a new generation, so its approval goes void and a person approves it again. When any does not, it writes nothing and answers conflicts, by entry and unit: settle each entry with resolve_item. unchanged when nothing the ChangeSet changes was published since.',
   input: z.strictObject({ id: changesetId, idempotencyKey }),
   output: z.object({
     receipt: operationReceipt,

@@ -1,51 +1,18 @@
 <script setup lang="ts">
 import { useQuery } from '@pinia/colada'
-import { useToast } from '@nuxt/ui/composables'
 import { computed, ref } from 'vue'
+import ChangesetConflicts from './ChangesetConflicts.vue'
 import DiffView from './DiffView.vue'
 import VerdictList from './VerdictList.vue'
-import { ApiError } from '../lib/api.ts'
-import { resolutionsOf, type ChangesetItemSummary } from '../lib/changesets.ts'
+import type { ChangesetItemSummary } from '../lib/changesets.ts'
 import { titleOf } from '../lib/entries.ts'
 import { useMessages } from '../i18n/index.ts'
 import { operation } from '../lib/queries.ts'
-import { api } from '../lib/session.ts'
 
-const props = defineProps<{ changeset: string; generation: number; item: ChangesetItemSummary }>()
+const props = defineProps<{ changeset: string; item: ChangesetItemSummary }>()
 const m = useMessages()
-const toast = useToast()
-const busy = ref(false)
 const open = ref(false)
-
-async function resolve(take: 'ours' | 'theirs') {
-  const text = m.value.changesets
-  busy.value = true
-  try {
-    const read = await api.call('get_changeset', {
-      id: props.changeset,
-      item: props.item.entry.id,
-      conflicts: true,
-    })
-    const answer = await api.call('resolve_item', {
-      id: props.changeset,
-      item: props.item.entry.id,
-      generation: read.changeset?.generation ?? props.generation,
-      resolutions: resolutionsOf(read.items?.[0]?.conflicts ?? [], take),
-    })
-    if (answer.outcome === 'resolved') toast.add({ title: text.resolved, color: 'success' })
-    else
-      toast.add({
-        title: text.notResolved,
-        description: text.resolve[answer.outcome],
-        color: 'warning',
-      })
-  } catch (error) {
-    const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-    toast.add({ title: text.notResolved, description, color: 'error' })
-  } finally {
-    busy.value = false
-  }
-}
+const settling = ref(false)
 const wholeQuery = useQuery(() => ({
   ...operation('get_changeset', { id: props.changeset, item: props.item.entry.id }),
   enabled: open.value,
@@ -73,6 +40,13 @@ const whole = computed(() => wholeQuery.data.value?.items?.[0] ?? null)
         variant="subtle"
         size="sm"
       />
+      <UBadge
+        v-if="item.sinceApproval !== undefined"
+        :label="m.changesets.sinceApproval[item.sinceApproval]"
+        :color="item.sinceApproval === 'same' ? 'neutral' : 'warning'"
+        variant="outline"
+        size="sm"
+      />
     </div>
     <p v-if="item.movedFrom !== null" class="text-sm text-muted">
       {{ m.changesets.movedFrom(item.movedFrom) }}
@@ -80,20 +54,20 @@ const whole = computed(() => wholeQuery.data.value?.items?.[0] ?? null)
     <div v-if="item.stale" class="flex flex-wrap items-center gap-2">
       <UBadge :label="m.changesets.stale" color="warning" variant="subtle" size="sm" />
       <UButton
-        :label="m.changesets.keepOurs"
+        :label="settling ? m.changesets.hideSettle : m.changesets.settle"
+        icon="i-lucide-git-merge"
         variant="soft"
         size="sm"
-        :loading="busy"
-        @click="resolve('ours')"
-      />
-      <UButton
-        :label="m.changesets.takeTheirs"
-        variant="soft"
-        size="sm"
-        :loading="busy"
-        @click="resolve('theirs')"
+        :aria-expanded="settling"
+        @click="settling = !settling"
       />
     </div>
+    <ChangesetConflicts
+      v-if="item.stale && settling"
+      :changeset="changeset"
+      :item="item.entry.id"
+      :title="titleOf(item.entry)"
+    />
     <UButton
       :label="open ? m.changesets.hideChanges : m.changesets.showChanges"
       :icon="open ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
@@ -105,6 +79,19 @@ const whole = computed(() => wholeQuery.data.value?.items?.[0] ?? null)
     <template v-if="open">
       <p v-if="whole === null" class="text-sm text-muted">{{ m.common.loading }}</p>
       <template v-else>
+        <template v-if="whole.sinceApproval === 'changed'">
+          <h5 class="text-sm font-semibold">{{ m.changesets.sinceApproval.changed }}</h5>
+          <template
+            v-if="whole.approved !== null && whole.approved !== undefined && whole.proposed != null"
+          >
+            <p class="text-sm text-muted">{{ m.changesets.sinceSides }}</p>
+            <DiffView :original="whole.approved" :modified="whole.proposed" />
+          </template>
+          <p v-else-if="whole.proposed != null" class="text-sm text-muted">
+            {{ m.changesets.approvedNowEdits }}
+          </p>
+          <p v-else class="text-sm text-muted">{{ m.changesets.approvedKeptSite }}</p>
+        </template>
         <template v-if="whole.diff !== undefined && whole.diff !== ''">
           <p class="text-sm text-muted">{{ m.changesets.sides(whole.published != null) }}</p>
           <DiffView :original="whole.published ?? ''" :modified="whole.proposed ?? ''" />

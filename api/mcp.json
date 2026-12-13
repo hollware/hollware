@@ -4419,6 +4419,15 @@
                     "minimum": 1,
                     "type": "integer"
                   },
+                  "dropped": {
+                    "description": "Once the ChangeSet changed since the approval: the entries it approved that the ChangeSet no longer changes.",
+                    "items": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "generation": {
                     "maximum": 9007199254740991,
                     "minimum": 0,
@@ -4555,6 +4564,10 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "approved": {
+                  "description": "With item and changed since the approval: the Markdown the approval saw, or null when it kept the Markdown of the site.",
+                  "type": ["string", "null"]
+                },
                 "born": {
                   "description": "Whether the entry was created in the ChangeSet.",
                   "type": "boolean"
@@ -4842,8 +4855,13 @@
                   "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
                   "type": "string"
                 },
+                "sinceApproval": {
+                  "description": "Once the ChangeSet changed since its approval: whether the entry is as approved, changed since, or added since.",
+                  "enum": ["same", "changed", "added"],
+                  "type": "string"
+                },
                 "stale": {
-                  "description": "Whether the site published another revision of it since the ChangeSet took it: rebase_changeset brings it up to date.",
+                  "description": "Whether the site published another revision of it, or moved it, since the ChangeSet took it: rebase_changeset brings it up to date.",
                   "type": "boolean"
                 },
                 "verdict": {

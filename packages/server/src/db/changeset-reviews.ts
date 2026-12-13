@@ -1,6 +1,6 @@
 import { newId } from '@hollware/core'
 import { and, desc, eq, isNotNull, ne, sql } from 'drizzle-orm'
-import type { Clock, StoredChangesetReview } from '../ports.ts'
+import type { Clock, ReviewedItem, StoredChangesetReview } from '../ports.ts'
 import type { Db } from './d1.ts'
 import { isUniqueViolation } from './errors.ts'
 import { changesetReviews, changesets, sites } from './site-schema.ts'
@@ -33,6 +33,7 @@ function stored(row: Row): StoredChangesetReview {
         ? null
         : { releaseId: row.baseReleaseId, activationSeq: row.baseActivationSeq },
     note: row.note,
+    items: row.items === null ? null : (JSON.parse(row.items) as readonly ReviewedItem[]),
   }
 }
 
@@ -95,6 +96,7 @@ export async function requestChangesetReview(
     readonly generation: number
     readonly hash: string
     readonly userId: string
+    readonly items: readonly ReviewedItem[]
   },
 ): Promise<{
   readonly outcome: 'pending_review' | 'conflict' | 'changed'
@@ -137,6 +139,7 @@ export async function requestChangesetReview(
           baseReleaseId: null,
           baseActivationSeq: null,
           note: null,
+          items: JSON.stringify(write.items),
           createdAt: now,
           updatedAt: now,
         })} where ${atGeneration}`,

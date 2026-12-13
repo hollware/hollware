@@ -64,6 +64,7 @@ export async function itemsAnswer(
       view.entry.publishedRevision === null ? [] : [[view.entry.id, view.entry.publishedRevision]],
     ),
   )
+  const place = new Map(production.map((view) => [view.entry.id, view.entry.slugPath]))
   const markdown = await context.store.revisionMarkdown(site, [...publishedRevision.values()])
   return Promise.all(
     items.map(async (item) => {
@@ -81,7 +82,10 @@ export async function itemsAnswer(
         born: item.born,
         changes: changesOf(item),
         movedFrom: item.movedFrom?.slugPath ?? null,
-        stale: revision !== undefined && revision !== item.baseRevision,
+        stale:
+          revision !== undefined &&
+          (revision !== item.baseRevision ||
+            (item.basePlace !== null && place.get(item.entry.id) !== item.basePlace)),
         checks: checksOf(verdict),
         published,
         proposed,
