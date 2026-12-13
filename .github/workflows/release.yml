@@ -96,6 +96,14 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
         run: bash .github/scripts/promotion-check.sh
 
+      - name: Fetch the signed attestations of the local checks
+        run: git fetch --no-tags origin refs/notes/local-checks:refs/notes/local-checks
+
+      - name: Verify that the owner's key signed vp run check:local on the promoted tree
+        env:
+          CHECKED_SHA: ${{ github.sha }}
+        run: bash .github/scripts/verify-local-checks.sh
+
       - name: Set up Vite+
         uses: voidzero-dev/setup-vp@68f39c78aaf39be468cabd2afb09c162574c84af # v1.21.2
         with:

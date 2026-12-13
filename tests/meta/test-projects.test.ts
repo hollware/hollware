@@ -8,12 +8,10 @@ import {
   type TestProjectsInput,
 } from '../guards/test-projects.ts'
 import { describeViolations } from '../guards/types.ts'
-import { parseWorkflow } from '../guards/workflow-model.ts'
-import { file } from '../support/fixtures.ts'
 import { readText, repoFiles } from '../support/repo.ts'
 import { isRecord, isStringArray, recordAt, stringAt } from '../support/values.ts'
 import { listedTestFiles } from '../support/vitest-list.ts'
-import { taskGraph, vpRunTasks } from '../support/vp.ts'
+import { taskGraph } from '../support/vp.ts'
 
 function repoProjectExcludes(): string[] {
   const config: unknown = rootConfig
@@ -31,17 +29,8 @@ function rootPackageName(): string | undefined {
   return stringAt(manifest, 'name')
 }
 
-function ciTasks(): string[] {
-  const path = '.github/workflows/ci.yml'
-  const workflow = parseWorkflow(file(path, readText(path)))
-  expect(workflow.errors).toEqual([])
-  return workflow.jobs
-    .flatMap((job) => job.steps)
-    .flatMap((step) => (step.run === undefined ? [] : vpRunTasks(step.run, rootPackageName())))
-}
-
 describe('test projects', () => {
-  it('every test file of the repository is listed by a project of `vp test`, or runs through a task CI runs', () => {
+  it('every test file of the repository is listed by a project of `vp test`, or runs through a task check:local runs', () => {
     const listed = listedTestFiles()
     const testFiles = repoFiles().filter(isTestFile)
     expect(listed.map((entry) => entry.file)).toEqual(
@@ -56,13 +45,13 @@ describe('test projects', () => {
     )
     const tasks = taskGraph(rootConfig, rootPackageName())
     expect(tasks['check:push']).toEqual(expect.arrayContaining(['build', 'publint', 'types:check']))
-    expect(ciTasks()).toContain('check:push')
+    expect(tasks['check:local']).toContain('check:push')
     const violations = checkTestProjects({
       testFiles,
       listed: listed.map((entry) => entry.file),
       separateRunners: OTHER_TEST_RUNNERS.entries,
       tasks,
-      ciTasks: ciTasks(),
+      checkedTasks: ['check:local'],
     })
     expect(describeViolations(violations)).toEqual([])
   }, 60_000)
@@ -110,7 +99,7 @@ describe('test projects', () => {
         listed: [],
         separateRunners: [],
         tasks: {},
-        ciTasks: [],
+        checkedTasks: [],
         ...input,
       })
 
@@ -140,7 +129,7 @@ describe('test projects', () => {
     })
 
     it('does not require a listing for a file in a directory with its own runner that CI runs', () => {
-      const runs = { tasks: { 'test:acceptance': [] }, ciTasks: ['test:acceptance'] }
+      const runs = { tasks: { 'test:acceptance': [] }, checkedTasks: ['test:acceptance'] }
       expect(check({ testFiles: ACCEPTANCE_TESTS, separateRunners: ACCEPTANCE, ...runs })).toEqual(
         [],
       )
@@ -159,14 +148,14 @@ describe('test projects', () => {
           testFiles: ACCEPTANCE_TESTS,
           separateRunners: ACCEPTANCE,
           tasks: { 'check:push': ['build'] },
-          ciTasks: ['check:push'],
+          checkedTasks: ['check:push'],
         }),
       ).toEqual([
         {
           rule: 'test-projects/runner-task-missing',
           file: 'tests/acceptance/',
           message:
-            'the tests here run with `vp run test:acceptance`, which is not a task of the root vite.config.ts: define it in run.tasks, or `vp test` and CI never run these tests',
+            'the tests here run with `vp run test:acceptance`, which is not a task of the root vite.config.ts: define it in run.tasks, or `vp test` and check:local never run these tests',
         },
       ])
       const inherited = check({
@@ -178,20 +167,20 @@ describe('test projects', () => {
       ])
     })
 
-    it('reports a task that neither check:push nor a step of ci.yml runs', () => {
+    it('reports a task that check:local does not run', () => {
       expect(
         check({
           testFiles: ACCEPTANCE_TESTS,
           separateRunners: ACCEPTANCE,
           tasks: { 'check:push': ['build'], 'test:acceptance': [], build: [] },
-          ciTasks: ['check:push'],
+          checkedTasks: ['check:push'],
         }),
       ).toEqual([
         {
           rule: 'test-projects/runner-task-not-run',
           file: 'tests/acceptance/',
           message:
-            'the tests here run with `vp run test:acceptance`, which neither check:push nor a run: step of .github/workflows/ci.yml runs: add it to check:push or to the CI workflow, or nothing runs these tests',
+            'the tests here run with `vp run test:acceptance`, which check:local does not run: add it there, the checks whose signed attestation CI requires, or nothing runs these tests',
         },
       ])
     })
@@ -201,19 +190,19 @@ describe('test projects', () => {
       const testFiles = ACCEPTANCE_TESTS
       const defined = { 'test:acceptance': [], 'check:push': ['test:acceptance'] }
       expect(
-        check({ testFiles, separateRunners, tasks: defined, ciTasks: ['check:push'] }),
+        check({ testFiles, separateRunners, tasks: defined, checkedTasks: ['check:push'] }),
       ).toEqual([])
       const deep = { 'test:acceptance': [], 'check:push': ['stages'], stages: ['test:acceptance'] }
-      expect(check({ testFiles, separateRunners, tasks: deep, ciTasks: ['check:push'] })).toEqual(
-        [],
-      )
+      expect(
+        check({ testFiles, separateRunners, tasks: deep, checkedTasks: ['check:push'] }),
+      ).toEqual([])
       const alone = { 'test:acceptance': [], 'check:push': ['build'], build: [] }
       expect(
         check({
           testFiles,
           separateRunners,
           tasks: alone,
-          ciTasks: ['check:push', 'test:acceptance'],
+          checkedTasks: ['check:push', 'test:acceptance'],
         }),
       ).toEqual([])
     })
@@ -224,7 +213,7 @@ describe('test projects', () => {
         testFiles: ACCEPTANCE_TESTS,
         separateRunners: ACCEPTANCE,
         tasks,
-        ciTasks: ['a'],
+        checkedTasks: ['a'],
       })
       expect(result.map((violation) => violation.rule)).toEqual([
         'test-projects/runner-task-not-run',
@@ -244,7 +233,7 @@ describe('test projects', () => {
         testFiles: ['tests/acceptance/a.test.ts', 'tests/conformance/b.test.ts'],
         separateRunners: two,
         tasks: { 'test:acceptance': [] },
-        ciTasks: ['test:acceptance'],
+        checkedTasks: ['test:acceptance'],
       })
       expect(result.map((violation) => `${violation.file} ${violation.rule}`)).toEqual([
         'tests/conformance/ test-projects/runner-task-missing',

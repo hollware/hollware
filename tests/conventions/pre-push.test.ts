@@ -1,18 +1,51 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { CHECK, HOOK as DELEGATE } from '../../scripts/pre-push.ts'
+import { CHECK, HOOK as DELEGATE, localChecks } from '../../scripts/pre-push.ts'
 import rootConfig from '../../vite.config.ts'
-import { checkPrePush } from '../guards/pre-push.ts'
+import {
+  checkPrePush,
+  GATES,
+  type PrePushInput,
+  requiredChecks,
+  VERIFIER,
+} from '../guards/pre-push.ts'
 import { describeViolations } from '../guards/types.ts'
+import { file } from '../support/fixtures.ts'
 import { readBytesIfExists, readText } from '../support/repo.ts'
 import { taskGraph } from '../support/vp.ts'
 
-const CI =
-  'jobs:\n  a:\n    steps:\n      - run: vp run check:push\n      - run: vp run e2e:upgrade\n'
 const GRAPH = { 'check:local': ['check:push'], 'check:push': [] }
 const HOOK = 'vp run check:local\n'
+const LOCAL = ['EVENT_NAME=local bash .github/scripts/changeset-check.sh', 'vp run check:push']
+const VERIFY = `required=(\n  "EVENT_NAME=local bash .github/scripts/changeset-check.sh"\n  "vp run check:push"\n)\n`
+
+const step = (sha: string) =>
+  `      - env:\n          CHECKED_SHA: ${sha}\n        run: bash .github/scripts/verify-local-checks.sh\n`
+const CI_YML = `on:\n  push:\n    branches: [main]\n  pull_request:\njobs:\n  verify:\n    steps:\n${step('${{ github.event.pull_request.head.sha || github.sha }}')}`
+const RELEASE_YML = `jobs:\n  promotion-check:\n    steps:\n${step('${{ github.sha }}')}`
+const DEPLOY_YML = `jobs:\n  deploy:\n    steps:\n${step('${{ github.sha }}')}      - run: node scripts/deploy.ts --target "$target"\n`
+
+function input(
+  overrides: Partial<PrePushInput> & { ci?: string; release?: string; deploy?: string } = {},
+): PrePushInput {
+  return {
+    hook: HOOK,
+    graph: GRAPH,
+    local: LOCAL,
+    verifier: VERIFY,
+    workflows: [
+      file('.github/workflows/ci.yml', overrides.ci ?? CI_YML),
+      file('.github/workflows/release.yml', overrides.release ?? RELEASE_YML),
+      file('.github/workflows/deploy.yml', overrides.deploy ?? DEPLOY_YML),
+    ],
+    ...overrides,
+  }
+}
+
+const rules = (violations: ReturnType<typeof checkPrePush>) =>
+  violations.map((violation) => violation.rule)
 
 describe('pre-push', () => {
-  it('the hook runs what CI runs', () => {
+  it('the hook runs check:local, and CI, a release and a deploy each need its signed attestation', () => {
     const hook = readBytesIfExists('.vite-hooks/pre-push')?.toString('utf8')
     expect(
       describeViolations(
@@ -20,19 +53,21 @@ describe('pre-push', () => {
           hook,
           delegate: { hook: DELEGATE, command: CHECK },
           graph: taskGraph(rootConfig),
-          ci: readText('.github/workflows/ci.yml'),
+          local: localChecks(),
+          verifier: readText(VERIFIER),
+          workflows: GATES.map((gate) => file(gate.path, readText(gate.path))),
         }),
       ),
     ).toEqual([])
   })
 
   describe('self-test: the guard fails on a bad fixture', () => {
-    it('accepts a hook and a task that cover CI', () => {
-      expect(checkPrePush({ hook: HOOK, graph: GRAPH, ci: CI })).toEqual([])
+    it('accepts a hook, a task, a verifier and gates that agree', () => {
+      expect(checkPrePush(input())).toEqual([])
     })
 
     it('reports a hook that does not run check:local', () => {
-      expect(checkPrePush({ hook: 'vp run check:push\n', graph: GRAPH, ci: CI })).toEqual([
+      expect(checkPrePush(input({ hook: 'vp run check:push\n' }))).toEqual([
         {
           rule: 'pre-push/hook',
           file: '.vite-hooks/pre-push',
@@ -42,51 +77,104 @@ describe('pre-push', () => {
     })
 
     it('accepts a hook that runs a script which runs check:local, and no script that runs less', () => {
-      const hook = 'exec node scripts/pre-push.ts\n'
+      const hook = 'exec node scripts/pre-push.ts "$@"\n'
       const delegate = (command: readonly string[]) => ({
-        hook: 'node scripts/pre-push.ts',
+        hook: 'node scripts/pre-push.ts "$@"',
         command,
       })
       expect(
-        checkPrePush({
-          hook,
-          delegate: delegate(['vp', 'run', 'check:local']),
-          graph: GRAPH,
-          ci: CI,
-        }),
+        checkPrePush(input({ hook, delegate: delegate(['vp', 'run', 'check:local']) })),
       ).toEqual([])
       expect(
-        checkPrePush({
-          hook,
-          delegate: delegate(['vp', 'run', 'check:push']),
-          graph: GRAPH,
-          ci: CI,
-        }).map((violation) => violation.rule),
+        rules(checkPrePush(input({ hook, delegate: delegate(['vp', 'run', 'check:push']) }))),
       ).toEqual(['pre-push/hook'])
       expect(
-        checkPrePush({
-          hook: 'exec node scripts/other.ts\n',
-          delegate: delegate(['vp', 'run', 'check:local']),
-          graph: GRAPH,
-          ci: CI,
-        }).map((violation) => violation.rule),
+        rules(
+          checkPrePush(
+            input({
+              hook: 'exec node scripts/other.ts\n',
+              delegate: delegate(['vp', 'run', 'check:local']),
+            }),
+          ),
+        ),
       ).toEqual(['pre-push/hook'])
     })
 
-    it('reports a task of CI that check:local misses, and one only check:local runs', () => {
-      const ci = `${CI}      - run: vp run test:acceptance\n`
-      const graph = { 'check:local': ['check:push', 'lint:extra'], 'check:push': [] }
-      expect(checkPrePush({ hook: HOOK, graph, ci }).map((violation) => violation.rule)).toEqual([
-        'pre-push/missing',
-        'pre-push/local-only',
+    it('reports a config with no check:local', () => {
+      expect(rules(checkPrePush(input({ graph: { 'check:push': [] } })))).toEqual(['pre-push/task'])
+    })
+
+    it('reports a check:local that no longer runs the changeset check', () => {
+      expect(
+        rules(
+          checkPrePush(
+            input({
+              local: ['vp run check:push'],
+              verifier: 'required=(\n  "vp run check:push"\n)\n',
+            }),
+          ),
+        ),
+      ).toEqual(['pre-push/changeset'])
+    })
+
+    it('reports a verifier whose checks are not the commands of check:local, in their order', () => {
+      expect(requiredChecks(VERIFY)).toEqual(LOCAL)
+      expect(checkPrePush(input({ local: [...LOCAL].reverse() }))).toEqual([
+        {
+          rule: 'pre-push/attested',
+          file: VERIFIER,
+          message: `its "required" must list the commands of check:local in their order, ${JSON.stringify([...LOCAL].reverse())}, found ${JSON.stringify(LOCAL)}: CI would accept a tree some check never ran on, or refuse every tree`,
+        },
+      ])
+      expect(rules(checkPrePush(input({ verifier: 'required=()\n' })))).toEqual([
+        'pre-push/attested',
       ])
     })
 
-    it('reports a task of CI_ONLY that CI no longer runs', () => {
-      const ci = 'jobs:\n  a:\n    steps:\n      - run: vp run check:push\n'
+    it('reports a workflow that does not verify, verifies another commit, or verifies too late', () => {
       expect(
-        checkPrePush({ hook: HOOK, graph: GRAPH, ci }).map((violation) => violation.rule),
-      ).toEqual(['pre-push/stale'])
+        checkPrePush(
+          input({
+            ci: 'on:\n  push:\n    branches: [main]\n  pull_request:\njobs:\n  a:\n    steps:\n      - run: echo\n',
+          }),
+        ),
+      ).toEqual([
+        {
+          rule: 'pre-push/gate',
+          file: '.github/workflows/ci.yml',
+          message: `no job runs ${VERIFIER}: what it runs after was never checked`,
+        },
+      ])
+      expect(
+        checkPrePush(input({ release: RELEASE_YML.replace('promotion-check', 'pack') })).map(
+          (violation) => violation.message,
+        ),
+      ).toEqual([
+        `job "promotion-check" has no step that runs ${VERIFIER}: what it runs after was never checked`,
+      ])
+      expect(
+        checkPrePush(
+          input({ release: RELEASE_YML.replace('github.sha', 'github.event.before') }),
+        ).map((violation) => violation.message),
+      ).toEqual([
+        'job "promotion-check", step 1: env "CHECKED_SHA" must be "${{ github.sha }}", the commit it runs on, found "${{ github.event.before }}"',
+      ])
+      const late = `jobs:\n  deploy:\n    steps:\n      - run: node scripts/deploy.ts --target "$target"\n${step('${{ github.sha }}')}`
+      expect(checkPrePush(input({ deploy: late })).map((violation) => violation.message)).toEqual([
+        'job "deploy", step 2: it must run before the step that runs node scripts/deploy.ts, in the same job',
+      ])
+      expect(rules(checkPrePush({ ...input(), workflows: input().workflows.slice(0, 2) }))).toEqual(
+        ['pre-push/gate'],
+      )
+    })
+
+    it('reports a ci.yml that no longer runs on pull requests or on pushes to main', () => {
+      for (const ci of [
+        CI_YML.replace('  pull_request:\n', ''),
+        CI_YML.replace('branches: [main]', 'branches: [release]'),
+      ]) {
+        expect(rules(checkPrePush(input({ ci })))).toEqual(['pre-push/ci-triggers'])
+      }
     })
   })
 })

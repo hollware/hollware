@@ -11,27 +11,28 @@ a claim, the claim belongs in a test.
 
 ## Commands
 
-| Command                       | What it does                                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------------------------------ |
-| `pnpm install`                | Install dependencies (pnpm version comes from `packageManager`)                                  |
-| `vp check`                    | Format, lint and type-check the whole repo                                                       |
-| `vp test`                     | Run every test project; `vp test --project <name>` runs one                                      |
-| `vp run -r build`             | Build every package                                                                              |
-| `vp run bench`                | Benchmark the Markdown pipeline: fails when a write takes over 3 ms of CPU at p95                |
-| `vp run check:budgets`        | Fails when the built Worker or its startup is over a ceiling of `budgets.json`                   |
-| `vp run check:push`           | The CI check job: check, test, bench, build, budgets, publint, types                             |
-| `vp run check:local`          | Pre-push hook: CI but e2e:install and e2e:upgrade, on a clean tree; a passed tree pushes at once |
-| `vp run test:conformance`     | MCP conformance: the suite against `wrangler dev`, for both revisions                            |
-| `vp run test:acceptance`      | The acceptance suite of the stage, against the built playground and example site                 |
-| `vp run e2e:admin`            | Admin in Chromium, virtual passkey and axe (`playwright install chromium` once)                  |
-| `vp run e2e:install`          | `create-hollware` from this checkout, then MCP, publish and a read token                         |
-| `vp run e2e:upgrade`          | A project of 0.3.0 (`-- --from <version>`) from npm, moved in 1.15.0, then migrated here         |
-| `vp run e2e:integrations`     | The Nuxt, Astro and React Router examples over the built playground, previews too                |
-| `vp run eval:search`          | Search quality against a deployment with semantic search (`-- --hollware <url>`)                 |
-| `node scripts/api.ts --write` | Writes the public API, `api/`; `api-check.ts --against <ref>`: breaks                            |
+| Command                       | What it does                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------ |
+| `pnpm install`                | Install dependencies (pnpm version comes from `packageManager`)                            |
+| `vp check`                    | Format, lint and type-check the whole repo                                                 |
+| `vp test`                     | Run every test project; `vp test --project <name>` runs one                                |
+| `vp run -r build`             | Build every package                                                                        |
+| `vp run bench`                | Benchmark the Markdown pipeline: fails when a write takes over 3 ms of CPU at p95          |
+| `vp run check:budgets`        | Fails when the built Worker or its startup is over a ceiling of `budgets.json`             |
+| `vp run check:push`           | Check, test, bench, build, budgets, publint, types                                         |
+| `vp run check:local`          | Every check, on a clean tree; the pre-push hook signs the tree that passes, CI verifies it |
+| `vp run test:conformance`     | MCP conformance: the suite against `wrangler dev`, for both revisions                      |
+| `vp run test:acceptance`      | The acceptance suite of the stage, against the built playground and example site           |
+| `vp run e2e:admin`            | Admin in Chromium, virtual passkey and axe (`playwright install chromium` once)            |
+| `vp run e2e:install`          | `create-hollware` from this checkout, then MCP, publish and a read token                   |
+| `vp run e2e:upgrade`          | A project of 0.3.0 (`-- --from <version>`) from npm, moved in 1.15.0, then migrated here   |
+| `vp run e2e:integrations`     | The Nuxt, Astro and React Router examples over the built playground, previews too          |
+| `vp run eval:search`          | Search quality against a deployment with semantic search (`-- --hollware <url>`)           |
+| `node scripts/api.ts --write` | Writes the public API, `api/`; `api-check.ts --against <ref>`: breaks                      |
 
 The mutation probe, `node scripts/break-line.ts --file <f> --find <s> --replace <s> -- <cmd>`,
-prints `CAUGHT`, `NOT CAUGHT` or `ERROR`.
+prints `CAUGHT`, `NOT CAUGHT` or `ERROR`. `node scripts/pre-push.ts --attest origin` runs
+`check:local` on HEAD, signs its tree and sends only the note: for a commit made elsewhere.
 
 Always run the project-local `vp` (`pnpm exec` or package scripts). A
 global `vp` of another version breaks the Cloudflare plugin. Supervised servers are
@@ -78,7 +79,7 @@ new process group, so the child outlives its supervisor.
   (read from the source maps), fails a startup over `startup.ms`, and logs the cost of a write.
 - The conformance Worker (`tests/conformance/worker`) runs under `wrangler dev`, never `vp dev`:
   Vite's host check would answer first and hide a missing DNS-rebinding guard. The run resets
-  its local D1, seeds it with the CLI, and CI runs it in a job of its own.
+  its local D1, seeds it with the CLI, and `check:local` runs it.
 - Test content is synthetic and shared: load it with `tests/fixtures/content.ts`, in Node
   or workerd (`tests/fixtures/README.md`). Rows of a second site, to test that one site
   cannot reach another, come from `packages/server/tests/support/sites.ts`.

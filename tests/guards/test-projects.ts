@@ -10,7 +10,7 @@ export interface TestProjectsInput {
   listed: readonly string[]
   separateRunners: readonly TestRunnerDirectory[]
   tasks: Readonly<Record<string, readonly string[]>>
-  ciTasks: readonly string[]
+  checkedTasks: readonly string[]
 }
 
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/
@@ -47,20 +47,20 @@ export function checkTestProjects(input: TestProjectsInput): Violation[] {
     })
   }
 
-  const run = reachableTasks(input.ciTasks, input.tasks)
+  const run = reachableTasks(input.checkedTasks, input.tasks)
   for (const { dir, task } of input.separateRunners) {
     if (!input.testFiles.some((path) => path.startsWith(dir))) continue
     if (!Object.hasOwn(input.tasks, task)) {
       violations.push({
         rule: 'test-projects/runner-task-missing',
         file: dir,
-        message: `the tests here run with \`vp run ${task}\`, which is not a task of the root vite.config.ts: define it in run.tasks, or \`vp test\` and CI never run these tests`,
+        message: `the tests here run with \`vp run ${task}\`, which is not a task of the root vite.config.ts: define it in run.tasks, or \`vp test\` and check:local never run these tests`,
       })
     } else if (!run.has(task)) {
       violations.push({
         rule: 'test-projects/runner-task-not-run',
         file: dir,
-        message: `the tests here run with \`vp run ${task}\`, which neither check:push nor a run: step of .github/workflows/ci.yml runs: add it to check:push or to the CI workflow, or nothing runs these tests`,
+        message: `the tests here run with \`vp run ${task}\`, which check:local does not run: add it there, the checks whose signed attestation CI requires, or nothing runs these tests`,
       })
     }
   }

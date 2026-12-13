@@ -1,12 +1,19 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import rootConfig from '../vite.config.ts'
 
 export const RELEASE = 'refs/heads/release'
-export const KEPT = 50
-export const HOOK = 'node scripts/pre-push.ts'
+export const NOTES = 'refs/notes/local-checks'
+export const NAMESPACE = 'hollware-local-checks'
+export const HEADER = 'hollware-local-checks v1'
+export const HOOK = 'node scripts/pre-push.ts "$@"'
 export const CHECK = ['vp', 'run', 'check:local'] as const
+export const VERIFIER = resolve(import.meta.dirname, '../.github/scripts/verify-local-checks.sh')
+
+const REMOTE_NOTES = 'refs/notes/local-checks-remote'
 
 export interface PushedRef {
   readonly localSha: string
@@ -21,10 +28,39 @@ export type Verdict =
 
 export interface PushState {
   readonly refs: readonly PushedRef[]
-  readonly treeOf: (sha: string) => string
-  readonly verified: ReadonlySet<string>
+  readonly attested: (sha: string) => boolean
   readonly head: string
   readonly clean: boolean
+}
+
+export interface Facts {
+  readonly commit: string
+  readonly tree: string
+  readonly node: string
+  readonly pnpm: string
+  readonly date: string
+  readonly checks: readonly string[]
+}
+
+export interface Context {
+  readonly cwd: string
+  readonly key: string
+  readonly check: readonly string[]
+  readonly checks: readonly string[]
+}
+
+const DIRTY =
+  'the working tree has changes that are not committed, and the checks would read them instead of the commit: commit them, then try again.'
+
+function field(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null
+    ? Object.getOwnPropertyDescriptor(value, key)?.value
+    : undefined
+}
+
+export function localChecks(config: unknown = rootConfig): string[] {
+  const command = field(field(field(field(config, 'run'), 'tasks'), 'check:local'), 'command')
+  return Array.isArray(command) ? command.map(String) : []
 }
 
 export function parseRefs(input: string): PushedRef[] {
@@ -37,18 +73,15 @@ export function parseRefs(input: string): PushedRef[] {
 }
 
 export function decide(state: PushState): Verdict {
-  const pushed = state.refs.filter((ref) => ref.remoteRef !== RELEASE && !/^0+$/.test(ref.localSha))
+  const pushed = state.refs.filter(
+    (ref) =>
+      ref.remoteRef !== RELEASE &&
+      !ref.remoteRef.startsWith('refs/notes/') &&
+      !/^0+$/.test(ref.localSha),
+  )
   if (pushed.length === 0) return { kind: 'skip' }
-  if (pushed.every((ref) => state.verified.has(state.treeOf(ref.localSha)))) {
-    return { kind: 'verified' }
-  }
-  if (!state.clean) {
-    return {
-      kind: 'refuse',
-      reason:
-        'the working tree has changes that are not committed, and the checks would read them instead of the commit pushed: commit or stash them, then push again.',
-    }
-  }
+  if (pushed.every((ref) => state.attested(ref.localSha))) return { kind: 'verified' }
+  if (!state.clean) return { kind: 'refuse', reason: DIRTY }
   if (pushed.some((ref) => ref.localSha !== state.head)) {
     return {
       kind: 'refuse',
@@ -59,76 +92,150 @@ export function decide(state: PushState): Verdict {
   return { kind: 'check' }
 }
 
-export function remembered(kept: string, tree: string): string {
-  const trees = [...kept.split('\n').filter((line) => line !== '' && line !== tree), tree]
-  return `${trees.slice(-KEPT).join('\n')}\n`
+export function attestation(facts: Facts): string {
+  return [
+    HEADER,
+    `commit ${facts.commit}`,
+    `tree ${facts.tree}`,
+    `node ${facts.node}`,
+    `pnpm ${facts.pnpm}`,
+    `date ${facts.date}`,
+    ...facts.checks.map((check) => `check ${check}`),
+    '',
+  ].join('\n')
 }
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 }
 
-function markerOf(cwd: string): string {
-  return resolve(cwd, git(cwd, 'rev-parse', '--git-path', 'hollware-verified'))
-}
-
-function readVerified(cwd: string): string {
-  const marker = markerOf(cwd)
-  return existsSync(marker) ? readFileSync(marker, 'utf8') : ''
-}
-
 function isClean(cwd: string): boolean {
   return git(cwd, 'status', '--porcelain') === ''
 }
 
-export function record(cwd: string): number {
-  if (!isClean(cwd)) {
-    console.error(
-      'pre-push: the working tree has changes that are not committed, so no commit is recorded as checked.',
+function attested(cwd: string, sha: string): boolean {
+  return (
+    spawnSync('bash', [VERIFIER], {
+      cwd,
+      env: { ...process.env, CHECKED_SHA: sha },
+      stdio: 'ignore',
+    }).status === 0
+  )
+}
+
+function sign(context: Context, commit: string): void {
+  const work = mkdtempSync(join(tmpdir(), 'hollware-attestation-'))
+  try {
+    const text = join(work, 'attestation')
+    writeFileSync(
+      text,
+      attestation({
+        commit,
+        tree: git(context.cwd, 'rev-parse', `${commit}^{tree}`),
+        node: process.version,
+        pnpm: execFileSync('pnpm', ['--version'], { cwd: context.cwd, encoding: 'utf8' }).trim(),
+        date: new Date().toISOString(),
+        checks: context.checks,
+      }),
     )
-    return 0
+    execFileSync('ssh-keygen', ['-q', '-Y', 'sign', '-f', context.key, '-n', NAMESPACE, text], {
+      stdio: ['inherit', 'ignore', 'inherit'],
+    })
+    const note = join(work, 'note')
+    writeFileSync(note, readFileSync(text, 'utf8') + readFileSync(`${text}.sig`, 'utf8'))
+    git(context.cwd, 'notes', '--ref=local-checks', 'add', '-f', '-F', note, commit)
+  } finally {
+    rmSync(work, { recursive: true, force: true })
   }
-  const tree = git(cwd, 'rev-parse', 'HEAD^{tree}')
-  writeFileSync(markerOf(cwd), remembered(readVerified(cwd), tree))
-  console.error(`pre-push: the tree ${tree.slice(0, 12)} passed the checks; pushing it is instant.`)
+}
+
+export function publish(cwd: string, remote: string): void {
+  if (git(cwd, 'ls-remote', remote, NOTES) !== '') {
+    git(cwd, 'fetch', '--quiet', '--no-tags', remote, `+${NOTES}:${REMOTE_NOTES}`)
+    git(cwd, 'notes', '--ref=local-checks', 'merge', '--quiet', '-s', 'ours', REMOTE_NOTES)
+  }
+  git(cwd, 'push', '--quiet', remote, `${NOTES}:${NOTES}`)
+  console.error(`pre-push: the attestations of the local checks are on ${remote}.`)
+}
+
+function checkAndSign(context: Context, remote: string): number {
+  const head = git(context.cwd, 'rev-parse', 'HEAD')
+  console.error(
+    'pre-push: running vp run check:local. GitHub may close the connection while it runs; once it passes, push again and it is instant. node scripts/pre-push.ts --attest origin before git push avoids the wait.',
+  )
+  const [command = '', ...args] = context.check
+  const run = spawnSync(command, args, {
+    cwd: context.cwd,
+    stdio: ['ignore', 'inherit', 'inherit'],
+  })
+  if (run.status !== 0) return run.status ?? 1
+  if (git(context.cwd, 'rev-parse', 'HEAD') !== head || !isClean(context.cwd)) {
+    console.error(
+      'pre-push: the commit or the working tree changed while the checks ran, so nothing is signed: try again.',
+    )
+    return 1
+  }
+  sign(context, head)
+  console.error(`pre-push: the tree of ${head.slice(0, 12)} passed the checks and is signed.`)
+  publish(context.cwd, remote)
   return 0
 }
 
-export function main(args: readonly string[], cwd: string, stdin: string): number {
-  if (args[0] === '--record') return record(cwd)
+function attest(context: Context, remote: string): number {
+  if (!isClean(context.cwd)) {
+    console.error(`pre-push: nothing attested: ${DIRTY}`)
+    return 1
+  }
+  if (attested(context.cwd, git(context.cwd, 'rev-parse', 'HEAD'))) {
+    publish(context.cwd, remote)
+    return 0
+  }
+  return checkAndSign(context, remote)
+}
+
+export function main(args: readonly string[], context: Context, stdin: string): number {
+  const attesting = args[0] === '--attest'
+  const remote = attesting ? args[1] : args[0]
+  if (remote === undefined) {
+    console.error('Usage: node scripts/pre-push.ts <remote> (as the hook), or --attest <remote>')
+    return 2
+  }
+  if (attesting) return attest(context, remote)
   const verdict = decide({
     refs: parseRefs(stdin),
-    treeOf: (sha) => git(cwd, 'rev-parse', `${sha}^{tree}`),
-    verified: new Set(readVerified(cwd).split('\n')),
-    head: git(cwd, 'rev-parse', 'HEAD'),
-    clean: isClean(cwd),
+    attested: (sha) => attested(context.cwd, sha),
+    head: git(context.cwd, 'rev-parse', 'HEAD'),
+    clean: isClean(context.cwd),
   })
   switch (verdict.kind) {
     case 'skip':
       return 0
     case 'verified':
-      console.error('pre-push: this commit already passed vp run check:local.')
+      console.error('pre-push: this tree already passed vp run check:local, signed.')
+      publish(context.cwd, remote)
       return 0
     case 'refuse':
       console.error(`pre-push: not pushed: ${verdict.reason}`)
       return 1
-    case 'check': {
-      console.error(
-        'pre-push: running vp run check:local. GitHub may close the connection while it runs; once it passes, push again and it is instant. vp run check:local before git push avoids the wait.',
-      )
-      const [command, ...args] = CHECK
-      const run = spawnSync(command, args, {
-        cwd,
-        stdio: ['ignore', 'inherit', 'inherit'],
-      })
-      return run.status ?? 1
-    }
+    case 'check':
+      return checkAndSign(context, remote)
   }
 }
 
 const invoked = process.argv[1]
 if (invoked !== undefined && pathToFileURL(resolve(invoked)).href === import.meta.url) {
   const args = process.argv.slice(2)
-  const stdin = args[0] === '--record' ? '' : readFileSync(0, 'utf8')
-  process.exit(main(args, resolve(import.meta.dirname, '..'), stdin))
+  const stdin = args[0] === '--attest' ? '' : readFileSync(0, 'utf8')
+  process.exit(
+    main(
+      args,
+      {
+        cwd: resolve(import.meta.dirname, '..'),
+        key: join(homedir(), '.ssh', 'id_ed25519'),
+        check: CHECK,
+        checks: localChecks(),
+      },
+      stdin,
+    ),
+  )
 }
