@@ -18,7 +18,7 @@
       "exclude": [],
       "bypass": 0,
       "rules": ["deletion", "non_fast_forward", "required_status_checks"],
-      "requiredChecks": ["Check"]
+      "requiredChecks": ["Local checks"]
     },
     {
       "name": "release tags",

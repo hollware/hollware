@@ -34,15 +34,16 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/changesets.test.ts`: `fixed` is one group, the published packages; public access.
 - `tests/conventions/pnpm-policy.test.ts`: release age, trust policy, reasoned builds, excludes, ignored advisories, exact catalog.
 - `tests/conventions/wrangler-dates.test.ts`: no `compatibility_date` newer than the bundled workerd.
-- `tests/conventions/wrangler-flags.test.ts`: every `wrangler.jsonc`: both `no_nodejs_compat` flags, no Node.js opt-in, `send_metrics: false` outside `templates/`; a Hollware Worker (D1 `DB`): `global_fetch_strictly_public`, `SiteStore` in `new_sqlite_classes`; per env `OAUTH_KV`, `SITES` (its `SiteStore`), `secrets.required` `HOLLWARE_SECRET` if deployed, a cron, a consumer whose `<queue>-dlq` is consumed, but `WORKERS_WITHOUT_EVENTS`.
+- `tests/conventions/wrangler-flags.test.ts`: every `wrangler.jsonc`: both `no_nodejs_compat` flags, no Node.js opt-in, no metrics outside `templates/`; a Hollware Worker (D1 `DB`): `global_fetch_strictly_public`, `SiteStore` in `new_sqlite_classes`; per env `OAUTH_KV`, `SITES` (its `SiteStore`), `secrets.required` `HOLLWARE_SECRET` if deployed, a cron, a consumer whose `<queue>-dlq` is consumed, but `WORKERS_WITHOUT_EVENTS`.
 - `tests/conventions/worker-projects.test.ts`: every Wrangler config sits in a workspace package defining `build` and a `types:check` that names a config inside it.
 - `tests/conventions/dev-port.test.ts`: the playground and the starter serve `vp dev` on a fixed port with `strictPort`, which their `HOLLWARE_PUBLIC_URL` names.
 - `tests/conventions/conformance-baselines.test.ts`: each revision's baseline names single checks with class and reason, none must-pass, at its recorded size; the profile keeps its claims.
 - `tests/conventions/workflow-pinning.test.ts`: every action is a commit SHA with its `# vX.Y.Z`.
 - `tests/conventions/workflow-permissions.test.ts`: `permissions: {}`, `id-token: write` only in `publish` and Scorecard, other writes per `WRITE_SCOPES`, no kept credentials, Scorecard rules.
 - `tests/conventions/workflow-forbidden.test.ts`: no npm token, `pnpm`/`yarn`/`changeset publish`, `npm stage`, `git push`, `npx` or `dlx`; `npm publish` only with `--provenance` in `release.yml`'s `publish`; zizmor ignores allowlisted.
-- `tests/conventions/release-workflow.test.ts`: `release.yml` versions on `main`, promotes, packs, publishes and finalizes on `release`; jobs gated to repo and branch, chained by `needs`; `publish` isolated; one uncancelled run per ref; scripts get only their env, full history; `finalize_only` takes only `RELEASE_SHA`/`release_sha`; the Version Packages title; `finalize` outlasts its wait.
+- `tests/conventions/release-workflow.test.ts`: `release.yml` versions on `main`, promotes, packs, publishes and finalizes on `release`; jobs gated, chained by `needs`; `publish` isolated; one run per ref; scripts get only their env; `finalize_only` takes only `RELEASE_SHA`/`release_sha`; the Version Packages title; `finalize` outlasts its wait.
 - `tests/conventions/deploy-workflow.test.ts`: `deploy.yml` deploys staging from `main`, production from `release` or either by hand, gated by `DEPLOY_ENABLED`, in `environment: deploy`.
+- `tests/conventions/required-checks.test.ts`: rulesets require only names of jobs.
 - `tests/conventions/setup-vp-version.test.ts`: `setup-vp` pins the catalog `vite-plus`; Node comes from `.node-version`.
 - `tests/conventions/reserved-collections.test.ts`: the `/v1/` segments of routes are the reserved collection names.
 - `tests/conventions/error-statuses.test.ts`: each error code's status is in `ERROR_STATUSES` alone; 500 is `internal`'s.
@@ -82,4 +83,4 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/ci/verify-local-checks.test.ts`: a tree passes only with a note on any commit signed by `.github/allowed_signers`, naming it and every check.
 - `tests/ci/promotion-check.test.ts`: the promotion gate refuses a commit not on `main`, a push that is no fast-forward or has no old tip (but a manual run), a pending changeset.
 - `tests/ci/verify-and-publish.test.ts`: `publish` verifies the plan and each tarball first, skips versions npm has, uses `--provenance`, refuses an answer for another version.
-- `tests/ci/finalize-release.test.ts`: `finalize-release.sh` waits for each version live on npm with provenance, then tags and releases only the public packages the release commit bumped, with the right Latest, prerelease and notes; leaves what exists; fails on a later bump under an unknown title.
+- `tests/ci/finalize-release.test.ts`: `finalize-release.sh` waits for each version on npm with provenance, then tags and releases only the public packages the commit bumped, with the right Latest, prerelease and notes; fails on a later bump under an unknown title.
