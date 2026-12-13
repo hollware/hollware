@@ -12,6 +12,7 @@ import type { ResolvedSite } from '@hollware/core'
 import type { SharedContext } from './operation-context.ts'
 import type { GatewayEnv, GatewayLogEntry } from './types.ts'
 import { invoke } from '../ops/invoke.ts'
+import { ERROR_STATUSES } from './error-statuses.ts'
 import { declaredRun, RUN_HEADERS } from '../ops/declared-run.ts'
 
 export interface OpsApiOptions {
@@ -25,17 +26,6 @@ export interface OpsApiOptions {
 }
 
 const CLIENT = { name: 'hollware-admin' }
-
-const STATUS: Readonly<Record<string, 400 | 403 | 404 | 409 | 500 | 503 | 504>> = {
-  invalid_input: 400,
-  insufficient_scope: 403,
-  unknown_collection: 404,
-  unknown_locale: 404,
-  unknown_section: 404,
-  conflict: 409,
-  timeout: 504,
-  unavailable: 503,
-}
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } })
@@ -109,7 +99,7 @@ export function installOpsApi(app: Hono<GatewayEnv>, options: OpsApiOptions): vo
         if (error instanceof HollwareError) {
           return json(
             { code: error.code, message: error.message, fix: error.fix },
-            STATUS[error.code] ?? 500,
+            ERROR_STATUSES[error.code],
             error.code === 'unavailable' ? { 'retry-after': '60' } : {},
           )
         }

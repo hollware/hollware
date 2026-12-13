@@ -1,6 +1,8 @@
+import { HollwareError } from '@hollware/core'
 import type { Hono } from 'hono'
 import { describeError } from '../mcp/errors.ts'
 import { UNMOVED_FIX, UNMOVED_MESSAGE, UnmovedSiteError } from '../site/moved.ts'
+import { ERROR_STATUSES } from './error-statuses.ts'
 import type { GatewayEnv, GatewayLogEntry } from './types.ts'
 
 export interface GatewayErrorBody {
@@ -46,6 +48,13 @@ export function installErrorHandling(
         message: 'The database of this Hollware lacks the migrations of its release.',
         fix: 'Apply them: "hollware migrate --local" in local development, "hollware migrate --remote" (or "hollware deploy") for a deployment. Then try again.',
       })
+    }
+    if (c.error instanceof HollwareError && c.error.code !== 'internal') {
+      const { code, message, fix } = c.error
+      return Response.json(
+        { code, message, fix },
+        { status: ERROR_STATUSES[code], headers: { 'cache-control': 'no-store' } },
+      )
     }
     return gatewayError(500, {
       code: 'internal',

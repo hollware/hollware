@@ -98,6 +98,33 @@ describe('POST /v1/ops/{name}', () => {
     expect(await response.json()).toMatchObject({ code: 'unknown_section' })
   })
 
+  it.each([
+    ['invalid_preview', 400],
+    ['unauthorized', 401],
+    ['insufficient_scope', 403],
+    ['unknown_locale', 404],
+    ['conflict', 409],
+    ['output_too_large', 422],
+    ['unavailable', 503],
+    ['timeout', 504],
+  ] as const)('answers the error %s of an operation with %i', async (code, status) => {
+    const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const worker = boot({
+      overrides: {
+        get_entry: async () => {
+          throw new HollwareError(code, 'The operation refused.', 'Do what the fix says.')
+        },
+      },
+    })
+
+    const response = await post(worker, 'get_entry', INPUTS.get_entry, seeded.token)
+
+    expect([response.status, Reflect.get(Object(await response.json()), 'code')]).toEqual([
+      status,
+      code,
+    ])
+  })
+
   it('answers a retry with the key of a change from its receipt, and 409 conflict when the input is another', async () => {
     const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
     const worker = boot()

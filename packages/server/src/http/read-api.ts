@@ -3,6 +3,7 @@ import type { Context, Hono } from 'hono'
 import { insufficientScope } from '../auth/index.ts'
 import type { HollwareEnv, HollwarePreviewRpc, HollwareRpc } from '../index.ts'
 import type { Proceed } from '../oauth/server.ts'
+import { ERROR_STATUSES } from './error-statuses.ts'
 import type { GatewayEnv } from './types.ts'
 
 export interface ReadApiOptions {
@@ -26,16 +27,6 @@ function crossOriginOf(c: Context<GatewayEnv>): string | null {
   return origin.toLowerCase() === new URL(c.env.HOLLWARE_PUBLIC_URL).origin ? null : origin
 }
 
-const STATUS: Readonly<Record<string, 400 | 404 | 422 | 500 | 503>> = {
-  invalid_input: 400,
-  invalid_preview: 400,
-  output_too_large: 422,
-  unknown_collection: 404,
-  unknown_locale: 404,
-  unknown_section: 404,
-  unavailable: 503,
-}
-
 function readRoute<Path extends string>(
   handler: (c: Context<GatewayEnv, Path>) => Promise<Response>,
 ): (c: Context<GatewayEnv, Path>) => Promise<Response> {
@@ -49,7 +40,7 @@ function readRoute<Path extends string>(
       if (!(error instanceof HollwareError)) throw error
       return c.json(
         { code: error.code, message: error.message, fix: error.fix },
-        STATUS[error.code] ?? 500,
+        ERROR_STATUSES[error.code],
         sessionOf(c) === undefined ? {} : { 'cache-control': 'private, no-store' },
       )
     }

@@ -18,7 +18,6 @@ serve them. Boundary rules for this package:
 - `revisions`, `revision_tags` and `publications` are append-only, through the triggers of
   `SITE_MIGRATIONS`. A migration that rebuilds one of them creates its triggers again. A new column of them goes in its `_immutable` trigger or is listed as derived
   in `tests/append-only.workerd.test.ts`, and a new unique key goes in its `_no_replace` trigger.
-- Never read `process.env`: configuration and bindings arrive as arguments.
 - `src/ports.ts` is what the handlers need (`ContentStore`, `Clock`). Handlers (`src/ops`)
   import it and never `src/db`, so an adapter can hand them any store.
   `src/ops/types.ts` pairs one handler with each spec of `@hollware/core`, by type.
@@ -100,7 +99,7 @@ serve them. Boundary rules for this package:
   route, then `GET /health`, `/mcp` and `/v1` behind their resource servers (401 with the
   protected resource metadata before the endpoint, `touch` to `ctx.waitUntil`, a store on the
   primary), the authorization server's routes, the identity pages and a JSON 404. Whatever a route throws is a JSON 500 with the request id in its
-  fix; a D1 failure is never a 401. Hono 5's `onError` and `notFound` are middleware `(c, next)`;
+  fix, a `HollwareError` its code's status (`src/http/error-statuses.ts`); a D1 failure is never a 401. Hono 5's `onError` and `notFound` are middleware `(c, next)`;
   the Hono 4 form answers a plain-text 500, so everything version-specific stays in
   `src/http/errors.ts`. A route's error reaches `onError` before any middleware around it, so a
   route catches what it answers itself (`src/http/read-api.ts`).
