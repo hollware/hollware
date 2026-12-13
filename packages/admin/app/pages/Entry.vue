@@ -384,6 +384,7 @@ async function persist(): Promise<boolean> {
         void combine()
         return false
       case 'refused':
+      case 'ambiguous':
         saveState.value = 'failed'
         verdict.value = answer.verdict ?? verdict.value
         toast.add({
