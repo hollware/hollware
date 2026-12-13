@@ -7,6 +7,7 @@ import { describeStep, parseWorkflow } from './workflow-model.ts'
 export const VERIFIER = '.github/scripts/verify-local-checks.sh'
 
 const LOCAL = 'check:local'
+export const AUDIT = 'pnpm audit --audit-level=moderate'
 const CI = '.github/workflows/ci.yml'
 
 export interface Gate {
@@ -109,6 +110,13 @@ export function checkPrePush(input: PrePushInput): Violation[] {
       'changeset',
       'vite.config.ts',
       `${LOCAL} must run .github/scripts/changeset-check.sh: no other check asks a change of a published package for its changeset`,
+    )
+  }
+  if (!input.local.includes(AUDIT)) {
+    report(
+      'audit',
+      'vite.config.ts',
+      `${LOCAL} must run "${AUDIT}": the whole lockfile, private apps and examples too, stays free of moderate and high advisories`,
     )
   }
   const required = requiredChecks(input.verifier)

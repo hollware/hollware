@@ -400,9 +400,8 @@ async function measureWrites(root: string, workerDirectory: string): Promise<Wri
     })
     try {
       await server.listen()
-      const worker = server.getWorker<{ DB: SeedDatabase }>()
-      await worker.applyD1Migrations('DB')
-      const { DB } = await worker.getEnv()
+      await server.getWorker().applyD1Migrations('DB')
+      const { DB } = await server.getWorker<{ DB: SeedDatabase }>().getEnv()
       const now = new Date().toISOString()
       const owner = newId('usr')
       const token = generatePersonalToken()
