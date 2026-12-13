@@ -452,6 +452,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
             published: false,
             related: false,
             references: false,
+            outline: false,
           },
           {
             site,

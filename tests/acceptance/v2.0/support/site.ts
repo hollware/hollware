@@ -209,7 +209,7 @@ export async function publishDirectly(agent: Agent, slug: string, title: string)
   expectOutcome(published, 'published')
 }
 
-export const BOOKKEEPING = ['version', 'updatedAt', 'hasUnpublishedChanges'] as const
+export const BOOKKEEPING = ['version', 'updatedAt', 'hasUnpublishedChanges', 'release'] as const
 
 function withoutBookkeeping(key: string, value: unknown): unknown {
   if (BOOKKEEPING.some((name) => name === key)) return undefined

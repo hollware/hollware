@@ -71,6 +71,7 @@ export const STORE: ContentStore = {
   listTranslations: unused,
   lookup: unused,
   lastPublication: unused,
+  publishedAs: unused,
   listRevisions: unused,
   findRevision: unused,
   unitsOf: unused,

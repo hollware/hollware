@@ -43,7 +43,9 @@ describe('the instructions of the server', () => {
     expect([at('update_draft and the version'), at('update_section'), at('update_fields')]).toEqual(
       [3, 4, 4],
     )
-    expect(lines[4]).toContain('get_entry gives the id and hash of each section')
+    expect(lines[4]).toContain(
+      'read get_entry with outline first, which gives the id, heading and hash of each section of the body and no body, then get_entry with sections and the id of that one, instead of the whole entry',
+    )
   })
 
   it('name only the tools the server has and the outcomes they answer', () => {

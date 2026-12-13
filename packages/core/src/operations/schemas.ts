@@ -208,16 +208,20 @@ export const entry = entrySummary.extend({
   schemaVersion: z
     .string()
     .optional()
-    .describe('The version of the schema of its collection when this revision was written.'),
+    .describe(
+      'The version of the schema of its collection when this revision was written. Absent for a revision Hollware has not sectioned yet.',
+    ),
   fieldHashes: z
     .record(z.string(), unitHash)
     .optional()
-    .describe('The SHA-256 of each field of its frontmatter, which update_fields names.'),
+    .describe(
+      'The SHA-256 of each field of its frontmatter, which update_fields names. Absent in what a site reads.',
+    ),
   sections: z
     .array(sectionUnit)
     .optional()
     .describe(
-      'The sections of its body, split at its headings, in order and without their Markdown: what update_section, insert_section, move_section and delete_section name. Absent with schemaVersion and fieldHashes in what a site reads, and for a revision Hollware has not sectioned yet.',
+      'The sections of its body, split at its headings, in order and without their Markdown: what update_section, insert_section, move_section and delete_section name; with sections, the ones asked for. A site reads them with outline or sections only. Absent for a revision Hollware has not sectioned yet.',
     ),
 })
 

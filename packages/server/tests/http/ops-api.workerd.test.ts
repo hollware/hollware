@@ -1,3 +1,4 @@
+import { HollwareError } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -70,6 +71,31 @@ describe('POST /v1/ops/{name}', () => {
     expect(await invalid.json()).toMatchObject({ code: 'invalid_input' })
     expect(unknown.status).toBe(404)
     expect(worker.seen).toEqual([])
+  })
+
+  it('answers 404 unknown_section to a read of a section the entry has not', async () => {
+    const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const worker = boot({
+      overrides: {
+        get_entry: async () => {
+          throw new HollwareError(
+            'unknown_section',
+            'The revision read has no section sec_00000000000000ff: its sections are none.',
+            'Name the sections by the ids that get_entry with outline gives.',
+          )
+        },
+      },
+    })
+
+    const response = await post(
+      worker,
+      'get_entry',
+      { ...INPUTS.get_entry, sections: ['sec_00000000000000ff'] },
+      seeded.token,
+    )
+
+    expect(response.status).toBe(404)
+    expect(await response.json()).toMatchObject({ code: 'unknown_section' })
   })
 
   it('answers a retry with the key of a change from its receipt, and 409 conflict when the input is another', async () => {

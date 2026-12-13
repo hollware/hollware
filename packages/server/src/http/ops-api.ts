@@ -31,6 +31,7 @@ const STATUS: Readonly<Record<string, 400 | 403 | 404 | 409 | 500 | 503 | 504>> 
   insufficient_scope: 403,
   unknown_collection: 404,
   unknown_locale: 404,
+  unknown_section: 404,
   conflict: 409,
   timeout: 504,
   unavailable: 503,

@@ -157,6 +157,18 @@ describe.each(['home', 'stranger'] as const)(
         fieldHashes: { title: 'hash-1' },
         sections: [],
       })
+      await content
+        .prepare("UPDATE sites SET release_id = 'rel_' || id WHERE id IN (?1, ?2)")
+        .bind(caller.site, other.site)
+        .run()
+      expect(await store.publishedAs(caller.site, theirs.english.revisionId)).toEqual({
+        release: `rel_${caller.site}`,
+        schemaVersion: null,
+      })
+      expect(await store.publishedAs(caller.site, mine.english.revisionId)).toEqual({
+        release: `rel_${caller.site}`,
+        schemaVersion: 'schema-1',
+      })
       expect(await store.findReview(caller.site, foreign)).toBeNull()
       expect((await store.findReview(caller.site, own))?.id).toBe(own)
       await content

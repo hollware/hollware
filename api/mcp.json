@@ -5395,6 +5395,16 @@
             "minLength": 1,
             "type": "string"
           },
+          "fields": {
+            "description": "Answer only these fields of the frontmatter, and of fieldHashes; markdown is then the body alone. Every field when not given.",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          },
           "formats": {
             "default": ["markdown"],
             "description": "What to return of the revision: markdown, the Comark document, or html.",
@@ -5410,6 +5420,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "outline": {
+            "default": false,
+            "description": "Answer the sections of the body (id, heading, level and hash) and no body. Read it first to change or read one section of a long entry.",
+            "type": "boolean"
+          },
           "published": {
             "default": false,
             "description": "Read the revision that is live instead of the latest one: not_found when the entry is not published.",
@@ -5424,6 +5439,16 @@
             "default": false,
             "description": "Also return the published entries closest to this one by meaning, in its collection and locale, closest first. Needs the semantic search of the deployment; empty without it.",
             "type": "boolean"
+          },
+          "sections": {
+            "description": "Answer only these sections of the body, by the ids that outline gave: markdown, the document and html hold them alone, in the order of the body, and markdown has no frontmatter. An id the revision does not have answers unknown_section with the ids it has.",
+            "items": {
+              "description": "The id of a section of the body, such as sec_….",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
           },
           "slug": {
             "description": "The entry's path segment: lowercase letters and digits joined by hyphens, such as edge-caching-guide.",
@@ -5511,7 +5536,7 @@
                   "pattern": "^[0-9a-f]{64}$",
                   "type": "string"
                 },
-                "description": "The SHA-256 of each field of its frontmatter, which update_fields names.",
+                "description": "The SHA-256 of each field of its frontmatter, which update_fields names. Absent in what a site reads.",
                 "propertyNames": {
                   "type": "string"
                 },
@@ -5777,11 +5802,11 @@
                 "type": ["string", "null"]
               },
               "schemaVersion": {
-                "description": "The version of the schema of its collection when this revision was written.",
+                "description": "The version of the schema of its collection when this revision was written. Absent for a revision Hollware has not sectioned yet.",
                 "type": "string"
               },
               "sections": {
-                "description": "The sections of its body, split at its headings, in order and without their Markdown: what update_section, insert_section, move_section and delete_section name. Absent with schemaVersion and fieldHashes in what a site reads, and for a revision Hollware has not sectioned yet.",
+                "description": "The sections of its body, split at its headings, in order and without their Markdown: what update_section, insert_section, move_section and delete_section name; with sections, the ones asked for. A site reads them with outline or sections only. Absent for a revision Hollware has not sectioned yet.",
                 "items": {
                   "additionalProperties": false,
                   "properties": {
@@ -6319,6 +6344,10 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "release": {
+            "description": "In a read of what is published: the release the site publishes now, or null before its first activation.",
+            "type": ["string", "null"]
           }
         },
         "required": ["outcome"],

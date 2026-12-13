@@ -150,6 +150,7 @@ describe('hollware export', () => {
         published: false,
         related: false,
         references: false,
+        outline: false,
       },
       {
         collection: 'blog',
@@ -159,6 +160,7 @@ describe('hollware export', () => {
         published: false,
         related: false,
         references: false,
+        outline: false,
       },
       {
         collection: 'docs',
@@ -168,6 +170,7 @@ describe('hollware export', () => {
         published: false,
         related: false,
         references: false,
+        outline: false,
       },
     ])
   })

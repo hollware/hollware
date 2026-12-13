@@ -10,6 +10,7 @@ import {
   frontmatterFields,
   locale,
   searchMode,
+  sectionId,
   siteDescription,
   slug,
 } from './schemas.ts'
@@ -189,10 +190,39 @@ export const getEntry = defineOperation({
       .describe(
         'Read the entry as an open ChangeSet has it: its revision there and its version there, or an entry born in it. Without it, the site as it is.',
       ),
+    fields: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(50)
+      .optional()
+      .describe(
+        'Answer only these fields of the frontmatter, and of fieldHashes; markdown is then the body alone. Every field when not given.',
+      ),
+    sections: z
+      .array(sectionId)
+      .min(1)
+      .max(50)
+      .optional()
+      .describe(
+        'Answer only these sections of the body, by the ids that outline gave: markdown, the document and html hold them alone, in the order of the body, and markdown has no frontmatter. An id the revision does not have answers unknown_section with the ids it has.',
+      ),
+    outline: z
+      .boolean()
+      .default(false)
+      .describe(
+        'Answer the sections of the body (id, heading, level and hash) and no body. Read it first to change or read one section of a long entry.',
+      ),
   }),
   output: z.object({
     outcome: z.enum(['ok', 'not_found']),
     entry: entry.optional(),
+    release: z
+      .string()
+      .nullable()
+      .optional()
+      .describe(
+        'In a read of what is published: the release the site publishes now, or null before its first activation.',
+      ),
     ancestors: z
       .array(
         z.object({

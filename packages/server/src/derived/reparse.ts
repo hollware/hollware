@@ -1,4 +1,10 @@
-import { COMARK_VERSION, PIPELINE_VERSION, type ResolvedSite } from '@hollware/core'
+import {
+  COMARK_VERSION,
+  hashedSections,
+  PIPELINE_VERSION,
+  type HashedSection,
+  type ResolvedSite,
+} from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import { processFor } from '../ops/draft.ts'
 
@@ -8,6 +14,43 @@ interface Stale {
   readonly id: string
   readonly markdown: string
   readonly collection: string
+}
+
+interface Range {
+  readonly mdStart: number
+  readonly mdEnd: number
+}
+
+function sectionsAgain(
+  db: D1Like,
+  site: string,
+  revisionId: string,
+  stored: readonly Range[],
+  next: readonly HashedSection[],
+  now: string,
+): D1PreparedStatement[] {
+  const rangesOf = (sections: readonly Range[]) =>
+    JSON.stringify(sections.map(({ mdStart, mdEnd }) => [mdStart, mdEnd]))
+  if (rangesOf(stored) !== rangesOf(next)) {
+    return [
+      db
+        .prepare('DELETE FROM revision_sections WHERE site_id = ?1 AND revision_id = ?2')
+        .bind(site, revisionId),
+      db
+        .prepare(
+          'UPDATE revisions SET schema_version = NULL, updated_at = ?1 WHERE id = ?2 AND site_id = ?3',
+        )
+        .bind(now, revisionId, site),
+    ]
+  }
+  return next.map((section, position) =>
+    db
+      .prepare(
+        `UPDATE revision_sections SET node_start = ?1, node_end = ?2, updated_at = ?3
+          WHERE site_id = ?4 AND revision_id = ?5 AND position = ?6`,
+      )
+      .bind(section.nodeStart, section.nodeEnd, now, site, revisionId, position),
+  )
 }
 
 export async function reparseRevisions(
@@ -30,7 +73,7 @@ export async function reparseRevisions(
     const collection = site.collections.get(stale.collection)
     const processed =
       collection === undefined ? null : await processFor(site, collection, stale.markdown)
-    if (processed === null || !processed.ok) {
+    if (collection === undefined || processed === null || !processed.ok) {
       log({ kind: 'reparse', site: site.key, revisionId: stale.id, outcome: 'kept' })
       await db
         .prepare(
@@ -41,23 +84,33 @@ export async function reparseRevisions(
       continue
     }
     const { value } = processed
-    await db
+    const { results: stored } = await db
       .prepare(
-        `UPDATE revisions SET frontmatter = ?1, document = ?2, word_count = ?3, pipeline_version = ?4,
+        `SELECT md_start AS mdStart, md_end AS mdEnd FROM revision_sections
+          WHERE site_id = ?1 AND revision_id = ?2 ORDER BY position`,
+      )
+      .bind(site.key, stale.id)
+      .all<Range>()
+    const next = await hashedSections(stale.markdown, value, collection.body.split)
+    await db.batch([
+      db
+        .prepare(
+          `UPDATE revisions SET frontmatter = ?1, document = ?2, word_count = ?3, pipeline_version = ?4,
            comark_version = ?5, updated_at = ?6, code_words = ?9 WHERE id = ?7 AND site_id = ?8`,
-      )
-      .bind(
-        JSON.stringify(value.frontmatter),
-        JSON.stringify(value.document),
-        value.extracted.words,
-        value.pipelineVersion,
-        value.comarkVersion,
-        now,
-        stale.id,
-        site.key,
-        value.extracted.codeWords,
-      )
-      .run()
+        )
+        .bind(
+          JSON.stringify(value.frontmatter),
+          JSON.stringify(value.document),
+          value.extracted.words,
+          value.pipelineVersion,
+          value.comarkVersion,
+          now,
+          stale.id,
+          site.key,
+          value.extracted.codeWords,
+        ),
+      ...sectionsAgain(db, site.key, stale.id, stored, next, now),
+    ])
   }
   return results.length
 }

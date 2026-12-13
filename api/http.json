@@ -648,6 +648,30 @@
             }
           },
           {
+            "in": "query",
+            "name": "fields",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sections",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outline",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "hollware-preview-session",
             "required": false,
@@ -692,7 +716,10 @@
             "description": "The token lacks content:read."
           },
           "404": {
-            "description": "No such published entry"
+            "description": "No such published entry, or no such section of it (unknown_section)"
+          },
+          "503": {
+            "description": "The revision is not split into its sections yet"
           }
         }
       }

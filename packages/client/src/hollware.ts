@@ -142,6 +142,12 @@ export interface EntryAnswer {
   readonly references?: Readonly<Record<string, PageSummary[]>>
   /** In a nested collection, its ancestors from the root down: for breadcrumbs. */
   readonly ancestors?: readonly PageAncestor[]
+  /** With `outline`, every section of its body; with `sections`, the ones asked for. */
+  readonly sections?: readonly PageSection[]
+  /** Outside a preview: the release the site publishes now, or `null` before its first. */
+  readonly release?: string | null
+  /** The version of the schema of its collection when the revision was written. */
+  readonly schemaVersion?: string
 }
 
 /** An ancestor of a nested entry, as a breadcrumb links to it. */
@@ -164,6 +170,24 @@ export type PageAnswer =
 export interface GetEntryOptions {
   /** Also the entries its reference fields name (an author, a series): `answer.references`. */
   readonly references?: boolean
+  /** Only these fields of its frontmatter. */
+  readonly fields?: readonly string[]
+  /**
+   * Only these sections of its body, by the ids `outline` gave: the document holds their nodes
+   * alone, in the order of the body. An id it has not is an `unknown_section` error.
+   */
+  readonly sections?: readonly string[]
+  /** Its sections in `answer.sections`, and no document. */
+  readonly outline?: boolean
+}
+
+/** A section of the body of an entry, split at its headings. */
+export interface PageSection {
+  readonly id: string
+  /** The text of its heading; `null` for what comes before the first heading. */
+  readonly heading: string | null
+  /** The level of its heading; 0 for what comes before the first heading. */
+  readonly level: number
 }
 
 /** What a listing narrows to. */
@@ -374,9 +398,12 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
       const answer = await readerOf(options).getEntry(site, collection, slug, locale, {
         formats: ['document'],
         ...(getOptions.references === true ? { references: true } : {}),
+        ...(getOptions.fields === undefined ? {} : { fields: getOptions.fields }),
+        ...(getOptions.sections === undefined ? {} : { sections: getOptions.sections }),
+        ...(getOptions.outline === true ? { outline: true } : {}),
       })
       if (answer.outcome === 'not_found' || answer.entry === undefined) return undefined
-      const { document } = answer.entry
+      const { document, sections, schemaVersion } = answer.entry
       return {
         entry: {
           ...summaryOf(answer.entry),
@@ -384,6 +411,11 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
         },
         preview: candidate,
         ...(answer.ancestors === undefined ? {} : { ancestors: answer.ancestors }),
+        ...(sections === undefined
+          ? {}
+          : { sections: sections.map(({ id, heading, level }) => ({ id, heading, level })) }),
+        ...(answer.release === undefined ? {} : { release: answer.release }),
+        ...(schemaVersion === undefined ? {} : { schemaVersion }),
         ...(answer.references === undefined
           ? {}
           : {

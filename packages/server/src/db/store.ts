@@ -45,6 +45,7 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       reads.listTranslations(database, site, collection, translationGroup, view),
     lookup: (site, changeset) => reads.lookup(database, site, changeset ?? null),
     lastPublication: (site, entryId) => reads.lastPublication(database, site, entryId),
+    publishedAs: (site, revisionId) => reads.publishedAs(database, site, revisionId),
     listRevisions: async (site, entryId, limit, cursor) =>
       (await editorial()).history.listRevisions(database, site, entryId, limit, cursor),
     findRevision: async (site, id) => (await editorial()).history.findRevision(database, site, id),

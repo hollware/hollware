@@ -531,6 +531,7 @@ describe('operation specs', () => {
         published: false,
         related: false,
         references: false,
+        outline: false,
       },
     )
     const misspelled = updateDraft.input.safeParse({

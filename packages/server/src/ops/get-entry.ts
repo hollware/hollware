@@ -3,7 +3,12 @@ import type { EntryView, View } from '../ports.ts'
 import { assetUrlOf, forReaders, imagesNamed, readsUrls, summaryImages } from './assets.ts'
 import { automaticValues, summaryFor } from './automatic.ts'
 import { translationOutdated } from './translations.ts'
-import { publicationView, verdictView, type EntrySummary as EntrySummaryOutput } from './answers.ts'
+import {
+  publicationView,
+  verdictView,
+  withFields,
+  type EntrySummary as EntrySummaryOutput,
+} from './answers.ts'
 import { collectionOfEntry, requireCollection, requireLocale } from './collections.ts'
 import { entryPath } from './event.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -37,32 +42,57 @@ export async function entryAnswer(
   found: EntryView,
 ): ReturnType<OperationHandler<'get_entry'>> {
   const { entry, revision } = found
-  const [publication, unpublishAt, outdated, units] = await Promise.all([
+  if (input.outline && input.sections !== undefined) {
+    throw new HollwareError(
+      'invalid_input',
+      'outline answers no body, and sections asks for some of it.',
+      'Read the outline first, then the sections it names.',
+    )
+  }
+  const partial = input.fields !== undefined || input.sections !== undefined || input.outline
+  const reader = context.reader === true
+  const [publication, unpublishAt, outdated, units, stamp] = await Promise.all([
     context.store.lastPublication(context.site.key, entry.id),
     context.store.unpublishOf(context.site.key, entry.id),
     translationOutdated(context, [found]),
-    context.reader === true ? null : context.store.unitsOf(context.site.key, revision.id),
+    reader && !partial ? null : context.store.unitsOf(context.site.key, revision.id),
+    input.published || context.view === 'published'
+      ? context.store.publishedAs(context.site.key, revision.id)
+      : null,
   ])
+  const sectioned = partial ? (units ?? unsectioned()) : null
+  const parts =
+    sectioned === null
+      ? null
+      : (await import('./parts.ts')).partsOf(revision, sectioned, input.sections)
+  const body = input.outline ? null : (parts ?? revision)
   const stale = outdated.get(entry.id)
-  const summary = summaryFor(context, found)
+  const summary = withFields(summaryFor(context, found), input.fields)
   const automatic = automaticValues(context, found)
-  const html = input.formats.includes('html')
+  const html = body !== null && input.formats.includes('html')
   const urls = readsUrls(context)
   const images =
     urls || html
       ? await imagesNamed(context, [
           urls ? summary.frontmatter : null,
-          html || (urls && input.formats.includes('document')) ? revision.document : null,
+          html || (urls && input.formats.includes('document')) ? (body?.document ?? null) : null,
         ])
       : new Map()
   const imageOf = (id: string) => images.get(id)
   const ancestors = await ancestorsOf(
     context,
     found,
-    input.published || context.reader === true ? readerView(context) : context.view,
+    input.published || reader ? readerView(context) : context.view,
   )
   const related = input.related ? await relatedEntries(context, entry.id) : undefined
   const references = input.references ? await referencedEntries(context, found) : undefined
+  const sections =
+    input.outline || input.sections !== undefined
+      ? parts?.sections
+      : reader
+        ? undefined
+        : units?.sections
+  const schemaVersion = units?.schemaVersion ?? stamp?.schemaVersion ?? null
   return {
     outcome: 'ok',
     entry: {
@@ -76,30 +106,34 @@ export async function entryAnswer(
       unpublishAt,
       verdict: verdictView(revision.verdict),
       lastPublication: publicationView(publication),
-      ...(input.formats.includes('markdown') ? { markdown: revision.markdown } : {}),
-      ...(input.formats.includes('document')
+      ...(body !== null && input.formats.includes('markdown') ? { markdown: body.markdown } : {}),
+      ...(body !== null && input.formats.includes('document')
         ? {
             document: urls
               ? {
-                  ...resolveAssetReferences(revision.document, assetUrlOf(context), imageOf),
+                  ...resolveAssetReferences(body.document, assetUrlOf(context), imageOf),
                   frontmatter: forReaders(context, summary.frontmatter),
                 }
-              : revision.document,
+              : body.document,
           }
         : {}),
       ...(html
         ? {
             html: await renderHtml(
-              resolveAssetReferences(revision.document, assetUrlOf(context), imageOf),
+              resolveAssetReferences(body.document, assetUrlOf(context), imageOf),
             ),
           }
         : {}),
-      ...(units === null
+      ...(schemaVersion === null ? {} : { schemaVersion }),
+      ...(units === null || reader
         ? {}
         : {
-            schemaVersion: units.schemaVersion,
-            fieldHashes: units.fieldHashes,
-            sections: units.sections.map(({ id, heading, level, hash }) => ({
+            fieldHashes: withFields({ frontmatter: units.fieldHashes }, input.fields).frontmatter,
+          }),
+      ...(sections === undefined
+        ? {}
+        : {
+            sections: sections.map(({ id, heading, level, hash }) => ({
               id,
               heading,
               level,
@@ -107,10 +141,19 @@ export async function entryAnswer(
             })),
           }),
     },
+    ...(stamp === null ? {} : { release: stamp.release }),
     ...(ancestors === null ? {} : { ancestors }),
     ...(related === undefined ? {} : { related }),
     ...(references === undefined ? {} : { references }),
   }
+}
+
+function unsectioned(): never {
+  throw new HollwareError(
+    'unavailable',
+    'Hollware has not split this revision into its sections yet.',
+    'Read the entry whole, without fields, sections or outline, or again in a few minutes.',
+  )
 }
 
 function readerView(context: OperationContext): View {

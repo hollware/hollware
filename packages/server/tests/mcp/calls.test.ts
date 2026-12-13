@@ -228,6 +228,7 @@ describe('what a handler gets', () => {
         published: false,
         related: false,
         references: false,
+        outline: false,
       },
       { id: ENTRY_ID, version: 1, acknowledgeWarnings: [], group: [] },
     ])

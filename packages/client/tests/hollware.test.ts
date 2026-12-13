@@ -217,6 +217,51 @@ describe('createHollware', () => {
     })
   })
 
+  it('reads some fields or sections of an entry, its outline, and the release it is read from', async () => {
+    const { reader, calls } = fakeReader()
+    const sections = [
+      { id: 'sec_a', heading: null, level: 0, hash: 'a'.repeat(64) },
+      { id: 'sec_b', heading: 'Install', level: 2, hash: 'b'.repeat(64) },
+    ]
+    const outlined: HollwareReader = {
+      ...reader,
+      async getEntry(...args) {
+        calls.push(['get', ...args])
+        const { document: _document, ...found } = entry(args[2])
+        return {
+          outcome: 'ok',
+          entry: { ...found, sections, schemaVersion: 'c'.repeat(64) },
+          release: 'rel_01KC0000000000000000000000',
+        }
+      },
+    }
+    const hollware = createHollware({ site: 's', reader: outlined })
+
+    const outline = await hollware.getEntry('blog', 'en', 'hello', { outline: true })
+    await hollware.getEntry('blog', 'en', 'hello', { fields: ['title'], sections: ['sec_b'] })
+
+    expect(calls).toEqual([
+      ['get', 's', 'blog', 'hello', 'en', { formats: ['document'], outline: true }],
+      [
+        'get',
+        's',
+        'blog',
+        'hello',
+        'en',
+        { formats: ['document'], fields: ['title'], sections: ['sec_b'] },
+      ],
+    ])
+    expect([outline?.sections, outline?.release, outline?.schemaVersion]).toEqual([
+      [
+        { id: 'sec_a', heading: null, level: 0 },
+        { id: 'sec_b', heading: 'Install', level: 2 },
+      ],
+      'rel_01KC0000000000000000000000',
+      'c'.repeat(64),
+    ])
+    expect(outline?.entry.document).toBeUndefined()
+  })
+
   it('answers undefined for an entry that is not found', async () => {
     const { reader } = fakeReader(['gone'])
 
