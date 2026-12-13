@@ -153,7 +153,7 @@ describe('the change a save of an entry makes', () => {
         { ...UNITS, sections: (UNITS.sections ?? []).slice(1) },
       ],
       [SAVED.replace('Beta text', 'Older'), SAVED, UNITS],
-      [SAVED, SAVED.replace('tags:', 'tags: [').replace('cms', 'cms'), UNITS],
+      [SAVED, SAVED.replace('tags:', 'tags: ['), UNITS],
     ] as const) {
       expect(await changeOf(saved, text, units)).toEqual({ op: 'update_draft' })
     }
