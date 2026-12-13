@@ -92,9 +92,9 @@ export function indexedQuery(
   view: View,
   input: { readonly where?: Readonly<Record<string, FieldFilter>>; readonly orderBy?: EntryOrder },
 ): { readonly where?: readonly FieldMatch[]; readonly orderBy?: FieldOrder } {
-  if (view !== 'published') {
+  if (view === 'head') {
     throw invalid(
-      'where and orderBy read what the site publishes, not drafts or a preview.',
+      'where and orderBy read what the site publishes or a preview shows, not drafts.',
       'Pass published: true, or leave where and orderBy out.',
     )
   }
