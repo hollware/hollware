@@ -39,7 +39,13 @@ describe('the settings of each field', () => {
   it('come from x-hollware in the JSON Schema of the collection, with the automatic fields marked', () => {
     const blog = collectionsOf(COLLECTIONS).get('blog')
     expect(blog?.fields).toStrictEqual({
-      title: { merge: 'latest', localized: false, reference: null, index: true, automatic: false },
+      title: {
+        merge: 'latest',
+        localized: false,
+        reference: null,
+        index: 'string',
+        automatic: false,
+      },
       tags: {
         merge: 'union',
         localized: true,
@@ -63,6 +69,29 @@ describe('the settings of each field', () => {
       },
     })
     expect(blog?.body).toStrictEqual({ split: 3, required: ['Summary', 'Sources'] })
+  })
+
+  it('index each field as what where compares it as', () => {
+    const indexed = (schema: z.ZodType) =>
+      collectionsOf({
+        collections: {
+          blog: {
+            schema: z.object({ field: schema.meta(hollware({ index: true })) }),
+            routes: { es: '/b/:slug/', en: '/en/b/:slug/' },
+          },
+        },
+      }).get('blog')?.fields['field']?.index
+
+    expect([
+      indexed(z.string()),
+      indexed(z.iso.date()),
+      indexed(z.iso.datetime()),
+      indexed(z.number().int()),
+      indexed(z.number()),
+      indexed(z.boolean()),
+      indexed(z.array(z.string())),
+      indexed(z.string().nullable()),
+    ]).toEqual(['string', 'date', 'date', 'number', 'number', 'boolean', 'strings', 'string'])
   })
 
   it('is what hollware() puts in .meta() under x-hollware', () => {
