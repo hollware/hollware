@@ -1,4 +1,5 @@
 export * as schemas from './schemas.ts'
+export { OPERATION_NAMES } from './names.ts'
 export {
   abandonChangeset,
   activateChangeset,

@@ -3,7 +3,7 @@ import {
   defineCollection,
   defineComponent,
   defineConfig,
-  OPERATIONS,
+  OPERATION_NAMES,
 } from '@hollware/core'
 import * as z from 'zod'
 
@@ -188,7 +188,7 @@ const PAGE_COMPONENTS = {
     example: '::steps\n:::step{tool="create_draft"}\nThe agent writes a draft.\n:::\n::',
   }),
   step: defineComponent({
-    props: z.strictObject({ tool: z.enum(OPERATIONS.map((operation) => operation.name)) }),
+    props: z.strictObject({ tool: z.enum(OPERATION_NAMES) }),
     description: 'One step, named after the MCP tool it calls.',
     example: ':::step{tool="publish"}\nA person publishes.\n:::',
   }),

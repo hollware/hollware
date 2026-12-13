@@ -276,6 +276,7 @@
       "NextSection": "type",
       "OPERATIONS": "value",
       "OPERATION_AUDIT_ACTIONS": "value",
+      "OPERATION_NAMES": "value",
       "Operation": "type",
       "OperationByName": "type",
       "OperationName": "type",

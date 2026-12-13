@@ -4,6 +4,7 @@ import * as z from 'zod'
 import {
   defineOperation,
   getEntry,
+  OPERATION_NAMES,
   OPERATIONS,
   publish,
   updateDraft,
@@ -73,6 +74,7 @@ describe('operation specs', () => {
       'validate',
     ])
     expect(names).toEqual([...names].sort())
+    expect(OPERATION_NAMES).toEqual(names)
   })
 
   it('have the effects, scopes and outcomes of the operations table', () => {

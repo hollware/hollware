@@ -233,6 +233,7 @@ export {
   moveEntry,
   previewChangeset,
   previewEntry,
+  OPERATION_NAMES,
   OPERATIONS,
   publish,
   rejectReview,
