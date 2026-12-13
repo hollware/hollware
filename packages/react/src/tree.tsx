@@ -1,4 +1,4 @@
-import type { NavigationEntry, NavigationGroup, PageAncestor } from '@hollware/client'
+import type { NavigationEntry, NavigationGroup, PageAncestor, PageSection } from '@hollware/client'
 import type { ComponentType, ReactElement, ReactNode } from 'react'
 
 /** What renders a link of the tree or the breadcrumbs: `<a>`, or the `Link` of a router. */
@@ -132,6 +132,52 @@ export function HollwareBreadcrumbs({
         <li>
           <span aria-current="page">{title}</span>
         </li>
+      </ol>
+    </nav>
+  )
+}
+
+/** What `<HollwareOutline>` takes: the sections of an entry, and where each one is read. */
+export interface HollwareOutlineProps {
+  /** The `sections` of `getEntry` with `outline`. */
+  readonly sections: readonly PageSection[]
+  /** The URL of a section, such as the page that reads it with `getEntry`'s `sections`. */
+  readonly href: (section: PageSection) => string
+  /** The id of the section the page shows: it is marked `aria-current`. */
+  readonly current?: string
+  readonly link?: HollwareLinkComponent
+  readonly className?: string
+  readonly label?: string
+}
+
+/**
+ * The table of contents of an entry, from its outline: a link to each section with a heading, in
+ * the order of the body, in an ordered list in a `<nav>`. Each item has the level of its heading
+ * in `data-level`, to indent it; it has no styles of its own.
+ */
+export function HollwareOutline({
+  sections,
+  href,
+  current,
+  link: Link = Anchor,
+  className,
+  label = 'Contents',
+}: HollwareOutlineProps): ReactElement {
+  return (
+    <nav aria-label={label} className={className}>
+      <ol>
+        {sections.map((section) =>
+          section.heading === null ? null : (
+            <li key={section.id} data-level={section.level}>
+              <Link
+                href={href(section)}
+                {...(section.id === current ? { 'aria-current': 'page' as const } : {})}
+              >
+                {section.heading}
+              </Link>
+            </li>
+          ),
+        )}
       </ol>
     </nav>
   )

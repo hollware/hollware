@@ -2,12 +2,14 @@ import {
   createHollware,
   type CollectionNavigation,
   type EntryPage,
+  type GetEntryOptions,
   type Hollware,
   type HollwareOptions,
   type ListEntriesOptions,
   type NavigationOptions,
   type PageAnswer,
   type PageEntry,
+  type PageSection,
 } from '@hollware/client'
 import {
   inject,
@@ -92,15 +94,41 @@ function useRead<T>(read: (hollware: Hollware) => Promise<T>): HollwareState<T> 
 /**
  * A published entry with its Comark document, for `<HollwareContent>`. `data` is `undefined`
  * while it loads and when the entry is not published (`pending` is `false` then, and `error` too).
+ * With `sections`, the document holds those sections of the body alone, by the ids
+ * `useHollwareOutline` gives; with `fields`, the frontmatter holds those fields alone.
  */
 export function useHollwareEntry(
   collection: MaybeRefOrGetter<string>,
   locale: MaybeRefOrGetter<string>,
   slug: MaybeRefOrGetter<string>,
+  options: MaybeRefOrGetter<Pick<GetEntryOptions, 'fields' | 'sections'>> = {},
 ): HollwareState<PageEntry> {
   return useRead(async (hollware) => {
-    const answer = await hollware.getEntry(toValue(collection), toValue(locale), toValue(slug))
+    const answer = await hollware.getEntry(
+      toValue(collection),
+      toValue(locale),
+      toValue(slug),
+      toValue(options),
+    )
     return answer?.entry
+  })
+}
+
+/**
+ * The sections of the body of a published entry, split at its headings, for a table of contents:
+ * their ids name them to `useHollwareEntry`'s `sections`. `data` is `undefined` when the entry is
+ * not published.
+ */
+export function useHollwareOutline(
+  collection: MaybeRefOrGetter<string>,
+  locale: MaybeRefOrGetter<string>,
+  slug: MaybeRefOrGetter<string>,
+): HollwareState<readonly PageSection[]> {
+  return useRead(async (hollware) => {
+    const answer = await hollware.getEntry(toValue(collection), toValue(locale), toValue(slug), {
+      outline: true,
+    })
+    return answer?.sections
   })
 }
 
@@ -123,8 +151,12 @@ export function useHollwareNavigation(
 /**
  * The entry a path of the site names, by the routes of its collections: the one route a nested
  * collection needs. `data` is a `PageAnswer`: `ok` with the entry and its ancestors, `redirect`
- * with the path it has now, or `not_found`.
+ * with the path it has now, or `not_found`. `options` are `getEntry`'s: with `outline`, the answer
+ * holds its `sections`.
  */
-export function useHollwarePage(path: MaybeRefOrGetter<string>): HollwareState<PageAnswer> {
-  return useRead((hollware) => hollware.getPage(toValue(path)))
+export function useHollwarePage(
+  path: MaybeRefOrGetter<string>,
+  options: MaybeRefOrGetter<GetEntryOptions> = {},
+): HollwareState<PageAnswer> {
+  return useRead((hollware) => hollware.getPage(toValue(path), toValue(options)))
 }

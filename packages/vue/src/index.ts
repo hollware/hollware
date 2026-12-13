@@ -28,6 +28,7 @@ export {
   type PageDocument,
   type PageEntry,
   type PageImage,
+  type PageSection,
   type PageSummary,
   type ReaderOptions,
   type Translation,
@@ -40,6 +41,7 @@ export {
   useHollwareEntries,
   useHollwareEntry,
   useHollwareNavigation,
+  useHollwareOutline,
   useHollwarePage,
   type HollwareState,
 } from './composables.ts'

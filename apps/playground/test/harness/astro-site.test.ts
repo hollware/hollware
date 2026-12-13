@@ -12,6 +12,7 @@ import {
   type Agent,
 } from './support.ts'
 import { changesetPreviewSuite } from './changeset-preview.ts'
+import { sectionsSuite } from './sections.ts'
 import { ASTRO_WORKER, astroFetch, createAstroHarness } from './workers.ts'
 
 const MANUAL = { redirect: 'manual' } as const
@@ -101,6 +102,13 @@ describe('a help center of nested entries with @hollware/astro', () => {
       301,
       '/ayuda/cuenta/pagos/reembolsos/',
     ])
+  })
+})
+
+describe('the sections of a post', () => {
+  sectionsSuite({
+    fetch: (path) => astroFetch(server, path),
+    page: '/blog/from-draft-to-published/',
   })
 })
 

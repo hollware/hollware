@@ -42,6 +42,7 @@
       "CollectionNavigation": "type",
       "ContentElement": "type",
       "ContentNode": "type",
+      "EntryParts": "type",
       "HollwareCollectionFilter": "type",
       "HollwareEntryFilter": "type",
       "HollwareEntryLike": "type",
@@ -55,6 +56,7 @@
       "NavigationEntry": "type",
       "NavigationGroup": "type",
       "PageAncestor": "type",
+      "PageSection": "type",
       "PreviewOptions": "type",
       "ReaderOptions": "type",
       "Source": "type",
@@ -68,6 +70,7 @@
       "hollwareLiveLoader": "value",
       "hollwareLoader": "value",
       "hollwareNavigation": "value",
+      "hollwareOutline": "value",
       "hollwarePreview": "value",
       "hollwarePreviewBinding": "value",
       "hollwareTranslations": "value",
@@ -551,10 +554,12 @@
   },
   "@hollware/nuxt": {
     ".": {
+      "EntryReadOptions": "type",
       "ModuleOptions": "type",
       "NavigationEntry": "type",
       "NavigationGroup": "type",
       "PageEntry": "type",
+      "PageSection": "type",
       "name": "value"
     }
   },
@@ -573,6 +578,8 @@
       "HollwareImageProps": "type",
       "HollwareLinkComponent": "type",
       "HollwareOptions": "type",
+      "HollwareOutline": "value",
+      "HollwareOutlineProps": "type",
       "HollwarePreviewReader": "type",
       "HollwareReader": "type",
       "HollwareTree": "value",
@@ -587,6 +594,7 @@
       "PageDocument": "type",
       "PageEntry": "type",
       "PageImage": "type",
+      "PageSection": "type",
       "PageSummary": "type",
       "ReaderOptions": "type",
       "Translation": "type",
@@ -746,6 +754,7 @@
       "PageDocument": "type",
       "PageEntry": "type",
       "PageImage": "type",
+      "PageSection": "type",
       "PageSummary": "type",
       "ReaderOptions": "type",
       "Translation": "type",
@@ -764,6 +773,7 @@
       "useHollwareEntries": "value",
       "useHollwareEntry": "value",
       "useHollwareNavigation": "value",
+      "useHollwareOutline": "value",
       "useHollwarePage": "value"
     }
   },

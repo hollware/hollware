@@ -21,3 +21,5 @@ The Astro content loaders of Hollware. Boundary rules for this package:
   and reads the playground over the service binding.
 - A site that reads only Hollware sets `session: false` and `imageService: 'passthrough'`
   (`examples/astro-blog/astro.config.ts`): otherwise `@astrojs/cloudflare` binds a KV namespace and Images.
+- A part of an entry is read, never cut here: a live entry's `sections` and `hollwareOutline` ask
+  Hollware, and the HTML and document that come hold those sections alone.

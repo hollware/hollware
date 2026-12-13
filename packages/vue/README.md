@@ -40,11 +40,17 @@ const { data, error, pending } = useHollwareEntry('blog', 'en', () => props.slug
 </template>
 ```
 
-| What                                         | Does                                                                                                |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `createHollwarePlugin({ site, url, token })` | The plugin that provides Hollware to the app; `provideHollware(app, options)` is the same           |
-| `useHollwareEntry(collection, locale, slug)` | `{ data, error, pending }` for one published entry; each argument may be a ref or a getter          |
-| `useHollwareEntries(collection, options?)`   | `{ data, error, pending }` for a page of entries, newest first (`locale`, `tag`, `limit`, `cursor`) |
+| What                                           | Does                                                                                                |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `createHollwarePlugin({ site, url, token })`   | The plugin that provides Hollware to the app; `provideHollware(app, options)` is the same           |
+| `useHollwareEntry(collection, locale, slug)`   | `{ data, error, pending }` for one published entry; each argument may be a ref or a getter          |
+| `useHollwareOutline(collection, locale, slug)` | The `{ id, heading, level }` of each section of its body, for a table of contents                   |
+| `useHollwareEntries(collection, options?)`     | `{ data, error, pending }` for a page of entries, newest first (`locale`, `tag`, `limit`, `cursor`) |
+
+`useHollwareEntry` takes `{ sections, fields }` last: with `sections`, the ids the outline gave,
+the document holds those sections alone, and `<HollwareContent>` renders them; with `fields`, the
+frontmatter holds those fields alone. `useHollwarePage(path, options)` takes the options of
+`getEntry`, `outline` included.
 
 `data` is `undefined` while the first read loads and when the entry is not published (then
 `pending` is `false` and `error` is `undefined`). A read that fails sets `error` and clears `data`.

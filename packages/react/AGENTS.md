@@ -24,3 +24,5 @@ The React helpers of Hollware. Boundary rules for this package:
   builds it and reads the playground over the service binding.
 - In React Router a page's headers come only from a `headers` export: the route answers its
   `loaderHeaders`, and the root its `errorHeaders`, the ones of a thrown 404 (`examples/react-router-blog/app/root.tsx`).
+- A part of an entry is read, never cut here: `sections` asks Hollware for the document of those
+  sections, and the component renders what comes; the outline is the client's `sections`.

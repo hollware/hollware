@@ -69,11 +69,16 @@ export const collections = { blog }
 | `hollwareLiveLoader(options)`          | A loader for `defineLiveCollection`: reads at request time             |
 | `hollwareBinding(env.HOLLWARE)`        | The service binding as a reader, with a clear error when it is missing |
 | `hollwareTranslations(options, group)` | The `{ locale, slug }` of each entry of a translation group            |
+| `hollwareOutline(options, id)`         | The `{ id, heading, level }` of each section of an entry's body        |
 
 An entry's `id` is its slug, its `data` the frontmatter (give `defineCollection` a `schema` to
 validate it) and its rendered HTML the one Hollware made, so `render(entry)` works. The
 `locale` option picks the locale; make one collection per locale. `getLiveCollection('blog',
 { tag, limit })` lists the entries without their HTML.
+
+`getLiveEntry('blog', { id, sections: [section] })` reads those sections alone: its HTML and
+document hold them, by the ids `hollwareOutline` gives, for a table of contents; `fields` narrows
+`data` to those fields. An id the entry has not is an error of the entry.
 
 The token stays on the server: the loaders run in the build or in a request, and nothing here
 reaches the browser.

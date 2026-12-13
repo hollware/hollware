@@ -37,18 +37,31 @@ const { data } = await useHollwareEntry('blog', 'en', useRoute().params.slug as 
 </template>
 ```
 
-| What                                            | Does                                                 |
-| ----------------------------------------------- | ---------------------------------------------------- |
-| `useHollwareEntry(collection, locale, slug)`    | A published entry with its Comark document, or a 404 |
-| `useHollwareEntries(collection, { locale, … })` | A page of published entries, newest first            |
-| `useHollwareTranslations(collection, group)`    | The entries of a translation group                   |
-| `useHollwareSite()`                             | The site: its locales and collections                |
-| `<HollwareContent :entry :components>`          | Renders the document with `@comark/vue`              |
-| `useHollware(event)` (server)                   | The reader itself, for routes of your own            |
-| `useHollwareTags(tags)`, `hollwareTags`         | The cache tags of what a route of your own read      |
+| What                                                | Does                                                 |
+| --------------------------------------------------- | ---------------------------------------------------- |
+| `useHollwareEntry(collection, locale, slug, opts?)` | A published entry with its Comark document, or a 404 |
+| `useHollwareEntries(collection, { locale, … })`     | A page of published entries, newest first            |
+| `useHollwareTranslations(collection, group)`        | The entries of a translation group                   |
+| `useHollwareSite()`                                 | The site: its locales and collections                |
+| `<HollwareContent :entry :components>`              | Renders the document with `@comark/vue`              |
+| `useHollware(event)` (server)                       | The reader itself, for routes of your own            |
+| `useHollwareTags(tags)`, `hollwareTags`             | The cache tags of what a route of your own read      |
 
 Each composable takes `{ lazy, server }` last, as `useFetch` does: with `server: false`, a
 prerendered page reads in the browser only.
+
+`useHollwareEntry` and `useHollwarePage` take `{ fields, sections, outline }` before it, in a
+preview too. With `outline`, `data.sections` holds the `{ id, heading, level }` of each section of
+the body, for a table of contents; with `sections`, those ids, the document holds those sections
+alone, and `<HollwareContent>` renders them; a section the entry has not is a 404.
+
+```vue
+<script setup lang="ts">
+const slug = useRoute().params.slug as string
+const { data: outline } = await useHollwareEntry('blog', 'en', slug, { outline: true })
+const { data } = await useHollwareEntry('blog', 'en', slug, { sections: ['sec_…'] })
+</script>
+```
 
 A route of your own that reads through `useHollware(event).reader` tags its own answer. A page
 that reads that route gives the page the same tags, so `cache: 'purge'` keeps and purges it:

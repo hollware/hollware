@@ -2,7 +2,7 @@ import type { NavigationEntry } from '@hollware/client'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { HollwareBreadcrumbs, HollwareTree } from '../src/index.ts'
+import { HollwareBreadcrumbs, HollwareOutline, HollwareTree } from '../src/index.ts'
 
 function page(
   slug: string,
@@ -65,6 +65,54 @@ describe('<HollwareBreadcrumbs>', () => {
     expect(html).toBe(
       '<nav aria-label="Breadcrumbs"><ol><li><a href="/ayuda/facturacion/">Facturación</a></li>' +
         '<li><span aria-current="page">Pagos</span></li></ol></nav>',
+    )
+  })
+})
+
+describe('<HollwareOutline>', () => {
+  const sections = [
+    { id: 'sec_0000000000000001', heading: null, level: 0 },
+    { id: 'sec_0000000000000002', heading: 'From draft to published', level: 1 },
+    { id: 'sec_0000000000000003', heading: 'Why it matters', level: 2 },
+  ]
+
+  it('links each section with a heading where the site reads it, and marks the one shown', () => {
+    const html = renderToString(
+      <HollwareOutline
+        sections={sections}
+        href={(section) => `?section=${section.id}`}
+        current="sec_0000000000000003"
+      />,
+    )
+
+    expect(html).toBe(
+      '<nav aria-label="Contents"><ol>' +
+        '<li data-level="1"><a href="?section=sec_0000000000000002">From draft to published</a></li>' +
+        '<li data-level="2"><a href="?section=sec_0000000000000003" aria-current="page">Why it matters</a></li>' +
+        '</ol></nav>',
+    )
+  })
+
+  it('renders its links with the component given, its label and class', () => {
+    function Link(props: { href: string; children?: React.ReactNode }) {
+      return (
+        <a data-router="" href={props.href}>
+          {props.children}
+        </a>
+      )
+    }
+    const html = renderToString(
+      <HollwareOutline
+        sections={sections.slice(2)}
+        href={(section) => `#${section.id}`}
+        link={Link}
+        label="On this page"
+        className="toc"
+      />,
+    )
+
+    expect(html).toBe(
+      '<nav aria-label="On this page" class="toc"><ol><li data-level="2"><a data-router="" href="#sec_0000000000000003">Why it matters</a></li></ol></nav>',
     )
   })
 })

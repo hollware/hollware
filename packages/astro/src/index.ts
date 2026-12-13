@@ -1,9 +1,10 @@
 import type { DataStore, LiveLoader, Loader, LoaderContext } from 'astro/loaders'
-import type { CollectionNavigation } from '@hollware/client'
+import type { CollectionNavigation, PageSection } from '@hollware/client'
 import {
   asError,
   createSource,
   type ChangesetPreview,
+  type EntryParts,
   type ListOptions,
   type PreviewOptions,
   type ReaderOptions,
@@ -17,6 +18,7 @@ export const name = '@hollware/astro'
 
 export type {
   ChangesetPreview,
+  EntryParts,
   ListOptions,
   PreviewOptions,
   ReaderOptions,
@@ -31,6 +33,7 @@ export type {
   NavigationEntry,
   NavigationGroup,
   PageAncestor,
+  PageSection,
 } from '@hollware/client'
 export { flattenNavigation, trailOf } from '@hollware/client'
 export {
@@ -120,8 +123,12 @@ export type HollwareCollectionFilter = ListOptions & {
   readonly changeset?: ChangesetPreview | undefined
 }
 
-/** The filter of `getLiveEntry`: the slug, and the preview the visitor is in. */
-export interface HollwareEntryFilter {
+/**
+ * The filter of `getLiveEntry`: the slug, the preview the visitor is in, and the parts of the
+ * entry to read: with `sections`, by the ids `hollwareOutline` gives, `rendered.html` and the
+ * document hold those sections alone; with `fields`, `data` holds those fields alone.
+ */
+export interface HollwareEntryFilter extends EntryParts {
   readonly id: string
   /** `Astro.locals.hollwareChangeset`: the entry as the ChangeSet the visitor previews has it. */
   readonly changeset?: ChangesetPreview | undefined
@@ -155,7 +162,10 @@ export function hollwareLiveLoader(
     async loadEntry({ filter }) {
       try {
         const live = filter.changeset !== undefined
-        const entry = await (live ? createSource(options, filter.changeset) : source).get(filter.id)
+        const entry = await (live ? createSource(options, filter.changeset) : source).get(
+          filter.id,
+          filter,
+        )
         if (entry === undefined) return undefined
         return {
           id: entry.id,
@@ -212,4 +222,17 @@ export function hollwareNavigation(
   changeset?: ChangesetPreview,
 ): Promise<CollectionNavigation> {
   return createSource(options, changeset).navigation()
+}
+
+/**
+ * The sections of the body of an entry of the collection of `options`, by its id, split at its
+ * headings, for a table of contents: their ids name them to `getLiveEntry`'s `sections`.
+ * `undefined` when the entry is not published (in a preview, when the preview does not show it).
+ */
+export function hollwareOutline(
+  options: HollwareLoaderOptions,
+  id: string,
+  changeset?: ChangesetPreview,
+): Promise<readonly PageSection[] | undefined> {
+  return createSource(options, changeset).outline(id)
 }

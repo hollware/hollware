@@ -1,12 +1,15 @@
 import {
   candidateReader,
   createClient,
+  createHollware,
   HollwareClientError,
   type HollwarePreviewReader,
   type CollectionNavigation,
   type HollwareReader,
+  type GetEntryOptions,
   type PageAncestor,
   type PageImage,
+  type PageSection,
 } from '@hollware/client'
 
 /** What names the collection to read: one collection of a site, in one locale. */
@@ -85,6 +88,9 @@ export interface Translation {
   readonly path: string | null
 }
 
+/** What a read of one entry narrows to: some fields of its frontmatter, some sections of its body. */
+export type EntryParts = Pick<GetEntryOptions, 'fields' | 'sections'>
+
 /** What a listing narrows to. */
 export interface ListOptions {
   readonly tag?: string
@@ -97,9 +103,12 @@ export interface Source {
   /**
    * The entry with this id (its slug, or the path of slugs of a nested entry: the last slug names
    * it) and its HTML, or `undefined` when it is not published. Its `id` is where it is now, so a
-   * page asked for an older path redirects to it.
+   * page asked for an older path redirects to it. With `parts`, its data, HTML and document hold
+   * those fields and sections alone.
    */
-  get(id: string): Promise<SourceEntry | undefined>
+  get(id: string, parts?: EntryParts): Promise<SourceEntry | undefined>
+  /** The sections of the body of the entry with this id, or `undefined` when it is not published. */
+  outline(id: string): Promise<readonly PageSection[] | undefined>
   translations(group: string): Promise<Translation[]>
   /** The published entries of the locale, grouped and ordered as the collection's navigation says. */
   navigation(): Promise<CollectionNavigation>
@@ -124,6 +133,15 @@ function scopedReader(
     site: options.site,
     ...changeset,
   })
+}
+
+function slugOf(id: string): string {
+  return (
+    id
+      .split('/')
+      .filter((segment) => segment !== '')
+      .at(-1) ?? id
+  )
 }
 
 export function createSource(
@@ -159,14 +177,11 @@ export function createSource(
       } while (cursor !== undefined)
       return found
     },
-    async get(id) {
-      const slug =
-        id
-          .split('/')
-          .filter((segment) => segment !== '')
-          .at(-1) ?? id
-      const answer = await reader().getEntry(site, collection, slug, locale, {
+    async get(id, parts = {}) {
+      const answer = await reader().getEntry(site, collection, slugOf(id), locale, {
         formats: ['html', 'document'],
+        ...(parts.fields === undefined ? {} : { fields: parts.fields }),
+        ...(parts.sections === undefined ? {} : { sections: parts.sections }),
       })
       if (answer.outcome === 'not_found' || answer.entry === undefined) return undefined
       return {
@@ -179,6 +194,15 @@ export function createSource(
         ...(answer.entry.document === undefined ? {} : { document: answer.entry.document }),
         ...(answer.entry.images === undefined ? {} : { images: answer.entry.images }),
       }
+    },
+    async outline(id) {
+      const answer = await createHollware({ site, reader: reader() }).getEntry(
+        collection,
+        locale,
+        slugOf(id),
+        { outline: true },
+      )
+      return answer?.sections
     },
     async translations(group) {
       const answer = await reader().getTranslations(site, collection, group)

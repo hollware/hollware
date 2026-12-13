@@ -9,6 +9,7 @@ import {
   hollwareBinding,
   hollwareLiveLoader,
   hollwareNavigation,
+  hollwareOutline,
   hollwareTranslations,
   loadInto,
   type LoadContext,
@@ -49,6 +50,11 @@ function post(slug: string, title: string): Published {
   }
 }
 
+const SECTIONS = [
+  { id: 'sec_0000000000000001', heading: null, level: 0, hash: 'a' },
+  { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2, hash: 'b' },
+]
+
 function fakeReader(published: readonly Published[]) {
   const calls: string[] = []
   const reader: HollwareReader = {
@@ -65,9 +71,31 @@ function fakeReader(published: readonly Published[]) {
       }
     },
     async getEntry(site, collection, slug, locale, options) {
-      calls.push(`get ${site} ${collection} ${locale} ${slug} ${options?.formats?.join(',')}`)
+      const parts = [
+        options?.fields === undefined ? '' : ` fields=${options.fields.join(',')}`,
+        options?.sections === undefined ? '' : ` sections=${options.sections.join(',')}`,
+        options?.outline === true ? ' outline' : '',
+      ].join('')
+      calls.push(
+        `get ${site} ${collection} ${locale} ${slug} ${options?.formats?.join(',')}${parts}`,
+      )
       const found = published.find((entry) => entry.slug === slug)
-      return found === undefined ? { outcome: 'not_found' } : { outcome: 'ok', entry: found }
+      if (found === undefined) return { outcome: 'not_found' }
+      if (options?.outline === true) {
+        const { html: _html, ...rest } = found
+        return { outcome: 'ok', entry: { ...rest, sections: SECTIONS } }
+      }
+      if (options?.sections !== undefined) {
+        return {
+          outcome: 'ok',
+          entry: {
+            ...found,
+            frontmatter: options.fields === undefined ? found.frontmatter : {},
+            html: options.sections.map((id) => `<h2>${id}</h2>`).join(''),
+          },
+        }
+      }
+      return { outcome: 'ok', entry: found }
     },
     async getTranslations(site, collection, group) {
       calls.push(`translations ${site} ${collection} ${group}`)
@@ -425,6 +453,80 @@ describe('hollwareNavigation', () => {
       ],
     })
     expect(calls).toEqual(['navigation playground blog es'])
+  })
+})
+
+describe('a part of an entry', () => {
+  it('reads the sections and fields of the filter, so rendered.html holds them alone', async () => {
+    const { reader, calls } = fakeReader(POSTS)
+    const loader = hollwareLiveLoader({ ...base, reader })
+
+    const entry = await loader.loadEntry({
+      collection: 'blog',
+      filter: { id: 'hello', sections: ['sec_0000000000000002'], fields: ['date'] },
+    })
+
+    expect(entry).toEqual({
+      id: 'hello',
+      data: {},
+      rendered: { html: '<h2>sec_0000000000000002</h2>' },
+      cacheHint: { lastModified: new Date(AT) },
+    })
+    expect(calls).toEqual([
+      'get playground blog en hello html,document fields=date sections=sec_0000000000000002',
+    ])
+  })
+
+  it('gives the outline of an entry by its id, and undefined when it is not published', async () => {
+    const { reader, calls } = fakeReader(POSTS)
+
+    const outline = await hollwareOutline({ ...base, reader }, 'guides/hello')
+    const missing = await hollwareOutline({ ...base, reader }, 'draft')
+
+    expect([outline, missing]).toEqual([
+      [
+        { id: 'sec_0000000000000001', heading: null, level: 0 },
+        { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2 },
+      ],
+      undefined,
+    ])
+    expect(calls).toEqual([
+      'get playground blog en hello document outline',
+      'get playground blog en draft document outline',
+    ])
+  })
+
+  it('reads the outline of what the preview of a ChangeSet shows', async () => {
+    const { reader } = fakeReader(POSTS)
+    const scopes: unknown[] = []
+    const unread = () => Promise.reject(new Error('not read'))
+    const preview: HollwarePreviewReader = {
+      redeem: unread,
+      getEntry: (scope, ...rest) => {
+        scopes.push(scope)
+        return reader.getEntry(scope.site, ...rest)
+      },
+      listEntries: unread,
+      getTranslations: unread,
+      getNavigation: unread,
+      resolvePath: unread,
+      describeSite: unread,
+      search: unread,
+      listRedirects: unread,
+    }
+
+    const published = () => {
+      throw new Error('read the published entry')
+    }
+    const outline = await hollwareOutline({ ...base, reader: published, preview }, 'hello', {
+      session: 'hw_pvs_a.b',
+      origin: 'https://blog.example',
+    })
+
+    expect([outline?.length, scopes]).toEqual([
+      2,
+      [{ site: 'playground', session: 'hw_pvs_a.b', origin: 'https://blog.example' }],
+    ])
   })
 })
 
