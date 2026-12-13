@@ -5,6 +5,8 @@ import {
   getRelease as getReleaseSpec,
   listReleases as listReleasesSpec,
   rollbackRelease as rollbackReleaseSpec,
+  rebaseChangeset as rebaseChangesetSpec,
+  resolveItem as resolveItemSpec,
   createChangeset as createChangesetSpec,
   getChangeset as getChangesetSpec,
   listChangesets as listChangesetsSpec,
@@ -325,6 +327,10 @@ export function agent(context: OperationContext) {
       call(listReleasesSpec, handlers.list_releases, input, context),
     getRelease: (input: z.input<typeof getReleaseSpec.input>) =>
       call(getReleaseSpec, handlers.get_release, input, context),
+    rebaseChangeset: (input: z.input<typeof rebaseChangesetSpec.input>) =>
+      call(rebaseChangesetSpec, handlers.rebase_changeset, input, context),
+    resolveItem: (input: z.input<typeof resolveItemSpec.input>) =>
+      call(resolveItemSpec, handlers.resolve_item, input, context),
     rollbackRelease: (input: z.input<typeof rollbackReleaseSpec.input>) =>
       call(rollbackReleaseSpec, handlers.rollback_release, input, context),
     describeSite: (input: z.input<typeof describeSiteSpec.input> = {}) =>
@@ -445,6 +451,7 @@ export const UNTOUCHED: ContentStore = {
   changesetItems: () => touched('changesetItems'),
   createEntryIn: () => touched('createEntryIn'),
   reviseIn: () => touched('reviseIn'),
+  rebaseIn: () => touched('rebaseIn'),
   moveIn: () => touched('moveIn'),
   unpublishIn: () => touched('unpublishIn'),
   childrenIn: () => touched('childrenIn'),

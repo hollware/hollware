@@ -49,7 +49,10 @@ interface PriorRevision {
   readonly markdown: string
 }
 
-function storedOf(sections: readonly HashedSection[], ids: readonly string[]): StoredSection[] {
+export function storedOf(
+  sections: readonly HashedSection[],
+  ids: readonly string[],
+): StoredSection[] {
   return sections.map((section, index) => ({
     id: ids[index] ?? '',
     heading: section.heading,

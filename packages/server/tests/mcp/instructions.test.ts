@@ -30,9 +30,10 @@ describe('the instructions of the server', () => {
       at('create_changeset'),
       at('get_changeset'),
       at('request_review'),
+      at('rebase_changeset'),
       at('publish puts'),
-    ]).toEqual([2, 6, 6, 7])
-    expect(lines[7]).toContain('only when you are asked to')
+    ]).toEqual([2, 6, 6, 7, 8])
+    expect(lines[8]).toContain('only when you are asked to')
   })
 
   it('lead an agent to change one part of an entry by its hash, after the whole file', () => {
@@ -68,6 +69,9 @@ describe('the instructions of the server', () => {
       'get_changeset',
       'preview_changeset',
       'request_review',
+      'activate_changeset',
+      'rebase_changeset',
+      'resolve_item',
       'pending_review',
       'needs_acknowledgement',
       'upload_asset',

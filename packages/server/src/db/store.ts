@@ -137,6 +137,8 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await editorial()).overlay.findEntryByIdIn(database, site, changeset, id),
     changesetItems: async (site, changeset) =>
       (await editorial()).overlay.itemsOf(database, site, changeset),
+    rebaseIn: async (site, changeset, write) =>
+      (await editorial()).overlay.rebaseIn(database, clock, site, changeset, write),
     createEntryIn: async (site, changeset, entry) =>
       (await editorial()).overlay.createEntryIn(database, clock, site, changeset, entry),
     reviseIn: async (site, changeset, write) =>

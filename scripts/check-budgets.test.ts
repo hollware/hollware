@@ -80,7 +80,7 @@ describe('budgets.json', () => {
     )
 
     expect(budgets.main.gzipKiB).toBe(135)
-    expect(budgets.total.gzipKiB).toBe(528)
+    expect(budgets.total.gzipKiB).toBe(533)
     expect(budgets.startup.ms).toBe(50)
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',
@@ -106,6 +106,9 @@ describe('budgets.json', () => {
       'packages/server/src/site/stamp.ts',
       'packages/server/src/db/operations.ts',
       'packages/core/src/operations/specs.ts',
+      'packages/core/src/merge/merge.ts',
+      'packages/server/src/ops/rebase.ts',
+      'packages/server/src/ops/dependencies.ts',
     ])
   })
 

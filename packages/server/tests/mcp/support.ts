@@ -104,6 +104,7 @@ export const STORE: ContentStore = {
   changesetItems: unused,
   createEntryIn: unused,
   reviseIn: unused,
+  rebaseIn: unused,
   moveIn: unused,
   unpublishIn: unused,
   childrenIn: unused,
@@ -803,6 +804,35 @@ export const CANNED: Canned = {
     conflict: { outcome: 'conflict' },
     taken: { outcome: 'taken' },
   },
+  rebase_changeset: {
+    rebased: { outcome: 'rebased', changeset: CHANGESET, rebased: [ENTRY_ID] },
+    unchanged: { outcome: 'unchanged', changeset: CHANGESET },
+    conflicts: {
+      outcome: 'conflicts',
+      changeset: CHANGESET,
+      conflicts: [
+        {
+          entry: ENTRY_ID,
+          conflicts: [{ kind: 'field', field: 'title', base: 'A', ours: 'B', theirs: 'C' }],
+        },
+      ],
+    },
+    not_found: { outcome: 'not_found' },
+    not_open: { outcome: 'not_open', changeset: CHANGESET },
+    conflict: { outcome: 'conflict', changeset: CHANGESET },
+  },
+  resolve_item: {
+    resolved: { outcome: 'resolved', changeset: CHANGESET },
+    unresolved: {
+      outcome: 'unresolved',
+      changeset: CHANGESET,
+      conflicts: [{ kind: 'field', field: 'title', base: 'A', ours: 'B', theirs: 'C' }],
+    },
+    unchanged: { outcome: 'unchanged', changeset: CHANGESET },
+    conflict: { outcome: 'conflict', changeset: CHANGESET },
+    not_found: { outcome: 'not_found' },
+    not_open: { outcome: 'not_open', changeset: CHANGESET },
+  },
   abandon_changeset: {
     abandoned: {
       outcome: 'abandoned',
@@ -1034,6 +1064,8 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     get_changeset: { id: CHANGESET_ID },
     list_changesets: {},
     abandon_changeset: { id: CHANGESET_ID },
+    rebase_changeset: { id: CHANGESET_ID },
+    resolve_item: { id: CHANGESET_ID, item: ENTRY_ID, generation: 3 },
     activate_changeset: { id: CHANGESET_ID, generation: 3 },
     list_releases: {},
     get_release: { id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX' },
@@ -1289,6 +1321,16 @@ export function fakeHandlers(
       'activate_changeset',
       overrides.activate_changeset ??
         (async () => pick(CANNED.activate_changeset, outcomes.activate_changeset ?? 'activated')),
+    ),
+    rebase_changeset: record(
+      'rebase_changeset',
+      overrides.rebase_changeset ??
+        (async () => pick(CANNED.rebase_changeset, outcomes.rebase_changeset ?? 'rebased')),
+    ),
+    resolve_item: record(
+      'resolve_item',
+      overrides.resolve_item ??
+        (async () => pick(CANNED.resolve_item, outcomes.resolve_item ?? 'resolved')),
     ),
     abandon_changeset: record(
       'abandon_changeset',

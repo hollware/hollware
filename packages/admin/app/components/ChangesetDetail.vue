@@ -45,6 +45,7 @@ const whenError = computed(() => {
 })
 
 const ICON: Record<ChangesetAction, string> = {
+  rebase: 'i-lucide-git-merge',
   requestReview: 'i-lucide-send',
   approve: 'i-lucide-check',
   requestChanges: 'i-lucide-message-square-reply',
@@ -98,6 +99,18 @@ async function activate(publishAt?: string | null) {
 }
 
 const handlers: Record<ChangesetAction, () => Promise<void> | void> = {
+  rebase: () =>
+    run(m.value.changesets.notRebased, async () => {
+      const answer = await api.call('rebase_changeset', { id: props.id })
+      if (answer.outcome === 'rebased') {
+        toast.add({
+          title: m.value.changesets.rebased(answer.rebased?.length ?? 0),
+          color: 'success',
+        })
+      } else {
+        warn(m.value.changesets.notRebased, m.value.changesets.rebase[answer.outcome])
+      }
+    }),
   requestReview: () =>
     run(m.value.changesets.notAsked, async () => {
       const answer = await api.call('request_review', { changeset: props.id })
@@ -332,6 +345,7 @@ async function preview() {
         v-for="item in items"
         :key="item.entry.id"
         :changeset="read.changeset.id"
+        :generation="read.changeset.generation"
         :item="item"
       />
       <UButton

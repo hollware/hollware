@@ -671,6 +671,28 @@ const STRANGER: {
       nextCursor: null,
     })
   },
+  rebase_changeset: async (pair) => {
+    const theirs = await theirChangeset(pair)
+
+    await unchangedThere(pair, async () => {
+      expect(await run(spec('rebase_changeset'), { id: theirs }, pair.ports.caller)).toEqual({
+        outcome: 'not_found',
+      })
+    })
+  },
+  resolve_item: async (pair) => {
+    const theirs = await theirChangeset(pair)
+
+    await unchangedThere(pair, async () => {
+      expect(
+        await run(
+          spec('resolve_item'),
+          { id: theirs, item: pair.theirs.english.id, generation: 1 },
+          pair.ports.caller,
+        ),
+      ).toEqual({ outcome: 'not_found' })
+    })
+  },
   abandon_changeset: async (pair) => {
     const theirs = await theirChangeset(pair)
 

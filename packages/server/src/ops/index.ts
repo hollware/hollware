@@ -33,6 +33,7 @@ import {
   updateSite,
 } from './structure.ts'
 import { publish } from './publish.ts'
+import { rebaseChangeset, resolveItem } from './rebase.ts'
 import {
   approveReview,
   commentReview,
@@ -94,6 +95,8 @@ export const handlers = defineHandlers({
   preview_changeset: previewChangeset,
   preview_entry: previewEntry,
   publish,
+  rebase_changeset: rebaseChangeset,
+  resolve_item: resolveItem,
   request_changes: requestChanges,
   reject_review: rejectReview,
   request_review: requestReview,

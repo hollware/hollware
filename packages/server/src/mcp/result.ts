@@ -62,6 +62,10 @@ const OUTPUT_TOO_LARGE_FIX = {
   list_operations: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   rollback_release:
     'The operation ran and the site may have gone back: read list_releases before you repeat it, or repeat it with the same idempotencyKey.',
+  rebase_changeset:
+    'The operation ran and the ChangeSet may have been rebased: read it with get_changeset and conflicts before you repeat it, or repeat it with the same idempotencyKey.',
+  resolve_item:
+    'The operation ran and the entry may have been resolved: read it with get_changeset and item before you repeat it, or repeat it with the same idempotencyKey.',
   activate_changeset:
     'The operation ran and the ChangeSet may have gone live: read it with get_changeset before you repeat it, or repeat it with the same idempotencyKey.',
   preview_changeset: 'Nothing to ask for less of: the answer is one link. Ask for it again.',

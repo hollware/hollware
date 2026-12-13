@@ -462,6 +462,15 @@ export interface ChangesetEntryView extends EntryView {
   readonly unpublish: boolean
   readonly changedAt: string | null
   readonly movedFrom: { readonly slug: string; readonly slugPath: string } | null
+  /** The revision the site published when the ChangeSet took the entry, or `null`. */
+  readonly baseRevision: string | null
+}
+
+export interface RebaseItem {
+  readonly entryId: string
+  readonly base: string | null
+  readonly revision: NewRevision | null
+  readonly translationGroup: string | null
 }
 
 /** What an entry of a ChangeSet does when the ChangeSet goes live, as its handler worked it out. */
@@ -1131,6 +1140,24 @@ export interface ContentStore {
   findEntryByIdIn(site: string, changeset: string, id: string): Promise<ChangesetEntryView | null>
   /** The entries a ChangeSet changes, as it has them, the latest change first. */
   changesetItems(site: string, changeset: string): Promise<readonly ChangesetEntryView[]>
+  /**
+   * Brings entries of an open ChangeSet up to date with what the site publishes, in one batch:
+   * written only while the ChangeSet is at `generation` and the site publishes each entry at
+   * its `base`, or not at all.
+   */
+  rebaseIn(
+    site: string,
+    changeset: string,
+    write: { readonly generation: number; readonly items: readonly RebaseItem[] },
+  ): Promise<
+    | { readonly outcome: 'rebased' | 'conflict' | 'not_open' }
+    | {
+        readonly outcome: 'too_large'
+        readonly entryId: string
+        readonly bytes: number
+        readonly limit: number
+      }
+  >
   /** Creates an entry inside an open ChangeSet, at the root. */
   createEntryIn(
     site: string,

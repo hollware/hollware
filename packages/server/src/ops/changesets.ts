@@ -14,6 +14,7 @@ import type {
   StoredChangesetReview,
 } from '../ports.ts'
 import { cursorOf, parseCursor } from './assets.ts'
+import { planItem } from './rebase.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 export const createChangeset: OperationHandler<'create_changeset'> = async (input, context) => ({
@@ -67,11 +68,18 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
       generation,
     ),
     scheduled: await context.store.scheduledActivation(context.site.key, input.id),
-    items: (await itemsAnswer(context, input.id, page)).map((item) => {
-      if (input.item !== undefined) return item
-      const { entry, revision, born, changes, movedFrom, checks } = item
-      return { entry, revision, born, changes, movedFrom, checks }
-    }),
+    items: await Promise.all(
+      (await itemsAnswer(context, input.id, page)).map(async (item, index) => {
+        const view = page[index]
+        const conflicts =
+          input.conflicts && item.stale && view !== undefined
+            ? { conflicts: await conflictsOf(context, input.id, view) }
+            : {}
+        if (input.item !== undefined) return { ...item, ...conflicts }
+        const { entry, revision, born, changes, movedFrom, stale, checks } = item
+        return { entry, revision, born, changes, movedFrom, stale, checks, ...conflicts }
+      }),
+    ),
     total: items.length,
     nextCursor:
       input.item === undefined && next < items.length
@@ -79,6 +87,11 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
         : null,
     ...(first ? { referrers: await changesetReferrers(context, input.id, items) } : {}),
   }
+}
+
+async function conflictsOf(context: OperationContext, changeset: string, view: ChangesetEntryView) {
+  const plan = await planItem(context, changeset, view)
+  return plan === null || plan.ok ? [] : [...plan.conflicts]
 }
 
 export function approvalOf(

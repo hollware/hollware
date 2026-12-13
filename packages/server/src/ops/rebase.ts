@@ -1,0 +1,288 @@
+import {
+  hashedSections,
+  HollwareError,
+  mergeEntry,
+  type EntryPlace,
+  type MergeConflict,
+  type MergeResolution,
+  type MergeSide,
+  type OperationByName,
+  type ResolvedCollection,
+} from '@hollware/core'
+import type * as z from 'zod'
+import type { ChangesetEntryView, RebaseItem, StoredEntry } from '../ports.ts'
+import { actorOf } from './actor.ts'
+import { entrySummary, verdictView } from './answers.ts'
+import { generationOf } from './changesets.ts'
+import { collectionOfEntry } from './collections.ts'
+import { dependenciesOf } from './dependencies.ts'
+import { formatFor, judge, revisionOf, translationGroupOf } from './draft.ts'
+import { firstSections, sectionsFor, storedOf } from './sections.ts'
+import type { OperationContext, OperationHandler } from './types.ts'
+
+type Resolution = z.output<OperationByName<'resolve_item'>['input']>['resolutions'][number]
+
+interface Choices {
+  readonly merge: readonly MergeResolution[]
+  readonly kept: ReadonlySet<string>
+}
+
+type Plan =
+  | { readonly ok: false; readonly conflicts: readonly MergeConflict[] }
+  | {
+      readonly ok: true
+      readonly item: RebaseItem
+      readonly written: {
+        readonly markdown: string
+        readonly verdict: ReturnType<typeof verdictView>
+      } | null
+    }
+
+const NO_CHOICES: Choices = { merge: [], kept: new Set() }
+
+function placeOf(entry: StoredEntry): EntryPlace {
+  return { slug: entry.slug, parent: entry.parent, position: entry.position }
+}
+
+interface Side {
+  readonly id: string
+  readonly markdown: string
+  readonly frontmatter: Readonly<Record<string, unknown>>
+}
+
+async function published(
+  context: OperationContext,
+  entryId: string,
+  revisionId: string | null,
+): Promise<Side | null> {
+  if (revisionId === null) return null
+  const revision = await context.store.findRevision(context.site.key, revisionId)
+  if (revision !== null) return revision
+  throw new HollwareError(
+    'internal',
+    `The revision ${revisionId} of the entry ${entryId} is gone.`,
+    'Read the ChangeSet again with get_changeset.',
+  )
+}
+
+async function sideOf(
+  context: OperationContext,
+  collection: ResolvedCollection,
+  entryId: string,
+  revision: Side | null,
+  place: EntryPlace,
+): Promise<MergeSide> {
+  if (revision === null) return { markdown: '', frontmatter: {}, sections: [], place }
+  const { markdown } = revision
+  const sections =
+    (await context.store.unitsOf(context.site.key, revision.id))?.sections ??
+    (await firstSections(context.site, collection, entryId, markdown))
+  return {
+    markdown,
+    frontmatter: revision.frontmatter,
+    sections: sections.map((section) => ({
+      id: section.id,
+      markdown: markdown.slice(section.mdStart, section.mdEnd),
+    })),
+    place,
+  }
+}
+
+function unprocessable(entryId: string): HollwareError {
+  return new HollwareError(
+    'invalid_input',
+    `The merged Markdown of the entry ${entryId} is no file Hollware can store.`,
+    'Give the sections and fields of resolve_item a Markdown and values that parse, or write the entry again with update_draft in the ChangeSet.',
+  )
+}
+
+export async function planItem(
+  context: OperationContext,
+  changeset: string,
+  view: ChangesetEntryView,
+  choices: Choices = NO_CHOICES,
+): Promise<Plan | null> {
+  const site = context.site.key
+  const production = await context.store.findEntryById(site, view.entry.id, 'head')
+  const theirs = production?.entry.publishedRevision ?? null
+  if (production === null || theirs === null || theirs === view.baseRevision) return null
+  const base = { entryId: view.entry.id, base: theirs, translationGroup: null }
+  if (!view.revised) return { ok: true, item: { ...base, revision: null }, written: null }
+  const collection = collectionOfEntry(context.site, view.entry)
+  const there = placeOf(production.entry)
+  const id = view.entry.id
+  const merged = mergeEntry({
+    base: await sideOf(
+      context,
+      collection,
+      id,
+      await published(context, id, view.baseRevision),
+      there,
+    ),
+    ours: await sideOf(context, collection, id, view.revision, there),
+    theirs: await sideOf(context, collection, id, await published(context, id, theirs), there),
+    fields: collection.fields,
+    resolutions: choices.merge,
+  })
+  if (!merged.ok) return { ok: false, conflicts: merged.conflicts }
+  const { markdown, processed } = await formatFor(context.site, collection, merged.markdown)
+  if (!processed.ok) throw unprocessable(view.entry.id)
+  const dependencies = (
+    await dependenciesOf(context, {
+      changeset,
+      collection,
+      entry: view.entry,
+      frontmatter: processed.value.frontmatter,
+      sections: merged.sections,
+      processed: processed.value,
+    })
+  ).filter((conflict) => !choices.kept.has(conflict.id))
+  if (dependencies.length > 0) return { ok: false, conflicts: dependencies }
+  const verdict = await judge(
+    context,
+    collection,
+    { locale: view.entry.locale, slug: view.entry.slug, entryId: view.entry.id },
+    processed.value,
+    'write',
+    context.store.lookup(site, changeset),
+  )
+  const next = await hashedSections(markdown, processed.value, collection.body.split)
+  const sections =
+    next.length === merged.sections.length
+      ? storedOf(
+          next,
+          merged.sections.map((section) => section.id),
+        )
+      : (
+          await sectionsFor(context, {
+            collection,
+            markdown,
+            processed: processed.value,
+            prior: view.revision,
+          })
+        ).sections
+  return {
+    ok: true,
+    item: {
+      ...base,
+      translationGroup: translationGroupOf(collection, processed.value.frontmatter),
+      revision: await revisionOf({
+        markdown,
+        processed: processed.value,
+        collection,
+        verdict,
+        actor: actorOf(context),
+        sections,
+      }),
+    },
+    written: { markdown, verdict: verdictView(verdict) },
+  }
+}
+
+function tooLarge(entryId: string, bytes: number, limit: number): HollwareError {
+  return new HollwareError(
+    'invalid_input',
+    `The merged revision of the entry ${entryId} is ${bytes} bytes, over the limit of ${limit} bytes.`,
+    'Shorten the entry in the ChangeSet with update_draft, then rebase again.',
+  )
+}
+
+export const rebaseChangeset: OperationHandler<'rebase_changeset'> = async (input, context) => {
+  const generation = await generationOf(context, input.id)
+  if (generation === null) return { outcome: 'not_found' }
+  const { changeset } = generation
+  if (changeset.status !== 'open') return { outcome: 'not_open', changeset }
+  const items: RebaseItem[] = []
+  const conflicts: { entry: string; conflicts: MergeConflict[] }[] = []
+  for (const view of generation.items) {
+    const plan = await planItem(context, input.id, view)
+    if (plan === null) continue
+    if (plan.ok) items.push(plan.item)
+    else conflicts.push({ entry: view.entry.id, conflicts: [...plan.conflicts] })
+  }
+  if (conflicts.length > 0) return { outcome: 'conflicts', changeset, conflicts }
+  if (items.length === 0) return { outcome: 'unchanged', changeset }
+  const written = await context.store.rebaseIn(context.site.key, input.id, {
+    generation: changeset.generation,
+    items,
+  })
+  if (written.outcome === 'too_large') {
+    throw tooLarge(written.entryId, written.bytes, written.limit)
+  }
+  if (written.outcome !== 'rebased') return { outcome: written.outcome, changeset }
+  const after = await context.store.findChangeset(context.site.key, input.id)
+  return {
+    outcome: 'rebased',
+    changeset: after ?? changeset,
+    rebased: items.map((item) => item.entryId),
+  }
+}
+
+function invalid(resolution: Resolution, needs: string): HollwareError {
+  return new HollwareError(
+    'invalid_input',
+    `A resolution of kind ${resolution.kind} needs ${needs}.`,
+    'Name each unit as its conflict does: a field by field, a section or a dependency by id, and settle it with take, or with value for a field and markdown for a section.',
+  )
+}
+
+function choicesOf(resolutions: readonly Resolution[]): Choices {
+  const merge: MergeResolution[] = []
+  const kept = new Set<string>()
+  for (const resolution of resolutions) {
+    const { kind, take } = resolution
+    if (kind === 'field') {
+      const { field } = resolution
+      if (field === undefined) throw invalid(resolution, 'field')
+      merge.push(
+        take === undefined ? { kind, field, value: resolution.value } : { kind, field, take },
+      )
+    } else if (kind === 'section') {
+      const { id, markdown } = resolution
+      if (id === undefined) throw invalid(resolution, 'id')
+      if (take !== undefined) merge.push({ kind, id, take })
+      else if (markdown !== undefined) merge.push({ kind, id, markdown })
+      else throw invalid(resolution, 'take or markdown')
+    } else if (kind === 'dependency') {
+      if (resolution.id === undefined || take !== 'ours') {
+        throw invalid(resolution, 'id and take ours')
+      }
+      kept.add(resolution.id)
+    } else {
+      if (take === undefined) throw invalid(resolution, 'take')
+      merge.push({ kind, take })
+    }
+  }
+  return { merge, kept }
+}
+
+export const resolveItem: OperationHandler<'resolve_item'> = async (input, context) => {
+  const choices = choicesOf(input.resolutions)
+  const site = context.site.key
+  const generation = await generationOf(context, input.id)
+  if (generation === null) return { outcome: 'not_found' }
+  const { changeset } = generation
+  if (changeset.status !== 'open') return { outcome: 'not_open', changeset }
+  if (changeset.generation !== input.generation) return { outcome: 'conflict', changeset }
+  const view = generation.items.find((item) => item.entry.id === input.item)
+  if (view === undefined) return { outcome: 'not_found', changeset }
+  const plan = await planItem(context, input.id, view, choices)
+  if (plan === null) return { outcome: 'unchanged', changeset }
+  if (!plan.ok) return { outcome: 'unresolved', changeset, conflicts: [...plan.conflicts] }
+  const written = await context.store.rebaseIn(site, input.id, {
+    generation: changeset.generation,
+    items: [plan.item],
+  })
+  if (written.outcome === 'too_large') {
+    throw tooLarge(written.entryId, written.bytes, written.limit)
+  }
+  if (written.outcome !== 'rebased') return { outcome: written.outcome, changeset }
+  const after = await context.store.findChangeset(site, input.id)
+  const now = await context.store.findEntryByIdIn(site, input.id, input.item)
+  return {
+    outcome: 'resolved',
+    changeset: after ?? changeset,
+    ...(now === null ? {} : { entry: entrySummary(now) }),
+    ...(plan.written === null ? {} : plan.written),
+  }
+}
