@@ -87,10 +87,10 @@ export async function settleOperation(
   clock: Clock,
   site: string,
   settled: SettledOperation,
-): Promise<void> {
+): Promise<boolean> {
   const now = clock.now().toISOString()
   const { actor } = settled
-  await db.batch([
+  const [, written] = await db.batch([
     db
       .prepare(
         "DELETE FROM operations WHERE site_id = ?1 AND key = ?2 AND id <> ?3 AND state IN ('refused', 'failed')",
@@ -100,7 +100,8 @@ export async function settleOperation(
       .prepare(
         `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind,
             actor_user_id, actor_token_id, actor_meta, created_at, updated_at)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+            SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
+            WHERE NOT EXISTS (SELECT 1 FROM operations WHERE site_id = ?2 AND key = ?3 AND id <> ?1)
             ON CONFLICT (id) DO UPDATE SET state = ?6, outcome = ?7, result = ?8, updated_at = ?14`,
       )
       .bind(
@@ -120,6 +121,7 @@ export async function settleOperation(
         now,
       ),
   ])
+  return (written?.meta.changes ?? 0) > 0
 }
 
 export async function dropOperations(db: D1Like, site: string, now: Date): Promise<void> {

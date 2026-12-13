@@ -735,7 +735,7 @@ export interface ContentStore {
    * Writes what an operation answered on its receipt, which it inserts when no write did; it
    * throws when another operation holds the key and runs or succeeded.
    */
-  settleOperation(site: string, settled: SettledOperation): Promise<void>
+  settleOperation(site: string, settled: SettledOperation): Promise<boolean>
   /** The entry with that collection, locale and slug, in the given view, or `null`. */
   findEntry(site: string, ref: EntryRef, view: View): Promise<EntryView | null>
   /** The entry with that id, in the given view, or `null`. */

@@ -99,12 +99,14 @@ export async function withReceipt(
     await context.store.settleOperation(site, { ...stamp, ...failureOf(error) })
     throw error
   }
-  try {
-    await context.store.settleOperation(site, { ...stamp, ...settlementOf(spec, output) })
-  } catch (error) {
+  if (!(await context.store.settleOperation(site, { ...stamp, ...settlementOf(spec, output) }))) {
     const held = await heldAnswer(context, stamp)
     if (held !== null) return held
-    throw error
+    throw new HollwareError(
+      'conflict',
+      `Another change holds the idempotencyKey ${stamp.key}.`,
+      'Read it with get_operation and its key, then repeat it with the same key once it answered.',
+    )
   }
   return { ...Object(output), receipt: { id: stamp.id, key: stamp.key, replayed: false } }
 }

@@ -288,6 +288,77 @@ describe('receipts of the operations that change a site', () => {
     })
   })
 
+  it('answer what the holder of the key answered when a retry that wrote nothing settles after it', async () => {
+    const world = await newHelp('receipt-settle-late')
+    const entry = await world.page('pagos')
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let started = () => {}
+    const reading = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    const late: ContentStore = {
+      ...world.plain,
+      within: (operation) => {
+        const inner = world.plain.within(operation)
+        return {
+          ...inner,
+          findEntryById: async (...args) => {
+            started()
+            await held
+            return inner.findEntryById(...args)
+          },
+        }
+      },
+    }
+    const edit = {
+      id: entry.id,
+      version: entry.version,
+      markdown: markdown('Pagos'),
+      idempotencyKey: 'editar',
+    }
+
+    const second = agent(
+      world.context({ principal: world.person, receipts: true }, late),
+    ).updateDraft(edit)
+    await reading
+    const first = await world.operator.updateDraft(edit)
+    release()
+
+    expect(await second).toEqual({ ...first, receipt: { ...first.receipt, replayed: true } })
+  })
+
+  it('settle no receipt under a key another operation holds, and say so', async () => {
+    const world = await newHelp('receipt-settle-held')
+    const site = world.tenant.key
+    await routed(env.DB, site)
+      .prepare(
+        `INSERT INTO operations (id, site_id, key, name, args_hash, state, actor_kind, actor_user_id, created_at, updated_at)
+          VALUES ('opn_01M9PRVZEPNMS2XMNAQMBC5N60', ?1, 'tomada', 'rollback_release', 'h', 'running', 'user', ?2, ?3, ?3)`,
+      )
+      .bind(site, world.tenant.userId, START)
+      .run()
+
+    const settled = await world.plain.settleOperation(site, {
+      id: 'opn_01M9PRVZEPNMS2XMNAQMBC5N61',
+      key: 'tomada',
+      name: 'rollback_release',
+      argsHash: 'h',
+      actor: { kind: 'user', userId: world.tenant.userId, tokenId: null, meta: null },
+      at: START,
+      state: 'refused',
+      outcome: 'conflict',
+      result: { outcome: 'conflict' },
+    })
+
+    expect(settled).toBe(false)
+    expect(await rows(site, 'SELECT id, state FROM operations WHERE site_id = ?1')).toEqual([
+      { id: 'opn_01M9PRVZEPNMS2XMNAQMBC5N60', state: 'running' },
+    ])
+  })
+
   it('list newest first, by pages, and by the name of the operation', async () => {
     const world = await newHelp('receipt-list')
     const ids: string[] = []
