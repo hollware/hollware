@@ -2,6 +2,13 @@
 set -euo pipefail
 
 event="${EVENT_NAME:?EVENT_NAME is required}"
+version_merge='^Merge pull request #[0-9]+ from [^[:space:]]+/changeset-release/'
+
+is_version_packages() {
+  local subject
+  subject="$(git log -1 --format=%s "$1")"
+  [[ "$subject" == "Version Packages"* || "$subject" =~ $version_merge ]]
+}
 
 case "$event" in
   pull_request)
@@ -21,9 +28,7 @@ case "$event" in
       exit 0
     fi
 
-    subject="$(git log -1 --format=%s "$head_sha")"
-    version_merge='^Merge pull request #[0-9]+ from [^[:space:]]+/changeset-release/'
-    if [[ "$subject" == "Version Packages"* || "$subject" =~ $version_merge ]]; then
+    if is_version_packages "$head_sha"; then
       echo "Skipping the changeset check: the head commit is the Version Packages merge."
       exit 0
     fi
@@ -35,6 +40,10 @@ case "$event" in
     since="$before"
     ;;
   *)
+    if is_version_packages HEAD; then
+      echo "Skipping the changeset check: HEAD is the Version Packages commit."
+      exit 0
+    fi
     since="origin/$(jq -r '.baseBranch // "main"' .changeset/config.json)"
     ;;
 esac
