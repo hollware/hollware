@@ -30,7 +30,16 @@ import {
 } from '../import/from-notion.ts'
 import { corpusFromNuxtContent, type NuxtContentOptions } from '../import/from-nuxt-content.ts'
 import { localImages, type LocalImages } from '../import/local-images.ts'
-import { keyOf, MANIFEST_FILE, readManifest, sha256, type Manifest } from '../import/manifest.ts'
+import {
+  keyOf,
+  MANIFEST_FILE,
+  readManifest,
+  recordOf,
+  sha256,
+  writeManifest,
+  type Exported,
+  type Manifest,
+} from '../import/manifest.ts'
 import { openSession, ToolFailure, type Session } from '../import/session.ts'
 import type { Io } from '../io.ts'
 import { readVersion } from '../version.ts'
@@ -51,8 +60,11 @@ export const IMPORT_USAGE = [
   'Then a file that is as exported is "unchanged" and nothing is sent for it; an edited one is',
   'written on the revision exported, so its sections keep their ids. If the site changed that',
   'entry since the export, the file is "in conflict" and nothing is written over the site: export',
-  'again, carry your edits over and import that. The ids are of the site exported: into another',
-  'site, the files are imported as new Markdown. After an import, export again to keep editing.',
+  'again, carry your edits over and import that. Each import writes back into _export.json the',
+  'revision it wrote of each file, the new ones too (with --changeset, the one in the ChangeSet),',
+  'so you keep editing and import again; a file in conflict keeps what it had. The ids are of the',
+  'site exported: into another site, the files are imported as new Markdown and _export.json stays',
+  'as it is. A directory without one gets none: its Markdown goes in by collection, locale and slug.',
   '',
   'Options:',
   '  --url <url>          The address of your Hollware, such as https://cms.example.com (MCP is at <url>/mcp)',
@@ -200,7 +212,7 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
     groupField: values['group-field'] ?? 'translationGroup',
     ...(found === undefined ? {} : { images: { found, shown: values['public-dir'] ?? '' } }),
   })
-  const manifest = from === 'markdown' ? readManifest(root, directory) : undefined
+  const read = from === 'markdown' ? readManifest(root, directory) : undefined
   const token = await readToken(io, values['token-file'])
   try {
     return await importFiles({
@@ -208,7 +220,7 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
       token,
       endpoint,
       directory,
-      manifest,
+      saved: read === undefined ? undefined : { root, manifest: read },
       changeset,
       early: corpus,
       load: () =>
@@ -309,7 +321,7 @@ async function importNotion(
       token,
       endpoint,
       directory: 'Notion',
-      manifest: undefined,
+      saved: undefined,
       changeset: flags.changeset,
       early: undefined,
       load: async (session, out) => {
@@ -462,12 +474,17 @@ interface Loaded {
   images: Images | undefined
 }
 
+interface Saved {
+  root: string
+  manifest: Manifest
+}
+
 interface Plan {
   io: Io
   token: string
   endpoint: URL
   directory: string
-  manifest: Manifest | undefined
+  saved: Saved | undefined
   changeset: string | undefined
   early: Corpus | undefined
   load: (session: Session, out: (message: string) => void) => Promise<Loaded>
@@ -480,7 +497,7 @@ async function importFiles({
   token,
   endpoint,
   directory,
-  manifest: given,
+  saved: given,
   changeset: asked,
   early,
   load,
@@ -495,8 +512,8 @@ async function importFiles({
     const { corpus, images } = await load(session, out)
     if (early === undefined) checkCorpus(corpus, directory, out)
     const nested = await checkNesting(session, corpus.files)
-    const manifest =
-      given === undefined ? undefined : await ofThisSite(session, given, directory, out)
+    const saved = given === undefined ? undefined : await ofThisSite(session, given, directory, out)
+    const manifest = saved?.manifest
     const changeset = asked === undefined ? undefined : await openChangeset(session, asked)
     const moved = await uploadImages(session, images, dryRun, out)
     const files = withAssetIds(corpus.files, moved)
@@ -515,7 +532,18 @@ async function importFiles({
     }
     out(`Validated ${count(checks.length, 'file')}: none would be refused.`)
 
-    const drafts = await writeDrafts(session, files, out, checks, { manifest, changeset })
+    const synced = new Map<string, Exported>()
+    let drafts: Drafts
+    try {
+      drafts = await writeDrafts(session, files, out, checks, { manifest, changeset, synced })
+    } finally {
+      if (saved !== undefined) {
+        writeManifest(saved.root, directory, {
+          site: saved.manifest.site,
+          entries: { ...saved.manifest.entries, ...Object.fromEntries(synced) },
+        })
+      }
+    }
     out(
       `Drafts: ${drafts.created} created, ${drafts.updated} updated, ${drafts.unchanged} unchanged${drafts.conflicts === 0 ? '' : `, ${drafts.conflicts} in conflict`}${drafts.failed === 0 ? '' : `, ${drafts.failed} failed`}.`,
     )
@@ -574,14 +602,14 @@ async function importFiles({
 
 async function ofThisSite(
   session: Session,
-  manifest: Manifest,
+  saved: Saved,
   directory: string,
   out: (message: string) => void,
-): Promise<Manifest | undefined> {
+): Promise<Saved | undefined> {
   const { site } = await session.call(describeSite, {})
-  if (site.key === manifest.site) return manifest
+  if (site.key === saved.manifest.site) return saved
   out(
-    `${printable(directory)}/${MANIFEST_FILE} is of the site ${printable(manifest.site)}, and this is ${printable(site.key)}: its files go in as new Markdown, by collection, locale and slug.`,
+    `${printable(directory)}/${MANIFEST_FILE} is of the site ${printable(saved.manifest.site)}, and this is ${printable(site.key)}: its files go in as new Markdown, by collection, locale and slug, and it stays as it is.`,
   )
   return undefined
 }
@@ -942,6 +970,7 @@ interface Drafts {
 interface Target {
   manifest: Manifest | undefined
   changeset: string | undefined
+  synced: Map<string, Exported>
 }
 
 class Conflict extends ToolFailure {
@@ -953,7 +982,7 @@ async function writeDrafts(
   files: readonly ContentFile[],
   out: (message: string) => void,
   checks: readonly Check[],
-  { manifest, changeset }: Target,
+  { manifest, changeset, synced }: Target,
 ): Promise<Drafts> {
   const drafts: Drafts = {
     created: 0,
@@ -962,6 +991,11 @@ async function writeDrafts(
     conflicts: 0,
     failed: 0,
     entries: [],
+  }
+  const record = async (file: ContentFile): Promise<void> => {
+    if (manifest === undefined) return
+    const { entry } = await findEntry(session, file, changeset)
+    if (entry !== undefined) synced.set(file.path, recordOf(entry, file.markdown))
   }
   const fresh = new Map(checks.map((check) => [check.file, check.verdict]))
   const known = new Map(checks.map((check) => [check.file, check.found]))
@@ -991,6 +1025,7 @@ async function writeDrafts(
         if (created.outcome !== 'saved' || created.entry === undefined) {
           throw new ToolFailure(`create_draft ${created.outcome}${refusalReasons(created.verdict)}`)
         }
+        await record(file)
         drafts.created += 1
         drafts.entries.push({ file, summary: created.entry })
         out(draftLine('created', label, created.entry, created.verdict))
@@ -1007,7 +1042,13 @@ async function writeDrafts(
         out(draftLine('unchanged', label, current, fresh.get(file)))
         continue
       }
-      const base = exported ?? current
+      const base =
+        exported === undefined || current.revision === exported.revision ? current : exported
+      if (base === exported && current.version === exported.version) {
+        throw new Conflict(
+          `the site is at version ${current.version} with another revision than ${exported.revision}, the one the export or the last import had`,
+        )
+      }
       const input = { id: base.id, version: base.version, markdown: file.markdown, ...inside }
       const updated = await session.call(updateDraft, {
         ...input,
@@ -1025,6 +1066,7 @@ async function writeDrafts(
         )
       }
       if (updated.outcome === 'saved' || updated.outcome === 'unchanged') {
+        await record(file)
         const entry = updated.entry ?? current
         const kind = updated.outcome === 'saved' ? 'updated' : 'unchanged'
         drafts[kind] += 1
