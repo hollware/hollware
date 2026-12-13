@@ -1,5 +1,7 @@
 import type {
   describeSite,
+  EntryOrder,
+  FieldFilter,
   getEntry,
   getTranslations,
   HollwareConfig,
@@ -99,6 +101,18 @@ export interface HollwareEnv {
 
 type Output<Spec extends { output: z.ZodType }> = z.output<Spec['output']>
 
+/** What `listEntries` narrows a page to. */
+export interface ListOptions {
+  readonly locale?: string
+  readonly tag?: string
+  readonly limit?: number
+  readonly cursor?: string
+  /** Only the entries whose indexed fields match, every condition at once. */
+  readonly where?: Readonly<Record<string, FieldFilter>>
+  /** An indexed field to order by, in place of the newest first; entries without it are left out. */
+  readonly orderBy?: EntryOrder
+}
+
 /** What `getEntry` reads of an entry. */
 export interface EntryOptions {
   readonly formats?: readonly ('markdown' | 'document' | 'html')[]
@@ -132,12 +146,7 @@ export interface HollwareRpc {
   listEntries(
     site: string,
     collection: string,
-    options?: {
-      readonly locale?: string
-      readonly tag?: string
-      readonly limit?: number
-      readonly cursor?: string
-    },
+    options?: ListOptions,
   ): Promise<Output<typeof listEntries>>
   getTranslations(
     site: string,
@@ -230,12 +239,7 @@ export interface HollwarePreviewRpc {
   listEntries(
     preview: PreviewScope,
     collection: string,
-    options?: {
-      readonly locale?: string
-      readonly tag?: string
-      readonly limit?: number
-      readonly cursor?: string
-    },
+    options?: ListOptions,
   ): Promise<Output<typeof listEntries>>
   getTranslations(
     preview: PreviewScope,

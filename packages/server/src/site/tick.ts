@@ -11,6 +11,7 @@ export interface DueWork {
   readonly uploads: boolean
   readonly revisions: boolean
   readonly sections: boolean
+  readonly fields: boolean
   readonly outbox: boolean
   readonly vectors: boolean
   readonly related: boolean
@@ -22,7 +23,12 @@ const exists = (query: string) => `SELECT EXISTS (${query}) AS due`
 
 export async function dueWork(
   db: D1Like,
-  input: { readonly site: string; readonly now: Date; readonly model: string | null },
+  input: {
+    readonly site: string
+    readonly now: Date
+    readonly model: string | null
+    readonly indexed: string
+  },
 ): Promise<DueWork> {
   const { site, model } = input
   const now = input.now.toISOString()
@@ -53,6 +59,18 @@ export async function dueWork(
     db
       .prepare(exists('SELECT 1 FROM revisions WHERE site_id = ?1 AND schema_version IS NULL'))
       .bind(site),
+    db
+      .prepare(
+        exists(
+          `SELECT 1 FROM json_each(?2) AS d WHERE NOT EXISTS (SELECT 1 FROM indexed_fields
+              WHERE site_id = ?1 AND collection = json_extract(d.value, '$[0]')
+                AND field = json_extract(d.value, '$[1]') AND ready_at IS NOT NULL)
+            UNION ALL
+            SELECT 1 FROM indexed_fields WHERE site_id = ?1 AND (collection, field) NOT IN
+              (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?2))`,
+        ),
+      )
+      .bind(site, input.indexed),
     db
       .prepare(
         exists('SELECT 1 FROM outbox WHERE site_id = ?1 AND sent_at IS NULL AND created_at <= ?2'),
@@ -107,6 +125,7 @@ export async function dueWork(
     uploads = false,
     revisions = false,
     sections = false,
+    fields = false,
     outbox = false,
     activations = false,
     operations = false,
@@ -119,6 +138,7 @@ export async function dueWork(
     uploads,
     revisions,
     sections,
+    fields,
     outbox,
     vectors,
     related,

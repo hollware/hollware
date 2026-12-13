@@ -1,6 +1,19 @@
 import { HollwareError } from '@hollware/core'
 import type { EntryFacts, EntryLookup, EntryRef } from '@hollware/core'
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 
 import type {
   PublishedStamp,
@@ -148,6 +161,7 @@ function summaryQuery(
   conditions: readonly (SQL | undefined)[],
   trashed = false,
   sortField: string | null = null,
+  key?: SQL<string | number | null>,
 ) {
   const changeset = changesetOf(view)
   const query = db
@@ -155,7 +169,7 @@ function summaryQuery(
       entry: entryFieldsOf(view),
       revision: revisionSummaryFields,
       tags: tagsOf(revisions),
-      sortKey: sortKeyOf(view, sortField),
+      sortKey: key ?? sortKeyOf(view, sortField),
     })
     .from(entries)
     .$dynamic()
@@ -216,14 +230,25 @@ function hasTag(site: string, tag: string): SQL {
   )})`
 }
 
+export interface ListOrder {
+  readonly conditions: readonly SQL[]
+  readonly key?: SQL<string | number | null>
+  readonly id?: SQL<string>
+  readonly ascending?: boolean
+}
+
 export function listEntriesQuery(
   db: Db,
   site: string,
   query: ListQuery,
   cursor: CursorPosition | null,
+  order: ListOrder = { conditions: [] },
 ) {
   const sortField = query.sortField ?? null
-  const sortKey = query.view === 'head' ? entries.updatedAt : sortKeyOf(query.view, sortField)
+  const sortKey =
+    order.key ?? (query.view === 'head' ? entries.updatedAt : sortKeyOf(query.view, sortField))
+  const by = order.ascending === true ? asc : desc
+  const id = order.id ?? entries.id
   return summaryQuery(
     db,
     query.view,
@@ -242,12 +267,14 @@ export function listEntriesQuery(
           : sql`+${entries.updatedAt} >= ${query.changedSince}`,
       cursor === null
         ? undefined
-        : sql`(${sortKey}, ${entries.id}) < (${cursor.key}, ${cursor.id})`,
+        : sql`(${sortKey}, ${id}) ${sql.raw(order.ascending === true ? '>' : '<')} (${cursor.key}, ${cursor.id})`,
+      ...order.conditions,
     ],
     query.trashed === true,
     sortField,
+    order.key,
   )
-    .orderBy(desc(sortKey), desc(entries.id))
+    .orderBy(by(sortKey), by(id))
     .limit(query.limit + 1)
 }
 
@@ -440,14 +467,24 @@ export async function listEntries(
       'Ask for at least one entry per page.',
     )
   }
-  const cursor = query.cursor === undefined ? null : decodeCursor(query.cursor, query.view)
   if (
     query.view !== 'head' &&
     (query.trashed === true || (query.status !== undefined && query.status !== 'published'))
   ) {
     return { entries: [], nextCursor: null }
   }
-  const rows = await listEntriesQuery(db, site, query, cursor)
+  if (query.where !== undefined || query.orderBy !== undefined) {
+    return (await import('./indexed.ts')).listIndexed(db, site, query)
+  }
+  const cursor = query.cursor === undefined ? null : decodeCursor(query.cursor, query.view)
+  return pageOf(query, await listEntriesQuery(db, site, query, cursor))
+}
+
+export function pageOf(
+  query: ListQuery,
+  rows: readonly SummaryRow[],
+  order = '',
+): { readonly entries: readonly EntrySummaryView[]; readonly nextCursor: string | null } {
   const page = rows.slice(0, query.limit)
   const last = page.at(-1)
   if (last === undefined || rows.length === page.length) {
@@ -459,7 +496,7 @@ export async function listEntries(
   }
   return {
     entries: page.map(toEntrySummaryView),
-    nextCursor: encodeCursor(query.view, { key, id: last.entry.id }),
+    nextCursor: encodeCursor(query.view, { key, id: last.entry.id }, order),
   }
 }
 

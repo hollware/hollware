@@ -303,4 +303,16 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'ALTER TABLE `operations` ADD `agent_id` text',
     'CREATE INDEX `operations_run` ON `operations` (`site_id`,`run`,`id`)',
   ],
+  [
+    'CREATE TABLE `indexed_fields` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`collection` text NOT NULL,\n\t`field` text NOT NULL,\n\t`filled_to` text,\n\t`ready_at` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action\n)',
+    'CREATE UNIQUE INDEX `indexed_fields_id_site` ON `indexed_fields` (`id`,`site_id`)',
+    'CREATE UNIQUE INDEX `indexed_fields_field` ON `indexed_fields` (`site_id`,`collection`,`field`)',
+    'CREATE TABLE `field_index` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`collection` text NOT NULL,\n\t`locale` text NOT NULL,\n\t`entry_id` text NOT NULL,\n\t`field` text NOT NULL,\n\t`value_text` text,\n\t`value_number` real,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`entry_id`,`site_id`) REFERENCES `entries`(`id`,`site_id`) ON UPDATE no action ON DELETE no action\n)',
+    'CREATE INDEX `field_index_text` ON `field_index` (`site_id`,`collection`,`field`,`value_text`,`entry_id`)',
+    'CREATE INDEX `field_index_number` ON `field_index` (`site_id`,`collection`,`field`,`value_number`,`entry_id`)',
+    'CREATE INDEX `field_index_entry` ON `field_index` (`site_id`,`entry_id`,`field`)',
+    'CREATE UNIQUE INDEX `field_index_id_site` ON `field_index` (`id`,`site_id`)',
+    "CREATE VIEW `field_values` AS\nSELECT `e`.`site_id`, `e`.`collection`, `e`.`locale`, `e`.`id` AS `entry_id`, `f`.`field`,\n\tCASE WHEN `v`.`type` = 'text' THEN `v`.`value` END AS `value_text`,\n\tCASE WHEN `v`.`type` <> 'text' THEN `v`.`value` END AS `value_number`\nFROM `entries` AS `e`\nJOIN `indexed_fields` AS `f` ON `f`.`site_id` = `e`.`site_id` AND `f`.`collection` = `e`.`collection`\nJOIN `revisions` AS `r` ON `r`.`site_id` = `e`.`site_id` AND `r`.`id` = `e`.`published_rev`\nJOIN json_each(`r`.`frontmatter`) AS `j` ON `j`.`key` = `f`.`field`\nJOIN json_each(CASE WHEN `j`.`type` = 'array' THEN `j`.`value` ELSE json_array(`j`.`value`) END) AS `v`\nWHERE `v`.`type` IN ('text', 'integer', 'real')",
+    "CREATE TRIGGER `field_index_publish`\nAFTER UPDATE OF `published_rev` ON `entries`\nBEGIN\n\tDELETE FROM `field_index` WHERE `site_id` = NEW.`site_id` AND `entry_id` = NEW.`id`;\n\tINSERT INTO `field_index` (`id`, `site_id`, `collection`, `locale`, `entry_id`, `field`, `value_text`, `value_number`, `created_at`, `updated_at`)\n\tSELECT 'fvl_' || upper(hex(randomblob(13))), `site_id`, `collection`, `locale`, `entry_id`, `field`, `value_text`, `value_number`, NEW.`updated_at`, NEW.`updated_at`\n\tFROM `field_values` WHERE `site_id` = NEW.`site_id` AND `entry_id` = NEW.`id`;\nEND",
+  ],
 ]

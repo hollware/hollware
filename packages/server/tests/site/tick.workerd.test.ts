@@ -14,6 +14,7 @@ const IDLE: DueWork = {
   uploads: false,
   revisions: false,
   sections: false,
+  fields: false,
   outbox: false,
   vectors: false,
   related: false,
@@ -22,6 +23,16 @@ const IDLE: DueWork = {
 }
 
 const db = contentDb()
+
+const INDEXED = JSON.stringify([['blog', 'topic']])
+
+const indexed = (seeded: SeededSite, field: string, ready: string | null) =>
+  db
+    .prepare(
+      `INSERT INTO indexed_fields (id, site_id, collection, field, ready_at, created_at, updated_at)
+        VALUES (?1, ?2, 'blog', ?3, ?4, ?5, ?5)`,
+    )
+    .bind(newId('ixf'), seeded.site, field, ready, NOW.toISOString())
 
 async function idleSite(): Promise<SeededSite> {
   const seeded = await seedSite(db, `tick-${crypto.randomUUID().slice(0, 8)}`)
@@ -50,6 +61,7 @@ async function idleSite(): Promise<SeededSite> {
             NOW.toISOString(),
           ),
       ),
+    indexed(seeded, 'topic', NOW.toISOString()),
   ])
   return seeded
 }
@@ -260,6 +272,22 @@ const CASES: readonly {
     due: { sections: true },
   },
   {
+    name: 'a declared field whose index is being filled',
+    change: (seeded) =>
+      run('UPDATE indexed_fields SET ready_at = NULL WHERE site_id = ?1', seeded.site),
+    due: { fields: true },
+  },
+  {
+    name: 'a declared field with no index yet',
+    change: (seeded) => run('DELETE FROM indexed_fields WHERE site_id = ?1', seeded.site),
+    due: { fields: true },
+  },
+  {
+    name: 'the index of a field no longer declared',
+    change: (seeded) => indexed(seeded, 'retired', NOW.toISOString()).run(),
+    due: { fields: true },
+  },
+  {
     name: 'an event unsent since now',
     change: (seeded) => event(seeded, '2026-12-10T12:00:00.000Z', null),
     due: { outbox: true },
@@ -333,7 +361,9 @@ describe('the work a site has due when the cron ticks', () => {
     const seeded = await idleSite()
     await change(seeded)
 
-    expect(await dueWork(db, { site: seeded.site, now: NOW, model: MODEL })).toEqual({
+    expect(
+      await dueWork(db, { site: seeded.site, now: NOW, model: MODEL, indexed: INDEXED }),
+    ).toEqual({
       ...IDLE,
       ...due,
     })
@@ -343,7 +373,9 @@ describe('the work a site has due when the cron ticks', () => {
     const seeded = await idleSite()
     await run('DELETE FROM entry_embeddings WHERE site_id = ?1', seeded.site)
 
-    expect(await dueWork(db, { site: seeded.site, now: NOW, model: null })).toEqual(IDLE)
+    expect(
+      await dueWork(db, { site: seeded.site, now: NOW, model: null, indexed: INDEXED }),
+    ).toEqual(IDLE)
   })
 
   it('finds nothing due for another site', async () => {
@@ -361,8 +393,12 @@ describe('the work a site has due when the cron ticks', () => {
       "model = '@cf/test/other', related = '[]', updated_at = '2026-12-01T00:00:00.000Z'",
     )
     await orphan(seeded)
+    await run('UPDATE indexed_fields SET ready_at = NULL WHERE site_id = ?1', seeded.site)
+    await indexed(seeded, 'retired', null).run()
     const other = await idleSite()
 
-    expect(await dueWork(db, { site: other.site, now: NOW, model: MODEL })).toEqual(IDLE)
+    expect(
+      await dueWork(db, { site: other.site, now: NOW, model: MODEL, indexed: INDEXED }),
+    ).toEqual(IDLE)
   })
 })

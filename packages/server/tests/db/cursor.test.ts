@@ -47,6 +47,19 @@ describe('a cursor', () => {
     expect(decodeCursor(encodeCursor('head', padded), 'head')).toEqual(padded)
   })
 
+  it('holds a number as its key only in a listing ordered by an indexed field, and only in that order', () => {
+    const ordered = encodeCursor('published', { key: 25.5, id: 'ent_9' }, ':price:asc')
+
+    expect(decodeCursor(ordered, 'published', ':price:asc')).toEqual({ key: 25.5, id: 'ent_9' })
+    expect(rejection(() => decodeCursor(ordered, 'published', ':price:desc')).code).toBe(
+      'invalid_input',
+    )
+    expect(
+      rejection(() => decodeCursor(base64Url('{"v":"published","k":5,"i":"ent_9"}'), 'published'))
+        .code,
+    ).toBe('invalid_input')
+  })
+
   it.each([
     ['not base64url', 'not a cursor!'],
     ['base64 with a character that is not base64url', 'eyJ2Ijoi+GVhZCJ9'],
