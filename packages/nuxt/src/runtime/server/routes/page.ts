@@ -1,20 +1,17 @@
-import { createError, defineEventHandler, getQuery } from 'h3'
-import { answer, forPage } from '../answer.ts'
+import { createHollware } from '@hollware/client'
+import { defineEventHandler, getQuery } from 'h3'
+import { entryOptionsOf } from '../../entry-options.ts'
+import { answer, forPageAnswer } from '../answer.ts'
 import { useHollware } from '../reader.ts'
 
 export default defineEventHandler(async (event) => {
   const { site, reader } = useHollware(event)
-  const query = getQuery(event)['path']
-  const path = typeof query === 'string' && query.startsWith('/') ? query : '/'
-  const resolved = await answer(event, () => reader.resolvePath(site, path))
-  if (resolved.outcome === 'redirect') return { outcome: 'redirect', path: resolved.path }
-  if (resolved.outcome !== 'ok') {
-    throw createError({ statusCode: 404, statusMessage: 'Not found in Hollware' })
-  }
-  const found = await answer(event, () =>
-    reader.getEntry(site, resolved.collection, resolved.slug, resolved.locale, {
-      formats: ['document'],
-    }),
+  const query = getQuery(event)
+  const path =
+    typeof query['path'] === 'string' && query['path'].startsWith('/') ? query['path'] : '/'
+  const page = await answer(event, () =>
+    createHollware({ site, reader }).getPage(path, entryOptionsOf(query)),
   )
-  return { outcome: found.outcome, entry: forPage(found.entry), ancestors: found.ancestors ?? [] }
+  if (page.outcome === 'redirect') return { outcome: 'redirect', path: page.path }
+  return { outcome: page.outcome, ...forPageAnswer(page), ancestors: page.ancestors ?? [] }
 })

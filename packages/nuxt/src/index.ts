@@ -58,7 +58,8 @@ export interface ModuleOptions {
   webhookSecret?: string
 }
 
-export type { PageEntry } from './runtime/types.ts'
+export type { PageEntry, PageSection } from './runtime/types.ts'
+export type { EntryReadOptions } from './runtime/entry-options.ts'
 export type { NavigationEntry, NavigationGroup } from '@hollware/client'
 
 export const name = '@hollware/nuxt'

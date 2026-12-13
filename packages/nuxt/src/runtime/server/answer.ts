@@ -1,14 +1,21 @@
 import { HollwareClientError } from '@hollware/client'
 import { createError, setResponseHeader, type H3Event } from 'h3'
 
+function codeOf(error: unknown): unknown {
+  return typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined
+}
+
 export async function answer<Value extends { outcome: string }>(
   event: H3Event,
   read: () => Promise<Value>,
-): Promise<Value> {
+): Promise<Exclude<Value, { outcome: 'not_found' }>> {
   let value: Value
   try {
     value = await read()
   } catch (error) {
+    if (codeOf(error) === 'unknown_section') {
+      throw createError({ statusCode: 404, statusMessage: 'No such section in Hollware' })
+    }
     if (error instanceof HollwareClientError) {
       throw createError({ statusCode: error.status, statusMessage: error.message })
     }
@@ -18,7 +25,7 @@ export async function answer<Value extends { outcome: string }>(
     throw createError({ statusCode: 404, statusMessage: 'Not found in Hollware' })
   }
   setResponseHeader(event, 'cache-control', 'no-cache')
-  return value
+  return value as Exclude<Value, { outcome: 'not_found' }>
 }
 
-export { forPage } from '../page-fields.ts'
+export { forPage, forPageAnswer } from '../page-fields.ts'

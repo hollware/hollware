@@ -551,10 +551,12 @@
   },
   "@hollware/nuxt": {
     ".": {
+      "EntryReadOptions": "type",
       "ModuleOptions": "type",
       "NavigationEntry": "type",
       "NavigationGroup": "type",
       "PageEntry": "type",
+      "PageSection": "type",
       "name": "value"
     }
   },

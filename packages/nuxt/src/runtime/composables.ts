@@ -1,11 +1,13 @@
 import type { HollwareReader } from '@hollware/client'
-import { appendResponseHeader, type H3Event } from 'h3'
+import { appendResponseHeader, getResponseHeader, type H3Event } from 'h3'
 import { useFetch, useRequestEvent } from 'nuxt/app'
 import { entryTags, groupTags, listTags, navigationTags, recordTags, siteTags } from './tags.ts'
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
-import type { PageEntry } from './types.ts'
+import { entryQuery, type EntryReadOptions } from './entry-options.ts'
+import type { PageEntry, PageSection } from './types.ts'
 
-export type { PageEntry } from './types.ts'
+export type { EntryReadOptions } from './entry-options.ts'
+export type { PageEntry, PageSection } from './types.ts'
 
 type Answer<Method extends keyof HollwareReader> = Awaited<ReturnType<HollwareReader[Method]>>
 
@@ -16,6 +18,15 @@ export interface HollwareFetching {
 
 function pageRequest() {
   return useRequestEvent()
+}
+
+function carryCookies(event: ReturnType<typeof pageRequest>, response: Response): void {
+  if (event === undefined) return
+  const h3 = event as unknown as H3Event
+  const sent = [getResponseHeader(h3, 'set-cookie') ?? []].flat().map(String)
+  for (const cookie of response.headers.getSetCookie()) {
+    if (!sent.includes(cookie)) appendResponseHeader(h3, 'set-cookie', cookie)
+  }
 }
 
 export const hollwareTags = {
@@ -30,10 +41,17 @@ export function useHollwareTags(tags: readonly string[]): void {
   recordTags(pageRequest(), tags)
 }
 
+export interface EntryParts {
+  readonly sections?: PageSection[]
+  readonly release?: string | null
+  readonly schemaVersion?: string
+}
+
 export function useHollwareEntry(
   collection: MaybeRefOrGetter<string>,
   locale: MaybeRefOrGetter<string>,
   slug: MaybeRefOrGetter<string>,
+  options: MaybeRefOrGetter<EntryReadOptions> = {},
   fetching: HollwareFetching = {},
 ) {
   const path = computed(
@@ -41,18 +59,14 @@ export function useHollwareEntry(
       `/_hollware/entry/${encodeURIComponent(toValue(collection))}/${encodeURIComponent(toValue(locale))}/${encodeURIComponent(toValue(slug))}`,
   )
   const event = pageRequest()
-  return useFetch<{ outcome: 'ok'; entry: PageEntry }>(path, {
+  return useFetch<{ outcome: 'ok'; entry: PageEntry } & EntryParts>(path, {
+    query: computed(() => entryQuery(toValue(options))),
     ...fetching,
     transform: (answer) => {
       recordTags(event, entryTags(answer.entry))
       return answer
     },
-    onResponseError: ({ response }) => {
-      if (event === undefined) return
-      for (const cookie of response.headers.getSetCookie()) {
-        appendResponseHeader(event as unknown as H3Event, 'set-cookie', cookie)
-      }
-    },
+    onResponseError: ({ response }) => carryCookies(event, response),
   })
 }
 
@@ -120,24 +134,23 @@ export interface PageAncestor {
   readonly path: string | null
 }
 
-export function useHollwarePage(path: MaybeRefOrGetter<string>, fetching: HollwareFetching = {}) {
+export function useHollwarePage(
+  path: MaybeRefOrGetter<string>,
+  options: MaybeRefOrGetter<EntryReadOptions> = {},
+  fetching: HollwareFetching = {},
+) {
   const event = pageRequest()
   return useFetch<
-    | { outcome: 'ok'; entry: PageEntry; ancestors: PageAncestor[] }
+    | ({ outcome: 'ok'; entry: PageEntry; ancestors: PageAncestor[] } & EntryParts)
     | { outcome: 'redirect'; path: string }
   >('/_hollware/page', {
-    query: computed(() => ({ path: toValue(path) })),
+    query: computed(() => ({ path: toValue(path), ...entryQuery(toValue(options)) })),
     ...fetching,
     transform: (answer) => {
       if (answer.outcome === 'ok') recordTags(event, entryTags(answer.entry))
       return answer
     },
-    onResponseError: ({ response }) => {
-      if (event === undefined) return
-      for (const cookie of response.headers.getSetCookie()) {
-        appendResponseHeader(event as unknown as H3Event, 'set-cookie', cookie)
-      }
-    },
+    onResponseError: ({ response }) => carryCookies(event, response),
   })
 }
 

@@ -16,9 +16,11 @@ The Nuxt module of Hollware. Boundary rules for this package:
   alone: the payload never holds it, and the answer is `private, no-store`, `Referrer-Policy:
   no-referrer`, no cache tag, no `X-Frame-Options`, and `frame-ancestors` of the origin of
   `hollware.url` when it is set; over a binding alone the site adds it.
-- A page gets an entry trimmed to what readers see (`forPage`): no verdict, revision or
-  publication record goes into the payload.
+- A page gets an entry trimmed to what readers see (`forPage`, or the `PageEntry` of
+  `createHollware` for one entry): no verdict, revision or publication record goes into the payload.
 - The runtime (`src/runtime`) is built file by file (`unbundle`), because Nuxt adds each file to
   the app it builds.
 - `examples/nuxt-blog` is its proof: `apps/playground/test/harness/nuxt-site.test.ts` builds it
   and reads the playground over the service binding.
+- A part of an entry is read, never cut here: `sections` asks Hollware for the document of those
+  sections, and the component renders what comes; the outline is the client's `sections`.

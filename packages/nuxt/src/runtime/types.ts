@@ -1,3 +1,5 @@
+export type { PageSection } from '@hollware/client'
+
 /** An entry as a page of the site gets it: what a reader sees, and how to render it. */
 export interface PageEntry {
   readonly id: string
