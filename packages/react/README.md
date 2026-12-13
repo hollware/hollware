@@ -94,10 +94,26 @@ return answer ? <HollwareContent entry={answer.entry} components={{ Callout }} /
 | `changesetPreviewResponse(request, opts)`   | The answer to a preview link: a page that POSTs it, then a `303` with the session, or `null`      |
 | `previewHeaders(request, error?)`           | `private, no-store` for a visitor in a preview, and the `Set-Cookie` that ends a refused one      |
 | `<HollwareContent entry components />`      | Renders the entry's document on the server and hydrates it in the browser                         |
+| `<HollwareOutline sections href />`         | The table of contents of an entry: a link to each section with a heading                          |
 
 An entry is what a reader sees: its frontmatter, tags, dates and Comark `document`. Its verdict, its
 revision and its last publication stay on the server, because a framework that renders on the server
 sends a loader's data to the browser.
+
+## Sections
+
+`getEntry(collection, locale, slug, { outline: true })` answers `sections`, the `{ id, heading,
+level }` of each section of the body, and no document. `{ sections: [id] }` answers the document of
+those sections alone, which `<HollwareContent>` renders; an id the entry has not is the error
+`unknown_section`. `<HollwareOutline>` links each section to `href(section)`, such as the page that
+reads it, and marks `current` with `aria-current`:
+
+```tsx
+const outline = await reader.getEntry('blog', 'en', slug, { outline: true })
+const answer = await reader.getEntry('blog', 'en', slug, { sections: [section] })
+<HollwareOutline sections={outline?.sections ?? []} href={({ id }) => `?section=${id}`} current={section} />
+<HollwareContent entry={answer?.entry} />
+```
 
 ## Components
 

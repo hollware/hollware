@@ -28,6 +28,7 @@ export {
   type PageDocument,
   type PageEntry,
   type PageImage,
+  type PageSection,
   type PageSummary,
   type ReaderOptions,
   type Translation,
@@ -36,8 +37,10 @@ export { HollwareContent, type HollwareContentProps } from './content.tsx'
 export { HollwareImage, type HollwareImageProps } from './image.tsx'
 export {
   HollwareBreadcrumbs,
+  HollwareOutline,
   HollwareTree,
   type HollwareBreadcrumbsProps,
   type HollwareLinkComponent,
+  type HollwareOutlineProps,
   type HollwareTreeProps,
 } from './tree.tsx'
