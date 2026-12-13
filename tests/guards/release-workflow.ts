@@ -6,7 +6,6 @@ import type { WorkflowJob, WorkflowStep } from './workflow-model.ts'
 
 export interface ReleaseWorkflowInput {
   release: TextFile
-  ci: TextFile
   nodeVersion: string
 }
 
@@ -423,51 +422,5 @@ export function checkReleaseWorkflow(input: ReleaseWorkflowInput): Violation[] {
     }
   }
 
-  const ciFile = input.ci
-  const ci = parseWorkflow(ciFile)
-  for (const error of ci.errors) {
-    report(ciFile, 'yaml-error', `the workflow cannot be checked: ${error}`)
-  }
-  const ciBranches = pushBranches(ci.triggers)
-  if (!ciBranches.includes('main') || !ciBranches.includes('release')) {
-    report(
-      ciFile,
-      'ci-triggers',
-      `ci.yml must run on pushes to main and release, found ${JSON.stringify(ciBranches)}`,
-    )
-  }
-  const skipOnRelease = "github.ref != 'refs/heads/release'"
-  const changesetScript = '.github/scripts/changeset-check.sh'
-  const changesetSteps = ci.jobs.flatMap((job) =>
-    job.steps
-      .filter((step) => step.run?.includes('changeset-check.sh') === true)
-      .map((step) => ({ job, step })),
-  )
-  if (changesetSteps.length === 0) {
-    report(
-      ciFile,
-      'ci-changeset',
-      `ci.yml has no step that runs ${changesetScript}: the changeset check is gone`,
-    )
-  }
-  for (const { job, step } of changesetSteps) {
-    const condition = normalize(step.condition)
-    if (!condition.includes(skipOnRelease)) {
-      report(
-        ciFile,
-        'ci-changeset',
-        `${describeStep(job.id, step)}: the changeset check must be skipped on release, its "if:" must contain ${skipOnRelease}, found ${JSON.stringify(step.condition)}`,
-      )
-    }
-    checkFullHistory(
-      report,
-      ciFile,
-      job,
-      step,
-      changesetScript,
-      'the check compares a push with the tip the branch had before it, and fails when that tip is not in the clone',
-      'ci-fetch-depth',
-    )
-  }
   return violations
 }

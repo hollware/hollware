@@ -1,6 +1,6 @@
 # Changesets
 
-A changeset is a small Markdown file that says which packages a change affects, by how much (`patch`, `minor` or `major`) and what to tell users. Every change that touches a published package carries one, and CI fails without it.
+A changeset is a small Markdown file that says which packages a change affects, by how much (`patch`, `minor` or `major`) and what to tell users. Every change that touches a published package carries one, and the pre-push hook fails without it.
 
 ## Add one
 

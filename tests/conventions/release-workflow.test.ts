@@ -132,39 +132,19 @@ function release(
   ].join('\n')
 }
 
-const CI = [
-  'on:',
-  '  push:',
-  '    branches: [main, release]',
-  '  pull_request:',
-  'permissions: {}',
-  'jobs:',
-  '  check:',
-  '    steps:',
-  CHECKOUT,
-  ...FULL_HISTORY,
-  '      - name: Check changesets',
-  "        if: github.ref != 'refs/heads/release'",
-  '        run: bash .github/scripts/changeset-check.sh',
-].join('\n')
-
-const check = (releaseText: string = release(), ciText: string = CI, nodeVersion = `${NODE}\n`) =>
+const check = (releaseText: string = release(), nodeVersion = `${NODE}\n`) =>
   checkReleaseWorkflow({
     release: file('.github/workflows/release.yml', releaseText),
-    ci: file('.github/workflows/ci.yml', ciText),
     nodeVersion,
   })
 
-const messages = (releaseText?: string, ciText?: string, nodeVersion?: string) =>
-  check(releaseText, ciText, nodeVersion).map(
-    (violation) => `${violation.rule}: ${violation.message}`,
-  )
+const messages = (releaseText?: string, nodeVersion?: string) =>
+  check(releaseText, nodeVersion).map((violation) => `${violation.rule}: ${violation.message}`)
 
 describe('release workflow', () => {
-  it('release.yml gates every job to its branch, chains them and keeps publish isolated, runs once per ref and wires finalize_only; ci.yml runs on release', () => {
+  it('release.yml gates every job to its branch, chains them and keeps publish isolated, runs once per ref and wires finalize_only', () => {
     const violations = checkReleaseWorkflow({
       release: file('.github/workflows/release.yml', readText('.github/workflows/release.yml')),
-      ci: file('.github/workflows/ci.yml', readText('.github/workflows/ci.yml')),
       nodeVersion: readText('.node-version'),
     })
     expect(describeViolations(violations)).toEqual([])
@@ -322,7 +302,7 @@ describe('release workflow', () => {
     })
 
     it('reports a Node version that is not the exact one of .node-version', () => {
-      expect(messages(release(), CI, '24.21.1\n')).toEqual([
+      expect(messages(release(), '24.21.1\n')).toEqual([
         'release-workflow/publish-node-version: job "publish", step 1: "node-version" must be exactly "24.21.1", the content of .node-version, found "24.21.0"',
       ])
       const range = release({
@@ -670,51 +650,10 @@ describe('release workflow', () => {
       ])
     })
 
-    it('reports a ci.yml that stops running on release, or runs the changeset check there', () => {
-      const onlyMain = CI.replace('[main, release]', '[main]')
-      expect(messages(release(), onlyMain)).toEqual([
-        'release-workflow/ci-triggers: ci.yml must run on pushes to main and release, found ["main"]',
-      ])
-      const always = CI.replace("        if: github.ref != 'refs/heads/release'\n", '')
-      expect(messages(release(), always)).toEqual([
-        'release-workflow/ci-changeset: job "check", step 2 "Check changesets": the changeset check must be skipped on release, its "if:" must contain github.ref != \'refs/heads/release\', found undefined',
-      ])
-      const onMain = CI.replace(
-        "github.ref != 'refs/heads/release'",
-        "github.ref == 'refs/heads/main'",
-      )
-      expect(messages(release(), onMain).map((message) => message.split(':')[0])).toEqual([
-        'release-workflow/ci-changeset',
-      ])
-    })
-
-    it('reports a ci.yml that no longer runs the changeset check', () => {
-      const gone = CI.replace('bash .github/scripts/changeset-check.sh', 'echo nothing')
-      expect(messages(release(), gone)).toEqual([
-        'release-workflow/ci-changeset: ci.yml has no step that runs .github/scripts/changeset-check.sh: the changeset check is gone',
-      ])
-    })
-
-    it('reports a ci.yml that runs the changeset check after a shallow checkout, or none', () => {
-      const wanted = (found: string) =>
-        `release-workflow/ci-fetch-depth: job "check", step 1: actions/checkout must set "fetch-depth: 0" (the check compares a push with the tip the branch had before it, and fails when that tip is not in the clone), found ${found}`
-      const shallow = CI.replace('          fetch-depth: 0', '          fetch-depth: 1')
-      expect(messages(release(), shallow)).toEqual([wanted('1')])
-      const unset = CI.replace('        with:\n          fetch-depth: 0\n', '')
-      expect(messages(release(), unset)).toEqual([wanted('undefined')])
-      const noCheckout = CI.replace(`${CHECKOUT}\n        with:\n          fetch-depth: 0\n`, '')
-      expect(messages(release(), noCheckout)).toEqual([
-        'release-workflow/ci-fetch-depth: job "check" runs .github/scripts/changeset-check.sh with no actions/checkout step before it',
-      ])
-    })
-
     it('reports a workflow that is not valid YAML, and one that hides steps behind an alias', () => {
       expect(messages('jobs: [unclosed').map((message) => message.split(':')[0])).toContain(
         'release-workflow/yaml-error',
       )
-      expect(
-        messages(release(), 'jobs: [unclosed').map((message) => message.split(':')[0]),
-      ).toContain('release-workflow/yaml-error')
       const aliased = release({
         pack: [
           '  pack:',

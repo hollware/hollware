@@ -218,4 +218,20 @@ describe('changeset-check.sh', () => {
       rmSync(calls)
     }
   })
+
+  test('skips a local run on the Version Packages commit, which consumes the changesets, and checks any other', () => {
+    writeChangesetConfig({ baseBranch: 'main' })
+    commit('Version Packages (#7)')
+    const skipped = check({ EVENT_NAME: 'local' })
+    expect(skipped.status).toBe(0)
+    expect(skipped.stdout).toBe(
+      'Skipping the changeset check: HEAD is the Version Packages commit.\n',
+    )
+    expect(skipped.pnpm).toBe('')
+
+    commit('feat: after the release')
+    const checked = check({ EVENT_NAME: 'local' })
+    expect(checked.stdout).toBe('Checking changesets since origin/main\n')
+    expect(checked.pnpm).toBe('exec changeset status --since=origin/main')
+  })
 })

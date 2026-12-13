@@ -1,6 +1,14 @@
 # CI and releases
 
-Rules for `.github/` and `.changeset/`. Convention tests enforce them (`tests/conventions/workflow-pinning.test.ts`, `workflow-permissions.test.ts`, `workflow-forbidden.test.ts`, `release-workflow.test.ts`, `setup-vp-version.test.ts`), `tests/ci/` runs the scripts, and zizmor audits the rest in `security.yml`.
+Rules for `.github/` and `.changeset/`. Convention tests enforce them (`tests/conventions/workflow-pinning.test.ts`, `workflow-permissions.test.ts`, `workflow-forbidden.test.ts`, `release-workflow.test.ts`, `setup-vp-version.test.ts`, `pre-push.test.ts`), `tests/ci/` runs the scripts, and zizmor audits the rest in `security.yml`.
+
+## Local checks
+
+CI runs no check. `vp run check:local` runs on the maintainer's machine, from the pre-push hook (`scripts/pre-push.ts`), and once it passes the hook signs an attestation of the tree with `~/.ssh/id_ed25519` (namespace `hollware-local-checks`), keeps it as a git note under the notes ref local-checks and pushes it. `.github/scripts/verify-local-checks.sh` takes a tree only with a note, on any commit, signed by a key of `.github/allowed_signers`, that names the tree and every command of `check:local`. `ci.yml` runs it on each pull request and push to `main`, `release.yml` before it packs, `deploy.yml` before it deploys.
+
+- A squash merge gives `main` the tree of the pull request only when the pull request was up to date with `main`. Merge only up-to-date pull requests; otherwise check out `main` and run `node scripts/pre-push.ts --attest origin`.
+- A commit made elsewhere (the Version Packages pull request, a contributor's pull request) gets its attestation the same way: check it out, run `node scripts/pre-push.ts --attest origin`, then run the failed job again.
+- zizmor stays in `security.yml`: it is no npm package, and running it here would need a global install. The weekly audit of the whole lockfile stays too: advisories appear without a push. `check:local` audits the published packages, as `promotion-check` does.
 
 ## Workflows
 
@@ -15,15 +23,15 @@ Rules for `.github/` and `.changeset/`. Convention tests enforce them (`tests/co
 
 `main` is for development and `release` is what ships. `release` only moves by fast-forward to a commit that is on `main`.
 
-1. A push to `main` runs `release.yml` in version mode: `select-mode`, then `version` runs `pnpm run version-packages` and opens the "Version Packages" pull request. `GITHUB_TOKEN` makes it, so CI does not run on it: close and reopen it to run CI. Keep its title, because `ci.yml` skips the changeset check on its merge. Its text, written by the action, says that merging publishes. It does not.
-2. Merge it and wait for CI on `main`. Then promote the merge commit (`<commit>`, the Version Packages merge on `main`), checking its ancestry first: `git fetch origin && git merge-base --is-ancestor <commit> origin/main && git push origin <commit>:refs/heads/release`. A push to `release` cannot be undone (see below).
-3. A push to `release` runs, in order, `promotion-check` (`.github/scripts/promotion-check.sh`: the commit is on `main`, the push is a fast-forward and `.changeset/` holds no changeset; only a manual run, which has no previous tip, skips the fast-forward check), `pack` (builds, then writes the tarballs and `publish-plan.json`, which holds the sha256 of each; it does nothing when every version is on npm) and `publish`.
+1. A push to `main` runs `release.yml` in version mode: `select-mode`, then `version` runs `pnpm run version-packages` and opens the "Version Packages" pull request. `GITHUB_TOKEN` makes it, so CI does not run on it: check it out, run `node scripts/pre-push.ts --attest origin`, then close and reopen it to run CI. Keep its title, because the changeset check skips the Version Packages commit. Its text, written by the action, says that merging publishes. It does not.
+2. Merge it, up to date with `main`, and wait for CI on `main`. Then promote the merge commit (`<commit>`, the Version Packages merge on `main`), checking its ancestry first: `git fetch origin && git merge-base --is-ancestor <commit> origin/main && git push origin <commit>:refs/heads/release`. A push to `release` cannot be undone (see below).
+3. A push to `release` runs, in order, `promotion-check` (`.github/scripts/promotion-check.sh`: the commit is on `main`, the push is a fast-forward and `.changeset/` holds no changeset; only a manual run, which has no previous tip, skips the fast-forward check; then the attestation of its tree), `pack` (builds, then writes the tarballs and `publish-plan.json`, which holds the sha256 of each; it does nothing when every version is on npm) and `publish`.
 4. `publish` (environment `npm`, no checkout, no repository code) runs at once: the push to `release` is the only human gate. It verifies the plan and every tarball, then runs `npm publish --provenance` for each package, dependencies first, and skips a version that is already on npm. After a failure, run the job again: it publishes what is left. Runs of `release` go one at a time. Never push to `release` unless the maintainer asked for that release: it publishes to npm.
 5. `finalize` waits until every version is live with its provenance attestation, then creates the tags `<name>@<version>` and the GitHub Releases. If it fails, run `release.yml` on `release` with `finalize_only`. Without `release_sha`, that run takes the latest "Version Packages" commit of the history. It stops, naming the commit to give in `release_sha`, when a later commit changed the versions under another title.
 
 ## Also
 
-- `.github/scripts/changeset-check.sh` is the CI changeset gate. `ci.yml` also runs on `release` and skips the gate there, because `release` only takes commits whose changesets are consumed. `finalize-release.sh` is idempotent: it tags and releases the `packages/*` whose version the release commit bumped. A published package lives in `packages/` and is listed in `fixed` in `.changeset/config.json`.
+- `.github/scripts/changeset-check.sh` is the changeset gate of `check:local`. `release` only takes commits whose changesets are consumed. `finalize-release.sh` is idempotent: it tags and releases the `packages/*` whose version the release commit bumped. A published package lives in `packages/` and is listed in `fixed` in `.changeset/config.json`.
 - `deploy.yml` runs once the variable `DEPLOY_ENABLED` is `true`, which waits for the environment `deploy` to hold `CLOUDFLARE_API_TOKEN`. A failed probe leaves the previous versions to `wrangler rollback` to.
 - `.github/zap/rules.tsv` tunes the ZAP scan of staging, one `<id>\t<WARN|FAIL|IGNORE>\t<reason>` per line: an unlisted rule warns, only FAIL fails the job, and IGNORE needs a reason.
 - `security.yml` keeps Scorecard's rules: no top-level `env` or `defaults`, no OIDC token in another job, only approved actions in its job.
