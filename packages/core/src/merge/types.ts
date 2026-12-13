@@ -43,7 +43,27 @@ export interface MergeInput {
    * field, even to the same value.
    */
   readonly fields: Readonly<Record<string, { readonly merge: MergeRule }>>
+  /**
+   * How units are settled whatever the merge says of them: a conflict, or a unit to give another
+   * value. Each names a unit once; a unit no side has is left as the merge gives it.
+   */
+  readonly resolutions?: readonly MergeResolution[]
 }
+
+/** The side a resolution takes a unit from. */
+export type MergeTake = 'ours' | 'theirs'
+
+/**
+ * How one unit is settled: taken from one side, or given a value. A field whose `value` is
+ * `undefined` is left out; a section whose `markdown` is `null` is deleted.
+ */
+export type MergeResolution =
+  | { readonly kind: 'field'; readonly field: string; readonly take: MergeTake }
+  | { readonly kind: 'field'; readonly field: string; readonly value: unknown }
+  | { readonly kind: 'section'; readonly id: string; readonly take: MergeTake }
+  | { readonly kind: 'section'; readonly id: string; readonly markdown: string | null }
+  | { readonly kind: 'order'; readonly take: MergeTake }
+  | { readonly kind: 'place'; readonly take: MergeTake }
 
 /** A field both sides changed and its rule cannot settle; a value is `undefined` where it is absent. */
 export interface FieldConflict {
@@ -82,8 +102,36 @@ export interface PlaceConflict {
   readonly theirs: EntryPlace
 }
 
+/** The entry a link of the body or a reference of a field names. */
+export interface DependencyTarget {
+  readonly collection: string
+  readonly locale: string
+  readonly slug: string
+}
+
+/**
+ * A link or a reference of the merged entry to an entry that what the site publishes now has
+ * moved (`path` is where it is now) or taken off the site since: the merge itself settles, but the
+ * entry would point at what is no longer there. `id` names it among the conflicts of the entry; a
+ * link lives in a section, a reference in a field.
+ */
+export interface DependencyConflict {
+  readonly kind: 'dependency'
+  readonly id: string
+  readonly reason: 'moved' | 'unpublished'
+  readonly target: DependencyTarget
+  readonly section: string | null
+  readonly field: string | null
+  readonly path: string | null
+}
+
 /** What keeps a merge from settling, one per unit, told apart by `kind`. */
-export type MergeConflict = FieldConflict | SectionConflict | OrderConflict | PlaceConflict
+export type MergeConflict =
+  | FieldConflict
+  | SectionConflict
+  | OrderConflict
+  | PlaceConflict
+  | DependencyConflict
 
 export interface MergedEntry {
   readonly ok: true

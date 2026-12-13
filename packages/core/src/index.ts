@@ -92,14 +92,18 @@ export {
 } from './sections/match.ts'
 export {
   mergeEntry,
+  type DependencyConflict,
+  type DependencyTarget,
   type EntryPlace,
   type FieldConflict,
   type MergeConflict,
   type MergedEntry,
   type MergeInput,
+  type MergeResolution,
   type MergeResult,
   type MergeSection,
   type MergeSide,
+  type MergeTake,
   type OrderConflict,
   type PlaceConflict,
   type SectionConflict,

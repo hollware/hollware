@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import type { MergeRule } from '../../src/config/fields.ts'
 import { mergeEntry } from '../../src/merge/merge.ts'
-import type { EntryPlace, MergeSide } from '../../src/merge/types.ts'
+import type { EntryPlace, MergeResolution, MergeSide } from '../../src/merge/types.ts'
 
 const PLACE: EntryPlace = { slug: 'guide', parent: null, position: null }
 
@@ -585,6 +585,111 @@ describe('mergeEntry: conflicts', () => {
       'section',
       'order',
     ])
+  })
+})
+
+describe('mergeEntry: resolutions', () => {
+  const moved = { slug: 'guide-2', parent: null, position: null }
+  const nested = { slug: 'guide', parent: 'docs', position: 0 }
+  const OURS_SETUP = '## Setup\n\nOurs.\n\n'
+  const THEIRS_SETUP = '## Setup\n\nTheirs.\n\n'
+  const ours = side(
+    '---\ntitle: B\n---\n',
+    { title: 'B', tags: ['a'] },
+    [
+      ['setup', OURS_SETUP],
+      ['intro', INTRO],
+      ['usage', USAGE],
+    ],
+    moved,
+  )
+  const theirs = side(
+    '---\ntitle: C\n---\n',
+    { title: 'C', tags: ['b'] },
+    [
+      ['intro', INTRO],
+      ['usage', USAGE],
+      ['setup', THEIRS_SETUP],
+    ],
+    nested,
+  )
+  const resolve = (resolutions: MergeResolution[]) =>
+    mergeEntry({ base: BASE, ours, theirs, fields: {}, resolutions })
+
+  it('settles each conflict by the side it takes', () => {
+    const takeOurs = resolve([
+      { kind: 'field', field: 'title', take: 'ours' },
+      { kind: 'field', field: 'tags', take: 'theirs' },
+      { kind: 'section', id: 'setup', take: 'theirs' },
+      { kind: 'order', take: 'ours' },
+      { kind: 'place', take: 'theirs' },
+    ])
+    const takeTheirs = resolve([
+      { kind: 'field', field: 'title', take: 'theirs' },
+      { kind: 'field', field: 'tags', take: 'ours' },
+      { kind: 'section', id: 'setup', take: 'ours' },
+      { kind: 'order', take: 'theirs' },
+      { kind: 'place', take: 'ours' },
+    ])
+    expect(takeOurs).toStrictEqual({
+      ok: true,
+      markdown: `---\ntitle: B\ntags:\n  - b\n---\n${THEIRS_SETUP}${INTRO}${USAGE}`,
+      frontmatter: { title: 'B', tags: ['b'] },
+      sections: [
+        { id: 'setup', markdown: THEIRS_SETUP },
+        { id: 'intro', markdown: INTRO },
+        { id: 'usage', markdown: USAGE },
+      ],
+      place: nested,
+    })
+    expect(takeTheirs).toMatchObject({
+      ok: true,
+      frontmatter: { title: 'C', tags: ['a'] },
+      sections: [
+        { id: 'intro', markdown: INTRO },
+        { id: 'usage', markdown: USAGE },
+        { id: 'setup', markdown: OURS_SETUP },
+      ],
+      place: moved,
+    })
+  })
+
+  it('gives a unit the value or Markdown it names, deletes a section given null and leaves out a field given undefined', () => {
+    const result = resolve([
+      { kind: 'field', field: 'title', value: 'D' },
+      { kind: 'field', field: 'tags', value: undefined },
+      { kind: 'section', id: 'setup', markdown: null },
+      { kind: 'section', id: 'intro', markdown: 'Another intro.\n\n' },
+      { kind: 'order', take: 'theirs' },
+      { kind: 'place', take: 'ours' },
+    ])
+    expect(result).toStrictEqual({
+      ok: true,
+      markdown: `---\ntitle: D\n---\nAnother intro.\n\n${USAGE}`,
+      frontmatter: { title: 'D' },
+      sections: [
+        { id: 'intro', markdown: 'Another intro.\n\n' },
+        { id: 'usage', markdown: USAGE },
+      ],
+      place: moved,
+    })
+  })
+
+  it('names the conflicts no resolution settles', () => {
+    expect(resolve([{ kind: 'field', field: 'title', take: 'ours' }])).toStrictEqual({
+      ok: false,
+      conflicts: [
+        { kind: 'field', field: 'tags', base: undefined, ours: ['a'], theirs: ['b'] },
+        { kind: 'section', id: 'setup', base: SETUP, ours: OURS_SETUP, theirs: THEIRS_SETUP },
+        {
+          kind: 'order',
+          base: ['intro', 'setup', 'usage'],
+          ours: ['setup', 'intro', 'usage'],
+          theirs: ['intro', 'usage', 'setup'],
+        },
+        { kind: 'place', base: PLACE, ours: moved, theirs: nested },
+      ],
+    })
   })
 })
 
