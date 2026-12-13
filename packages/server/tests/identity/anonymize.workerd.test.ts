@@ -33,6 +33,8 @@ const TRACES = {
   purges: 'SELECT count(*) FROM entry_purges WHERE site_id = ?1 AND purged_by = ?2',
   releases: 'SELECT count(*) FROM releases WHERE site_id = ?1 AND created_by = ?2',
   jobs: 'SELECT count(*) FROM activation_jobs WHERE site_id = ?1 AND actor_user_id = ?2',
+  operations: 'SELECT count(*) FROM operations WHERE site_id = ?1 AND actor_user_id = ?2',
+  answers: 'SELECT count(*) FROM operations WHERE site_id = ?1 AND instr(result, ?2) > 0',
   tokens: 'SELECT count(*) FROM tokens WHERE site_id = ?1 AND user_id = ?2',
   invitations: 'SELECT count(*) FROM invitations WHERE site_id = ?1 AND user_id = ?2',
 }
@@ -217,10 +219,22 @@ describe('the anonymization of a former member', () => {
         .bind(newId('rel'), site, ana.userId, NOW),
       routed(env.DB, site)
         .prepare(
-          `INSERT INTO activation_jobs (id, site_id, changeset_id, key, run_at, state, write, actor_kind, actor_user_id, actor_meta, created_at, updated_at)
-          VALUES (?1, ?2, ?3, 'k', ?4, 'scheduled', '{}', 'oauth_client', ?5, '{"name":"Claude Code"}', ?4, ?4)`,
+          `INSERT INTO activation_jobs (id, site_id, changeset_id, run_at, state, write, actor_kind, actor_user_id, actor_meta, created_at, updated_at)
+          VALUES (?1, ?2, ?3, ?4, 'scheduled', '{}', 'oauth_client', ?5, '{"name":"Claude Code"}', ?4, ?4)`,
         )
         .bind(newId('ajb'), site, plan, NOW, ana.userId),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind, actor_user_id, actor_meta, created_at, updated_at)
+          VALUES (?1, ?2, ?1, 'update_site', 'h', 'succeeded', 'updated', '{}', 'oauth_client', ?3, '{"name":"Claude Code"}', ?4, ?4)`,
+        )
+        .bind(newId('opn'), site, ana.userId, NOW),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind, actor_user_id, created_at, updated_at)
+          VALUES (?1, ?2, ?1, 'publish', 'h', 'succeeded', 'published', json_object('actor', ?3), 'user', ?4, ?5, ?5)`,
+        )
+        .bind(newId('opn'), site, ana.userId, owner, NOW),
     ])
     const markdown = () =>
       routed(env.DB, site)
@@ -278,6 +292,8 @@ describe('the anonymization of a former member', () => {
       purges: 1,
       releases: 1,
       jobs: 1,
+      operations: 1,
+      answers: 1,
       tokens: 1,
       invitations: 1,
     })
@@ -295,6 +311,7 @@ describe('the anonymization of a former member', () => {
     expect(await tracesOf(site, FORMER_PERSON)).toEqual({
       ...before,
       named: 1,
+      answers: 0,
       tokens: 0,
       invitations: 0,
     })

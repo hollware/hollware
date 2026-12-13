@@ -11,6 +11,7 @@ describe('HollwareError', () => {
       'invalid_preview',
       'insufficient_scope',
       'unauthorized',
+      'conflict',
       'output_too_large',
       'timeout',
       'unavailable',

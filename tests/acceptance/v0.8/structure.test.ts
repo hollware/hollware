@@ -84,7 +84,12 @@ describe('AC-0.8-3: an agent shapes its site over MCP', () => {
       markdown: DRAFT,
     })
 
-    expect(changed.output).toEqual({ outcome: 'updated', version: version + 1 })
+    const receipt = isRecord(changed.output['receipt']) ? changed.output['receipt'] : {}
+    expect(changed.output).toEqual({
+      outcome: 'updated',
+      version: version + 1,
+      receipt: { id: expect.stringMatching(/^opn_/), key: receipt['id'], replayed: false },
+    })
     const verdict = draft.output['verdict']
     const errors = isRecord(verdict) && Array.isArray(verdict['errors']) ? verdict['errors'] : []
     expect(errors.map((error: unknown) => (isRecord(error) ? error['path'] : null))).toEqual([

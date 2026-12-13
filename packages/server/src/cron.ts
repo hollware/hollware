@@ -7,6 +7,7 @@ import type { Actor, Clock } from './ports.ts'
 import { connect } from './db/d1.ts'
 import { contentStore, siteDb } from './site/content.ts'
 import { dueWork } from './site/tick.ts'
+import { dropOperations } from './db/operations.ts'
 import { dropExpired } from './identity/store.ts'
 import { createAuditLog, dropExpiredLines, systemActor, type AuditActor } from './audit/log.ts'
 import type { DeliveryDeps } from './events/deliver.ts'
@@ -112,6 +113,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           })) > 0
         const published = work.schedules || work.unpublishes || activated
         await dropExpiredLines(env.DB, site, clock.now())
+        if (work.operations) await dropOperations(content, site.key, clock.now())
         const media = mediaOfEnv(env, content)
         if (media !== null && work.uploads) await abortExpiredUploads(media, site.key, clock.now())
         const backups = backupBucketOf(env)

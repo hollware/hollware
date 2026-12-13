@@ -74,18 +74,16 @@ export async function newHelp(
   const context = (options: Partial<ContextOptions> = {}, over: ContentStore = store) =>
     contextFor(tenant, over, { clock: time.clock, ...options })
   const writer = agent(context())
-  const approver = agent(
-    context({
-      principal: {
-        kind: 'oauth',
-        userId: owner.userId,
-        clientId: 'https://hollware.test/admin/oauth-client.json',
-        site: owner.key,
-        scopes: ALL_SCOPES,
-        person: { signIn: 'google', decideWith: null },
-      },
-    }),
-  )
+  const person: ContextOptions['principal'] = {
+    kind: 'oauth',
+    userId: owner.userId,
+    clientId: 'https://hollware.test/admin/oauth-client.json',
+    site: owner.key,
+    scopes: ALL_SCOPES,
+    person: { signIn: 'google', decideWith: null },
+  }
+  const approver = agent(context({ principal: person }))
+  const operator = agent(context({ principal: person, receipts: true }))
   const page = async (slug: string, parent?: string, collection = 'help') => {
     const created = await writer.createDraft({
       collection,
@@ -130,6 +128,8 @@ export async function newHelp(
     context,
     writer,
     approver,
+    operator,
+    person,
     reader: context({ view: 'published', principal: BINDING }),
     page,
     current,

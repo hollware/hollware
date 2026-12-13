@@ -3,7 +3,6 @@ const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 /** The kinds of ids and their prefixes. A new kind adds its prefix here. */
 export const ID_PREFIXES = {
   activationJob: 'ajb',
-  activationReceipt: 'arc',
   agentGrant: 'agt',
   agentRun: 'rar',
   analytics: 'ana',
@@ -20,6 +19,7 @@ export const ID_PREFIXES = {
   identity: 'idn',
   invitation: 'inv',
   member: 'mbr',
+  operation: 'opn',
   passkey: 'pky',
   presence: 'prs',
   previewGrant: 'pvg',

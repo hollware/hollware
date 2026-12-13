@@ -462,3 +462,46 @@ export const referrers = z
   .describe(
     'The published entries that would be left with a link or a reference to an entry this takes off the site, with what breaks in each: an error blocks, a warning has to be acknowledged. Fix them, or take them off too.',
   )
+
+export const operationId = z
+  .string()
+  .regex(/^opn_[0-9A-HJKMNP-TV-Z]{26}$/)
+  .describe('The id of an operation (opn_…), as the receipt of a change gives it.')
+
+export const idempotencyKey = z
+  .string()
+  .min(1)
+  .max(128)
+  .optional()
+  .describe(
+    'Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.',
+  )
+
+export const operationReceipt = z
+  .object({
+    id: operationId,
+    key: z.string().describe('The idempotencyKey it ran under, given or made.'),
+    replayed: z
+      .boolean()
+      .describe('true when the key had run it already: this is the answer it gave then.'),
+  })
+  .describe('The receipt the site keeps of this change, which get_operation reads.')
+  .optional()
+
+export const operationSummary = z.object({
+  id: operationId,
+  key: z.string(),
+  name: z.string().describe('The operation it ran, such as publish.'),
+  state: z
+    .enum(['running', 'succeeded', 'refused', 'failed'])
+    .describe(
+      'A retry with its key repeats a succeeded one and runs a refused or failed one again.',
+    ),
+  outcome: z
+    .string()
+    .nullable()
+    .describe('The outcome it answered, or the code of its error; null while running.'),
+  actor: z.string().describe('The user who ran it, or whose token or app their agent used.'),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})

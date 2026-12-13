@@ -5,6 +5,7 @@ export const ERROR_CODES = [
   'invalid_preview',
   'insufficient_scope',
   'unauthorized',
+  'conflict',
   'output_too_large',
   'timeout',
   'unavailable',

@@ -10,6 +10,12 @@
             "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
             "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": ["id"],
@@ -82,6 +88,27 @@
           "outcome": {
             "enum": ["abandoned", "not_open", "not_found"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           }
         },
         "required": ["outcome"],
@@ -108,7 +135,7 @@
             "type": "string"
           },
           "idempotencyKey": {
-            "description": "Names this activation: a retry with the same key answers the first. id:generation when absent.",
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
             "maxLength": 128,
             "minLength": 1,
             "type": "string"
@@ -240,6 +267,27 @@
             "enum": ["changed", "production_moved"],
             "type": "string"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
           "release": {
             "additionalProperties": false,
             "description": "With activated: the release the site publishes now, and the one before it.",
@@ -267,10 +315,6 @@
               "type": "string"
             },
             "type": "array"
-          },
-          "replayed": {
-            "description": "With activated: true when the idempotencyKey had activated it already.",
-            "type": "boolean"
           },
           "verdict": {
             "additionalProperties": false,
@@ -432,6 +476,12 @@
           "id": {
             "description": "The id of a review (rvw_…), as publish and list_reviews return it.",
             "pattern": "^rvw_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           },
           "override": {
@@ -792,6 +842,27 @@
             ],
             "type": "string"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
           "review": {
             "additionalProperties": false,
             "properties": {
@@ -995,6 +1066,12 @@
             "pattern": "^rvw_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
           },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
           "lines": {
             "additionalProperties": false,
             "description": "With entryId, the lines of its proposed Markdown the comment is about, as get_review numbers them.",
@@ -1105,6 +1182,27 @@
           "outcome": {
             "enum": ["commented", "not_pending", "not_found"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           }
         },
         "required": ["outcome"],
@@ -1122,6 +1220,12 @@
           "credential": {
             "description": "A read-only credential: cloudflare, an API token with Account Analytics Read; posthog, a personal API key with Query read; plausible, a Stats API key; ga4, the JSON key of a service account that can view the property.",
             "maxLength": 16384,
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
             "minLength": 1,
             "type": "string"
           },
@@ -1198,6 +1302,27 @@
           "paths": {
             "description": "With connected: how many paths had views.",
             "type": "number"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           },
           "settings": {
             "additionalProperties": false,
@@ -1494,6 +1619,12 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
           "title": {
             "description": "What the ChangeSet is for.",
             "maxLength": 200,
@@ -1571,6 +1702,27 @@
           "outcome": {
             "enum": ["created"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           }
         },
         "required": ["outcome", "changeset"],
@@ -1592,6 +1744,12 @@
           },
           "collection": {
             "description": "A collection of the site, as describe_site lists it.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
             "minLength": 1,
             "type": "string"
           },
@@ -1790,6 +1948,27 @@
           "outcome": {
             "enum": ["saved", "refused", "in_trash"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           },
           "sections": {
             "additionalProperties": false,
@@ -2590,6 +2769,12 @@
             "required": ["locales", "defaultLocale", "collections"],
             "type": "object"
           },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
           "key": {
             "description": "The key of a site: lowercase letters and digits joined by hyphens, such as my-site.",
             "type": "string"
@@ -2628,6 +2813,27 @@
             },
             "type": "array"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
           "version": {
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
@@ -2649,6 +2855,12 @@
           "id": {
             "description": "The id of an entry (ent_…), as the other operations return it.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           },
           "version": {
@@ -3004,6 +3216,27 @@
           "outcome": {
             "enum": ["trashed", "published", "has_children", "conflict", "not_found"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           }
         },
         "required": ["outcome"],
@@ -3022,6 +3255,12 @@
             "default": false,
             "description": "true to go ahead when needs_confirmation listed what the change does to existing entries.",
             "type": "boolean"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
           },
           "key": {
             "description": "The key of a site: lowercase letters and digits joined by hyphens, such as my-site.",
@@ -3045,6 +3284,27 @@
           "outcome": {
             "enum": ["trashed", "needs_confirmation", "not_found"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           }
         },
         "required": ["outcome"],
@@ -3322,7 +3582,14 @@
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "name": "disconnect_analytics",
@@ -3333,6 +3600,27 @@
           "outcome": {
             "enum": ["disconnected", "not_connected"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           }
         },
         "required": ["outcome"],
@@ -5456,6 +5744,105 @@
       },
       "scopes": ["content:read"],
       "title": "Get an entry"
+    },
+    {
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The id of the operation, as its receipt gave it.",
+            "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "key": {
+            "description": "The idempotencyKey it ran under; give id or key.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_operation",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "description": "The user who ran it, or whose token or app their agent used.",
+                "type": "string"
+              },
+              "answer": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {},
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Its output, or the code, message and fix of its error; null while running."
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "description": "The operation it ran, such as publish.",
+                "type": "string"
+              },
+              "outcome": {
+                "description": "The outcome it answered, or the code of its error; null while running.",
+                "type": ["string", "null"]
+              },
+              "state": {
+                "description": "A retry with its key repeats a succeeded one and runs a refused or failed one again.",
+                "enum": ["running", "succeeded", "refused", "failed"],
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "key",
+              "name",
+              "state",
+              "outcome",
+              "actor",
+              "createdAt",
+              "updatedAt",
+              "answer"
+            ],
+            "type": "object"
+          },
+          "outcome": {
+            "enum": ["ok", "not_found"],
+            "type": "string"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "Read an operation"
     },
     {
       "effect": "read",
@@ -7644,6 +8031,100 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "cursor": {
+            "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+            "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Only the receipts of this operation, such as publish.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_operations",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "nextCursor": {
+            "type": ["string", "null"]
+          },
+          "operations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "actor": {
+                  "description": "The user who ran it, or whose token or app their agent used.",
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "id": {
+                  "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                  "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "description": "The operation it ran, such as publish.",
+                  "type": "string"
+                },
+                "outcome": {
+                  "description": "The outcome it answered, or the code of its error; null while running.",
+                  "type": ["string", "null"]
+                },
+                "state": {
+                  "description": "A retry with its key repeats a succeeded one and runs a refused or failed one again.",
+                  "enum": ["running", "succeeded", "refused", "failed"],
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "key",
+                "name",
+                "state",
+                "outcome",
+                "actor",
+                "createdAt",
+                "updatedAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "enum": ["ok"],
+            "type": "string"
+          }
+        },
+        "required": ["outcome", "operations", "nextCursor"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "List the operations"
+    },
+    {
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
           "changeset": {
             "description": "List the redirects this open ChangeSet adds when it goes live: one for each entry ever published that it moves.",
             "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -8404,6 +8885,12 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
           "webhook": {
             "description": "The name of the webhook, or of the agent, as the definition of the site has it.",
             "minLength": 1,
@@ -8421,6 +8908,27 @@
           "outcome": {
             "enum": ["made", "not_found", "unavailable"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           },
           "secret": {
             "description": "With made: the secret, shown this once.",
@@ -8447,6 +8955,12 @@
           "id": {
             "description": "The id of an entry (ent_…), as the other operations return it.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           },
           "index": {
@@ -8680,6 +9194,27 @@
             "description": "With invalid_parent: the collection is flat, the parent does not exist, it is the entry or one of its descendants, the entry and its descendants would be deeper than nesting.maxDepth, or a published entry would go under one that is not published.",
             "enum": ["not_nested", "missing", "cycle", "too_deep", "unpublished"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           },
           "redirect": {
             "additionalProperties": false,
@@ -9017,6 +9552,12 @@
             "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
           },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
           "path": {
             "default": "/",
             "description": "The path of the page the link opens at, such as /blog/summer/.",
@@ -9103,6 +9644,27 @@
             "enum": ["ok", "not_open", "not_found"],
             "type": "string"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
           "url": {
             "description": "With ok: the link, on the url of the site. It opens once.",
             "type": "string"
@@ -9124,6 +9686,12 @@
             "description": "The id of an entry (ent_…), as the other operations return it.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": ["id"],
@@ -9143,6 +9711,27 @@
           "outcome": {
             "enum": ["ok", "not_found"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           },
           "url": {
             "description": "With ok: the link to the page of the entry. It opens once.",
@@ -9205,6 +9794,12 @@
           "id": {
             "description": "The id of an entry (ent_…), as the other operations return it.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           },
           "publishAt": {
@@ -9419,6 +10014,27 @@
             ],
             "type": "string"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
           "review": {
             "additionalProperties": false,
             "description": "With pending_review: the request, as list_reviews shows it.",
@@ -9612,6 +10228,12 @@
             "pattern": "^rvw_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
           },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
           "reason": {
             "description": "Why it is rejected, for the author.",
             "maxLength": 4000,
@@ -9726,6 +10348,27 @@
             "enum": ["rejected", "not_pending", "not_found"],
             "type": "string"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
           "review": {
             "additionalProperties": false,
             "properties": {
@@ -9801,6 +10444,12 @@
           "id": {
             "description": "The id of a review (rvw_…), as publish and list_reviews return it.",
             "pattern": "^rvw_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           },
           "note": {
@@ -9916,6 +10565,27 @@
           "outcome": {
             "enum": ["changes_requested", "not_pending", "not_found"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           },
           "review": {
             "additionalProperties": false,
@@ -10038,6 +10708,12 @@
           "id": {
             "description": "The id of an entry (ent_…), as the other operations return it.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           },
           "unpublish": {
@@ -10356,6 +11032,27 @@
             "enum": ["pending_review", "blocked", "needs_acknowledgement", "conflict", "not_found"],
             "type": "string"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
           "review": {
             "additionalProperties": false,
             "description": "With pending_review: the request, as list_reviews shows it. With conflict: the pending review that already holds failedEntry, when one does.",
@@ -10548,6 +11245,12 @@
             "description": "The id of an entry (ent_…), as the other operations return it.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": ["id"],
@@ -10718,6 +11421,27 @@
           "outcome": {
             "enum": ["restored", "not_trashed", "parent_in_trash", "not_found"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           }
         },
         "required": ["outcome"],
@@ -10735,6 +11459,12 @@
           "id": {
             "description": "The id of an entry (ent_…), as the other operations return it.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           },
           "revision": {
@@ -10935,6 +11665,27 @@
             "enum": ["saved", "unchanged", "conflict", "not_found", "refused", "ambiguous"],
             "type": "string"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
           "sections": {
             "additionalProperties": false,
             "description": "With saved, the ids of its sections.",
@@ -11133,6 +11884,12 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
           "key": {
             "description": "The key of a site: lowercase letters and digits joined by hyphens, such as my-site.",
             "type": "string"
@@ -11149,6 +11906,27 @@
           "outcome": {
             "enum": ["restored", "not_found"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           }
         },
         "required": ["outcome"],
@@ -11169,7 +11947,7 @@
             "type": "string"
           },
           "idempotencyKey": {
-            "description": "Names this rollback: a retry with the same key answers the first.",
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
             "maxLength": 128,
             "minLength": 1,
             "type": "string"
@@ -11203,6 +11981,27 @@
           "outcome": {
             "enum": ["rolled_back", "unchanged", "not_found", "conflict", "taken"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           },
           "release": {
             "additionalProperties": false,
@@ -11307,10 +12106,6 @@
             ],
             "type": "object"
           },
-          "replayed": {
-            "description": "With rolled_back: true when the idempotencyKey had rolled it back already.",
-            "type": "boolean"
-          },
           "restored": {
             "description": "With rolled_back: the entries whose page went back to the release.",
             "items": {
@@ -11336,6 +12131,12 @@
           "id": {
             "description": "The id of an entry (ent_…), as the other operations return it.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           },
           "unpublishAt": {
@@ -11689,6 +12490,27 @@
               "not_found"
             ],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           },
           "referrers": {
             "description": "The published entries that would be left with a link or a reference to an entry this takes off the site, with what breaks in each: an error blocks, a warning has to be acknowledged. Fix them, or take them off too.",
@@ -12489,6 +13311,12 @@
             "description": "true to go ahead when needs_confirmation listed what the change does to existing entries.",
             "type": "boolean"
           },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
           "name": {
             "description": "The name of the collection: lowercase letters, digits and hyphens, such as blog.",
             "pattern": "^[a-z][a-z0-9-]*$",
@@ -12622,6 +13450,27 @@
             },
             "type": "array"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
           "version": {
             "description": "The version of the structure now.",
             "maximum": 9007199254740991,
@@ -12666,6 +13515,12 @@
           "id": {
             "description": "The id of an entry (ent_…), as the other operations return it.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -13005,6 +13860,27 @@
             ],
             "type": "string"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
           "referrers": {
             "description": "The published entries that would be left with a link or a reference to an entry this takes off the site, with what breaks in each: an error blocks, a warning has to be acknowledged. Fix them, or take them off too.",
             "items": {
@@ -13311,6 +14187,12 @@
             "description": "The id of an asset, such as ast_3f1c… (26 hexadecimal characters).",
             "pattern": "^ast_[0-9a-f]{26}$",
             "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": ["id", "alt"],
@@ -13447,6 +14329,27 @@
           "outcome": {
             "enum": ["updated", "unchanged", "not_found"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           }
         },
         "required": ["outcome"],
@@ -13469,6 +14372,12 @@
           "id": {
             "description": "The id of an entry (ent_…), as the other operations return it.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           },
           "markdown": {
@@ -13675,6 +14584,27 @@
           "outcome": {
             "enum": ["saved", "unchanged", "conflict", "not_found", "refused", "ambiguous"],
             "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
           },
           "sections": {
             "additionalProperties": false,
@@ -14480,6 +15410,12 @@
             "required": ["locales", "defaultLocale", "collections"],
             "type": "object"
           },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
           "version": {
             "description": "The version of the structure you read with get_structure. Another one answers conflict.",
             "maximum": 9007199254740991,
@@ -14608,6 +15544,27 @@
             },
             "type": "array"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
           "version": {
             "description": "The version of the structure now.",
             "maximum": 9007199254740991,
@@ -14642,6 +15599,12 @@
           "filename": {
             "description": "Its name, such as continuum.png.",
             "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
             "minLength": 1,
             "type": "string"
           },
@@ -14799,6 +15762,27 @@
               }
             },
             "required": ["message", "fix"],
+            "type": "object"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
             "type": "object"
           }
         },

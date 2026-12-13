@@ -56,7 +56,11 @@ describe('the HollwareOps class', () => {
     const draft = await ops.ops('create_draft', INPUTS.create_draft, { token: seeded.token })
     const refused = await failure(ops.ops('unpublish', { id: ENTRY_ID }, { token: seeded.token }))
 
-    expect(draft).toEqual(CANNED.create_draft.saved)
+    const id = String(Reflect.get(Object(Reflect.get(Object(draft), 'receipt')), 'id'))
+    expect(draft).toEqual({
+      ...CANNED.create_draft.saved,
+      receipt: { id: expect.stringMatching(/^opn_/), key: id, replayed: false },
+    })
     expect(refused).toMatchObject({ code: 'insufficient_scope' })
     const { context } = onlyCall(worker.seen)
     expect(context.principal).toEqual({

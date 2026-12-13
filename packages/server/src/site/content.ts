@@ -25,5 +25,7 @@ export function siteDb(env: ContentBindings, site: string): D1Like {
 }
 
 export function contentStore(env: ContentBindings, options: ContentOptions = {}): ContentStore {
-  return withPeople(remoteSiteStore(env.SITES, options.clock), env.DB)
+  return withPeople(remoteSiteStore(env.SITES, options.clock), env.DB, (operation) =>
+    remoteSiteStore(env.SITES, options.clock, operation),
+  )
 }

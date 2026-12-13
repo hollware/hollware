@@ -78,22 +78,31 @@ describe('the activation of a ChangeSet', () => {
     const nueva = await create('nueva')
     const generation = await approve()
 
-    const activated = await world.approver.activateChangeset({ id, generation })
+    const activated = await world.operator.activateChangeset({ id, generation })
     const site = world.tenant.key
     const read = agent(world.reader)
     const live = await read.getEntry({ collection: 'help', locale: 'es', slug: 'pagos' })
     const born = await read.getEntry({ collection: 'help', locale: 'es', slug: 'nueva' })
     const after = await world.writer.getChangeset({ id })
     const [genesis, release] = await releasesOf(site)
-    const journal = await rows<{ seq: number; entry_id: string }>(
+    const journal = await rows<{ seq: number; entry_id: string; operation_id: string | null }>(
       site,
-      'SELECT seq, entry_id FROM production_changes WHERE site_id = ?1 AND seq > 2 ORDER BY seq',
+      'SELECT seq, entry_id, operation_id FROM production_changes WHERE site_id = ?1 AND seq > 2 ORDER BY seq',
+    )
+    const pointed = await rows<{ kind: string; n: number }>(
+      site,
+      `SELECT 'release' AS kind, count(*) AS n FROM releases WHERE site_id = ?1 AND operation_id = (SELECT id FROM operations WHERE site_id = ?1)
+        UNION ALL SELECT 'publication', count(*) FROM publications WHERE site_id = ?1 AND operation_id = (SELECT id FROM operations WHERE site_id = ?1)`,
     )
 
-    expect([activated.outcome, activated.replayed, activated.replacedDrafts]).toEqual([
+    expect([activated.outcome, activated.receipt?.replayed, activated.replacedDrafts]).toEqual([
       'activated',
       false,
       [],
+    ])
+    expect(pointed).toEqual([
+      { kind: 'release', n: 2 },
+      { kind: 'publication', n: 2 },
     ])
     expect([genesis?.kind, genesis?.seq, genesis?.previous_id]).toEqual(['genesis', 2, null])
     expect([release?.kind, release?.seq, release?.previous_id]).toEqual([
@@ -116,14 +125,11 @@ describe('the activation of a ChangeSet', () => {
       release?.id,
       { releaseId: release?.id, activationSeq: 4 },
     ])
-    expect(journal.map((line) => [line.seq, line.entry_id])).toEqual([
-      [3, pagos.id],
-      [4, nueva.id],
+    expect(journal.map((line) => [line.seq, line.entry_id, line.operation_id])).toEqual([
+      [3, pagos.id, activated.receipt?.id],
+      [4, nueva.id, activated.receipt?.id],
     ])
-    expect([
-      await countOf(site, 'publications'),
-      await countOf(site, 'activation_receipts'),
-    ]).toEqual([4, 1])
+    expect([await countOf(site, 'publications'), await countOf(site, 'operations')]).toEqual([4, 1])
   })
 
   it('bases each item on what the site published, and copies the sections and field hashes of its revision live', async () => {
@@ -185,7 +191,7 @@ describe('the activation of a ChangeSet', () => {
 
     const answers = await Promise.all(
       Array.from({ length: 20 }, (_, at) =>
-        world.approver.activateChangeset({ id, generation, idempotencyKey: `race-${String(at)}` }),
+        world.operator.activateChangeset({ id, generation, idempotencyKey: `race-${String(at)}` }),
       ),
     )
     const winner = answers.find((answer) => answer.outcome === 'activated')
@@ -197,10 +203,20 @@ describe('the activation of a ChangeSet', () => {
     ])
     expect(await releasesOf(site)).toHaveLength(2)
     expect([
-      await countOf(site, 'activation_receipts'),
+      await rows(
+        site,
+        'SELECT state, count(*) AS n FROM operations WHERE site_id = ?1 GROUP BY state ORDER BY state',
+      ),
       await countOf(site, 'publications'),
       (await countOf(site, 'outbox')) ?? 0,
-    ]).toEqual([1, 3, (outbox ?? 0) + 1])
+    ]).toEqual([
+      [
+        { state: 'refused', n: 19 },
+        { state: 'succeeded', n: 1 },
+      ],
+      3,
+      (outbox ?? 0) + 1,
+    ])
     expect(winner?.release?.id).toBe(release?.id)
   })
 
@@ -210,18 +226,24 @@ describe('the activation of a ChangeSet', () => {
     const generation = await approve()
 
     const answers = await Promise.all(
-      Array.from({ length: 20 }, () => world.approver.activateChangeset({ id, generation })),
+      Array.from({ length: 20 }, () =>
+        world.operator.activateChangeset({ id, generation, idempotencyKey: 'launch' }),
+      ),
     )
-    const later = await world.approver.activateChangeset({ id, generation })
+    const later = await world.operator.activateChangeset({
+      id,
+      generation,
+      idempotencyKey: 'launch',
+    })
 
     expect(new Set(answers.map((answer) => answer.release?.id)).size).toBe(1)
-    expect(answers.filter((answer) => answer.replayed === true)).toHaveLength(19)
-    expect([later.outcome, later.replayed, later.release]).toEqual([
+    expect(answers.filter((answer) => answer.receipt?.replayed === true)).toHaveLength(19)
+    expect([later.outcome, later.receipt?.replayed, later.release]).toEqual([
       'activated',
       true,
       answers[0]?.release,
     ])
-    expect(await countOf(world.tenant.key, 'activation_receipts')).toBe(1)
+    expect(await countOf(world.tenant.key, 'operations')).toBe(1)
   })
 
   it('writes nothing when a slug it creates was taken on the site since it was approved', async () => {
@@ -320,7 +342,7 @@ describe('the activation of a ChangeSet', () => {
   it('chains a second ChangeSet after the first, and keeps a key of one ChangeSet from another', async () => {
     const { world, id, edit, approve } = await approved('activate-chain')
     await edit('pagos', 'Con tarjeta.')
-    const first = await world.approver.activateChangeset({
+    const first = await world.operator.activateChangeset({
       id,
       generation: await approve(),
       idempotencyKey: 'launch',
@@ -345,15 +367,16 @@ describe('the activation of a ChangeSet', () => {
     })
     const generation = (await world.writer.getChangeset({ id: second })).changeset?.generation ?? -1
 
-    const reused = await world.approver.activateChangeset({
+    const reused = world.operator.activateChangeset({
       id: second,
       generation,
       idempotencyKey: 'launch',
     })
-    const activated = await world.approver.activateChangeset({ id: second, generation })
+    await expect(reused).rejects.toMatchObject({ code: 'conflict' })
+    const activated = await world.operator.activateChangeset({ id: second, generation })
     const chain = await releasesOf(world.tenant.key)
 
-    expect([reused.outcome, activated.outcome]).toEqual(['conflict', 'activated'])
+    expect(activated.outcome).toBe('activated')
     expect(chain.map((release) => [release.kind, release.seq])).toEqual([
       ['genesis', 2],
       ['changeset', 3],

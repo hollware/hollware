@@ -1,20 +1,12 @@
-import { newId } from '@hollware/core'
 import { and, eq, sql } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
-import type {
-  ActivationAnswer,
-  ActivationItem,
-  ActivationWrite,
-  Clock,
-  StoredActivation,
-} from '../ports.ts'
+import type { ActivationAnswer, ActivationItem, ActivationWrite, Clock } from '../ports.ts'
 import type { Db } from './d1.ts'
 import { isGuardFailure, isUniqueViolation } from './errors.ts'
 import { cancelPendingReview } from './reviews.ts'
 import { dropSchedule, dropUnpublish } from './schedules.ts'
 import {
   activationJobs,
-  activationReceipts,
   changesetReviews,
   changesets,
   entries,
@@ -166,6 +158,12 @@ function jobStatements(db: Db, site: string, job: string, release: string, now: 
   return [
     guardOf(db, site, sql`not exists (select 1 from ${activationJobs} where ${scheduled})`),
     db
+      .update(sites)
+      .set({
+        operationId: sql`(select ${activationJobs.operationId} from ${activationJobs} where ${scheduled})`,
+      })
+      .where(eq(sites.id, site)),
+    db
       .update(activationJobs)
       .set({ state: 'done', releaseId: release, updatedAt: now })
       .where(scheduled),
@@ -179,39 +177,6 @@ function lastApproval(site: string, write: ActivationWrite) {
     eq(changesetReviews.status, 'approved'),
     sql`${changesetReviews.decision} = (select max("d"."decision") from "changeset_reviews" as "d" where "d"."site_id" = ${site} and "d"."changeset_id" = ${write.changeset})`,
   )})`
-}
-
-export async function activationOf(
-  db: Db,
-  site: string,
-  key: string,
-): Promise<StoredActivation | null> {
-  const [row] = await db
-    .select({
-      changeset: activationReceipts.changesetId,
-      replacedDrafts: activationReceipts.replacedDrafts,
-      id: releases.id,
-      seq: releases.seq,
-      previousId: releases.previousId,
-    })
-    .from(activationReceipts)
-    .innerJoin(
-      releases,
-      and(
-        eq(releases.siteId, activationReceipts.siteId),
-        eq(releases.id, activationReceipts.releaseId),
-      ),
-    )
-    .where(and(eq(activationReceipts.siteId, site), eq(activationReceipts.key, key)))
-  if (row === undefined) return null
-  const replaced: unknown = JSON.parse(row.replacedDrafts)
-  return {
-    changeset: row.changeset,
-    release: { id: row.id, seq: row.seq, previousId: row.previousId },
-    replacedDrafts: Array.isArray(replaced)
-      ? replaced.filter((id): id is string => typeof id === 'string')
-      : [],
-  }
 }
 
 export async function activateChangeset(
@@ -239,7 +204,7 @@ export async function activateChangeset(
     db
       .insert(releases)
       .select(
-        sql`select ${write.genesisId}, ${site}, ${sites.activationSeq}, null, 'genesis', null, null, null, null, null, ${now}, ${now}, ${sites.activationSeq}, null, null from ${sites} where ${and(atSite, sql`${sites.releaseId} is null`)}`,
+        sql`select ${write.genesisId}, ${site}, ${sites.activationSeq}, null, 'genesis', null, null, null, null, null, ${now}, ${now}, ${sites.activationSeq}, null, ${sites.operationId} from ${sites} where ${and(atSite, sql`${sites.releaseId} is null`)}`,
       ),
     db
       .update(sites)
@@ -249,24 +214,15 @@ export async function activateChangeset(
     db
       .insert(releases)
       .select(
-        sql`select ${write.releaseId}, ${site}, ${sites.activationSeq}, ${sites.releaseId}, 'changeset', ${write.changeset}, ${write.review}, ${write.generation}, ${write.hash}, ${write.actor.userId}, ${now}, ${now}, ${write.baseSeq}, null, null from ${sites} where ${atSite}`,
+        sql`select ${write.releaseId}, ${site}, ${sites.activationSeq}, ${sites.releaseId}, 'changeset', ${write.changeset}, ${write.review}, ${write.generation}, ${write.hash}, ${write.actor.userId}, ${now}, ${now}, ${write.baseSeq}, null, ${sites.operationId} from ${sites} where ${atSite}`,
       ),
     db.update(sites).set({ releaseId: write.releaseId }).where(atSite),
     db
       .update(changesets)
       .set({ status: 'activated', activatedAt: now, releaseId: write.releaseId, updatedAt: now })
       .where(open),
-    db.insert(activationReceipts).values({
-      id: newId('arc'),
-      siteId: site,
-      key: write.key,
-      changesetId: write.changeset,
-      releaseId: write.releaseId,
-      replacedDrafts: JSON.stringify(write.replacedDrafts),
-      createdAt: now,
-      updatedAt: now,
-    }),
     ...treeGuards(db, site, write.trees),
+    ...(write.job === undefined ? [] : [db.update(sites).set({ operationId: null }).where(atSite)]),
   ]
   const [first, ...rest] = statements
   if (first === undefined) throw new Error('An activation has no statements')
@@ -275,17 +231,6 @@ export async function activateChangeset(
   } catch (error) {
     const unique = isUniqueViolation(error)
     if (!unique && !isGuardFailure(error)) throw error
-    const done = await activationOf(db, site, write.key)
-    if (done !== null) {
-      return done.changeset === write.changeset
-        ? {
-            outcome: 'activated',
-            release: done.release,
-            replacedDrafts: done.replacedDrafts,
-            replayed: true,
-          }
-        : { outcome: 'conflict' }
-    }
     if (unique) return { outcome: 'taken' }
     const [state] = await db
       .select({ status: changesets.status })
@@ -293,12 +238,10 @@ export async function activateChangeset(
       .where(and(eq(changesets.id, write.changeset), eq(changesets.siteId, site)))
     return { outcome: state?.status === 'open' ? 'conflict' : 'not_open' }
   }
-  const done = await activationOf(db, site, write.key)
-  if (done === null) throw new Error(`The activation ${write.key} left no receipt`)
-  return {
-    outcome: 'activated',
-    release: done.release,
-    replacedDrafts: done.replacedDrafts,
-    replayed: false,
-  }
+  const [release] = await db
+    .select({ id: releases.id, seq: releases.seq, previousId: releases.previousId })
+    .from(releases)
+    .where(and(eq(releases.siteId, site), eq(releases.id, write.releaseId)))
+  if (release === undefined) throw new Error(`The activation ${write.releaseId} left no release`)
+  return { outcome: 'activated', release, replacedDrafts: write.replacedDrafts }
 }

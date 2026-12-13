@@ -5,6 +5,7 @@ import { useToast } from '@nuxt/ui/composables'
 import { useInfiniteQuery, useQuery } from '@pinia/colada'
 import { computed, ref } from 'vue'
 import DataTable from '../components/DataTable.vue'
+import OperationList from '../components/OperationList.vue'
 import Page from '../components/Page.vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import {
@@ -40,6 +41,12 @@ const from = ref('')
 const to = ref('')
 const open = ref<Row | null>(null)
 const exporting = ref(false)
+const view = ref<'log' | 'operations'>('log')
+
+const views = computed(() => [
+  { label: m.value.activity.log, value: 'log', slot: 'log' as const },
+  { label: m.value.activity.operations.title, value: 'operations', slot: 'operations' as const },
+])
 
 const detailOpen = computed({
   get: () => open.value !== null,
@@ -76,6 +83,7 @@ const failure = computed(() =>
 )
 const peopleQuery = useQuery(admin<{ people: { id: string; name: string | null }[] }>('people'))
 const people = computed(() => peopleQuery.data.value?.people ?? [])
+const names = computed(() => new Map(people.value.map((person) => [person.id, person.name])))
 
 const filtered = computed(
   () => actor.value !== ALL || action.value !== ALL || from.value !== '' || to.value !== '',
@@ -140,6 +148,7 @@ const json = (value: unknown) => JSON.stringify(value, null, 2)
   <Page :title="m.activity.title" :description="m.activity.intro">
     <template #actions>
       <UButton
+        v-if="view === 'log'"
         :label="m.activity.exportCsv"
         icon="i-lucide-download"
         color="neutral"
@@ -158,105 +167,116 @@ const json = (value: unknown) => JSON.stringify(value, null, 2)
         :description="failure"
       />
       <template v-else>
-        <div class="flex flex-wrap items-end gap-3">
-          <USelect
-            v-model="action"
-            :items="actionItems"
-            :aria-label="m.activity.filterAction"
-            class="w-64"
-          />
-          <USelect
-            v-if="people.length > 0"
-            v-model="actor"
-            :items="actorItems"
-            :aria-label="m.activity.filterActor"
-            class="w-48"
-          />
-          <UFormField :label="m.activity.from">
-            <UInput v-model="from" type="date" :max="to || undefined" class="w-40" />
-          </UFormField>
-          <UFormField :label="m.activity.to">
-            <UInput v-model="to" type="date" :min="from || undefined" class="w-40" />
-          </UFormField>
-          <UButton
-            v-if="filtered"
-            :label="m.activity.clearFilters"
-            icon="i-lucide-x"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            @click="clearFilters"
-          />
-        </div>
-        <DataTable
-          :data="lines"
-          :columns="columns"
-          :filter-label="m.activity.filter"
-          :empty="m.activity.empty"
-          :loading="loading"
-          :page-size="1000"
-        >
-          <template #at-cell="{ row }">
-            <span class="whitespace-nowrap">{{ formatDateTime(row.original.at) }}</span>
-          </template>
-          <template #who-cell="{ row }">
-            <div class="flex flex-wrap items-center gap-2">
-              <UBadge
-                :label="m.activity.kinds[whoOf(row.original, m.people.formerPerson).kind]"
-                :color="kindColor[whoOf(row.original, m.people.formerPerson).kind]"
-                variant="subtle"
-              />
-              <span class="font-medium">{{
-                whoOf(row.original, m.people.formerPerson).name ?? m.activity.system
-              }}</span>
-              <span
-                v-if="whoOf(row.original, m.people.formerPerson).via !== null"
-                class="text-xs text-muted"
-                :title="m.activity.viaHelp"
+        <UTabs v-model="view" :items="views" variant="link">
+          <template #log>
+            <div class="space-y-4 pt-4">
+              <div class="flex flex-wrap items-end gap-3">
+                <USelect
+                  v-model="action"
+                  :items="actionItems"
+                  :aria-label="m.activity.filterAction"
+                  class="w-64"
+                />
+                <USelect
+                  v-if="people.length > 0"
+                  v-model="actor"
+                  :items="actorItems"
+                  :aria-label="m.activity.filterActor"
+                  class="w-48"
+                />
+                <UFormField :label="m.activity.from">
+                  <UInput v-model="from" type="date" :max="to || undefined" class="w-40" />
+                </UFormField>
+                <UFormField :label="m.activity.to">
+                  <UInput v-model="to" type="date" :min="from || undefined" class="w-40" />
+                </UFormField>
+                <UButton
+                  v-if="filtered"
+                  :label="m.activity.clearFilters"
+                  icon="i-lucide-x"
+                  color="neutral"
+                  variant="ghost"
+                  size="sm"
+                  @click="clearFilters"
+                />
+              </div>
+              <DataTable
+                :data="lines"
+                :columns="columns"
+                :filter-label="m.activity.filter"
+                :empty="m.activity.empty"
+                :loading="loading"
+                :page-size="1000"
               >
-                {{ m.activity.via(whoOf(row.original, m.people.formerPerson).via ?? '') }}
-              </span>
+                <template #at-cell="{ row }">
+                  <span class="whitespace-nowrap">{{ formatDateTime(row.original.at) }}</span>
+                </template>
+                <template #who-cell="{ row }">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <UBadge
+                      :label="m.activity.kinds[whoOf(row.original, m.people.formerPerson).kind]"
+                      :color="kindColor[whoOf(row.original, m.people.formerPerson).kind]"
+                      variant="subtle"
+                    />
+                    <span class="font-medium">{{
+                      whoOf(row.original, m.people.formerPerson).name ?? m.activity.system
+                    }}</span>
+                    <span
+                      v-if="whoOf(row.original, m.people.formerPerson).via !== null"
+                      class="text-xs text-muted"
+                      :title="m.activity.viaHelp"
+                    >
+                      {{ m.activity.via(whoOf(row.original, m.people.formerPerson).via ?? '') }}
+                    </span>
+                  </div>
+                </template>
+                <template #action-cell="{ row }">
+                  {{ actionLabel(row.original.action) }}
+                </template>
+                <template #target-cell="{ row }">
+                  <span class="font-mono text-xs">{{ targetLabel(row.original.target) }}</span>
+                </template>
+                <template #outcome-cell="{ row }">
+                  <UBadge
+                    :label="
+                      row.original.errorCode === null
+                        ? m.activity.outcomes[row.original.outcome]
+                        : `${m.activity.outcomes[row.original.outcome]}: ${row.original.errorCode}`
+                    "
+                    :color="outcomeColor[row.original.outcome]"
+                    variant="subtle"
+                  />
+                </template>
+                <template #detail-cell="{ row }">
+                  <div class="text-right">
+                    <UButton
+                      icon="i-lucide-chevron-right"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      :aria-label="m.activity.showDetail(row.original.action)"
+                      @click="open = row.original"
+                    />
+                  </div>
+                </template>
+              </DataTable>
+              <div v-if="more" class="flex justify-center">
+                <UButton
+                  :label="m.activity.loadMore"
+                  color="neutral"
+                  variant="outline"
+                  :loading="loading"
+                  @click="linesQuery.loadNextPage()"
+                />
+              </div>
             </div>
           </template>
-          <template #action-cell="{ row }">
-            {{ actionLabel(row.original.action) }}
-          </template>
-          <template #target-cell="{ row }">
-            <span class="font-mono text-xs">{{ targetLabel(row.original.target) }}</span>
-          </template>
-          <template #outcome-cell="{ row }">
-            <UBadge
-              :label="
-                row.original.errorCode === null
-                  ? m.activity.outcomes[row.original.outcome]
-                  : `${m.activity.outcomes[row.original.outcome]}: ${row.original.errorCode}`
-              "
-              :color="outcomeColor[row.original.outcome]"
-              variant="subtle"
-            />
-          </template>
-          <template #detail-cell="{ row }">
-            <div class="text-right">
-              <UButton
-                icon="i-lucide-chevron-right"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                :aria-label="m.activity.showDetail(row.original.action)"
-                @click="open = row.original"
-              />
+          <template #operations>
+            <div class="pt-4">
+              <OperationList :names="names" />
             </div>
           </template>
-        </DataTable>
-        <div v-if="more" class="flex justify-center">
-          <UButton
-            :label="m.activity.loadMore"
-            color="neutral"
-            variant="outline"
-            :loading="loading"
-            @click="linesQuery.loadNextPage()"
-          />
-        </div>
+        </UTabs>
       </template>
       <UModal v-model:open="detailOpen" :title="open === null ? '' : actionLabel(open.action)">
         <template #body>

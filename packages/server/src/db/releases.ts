@@ -8,7 +8,6 @@ import type {
   RollbackAnswer,
   RollbackPlan,
   RollbackWrite,
-  StoredRelease,
   StoredReleaseRecord,
 } from '../ports.ts'
 import type { Db } from './d1.ts'
@@ -370,24 +369,6 @@ function entryStatements(db: Db, site: string, write: RollbackWrite, now: string
   return statements
 }
 
-export async function rollbackOf(
-  db: Db,
-  site: string,
-  key: string,
-): Promise<(StoredRelease & { readonly targetId: string }) | null> {
-  const [row] = await db
-    .select({
-      id: releases.id,
-      seq: releases.seq,
-      previousId: releases.previousId,
-      targetId: releases.targetId,
-    })
-    .from(releases)
-    .where(and(eq(releases.siteId, site), eq(releases.key, key), eq(releases.kind, 'rollback')))
-  if (row === undefined || row.targetId === null) return null
-  return { ...row, targetId: row.targetId }
-}
-
 export async function rollbackRelease(
   db: Db,
   clock: Clock,
@@ -407,7 +388,7 @@ export async function rollbackRelease(
     db
       .insert(releases)
       .select(
-        sql`select ${write.releaseId}, ${site}, ${sites.activationSeq}, ${sites.releaseId}, 'rollback', null, null, null, null, ${write.actor.userId}, ${now}, ${now}, ${write.base.activationSeq}, ${write.target}, ${write.key} from ${sites} where ${atSite}`,
+        sql`select ${write.releaseId}, ${site}, ${sites.activationSeq}, ${sites.releaseId}, 'rollback', null, null, null, null, ${write.actor.userId}, ${now}, ${now}, ${write.base.activationSeq}, ${write.target}, ${sites.operationId} from ${sites} where ${atSite}`,
       ),
     db.update(sites).set({ releaseId: write.releaseId }).where(atSite),
     ...treeGuards(db, site, write.trees),
@@ -419,12 +400,6 @@ export async function rollbackRelease(
   } catch (error) {
     const unique = isUniqueViolation(error)
     if (!unique && !isGuardFailure(error)) throw error
-    const done = await rollbackOf(db, site, write.key)
-    if (done !== null) {
-      return done.targetId === write.target
-        ? { outcome: 'rolled_back', release: done, replayed: true }
-        : { outcome: 'conflict' }
-    }
     if (unique) return { outcome: 'taken' }
     const [now] = await db
       .select({ releaseId: sites.releaseId, activationSeq: sites.activationSeq })
@@ -434,7 +409,10 @@ export async function rollbackRelease(
       now?.releaseId !== write.base.releaseId || now.activationSeq !== write.base.activationSeq
     return { outcome: moved ? 'conflict' : 'taken' }
   }
-  const done = await rollbackOf(db, site, write.key)
-  if (done === null) throw new Error(`The rollback ${write.key} left no release`)
-  return { outcome: 'rolled_back', release: done, replayed: false }
+  const [release] = await db
+    .select({ id: releases.id, seq: releases.seq, previousId: releases.previousId })
+    .from(releases)
+    .where(and(eq(releases.siteId, site), eq(releases.id, write.releaseId)))
+  if (release === undefined) throw new Error(`The rollback ${write.releaseId} left no release`)
+  return { outcome: 'rolled_back', release }
 }

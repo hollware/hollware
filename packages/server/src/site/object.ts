@@ -3,8 +3,9 @@ import { DurableObject } from 'cloudflare:workers'
 
 import type { D1Like } from '../db/d1.ts'
 import { createSiteStore, type SiteContent } from '../db/store.ts'
+import type { OperationStamp } from '../ports.ts'
 import { migrateSite } from './migrate.ts'
-import { executeIn, sqlStorageD1, type Executed, type Statement } from './sql.ts'
+import { d1Over, executeIn, sqlStorageD1, type Executed, type Statement } from './sql.ts'
 
 interface SiteStoreEnv {
   readonly DB: D1Database
@@ -74,9 +75,24 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
     return executeIn(this.ctx.storage, statements)
   }
 
-  async call(method: string, args: readonly unknown[], now: string): Promise<Answer> {
-    await this.#hold(args[0])
-    const store = createSiteStore(this.#db, { clock: { now: () => new Date(now) } })
+  async call(
+    method: string,
+    args: readonly unknown[],
+    now: string,
+    operation?: OperationStamp,
+  ): Promise<Answer> {
+    const site = await this.#hold(args[0])
+    const db =
+      operation === undefined
+        ? this.#db
+        : d1Over(
+            (await import('./stamp.ts')).stamped(
+              async (statements) => executeIn(this.ctx.storage, statements),
+              site,
+              operation,
+            ),
+          )
+    const store = createSiteStore(db, { clock: { now: () => new Date(now) } })
     const [name = '', looked] = method.split('.')
     const lookup =
       name === 'lookup' && looked !== undefined

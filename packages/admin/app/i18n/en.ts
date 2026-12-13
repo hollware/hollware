@@ -1229,6 +1229,7 @@ export const en = {
     title: 'Activity',
     ownerOnly: 'Only an owner or an admin reads the activity log',
     intro: 'Who did what in this site, and every attempt that was refused. Newest first.',
+    log: 'Log',
     actions: {
       create_draft: 'Created a draft',
       update_draft: 'Edited a draft',
@@ -1314,6 +1315,20 @@ export const en = {
     declared: 'Declared by the client',
     none: 'None',
     notLoaded: 'The activity log did not load',
+    operations: {
+      title: 'Operations',
+      intro:
+        'Every change made through MCP, the admin or a binding leaves a receipt for 90 days: a retry with its key answers it again.',
+      empty: 'No operation yet.',
+      key: 'Key',
+      answer: 'Answer',
+      states: {
+        running: 'running',
+        succeeded: 'succeeded',
+        refused: 'refused',
+        failed: 'failed',
+      },
+    },
   },
   tokens: {
     never: 'Never expires',

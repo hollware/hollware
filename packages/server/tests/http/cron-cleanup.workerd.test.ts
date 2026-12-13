@@ -297,20 +297,18 @@ describe('the cron trigger, step by step', () => {
     const job = `ajb_${site.tokenId.slice(4)}`
     const write = {
       changeset: `chs_${site.tokenId.slice(4)}`,
-      key: `key-${job}`,
       intention: { generation: 1, hash: 'h', review: 'crv_gone', baseSeq: 0 },
     }
     await routed(worker.env.DB, site.site)
       .prepare(
-        `INSERT INTO activation_jobs (id, site_id, changeset_id, key, run_at, state, write,
+        `INSERT INTO activation_jobs (id, site_id, changeset_id, run_at, state, write,
         actor_kind, actor_user_id, actor_token_id, created_at, updated_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, 'scheduled', ?6, 'token', ?7, ?8, ?5, ?5)`,
+        VALUES (?1, ?2, ?3, ?4, 'scheduled', ?5, 'token', ?6, ?7, ?4, ?4)`,
       )
       .bind(
         job,
         site.site,
         write.changeset,
-        write.key,
         PAST,
         JSON.stringify(write.intention),
         site.userId,
@@ -333,6 +331,29 @@ describe('the cron trigger, step by step', () => {
         .all()
         .then((answer) => answer.results),
     ).toEqual([{ action: 'schedule.activate', outcome: 'failed' }])
+  })
+
+  it('drops the receipts of operations older than 90 days, and keeps the others', async () => {
+    const { site, worker, tick } = await cronOf()
+    const receipt = (id: string, at: string) =>
+      routed(worker.env.DB, site.site)
+        .prepare(
+          `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result,
+          actor_kind, actor_user_id, actor_token_id, created_at, updated_at)
+          VALUES (?1, ?2, ?1, 'publish', 'h', 'succeeded', 'published', '{}', 'token', ?3, ?4, ?5, ?5)`,
+        )
+        .bind(id, site.site, site.userId, site.tokenId, at)
+        .run()
+    await receipt('opn_01M9PRVZEPNMS2XMNAQMBC5N60', '2026-07-15T11:59:59.999Z')
+    await receipt('opn_01M9PRVZEPNMS2XMNAQMBC5N61', '2026-07-15T12:00:00.000Z')
+
+    await tick()
+
+    const { results } = await routed(worker.env.DB, site.site)
+      .prepare('SELECT id FROM operations WHERE site_id = ?1')
+      .bind(site.site)
+      .all<{ id: string }>()
+    expect(results).toEqual([{ id: 'opn_01M9PRVZEPNMS2XMNAQMBC5N61' }])
   })
 
   it('queues an event an earlier run left unsent', async () => {

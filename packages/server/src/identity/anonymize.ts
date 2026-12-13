@@ -18,7 +18,16 @@ const IN_CONTENT = [
   `UPDATE outbox SET payload = json_set(payload, '$.review.requestedBy', NULL)
     WHERE site_id = ?1 AND kind IN ('review.requested', 'review.decided')
       AND json_extract(payload, '$.review.id') IN (SELECT id FROM reviews WHERE site_id = ?1 AND requested_by = ?2)`,
-  ...['revisions', 'publications', 'schedules', 'unpublishes', 'changesets', 'activation_jobs'].map(
+  'DELETE FROM operations WHERE site_id = ?1 AND instr(result, ?2) > 0',
+  ...[
+    'revisions',
+    'publications',
+    'schedules',
+    'unpublishes',
+    'changesets',
+    'activation_jobs',
+    'operations',
+  ].map(
     (table) =>
       `UPDATE ${table} SET actor_user_id = ${FORMER}, actor_token_id = NULL, actor_meta = NULL WHERE site_id = ?1 AND actor_user_id = ?2`,
   ),

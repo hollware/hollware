@@ -53,36 +53,10 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
   personInTheLoop(context, 'roll back a release')
   const site = context.site.key
   const releaseId = newId('rel')
-  const key = input.idempotencyKey ?? releaseId
-  const answered = async (
-    release: { readonly id: string },
-    restored: string[],
-    replayed: boolean,
-  ) => {
-    const found = await context.store.findRelease(site, release.id)
-    if (found === null) throw new Error(`The rollback ${release.id} is not there`)
-    return {
-      outcome: 'rolled_back' as const,
-      release: shown(found.release, await currentOf(context)),
-      restored,
-      replayed,
-    }
-  }
-  const replay = async () => {
-    if (input.idempotencyKey === undefined) return null
-    const prior = await context.store.rollbackOf(site, key)
-    if (prior === null) return null
-    if (prior.targetId !== input.id) return { outcome: 'conflict' as const }
-    return answered(prior, [], true)
-  }
-  const early = await replay()
-  if (early !== null) return early
   const target = await context.store.findRelease(site, input.id)
   if (target === null) return { outcome: 'not_found' }
   const plan = await context.store.rollbackPlan(site, target.release)
-  if (plan.base.activationSeq !== input.seen.activationSeq) {
-    return (await replay()) ?? { outcome: 'conflict' }
-  }
+  if (plan.base.activationSeq !== input.seen.activationSeq) return { outcome: 'conflict' }
   if (plan.entries.length === 0 && plan.redirects.length === 0) return { outcome: 'unchanged' }
   const at = context.clock.now().toISOString()
   const trees = new Map<string, TreeScope>()
@@ -113,7 +87,6 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
   })
   const written = await context.store.rollbackRelease(site, {
     target: input.id,
-    key,
     releaseId,
     base: plan.base,
     actor: actorOf(context),
@@ -123,10 +96,12 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
   })
   if (written.outcome !== 'rolled_back') return { outcome: written.outcome }
   const events = entries.flatMap(({ event }) => (event === null ? [] : [event.id]))
-  if (events.length > 0 && !written.replayed) context.notify?.(events)
-  return answered(
-    written.release,
-    entries.filter(({ event }) => event !== null).map(({ id }) => id),
-    written.replayed,
-  )
+  if (events.length > 0) context.notify?.(events)
+  const found = await context.store.findRelease(site, written.release.id)
+  if (found === null) throw new Error(`The rollback ${written.release.id} is not there`)
+  return {
+    outcome: 'rolled_back',
+    release: shown(found.release, await currentOf(context)),
+    restored: entries.filter(({ event }) => event !== null).map(({ id }) => id),
+  }
 }

@@ -26,6 +26,7 @@ const WRITER_TOOLS = [
   'get_asset',
   'get_changeset',
   'get_entry',
+  'get_operation',
   'get_release',
   'get_review',
   'get_revision',
@@ -34,6 +35,7 @@ const WRITER_TOOLS = [
   'list_assets',
   'list_changesets',
   'list_entries',
+  'list_operations',
   'list_redirects',
   'list_releases',
   'list_reviews',
@@ -109,6 +111,7 @@ const TOOLS = [
   { name: 'get_asset', title: 'Get an image', annotations: READ },
   { name: 'get_changeset', title: 'Read a ChangeSet', annotations: READ },
   { name: 'get_entry', title: 'Get an entry', annotations: READ },
+  { name: 'get_operation', title: 'Read an operation', annotations: READ },
   { name: 'get_release', title: 'Read a release', annotations: READ },
   { name: 'get_review', title: 'Read a review', annotations: READ },
   { name: 'get_revision', title: 'Get a revision of an entry', annotations: READ },
@@ -118,6 +121,7 @@ const TOOLS = [
   { name: 'list_backups', title: 'List the backups of the site', annotations: READ },
   { name: 'list_changesets', title: 'List the ChangeSets', annotations: READ },
   { name: 'list_entries', title: 'List entries', annotations: READ },
+  { name: 'list_operations', title: 'List the operations', annotations: READ },
   { name: 'list_redirects', title: 'List the redirects of the site', annotations: READ },
   { name: 'list_releases', title: 'List the releases', annotations: READ },
   { name: 'list_reviews', title: 'List the reviews', annotations: READ },
@@ -167,10 +171,12 @@ const OUTCOMES: Record<string, string[]> = {
   delete_site: ['trashed', 'needs_confirmation', 'not_found'],
   describe_site: ['ok'],
   get_entry: ['ok', 'not_found'],
+  get_operation: ['ok', 'not_found'],
   get_review: ['ok', 'not_found'],
   get_structure: ['ok'],
   get_translations: ['ok', 'not_found'],
   list_entries: ['ok'],
+  list_operations: ['ok'],
   list_reviews: ['ok'],
   make_webhook_secret: ['made', 'not_found', 'unavailable'],
   upload_asset: ['created', 'exists', 'refused', 'unavailable'],
@@ -299,11 +305,19 @@ describe('tools/list', () => {
             required: ['contract', 'path'],
           },
         },
+        idempotencyKey: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 128,
+          description:
+            'Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.',
+        },
       },
       required: ['id'],
       additionalProperties: false,
     })
     expect(Object.keys(unpublish?.outputSchema?.properties ?? {})).toEqual([
+      'receipt',
       'outcome',
       'entry',
       'children',
@@ -376,7 +390,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(51)
+      expect(whole).toHaveLength(53)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -430,9 +444,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(102)
+    expect(converters).toHaveLength(106)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 102 }, () => 1),
+      Array.from({ length: 106 }, () => 1),
     )
   })
 })
@@ -459,6 +473,7 @@ describe('the tool table', () => {
       'get_asset',
       'get_changeset',
       'get_entry',
+      'get_operation',
       'get_release',
       'get_review',
       'get_revision',
@@ -468,6 +483,7 @@ describe('the tool table', () => {
       'list_backups',
       'list_changesets',
       'list_entries',
+      'list_operations',
       'list_redirects',
       'list_releases',
       'list_reviews',

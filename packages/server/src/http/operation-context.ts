@@ -76,5 +76,6 @@ export function operationContext(
     media: mediaOfEnv(env, siteDb(env, site.key)),
     backups: backupsOf(env),
     previews: previewGrantsOf(env.DB, clock, env.HOLLWARE_SECRET),
+    receipts: true,
   }
 }
