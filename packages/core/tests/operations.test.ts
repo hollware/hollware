@@ -16,7 +16,7 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the fifty-eight operations, sorted by name, as tools/list shows them', () => {
+  it('are the sixty operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
@@ -59,9 +59,11 @@ describe('operation specs', () => {
       'preview_changeset',
       'preview_entry',
       'publish',
+      'rebase_changeset',
       'reject_review',
       'request_changes',
       'request_review',
+      'resolve_item',
       'restore_entry',
       'restore_revision',
       'restore_site',
@@ -288,6 +290,18 @@ describe('operation specs', () => {
         outcomes: ['rolled_back', 'unchanged', 'not_found', 'conflict', 'taken'],
         errors: ['not_found', 'conflict', 'taken'],
       },
+      rebase_changeset: {
+        effect: 'edit',
+        scopes: ['content:write'],
+        outcomes: ['rebased', 'unchanged', 'conflicts', 'not_found', 'not_open', 'conflict'],
+        errors: ['conflicts', 'not_found', 'not_open', 'conflict'],
+      },
+      resolve_item: {
+        effect: 'edit',
+        scopes: ['content:write'],
+        outcomes: ['resolved', 'unresolved', 'unchanged', 'conflict', 'not_found', 'not_open'],
+        errors: ['unresolved', 'conflict', 'not_found', 'not_open'],
+      },
       abandon_changeset: {
         effect: 'edit',
         scopes: ['content:write'],
@@ -480,7 +494,7 @@ describe('operation specs', () => {
         operation.effect !== 'read',
       ]),
     )
-    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(35)
+    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(37)
   })
 
   it('take an idempotencyKey of 1 to 128 characters', () => {

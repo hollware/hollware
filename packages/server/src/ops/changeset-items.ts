@@ -81,6 +81,7 @@ export async function itemsAnswer(
         born: item.born,
         changes: changesOf(item),
         movedFrom: item.movedFrom?.slugPath ?? null,
+        stale: revision !== undefined && revision !== item.baseRevision,
         checks: checksOf(verdict),
         published,
         proposed,

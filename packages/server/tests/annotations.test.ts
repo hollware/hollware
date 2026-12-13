@@ -84,6 +84,8 @@ describe('MCP hints', () => {
       preview_changeset: 'changes',
       preview_entry: 'changes',
       publish: 'changes',
+      rebase_changeset: 'changes',
+      resolve_item: 'changes',
       request_changes: 'changes',
       reject_review: 'changes',
       request_review: 'changes',

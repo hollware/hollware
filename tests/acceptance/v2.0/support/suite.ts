@@ -604,6 +604,14 @@ export function changesetSuite(): void {
       outcomes.push(
         uploaded,
         (await call('update_asset', { id: field(asset, 'asset', 'id'), alt: 'Other notes' }))[0],
+        (await call('rebase_changeset', { id: own }))[0],
+        (
+          await call('resolve_item', {
+            id: own,
+            item: live.id,
+            generation: field(opened, 'changeset', 'generation'),
+          })
+        )[0],
         (await call('abandon_changeset', { id: own }))[0],
       )
       const writes = OPERATIONS.filter(
@@ -632,6 +640,8 @@ export function changesetSuite(): void {
         'ok',
         'created',
         'insufficient_scope',
+        'unchanged',
+        'not_found',
         'abandoned',
       ])
       expect(await site.published({ bookkeeping: false })).toBe(before)
@@ -683,6 +693,66 @@ export function changesetSuite(): void {
       expectOutcome(await site.agent.call('abandon_changeset', { id: campaign }), 'abandoned')
 
       expect(whole.toSorted()).toEqual(slugs.toSorted())
+    })
+  })
+
+  describe(`AC-2.0-19: a ChangeSet behind the site is rebased over MCP and goes live with both changes`, () => {
+    it('voids the approval when the site publishes the entry, and activates what the rebase merged once approved again', async () => {
+      const slug = 'rebased-over-the-site'
+      await publishDirectly(site.agent, slug, 'Rebased over the site')
+      const campaign = await openChangeset('Describe the post again')
+      await edit(
+        campaign,
+        'en',
+        slug,
+        post('Rebased over the site', slug).replace(
+          'A post that the acceptance suite writes, short and plain.',
+          'Described again in a ChangeSet.',
+        ),
+      )
+      const approved = await approve(campaign)
+      const published = await entryNamed(site.agent, 'blog', 'en', slug)
+      const saved = await site.agent.call('update_draft', {
+        ...published,
+        markdown: post('Rebased over the site', slug, 'Words the site published meanwhile.'),
+      })
+      const version = field(saved.output, 'entry', 'version')
+      const warned = await site.agent.call('publish', { id: published.id, version })
+      expectOutcome(
+        await site.agent.call('publish', {
+          id: published.id,
+          version,
+          acknowledgeWarnings: field(warned.output, 'verdict', 'warnings'),
+        }),
+        'published',
+      )
+      const behind = await site.person.call('activate_changeset', {
+        id: campaign,
+        generation: approved,
+      })
+      const stale = await read(campaign)
+      const rebased = await site.agent.call('rebase_changeset', { id: campaign })
+      const generation = await approve(campaign)
+      const activated = await site.person.call('activate_changeset', { id: campaign, generation })
+      const live = await (
+        await site.rpc()
+      ).getEntry(SITE_KEY, 'blog', slug, 'en', { formats: ['markdown'] })
+      const markdown = String(field(live, 'entry', 'markdown'))
+
+      expect([behind['outcome'], behind['reason']]).toEqual(['void', 'production_moved'])
+      expect(
+        Array.isArray(stale['items']) ? stale['items'].map((item) => field(item, 'stale')) : [],
+      ).toEqual([true])
+      expect([rebased.output['outcome'], rebased.output['rebased']]).toEqual([
+        'rebased',
+        [published.id],
+      ])
+      expect(generation).toBeGreaterThan(approved)
+      expect(activated['outcome']).toBe('activated')
+      expect([
+        markdown.includes('Described again in a ChangeSet.'),
+        markdown.includes('Words the site published meanwhile.'),
+      ]).toEqual([true, true])
     })
   })
 }

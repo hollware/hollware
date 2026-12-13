@@ -23,3 +23,4 @@ The ChangeSets of phase 1 run on a site that keeps its content in its SiteStore 
 - AC-2.0-16: a draft that names another translation group changes nothing the site publishes, and a ChangeSet that puts a new group live moves the entry and its translations to it (`tests/acceptance/v2.0/translations.test.ts`).
 - AC-2.0-17: purging an entry that was in an activated, an abandoned and an open ChangeSet takes it out of them and voids the open one's approval, and the backup holds the editorial site, no entry a ChangeSet created, and the open ChangeSet apart (`tests/acceptance/v2.0/purge-backup.test.ts`).
 - AC-2.0-18: a ChangeSet of twelve entries of 48 KB, over the cap of one answer of MCP, is read a page at a time and each entry whole, over MCP.
+- AC-2.0-19: a ChangeSet whose approval the site voided by publishing one of its entries is rebased over MCP, approved again and goes live with both changes.

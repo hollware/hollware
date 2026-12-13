@@ -1383,6 +1383,53 @@ export const createChangeset = defineOperation({
 
 const scheduledActivation = z.object({ id: z.string(), runAt: z.string() })
 
+const mergeSide = z.enum(['ours', 'theirs'])
+
+const mergeConflict = z
+  .object({
+    kind: z
+      .enum(['field', 'section', 'order', 'place', 'dependency'])
+      .describe(
+        'field: a field of the frontmatter; section: a section of the body; order: the order of the sections; place: the slug and parent of the entry; dependency: a link or reference to an entry the site moved or took off since.',
+      ),
+    field: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('With field, its name; with dependency, the field that names the entry, or null.'),
+    id: z
+      .string()
+      .optional()
+      .describe('With section, its id; with dependency, the id to name it by in resolve_item.'),
+    base: z
+      .unknown()
+      .optional()
+      .describe(
+        'What the site published when the ChangeSet took the entry: a value, the Markdown of a section (null when it had none), the ids of the sections in order, or the place. Absent for a field it did not have.',
+      ),
+    ours: z.unknown().optional().describe('The same, as the ChangeSet has it.'),
+    theirs: z.unknown().optional().describe('The same, as the site publishes it now.'),
+    reason: z
+      .enum(['moved', 'unpublished'])
+      .optional()
+      .describe('With dependency: whether the entry it names moved or was taken off the site.'),
+    target: z
+      .object({ collection: collectionName, locale, slug })
+      .optional()
+      .describe('With dependency: the entry it names.'),
+    section: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('With dependency: the section whose link names the entry, or null.'),
+    path: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('With dependency and moved: the path the entry has now.'),
+  })
+  .describe('One unit that does not merge on its own.')
+
 export const getChangeset = defineOperation({
   name: 'get_changeset',
   title: 'Read a ChangeSet',
@@ -1403,6 +1450,12 @@ export const getChangeset = defineOperation({
       .optional()
       .describe(
         'The nextCursor of an answer: the next page of the same generation. Once the ChangeSet changed, the answer is conflict: read it again from the first page.',
+      ),
+    conflicts: z
+      .boolean()
+      .default(false)
+      .describe(
+        'Also the conflicts of each stale entry of the page: what rebase_changeset would find with what the site publishes now.',
       ),
   }),
   output: z.object({
@@ -1459,6 +1512,15 @@ export const getChangeset = defineOperation({
               'What the ChangeSet does to it: creates it or edits its Markdown, moves it, takes it off the site.',
             ),
           movedFrom: z.string().nullable().describe('With moved: the path the site has it at now.'),
+          stale: z
+            .boolean()
+            .describe(
+              'Whether the site published another revision of it since the ChangeSet took it: rebase_changeset brings it up to date.',
+            ),
+          conflicts: z
+            .array(mergeConflict)
+            .optional()
+            .describe('With conflicts, for a stale entry: what keeps it from merging.'),
           checks: z
             .object({
               errors: z.number().int().min(0),
@@ -1982,6 +2044,107 @@ export const updateFields = defineOperation({
   outcomes: UNIT_OUTCOMES,
 })
 
+export const rebaseChangeset = defineOperation({
+  name: 'rebase_changeset',
+  title: 'Rebase a ChangeSet',
+  description:
+    'Brings a ChangeSet up to date with what the site publishes now. For each entry the site published again since the ChangeSet took it, it merges three versions: what the site published then, what the ChangeSet has and what the site publishes now, field by field, section by section, the order of the sections and the place, by the merge rule of each field. When every entry merges, it writes the merged revisions in one step, and the ChangeSet takes a new generation, so its approval goes void and a person approves it again. When any does not, it writes nothing and answers conflicts, by entry and unit: settle each entry with resolve_item. unchanged when nothing the ChangeSet changes was published since.',
+  input: z.strictObject({ id: changesetId, idempotencyKey }),
+  output: z.object({
+    receipt: operationReceipt,
+    outcome: z.enum(['rebased', 'unchanged', 'conflicts', 'not_found', 'not_open', 'conflict']),
+    changeset: changeset.optional(),
+    rebased: z
+      .array(entryId)
+      .optional()
+      .describe('With rebased: the entries brought up to date with what the site publishes.'),
+    conflicts: z
+      .array(z.object({ entry: entryId, conflicts: z.array(mergeConflict) }))
+      .optional()
+      .describe('With conflicts: the entries that do not merge, each with its units.'),
+  }),
+  scopes: ['content:write'],
+  effect: 'edit',
+  outcomes: {
+    rebased: { isError: false },
+    unchanged: { isError: false },
+    conflicts: { isError: true },
+    not_found: { isError: true },
+    not_open: { isError: true },
+    conflict: { isError: true },
+  },
+})
+
+const resolution = z
+  .strictObject({
+    kind: z
+      .enum(['field', 'section', 'order', 'place', 'dependency'])
+      .describe('The kind of the unit, as the conflict names it.'),
+    field: z.string().min(1).optional().describe('With field: its name.'),
+    id: z.string().min(1).optional().describe('With section or dependency: its id.'),
+    take: mergeSide
+      .optional()
+      .describe(
+        'ours keeps what the ChangeSet has, theirs takes what the site publishes now. A dependency takes ours only: the link or reference stays as it is.',
+      ),
+    value: z
+      .unknown()
+      .optional()
+      .describe(
+        'With field and no take: its value, as JSON; leave both out to take the field away.',
+      ),
+    markdown: z
+      .string()
+      .nullable()
+      .optional()
+      .describe(
+        'With section and no take: its Markdown, its heading line first, or null to delete it.',
+      ),
+  })
+  .describe('How one unit is settled.')
+
+export const resolveItem = defineOperation({
+  name: 'resolve_item',
+  title: 'Resolve an entry of a ChangeSet',
+  description:
+    'Settles the conflicts of one stale entry of a ChangeSet, as rebase_changeset or get_changeset with conflicts named them, at the generation you read: each unit takes ours, theirs, or a value or Markdown of its own. A field or section that does not conflict may be given a value too, such as a section whose link names an entry that moved. When every unit is settled it writes the merged revision and brings the entry up to date with what the site publishes, and the ChangeSet takes a new generation; otherwise it writes nothing and answers unresolved with the units left.',
+  input: z.strictObject({
+    id: changesetId,
+    item: entryId.describe('The entry of the ChangeSet to settle.'),
+    generation: z
+      .number()
+      .int()
+      .min(0)
+      .describe('The generation of the ChangeSet you read the conflicts at.'),
+    resolutions: z.array(resolution).max(500).default([]),
+    idempotencyKey,
+  }),
+  output: z.object({
+    receipt: operationReceipt,
+    outcome: z.enum(['resolved', 'unresolved', 'unchanged', 'conflict', 'not_found', 'not_open']),
+    changeset: changeset.optional(),
+    entry: entrySummary
+      .optional()
+      .describe('With resolved: the entry as the ChangeSet has it now.'),
+    markdown: markdown.optional().describe('With resolved: the Markdown written.'),
+    verdict: verdict.optional().describe('With resolved: the contracts on what was written.'),
+    conflicts: z
+      .array(mergeConflict)
+      .optional()
+      .describe('With unresolved: the units no resolution settles.'),
+  }),
+  scopes: ['content:write'],
+  effect: 'edit',
+  outcomes: {
+    resolved: { isError: false },
+    unresolved: { isError: true },
+    unchanged: { isError: false },
+    conflict: { isError: true },
+    not_found: { isError: true },
+    not_open: { isError: true },
+  },
+})
+
 export const getOperation = defineOperation({
   name: 'get_operation',
   title: 'Read an operation',
@@ -2079,9 +2242,11 @@ export const OPERATIONS = [
   previewChangeset,
   previewEntry,
   publish,
+  rebaseChangeset,
   rejectReview,
   requestChanges,
   requestReview,
+  resolveItem,
   restoreEntry,
   restoreRevision,
   restoreSite,

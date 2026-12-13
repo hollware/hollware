@@ -515,6 +515,18 @@ export const es: Messages = {
     sides: (live: boolean) =>
       `A la izquierda lo que publica el sitio (${live ? 'la revisión publicada' : 'nada todavía'}), a la derecha lo que le da el ChangeSet.`,
     keepsMarkdown: 'Su Markdown queda como lo tiene el sitio.',
+    stale: 'El sitio la publicó de nuevo desde entonces',
+    keepOurs: 'Quedarse con lo del ChangeSet',
+    takeTheirs: 'Tomar lo que publica el sitio',
+    resolved: 'Al día con el sitio',
+    notResolved: 'No se puso al día',
+    resolve: {
+      unresolved: 'Algunas de sus partes aún difieren: un agente las resuelve una por una.',
+      unchanged: 'Ya estaba al día.',
+      conflict: 'El ChangeSet cambió entretanto: léelo de nuevo.',
+      not_found: 'Esta entrada no está en el ChangeSet.',
+      not_open: 'Ya no estaba abierto.',
+    },
     showChanges: 'Ver qué cambia',
     hideChanges: 'Ocultar qué cambia',
     more: 'Ver más',
@@ -548,6 +560,7 @@ export const es: Messages = {
     notPreviewed: 'No se creó el enlace de vista previa',
     actions: 'Qué puedes hacer',
     action: {
+      rebase: 'Ponerlo al día con el sitio',
       requestReview: 'Pedir una revisión',
       approve: 'Aprobar',
       requestChanges: 'Pedir cambios',
@@ -593,6 +606,16 @@ export const es: Messages = {
     notOpen: 'Ya no estaba abierto',
     notOpened: 'No se abrió el ChangeSet',
     notAbandoned: 'No se abandonó el ChangeSet',
+    rebased: (count: number) =>
+      count === 1 ? 'Se puso al día 1 entrada' : `Se pusieron al día ${String(count)} entradas`,
+    notRebased: 'No se puso al día',
+    rebase: {
+      unchanged: 'Ya estaba al día con el sitio.',
+      conflicts: 'Algunas entradas difieren del sitio en las mismas partes: resuelve cada una.',
+      conflict: 'Cambió entretanto: léelo de nuevo.',
+      not_found: 'No hay tal ChangeSet en este sitio.',
+      not_open: 'Ya no estaba abierto.',
+    },
     activatedAt: (at: string) => `Salió en vivo el ${at}.`,
     activated: (replaced: number) =>
       replaced === 0
@@ -1269,6 +1292,8 @@ export const es: Messages = {
       schedule_unpublish: 'Programó el fin de una entrada',
       create_changeset: 'Abrió un ChangeSet',
       activate_changeset: 'Activó un ChangeSet',
+      rebase_changeset: 'Rebasó un ChangeSet',
+      resolve_item: 'Resolvió una entrada de un ChangeSet',
       rollback_release: 'Devolvió el sitio a una versión publicada',
       abandon_changeset: 'Abandonó un ChangeSet',
       preview_changeset: 'Creó un enlace de vista previa de un ChangeSet',

@@ -47,7 +47,9 @@ const WRITER_TOOLS = [
   'preview_changeset',
   'preview_entry',
   'publish',
+  'rebase_changeset',
   'request_review',
+  'resolve_item',
   'restore_entry',
   'restore_revision',
   'search',
@@ -139,9 +141,11 @@ const TOOLS = [
   { name: 'preview_changeset', title: 'Preview a ChangeSet', annotations: CHANGE },
   { name: 'preview_entry', title: 'Preview the draft of an entry', annotations: CHANGE },
   { name: 'publish', title: 'Publish an entry', annotations: CHANGE },
+  { name: 'rebase_changeset', title: 'Rebase a ChangeSet', annotations: CHANGE },
   { name: 'reject_review', title: 'Reject a review', annotations: CHANGE },
   { name: 'request_changes', title: 'Ask for changes', annotations: CHANGE },
   { name: 'request_review', title: 'Ask for a review', annotations: CHANGE },
+  { name: 'resolve_item', title: 'Resolve an entry of a ChangeSet', annotations: CHANGE },
   { name: 'restore_entry', title: 'Bring an entry back from the trash', annotations: CHANGE },
   { name: 'restore_revision', title: 'Go back to a revision', annotations: CHANGE },
   { name: 'restore_site', title: 'Bring a site back from the trash', annotations: CHANGE },
@@ -199,6 +203,8 @@ const OUTCOMES: Record<string, string[]> = {
   get_release: ['ok', 'not_found'],
   rollback_release: ['rolled_back', 'unchanged', 'not_found', 'conflict', 'taken'],
   abandon_changeset: ['abandoned', 'not_open', 'not_found'],
+  rebase_changeset: ['rebased', 'unchanged', 'conflicts', 'not_found', 'not_open', 'conflict'],
+  resolve_item: ['resolved', 'unresolved', 'unchanged', 'conflict', 'not_found', 'not_open'],
   activate_changeset: [
     'activated',
     'scheduled',
@@ -405,7 +411,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(58)
+      expect(whole).toHaveLength(60)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -459,9 +465,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(116)
+    expect(converters).toHaveLength(120)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 116 }, () => 1),
+      Array.from({ length: 120 }, () => 1),
     )
   })
 })
@@ -511,9 +517,11 @@ describe('the tool table', () => {
       'preview_changeset',
       'preview_entry',
       'publish',
+      'rebase_changeset',
       'reject_review',
       'request_changes',
       'request_review',
+      'resolve_item',
       'restore_entry',
       'restore_revision',
       'restore_site',

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   actionsOf,
   changeText,
+  resolutionsOf,
   scheduledInstant,
   undoneBy,
   type ChangesetRead,
@@ -45,6 +46,7 @@ const ITEM = {
   born: true,
   changes: ['created' as const],
   movedFrom: null,
+  stale: false,
   checks: null,
 }
 const PENDING = {
@@ -160,8 +162,44 @@ describe('what a person may do with a ChangeSet', () => {
     )
   })
 
+  it('brings a ChangeSet with a stale entry up to date, first, with content:write', () => {
+    const stale = { items: [ITEM, { ...ITEM, stale: true }] }
+    expect(actionsOf(read(stale), AUTHOR)).toEqual([
+      { action: 'rebase', off: null },
+      { action: 'requestReview', off: null },
+      { action: 'abandon', off: null },
+    ])
+    expect(actionsOf(read(stale), { ...OWNER, scopes: ['content:read'] })[0]).toEqual({
+      action: 'rebase',
+      off: 'scope',
+    })
+  })
+
   it('does nothing with a ChangeSet that is no longer open', () => {
     expect(actionsOf(read({ changeset: { ...OPEN, status: 'activated' } }), OWNER)).toEqual([])
+  })
+})
+
+describe('settling a stale entry whole', () => {
+  const conflicts = [
+    { kind: 'field' as const, field: 'title', base: 'A', ours: 'B', theirs: 'C' },
+    { kind: 'section' as const, id: 'sec_1', base: 'a', ours: 'b', theirs: 'c' },
+    { kind: 'order' as const, base: [], ours: [], theirs: [] },
+    { kind: 'place' as const },
+    { kind: 'dependency' as const, id: 'link:/a/', reason: 'moved' as const },
+  ]
+
+  it('takes every unit from one side, and keeps every link or reference as it is', () => {
+    expect(resolutionsOf(conflicts, 'theirs')).toEqual([
+      { kind: 'field', field: 'title', take: 'theirs' },
+      { kind: 'section', id: 'sec_1', take: 'theirs' },
+      { kind: 'order', take: 'theirs' },
+      { kind: 'place', take: 'theirs' },
+      { kind: 'dependency', id: 'link:/a/', take: 'ours' },
+    ])
+    expect(resolutionsOf(conflicts.slice(0, 1), 'ours')).toEqual([
+      { kind: 'field', field: 'title', take: 'ours' },
+    ])
   })
 })
 

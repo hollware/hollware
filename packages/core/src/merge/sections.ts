@@ -1,4 +1,4 @@
-import type { MergeConflict, MergeSection } from './types.ts'
+import type { MergeConflict, MergeSection, MergeTake } from './types.ts'
 import { threeWay, valueKey } from './values.ts'
 
 function sameIds(left: readonly string[], right: readonly string[]): boolean {
@@ -9,6 +9,10 @@ export function mergeSections(
   base: readonly MergeSection[],
   ours: readonly MergeSection[],
   theirs: readonly MergeSection[],
+  chosen: {
+    readonly sections: ReadonlyMap<string, string | undefined>
+    readonly order?: MergeTake
+  },
 ): { readonly sections: MergeSection[]; readonly conflicts: MergeConflict[] } {
   const textOf = (sections: readonly MergeSection[]) =>
     new Map(sections.map((section) => [section.id, section.markdown]))
@@ -17,7 +21,9 @@ export function mergeSections(
   const merged = new Map<string, string>()
   for (const id of new Set([...ours, ...theirs].map((section) => section.id))) {
     const [inBase, inOurs, inTheirs] = [atBase.get(id), atOurs.get(id), atTheirs.get(id)]
-    const settled = threeWay(inBase, inOurs, inTheirs, valueKey)
+    const settled = chosen.sections.has(id)
+      ? { ok: true as const, value: chosen.sections.get(id) }
+      : threeWay(inBase, inOurs, inTheirs, valueKey)
     if (!settled.ok) {
       conflicts.push({
         kind: 'section',
@@ -37,7 +43,9 @@ export function mergeSections(
       .filter((id) => atBase.has(id) && atOurs.has(id) && atTheirs.has(id))
   const [baseOrder, oursOrder, theirsOrder] = [shared(base), shared(ours), shared(theirs)]
   let order: readonly string[] = oursOrder
-  if (sameIds(oursOrder, baseOrder)) {
+  if (chosen.order !== undefined) {
+    order = chosen.order === 'ours' ? oursOrder : theirsOrder
+  } else if (sameIds(oursOrder, baseOrder)) {
     order = theirsOrder
   } else if (!sameIds(theirsOrder, baseOrder) && !sameIds(oursOrder, theirsOrder)) {
     conflicts.push({
@@ -67,7 +75,10 @@ export function mergeSections(
     ...order.flatMap((id) => [id, ...(inserted.get(id) ?? [])]),
   ]
   return {
-    sections: ids.map((id) => ({ id, markdown: merged.get(id) ?? '' })),
+    sections: ids.flatMap((id) => {
+      const markdown = merged.get(id)
+      return markdown === undefined ? [] : [{ id, markdown }]
+    }),
     conflicts,
   }
 }

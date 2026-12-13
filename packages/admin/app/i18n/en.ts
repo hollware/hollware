@@ -508,6 +508,18 @@ export const en = {
     sides: (live: boolean) =>
       `On the left what the site publishes (${live ? 'the published revision' : 'nothing yet'}), on the right what the ChangeSet gives it.`,
     keepsMarkdown: 'Its Markdown stays as the site has it.',
+    stale: 'The site published it again since',
+    keepOurs: 'Keep what the ChangeSet has',
+    takeTheirs: 'Take what the site publishes',
+    resolved: 'Brought up to date with the site',
+    notResolved: 'It was not brought up to date',
+    resolve: {
+      unresolved: 'Some of its parts still differ: an agent settles them one by one.',
+      unchanged: 'It was already up to date.',
+      conflict: 'The ChangeSet changed meanwhile: read it again.',
+      not_found: 'There is no such entry in this ChangeSet.',
+      not_open: 'It was no longer open.',
+    },
     showChanges: 'Show what it changes',
     hideChanges: 'Hide what it changes',
     more: 'Show more',
@@ -537,6 +549,7 @@ export const en = {
     notPreviewed: 'No preview link was made',
     actions: 'What you may do',
     action: {
+      rebase: 'Bring it up to date with the site',
       requestReview: 'Ask for a review',
       approve: 'Approve',
       requestChanges: 'Ask for changes',
@@ -581,6 +594,16 @@ export const en = {
     notOpen: 'It was no longer open',
     notOpened: 'The ChangeSet was not opened',
     notAbandoned: 'The ChangeSet was not abandoned',
+    rebased: (count: number) =>
+      count === 1 ? 'Brought 1 entry up to date' : `Brought ${String(count)} entries up to date`,
+    notRebased: 'It was not brought up to date',
+    rebase: {
+      unchanged: 'It was already up to date with the site.',
+      conflicts: 'Some entries differ from the site in the same parts: settle each one.',
+      conflict: 'It changed meanwhile: read it again.',
+      not_found: 'There is no such ChangeSet in this site.',
+      not_open: 'It was no longer open.',
+    },
     activatedAt: (at: string) => `Went live ${at}.`,
     activated: (replaced: number) =>
       replaced === 0
@@ -1244,6 +1267,8 @@ export const en = {
       schedule_unpublish: 'Scheduled the end of an entry',
       create_changeset: 'Opened a ChangeSet',
       activate_changeset: 'Activated a ChangeSet',
+      rebase_changeset: 'Rebased a ChangeSet',
+      resolve_item: 'Resolved an entry of a ChangeSet',
       rollback_release: 'Rolled the site back to a release',
       abandon_changeset: 'Abandoned a ChangeSet',
       preview_changeset: 'Made a preview link of a ChangeSet',

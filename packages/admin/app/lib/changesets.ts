@@ -1,10 +1,11 @@
-import type { Output } from './api.ts'
+import type { Input, Output } from './api.ts'
 
 export type ChangesetRead = Output<'get_changeset'>
 
 export type ChangesetItemSummary = NonNullable<ChangesetRead['items']>[number]
 
 export type ChangesetAction =
+  | 'rebase'
   | 'requestReview'
   | 'approve'
   | 'requestChanges'
@@ -40,6 +41,9 @@ export function actionsOf(read: ChangesetRead, person: Person): readonly Allowed
   if (changeset?.status !== 'open') return []
   const writes = person.scopes.includes('content:write') ? null : 'scope'
   const allowed: Allowed[] = []
+  if (read.items?.some((item) => item.stale) === true) {
+    allowed.push({ action: 'rebase', off: writes })
+  }
   if (review !== null && review !== undefined) {
     allowed.push({ action: 'approve', off: decides(person) })
     allowed.push({
@@ -61,6 +65,23 @@ export function actionsOf(read: ChangesetRead, person: Person): readonly Allowed
   }
   allowed.push({ action: 'abandon', off: writes })
   return allowed
+}
+
+export type ItemConflict = NonNullable<ChangesetItemSummary['conflicts']>[number]
+
+export type Resolution = NonNullable<Input<'resolve_item'>['resolutions']>[number]
+
+export function resolutionsOf(
+  conflicts: readonly ItemConflict[],
+  take: 'ours' | 'theirs',
+): Resolution[] {
+  return conflicts.map((conflict): Resolution => {
+    const { kind } = conflict
+    if (kind === 'field') return { kind, field: conflict.field ?? '', take }
+    if (kind === 'section') return { kind, id: conflict.id ?? '', take }
+    if (kind === 'dependency') return { kind, id: conflict.id ?? '', take: 'ours' }
+    return { kind, take }
+  })
 }
 
 export function scheduledInstant(local: string): string | null {

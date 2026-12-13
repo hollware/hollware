@@ -52,13 +52,16 @@ export function mergeFrontmatter(
   ours: Readonly<Record<string, unknown>>,
   theirs: Readonly<Record<string, unknown>>,
   rules: Readonly<Record<string, { readonly merge: MergeRule }>>,
+  chosen: ReadonlyMap<string, unknown>,
 ): { readonly frontmatter: Record<string, unknown>; readonly conflicts: FieldConflict[] } {
   const fields = new Set([...Object.keys(ours), ...Object.keys(theirs)])
   const kept: [string, unknown][] = []
   const conflicts: FieldConflict[] = []
   for (const field of fields) {
     const [atBase, atOurs, atTheirs] = [base[field], ours[field], theirs[field]]
-    const settled = mergeValue(rules[field]?.merge ?? 'value', atBase, atOurs, atTheirs)
+    const settled = chosen.has(field)
+      ? { ok: true as const, value: chosen.get(field) }
+      : mergeValue(rules[field]?.merge ?? 'value', atBase, atOurs, atTheirs)
     if (!settled.ok) {
       conflicts.push({ kind: 'field', field, base: atBase, ours: atOurs, theirs: atTheirs })
     } else if (settled.value !== undefined) {

@@ -1,22 +1,26 @@
 import { newId } from '@hollware/core'
 import type { EntryRef } from '@hollware/core'
 import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm'
+import type { BatchItem } from 'drizzle-orm/batch'
 import type {
   ChangesetEntryView,
   Clock,
+  ContentStore,
   EntryView,
   NewEntry,
   NewRevision,
   NotOpen,
+  RebaseItem,
   WriteRefusal,
 } from '../ports.ts'
 import type { Db } from './d1.ts'
-import { isUniqueViolation } from './errors.ts'
+import { isGuardFailure, isUniqueViolation } from './errors.ts'
 import { seenIn } from './reads.ts'
 import { entryFields, revisionFields, tagsOf, toEntry, toRevision } from './rows.ts'
 import { changesetItems, changesets, entries, revisions } from './site-schema.ts'
 import { tooLarge } from './size.ts'
 import { distinctTags, insertSections, insertTags, revisionRow, valuesOf } from './statements.ts'
+import { guardOf } from './writes.ts'
 
 const viewSlug = sql<string>`coalesce(${changesetItems.slug}, ${entries.slug})`
 const viewParent = sql<
@@ -38,6 +42,7 @@ function overlayQuery(
       item: changesetItems.id,
       itemVersion: changesetItems.version,
       itemRevision: changesetItems.revisionId,
+      itemBase: changesetItems.baseRevisionId,
       itemSlug: changesetItems.slug,
       itemSlugPath: changesetItems.slugPath,
       itemParent: changesetItems.parentId,
@@ -103,6 +108,7 @@ function overlayView(row: OverlayRow): ChangesetEntryView {
     unpublish: row.unpublish === true,
     changedAt: row.changedAt,
     movedFrom: moved === null ? null : { slug: entry.slug, slugPath: entry.slugPath },
+    baseRevision: row.itemBase,
   }
 }
 
@@ -496,4 +502,108 @@ export async function childrenIn(
     [sql`${entries.position} is null`, sql`${entries.position}`, viewSlug],
   )
   return rows.map(overlayView)
+}
+
+function rebaseStatements(
+  db: Db,
+  site: string,
+  changeset: string,
+  item: RebaseItem,
+  revisionId: string,
+  now: string,
+): BatchItem<'sqlite'>[] {
+  const atItem = itemOf(site, changeset, item.entryId)
+  const guard = guardOf(
+    db,
+    site,
+    sql`not exists (select 1 from ${entries} where ${and(
+      eq(entries.id, item.entryId),
+      eq(entries.siteId, site),
+      sql`${entries.publishedRev} is ${item.base}`,
+    )})`,
+  )
+  if (item.revision === null) {
+    return [
+      guard,
+      db.update(changesetItems).set({ baseRevisionId: item.base, updatedAt: now }).where(atItem),
+    ]
+  }
+  const row = {
+    ...revisionRow({
+      id: revisionId,
+      site,
+      entryId: item.entryId,
+      now,
+      revision: item.revision,
+      translationGroup: item.translationGroup,
+    }),
+    changesetId: changeset,
+  }
+  return [
+    guard,
+    db.insert(revisions).values(row),
+    ...insertTags(db, { site, revisionId, tags: distinctTags(item.revision.tags), now }),
+    ...insertSections(db, { site, revisionId, sections: item.revision.sections, now }),
+    db
+      .update(changesetItems)
+      .set({
+        revisionId,
+        baseRevisionId: item.base,
+        version: sql`${changesetItems.version} + 1`,
+        updatedAt: now,
+      })
+      .where(atItem),
+  ]
+}
+
+export async function rebaseIn(
+  db: Db,
+  clock: Clock,
+  site: string,
+  changeset: string,
+  write: Parameters<ContentStore['rebaseIn']>[2],
+): ReturnType<ContentStore['rebaseIn']> {
+  const now = clock.now().toISOString()
+  const statements: BatchItem<'sqlite'>[] = [
+    guardOf(
+      db,
+      site,
+      sql`not exists (select 1 from ${changesets} where ${and(
+        eq(changesets.id, changeset),
+        eq(changesets.siteId, site),
+        eq(changesets.status, 'open'),
+        eq(changesets.generation, write.generation),
+      )})`,
+    ),
+  ]
+  for (const item of write.items) {
+    const revisionId = newId('rev')
+    if (item.revision !== null) {
+      const refusal = tooLarge(
+        revisionRow({
+          id: revisionId,
+          site,
+          entryId: item.entryId,
+          now,
+          revision: item.revision,
+          translationGroup: item.translationGroup,
+        }),
+      )
+      if (refusal !== null) return { ...refusal, entryId: item.entryId }
+    }
+    statements.push(...rebaseStatements(db, site, changeset, item, revisionId, now))
+  }
+  const [first, ...rest] = statements
+  if (first === undefined) throw new Error('A rebase has no statements')
+  try {
+    await db.batch([first, ...rest])
+  } catch (error) {
+    if (!isGuardFailure(error)) throw error
+    const [state] = await db
+      .select({ status: changesets.status })
+      .from(changesets)
+      .where(and(eq(changesets.id, changeset), eq(changesets.siteId, site)))
+    return { outcome: state?.status === 'open' ? 'conflict' : 'not_open' }
+  }
+  return { outcome: 'rebased' }
 }
