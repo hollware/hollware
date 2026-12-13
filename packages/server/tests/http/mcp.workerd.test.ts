@@ -129,6 +129,7 @@ describe('what the handler gets from the gateway', () => {
       published: false,
       related: false,
       references: false,
+      outline: false,
     })
     expect(context.principal).toEqual({
       kind: 'token',

@@ -418,6 +418,7 @@ export const UNTOUCHED: ContentStore = {
   listTranslations: () => touched('listTranslations'),
   lookup: () => touched('lookup'),
   lastPublication: () => touched('lastPublication'),
+  publishedAs: () => touched('publishedAs'),
   listRevisions: () => touched('listRevisions'),
   findRevision: () => touched('findRevision'),
   unitsOf: () => touched('unitsOf'),

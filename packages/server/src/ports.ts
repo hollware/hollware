@@ -259,6 +259,12 @@ export interface StoredSection {
   readonly nodeEnd: number
 }
 
+/** The release a site publishes, or `null` before its first activation, and the schema version of a revision, or `null` while it is not sectioned. */
+export interface PublishedStamp {
+  readonly release: string | null
+  readonly schemaVersion: string | null
+}
+
 /** What Hollware stores beside a revision, so that a change can name one of its parts. */
 export interface RevisionUnits {
   readonly schemaVersion: string
@@ -841,6 +847,8 @@ export interface ContentStore {
   lookup(site: string, changeset?: string | null): EntryLookup
   /** The latest publish or unpublish of an entry, or `null`. */
   lastPublication(site: string, entryId: string): Promise<StoredPublication | null>
+  /** What a read of what is published names beside a revision of the site. */
+  publishedAs(site: string, revisionId: string): Promise<PublishedStamp>
   /** The revisions of an entry, newest first, a page after `cursor`. */
   listRevisions(
     site: string,

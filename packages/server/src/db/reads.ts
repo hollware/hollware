@@ -3,6 +3,7 @@ import type { EntryFacts, EntryLookup, EntryRef } from '@hollware/core'
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm'
 
 import type {
+  PublishedStamp,
   EntrySummaryView,
   EntryView,
   ListQuery,
@@ -39,6 +40,7 @@ import {
   redirects,
   revisions,
   revisionTags,
+  sites,
 } from './site-schema.ts'
 
 const publishedOnly = sql`${entries.status} = 'published'`
@@ -498,6 +500,22 @@ export async function lastPublication(
     .orderBy(desc(publications.createdAt), sql`${publications}.rowid desc`)
     .limit(1)
   return row === undefined ? null : toPublication(row)
+}
+
+export async function publishedAs(
+  db: Db,
+  site: string,
+  revisionId: string,
+): Promise<PublishedStamp> {
+  const [[base], [revision]] = await Promise.all([
+    db.select({ release: sites.releaseId }).from(sites).where(eq(sites.id, site)),
+    db
+      .select({ schemaVersion: revisions.schemaVersion })
+      .from(revisions)
+      .where(and(eq(revisions.siteId, site), eq(revisions.id, revisionId)))
+      .limit(1),
+  ])
+  return { release: base?.release ?? null, schemaVersion: revision?.schemaVersion ?? null }
 }
 
 const factFields = {

@@ -99,6 +99,24 @@ export interface HollwareEnv {
 
 type Output<Spec extends { output: z.ZodType }> = z.output<Spec['output']>
 
+/** What `getEntry` reads of an entry. */
+export interface EntryOptions {
+  readonly formats?: readonly ('markdown' | 'document' | 'html')[]
+  /** Also the published entries closest by meaning. */
+  readonly related?: boolean
+  /** Also the published entries the reference rules of the collection name, by field. */
+  readonly references?: boolean
+  /** Only these fields of the frontmatter; `markdown` is then the body alone. */
+  readonly fields?: readonly string[]
+  /**
+   * Only these sections of the body, by the ids `outline` gave, in the order of the body: an id
+   * the revision has not is an `unknown_section` error.
+   */
+  readonly sections?: readonly string[]
+  /** The sections of the body (id, heading, level and hash) and no body. */
+  readonly outline?: boolean
+}
+
 /**
  * The read-only RPC surface that sites of the same account call over a service binding. It
  * returns published content only; nothing in it writes.
@@ -109,13 +127,7 @@ export interface HollwareRpc {
     collection: string,
     slug: string,
     locale: string,
-    options?: {
-      readonly formats?: readonly ('markdown' | 'document' | 'html')[]
-      /** Also the published entries closest by meaning. */
-      readonly related?: boolean
-      /** Also the published entries the reference rules of the collection name, by field. */
-      readonly references?: boolean
-    },
+    options?: EntryOptions,
   ): Promise<Output<typeof getEntry>>
   listEntries(
     site: string,
@@ -213,11 +225,7 @@ export interface HollwarePreviewRpc {
     collection: string,
     slug: string,
     locale: string,
-    options?: {
-      readonly formats?: readonly ('markdown' | 'document' | 'html')[]
-      readonly related?: boolean
-      readonly references?: boolean
-    },
+    options?: EntryOptions,
   ): Promise<Output<typeof getEntry>>
   listEntries(
     preview: PreviewScope,

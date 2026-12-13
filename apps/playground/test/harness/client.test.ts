@@ -2,8 +2,26 @@ import { createClient, type HollwareReader } from '@hollware/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 
 import { contentFixture } from '../../../../tests/fixtures/content.ts'
-import { agentWith, createDraft, migrate, publishNew, seedOwnerToken, SITE_KEY } from './support.ts'
-import { createPlaygroundHarness, HOLLWARE_URL, SITE_WORKER } from './workers.ts'
+import {
+  agentWith,
+  changesetPreviewOf,
+  createDraft,
+  migrate,
+  publishNew,
+  seedOwnerToken,
+  SITE_KEY,
+} from './support.ts'
+import { createPlaygroundHarness, HOLLWARE_URL, HOLLWARE_WORKER, SITE_WORKER } from './workers.ts'
+
+interface Sites {
+  idFromName(name: string): unknown
+  get(id: unknown): {
+    run(
+      site: string,
+      statements: { query: string; params: unknown[] }[],
+    ): Promise<{ rows: unknown[][] }[]>
+  }
+}
 
 const server = createPlaygroundHarness()
 let token = ''
@@ -108,6 +126,107 @@ describe('@hollware/client', () => {
   })
 })
 
+const HOW_IT_WORKS =
+  '## How it works\n\n1. The writer saves a draft.\n2. The contracts check it and return a verdict.\n3. A publish makes the page public.\n\n```ts\nconst verdict = await validate(markdown)\n```\n\n![A diagram of the flow](/images/edge-caching-basics.png)\n'
+
+async function codeOf(read: () => Promise<unknown>): Promise<unknown> {
+  try {
+    await read()
+    return 'answered'
+  } catch (error) {
+    return Reflect.get(Object(error), 'code')
+  }
+}
+
+describe('a read of parts of an entry', () => {
+  it('gives the outline, one section and some fields the same over a binding and over HTTP', async () => {
+    for (const [transport, client] of await readers()) {
+      const read = (options: Parameters<HollwareReader['getEntry']>[4]) =>
+        client.getEntry(SITE_KEY, 'blog', 'edge-caching-basics', 'en', options)
+      const outline = await read({ outline: true })
+      const ids = outline.entry?.sections?.map(({ id }) => id) ?? []
+      const section = await read({ sections: [ids[3] ?? ''], formats: ['markdown', 'document'] })
+      const fields = await read({ fields: ['title'], formats: ['markdown'] })
+
+      expect(
+        [
+          outline.entry?.sections?.map(({ heading, level }) => [heading, level]),
+          outline.entry?.markdown,
+          outline.release,
+          outline.entry?.schemaVersion?.length,
+          section.entry?.markdown,
+          section.entry?.document?.nodes.map((node) => (Array.isArray(node) ? node[0] : node)),
+          fields.entry?.frontmatter,
+          fields.entry?.markdown?.startsWith('\n# Edge caching basics\n'),
+          fields.entry?.fieldHashes,
+          await codeOf(() => read({ sections: ['sec_00000000000000ff'] })),
+        ],
+        transport,
+      ).toEqual([
+        [
+          [null, 0],
+          ['Edge caching basics', 1],
+          ['Why it matters', 2],
+          ['How it works', 2],
+        ],
+        undefined,
+        null,
+        64,
+        HOW_IT_WORKS,
+        ['h2', 'ol', 'pre', 'p'],
+        { title: 'Edge caching basics' },
+        true,
+        undefined,
+        'unknown_section',
+      ])
+    }
+  })
+
+  it('reads a section of what a preview shows over HTTP, and no release', async () => {
+    const agent = agentWith(server, token)
+    const markdown = contentFixture('blog/en/edge-caching-basics.md').replace(
+      '## How it works',
+      '## How it works in the preview',
+    )
+    const { url } = await changesetPreviewOf(agent, {
+      slug: 'edge-caching-basics',
+      markdown,
+      path: '/en/blog/edge-caching-basics/',
+    })
+    const redeemed = await server.fetch(`${HOLLWARE_URL}/v1/preview/redeem`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ticket: url.searchParams.get('hollware-preview'),
+        origin: url.origin,
+      }),
+    })
+    const { session } = Object(await redeemed.json())
+    const preview = { 'hollware-preview-session': session, 'hollware-preview-origin': url.origin }
+    const read = async (query: string) =>
+      Object(
+        await (
+          await server.fetch(`${HOLLWARE_URL}/v1/blog/en/edge-caching-basics?${query}`, {
+            headers: { authorization: `Bearer ${token}`, ...preview },
+          })
+        ).json(),
+      )
+    const outline = await read('outline=true')
+    const ids: string[] = outline.entry.sections.map(({ id }: { id: string }) => id)
+    const section = await read(`sections=${ids[3]}&formats=markdown`)
+
+    expect([
+      outline.entry.sections[3].heading,
+      'release' in outline,
+      section.entry.markdown,
+    ]).toEqual([
+      'How it works in the preview',
+      false,
+      HOW_IT_WORKS.replace('## How it works', '## How it works in the preview'),
+    ])
+  })
+})
+
 describe('the read API', () => {
   const get = (path: string, headers: Record<string, string> = {}) =>
     server.fetch(`${HOLLWARE_URL}${path}`, {
@@ -141,6 +260,7 @@ describe('the read API', () => {
       '/v1/blog?limit=0',
       '/v1/blog/xx/edge-caching-basics',
       '/v1/search?q=cache&mode=vibes',
+      '/v1/blog/en/edge-caching-basics?sections=sec_00000000000000ff',
     ]) {
       const response = await get(path)
       const body: unknown = await response.json()
@@ -156,7 +276,33 @@ describe('the read API', () => {
       ['/v1/blog?limit=0', 400, 'invalid_input'],
       ['/v1/blog/xx/edge-caching-basics', 404, 'unknown_locale'],
       ['/v1/search?q=cache&mode=vibes', 400, 'invalid_input'],
+      ['/v1/blog/en/edge-caching-basics?sections=sec_00000000000000ff', 404, 'unknown_section'],
     ])
+  })
+
+  it('answers 503 unavailable to a read of the outline of a revision not sectioned yet', async () => {
+    const { SITES } = await server.getWorker<{ SITES: Sites }>(HOLLWARE_WORKER).getEnv()
+    const store = SITES.get(SITES.idFromName(SITE_KEY))
+    const revisions = `SELECT r.id FROM revisions AS r JOIN entries AS e ON e.id = r.entry_id
+      WHERE e.slug = 'cache-en-el-borde'`
+    const [kept] = await store.run(SITE_KEY, [
+      { query: `SELECT schema_version FROM revisions WHERE id IN (${revisions})`, params: [] },
+    ])
+    await store.run(SITE_KEY, [
+      {
+        query: `UPDATE revisions SET schema_version = NULL WHERE id IN (${revisions})`,
+        params: [],
+      },
+    ])
+    const answer = await get('/v1/blog/es/cache-en-el-borde?outline=true')
+    await store.run(SITE_KEY, [
+      {
+        query: `UPDATE revisions SET schema_version = ?1 WHERE id IN (${revisions})`,
+        params: [kept?.rows[0]?.[0] ?? null],
+      },
+    ])
+
+    expect([answer.status, Object(await answer.json()).code]).toEqual([503, 'unavailable'])
   })
 
   it('refuses a request without a token, and one that writes', async () => {

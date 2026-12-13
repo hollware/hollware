@@ -15,6 +15,7 @@ export const CALLS = [
       published: false,
       related: false,
       references: false,
+      outline: false,
     },
     output: CANNED.get_entry.ok,
   },

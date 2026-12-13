@@ -41,6 +41,7 @@ export {
   type PageDocument,
   type PageEntry,
   type PageImage,
+  type PageSection,
   type PageSummary,
   type ReaderOptions,
   type SearchOptions,
@@ -92,6 +93,23 @@ export type Format = 'markdown' | 'document' | 'html'
 /** How a search is made: by its words, by meaning, or both merged. */
 export type SearchMode = 'fulltext' | 'semantic' | 'hybrid'
 
+/** What `getEntry` reads of an entry. */
+export interface EntryOptions {
+  readonly formats?: readonly Format[]
+  readonly related?: boolean
+  /** Also the published entries the reference rules of the collection name, by field. */
+  readonly references?: boolean
+  /** Only these fields of the frontmatter; `markdown` is then the body alone. */
+  readonly fields?: readonly string[]
+  /**
+   * Only these sections of the body, by the ids `outline` gave, in the order of the body: an id
+   * the revision has not is an `unknown_section` error.
+   */
+  readonly sections?: readonly string[]
+  /** The sections of the body (id, heading, level and hash) and no body. */
+  readonly outline?: boolean
+}
+
 /**
  * What a site reads from Hollware: the published content, through the eight read methods. A
  * service binding to a Hollware Worker already has this shape; `createClient` gives the same over
@@ -103,12 +121,7 @@ export interface HollwareReader {
     collection: string,
     slug: string,
     locale: string,
-    options?: {
-      readonly formats?: readonly Format[]
-      readonly related?: boolean
-      /** Also the published entries the reference rules of the collection name, by field. */
-      readonly references?: boolean
-    },
+    options?: EntryOptions,
   ): Promise<Output<typeof getEntry>>
   listEntries(
     site: string,
@@ -280,16 +293,15 @@ function httpReader(
       collection: string,
       slug: string,
       locale: string,
-      options?: {
-        readonly formats?: readonly Format[]
-        readonly related?: boolean
-        readonly references?: boolean
-      },
+      options?: EntryOptions,
     ) =>
       get(`${segment(collection)}/${segment(locale)}/${segment(slug)}`, SHAPES.getEntry, {
         formats: options?.formats?.join(','),
         related: options?.related === true ? 'true' : undefined,
         references: options?.references === true ? 'true' : undefined,
+        fields: options?.fields?.join(','),
+        sections: options?.sections?.join(','),
+        outline: options?.outline === true ? 'true' : undefined,
       }),
     listEntries: (
       _site: string,

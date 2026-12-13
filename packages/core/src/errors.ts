@@ -2,6 +2,7 @@ export const ERROR_CODES = [
   'invalid_input',
   'unknown_collection',
   'unknown_locale',
+  'unknown_section',
   'invalid_preview',
   'insufficient_scope',
   'unauthorized',

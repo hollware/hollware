@@ -1,6 +1,6 @@
 {
   "describeSite": "describeSite(site: string): Promise<Output<typeof describeSite>>",
-  "getEntry": "getEntry( site: string, collection: string, slug: string, locale: string, options?: { readonly formats?: readonly ('markdown' | 'document' | 'html')[] readonly related?: boolean readonly references?: boolean }): Promise<Output<typeof getEntry>>",
+  "getEntry": "getEntry( site: string, collection: string, slug: string, locale: string, options?: EntryOptions): Promise<Output<typeof getEntry>>",
   "getNavigation": "getNavigation( site: string, collection: string, options?: { readonly locale?: string }): Promise<Navigation>",
   "getTranslations": "getTranslations( site: string, collection: string, translationGroup: string): Promise<Output<typeof getTranslations>>",
   "listEntries": "listEntries( site: string, collection: string, options?: { readonly locale?: string readonly tag?: string readonly limit?: number readonly cursor?: string }): Promise<Output<typeof listEntries>>",

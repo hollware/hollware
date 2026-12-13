@@ -62,6 +62,21 @@ it('sends the options of an entry in the url', async () => {
   expect(sent[0]?.url).toBe('https://cms.test/v1/blog/en/hello?related=true')
 })
 
+it('sends the fields, the sections and the outline of an entry in the url', async () => {
+  const { reader, sent } = overHttp(200, ENTRY)
+
+  await reader.getEntry('site', 'blog', 'hello', 'en', {
+    fields: ['title', 'date'],
+    sections: ['sec_a', 'sec_b'],
+  })
+  await reader.getEntry('site', 'blog', 'hello', 'en', { outline: true })
+
+  expect(sent.map((request) => request.url)).toEqual([
+    'https://cms.test/v1/blog/en/hello?fields=title%2Cdate&sections=sec_a%2Csec_b',
+    'https://cms.test/v1/blog/en/hello?outline=true',
+  ])
+})
+
 it('refuses an answer whose outcome or fields this client does not know', async () => {
   const answers = [
     { outcome: 'ok' },

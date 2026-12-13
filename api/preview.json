@@ -1,6 +1,6 @@
 {
   "describeSite": "describeSite(preview: PreviewScope): Promise<Output<typeof describeSite>>",
-  "getEntry": "getEntry( preview: PreviewScope, collection: string, slug: string, locale: string, options?: { readonly formats?: readonly ('markdown' | 'document' | 'html')[] readonly related?: boolean readonly references?: boolean }): Promise<Output<typeof getEntry>>",
+  "getEntry": "getEntry( preview: PreviewScope, collection: string, slug: string, locale: string, options?: EntryOptions): Promise<Output<typeof getEntry>>",
   "getNavigation": "getNavigation( preview: PreviewScope, collection: string, options?: { readonly locale?: string }): Promise<Navigation>",
   "getTranslations": "getTranslations( preview: PreviewScope, collection: string, translationGroup: string): Promise<Output<typeof getTranslations>>",
   "listEntries": "listEntries( preview: PreviewScope, collection: string, options?: { readonly locale?: string readonly tag?: string readonly limit?: number readonly cursor?: string }): Promise<Output<typeof listEntries>>",

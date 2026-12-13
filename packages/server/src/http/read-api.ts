@@ -26,12 +26,14 @@ function crossOriginOf(c: Context<GatewayEnv>): string | null {
   return origin.toLowerCase() === new URL(c.env.HOLLWARE_PUBLIC_URL).origin ? null : origin
 }
 
-const STATUS: Readonly<Record<string, 400 | 404 | 422 | 500>> = {
+const STATUS: Readonly<Record<string, 400 | 404 | 422 | 500 | 503>> = {
   invalid_input: 400,
   invalid_preview: 400,
   output_too_large: 422,
   unknown_collection: 404,
   unknown_locale: 404,
+  unknown_section: 404,
+  unavailable: 503,
 }
 
 function readRoute<Path extends string>(
@@ -293,9 +295,14 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
     '/v1/:collection/:locale/:slug',
     readRoute<'/v1/:collection/:locale/:slug'>(async (c) => {
       const formats = c.req.query('formats')
+      const fields = c.req.query('fields')
+      const sections = c.req.query('sections')
       const base = {
         ...(c.req.query('related') === 'true' ? { related: true } : {}),
         ...(c.req.query('references') === 'true' ? { references: true } : {}),
+        ...(c.req.query('outline') === 'true' ? { outline: true } : {}),
+        ...(fields === undefined ? {} : { fields: fields.split(',') }),
+        ...(sections === undefined ? {} : { sections: sections.split(',') }),
       }
       return answer(
         c,
@@ -498,11 +505,17 @@ export function openApiDocument(): object {
             param('formats', 'query', false),
             param('related', 'query', false),
             param('references', 'query', false),
+            param('fields', 'query', false),
+            param('sections', 'query', false),
+            param('outline', 'query', false),
             ...session,
           ],
           responses: {
             '200': ok('A published entry'),
-            '404': { description: 'No such published entry' },
+            '404': {
+              description: 'No such published entry, or no such section of it (unknown_section)',
+            },
+            '503': { description: 'The revision is not split into its sections yet' },
             ...common,
           },
         },

@@ -8,6 +8,7 @@ describe('HollwareError', () => {
       'invalid_input',
       'unknown_collection',
       'unknown_locale',
+      'unknown_section',
       'invalid_preview',
       'insufficient_scope',
       'unauthorized',
