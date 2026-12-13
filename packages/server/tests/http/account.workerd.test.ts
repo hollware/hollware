@@ -493,7 +493,7 @@ describe("a person's sessions", () => {
 })
 
 describe("a person's name and the labels of their passkeys", () => {
-  it('renames one of their passkeys, never another person’s, and refuses an empty label', async () => {
+  it('renames one of their passkeys, never another person’s, and refuses an empty label, each in the activity log', async () => {
     const worker = boot()
     const me = await person(worker)
     const other = await person(worker)
@@ -524,10 +524,11 @@ describe("a person's name and the labels of their passkeys", () => {
     expect(await auditOf(me.userId, 'passkey.rename')).toEqual([
       ['ok', null, laptop],
       ['failed', 'not_found', theirs],
+      ['failed', 'invalid_input', null],
     ])
   })
 
-  it('changes the name of the person signed in, and only theirs', async () => {
+  it('changes the name of the person signed in, and only theirs, and logs a name it refuses', async () => {
     const worker = boot()
     const me = await person(worker)
     const other = await person(worker)
@@ -554,7 +555,10 @@ describe("a person's name and the labels of their passkeys", () => {
     expect([renamed.status, tooLong.status]).toEqual([200, 400])
     expect(me2.user.name).toBe('Ada Lovelace')
     expect(await nameOf(other.userId)).toBe(before)
-    expect(await auditOf(me.userId, 'account.rename')).toEqual([['ok', null, me.userId]])
+    expect(await auditOf(me.userId, 'account.rename')).toEqual([
+      ['ok', null, me.userId],
+      ['failed', 'invalid_input', null],
+    ])
   })
 })
 

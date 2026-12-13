@@ -101,9 +101,13 @@ const REFUSAL_CODES = {
   409: 'conflict',
 } as const
 
-function refusalCode(status: number): string {
-  if (status === 503) return 'unavailable'
-  return status === 403 || status === 404 || status === 409 ? REFUSAL_CODES[status] : 'internal'
+async function refusalCode(answer: Response): Promise<string> {
+  const body: unknown = await answer
+    .clone()
+    .json()
+    .catch(() => null)
+  const code = typeof body === 'object' && body !== null ? Reflect.get(body, 'code') : null
+  return typeof code === 'string' ? code : 'internal'
 }
 
 interface AuditNote {
@@ -271,7 +275,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           }
           return handle(c, principal, note)
         })()
-        if (action !== null && answer.status !== 400 && principal.kind !== 'read') {
+        if (action !== null && principal.kind !== 'read') {
           const keys = everySite
             ? (await membershipsOf(connect(c.env.DB), principal.userId)).map((m) => m.site)
             : [principal.site]
@@ -279,11 +283,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           const line: AuditLine = {
             action,
             outcome: answer.ok ? 'ok' : answer.status === 403 ? 'denied' : 'failed',
-            errorCode: answer.ok
-              ? null
-              : answer.status === 403 && answer.headers.has('www-authenticate')
-                ? 'insufficient_scope'
-                : refusalCode(answer.status),
+            errorCode: answer.ok ? null : await refusalCode(answer),
             target: note.target ?? null,
             detail: note.detail ?? null,
           }
