@@ -4,7 +4,14 @@ import {
   type OperationInput,
   type OperationOutput,
   type OpsClient,
+  type RunOptions,
 } from './ops.ts'
+
+const RUN_HEADERS = {
+  run: 'hollware-run',
+  parent: 'hollware-parent-operation',
+  onBehalfOf: 'hollware-on-behalf-of',
+} as const
 
 export interface AgentClientOptions {
   /** How requests are sent; the global `fetch` when absent. */
@@ -26,11 +33,20 @@ export function hollwareAgentClient(
 ): OpsClient {
   const send = options.fetch ?? ((request: Request) => fetch(request))
   return {
-    call: async <Name extends OperationName>(name: Name, input: OperationInput<Name>) => {
+    call: async <Name extends OperationName>(
+      name: Name,
+      input: OperationInput<Name>,
+      run: RunOptions = {},
+    ) => {
+      const declared = Object.entries(RUN_HEADERS).flatMap(([field, header]) => {
+        const value: unknown = Reflect.get(run, field)
+        return typeof value === 'string' ? [[header, value]] : []
+      })
       const response = await send(
         new Request(`${grant.ops}/${name}`, {
           method: 'POST',
           headers: {
+            ...Object.fromEntries(declared),
             authorization: `Bearer ${grant.token}`,
             'content-type': 'application/json',
           },

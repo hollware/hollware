@@ -5,7 +5,7 @@ import manifest from '../../package.json' with { type: 'json' }
 import { siteDb } from '../../src/site/content.ts'
 import { seedToken } from '../auth/support.ts'
 import { newRevision } from '../db/support.ts'
-import { callRaw, CANNED, connect, ENTRY_ID, INPUTS, rpc } from '../mcp/support.ts'
+import { callRaw, CANNED, connect, ENTRY_ID, INPUTS, rpc, textOf } from '../mcp/support.ts'
 import { boot, captureLogs, restoreLogs, onlyCall, SITE_KEY } from './support.ts'
 
 const REQUEST_ID = '9d2c1b7e-6a4f-4e0b-8c35-1f7a2b6d4e90'
@@ -346,6 +346,57 @@ describe('the request that reaches the endpoint', () => {
 
     expect(answer.status).toBe(400)
     expect(answer.message).toMatchObject({ error: { code: -32020 } })
+    expect(worker.seen).toEqual([])
+  })
+
+  it.each(['modern', 'legacy'] as const)(
+    'carries the run, parent and person of _meta to the operation, %s',
+    async (era) => {
+      const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+      const worker = boot()
+
+      const answer = await callRaw(
+        worker.endpoint(seeded.token),
+        era,
+        'get_entry',
+        INPUTS.get_entry,
+        {
+          meta: {
+            'com.hollware/run': 'nightly',
+            'com.hollware/parent': 'opn_01M9PRVZEPNMS2XMNAQMBC5N60',
+            'com.hollware/onBehalfOf': seeded.userId,
+          },
+        },
+      )
+      await worker.settle()
+
+      expect(answer.result.isError).toBe(false)
+      expect(onlyCall(worker.seen).context.run).toEqual({
+        run: 'nightly',
+        parent: 'opn_01M9PRVZEPNMS2XMNAQMBC5N60',
+        onBehalfOf: seeded.userId,
+      })
+    },
+  )
+
+  it('answers a run of _meta that is not valid as invalid_input, and runs nothing', async () => {
+    const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const worker = boot()
+
+    const answer = await callRaw(
+      worker.endpoint(seeded.token),
+      'modern',
+      'get_entry',
+      INPUTS.get_entry,
+      { meta: { 'com.hollware/run': 'two words' } },
+    )
+    await worker.settle()
+
+    expect(answer.result.isError).toBe(true)
+    expect(textOf(answer.result)).toMatchObject({
+      code: 'invalid_input',
+      message: expect.stringMatching(/^The run declared in _meta is not valid: run: /),
+    })
     expect(worker.seen).toEqual([])
   })
 })

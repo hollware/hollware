@@ -12,6 +12,7 @@ import type { ResolvedSite } from '@hollware/core'
 import type { SharedContext } from './operation-context.ts'
 import type { GatewayEnv, GatewayLogEntry } from './types.ts'
 import { invoke } from '../ops/invoke.ts'
+import { declaredRun, RUN_HEADERS } from '../ops/declared-run.ts'
 
 export interface OpsApiOptions {
   readonly sites: ReadonlyMap<string, ResolvedSite>
@@ -79,12 +80,20 @@ export function installOpsApi(app: Hono<GatewayEnv>, options: OpsApiOptions): vo
           400,
         )
       }
+      let run
+      try {
+        run = declaredRun('the headers', (field) => c.req.header(RUN_HEADERS[field]))
+      } catch (error) {
+        if (!(error instanceof HollwareError)) throw error
+        return json({ code: error.code, message: error.message, fix: error.fix }, 400)
+      }
       const context: OperationContext = {
         ...options.context(c, site, requestId),
         principal,
         view: 'head',
         client: CLIENT,
         requestId,
+        ...(run === undefined ? {} : { run }),
       }
       const audited = async (result: { output: unknown } | { errorCode: string }) => {
         const line = operationLine(spec, parsed.data, site.key, result)

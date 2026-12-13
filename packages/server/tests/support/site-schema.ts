@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { generateSQLiteDrizzleJson, generateSQLiteMigration } from 'drizzle-kit/api'
 
-import * as siteSchema from '../../src/db/site-schema.ts'
+import * as siteSchema from '../../src/db/site-tables.ts'
 import { SITE_MIGRATIONS } from '../../src/site/migrations.ts'
 import { SITE_TABLES } from './site-only.ts'
 

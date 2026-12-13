@@ -5777,6 +5777,10 @@
                 "description": "The user who ran it, or whose token or app their agent used.",
                 "type": "string"
               },
+              "agent": {
+                "description": "The agent of the site, token or app that ran it; null for the admin's person.",
+                "type": ["string", "null"]
+              },
               "answer": {
                 "anyOf": [
                   {
@@ -5807,8 +5811,20 @@
                 "description": "The operation it ran, such as publish.",
                 "type": "string"
               },
+              "onBehalfOf": {
+                "description": "The person it was run for, as its client declared.",
+                "type": ["string", "null"]
+              },
               "outcome": {
                 "description": "The outcome it answered, or the code of its error; null while running.",
+                "type": ["string", "null"]
+              },
+              "parent": {
+                "description": "The operation its client declared it came from.",
+                "type": ["string", "null"]
+              },
+              "run": {
+                "description": "The run its client declared it part of.",
                 "type": ["string", "null"]
               },
               "state": {
@@ -5827,6 +5843,10 @@
               "state",
               "outcome",
               "actor",
+              "agent",
+              "onBehalfOf",
+              "run",
+              "parent",
               "createdAt",
               "updatedAt",
               "answer"
@@ -8046,6 +8066,11 @@
             "description": "Only the receipts of this operation, such as publish.",
             "minLength": 1,
             "type": "string"
+          },
+          "run": {
+            "description": "A run, as its client named it: up to 128 letters, digits and . _ : -.",
+            "pattern": "^\\w[\\w.:-]{0,127}$",
+            "type": "string"
           }
         },
         "type": "object"
@@ -8066,6 +8091,10 @@
                   "description": "The user who ran it, or whose token or app their agent used.",
                   "type": "string"
                 },
+                "agent": {
+                  "description": "The agent of the site, token or app that ran it; null for the admin's person.",
+                  "type": ["string", "null"]
+                },
                 "createdAt": {
                   "type": "string"
                 },
@@ -8081,8 +8110,20 @@
                   "description": "The operation it ran, such as publish.",
                   "type": "string"
                 },
+                "onBehalfOf": {
+                  "description": "The person it was run for, as its client declared.",
+                  "type": ["string", "null"]
+                },
                 "outcome": {
                   "description": "The outcome it answered, or the code of its error; null while running.",
+                  "type": ["string", "null"]
+                },
+                "parent": {
+                  "description": "The operation its client declared it came from.",
+                  "type": ["string", "null"]
+                },
+                "run": {
+                  "description": "The run its client declared it part of.",
                   "type": ["string", "null"]
                 },
                 "state": {
@@ -8101,6 +8142,10 @@
                 "state",
                 "outcome",
                 "actor",
+                "agent",
+                "onBehalfOf",
+                "run",
+                "parent",
                 "createdAt",
                 "updatedAt"
               ],

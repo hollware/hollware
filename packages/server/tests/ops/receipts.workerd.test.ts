@@ -1,12 +1,14 @@
-import { HollwareError } from '@hollware/core'
+import { HollwareError, newId } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
-import type { ContentStore } from '../../src/ports.ts'
+import { membersOf } from '../../src/auth/members.ts'
+import type { Principal } from '../../src/auth/types.ts'
+import type { ContentStore, RunDeclaration } from '../../src/ports.ts'
 import { previewGrantsOf } from '../../src/preview/grants.ts'
 import { routed } from '../support/store.ts'
 import { newHelp } from './help.ts'
-import { agent, warmUpComark } from './support.ts'
+import { agent, ALL_SCOPES, warmUpComark } from './support.ts'
 import { START } from './world.ts'
 
 vi.setConfig({ testTimeout: 120_000 })
@@ -51,6 +53,10 @@ describe('receipts of the operations that change a site', () => {
         state: 'succeeded',
         outcome: 'saved',
         actor: world.tenant.userId,
+        agent: null,
+        onBehalfOf: null,
+        run: null,
+        parent: null,
         createdAt: START,
         updatedAt: START,
         answer: JSON.parse(JSON.stringify(answer)),
@@ -347,6 +353,7 @@ describe('receipts of the operations that change a site', () => {
       name: 'rollback_release',
       argsHash: 'h',
       actor: { kind: 'user', userId: world.tenant.userId, tokenId: null, meta: null },
+      identity: { run: null, parent: null, onBehalfOf: null, agent: null },
       at: START,
       state: 'refused',
       outcome: 'conflict',
@@ -421,5 +428,158 @@ describe('receipts of the operations that change a site', () => {
     await world.operator.listEntries({ collection: 'help', locale: 'es' })
 
     expect(await rows(world.tenant.key, 'SELECT id FROM operations WHERE site_id = ?1')).toEqual([])
+  })
+})
+
+describe('the run of an operation', () => {
+  const declared = (over: Partial<RunDeclaration>): RunDeclaration => ({
+    run: null,
+    parent: null,
+    onBehalfOf: null,
+    ...over,
+  })
+
+  async function agentMember(site: string): Promise<string> {
+    const userId = newId('usr')
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO users (id, name, role, kind, created_at, updated_at) VALUES (?1, 'Executor', 'editor', 'agent', ?2, ?2)",
+      ).bind(userId, START),
+      env.DB.prepare(
+        "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, 'author', ?4, ?4)",
+      ).bind(newId('mbr'), site, userId, START),
+    ])
+    return userId
+  }
+
+  it('keeps the run, parent and person its client declared and the agent it ran as, which list_operations filters by run', async () => {
+    const world = await newHelp('run-kept')
+    const members = membersOf(env.DB)
+    const first = await world.operator.createDraft(draft('pagos'))
+    const parent = first.receipt?.id ?? ''
+    const inRun = agent(
+      world.context({
+        receipts: true,
+        members,
+        run: declared({ run: 'campana-verano', parent, onBehalfOf: world.tenant.userId }),
+      }),
+    )
+    const elsewhere = agent(
+      world.context({ receipts: true, members, run: declared({ run: 'otra' }) }),
+    )
+
+    const second = await inRun.createDraft(draft('envios'))
+    await elsewhere.createDraft(draft('cambios'))
+    const third = await inRun.createDraft(draft('devoluciones'))
+    const stale = await inRun.updateDraft({
+      id: third.entry?.id ?? '',
+      version: 9,
+      markdown: markdown('devoluciones'),
+    })
+    const listed = await world.operator.listOperations({ run: 'campana-verano' })
+    const identities = await Promise.all(
+      [second, stale].map(
+        async ({ receipt }) =>
+          (await world.operator.getOperation({ id: receipt?.id ?? '' })).operation,
+      ),
+    )
+
+    expect(stale.outcome).toBe('conflict')
+    expect(identities).toEqual(
+      [second, stale].map(() =>
+        expect.objectContaining({
+          actor: world.tenant.userId,
+          agent: world.tenant.tokenId,
+          onBehalfOf: world.tenant.userId,
+          run: 'campana-verano',
+          parent,
+        }),
+      ),
+    )
+    expect(listed.operations.map((operation) => operation.id)).toEqual([
+      stale.receipt?.id,
+      third.receipt?.id,
+      second.receipt?.id,
+    ])
+    expect((await world.operator.getOperation({ id: parent })).operation).toMatchObject({
+      agent: null,
+      onBehalfOf: null,
+      run: null,
+      parent: null,
+    })
+  })
+
+  it('names as its agent the agent of a grant and the app a person allowed, and none for the person of the admin', async () => {
+    const world = await newHelp('run-agents')
+    const as = (principal: Principal) => agent(world.context({ principal, receipts: true }))
+    const site = world.tenant.key
+    const userId = world.tenant.userId
+
+    await as({
+      kind: 'token',
+      userId,
+      tokenId: 'agt_01M9PRVZEPNMS2XMNAQMBC5N60',
+      site,
+      scopes: ALL_SCOPES,
+      agent: { name: 'translator', review: null },
+    }).createDraft(draft('traducida'))
+    await as({
+      kind: 'oauth',
+      userId,
+      clientId: 'https://claude.example/oauth/client.json',
+      site,
+      scopes: ALL_SCOPES,
+    }).createDraft(draft('permitida'))
+    await world.operator.createDraft(draft('admin'))
+
+    expect(
+      (await world.operator.listOperations({})).operations.map((operation) => operation.agent),
+    ).toEqual([null, 'https://claude.example/oauth/client.json', 'translator'])
+  })
+
+  it('refuses a parent of another site, and on behalf of an agent, of no member or unchecked, and writes nothing', async () => {
+    const world = await newHelp('run-refused')
+    const other = await newHelp('run-other')
+    const members = membersOf(env.DB)
+    const foreign = (await other.operator.createDraft(draft('ajena'))).receipt?.id ?? ''
+    const executor = await agentMember(world.tenant.key)
+    const outsider = (await newHelp('run-outsider')).tenant.userId
+    const attempt = (run: RunDeclaration, checked = true) =>
+      agent(
+        world.context({
+          principal: world.person,
+          receipts: true,
+          run,
+          ...(checked ? { members } : {}),
+        }),
+      )
+        .createDraft(draft('pagos', 'intento'))
+        .then(
+          () => null,
+          (error: unknown) => error,
+        )
+
+    const answers = [
+      await attempt(declared({ parent: foreign })),
+      await attempt(declared({ onBehalfOf: executor })),
+      await attempt(declared({ onBehalfOf: outsider })),
+      await attempt(declared({ onBehalfOf: world.tenant.userId }), false),
+    ]
+
+    expect(answers).toEqual([
+      expect.objectContaining({
+        code: 'invalid_input',
+        message: `The parent operation ${foreign} is no operation of this site.`,
+      }),
+      ...[executor, outsider, world.tenant.userId].map((id) =>
+        expect.objectContaining({
+          code: 'invalid_input',
+          message: `${id} is no person among the members of this site: a change is made on behalf of one.`,
+        }),
+      ),
+    ])
+    expect(await rows(world.tenant.key, 'SELECT id FROM operations WHERE site_id = ?1')).toEqual([])
+    expect(await rows(world.tenant.key, 'SELECT id FROM entries WHERE site_id = ?1')).toEqual([])
+    expect(await attempt(declared({ onBehalfOf: world.tenant.userId }))).toBeNull()
   })
 })

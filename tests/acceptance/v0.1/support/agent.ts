@@ -55,8 +55,16 @@ export async function connectAgent(url: string, token: string, options: AgentOpt
   return {
     questions,
     protocolVersion: () => client.getNegotiatedProtocolVersion(),
-    async call(name: string, args: Record<string, unknown>): Promise<ToolAnswer> {
-      const result = await client.callTool({ name, arguments: args })
+    async call(
+      name: string,
+      args: Record<string, unknown>,
+      meta?: Record<string, unknown>,
+    ): Promise<ToolAnswer> {
+      const result = await client.callTool({
+        name,
+        arguments: args,
+        ...(meta === undefined ? {} : { _meta: meta }),
+      })
       return { isError: result.isError === true, output: outputOf(result) }
     },
     close: () => client.close(),

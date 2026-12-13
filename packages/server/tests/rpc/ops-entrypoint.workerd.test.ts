@@ -165,6 +165,33 @@ describe('the HollwareOps class', () => {
     expect(anonymous.status).toBe(401)
     expect(anonymous.headers.get('www-authenticate')).toBe('Bearer realm="hollware"')
   })
+
+  it('carries the run, parent and person of its options to the operation, and refuses them when not valid', async () => {
+    const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const worker = boot()
+    const ops = await opsOf(worker)
+    const parent = 'opn_01M9PRVZEPNMS2XMNAQMBC5N60'
+
+    await ops.ops('get_entry', INPUTS.get_entry, {
+      token: seeded.token,
+      run: 'nightly',
+      parent,
+      onBehalfOf: seeded.userId,
+    })
+    const refused = await failure(
+      ops.ops('get_entry', INPUTS.get_entry, { token: seeded.token, onBehalfOf: 'olga' }),
+    )
+
+    expect(onlyCall(worker.seen).context.run).toEqual({
+      run: 'nightly',
+      parent,
+      onBehalfOf: seeded.userId,
+    })
+    expect(refused).toMatchObject({
+      code: 'invalid_input',
+      message: expect.stringMatching(/^The run declared in the options is not valid: onBehalfOf: /),
+    })
+  })
 })
 
 function fromCaller<Shape>(value: unknown): Shape {

@@ -7,7 +7,9 @@ import type {
   Clock,
   ContentStore,
   Media,
+  Members,
   PreviewGrants,
+  RunDeclaration,
   Semantic,
   Structure,
   View,
@@ -55,6 +57,10 @@ export interface OperationContext {
    * gateway and HollwareOps; absent where an adapter is tested without a site.
    */
   readonly receipts?: boolean
+  /** The run, parent operation and person a client declared for this call; absent when it declared none. */
+  readonly run?: RunDeclaration
+  /** Who the members of the sites are, so a change made for a person checks that they are one. */
+  readonly members?: Members
 }
 
 /** The handler of one operation: its parsed input in, its output out. */

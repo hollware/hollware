@@ -2,7 +2,7 @@ import { getTableName, is } from 'drizzle-orm'
 import { SQLiteTable } from 'drizzle-orm/sqlite-core'
 
 import * as schema from '../../src/db/schema.ts'
-import * as siteSchema from '../../src/db/site-schema.ts'
+import * as siteSchema from '../../src/db/site-tables.ts'
 
 const namesOf = (module: Record<string, unknown>) =>
   Object.values(module)

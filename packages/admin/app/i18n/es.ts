@@ -1352,6 +1352,10 @@ export const es: Messages = {
         'Cada cambio hecho por MCP, el admin o un binding deja un recibo por 90 días: un reintento con su clave lo responde de nuevo.',
       empty: 'Aún no hay operaciones.',
       key: 'Clave',
+      run: 'Ejecución',
+      onBehalfOf: 'En nombre de',
+      agent: 'Agente',
+      parent: 'Viene de',
       answer: 'Respuesta',
       states: {
         running: 'en curso',

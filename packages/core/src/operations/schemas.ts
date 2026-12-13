@@ -488,6 +488,11 @@ export const operationReceipt = z
   .describe('The receipt the site keeps of this change, which get_operation reads.')
   .optional()
 
+export const runId = z
+  .string()
+  .regex(/^\w[\w.:-]{0,127}$/)
+  .describe('A run, as its client named it: up to 128 letters, digits and . _ : -.')
+
 export const operationSummary = z.object({
   id: operationId,
   key: z.string(),
@@ -502,6 +507,13 @@ export const operationSummary = z.object({
     .nullable()
     .describe('The outcome it answered, or the code of its error; null while running.'),
   actor: z.string().describe('The user who ran it, or whose token or app their agent used.'),
+  agent: z
+    .string()
+    .nullable()
+    .describe("The agent of the site, token or app that ran it; null for the admin's person."),
+  onBehalfOf: z.string().nullable().describe('The person it was run for, as its client declared.'),
+  run: z.string().nullable().describe('The run its client declared it part of.'),
+  parent: z.string().nullable().describe('The operation its client declared it came from.'),
   createdAt: z.string(),
   updatedAt: z.string(),
 })

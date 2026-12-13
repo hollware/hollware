@@ -1321,6 +1321,10 @@ export const en = {
         'Every change made through MCP, the admin or a binding leaves a receipt for 90 days: a retry with its key answers it again.',
       empty: 'No operation yet.',
       key: 'Key',
+      run: 'Run',
+      onBehalfOf: 'On behalf of',
+      agent: 'Agent',
+      parent: 'Came from',
       answer: 'Answer',
       states: {
         running: 'running',

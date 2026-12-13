@@ -25,12 +25,30 @@ export type CandidateView = { readonly changeset: string } | { readonly entry: s
  */
 export type View = 'head' | 'published' | CandidateView
 
+/** What a client declares of the run an operation is part of: each `null` when it says nothing. */
+export interface RunDeclaration {
+  readonly run: string | null
+  readonly parent: string | null
+  readonly onBehalfOf: string | null
+}
+
+/** Who ran an operation and for whom: what its client declared, and the agent its principal is. */
+export interface RunIdentity extends RunDeclaration {
+  readonly agent: string | null
+}
+
+/** Whether a user is a person, not an agent, among the members of a site. */
+export interface Members {
+  isPerson(site: string, userId: string): Promise<boolean>
+}
+
 export interface OperationStamp {
   readonly id: string
   readonly key: string
   readonly name: string
   readonly argsHash: string
   readonly actor: Actor
+  readonly identity: RunIdentity
   readonly at: string
 }
 
@@ -50,6 +68,7 @@ export interface OperationRecord {
   readonly state: OperationState
   readonly outcome: string | null
   readonly actorUserId: string
+  readonly identity: RunIdentity
   readonly createdAt: string
   readonly updatedAt: string
 }
@@ -726,10 +745,15 @@ export interface ContentStore {
     site: string,
     ref: { readonly id: string } | { readonly key: string },
   ): Promise<StoredOperation | null>
-  /** A page of the receipts, newest first, after the cursor (the id of the last one) and of one name. */
+  /** A page of the receipts, newest first, after the cursor (the id of the last one), of one name and run. */
   listOperations(
     site: string,
-    query: { readonly limit: number; readonly cursor: string | null; readonly name: string | null },
+    query: {
+      readonly limit: number
+      readonly cursor: string | null
+      readonly name: string | null
+      readonly run: string | null
+    },
   ): Promise<OperationRecord[]>
   /**
    * Writes what an operation answered on its receipt, which it inserts when no write did; it

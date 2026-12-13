@@ -10,6 +10,10 @@ function summaryOf(record: OperationRecord) {
     state: record.state,
     outcome: record.outcome,
     actor: record.actorUserId,
+    agent: record.identity.agent,
+    onBehalfOf: record.identity.onBehalfOf,
+    run: record.identity.run,
+    parent: record.identity.parent,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   }
@@ -39,6 +43,7 @@ export const listOperations: OperationHandler<'list_operations'> = async (input,
     limit: input.limit + 1,
     cursor: input.cursor ?? null,
     name: input.name ?? null,
+    run: input.run ?? null,
   })
   const page = rows.slice(0, input.limit)
   const last = page.at(-1)

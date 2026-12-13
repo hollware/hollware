@@ -19,6 +19,8 @@ const columns = computed<TableColumn<Row>[]>(() => [
   { accessorKey: 'createdAt', header: m.value.activity.columns.when },
   { id: 'who', header: m.value.activity.columns.who },
   { accessorKey: 'name', header: m.value.activity.columns.action },
+  { id: 'run', header: m.value.activity.operations.run },
+  { id: 'onBehalfOf', header: m.value.activity.operations.onBehalfOf },
   { id: 'state', header: m.value.activity.columns.outcome },
   { id: 'detail', header: '' },
 ])
@@ -62,6 +64,7 @@ const stateColor = {
 const actionLabel = (name: string) =>
   (m.value.activity.actions as Record<string, string>)[name] ?? name
 const json = (value: unknown) => JSON.stringify(value, null, 2)
+const nameOf = (id: string) => props.names.get(id) ?? id
 </script>
 
 <template>
@@ -78,10 +81,19 @@ const json = (value: unknown) => JSON.stringify(value, null, 2)
         <span class="whitespace-nowrap">{{ formatDateTime(row.original.createdAt) }}</span>
       </template>
       <template #who-cell="{ row }">
-        {{ props.names.get(row.original.actor) ?? row.original.actor }}
+        {{ nameOf(row.original.actor) }}
+        <span v-if="row.original.agent !== null" class="block text-xs break-all text-muted">
+          {{ m.activity.via(row.original.agent) }}
+        </span>
       </template>
       <template #name-cell="{ row }">
         {{ actionLabel(row.original.name) }}
+      </template>
+      <template #run-cell="{ row }">
+        <span class="font-mono text-xs break-all">{{ row.original.run ?? '' }}</span>
+      </template>
+      <template #onBehalfOf-cell="{ row }">
+        {{ row.original.onBehalfOf === null ? '' : nameOf(row.original.onBehalfOf) }}
       </template>
       <template #state-cell="{ row }">
         <UBadge
@@ -121,6 +133,24 @@ const json = (value: unknown) => JSON.stringify(value, null, 2)
           <div>
             <dt class="font-semibold">{{ m.activity.operations.key }}</dt>
             <dd class="font-mono text-xs break-all">{{ detail.key }}</dd>
+          </div>
+          <div>
+            <dt class="font-semibold">{{ m.activity.operations.run }}</dt>
+            <dd class="font-mono text-xs break-all">{{ detail.run ?? m.activity.none }}</dd>
+          </div>
+          <div>
+            <dt class="font-semibold">{{ m.activity.operations.parent }}</dt>
+            <dd class="font-mono text-xs break-all">{{ detail.parent ?? m.activity.none }}</dd>
+          </div>
+          <div>
+            <dt class="font-semibold">{{ m.activity.operations.agent }}</dt>
+            <dd class="break-all">{{ detail.agent ?? m.activity.none }}</dd>
+          </div>
+          <div>
+            <dt class="font-semibold">{{ m.activity.operations.onBehalfOf }}</dt>
+            <dd>
+              {{ detail.onBehalfOf === null ? m.activity.none : nameOf(detail.onBehalfOf) }}
+            </dd>
           </div>
           <div>
             <dt class="font-semibold">{{ m.activity.operations.answer }}</dt>

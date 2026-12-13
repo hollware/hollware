@@ -56,7 +56,7 @@ import type { Principal } from '../../src/auth/types.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
-import type { Clock, ContentStore, View } from '../../src/ports.ts'
+import type { Clock, ContentStore, Members, RunDeclaration, View } from '../../src/ports.ts'
 import { seedOwner, siteKey } from '../db/support.ts'
 
 export const NO_ENTRY = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
@@ -204,6 +204,8 @@ export interface ContextOptions {
   readonly client?: Readonly<Record<string, unknown>> | null
   readonly requestId?: string
   readonly receipts?: boolean
+  readonly run?: RunDeclaration
+  readonly members?: Members
 }
 
 export function contextFor(
@@ -226,6 +228,8 @@ export function contextFor(
     client: options.client ?? null,
     requestId: options.requestId ?? 'req_test_1',
     ...(options.receipts === undefined ? {} : { receipts: options.receipts }),
+    ...(options.run === undefined ? {} : { run: options.run }),
+    ...(options.members === undefined ? {} : { members: options.members }),
   }
 }
 

@@ -35,6 +35,9 @@ const TRACES = {
   jobs: 'SELECT count(*) FROM activation_jobs WHERE site_id = ?1 AND actor_user_id = ?2',
   operations: 'SELECT count(*) FROM operations WHERE site_id = ?1 AND actor_user_id = ?2',
   answers: 'SELECT count(*) FROM operations WHERE site_id = ?1 AND instr(result, ?2) > 0',
+  agents:
+    'SELECT count(*) FROM operations WHERE site_id = ?1 AND actor_user_id = ?2 AND agent_id IS NOT NULL',
+  behalf: 'SELECT count(*) FROM operations WHERE site_id = ?1 AND on_behalf_of = ?2',
   tokens: 'SELECT count(*) FROM tokens WHERE site_id = ?1 AND user_id = ?2',
   invitations: 'SELECT count(*) FROM invitations WHERE site_id = ?1 AND user_id = ?2',
 }
@@ -235,6 +238,18 @@ describe('the anonymization of a former member', () => {
           VALUES (?1, ?2, ?1, 'publish', 'h', 'succeeded', 'published', json_object('actor', ?3), 'user', ?4, ?5, ?5)`,
         )
         .bind(newId('opn'), site, ana.userId, owner, NOW),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind, actor_user_id, actor_token_id, agent_id, created_at, updated_at)
+          VALUES (?1, ?2, ?1, 'create_draft', 'h', 'succeeded', 'saved', '{}', 'token', ?3, 'tok_ana', 'tok_ana', ?4, ?4)`,
+        )
+        .bind(newId('opn'), site, ana.userId, NOW),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind, actor_user_id, actor_token_id, agent_id, on_behalf_of, created_at, updated_at)
+          VALUES (?1, ?2, ?1, 'update_draft', 'h', 'succeeded', 'saved', '{}', 'token', ?3, 'tok_owner', 'translator', ?4, ?5, ?5)`,
+        )
+        .bind(newId('opn'), site, owner, ana.userId, NOW),
     ])
     const markdown = () =>
       routed(env.DB, site)
@@ -292,8 +307,10 @@ describe('the anonymization of a former member', () => {
       purges: 1,
       releases: 1,
       jobs: 1,
-      operations: 1,
+      operations: 2,
       answers: 1,
+      agents: 1,
+      behalf: 1,
       tokens: 1,
       invitations: 1,
     })
@@ -312,6 +329,7 @@ describe('the anonymization of a former member', () => {
       ...before,
       named: 1,
       answers: 0,
+      agents: 0,
       tokens: 0,
       invitations: 0,
     })
@@ -325,6 +343,19 @@ describe('the anonymization of a former member', () => {
           .all()
       ).results,
     ).toEqual([{ state: 'cancelled', actor_token_id: null, actor_meta: null }])
+    expect(
+      (
+        await routed(env.DB, site)
+          .prepare(
+            "SELECT name, agent_id, on_behalf_of FROM operations WHERE site_id = ?1 AND name IN ('create_draft', 'update_draft') ORDER BY name",
+          )
+          .bind(site)
+          .all()
+      ).results,
+    ).toEqual([
+      { name: 'create_draft', agent_id: null, on_behalf_of: null },
+      { name: 'update_draft', agent_id: 'translator', on_behalf_of: FORMER_PERSON },
+    ])
     expect((await markdown()).results).toEqual(
       written.map((text) => ({
         markdown: text,

@@ -1,5 +1,5 @@
 import { canonicalJson, HollwareError, newId, type Operation } from '@hollware/core'
-import type { OperationStamp, SettledOperation, StoredOperation } from '../ports.ts'
+import type { OperationStamp, RunIdentity, SettledOperation, StoredOperation } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import type { OperationContext } from './types.ts'
 
@@ -70,6 +70,33 @@ function failureOf(error: unknown): Omit<SettledOperation, keyof OperationStamp>
   return { state: 'failed', outcome: 'internal', result: { code: 'internal' } }
 }
 
+function agentOf(context: OperationContext): string | null {
+  const { principal } = context
+  if (principal.kind === 'token') return principal.agent?.name ?? principal.tokenId
+  if (principal.kind === 'oauth' && principal.person === undefined) return principal.clientId
+  return null
+}
+
+async function identityOf(context: OperationContext): Promise<RunIdentity> {
+  const { run = null, parent = null, onBehalfOf = null } = context.run ?? {}
+  const site = context.site.key
+  if (parent !== null && (await context.store.findOperation(site, { id: parent })) === null) {
+    throw new HollwareError(
+      'invalid_input',
+      `The parent operation ${parent} is no operation of this site.`,
+      'Declare as parent the id of an operation of this site, as its receipt gave it, or none.',
+    )
+  }
+  if (onBehalfOf !== null && (await context.members?.isPerson(site, onBehalfOf)) !== true) {
+    throw new HollwareError(
+      'invalid_input',
+      `${onBehalfOf} is no person among the members of this site: a change is made on behalf of one.`,
+      'Declare onBehalfOf as the id of a person who is a member of the site, or none.',
+    )
+  }
+  return { run, parent, onBehalfOf, agent: agentOf(context) }
+}
+
 export async function withReceipt(
   spec: Operation,
   input: Readonly<Record<string, unknown>>,
@@ -84,6 +111,7 @@ export async function withReceipt(
     name: spec.name,
     argsHash: await hashOf(spec.name, input),
     actor: actorOf(context),
+    identity: await identityOf(context),
     at: context.clock.now().toISOString(),
   }
   const site = context.site.key

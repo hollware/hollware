@@ -2,7 +2,7 @@ import { is } from 'drizzle-orm'
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { describe, expect, it } from 'vite-plus/test'
 import * as schema from '../../packages/server/src/db/schema.ts'
-import * as siteSchema from '../../packages/server/src/db/site-schema.ts'
+import * as siteSchema from '../../packages/server/src/db/site-tables.ts'
 import {
   exceptionValues,
   TABLES_WITHOUT_SHARED_COLUMNS,

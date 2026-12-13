@@ -13,10 +13,18 @@ afterEach(() => {
 
 const LATER = '2026-11-11T12:00:00.000Z'
 
-function post(worker: ReturnType<typeof boot>, name: string, body: unknown, token?: string) {
+const PARENT = 'opn_01M9PRVZEPNMS2XMNAQMBC5N60'
+
+function post(
+  worker: ReturnType<typeof boot>,
+  name: string,
+  body: unknown,
+  token?: string,
+  headers: Record<string, string> = {},
+) {
   return worker.send(`/v1/ops/${name}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
     ...(token === undefined ? {} : { token }),
   })
@@ -147,5 +155,75 @@ describe('POST /v1/ops/{name}', () => {
 
     expect(response.status).toBe(401)
     expect(worker.seen).toEqual([])
+  })
+
+  it('carries the run, parent and person of its headers to the operation', async () => {
+    const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const worker = boot()
+
+    const response = await post(worker, 'get_entry', INPUTS.get_entry, seeded.token, {
+      'hollware-run': 'nightly',
+      'hollware-parent-operation': PARENT,
+      'hollware-on-behalf-of': seeded.userId,
+    })
+
+    expect(response.status).toBe(200)
+    expect(onlyCall(worker.seen).context.run).toEqual({
+      run: 'nightly',
+      parent: PARENT,
+      onBehalfOf: seeded.userId,
+    })
+  })
+
+  it('refuses a run of its headers that is not valid with 400 invalid_input, and runs nothing', async () => {
+    const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const worker = boot()
+
+    const response = await post(worker, 'get_entry', INPUTS.get_entry, seeded.token, {
+      'hollware-parent-operation': 'rev_01M9PRVZEPNMS2XMNAQMBC5N60',
+    })
+
+    expect(await wire(response)).toMatchObject({
+      status: 400,
+      body: {
+        code: 'invalid_input',
+        message: expect.stringMatching(/^The run declared in the headers is not valid: parent: /),
+      },
+    })
+    expect(worker.seen).toEqual([])
+  })
+
+  it('keeps on the receipt of a change the run of its headers, and refuses one on behalf of no person of the site', async () => {
+    const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const worker = boot({ handlers })
+    await worker.ready()
+    const draft = (slug: string) => ({ ...INPUTS.create_draft, slug })
+
+    const saved = await wire(
+      await post(worker, 'create_draft', draft('run-of-headers'), seeded.token, {
+        'hollware-run': 'run-of-headers',
+        'hollware-on-behalf-of': seeded.userId,
+      }),
+    )
+    const refused = await wire(
+      await post(worker, 'create_draft', draft('on-behalf-of-nobody'), seeded.token, {
+        'hollware-run': 'run-of-headers',
+        'hollware-on-behalf-of': 'usr_01M9PRVZEPNMS2XMNAQMBC5N60',
+      }),
+    )
+    const listed = await wire(
+      await post(worker, 'list_operations', { run: 'run-of-headers' }, seeded.token),
+    )
+
+    expect(saved.status).toBe(200)
+    expect(refused).toMatchObject({ status: 400, body: { code: 'invalid_input' } })
+    expect(Reflect.get(Object(listed.body), 'operations')).toEqual([
+      expect.objectContaining({
+        name: 'create_draft',
+        run: 'run-of-headers',
+        onBehalfOf: seeded.userId,
+        agent: seeded.tokenId,
+      }),
+    ])
   })
 })
