@@ -50,6 +50,17 @@ onBeforeUnmount(() => {
   view?.destroy()
 })
 
+function reveal(offset: number) {
+  if (view === null) return
+  view.dispatch({
+    selection: { anchor: offset },
+    effects: EditorView.scrollIntoView(offset, { y: 'start' }),
+  })
+  view.focus()
+}
+
+defineExpose({ reveal })
+
 watch(
   () => props.modelValue,
   (text) => {

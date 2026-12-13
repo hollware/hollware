@@ -6,16 +6,23 @@ import { computed, ref, toRaw, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import RuleEditor from '../components/RuleEditor.vue'
 import StructureDialogs from '../components/StructureDialogs.vue'
-import { AUTOMATIC_KINDS, collectionDefinitionData } from '@hollware/core'
+import { AUTOMATIC_KINDS, collectionDefinitionData, REFERENCE_KEYS } from '@hollware/core'
 import type { Output } from '../lib/api.ts'
 import { cleanParams } from '../lib/params.ts'
 import {
   automaticChoices,
   automaticOf,
+  bodyData,
+  bodySettings,
   fieldsFromSchema,
+  indexable,
+  mergeChoices,
   newField,
   problemsOf,
+  referable,
   schemaFromFields,
+  type BodySettings,
+  type BuilderField,
   type BuilderKind,
   type BuilderSchema,
 } from '../lib/schema-builder.ts'
@@ -39,6 +46,7 @@ const builder = ref<BuilderSchema | null>(null)
 const collection = ref<Collection | null>(null)
 const components = ref('')
 const removeOpen = ref(false)
+const opened = ref(new Set<BuilderField>())
 
 const KIND_ORDER: readonly BuilderKind[] = [
   'text',
@@ -119,6 +127,35 @@ function setAutomatic(key: string, value: string) {
   const { [key]: _gone, ...rest } = current.automaticFields
   const kind = AUTOMATIC_KINDS.find((one) => one === value)
   current.automaticFields = kind === undefined ? rest : { ...rest, [key]: kind }
+}
+
+function toggleSettings(field: BuilderField) {
+  if (opened.value.has(field)) opened.value.delete(field)
+  else opened.value.add(field)
+}
+
+function mergeItems(field: BuilderField) {
+  return mergeChoices(field.kind, field.settings.merge).map((rule) => ({
+    label: m.value.collection.mergeRules[rule],
+    value: rule,
+  }))
+}
+
+const collectionNames = computed(() => Object.keys(structure.value?.definition.collections ?? {}))
+const REFERENCE_ITEMS = computed(() =>
+  REFERENCE_KEYS.map((key) => ({ label: m.value.collection.referenceKeys[key], value: key })),
+)
+
+function setReference(field: BuilderField, value: string) {
+  field.settings.reference =
+    value === NONE.value ? null : { collection: value, by: field.settings.reference?.by ?? 'slug' }
+}
+
+const LEVELS: readonly number[] = [1, 2, 3, 4, 5, 6]
+const body = computed(() => bodySettings(collection.value?.body ?? null))
+
+function setBody(next: Partial<BodySettings>) {
+  if (collection.value !== null) collection.value.body = bodyData({ ...body.value, ...next })
 }
 
 function addRule() {
@@ -281,6 +318,54 @@ async function remove() {
               >
                 <UInputTags v-model="field.options" class="w-full" />
               </UFormField>
+              <div class="sm:col-span-2">
+                <UButton
+                  :label="m.collection.settings(field.key)"
+                  :icon="opened.has(field) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                  color="neutral"
+                  variant="ghost"
+                  size="sm"
+                  :aria-expanded="opened.has(field)"
+                  @click="toggleSettings(field)"
+                />
+                <div v-if="opened.has(field)" class="mt-3 grid gap-3 sm:grid-cols-2">
+                  <UFormField :label="m.collection.merge" :help="m.collection.mergeHelp">
+                    <USelect
+                      v-model="field.settings.merge"
+                      :items="mergeItems(field)"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField
+                    v-if="referable(field.kind) || field.settings.reference !== null"
+                    :label="m.collection.reference"
+                    :help="m.collection.referenceHelp"
+                  >
+                    <USelect
+                      :model-value="field.settings.reference?.collection ?? NONE"
+                      :items="[NONE, ...collectionNames]"
+                      class="w-full"
+                      @update:model-value="setReference(field, String($event))"
+                    />
+                  </UFormField>
+                  <UFormField
+                    v-if="field.settings.reference !== null"
+                    :label="m.collection.referenceBy"
+                  >
+                    <USelect
+                      v-model="field.settings.reference.by"
+                      :items="REFERENCE_ITEMS"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField
+                    v-if="indexable(field.kind) || field.settings.index"
+                    :help="m.collection.indexHelp"
+                  >
+                    <USwitch v-model="field.settings.index" :label="m.collection.index" />
+                  </UFormField>
+                </div>
+              </div>
             </div>
             <div class="space-y-3">
               <UFormField :label="m.collection.kind">
@@ -412,6 +497,33 @@ async function remove() {
               :max="10"
               class="w-full"
               @update:model-value="collection.nesting = { maxDepth: Number($event ?? 3) }"
+            />
+          </UFormField>
+        </div>
+      </section>
+
+      <section aria-labelledby="body-sections" class="space-y-3">
+        <h2 id="body-sections" class="font-semibold">{{ m.collection.body }}</h2>
+        <p class="text-sm text-muted">{{ m.collection.bodyNote }}</p>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <UFormField :label="m.collection.split" :help="m.collection.splitHelp">
+            <USelect
+              :model-value="body.split"
+              :items="
+                LEVELS.map((level) => ({ label: m.collection.headingLevel(level), value: level }))
+              "
+              class="w-full"
+              @update:model-value="setBody({ split: Number($event) })"
+            />
+          </UFormField>
+          <UFormField
+            :label="m.collection.requiredHeadings"
+            :help="m.collection.requiredHeadingsHelp"
+          >
+            <UInputTags
+              :model-value="[...body.required]"
+              class="w-full"
+              @update:model-value="setBody({ required: $event.map(String) })"
             />
           </UFormField>
         </div>

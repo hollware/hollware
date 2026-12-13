@@ -2,7 +2,8 @@
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useQuery } from '@pinia/colada'
 import { defineShortcuts, useToast } from '@nuxt/ui/composables'
-import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
+import { DEFAULT_SECTION_SPLIT } from '@hollware/core'
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch, watchEffect } from 'vue'
 import {
   onBeforeRouteLeave,
   onBeforeRouteUpdate,
@@ -16,6 +17,7 @@ import MarkdownEditor from '../components/MarkdownEditor.vue'
 import DiffView from '../components/DiffView.vue'
 import PreviewPane from '../components/PreviewPane.vue'
 import RevisionHistory from '../components/RevisionHistory.vue'
+import SectionOutline from '../components/SectionOutline.vue'
 import SourceChanges from '../components/SourceChanges.vue'
 import TranslationPane from '../components/TranslationPane.vue'
 import VerdictList from '../components/VerdictList.vue'
@@ -43,7 +45,8 @@ import { api } from '../lib/session.ts'
 import { pageUrl } from '../lib/site.ts'
 import { kindOf } from '../lib/singleton.ts'
 import { translationsOf } from '../lib/translations.ts'
-import { changeOf, sendChange, type Change } from '../lib/units.ts'
+import { headingIndex, moveAnchor } from '../lib/outline.ts'
+import { changeOf, headingOffsets, sendChange, type Change } from '../lib/units.ts'
 import { openPreview } from '../lib/site-preview.ts'
 import { useNarrow } from '../lib/narrow.ts'
 import { usePageTitle } from '../lib/title.ts'
@@ -165,11 +168,16 @@ const publishAt = ref('')
 let pendingAt: string | undefined
 
 const source = computed(() => lossy.value || route.query['view'] === 'markdown')
-const panel = computed(() => (route.query['panel'] === 'history' ? 'history' : 'properties'))
+type Panel = 'properties' | 'history' | 'sections'
+const panel = computed<Panel>(() =>
+  route.query['panel'] === 'history' || route.query['panel'] === 'sections'
+    ? route.query['panel']
+    : 'properties',
+)
 const narrow = useNarrow()
 const panelOpen = computed(() =>
   narrow.value
-    ? route.query['panel'] === 'properties' || route.query['panel'] === 'history'
+    ? ['properties', 'history', 'sections'].includes(String(route.query['panel']))
     : route.query['panel'] !== 'none',
 )
 
@@ -289,6 +297,7 @@ async function show(read: Output<'get_entry'>) {
   }
   missing.value = false
   lossy.value = false
+  if (shown !== read.entry.id) staleSections.value = null
   shown = read.entry.id
   entry.value = read.entry
   related.value = read.related ?? []
@@ -972,10 +981,102 @@ function togglePane(next: Pane, other?: string) {
   setPane(same ? null : next, same ? undefined : other)
 }
 
-function showPanel(next: 'properties' | 'history') {
+function showPanel(next: Panel) {
   const closing = panelOpen.value && panel.value === next
   if (narrow.value) setQuery('panel', closing ? null : next)
-  else setQuery('panel', closing ? 'none' : next === 'history' ? 'history' : null)
+  else setQuery('panel', closing ? 'none' : next === 'properties' ? null : next)
+}
+
+const split = computed(
+  () =>
+    structureQuery.data.value?.definition.collections[props.collection]?.body?.split ??
+    DEFAULT_SECTION_SPLIT,
+)
+const editorHost = useTemplateRef<HTMLElement>('editorHost')
+const markdownEditor = useTemplateRef<{ reveal: (offset: number) => void }>('markdownEditor')
+const sectionBusy = ref(false)
+const staleSections = ref<readonly string[] | null>(null)
+const sectionNote = computed(() =>
+  !writable.value ? m.value.entry.readOnly : dirty.value ? m.value.entry.sections.saveFirst : null,
+)
+
+function goTo(index: number) {
+  const nth = headingIndex(entry.value?.sections ?? [], index)
+  if (narrow.value) setQuery('panel', null)
+  if (source.value) {
+    markdownEditor.value?.reveal(
+      nth === null ? 0 : (headingOffsets(text.value, split.value)[nth] ?? text.value.length),
+    )
+    return
+  }
+  const headings = [
+    ...(editorHost.value?.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6') ?? []),
+  ].filter((heading) => Number(heading.tagName.slice(1)) <= split.value)
+  const target = nth === null ? editorHost.value : headings[nth]
+  target?.scrollIntoView({ block: 'start' })
+}
+
+async function changeSection(run: (id: string) => Promise<Output<'move_section'>>, done: string) {
+  if (entry.value === null) return
+  sectionBusy.value = true
+  try {
+    const answer = await run(entry.value.id)
+    switch (answer.outcome) {
+      case 'saved':
+      case 'unchanged':
+        toast.add({ title: done, color: 'success' })
+        break
+      case 'conflict':
+        staleSections.value = answer.conflict?.stale ?? []
+        break
+      case 'refused':
+        verdict.value = answer.verdict ?? verdict.value
+        toast.add({
+          title: m.value.entry.sections.notChanged,
+          description: m.value.entry.seeContracts,
+          color: 'error',
+        })
+        break
+      case 'not_found':
+        missing.value = true
+        break
+    }
+  } catch (error) {
+    report(error, m.value.entry.sections.notChanged)
+  } finally {
+    sectionBusy.value = false
+  }
+}
+
+function moveSection(index: number, by: -1 | 1) {
+  const sections = entry.value?.sections ?? []
+  const section = sections[index]
+  const anchor = moveAnchor(sections, index, by)
+  if (section === undefined || anchor === null) return
+  void changeSection(
+    (id) =>
+      api.call('move_section', {
+        id,
+        section: section.id,
+        hash: section.hash,
+        after: anchor.after,
+      }),
+    m.value.entry.sections.moved,
+  )
+}
+
+function deleteSection(index: number) {
+  const section = entry.value?.sections?.[index]
+  if (section === undefined) return
+  void changeSection(
+    (id) => api.call('delete_section', { id, section: section.id, hash: section.hash }),
+    m.value.entry.sections.deleted,
+  )
+}
+
+async function reloadSections() {
+  staleSections.value = null
+  await load()
 }
 
 defineShortcuts({
@@ -1349,9 +1450,10 @@ const stateLabel = computed(
           class="field-sizing-content w-full resize-none ps-16 bg-transparent text-3xl leading-tight font-semibold text-highlighted outline-none placeholder:text-dimmed"
           @keydown.enter.prevent
         />
-        <div class="mt-4">
+        <div ref="editorHost" class="mt-4 scroll-mt-4">
           <MarkdownEditor
             v-if="source"
+            ref="markdownEditor"
             v-model="text"
             :diagnostics="diagnostics"
             :readonly="!writable"
@@ -1458,7 +1560,13 @@ const stateLabel = computed(
     v-if="entry !== null && panelOpen"
     id="entry-panel"
     role="complementary"
-    :aria-label="panel === 'history' ? m.entry.tabs.history : m.entry.properties"
+    :aria-label="
+      panel === 'history'
+        ? m.entry.tabs.history
+        : panel === 'sections'
+          ? m.entry.tabs.sections
+          : m.entry.properties
+    "
     :default-size="26"
     :min-size="20"
     :max-size="40"
@@ -1473,6 +1581,7 @@ const stateLabel = computed(
             :model-value="panel"
             :items="[
               { label: m.entry.properties, value: 'properties' },
+              { label: m.entry.tabs.sections, value: 'sections' },
               { label: m.entry.tabs.history, value: 'history' },
             ]"
             :content="false"
@@ -1480,7 +1589,14 @@ const stateLabel = computed(
             size="sm"
             @update:model-value="
               (value) =>
-                setQuery('panel', value === 'history' ? 'history' : narrow ? 'properties' : null)
+                setQuery(
+                  'panel',
+                  value === 'history' || value === 'sections'
+                    ? value
+                    : narrow
+                      ? 'properties'
+                      : null,
+                )
             "
           />
         </template>
@@ -1503,8 +1619,20 @@ const stateLabel = computed(
         :version="entry.version"
         :latest="saved"
         :dirty="dirty"
+        :split="split"
         @restored="load"
         @conflict="conflictOpen = true"
+      />
+      <SectionOutline
+        v-else-if="panel === 'sections'"
+        :sections="entry.sections"
+        :note="sectionNote"
+        :busy="sectionBusy"
+        :stale="staleSections"
+        @go-to="goTo"
+        @move="moveSection"
+        @remove="deleteSection"
+        @reload="reloadSections"
       />
       <template v-else>
         <dl class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-3 text-sm">
