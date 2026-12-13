@@ -23,14 +23,12 @@ export interface FieldReference {
 
 export interface FieldMeta {
   readonly merge?: MergeRule
-  readonly localized?: boolean
   readonly reference?: { readonly collection: string; readonly by?: ReferenceKey }
   readonly index?: boolean
 }
 
 export interface ResolvedFieldMeta {
   readonly merge: MergeRule
-  readonly localized: boolean
   readonly reference: FieldReference | null
   /** What `where` compares the field as, or `false` when the field is not indexed. */
   readonly index: IndexKind | false
@@ -53,8 +51,7 @@ export function hollware(meta: FieldMeta): { readonly [FIELD_META_KEY]: FieldMet
 
 export const DEFAULT_BODY: ResolvedBody = { split: DEFAULT_SECTION_SPLIT, required: [] }
 
-const META_FIX =
-  'Declare it with .meta(hollware({ merge, localized, reference, index })), or remove it.'
+const META_FIX = 'Declare it with .meta(hollware({ merge, reference, index })), or remove it.'
 const MERGE_FIX = `Set merge to ${MERGE_RULES.map((rule) => quote(rule)).join(', ')}.`
 const REFERENCE_FIX = 'Set reference to { collection: "authors", by: "slug" } or by: "id".'
 const BODY_FIX = 'Set body to { split: 2, required: ["Summary"] }, or remove it.'
@@ -130,7 +127,7 @@ function readMeta(
     problems.add(path, wrongType(raw, 'an object'), META_FIX)
   }
   for (const key of Object.keys(meta)) {
-    if (!['merge', 'localized', 'reference', 'index'].includes(key)) {
+    if (!['merge', 'reference', 'index'].includes(key)) {
       problems.add(keyPath(path, key), 'is not a field setting Hollware knows', META_FIX)
     }
   }
@@ -164,10 +161,6 @@ function readMeta(
   }
   return {
     merge,
-    localized:
-      meta['localized'] === undefined
-        ? true
-        : readFlag(keyPath(path, 'localized'), meta['localized'], problems),
     reference: readReference(keyPath(path, 'reference'), meta['reference'], types, items, problems),
     index: kind ?? false,
     automatic,

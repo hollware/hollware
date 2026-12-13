@@ -6,7 +6,7 @@ import { resolveConfig } from '../../src/config/resolve.ts'
 import { configWith, siteOf } from './support.ts'
 
 const posts = z.object({
-  title: z.string().meta(hollware({ merge: 'latest', localized: false, index: true })),
+  title: z.string().meta(hollware({ merge: 'latest', index: true })),
   tags: z.array(z.string()).meta(hollware({ merge: 'union', reference: { collection: 'tags' } })),
   author: z.string().meta(hollware({ reference: { collection: 'authors', by: 'id' } })),
   readingTime: z.number().optional(),
@@ -41,28 +41,24 @@ describe('the settings of each field', () => {
     expect(blog?.fields).toStrictEqual({
       title: {
         merge: 'latest',
-        localized: false,
         reference: null,
         index: 'string',
         automatic: false,
       },
       tags: {
         merge: 'union',
-        localized: true,
         reference: { collection: 'tags', by: 'slug' },
         index: false,
         automatic: false,
       },
       author: {
         merge: 'value',
-        localized: true,
         reference: { collection: 'authors', by: 'id' },
         index: false,
         automatic: false,
       },
       readingTime: {
         merge: 'value',
-        localized: true,
         reference: null,
         index: false,
         automatic: true,
@@ -112,7 +108,7 @@ describe('collectionSchemaVersion', () => {
     const blog = collections.get('blog')
     if (blog === undefined) throw new Error('no blog')
     expect(await collectionSchemaVersion(blog)).toBe(
-      'b6df46beb2c32753bb953908068090a5cb15a6fdeac5432dc131514b19c7ba17',
+      'abd9a2d9876a168541f5a5d7bec7992bc0f16bc0a682c82f50dabc44116bd509',
     )
   })
 

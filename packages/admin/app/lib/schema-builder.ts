@@ -24,7 +24,6 @@ export type BuilderKind =
 
 export interface FieldSettings {
   merge: MergeRule
-  localized: boolean
   index: boolean
   reference: { collection: string; by: ReferenceKey } | null
 }
@@ -99,7 +98,6 @@ function settingsOf(raw: unknown): FieldSettings {
   const reference = meta['reference']
   return {
     merge: MERGE_RULES.find((rule) => rule === meta['merge']) ?? 'value',
-    localized: meta['localized'] !== false,
     index: meta['index'] === true,
     reference:
       isRecord(reference) && typeof reference['collection'] === 'string'
@@ -111,7 +109,6 @@ function settingsOf(raw: unknown): FieldSettings {
 function metaOf(settings: FieldSettings): Json | null {
   const meta: Json = {
     ...(settings.merge === 'value' ? {} : { merge: settings.merge }),
-    ...(settings.localized ? {} : { localized: false }),
     ...(settings.index ? { index: true } : {}),
     ...(settings.reference === null
       ? {}
@@ -216,7 +213,7 @@ export function newField(key: string, kind: BuilderKind): BuilderField {
     min: null,
     max: null,
     options: [],
-    settings: { merge: 'value', localized: true, index: false, reference: null },
+    settings: { merge: 'value', index: false, reference: null },
     original: freshSchema(kind),
     originalKind: kind,
   }
