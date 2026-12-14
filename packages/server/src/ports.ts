@@ -851,6 +851,8 @@ export interface ContentStore {
    * throws when another operation holds the key and runs or succeeded.
    */
   settleOperation(site: string, settled: SettledOperation): Promise<boolean>
+  /** How far the copy of a content version an operation started went, or `null` when it started none. */
+  copyProgress(site: string, operation: string): Promise<CopyProgress | null>
   /** The entry with that collection, locale and slug, in the given view, or `null`. */
   findEntry(site: string, ref: EntryRef, view: View): Promise<EntryView | null>
   /** The entry with that id, in the given view, or `null`. */
@@ -1554,6 +1556,21 @@ export interface StoredStructure {
   readonly deletedAt: string | null
 }
 
+export interface CopyProgress {
+  readonly phase: 'entries' | 'redirects' | 'finish'
+  readonly copied: number
+  readonly total: number | null
+}
+
+/** A copy of the entries of one content version into a new one, which its site's alarm runs. */
+export interface CopyJob {
+  readonly id: string
+  readonly operation: OperationStamp
+  readonly source: string
+  readonly target: string
+  readonly mode: 'published' | 'drafts'
+}
+
 /** Who changes a structure: the person, and what their client said about itself. */
 export interface StructureActor {
   readonly userId: string
@@ -1578,6 +1595,8 @@ export interface StructureStore {
     readonly event?: OutboxEvent
     /** The levels each collection allows now: nothing is written while an entry is deeper. */
     readonly depths?: readonly { readonly collection: string; readonly maxDepth: number }[]
+    /** A copy that starts with the definition, its receipt running, only when the definition is written. */
+    readonly job?: CopyJob
   }): Promise<'written' | 'conflict' | 'too_deep'>
   /** A new site with its definition, and its maker as owner: `taken` when the key exists, trashed or not. */
   create(input: {
@@ -1610,6 +1629,8 @@ export interface Structure {
   readonly store: StructureStore
   /** Brings this isolate's sites in line with D1 now, after a change. */
   readonly changed: () => Promise<void>
+  /** Arms the alarm of a site's store, which runs its copies a step at a time. */
+  readonly wake?: (site: string) => Promise<void>
   /**
    * The secrets Hollware makes and keeps sealed: a new one for `name`, which replaces
    * the one before and is answered in clear this once; `null` where the deployment has no

@@ -35,7 +35,18 @@ export const getOperation: OperationHandler<'get_operation'> = async (input, con
   }
   const found = await context.store.findOperation(context.site.key, ref)
   if (found === null) return { outcome: 'not_found' }
-  return { outcome: 'ok', operation: { ...summaryOf(found), answer: found.result } }
+  const progress =
+    found.name === 'create_content_version'
+      ? await context.store.copyProgress(context.site.key, found.id)
+      : null
+  return {
+    outcome: 'ok',
+    operation: {
+      ...summaryOf(found),
+      answer: found.result,
+      ...(progress === null ? {} : { progress }),
+    },
+  }
 }
 
 export const listOperations: OperationHandler<'list_operations'> = async (input, context) => {

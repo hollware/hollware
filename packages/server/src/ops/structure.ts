@@ -7,7 +7,7 @@ import {
   siteDefinitionData,
   type SiteDefinitionData,
 } from '@hollware/core'
-import type { Structure, StructureActor } from '../ports.ts'
+import type { CopyJob, Structure, StructureActor } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import { internalError } from './errors.ts'
 import { siteEventFor } from './event.ts'
@@ -160,6 +160,7 @@ export async function change(
   version: number,
   next: SiteDefinitionData,
   confirm: boolean,
+  job?: CopyJob,
 ) {
   const structure = structureOf(context)
   const problems = problemsOf(context.site.key, next)
@@ -195,6 +196,7 @@ export async function change(
     actor: actor(context),
     event,
     depths: lowered(current.definition, next),
+    ...(job === undefined ? {} : { job }),
   })
   if (written === 'too_deep') {
     const problems = await nestingProblems(context, current.definition, next)

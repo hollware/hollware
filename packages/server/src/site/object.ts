@@ -71,6 +71,23 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
     return site
   }
 
+  async wake(site: string): Promise<void> {
+    await this.#hold(site)
+    const running = this.ctx.storage.sql
+      .exec("SELECT 1 FROM content_version_jobs WHERE state = 'running' LIMIT 1")
+      .toArray()
+    if (running.length > 0 && (await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(Date.now())
+    }
+  }
+
+  override async alarm(): Promise<void> {
+    const { copyStep } = await import('../versions/copy.ts')
+    if (await copyStep(this.ctx.storage, this.env.DB, new Date())) {
+      await this.ctx.storage.setAlarm(Date.now())
+    }
+  }
+
   async run(site: string, statements: readonly Statement[]): Promise<readonly Executed[]> {
     await this.#hold(site)
     return executeIn(this.ctx.storage, statements)

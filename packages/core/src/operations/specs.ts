@@ -1177,7 +1177,7 @@ export const createContentVersion = defineOperation({
   name: 'create_content_version',
   title: 'Add a version of the content of a collection',
   description:
-    'Adds a version to a collection with versions, under key, with the definition of the version from (stable when not given): its schema, routes, components and rules. mode empty starts it with no entries. It starts in prerelease and public, and no alias names it until set_content_version_alias does. Answers as update_site does.',
+    'Adds a version to a collection with versions, under key, with the definition of the version from (stable when not given): its schema, routes, components and rules. mode empty starts it with no entries; published and drafts copy the entries of from and answer preparing: the version stays out of every read until the copy ends, and get_operation with the id of the receipt shows how far it went, then its answer. It starts in prerelease and public, and no alias names it until set_content_version_alias does. Answers as update_site does.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
@@ -1187,12 +1187,28 @@ export const createContentVersion = defineOperation({
       .optional()
       .describe('Where the version goes; after the others when not given.'),
     from: versionKey.optional().describe('The key of the version whose definition it takes.'),
-    mode: z.enum(['empty']).default('empty').describe('empty: the version starts with no entries.'),
+    mode: z
+      .enum(['empty', 'published', 'drafts'])
+      .default('empty')
+      .describe(
+        'empty: no entries; published: what from publishes, published, with its pageKey and section ids; drafts: the last version of each entry of from, as drafts.',
+      ),
   }),
-  output: structureChange.describe('What became of the definition.'),
+  output: structureChange
+    .extend({
+      outcome: z.enum([
+        'updated',
+        'unchanged',
+        'invalid',
+        'needs_confirmation',
+        'conflict',
+        'preparing',
+      ]),
+    })
+    .describe('What became of the definition.'),
   scopes: ['schema:admin'],
   effect: 'write',
-  outcomes: STRUCTURE_OUTCOMES,
+  outcomes: { ...STRUCTURE_OUTCOMES, preparing: { isError: false, pending: true } },
 })
 
 export const updateContentVersion = defineOperation({
@@ -2306,6 +2322,16 @@ export const getOperation = defineOperation({
           .record(z.string(), z.unknown())
           .nullable()
           .describe('Its output, or the code, message and fix of its error; null while running.'),
+        progress: z
+          .object({
+            phase: z.enum(['entries', 'redirects', 'finish']),
+            copied: z.number().int(),
+            total: z.number().int().nullable(),
+          })
+          .optional()
+          .describe(
+            'With a copy of create_content_version: its phase, and the entries copied of total.',
+          ),
       })
       .optional(),
   }),

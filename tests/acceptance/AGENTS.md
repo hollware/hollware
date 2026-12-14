@@ -39,3 +39,4 @@ Content versions run on the site of 2.0 (`tests/acceptance/v2.1/support/suite.ts
 - AC-2.1-3: an unlisted version stays out of search and listings and is read by its path or its key; a private one is refused over RPC and HTTP and served in a preview.
 - AC-2.1-4: the cursor of a listing of one version answers `invalid_input` on another.
 - AC-2.1-5: a version archived with `update_content_version` answers `archived` over MCP to every operation that writes one of its entries, in place or in a ChangeSet, while it is still read.
+- AC-2.1-6: `create_content_version` copies 120 published pages of a version in steps of its site's alarm, resumes after a step that throws, keeps each pageKey and section id, and stays out of every read until it is ready, when its receipt succeeds.

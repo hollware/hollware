@@ -38,11 +38,11 @@ function guardsOf(
   )
 }
 
-async function mirror(
+export async function mirror(
   db: D1Like,
   content: D1Like,
   site: string,
-  actor: StructureActor,
+  actor: StructureActor | null,
   at: string,
   before: string | null,
   after: 'definition' | 'null',
@@ -59,7 +59,7 @@ async function mirror(
         'UPDATE sites SET definition = ?2, version = ?3, deleted_at = ?4, updated_at = ?5 WHERE id = ?1',
       )
       .bind(site, held.definition, held.version, held.deleted_at, at),
-    appendChange(db, site, actor, at, before, after, change),
+    ...(actor === null ? [] : [appendChange(db, site, actor, at, before, after, change)]),
   ])
 }
 
@@ -82,7 +82,7 @@ export function createStructureStore(
       }
     },
 
-    async write({ site, expected, definition, actor, event, depths = [] }) {
+    async write({ site, expected, definition, actor, event, depths = [], job }) {
       const content = contentOf(site)
       const at = now().toISOString()
       const change = newId('sit')
@@ -111,6 +111,14 @@ export function createStructureStore(
                   )
                   .bind(event.id, site, event.payload, at),
               ]),
+          ...(job === undefined
+            ? []
+            : (await import('../versions/copy.ts')).startCopy(content, {
+                site,
+                at,
+                version: expected + 1,
+                job,
+              })),
         ])
       } catch (error) {
         if (deeper.length > 0 && isGuardFailure(error)) return 'too_deep'

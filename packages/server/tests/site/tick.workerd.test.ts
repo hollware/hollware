@@ -20,6 +20,7 @@ const IDLE: DueWork = {
   related: false,
   activations: false,
   operations: false,
+  copies: false,
 }
 
 const db = contentDb()
@@ -158,6 +159,18 @@ const operation = (seeded: SeededSite, created: string) =>
     created,
   )
 
+const copy = (seeded: SeededSite, updated: string, state: string) =>
+  run(
+    `INSERT INTO content_version_jobs (id, site_id, operation_id, source, target, mode, phase,
+      copied, failure, state, created_at, updated_at)
+      VALUES (?1, ?2, NULL, 'blog', 'blog@2', 'published', 'entries', 0, ?3, ?4, ?5, ?5)`,
+    newId('cvj'),
+    seeded.site,
+    state === 'failed' ? 'changed' : null,
+    state,
+    updated,
+  )
+
 const embedding = (seeded: SeededSite, set: string, ...params: unknown[]) =>
   run(
     `UPDATE entry_embeddings SET ${set} WHERE site_id = ?1 AND entry_id = ?2`,
@@ -213,6 +226,21 @@ const CASES: readonly {
   {
     name: 'a receipt made ninety days ago',
     change: (seeded) => operation(seeded, '2026-09-11T12:00:00.000Z'),
+    due: {},
+  },
+  {
+    name: 'a copy that moved last a minute ago',
+    change: (seeded) => copy(seeded, '2026-12-10T11:59:00.000Z', 'running'),
+    due: { copies: true },
+  },
+  {
+    name: 'a copy that moved a millisecond under a minute ago',
+    change: (seeded) => copy(seeded, '2026-12-10T11:59:00.001Z', 'running'),
+    due: {},
+  },
+  {
+    name: 'a copy that failed an hour ago',
+    change: (seeded) => copy(seeded, '2026-12-10T11:00:00.000Z', 'failed'),
     due: {},
   },
   {

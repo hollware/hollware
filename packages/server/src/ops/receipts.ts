@@ -1,4 +1,10 @@
-import { canonicalJson, HollwareError, newId, type Operation } from '@hollware/core'
+import {
+  canonicalJson,
+  HollwareError,
+  newId,
+  type Operation,
+  type OutcomeInfo,
+} from '@hollware/core'
 import type { OperationStamp, RunIdentity, SettledOperation, StoredOperation } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import type { OperationContext } from './types.ts'
@@ -51,10 +57,11 @@ async function heldAnswer(
 function settlementOf(
   spec: Operation,
   output: unknown,
-): Omit<SettledOperation, keyof OperationStamp> {
+): Omit<SettledOperation, keyof OperationStamp> | null {
   const result: Record<string, unknown> = Object(output)
   const outcome = String(result['outcome'])
-  const info: { readonly isError: boolean } | undefined = Reflect.get(spec.outcomes, outcome)
+  const info: OutcomeInfo | undefined = Reflect.get(spec.outcomes, outcome)
+  if (info?.pending === true) return null
   const asks = info?.isError === true || outcome === ASKS_AGAIN
   return { state: asks ? 'refused' : 'succeeded', outcome, result }
 }
@@ -120,14 +127,15 @@ export async function withReceipt(
   const store = context.store.within(stamp)
   let output: unknown
   try {
-    output = await run({ ...context, store })
+    output = await run({ ...context, store, receipt: stamp })
   } catch (error) {
     const held = await heldAnswer(context, stamp)
     if (held !== null) return held
     await context.store.settleOperation(site, { ...stamp, ...failureOf(error) })
     throw error
   }
-  if (!(await context.store.settleOperation(site, { ...stamp, ...settlementOf(spec, output) }))) {
+  const settled = settlementOf(spec, output)
+  if (settled !== null && !(await context.store.settleOperation(site, { ...stamp, ...settled }))) {
     const held = await heldAnswer(context, stamp)
     if (held !== null) return held
     throw new HollwareError(

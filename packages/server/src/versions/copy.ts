@@ -1,0 +1,418 @@
+import type { D1Like } from '../db/d1.ts'
+import { siteEventFor } from '../ops/event.ts'
+import type { CopyJob, StructureActor } from '../ports.ts'
+import { sqlStorageD1 } from '../site/sql.ts'
+import { mirror } from '../structure/store.ts'
+
+export const COPY_BATCH = 50
+
+const READY = 'ready'
+
+interface Job {
+  readonly id: string
+  readonly site: string
+  readonly operation: string | null
+  readonly source: string | null
+  readonly target: string
+  readonly mode: string
+  readonly phase: string
+  readonly cursor: string | null
+  readonly total: number | null
+}
+
+export function startCopy(
+  content: D1Like,
+  input: {
+    readonly site: string
+    readonly at: string
+    readonly version: number
+    readonly job: CopyJob
+  },
+): D1PreparedStatement[] {
+  const { site, at, version, job } = input
+  const { operation } = job
+  const { actor, identity } = operation
+  const written = 'EXISTS (SELECT 1 FROM sites WHERE id = ?1 AND version = ?2 AND updated_at = ?3)'
+  return [
+    content
+      .prepare(
+        `DELETE FROM operations WHERE site_id = ?1 AND key = ?4 AND id <> ?5
+          AND state IN ('refused', 'failed') AND ${written}`,
+      )
+      .bind(site, version, at, operation.key, operation.id),
+    content
+      .prepare(
+        `INSERT INTO operations (id, site_id, key, name, args_hash, state, actor_kind, actor_user_id,
+          actor_token_id, actor_meta, run, parent_operation_id, on_behalf_of, agent_id, created_at, updated_at)
+          SELECT ?4, ?1, ?5, ?6, ?7, 'running', ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16
+          WHERE ${written} ON CONFLICT (id) DO NOTHING`,
+      )
+      .bind(
+        site,
+        version,
+        at,
+        operation.id,
+        operation.key,
+        operation.name,
+        operation.argsHash,
+        actor.kind,
+        actor.userId,
+        actor.tokenId,
+        actor.meta === null ? null : JSON.stringify(actor.meta),
+        identity.run,
+        identity.parent,
+        identity.onBehalfOf,
+        identity.agent,
+        operation.at,
+      ),
+    content
+      .prepare(
+        `INSERT INTO content_version_jobs (id, site_id, operation_id, source, target, mode, phase,
+          cursor, copied, total, failure, state, created_at, updated_at)
+          SELECT ?4, ?1, ?5, ?6, ?7, ?8, 'entries', NULL, 0, NULL, NULL, 'running', ?3, ?3
+          WHERE ${written}`,
+      )
+      .bind(site, version, at, job.id, operation.id, job.source, job.target, job.mode),
+  ]
+}
+
+function stateAt(target: string): string {
+  const family = target.includes('@') ? target.slice(0, target.indexOf('@')) : target
+  return `$.contentVersions."${family}".versions."${target}".state`
+}
+
+function runningJob(sql: SqlStorage): Job | null {
+  const [row] = sql
+    .exec<{
+      id: string
+      site_id: string
+      operation_id: string | null
+      source: string | null
+      target: string
+      mode: string
+      phase: string
+      cursor: string | null
+      total: number | null
+    }>(
+      `SELECT id, site_id, operation_id, source, target, mode, phase, cursor, total
+        FROM content_version_jobs WHERE state = 'running' ORDER BY created_at, id LIMIT 1`,
+    )
+    .toArray()
+  if (row === undefined) return null
+  return {
+    id: row.id,
+    site: row.site_id,
+    operation: row.operation_id,
+    source: row.source,
+    target: row.target,
+    mode: row.mode,
+    phase: row.phase,
+    cursor: row.cursor,
+    total: row.total,
+  }
+}
+
+const CANDIDATES = `FROM entries AS s, p WHERE s.site_id = p.site AND s.collection = p.source
+  AND s.changeset_id IS NULL AND s.deleted_at IS NULL
+  AND (p.mode = 'drafts' OR s.published_rev IS NOT NULL)`
+
+const WITHIN = `WITH p(site, source, mode, a0, a1, l0, l1, target, at, op) AS
+    (VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)),
+  batch AS (SELECT s.* ${CANDIDATES}
+    AND (s.locale, s.slug_path) > (p.a0, p.a1) AND (s.locale, s.slug_path) <= (p.l0, p.l1)),
+  copied AS (SELECT b.*, t.id AS target_id, t.head_rev AS target_rev,
+      CASE p.mode WHEN 'drafts' THEN b.head_rev ELSE b.published_rev END AS source_rev
+    FROM batch AS b JOIN p JOIN entries AS t ON t.site_id = b.site_id AND t.collection = p.target
+      AND t.locale = b.locale AND t.slug = b.slug AND t.changeset_id IS NULL)`
+
+const COPY_ENTRIES = [
+  `${WITHIN}
+  INSERT INTO entries (id, site_id, collection, locale, slug, parent_id, position, slug_path,
+    translation_group, status, version, head_rev, created_at, updated_at, page_key)
+  SELECT 'ent_' || upper(hex(randomblob(13))), b.site_id, p.target, b.locale, b.slug, NULL,
+    b.position, b.slug_path, b.translation_group, 'draft', 1, 'rev_' || upper(hex(randomblob(13))),
+    p.at, p.at, b.page_key
+  FROM batch AS b, p`,
+  `${WITHIN}
+  INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document, comark_version,
+    pipeline_version, word_count, code_words, verdict, actor_kind, actor_user_id, actor_token_id,
+    actor_meta, changeset_id, translation_group, schema_version, field_hashes, created_at, updated_at)
+  SELECT c.target_rev, r.site_id, c.target_id, r.markdown, r.frontmatter, r.document,
+    r.comark_version, r.pipeline_version, r.word_count, r.code_words, r.verdict, r.actor_kind,
+    r.actor_user_id, r.actor_token_id, r.actor_meta, NULL, r.translation_group, r.schema_version,
+    r.field_hashes, p.at, p.at
+  FROM copied AS c JOIN p JOIN revisions AS r ON r.id = c.source_rev AND r.site_id = c.site_id`,
+  `${WITHIN}
+  INSERT INTO revision_tags (id, site_id, revision_id, tag, created_at, updated_at)
+  SELECT 'tag_' || upper(hex(randomblob(13))), g.site_id, c.target_rev, g.tag, p.at, p.at
+  FROM copied AS c JOIN p JOIN revision_tags AS g ON g.revision_id = c.source_rev AND g.site_id = c.site_id`,
+  `${WITHIN}
+  INSERT INTO revision_sections (id, site_id, revision_id, position, section_id, heading, level,
+    hash, md_start, md_end, node_start, node_end, created_at, updated_at)
+  SELECT 'rsc_' || upper(hex(randomblob(13))), x.site_id, c.target_rev, x.position, x.section_id,
+    x.heading, x.level, x.hash, x.md_start, x.md_end, x.node_start, x.node_end, p.at, p.at
+  FROM copied AS c JOIN p JOIN revision_sections AS x
+    ON x.revision_id = c.source_rev AND x.site_id = c.site_id`,
+  `${WITHIN}
+  UPDATE entries SET parent_id = m.parent
+  FROM (SELECT c.target_id AS id, tp.id AS parent FROM copied AS c JOIN p
+      JOIN entries AS sp ON sp.id = c.parent_id AND sp.site_id = c.site_id
+      JOIN entries AS tp ON tp.site_id = c.site_id AND tp.collection = p.target
+        AND tp.locale = sp.locale AND tp.slug = sp.slug AND tp.changeset_id IS NULL) AS m
+  WHERE entries.id = m.id`,
+]
+
+const PUBLISH_ENTRIES = [
+  `${WITHIN}
+  UPDATE entries SET status = 'published', published_rev = m.rev, published_at = m.published_at,
+    published_sort_key = m.sort_key, version = entries.version + 1, updated_at = m.at
+  FROM (SELECT c.target_id AS id, c.target_rev AS rev, c.published_at AS published_at,
+      c.published_sort_key AS sort_key, p.at AS at FROM copied AS c JOIN p) AS m
+  WHERE entries.id = m.id`,
+  `${WITHIN}
+  INSERT INTO publications (id, site_id, entry_id, action, revision_id, verdict, acknowledged,
+    actor_kind, actor_user_id, actor_token_id, actor_meta, created_at, updated_at, operation_id)
+  SELECT 'pub_' || upper(hex(randomblob(13))), c.site_id, c.target_id, 'publish', c.target_rev,
+    r.verdict, '[]', o.actor_kind, o.actor_user_id, o.actor_token_id, o.actor_meta, p.at, p.at, o.id
+  FROM copied AS c JOIN p JOIN revisions AS r ON r.id = c.target_rev AND r.site_id = c.site_id
+    JOIN operations AS o ON o.id = p.op AND o.site_id = c.site_id`,
+]
+
+function advance(
+  sql: SqlStorage,
+  job: Job,
+  at: string,
+  change: { readonly copied: number; readonly cursor: string | null; readonly phase: string },
+): void {
+  sql.exec(
+    `UPDATE content_version_jobs SET copied = copied + ?2, cursor = ?3, phase = ?4, updated_at = ?5
+      WHERE id = ?1`,
+    job.id,
+    change.copied,
+    change.cursor,
+    change.phase,
+    at,
+  )
+}
+
+function copyEntries(sql: SqlStorage, job: Job, source: string, at: string): void {
+  const [a0, a1] = job.cursor === null ? ['', ''] : (JSON.parse(job.cursor) as [string, string])
+  const head = `WITH p(site, source, mode) AS (VALUES (?1, ?2, ?3))`
+  if (job.total === null) {
+    sql.exec(
+      `${head} UPDATE content_version_jobs SET total = (SELECT count(*) ${CANDIDATES}) WHERE id = ?4`,
+      job.site,
+      source,
+      job.mode,
+      job.id,
+    )
+  }
+  const keys = sql
+    .exec<{ locale: string; path: string }>(
+      `WITH p(site, source, mode, a0, a1) AS (VALUES (?1, ?2, ?3, ?4, ?5))
+        SELECT s.locale AS locale, s.slug_path AS path ${CANDIDATES}
+          AND (s.locale, s.slug_path) > (p.a0, p.a1)
+        ORDER BY s.locale, s.slug_path LIMIT ${COPY_BATCH}`,
+      job.site,
+      source,
+      job.mode,
+      a0,
+      a1,
+    )
+    .toArray()
+  const last = keys.at(-1)
+  if (last !== undefined) {
+    const params = [job.site, source, job.mode, a0, a1, last.locale, last.path, job.target, at]
+    for (const query of [...COPY_ENTRIES, ...(job.mode === 'published' ? PUBLISH_ENTRIES : [])]) {
+      sql.exec(query, ...params, job.operation).toArray()
+    }
+  }
+  advance(
+    sql,
+    job,
+    at,
+    keys.length < COPY_BATCH || last === undefined
+      ? { copied: keys.length, cursor: null, phase: 'redirects' }
+      : { copied: keys.length, cursor: JSON.stringify([last.locale, last.path]), phase: 'entries' },
+  )
+}
+
+function copyRedirects(sql: SqlStorage, job: Job, source: string, at: string): void {
+  const after = job.cursor ?? ''
+  const ids = sql
+    .exec<{ id: string }>(
+      `SELECT id FROM redirects WHERE site_id = ?1 AND collection = ?2 AND id > ?3
+        ORDER BY id LIMIT ${COPY_BATCH}`,
+      job.site,
+      source,
+      after,
+    )
+    .toArray()
+  const last = ids.at(-1)
+  if (last !== undefined) {
+    sql.exec(
+      `INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id,
+          created_at, updated_at)
+        SELECT 'rdr_' || upper(hex(randomblob(13))), d.site_id, ?4, d.locale, d.from_slug,
+          d.from_path, t.id, ?6, ?6
+        FROM redirects AS d
+          JOIN entries AS s ON s.id = d.entry_id AND s.site_id = d.site_id AND s.collection = ?2
+            AND s.changeset_id IS NULL AND s.deleted_at IS NULL
+          JOIN entries AS t ON t.site_id = d.site_id AND t.collection = ?4 AND t.locale = s.locale
+            AND t.slug = s.slug AND t.changeset_id IS NULL
+        WHERE d.site_id = ?1 AND d.collection = ?2 AND d.id > ?3 AND d.id <= ?5`,
+      job.site,
+      source,
+      after,
+      job.target,
+      last.id,
+      at,
+    )
+  }
+  advance(
+    sql,
+    job,
+    at,
+    ids.length < COPY_BATCH || last === undefined
+      ? { copied: 0, cursor: null, phase: 'finish' }
+      : { copied: 0, cursor: last.id, phase: 'redirects' },
+  )
+}
+
+function namesOf(definition: string): { collections: string[]; locales: string[] } {
+  const parsed: unknown = JSON.parse(definition)
+  const collections: unknown =
+    typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'collections') : null
+  const locales: unknown =
+    typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'locales') : null
+  return {
+    collections:
+      typeof collections === 'object' && collections !== null ? Object.keys(collections) : [],
+    locales: Array.isArray(locales) ? locales.map(String) : [],
+  }
+}
+
+function ready(sql: SqlStorage, job: Job, at: string): void {
+  sql
+    .exec(
+      `UPDATE sites SET definition = json_set(definition, ?1, 'ready'), version = version + 1,
+        updated_at = ?2 WHERE id = ?3 AND json_extract(definition, ?1) = 'preparing'`,
+      stateAt(job.target),
+      at,
+      job.site,
+    )
+    .toArray()
+  if (sql.exec<{ moved: number }>('SELECT changes() AS moved').one().moved === 0) {
+    fail(sql, job, at)
+    return
+  }
+  const [site] = sql
+    .exec<{ definition: string }>('SELECT definition FROM sites WHERE id = ?1', job.site)
+    .toArray()
+  const event = siteEventFor({ site: job.site, at, ...namesOf(site?.definition ?? '{}') })
+  sql.exec(
+    `INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at)
+      VALUES (?1, ?2, 'site.changed', NULL, ?3, NULL, ?4, ?4)`,
+    event.id,
+    job.site,
+    event.payload,
+    at,
+  )
+  advance(sql, job, at, { copied: 0, cursor: READY, phase: 'finish' })
+}
+
+const NO_LONGER = {
+  message:
+    'The version the copy was filling is no longer preparing: the structure changed under it.',
+  fix: 'Read the versions with describe_site, and create the version again with create_content_version.',
+}
+
+function fail(sql: SqlStorage, job: Job, at: string): void {
+  sql.exec(
+    `UPDATE content_version_jobs SET state = 'failed', failure = ?2, updated_at = ?3 WHERE id = ?1`,
+    job.id,
+    NO_LONGER.message,
+    at,
+  )
+  sql.exec(
+    `UPDATE operations SET state = 'failed', outcome = 'conflict',
+      result = json_object('code', 'conflict', 'message', ?3, 'fix', ?4), updated_at = ?5
+      WHERE id = ?1 AND site_id = ?2 AND state = 'running'`,
+    job.operation,
+    job.site,
+    NO_LONGER.message,
+    NO_LONGER.fix,
+    at,
+  )
+}
+
+function step(sql: SqlStorage, job: Job, at: string): void {
+  const [held] = sql
+    .exec<{ state: string | null }>(
+      'SELECT json_extract(definition, ?1) AS state FROM sites WHERE id = ?2',
+      stateAt(job.target),
+      job.site,
+    )
+    .toArray()
+  if (job.phase !== 'finish' && (held?.state !== 'preparing' || job.source === null)) {
+    fail(sql, job, at)
+    return
+  }
+  sql.exec('UPDATE sites SET operation_id = ?1 WHERE id = ?2', job.operation, job.site)
+  const source = job.source ?? ''
+  if (job.phase === 'entries') copyEntries(sql, job, source, at)
+  else if (job.phase === 'redirects') copyRedirects(sql, job, source, at)
+  else ready(sql, job, at)
+  sql.exec('UPDATE sites SET operation_id = NULL WHERE id = ?1', job.site)
+}
+
+async function settle(storage: DurableObjectStorage, d1: D1Like, job: Job, at: string) {
+  const [row] = storage.sql
+    .exec<{ before: string; user: string | null; meta: string | null }>(
+      `SELECT json_set(s.definition, ?1, 'preparing') AS before, o.actor_user_id AS user,
+          o.actor_meta AS meta
+        FROM sites AS s LEFT JOIN operations AS o ON o.id = ?2 AND o.site_id = s.id
+        WHERE s.id = ?3`,
+      stateAt(job.target),
+      job.operation,
+      job.site,
+    )
+    .toArray()
+  const actor: StructureActor | null =
+    row?.user === null || row?.user === undefined
+      ? null
+      : { userId: row.user, meta: row.meta === null ? null : JSON.parse(row.meta) }
+  await mirror(d1, sqlStorageD1(storage), job.site, actor, at, row?.before ?? null, 'definition')
+  storage.transactionSync(() => {
+    storage.sql.exec(
+      `UPDATE content_version_jobs SET state = 'done', updated_at = ?2 WHERE id = ?1`,
+      job.id,
+      at,
+    )
+    storage.sql.exec(
+      `UPDATE operations SET state = 'succeeded', outcome = 'updated',
+        result = json_object('outcome', 'updated', 'version', (SELECT version FROM sites WHERE id = ?2)),
+        updated_at = ?3
+        WHERE id = ?1 AND site_id = ?2 AND state = 'running'`,
+      job.operation,
+      job.site,
+      at,
+    )
+  })
+}
+
+export async function copyStep(
+  storage: DurableObjectStorage,
+  d1: D1Like,
+  now: Date,
+): Promise<boolean> {
+  const at = now.toISOString()
+  const job = runningJob(storage.sql)
+  if (job === null) return false
+  if (job.phase === 'finish' && job.cursor === READY) {
+    await settle(storage, d1, job, at)
+    return runningJob(storage.sql) !== null
+  }
+  storage.transactionSync(() => step(storage.sql, job, at))
+  return true
+}

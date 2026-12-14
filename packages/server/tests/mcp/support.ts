@@ -88,6 +88,7 @@ export const STORE: ContentStore = {
   findOperation: unused,
   listOperations: unused,
   settleOperation: unused,
+  copyProgress: unused,
   listReleases: unused,
   findRelease: unused,
   rollbackPlan: unused,
@@ -1002,7 +1003,7 @@ export const CANNED: Canned = {
   set_collection: STRUCTURE_CHANGES,
   update_site: STRUCTURE_CHANGES,
   enable_content_versions: STRUCTURE_CHANGES,
-  create_content_version: STRUCTURE_CHANGES,
+  create_content_version: { ...STRUCTURE_CHANGES, preparing: { outcome: 'preparing', version: 3 } },
   update_content_version: STRUCTURE_CHANGES,
   set_content_version_alias: STRUCTURE_CHANGES,
 }
