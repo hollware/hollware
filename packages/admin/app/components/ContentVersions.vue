@@ -2,10 +2,12 @@
 import { useQuery } from '@pinia/colada'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref } from 'vue'
+import ContentVersionCompare from './ContentVersionCompare.vue'
 import StructureDialogs from './StructureDialogs.vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { ApiError, type Output } from '../lib/api.ts'
 import {
+  comparable,
   deletable,
   familyOf,
   redirectTargets,
@@ -298,5 +300,6 @@ async function point(name: string, key: string | null) {
         />
       </div>
     </section>
+    <ContentVersionCompare :family="family" :keys="comparable(rows)" />
   </div>
 </template>

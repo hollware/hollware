@@ -1283,6 +1283,66 @@ export const setContentVersionAlias = defineOperation({
   outcomes: RECORDED_OUTCOMES,
 })
 
+const comparedPage = z.object({
+  id: entryId,
+  slug: z.string(),
+  path: z.string().nullable().describe('Its path on the site; null when its locale has no route.'),
+})
+
+const pageOf = z.object({
+  pageKey: z.string().describe('What the page is in every version: the copy keeps it.'),
+  locale,
+})
+
+export const compareContentVersions = defineOperation({
+  name: 'compare_content_versions',
+  title: 'Compare two versions of the content',
+  description:
+    'Compares the pages of two versions of a collection, from and to, keys or aliases, joined by pageKey and locale: onlyIn lists the pages one of them lacks; changed, the pages whose sections or fields differ, each section added, removed, changed or moved and each field that differs; identical, the pages the same in both, where a fix of one applies to the other as is. view published compares what each publishes, head the latest revision of each entry. Pass the nextCursor of an answer as cursor for the next page, by pageKey.',
+  input: z.strictObject({
+    collection: collectionName,
+    from: versionKey.describe('The key or alias of the version to compare from.'),
+    to: versionKey.describe('The key or alias of the version to compare to.'),
+    locale: locale.optional().describe('Only the pages of this locale.'),
+    view: z
+      .enum(['published', 'head'])
+      .default('published')
+      .describe('published: what each version publishes; head: the latest revision of each.'),
+    only: z
+      .enum(['onlyIn', 'changed', 'identical'])
+      .optional()
+      .describe('Only the pages of one list.'),
+    limit: z.number().int().min(1).max(100).default(50),
+    cursor: z.string().optional(),
+  }),
+  output: z.object({
+    outcome: z.enum(['ok']),
+    onlyIn: z.object({
+      from: z.array(pageOf.extend(comparedPage.shape)),
+      to: z.array(pageOf.extend(comparedPage.shape)),
+    }),
+    changed: z.array(
+      pageOf.extend({
+        from: comparedPage,
+        to: comparedPage,
+        sections: z.array(
+          z.object({
+            id: sectionId,
+            heading: z.string().nullable(),
+            change: z.enum(['added', 'removed', 'changed', 'moved']),
+          }),
+        ),
+        fields: z.array(z.string()).describe('The fields whose value differs, or one lacks.'),
+      }),
+    ),
+    identical: z.array(pageOf.extend({ from: comparedPage, to: comparedPage })),
+    nextCursor: z.string().nullable(),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false } },
+})
+
 export const deleteContentVersion = defineOperation({
   name: 'delete_content_version',
   title: 'Delete a version of the content',
@@ -2471,6 +2531,7 @@ export const OPERATIONS = [
   activateChangeset,
   approveReview,
   commentReview,
+  compareContentVersions,
   connectAnalytics,
   contentStats,
   createChangeset,

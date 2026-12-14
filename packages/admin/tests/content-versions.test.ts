@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
+  appendComparison,
+  comparable,
   deletable,
   familyOf,
   redirectTargets,
   restorable,
+  versionEntryPath,
   versionRows,
 } from '../app/lib/content-versions.ts'
 
@@ -57,5 +60,36 @@ describe('the versions of a collection in the admin', () => {
 
   it('offer to restore the ready versions that are not archived', () => {
     expect(restorable(versionRows(VERSIONS, 'docs'))).toEqual(['1.x', '2.x', '3.x', '4.x'])
+  })
+
+  it('compare the ready versions, and link each page to its entry in its version', () => {
+    expect(comparable(versionRows(VERSIONS, 'docs'))).toEqual(['1.x', '2.x', '3.x', '4.x', '5.x'])
+    expect(versionEntryPath('docs@3', '3.x', { locale: 'es', slug: 'guia' })).toBe(
+      '/entries/docs/es/guia?contentVersion=3.x',
+    )
+  })
+
+  it('add the next page of a comparison to the lists shown', () => {
+    const page = (pageKey: string, nextCursor: string | null) => {
+      const side = { id: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW', slug: pageKey, path: null }
+      const at = { pageKey, locale: 'en' }
+      return {
+        outcome: 'ok' as const,
+        onlyIn: { from: [{ ...at, ...side }], to: [] },
+        changed: [{ ...at, from: side, to: side, sections: [], fields: ['title'] }],
+        identical: [{ ...at, from: side, to: side }],
+        nextCursor,
+      }
+    }
+
+    const both = appendComparison(page('a', 'next'), page('b', null))
+
+    expect([
+      both.onlyIn.from.map((one) => one.pageKey),
+      both.changed.map((one) => one.pageKey),
+      both.identical.map((one) => one.pageKey),
+      both.nextCursor,
+    ]).toEqual([['a', 'b'], ['a', 'b'], ['a', 'b'], null])
+    expect(appendComparison(null, page('c', 'next')).nextCursor).toBe('next')
   })
 })

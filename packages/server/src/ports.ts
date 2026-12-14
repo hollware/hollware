@@ -634,6 +634,45 @@ export interface UnmatchedPage {
   readonly slugPath: string
 }
 
+/** Two internal collections of one family to compare, page by page. */
+export interface EditionComparisonQuery {
+  readonly from: string
+  readonly to: string
+  readonly view: 'published' | 'head'
+  readonly locale: string | null
+  readonly only: ComparedPage['kind'] | null
+  readonly limit: number
+  readonly cursor: string | null
+}
+
+export interface ComparedSection {
+  readonly id: string
+  readonly heading: string | null
+  readonly hash: string
+}
+
+/** One side of a compared page; its sections and field hashes only when the page changed. */
+export interface ComparedSide {
+  readonly id: string
+  readonly slug: string
+  readonly slugPath: string
+  readonly sections: readonly ComparedSection[]
+  readonly fields: Readonly<Record<string, string>>
+}
+
+export interface ComparedPage {
+  readonly pageKey: string
+  readonly locale: string
+  readonly kind: 'onlyIn' | 'changed' | 'identical'
+  readonly from: ComparedSide | null
+  readonly to: ComparedSide | null
+}
+
+export interface EditionComparison {
+  readonly pages: readonly ComparedPage[]
+  readonly nextCursor: string | null
+}
+
 /** An activation that waits for its time. */
 export interface ScheduledActivation {
   readonly id: string
@@ -1285,6 +1324,8 @@ export interface ContentStore {
   writeDefinition(site: string, write: DefinitionWrite): Promise<'written' | 'conflict'>
   /** Published pages of `from` that `to` publishes neither with their pageKey nor at their path. */
   unmatchedPages(site: string, from: string, to: string): Promise<readonly UnmatchedPage[]>
+  /** The pages of two collections joined by pageKey and locale, by pageKey: one side, changed or identical. */
+  compareEditions(site: string, query: EditionComparisonQuery): Promise<EditionComparison>
   /** Records changes of the definition in an open ChangeSet, each replacing the one at its path. */
   recordDefinitionChanges(
     site: string,

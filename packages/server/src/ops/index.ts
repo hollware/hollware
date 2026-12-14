@@ -12,6 +12,7 @@ import {
   previewChangeset,
 } from './changesets.ts'
 import { contentStats } from './content-stats.ts'
+import { compareContentVersions } from './content-version-compare.ts'
 import { deleteContentVersion, restoreContentVersion } from './content-version-delete.ts'
 import {
   createContentVersion,
@@ -89,6 +90,7 @@ export const handlers = defineHandlers({
   update_content_version: updateContentVersion,
   set_content_version_alias: setContentVersionAlias,
   delete_content_version: deleteContentVersion,
+  compare_content_versions: compareContentVersions,
   restore_content_version: restoreContentVersion,
   get_translations: getTranslations,
   insert_section: insertSection,

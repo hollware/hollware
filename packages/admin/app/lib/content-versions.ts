@@ -41,3 +41,30 @@ export function restorable(rows: readonly VersionRow[]): string[] {
     .filter((row) => row.state === 'ready' && row.maintenance !== 'archived')
     .map((row) => row.key)
 }
+
+export function comparable(rows: readonly VersionRow[]): string[] {
+  return rows.filter((row) => row.state === 'ready').map((row) => row.key)
+}
+
+export function versionEntryPath(
+  collection: string,
+  key: string,
+  page: { readonly locale: string; readonly slug: string },
+): string {
+  return `/entries/${familyOf(collection)}/${page.locale}/${page.slug}?contentVersion=${encodeURIComponent(key)}`
+}
+
+type Comparison = Output<'compare_content_versions'>
+
+export function appendComparison(before: Comparison | null, page: Comparison): Comparison {
+  if (before === null) return page
+  return {
+    ...page,
+    onlyIn: {
+      from: [...before.onlyIn.from, ...page.onlyIn.from],
+      to: [...before.onlyIn.to, ...page.onlyIn.to],
+    },
+    changed: [...before.changed, ...page.changed],
+    identical: [...before.identical, ...page.identical],
+  }
+}
