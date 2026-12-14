@@ -104,6 +104,11 @@ const TOOLS = [
   },
   { name: 'content_stats', title: 'Read what readers read', annotations: READ_ELSEWHERE },
   { name: 'create_changeset', title: 'Open a ChangeSet', annotations: CHANGE },
+  {
+    name: 'create_content_version',
+    title: 'Add a version of the content of a collection',
+    annotations: CHANGE,
+  },
   { name: 'create_draft', title: 'Create a draft', annotations: CHANGE },
   { name: 'create_site', title: 'Create a site', annotations: CHANGE },
   { name: 'delete_entry', title: 'Move an entry to the trash', annotations: DESTROY },
@@ -158,8 +163,14 @@ const TOOLS = [
   { name: 'schedule_unpublish', title: 'Unpublish an entry at a time', annotations: DESTROY },
   { name: 'search', title: 'Search entries', annotations: READ },
   { name: 'set_collection', title: 'Add, change or remove a collection', annotations: DESTROY },
+  {
+    name: 'set_content_version_alias',
+    title: 'Point an alias at a version of the content',
+    annotations: DESTROY,
+  },
   { name: 'unpublish', title: 'Unpublish an entry', annotations: DESTROY },
   { name: 'update_asset', title: 'Change the alt of an image', annotations: CHANGE },
+  { name: 'update_content_version', title: 'Change a version of the content', annotations: CHANGE },
   { name: 'update_draft', title: 'Update a draft', annotations: CHANGE },
   { name: 'update_fields', title: 'Update fields', annotations: CHANGE },
   { name: 'update_section', title: 'Update a section', annotations: CHANGE },
@@ -184,6 +195,9 @@ const OUTCOMES: Record<string, string[]> = {
   content_stats: ['ok', 'unavailable'],
   disconnect_analytics: ['disconnected', 'not_connected'],
   enable_content_versions: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
+  create_content_version: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
+  update_content_version: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
+  set_content_version_alias: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
   get_analytics: ['connected', 'not_connected'],
   create_draft: ['saved', 'refused', 'in_trash'],
   create_site: ['created', 'taken', 'invalid'],
@@ -417,7 +431,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(61)
+      expect(whole).toHaveLength(64)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -471,9 +485,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(122)
+    expect(converters).toHaveLength(128)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 122 }, () => 1),
+      Array.from({ length: 128 }, () => 1),
     )
   })
 })
@@ -490,6 +504,7 @@ describe('the tool table', () => {
       'connect_analytics',
       'content_stats',
       'create_changeset',
+      'create_content_version',
       'create_draft',
       'create_site',
       'delete_entry',
@@ -536,8 +551,10 @@ describe('the tool table', () => {
       'schedule_unpublish',
       'search',
       'set_collection',
+      'set_content_version_alias',
       'unpublish',
       'update_asset',
+      'update_content_version',
       'update_draft',
       'update_fields',
       'update_section',

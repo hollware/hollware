@@ -56,10 +56,7 @@ export function listTags(
   entries: readonly Entryish[],
   contentVersion?: string,
 ): string[] {
-  return [
-    listTag(collection, locale ?? EVERY_LOCALE, servedVersion(entries, contentVersion)),
-    ...idsOf(entries),
-  ]
+  return [listTag(collection, locale ?? EVERY_LOCALE, contentVersion), ...idsOf(entries)]
 }
 
 export function navigationTags(

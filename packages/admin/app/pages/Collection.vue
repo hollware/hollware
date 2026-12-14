@@ -4,10 +4,12 @@ import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
 import { computed, ref, toRaw, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import ContentVersions from '../components/ContentVersions.vue'
 import RuleEditor from '../components/RuleEditor.vue'
 import StructureDialogs from '../components/StructureDialogs.vue'
 import { AUTOMATIC_KINDS, collectionDefinitionData, REFERENCE_KEYS } from '@hollware/core'
 import type { Output } from '../lib/api.ts'
+import { familyOf } from '../lib/content-versions.ts'
 import { cleanParams } from '../lib/params.ts'
 import {
   automaticChoices,
@@ -200,8 +202,8 @@ async function save() {
 }
 
 const versionKey = ref('1.x')
-const ownVersion = computed(
-  () => structure.value?.definition.contentVersions[props.name]?.versions[props.name]?.key ?? null,
+const versioned = computed(
+  () => structure.value?.definition.contentVersions[familyOf(props.name)] !== undefined,
 )
 
 async function enableVersions() {
@@ -516,7 +518,11 @@ async function remove() {
       <section v-if="!collection.singleton" aria-labelledby="versions" class="space-y-3">
         <h2 id="versions" class="font-semibold">{{ m.collection.versions }}</h2>
         <p class="text-sm text-muted">{{ m.collection.versionsHelp }}</p>
-        <p v-if="ownVersion !== null" class="text-sm">{{ m.collection.versionOf(ownVersion) }}</p>
+        <ContentVersions
+          v-if="versioned"
+          :collection="name"
+          :content-versions="structure.definition.contentVersions"
+        />
         <div v-else class="flex items-end gap-3">
           <UFormField :label="m.collection.versionKey">
             <UInput v-model="versionKey" class="font-mono" />

@@ -161,12 +161,17 @@ describe('toInternal', () => {
     })
   })
 
-  it('leaves the family name of enable_content_versions as it is', () => {
-    const input = { collection: 'docs', key: '1.x' }
+  it('leaves the family name and the key of the operations on versions as they are', () => {
+    const input = { collection: 'docs', key: '1.x', contentVersion: '2.x', alias: 'stable' }
 
-    expect(toInternal(AGENT, { name: 'enable_content_versions', effect: 'write' }, input)).toBe(
-      input,
-    )
+    expect(
+      [
+        'enable_content_versions',
+        'create_content_version',
+        'update_content_version',
+        'set_content_version_alias',
+      ].map((name) => toInternal(AGENT, { name, effect: 'write' }, input)),
+    ).toEqual([input, input, input, input])
   })
 })
 

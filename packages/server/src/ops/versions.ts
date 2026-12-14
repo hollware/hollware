@@ -9,7 +9,12 @@ import type { OperationContext } from './types.ts'
 
 type Reading = Pick<OperationContext, 'site' | 'reader' | 'view'>
 
-const FAMILY_INPUT: ReadonlySet<string> = new Set(['enable_content_versions'])
+const FAMILY_INPUT: ReadonlySet<string> = new Set([
+  'create_content_version',
+  'enable_content_versions',
+  'set_content_version_alias',
+  'update_content_version',
+])
 
 const OPAQUE: ReadonlySet<string> = new Set([
   'frontmatter',

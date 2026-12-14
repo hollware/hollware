@@ -313,4 +313,57 @@ export function contentVersionsSuite(): void {
       ).toEqual(['invalid_input', 'The cursor is not valid for this listing.'])
     })
   })
+
+  describe('AC-2.1-5: an archived version refuses every write over MCP', () => {
+    it('answers archived to each operation that writes an entry of it, in place or in a ChangeSet', async () => {
+      expectOutcome(
+        await site.agent.call('create_content_version', { collection: 'help', key: '5.x' }),
+        'updated',
+      )
+      const draft = await writeIn('5.x', 'borrador', 'Borrador')
+      const live = await writeIn('5.x', 'publicada', 'Publicada')
+      expectOutcome(await site.agent.call('publish', live), 'published')
+      expectOutcome(
+        await site.agent.call('update_content_version', {
+          collection: 'help',
+          contentVersion: '5.x',
+          maintenance: 'archived',
+        }),
+        'updated',
+      )
+      const changeset = String(
+        field(
+          (await site.agent.call('create_changeset', { title: 'Tarde' })).output,
+          'changeset',
+          'id',
+        ),
+      )
+      const markdown = '---\ntitle: Otra vez\n---\n\nOtra vez.\n'
+
+      const answers = [
+        await site.agent.call('create_draft', {
+          collection: 'help',
+          contentVersion: '5.x',
+          locale: 'es',
+          slug: 'nueva',
+          markdown,
+        }),
+        await site.agent.call('update_draft', { ...draft, markdown }),
+        await site.agent.call('update_draft', { ...draft, markdown, changeset }),
+        await site.agent.call('insert_section', {
+          id: draft.id,
+          after: null,
+          markdown: '## Otra\n\nTexto.\n',
+        }),
+        await site.agent.call('publish', draft),
+        await site.agent.call('move_entry', { ...draft, slug: 'movida' }),
+        await site.agent.call('unpublish', { id: live.id }),
+        await site.agent.call('delete_entry', draft),
+      ]
+
+      expect(answers.map((answer) => [answer.isError, answer.output['code']])).toEqual(
+        Array.from({ length: 8 }, () => [true, 'archived']),
+      )
+    })
+  })
 }

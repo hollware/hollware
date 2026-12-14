@@ -83,17 +83,17 @@ describe('a version of the content', () => {
     page.context = {}
     transforms.length = 0
     await composables.useHollwareTranslations('docs', 'g1', { contentVersion: '1.x' })
-    await composables.useHollwareEntries('docs', { contentVersion: '1.x', locale: 'en' })
+    await composables.useHollwareEntries('docs', { contentVersion: 'stable', locale: 'en' })
     await composables.useHollwareNavigation('docs', { contentVersion: '1.x' })
 
     expect(calls.splice(0).map(({ path, query }) => [path, query])).toEqual([
       ['/_hollware/translations/docs/g1', { contentVersion: '1.x' }],
-      ['/_hollware/entries/docs', { contentVersion: '1.x', locale: 'en' }],
+      ['/_hollware/entries/docs', { contentVersion: 'stable', locale: 'en' }],
       ['/_hollware/navigation/docs', { contentVersion: '1.x' }],
     ])
     const [translations, entries, navigation] = transforms.splice(0)
     translations?.({ entries: [] })
-    entries?.({ entries: [] })
+    entries?.({ contentVersion: '1.x', entries: [] })
     navigation?.({ locale: 'en', contentVersion: '2.x' })
     expect(tagsOf(page)).toEqual(['group:docs:g1:1.x', 'list:docs:en:1.x', 'list:docs:en:2.x'])
   })

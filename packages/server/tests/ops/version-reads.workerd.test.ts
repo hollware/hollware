@@ -363,6 +363,19 @@ describe('a listing of a version', () => {
   })
 })
 
+describe('the version a listing answers', () => {
+  it('names the version it listed, though it lists nothing, and no version of a collection without them', async () => {
+    const world = await newDocs('versions-listed')
+    const reader = agent(world.reader)
+
+    const empty = await reader.listEntries({ collection: 'docs@2' })
+    const plain = await reader.listEntries({ collection: 'notes' })
+
+    expect(empty).toEqual({ outcome: 'ok', contentVersion: '2.x', entries: [], nextCursor: null })
+    expect(plain).toEqual({ outcome: 'ok', entries: [], nextCursor: null })
+  })
+})
+
 describe('the redirects a site reads', () => {
   it('leave out those of a private version', async () => {
     const world = await newDocs('versions-redirects')

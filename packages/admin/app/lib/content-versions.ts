@@ -1,0 +1,27 @@
+import type { Output } from './api.ts'
+
+type ContentVersions = Output<'get_structure'>['definition']['contentVersions']
+type Edition = ContentVersions[string]['versions'][string]
+
+export interface VersionRow extends Edition {
+  readonly name: string
+  readonly aliases: readonly string[]
+}
+
+export function familyOf(collection: string): string {
+  return collection.split('@')[0] ?? collection
+}
+
+export function versionRows(versions: ContentVersions, collection: string): VersionRow[] {
+  const family = versions[familyOf(collection)]
+  if (family === undefined) return []
+  const aliases = Object.entries(family.aliases)
+  return Object.entries(family.versions)
+    .filter(([, edition]) => edition.state !== 'deleted')
+    .map(([name, edition]) => ({
+      ...edition,
+      name,
+      aliases: aliases.filter(([, key]) => key === edition.key).map(([alias]) => alias),
+    }))
+    .sort((a, b) => a.order - b.order)
+}

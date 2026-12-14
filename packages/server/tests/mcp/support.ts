@@ -1002,6 +1002,9 @@ export const CANNED: Canned = {
   set_collection: STRUCTURE_CHANGES,
   update_site: STRUCTURE_CHANGES,
   enable_content_versions: STRUCTURE_CHANGES,
+  create_content_version: STRUCTURE_CHANGES,
+  update_content_version: STRUCTURE_CHANGES,
+  set_content_version_alias: STRUCTURE_CHANGES,
 }
 
 export function cannedOutput(tool: OperationName, outcome: string): unknown {
@@ -1087,6 +1090,9 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     restore_site: { key: 'notes' },
     set_collection: { version: 2, name: 'blog', collection: null },
     enable_content_versions: { collection: 'blog', key: '1.x' },
+    create_content_version: { collection: 'blog', key: '2.x' },
+    update_content_version: { collection: 'blog', contentVersion: '1.x', maintenance: 'archived' },
+    set_content_version_alias: { collection: 'blog', alias: 'latest', contentVersion: '1.x' },
     update_site: { version: 2, definition: STRUCTURE },
   }
 
@@ -1416,6 +1422,24 @@ export function fakeHandlers(
       overrides.enable_content_versions ??
         (async () =>
           pick(CANNED.enable_content_versions, outcomes.enable_content_versions ?? 'updated')),
+    ),
+    create_content_version: record(
+      'create_content_version',
+      overrides.create_content_version ??
+        (async () =>
+          pick(CANNED.create_content_version, outcomes.create_content_version ?? 'updated')),
+    ),
+    update_content_version: record(
+      'update_content_version',
+      overrides.update_content_version ??
+        (async () =>
+          pick(CANNED.update_content_version, outcomes.update_content_version ?? 'updated')),
+    ),
+    set_content_version_alias: record(
+      'set_content_version_alias',
+      overrides.set_content_version_alias ??
+        (async () =>
+          pick(CANNED.set_content_version_alias, outcomes.set_content_version_alias ?? 'updated')),
     ),
   }
   return { handlers, seen }

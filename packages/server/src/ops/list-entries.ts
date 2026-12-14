@@ -37,6 +37,7 @@ export const listEntries: OperationHandler<'list_entries'> = async (input, given
     : new Map()
   return {
     outcome: 'ok',
+    ...(collection.edition === null ? {} : { contentVersion: collection.edition.key }),
     entries: summaries.map((summary) => {
       const stale = outdated.get(summary.id)
       return {

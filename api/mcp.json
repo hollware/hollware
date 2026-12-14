@@ -1750,6 +1750,215 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "collection": {
+            "description": "A collection of the site, as describe_site lists it.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "from": {
+            "description": "The key of the version whose definition it takes.",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "key": {
+            "description": "The key of a version, as its paths and contentVersion name it, such as 1.x.",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
+            "type": "string"
+          },
+          "label": {
+            "additionalProperties": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "description": "What a reader calls the version, per locale; its key when not given.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "mode": {
+            "default": "empty",
+            "description": "empty: the version starts with no entries.",
+            "enum": ["empty"],
+            "type": "string"
+          },
+          "order": {
+            "description": "Where the version goes; after the others when not given.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": ["collection", "key"],
+        "type": "object"
+      },
+      "name": "create_content_version",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "What became of the definition.",
+        "properties": {
+          "currentVersion": {
+            "description": "With conflict: the version to read again.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "fix": {
+            "description": "With conflict: what to do next.",
+            "type": "string"
+          },
+          "impact": {
+            "additionalProperties": false,
+            "description": "With needs_confirmation: what the change would do.",
+            "properties": {
+              "refused": {
+                "description": "Collections whose new schema refuses entries they hold; they stay, and their next write is checked against it.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "contentVersion": {
+                      "type": "string"
+                    },
+                    "entries": {
+                      "description": "Entries whose latest frontmatter the new schema refuses.",
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "examples": {
+                      "description": "A few of their slugs.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["collection", "entries", "examples"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "removedCollections": {
+                "description": "Collections the change removes, with how many entries each holds.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "entries": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["name", "entries"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "removedLocales": {
+                "description": "Locales the change removes, with how many entries each holds.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "entries": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "locale": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["locale", "entries"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["removedCollections", "removedLocales", "refused"],
+            "type": "object"
+          },
+          "message": {
+            "description": "With conflict: what happened.",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": ["updated", "unchanged", "invalid", "needs_confirmation", "conflict"],
+            "type": "string"
+          },
+          "problems": {
+            "description": "With invalid: every problem, each with its fix.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "fix": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "path": {
+                  "description": "Where, from the root: sites.<key>.collections.<name>.schema.",
+                  "type": "string"
+                }
+              },
+              "required": ["path", "message", "fix"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "version": {
+            "description": "The version of the structure now.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["schema:admin"],
+      "title": "Add a version of the content of a collection"
+    },
+    {
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
           "changeset": {
             "description": "Create the entry inside this open ChangeSet: the site does not see it until the ChangeSet goes live, and its contracts read the site as the ChangeSet has it. It goes at the root of a nested collection.",
             "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -9653,6 +9862,10 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "contentVersion": {
+            "description": "The version listed, when the collection has versions.",
+            "type": "string"
+          },
           "entries": {
             "items": {
               "additionalProperties": false,
@@ -16620,6 +16833,200 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "alias": {
+            "description": "The name of the alias, such as stable.",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
+            "type": "string"
+          },
+          "collection": {
+            "description": "A collection of the site, as describe_site lists it.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "contentVersion": {
+            "anyOf": [
+              {
+                "description": "The key of a version, as its paths and contentVersion name it, such as 1.x.",
+                "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The key of the version it names, or null to remove it."
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["collection", "alias", "contentVersion"],
+        "type": "object"
+      },
+      "name": "set_content_version_alias",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "What became of the definition.",
+        "properties": {
+          "currentVersion": {
+            "description": "With conflict: the version to read again.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "fix": {
+            "description": "With conflict: what to do next.",
+            "type": "string"
+          },
+          "impact": {
+            "additionalProperties": false,
+            "description": "With needs_confirmation: what the change would do.",
+            "properties": {
+              "refused": {
+                "description": "Collections whose new schema refuses entries they hold; they stay, and their next write is checked against it.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "contentVersion": {
+                      "type": "string"
+                    },
+                    "entries": {
+                      "description": "Entries whose latest frontmatter the new schema refuses.",
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "examples": {
+                      "description": "A few of their slugs.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["collection", "entries", "examples"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "removedCollections": {
+                "description": "Collections the change removes, with how many entries each holds.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "entries": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["name", "entries"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "removedLocales": {
+                "description": "Locales the change removes, with how many entries each holds.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "entries": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "locale": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["locale", "entries"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["removedCollections", "removedLocales", "refused"],
+            "type": "object"
+          },
+          "message": {
+            "description": "With conflict: what happened.",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": ["updated", "unchanged", "invalid", "needs_confirmation", "conflict"],
+            "type": "string"
+          },
+          "problems": {
+            "description": "With invalid: every problem, each with its fix.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "fix": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "path": {
+                  "description": "Where, from the root: sites.<key>.collections.<name>.schema.",
+                  "type": "string"
+                }
+              },
+              "required": ["path", "message", "fix"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "version": {
+            "description": "The version of the structure now.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["schema:admin"],
+      "title": "Point an alias at a version of the content"
+    },
+    {
+      "effect": "destructive",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
           "acknowledgeWarnings": {
             "default": [],
             "description": "The warnings of referrers you accept, as needs_acknowledgement listed them.",
@@ -17496,6 +17903,226 @@
       },
       "scopes": ["content:write"],
       "title": "Change the alt of an image"
+    },
+    {
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "description": "A collection of the site, as describe_site lists it.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "contentVersion": {
+            "description": "The key of a version, as its paths and contentVersion name it, such as 1.x.",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "indexing": {
+            "anyOf": [
+              {
+                "enum": ["index", "noindex"],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null lets the default version and a supported one be indexed, and no other."
+          },
+          "label": {
+            "additionalProperties": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "description": "What a reader calls the version, per locale; its key when not given.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "maintenance": {
+            "description": "archived refuses every write to its entries.",
+            "enum": ["prerelease", "supported", "deprecated", "archived"],
+            "type": "string"
+          },
+          "order": {
+            "description": "Where the version goes among the others, lowest first.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "visibility": {
+            "description": "unlisted is read by its path only; private only in a preview.",
+            "enum": ["public", "unlisted", "private"],
+            "type": "string"
+          }
+        },
+        "required": ["collection", "contentVersion"],
+        "type": "object"
+      },
+      "name": "update_content_version",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "What became of the definition.",
+        "properties": {
+          "currentVersion": {
+            "description": "With conflict: the version to read again.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "fix": {
+            "description": "With conflict: what to do next.",
+            "type": "string"
+          },
+          "impact": {
+            "additionalProperties": false,
+            "description": "With needs_confirmation: what the change would do.",
+            "properties": {
+              "refused": {
+                "description": "Collections whose new schema refuses entries they hold; they stay, and their next write is checked against it.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "contentVersion": {
+                      "type": "string"
+                    },
+                    "entries": {
+                      "description": "Entries whose latest frontmatter the new schema refuses.",
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "examples": {
+                      "description": "A few of their slugs.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["collection", "entries", "examples"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "removedCollections": {
+                "description": "Collections the change removes, with how many entries each holds.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "entries": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["name", "entries"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "removedLocales": {
+                "description": "Locales the change removes, with how many entries each holds.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "entries": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "locale": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["locale", "entries"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["removedCollections", "removedLocales", "refused"],
+            "type": "object"
+          },
+          "message": {
+            "description": "With conflict: what happened.",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": ["updated", "unchanged", "invalid", "needs_confirmation", "conflict"],
+            "type": "string"
+          },
+          "problems": {
+            "description": "With invalid: every problem, each with its fix.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "fix": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "path": {
+                  "description": "Where, from the root: sites.<key>.collections.<name>.schema.",
+                  "type": "string"
+                }
+              },
+              "required": ["path", "message", "fix"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "version": {
+            "description": "The version of the structure now.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["schema:admin"],
+      "title": "Change a version of the content"
     },
     {
       "effect": "edit",
