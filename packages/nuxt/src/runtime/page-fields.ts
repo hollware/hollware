@@ -3,6 +3,7 @@ import type { EntryAnswer } from '@hollware/client'
 const PUBLIC_FIELDS = [
   'id',
   'collection',
+  'contentVersion',
   'locale',
   'slug',
   'parent',
@@ -33,5 +34,7 @@ export function forPageAnswer(answer: EntryAnswer): Record<string, unknown> {
     ...(answer.sections === undefined ? {} : { sections: answer.sections }),
     ...(answer.release === undefined ? {} : { release: answer.release }),
     ...(answer.schemaVersion === undefined ? {} : { schemaVersion: answer.schemaVersion }),
+    ...(answer.alternates === undefined ? {} : { alternates: answer.alternates }),
+    ...(answer.indexing === undefined ? {} : { indexing: answer.indexing }),
   }
 }

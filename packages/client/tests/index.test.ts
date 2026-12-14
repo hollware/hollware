@@ -120,3 +120,24 @@ it('refuses an answer whose outcome or fields this client does not know', async 
     outcome: 'not_found',
   })
 })
+
+it('sends the version of the content of each read in the url', async () => {
+  const { reader, sent } = overHttp(200, ENTRY)
+  const version = { contentVersion: '2.x' }
+
+  await reader.getEntry('site', 'docs', 'hello', 'en', version)
+  await reader.listEntries('site', 'docs', version).catch(() => null)
+  await reader.getTranslations('site', 'docs', 'g1', version).catch(() => null)
+  await reader.getNavigation('site', 'docs', version).catch(() => null)
+  await reader.search('site', 'edge', version).catch(() => null)
+  await reader.listRedirects('site', { collection: 'docs', ...version }).catch(() => null)
+
+  expect(sent.map((request) => request.url)).toEqual([
+    'https://cms.test/v1/docs/en/hello?contentVersion=2.x',
+    'https://cms.test/v1/docs?contentVersion=2.x',
+    'https://cms.test/v1/docs/translations/g1?contentVersion=2.x',
+    'https://cms.test/v1/docs/navigation?contentVersion=2.x',
+    'https://cms.test/v1/search?q=edge&contentVersion=2.x',
+    'https://cms.test/v1/redirects?collection=docs&contentVersion=2.x',
+  ])
+})

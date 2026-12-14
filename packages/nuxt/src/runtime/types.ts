@@ -4,6 +4,8 @@ export type { PageSection } from '@hollware/client'
 export interface PageEntry {
   readonly id: string
   readonly collection: string
+  /** In a collection with versions, the version of the content it belongs to. */
+  readonly contentVersion?: string
   readonly locale: string
   readonly slug: string
   /** In a nested collection, the slug of its parent; `null` at the root and in a flat one. */

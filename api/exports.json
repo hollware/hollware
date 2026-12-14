@@ -42,6 +42,7 @@
       "CollectionNavigation": "type",
       "ContentElement": "type",
       "ContentNode": "type",
+      "ContentVersionAlternate": "type",
       "EntryParts": "type",
       "HollwareCollectionFilter": "type",
       "HollwareEntryFilter": "type",
@@ -88,6 +89,9 @@
       "AgentGrant": "type",
       "ClientOptions": "type",
       "CollectionNavigation": "type",
+      "ContentVersionAlternate": "type",
+      "ContentVersionOption": "type",
+      "ContentVersions": "type",
       "EntryAnswer": "type",
       "EntryOptions": "type",
       "EntryOrder": "type",
@@ -580,6 +584,8 @@
   "@hollware/react": {
     ".": {
       "CollectionNavigation": "type",
+      "ContentVersionAlternate": "type",
+      "ContentVersions": "type",
       "EntryAnswer": "type",
       "EntryPage": "type",
       "GetEntryOptions": "type",
@@ -756,6 +762,8 @@
   "@hollware/vue": {
     ".": {
       "CollectionNavigation": "type",
+      "ContentVersionAlternate": "type",
+      "ContentVersions": "type",
       "EntryAnswer": "type",
       "EntryPage": "type",
       "GetEntryOptions": "type",
@@ -792,6 +800,7 @@
       "previewHeaders": "value",
       "provideHollware": "value",
       "trailOf": "value",
+      "useHollwareContentVersions": "value",
       "useHollwareEntries": "value",
       "useHollwareEntry": "value",
       "useHollwareNavigation": "value",

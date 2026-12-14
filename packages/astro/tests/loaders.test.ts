@@ -551,3 +551,84 @@ describe('hollwareBinding', () => {
     )
   })
 })
+
+describe('a version of the content', () => {
+  const ALTERNATES = [{ contentVersion: '2.x', label: 'Version 2', path: '/docs/a/', url: null }]
+
+  function versionedReader() {
+    const calls: unknown[][] = []
+    const { reader } = fakeReader(POSTS)
+    const versioned: HollwareReader = {
+      ...reader,
+      async listEntries(...args) {
+        calls.push(['list', ...args])
+        return { outcome: 'ok', entries: [], nextCursor: null }
+      },
+      async getEntry(...args) {
+        calls.push(['get', ...args])
+        return {
+          outcome: 'ok',
+          entry: { ...post('hello', 'Hello'), contentVersion: '1.x' },
+          alternates: ALTERNATES,
+          indexing: 'noindex',
+        }
+      },
+      async getTranslations(...args) {
+        calls.push(['translations', ...args])
+        return { outcome: 'ok', entries: [] }
+      },
+      async getNavigation(...args) {
+        calls.push(['navigation', ...args])
+        return {
+          outcome: 'ok',
+          collection: 'docs',
+          contentVersion: '1.x',
+          locale: 'en',
+          groups: [],
+        }
+      },
+    }
+    return { reader: versioned, calls }
+  }
+
+  it('reads every part in the version of the loader, and hands a page the other versions', async () => {
+    const { reader, calls } = versionedReader()
+    const options = { ...base, collection: 'docs', contentVersion: '1.x', reader }
+    const loader = hollwareLiveLoader(options)
+
+    await loader.loadCollection({ collection: 'docs', filter: {} })
+    const entry = await loader.loadEntry({ collection: 'docs', filter: { id: 'hello' } })
+    await hollwareOutline(options, 'hello')
+    await hollwareTranslations(options, 'g1')
+    const navigation = await hollwareNavigation(options)
+
+    expect(calls).toEqual([
+      [
+        'list',
+        'playground',
+        'docs',
+        { contentVersion: '1.x', locale: 'en', tag: undefined, limit: 100, cursor: undefined },
+      ],
+      [
+        'get',
+        'playground',
+        'docs',
+        'hello',
+        'en',
+        { contentVersion: '1.x', formats: ['html', 'document'] },
+      ],
+      [
+        'get',
+        'playground',
+        'docs',
+        'hello',
+        'en',
+        { contentVersion: '1.x', formats: ['document'], outline: true },
+      ],
+      ['translations', 'playground', 'docs', 'g1', { contentVersion: '1.x' }],
+      ['navigation', 'playground', 'docs', { contentVersion: '1.x', locale: 'en' }],
+    ])
+    expect(Object(entry).rendered.metadata).toEqual({ alternates: ALTERNATES, indexing: 'noindex' })
+    expect(navigation.contentVersion).toBe('1.x')
+  })
+})

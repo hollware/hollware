@@ -1,4 +1,9 @@
-import { imageOf as imageOfEntry, type ImageAttributes, type PageImage } from '@hollware/client'
+import {
+  imageOf as imageOfEntry,
+  type ContentVersionAlternate,
+  type ImageAttributes,
+  type PageImage,
+} from '@hollware/client'
 import { safeDocument, type EntryDocument } from '@hollware/core'
 
 /** A node of a document: a text, or an element as `[tag, props, ...children]`. */
@@ -8,6 +13,10 @@ export type ContentNode = string | readonly unknown[]
 export interface HollwareMetadata {
   readonly document?: unknown
   readonly images?: Readonly<Record<string, PageImage>>
+  /** In a collection with versions, the same page in its other public versions. */
+  readonly alternates?: readonly ContentVersionAlternate[]
+  /** In a collection with versions, whether search engines may index its version. */
+  readonly indexing?: 'index' | 'noindex'
 }
 
 /** An entry as `getEntry` or `getLiveEntry` gives it. */

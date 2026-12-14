@@ -11,6 +11,8 @@ export {
   previewHeaders,
   trailOf,
   type CollectionNavigation,
+  type ContentVersionAlternate,
+  type ContentVersions,
   type EntryAnswer,
   type EntryPage,
   type GetEntryOptions,
@@ -38,6 +40,7 @@ export { HollwareImage } from './image.ts'
 export {
   createHollwarePlugin,
   provideHollware,
+  useHollwareContentVersions,
   useHollwareEntries,
   useHollwareEntry,
   useHollwareNavigation,

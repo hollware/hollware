@@ -28,6 +28,26 @@ describe('the tags of a response', () => {
     expect(navigationTags('docs', 'en')).toEqual(['list:docs:en'])
   })
 
+  it('end the list and group tags of a collection with versions with the version served', () => {
+    const served = [{ id: 'ent_1', contentVersion: '2.x' }]
+
+    expect([
+      ...listTags('docs', 'en', served, 'stable'),
+      ...listTags('docs', undefined, [], '1.x'),
+      ...groupTags('docs', 'hola', served),
+      ...groupTags('docs', 'hola', [], '1.x'),
+      ...navigationTags('docs', 'en', '2.x'),
+    ]).toEqual([
+      'list:docs:en:2.x',
+      'entry:ent_1',
+      'list:docs:*:1.x',
+      'group:docs:hola:2.x',
+      'entry:ent_1',
+      'group:docs:hola:1.x',
+      'list:docs:en:2.x',
+    ])
+  })
+
   it('let the edge keep a GET that answered 200 and read Hollware, and nothing else', () => {
     expect(edgeHeaders(['entry:ent_1'], 200, 'GET')).toEqual({
       'cache-tag': 'entry:ent_1',

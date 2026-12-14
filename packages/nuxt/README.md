@@ -41,7 +41,7 @@ const { data } = await useHollwareEntry('blog', 'en', useRoute().params.slug as 
 | --------------------------------------------------- | ---------------------------------------------------- |
 | `useHollwareEntry(collection, locale, slug, opts?)` | A published entry with its Comark document, or a 404 |
 | `useHollwareEntries(collection, { locale, … })`     | A page of published entries, newest first            |
-| `useHollwareTranslations(collection, group)`        | The entries of a translation group                   |
+| `useHollwareTranslations(collection, group, opts?)` | The entries of a translation group                   |
 | `useHollwareSite()`                                 | The site: its locales and collections                |
 | `<HollwareContent :entry :components>`              | Renders the document with `@comark/vue`              |
 | `useHollware(event)` (server)                       | The reader itself, for routes of your own            |
@@ -49,6 +49,12 @@ const { data } = await useHollwareEntry('blog', 'en', useRoute().params.slug as 
 
 Each composable takes `{ lazy, server }` last, as `useFetch` does: with `server: false`, a
 prerendered page reads in the browser only.
+
+In a collection with versions, the options of each read but `useHollwarePage` take
+`contentVersion`, a version's key or an alias, `stable` when absent; a page reads the version its
+path names. An entry answers its `contentVersion`, with `alternates`, the same page in the other
+versions, for a version selector, and `useHollwareSite()` lists each collection's
+`contentVersions`, whose `stable` alias tells a page of an older version to show a banner.
 
 `useHollwareEntry` and `useHollwarePage` take `{ fields, sections, outline }` before it, in a
 preview too. With `outline`, `data.sections` holds the `{ id, heading, level, anchor }` of each section of

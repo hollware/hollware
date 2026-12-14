@@ -7,10 +7,15 @@ const text = (value: unknown) => (typeof value === 'string' && value !== '' ? va
 export default defineEventHandler(async (event) => {
   const { site, reader } = useHollware(event)
   const query = getQuery(event)
-  const [locale, tag, cursor, limit] = ['locale', 'tag', 'cursor', 'limit'].map((key) =>
-    text(query[key]),
-  )
+  const [contentVersion, locale, tag, cursor, limit] = [
+    'contentVersion',
+    'locale',
+    'tag',
+    'cursor',
+    'limit',
+  ].map((key) => text(query[key]))
   const options = {
+    ...(contentVersion === undefined ? {} : { contentVersion }),
     ...(locale === undefined ? {} : { locale }),
     ...(tag === undefined ? {} : { tag }),
     ...(cursor === undefined ? {} : { cursor }),

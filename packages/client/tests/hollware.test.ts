@@ -308,7 +308,7 @@ describe('createHollware', () => {
 
     const found = await createHollware({ site: 's', reader }).getTranslations('blog', 'g1')
 
-    expect(calls).toEqual([['translations', 's', 'blog', 'g1']])
+    expect(calls).toEqual([['translations', 's', 'blog', 'g1', {}]])
     expect(found).toEqual([
       { locale: 'en', slug: 'uno', path: '/blog/uno/' },
       { locale: 'es', slug: 'one', path: null },
@@ -403,5 +403,160 @@ describe('getPage', () => {
     })
     expect(await hollware.getPage('/nothing/')).toEqual({ outcome: 'not_found' })
     expect(calls.map(([kind]) => kind)).toEqual(['resolve', 'resolve'])
+  })
+})
+
+const DOCS: Described['collections'][number] = {
+  name: 'docs',
+  schema: {},
+  routes: { en: '/docs/:contentVersion/:slug/' },
+  translationGroupField: null,
+  tagsField: null,
+  sortByField: null,
+  components: [],
+  contracts: [],
+  maxMarkdownBytes: 1000,
+  styleGuide: null,
+}
+
+const VERSION = {
+  key: '2.x',
+  label: { en: 'Version 2' },
+  order: 2,
+  copiedFrom: '1.x',
+  maintenance: 'active',
+  visibility: 'public',
+  indexing: 'index',
+  state: 'ready',
+}
+
+describe('content versions', () => {
+  const ALTERNATES = [
+    { contentVersion: '1.x', label: 'Version 1', path: '/docs/1.x/hello/', url: null },
+  ]
+
+  function versionedReader() {
+    const { reader, calls } = fakeReader()
+    const versioned: HollwareReader = {
+      ...reader,
+      async getEntry(...args) {
+        calls.push(['get', ...args])
+        return {
+          outcome: 'ok',
+          entry: { ...entry(args[2]), collection: 'docs', contentVersion: '2.x' },
+          alternates: ALTERNATES,
+          indexing: 'noindex',
+        }
+      },
+      async getNavigation(...args) {
+        calls.push(['navigation', ...args])
+        return {
+          outcome: 'ok',
+          collection: 'docs',
+          contentVersion: '2.x',
+          locale: 'en',
+          groups: [],
+        }
+      },
+      async resolvePath(...args) {
+        calls.push(['resolve', ...args])
+        const where = { collection: 'docs', locale: 'en', slug: 'hello' }
+        if (args[1] === '/docs/2.x/hello/') {
+          return { outcome: 'ok', ...where, contentVersion: '2.x', path: '/docs/2.x/hello/' }
+        }
+        if (args[1] === '/docs/stable/hello/') {
+          return { outcome: 'redirect', ...where, path: '/docs/hello/', permanent: false }
+        }
+        return { outcome: 'not_found', contentVersion: '2.x', alternates: ALTERNATES }
+      },
+      async describeSite(...args) {
+        calls.push(['describe', ...args])
+        return {
+          outcome: 'ok',
+          site: {
+            ...SITE,
+            collections: [
+              {
+                ...DOCS,
+                contentVersions: {
+                  urlStrategy: 'clean',
+                  versions: [VERSION],
+                  aliases: { stable: '2.x' },
+                },
+              },
+            ],
+          },
+        }
+      },
+    }
+    return { reader: versioned, calls }
+  }
+
+  it('reads an entry in a version, with the page in the other versions and its indexing', async () => {
+    const { reader, calls } = versionedReader()
+
+    const answer = await createHollware({ site: 's', reader }).getEntry('docs', 'en', 'hello', {
+      contentVersion: '2.x',
+    })
+
+    expect(calls).toEqual([
+      ['get', 's', 'docs', 'hello', 'en', { contentVersion: '2.x', formats: ['document'] }],
+    ])
+    expect([answer?.entry.contentVersion, answer?.alternates, answer?.indexing]).toEqual([
+      '2.x',
+      ALTERNATES,
+      'noindex',
+    ])
+  })
+
+  it('reads the page of a path in the version the path names', async () => {
+    const { reader, calls } = versionedReader()
+    const hollware = createHollware({ site: 's', reader })
+
+    await hollware.getPage('/docs/2.x/hello/')
+    const temporary = await hollware.getPage('/docs/stable/hello/')
+    const missing = await hollware.getPage('/docs/2.x/gone/')
+
+    expect(calls[1]).toEqual([
+      'get',
+      's',
+      'docs',
+      'hello',
+      'en',
+      { contentVersion: '2.x', formats: ['document'] },
+    ])
+    expect([temporary, missing]).toEqual([
+      { outcome: 'redirect', path: '/docs/hello/', permanent: false },
+      { outcome: 'not_found', contentVersion: '2.x', alternates: ALTERNATES },
+    ])
+  })
+
+  it('reads translations, navigation and redirects of a version', async () => {
+    const { reader, calls } = versionedReader()
+    const hollware = createHollware({ site: 's', reader })
+    const version = { contentVersion: '1.x' }
+
+    await hollware.getTranslations('docs', 'g1', version)
+    const navigation = await hollware.getNavigation('docs', version)
+    await hollware.redirectFor('docs', 'en', 'old-hello', version)
+
+    expect(calls.slice(0, 3)).toEqual([
+      ['translations', 's', 'docs', 'g1', { contentVersion: '1.x' }],
+      ['navigation', 's', 'docs', { contentVersion: '1.x' }],
+      ['redirects', 's', { collection: 'docs', contentVersion: '1.x', locale: 'en', limit: 500 }],
+    ])
+    expect(navigation.contentVersion).toBe('2.x')
+  })
+
+  it('lists the versions of a collection, and nothing for one without them', async () => {
+    const { reader } = versionedReader()
+    const hollware = createHollware({ site: 's', reader })
+
+    expect(await hollware.getContentVersions('docs')).toEqual({
+      urlStrategy: 'clean',
+      versions: [VERSION],
+      aliases: { stable: '2.x' },
+    })
+    expect(await hollware.getContentVersions('blog')).toBeUndefined()
   })
 })

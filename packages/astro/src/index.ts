@@ -29,6 +29,7 @@ export type {
 } from './source.ts'
 export type {
   CollectionNavigation,
+  ContentVersionAlternate,
   HollwareReader,
   NavigationEntry,
   NavigationGroup,
@@ -58,6 +59,8 @@ function withMetadata(html: string, entry: SourceEntry) {
     ...(entry.document === undefined ? {} : { document: entry.document }),
     ...(entry.ancestors === undefined ? {} : { ancestors: entry.ancestors }),
     ...(entry.images === undefined ? {} : { images: entry.images }),
+    ...(entry.alternates === undefined ? {} : { alternates: entry.alternates }),
+    ...(entry.indexing === undefined ? {} : { indexing: entry.indexing }),
   }
   return Object.keys(metadata).length === 0 ? { html } : { html, metadata }
 }

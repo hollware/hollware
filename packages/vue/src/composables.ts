@@ -1,6 +1,7 @@
 import {
   createHollware,
   type CollectionNavigation,
+  type ContentVersions,
   type EntryPage,
   type GetEntryOptions,
   type Hollware,
@@ -101,7 +102,7 @@ export function useHollwareEntry(
   collection: MaybeRefOrGetter<string>,
   locale: MaybeRefOrGetter<string>,
   slug: MaybeRefOrGetter<string>,
-  options: MaybeRefOrGetter<Pick<GetEntryOptions, 'fields' | 'sections'>> = {},
+  options: MaybeRefOrGetter<Pick<GetEntryOptions, 'contentVersion' | 'fields' | 'sections'>> = {},
 ): HollwareState<PageEntry> {
   return useRead(async (hollware) => {
     const answer = await hollware.getEntry(
@@ -123,9 +124,11 @@ export function useHollwareOutline(
   collection: MaybeRefOrGetter<string>,
   locale: MaybeRefOrGetter<string>,
   slug: MaybeRefOrGetter<string>,
+  options: MaybeRefOrGetter<Pick<GetEntryOptions, 'contentVersion'>> = {},
 ): HollwareState<readonly PageSection[]> {
   return useRead(async (hollware) => {
     const answer = await hollware.getEntry(toValue(collection), toValue(locale), toValue(slug), {
+      ...toValue(options),
       outline: true,
     })
     return answer?.sections
@@ -146,6 +149,17 @@ export function useHollwareNavigation(
   options: MaybeRefOrGetter<NavigationOptions> = {},
 ): HollwareState<CollectionNavigation> {
   return useRead((hollware) => hollware.getNavigation(toValue(collection), toValue(options)))
+}
+
+/**
+ * The public versions of the content of a collection, in their order, and the aliases that name
+ * them: what a version selector lists, and, with the `stable` alias, what tells a page of an older
+ * version to show a banner. `data` is `undefined` for a collection without versions.
+ */
+export function useHollwareContentVersions(
+  collection: MaybeRefOrGetter<string>,
+): HollwareState<ContentVersions> {
+  return useRead((hollware) => hollware.getContentVersions(toValue(collection)))
 }
 
 /**

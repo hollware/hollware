@@ -1,5 +1,10 @@
-import type { EntryOrder, FieldFilter } from '@hollware/core'
-import { createClient, type HollwareReader, type NavigationGroup } from './index.ts'
+import type { ContentVersionAlternate, EntryOrder, FieldFilter } from '@hollware/core'
+import {
+  createClient,
+  type ContentVersionOption,
+  type HollwareReader,
+  type NavigationGroup,
+} from './index.ts'
 import {
   candidateReader,
   previewSessionOf,
@@ -92,6 +97,8 @@ export function imageOf(
 export interface PageSummary {
   readonly id: string
   readonly collection: string
+  /** In a collection with versions, the version of the content it belongs to. */
+  readonly contentVersion?: string
   readonly locale: string
   readonly slug: string
   /** In a nested collection, the slug of its parent; `null` at the root and in a flat one. */
@@ -149,6 +156,13 @@ export interface EntryAnswer {
   readonly release?: string | null
   /** The version of the schema of its collection when the revision was written. */
   readonly schemaVersion?: string
+  /**
+   * In a collection with versions, the same page in its other public versions: what a version
+   * selector links to.
+   */
+  readonly alternates?: readonly ContentVersionAlternate[]
+  /** In a collection with versions, whether search engines may index the version it is in. */
+  readonly indexing?: 'index' | 'noindex'
 }
 
 /** An ancestor of a nested entry, as a breadcrumb links to it. */
@@ -164,11 +178,22 @@ export interface PageAncestor {
  */
 export type PageAnswer =
   | ({ readonly outcome: 'ok' } & EntryAnswer)
-  | { readonly outcome: 'redirect'; readonly path: string }
-  | { readonly outcome: 'not_found' }
+  | {
+      readonly outcome: 'redirect'
+      readonly path: string
+      /** `false` for a temporary redirect (302), such as to the stable version of the content. */
+      readonly permanent?: false
+    }
+  | {
+      readonly outcome: 'not_found'
+      /** The version of the content the path names, when it names one. */
+      readonly contentVersion?: string
+      /** The page at the same path in the other public versions of the content. */
+      readonly alternates?: readonly ContentVersionAlternate[]
+    }
 
 /** The options of `getEntry`. */
-export interface GetEntryOptions {
+export interface GetEntryOptions extends ContentVersionOption {
   /** Also the entries its reference fields name (an author, a series): `answer.references`. */
   readonly references?: boolean
   /** Only these fields of its frontmatter. */
@@ -194,7 +219,7 @@ export interface PageSection {
 }
 
 /** What a listing narrows to. */
-export interface ListEntriesOptions {
+export interface ListEntriesOptions extends ContentVersionOption {
   readonly locale?: string
   readonly tag?: string
   /** The most entries to return, 100 at the most; Hollware's default when not set. */
@@ -221,8 +246,8 @@ export interface Translation {
   readonly path: string | null
 }
 
-/** What a search narrows to. */
-export interface SearchOptions {
+/** What a search narrows to; with a `contentVersion` and no collection, each family's version. */
+export interface SearchOptions extends ContentVersionOption {
   readonly collection?: string
   readonly locale?: string
   /** The most results, 50 at the most; Hollware's default when not set. */
@@ -253,13 +278,15 @@ export interface SearchPage {
 }
 
 /** What a navigation reads: the locale, the site's default when not set. */
-export interface NavigationOptions {
+export interface NavigationOptions extends ContentVersionOption {
   readonly locale?: string
 }
 
 /** The published entries of a collection in a locale, grouped and ordered for a sidebar. */
 export interface CollectionNavigation {
   readonly collection: string
+  /** In a collection with versions, the version of the content it arranges. */
+  readonly contentVersion?: string
   readonly locale: string
   /** In their order; the group named `null`, of entries with no group, comes last. */
   readonly groups: readonly NavigationGroup[]
@@ -267,6 +294,13 @@ export interface CollectionNavigation {
 
 /** What `describeSite` answers: the site's locales, collections and their rules. */
 export type SiteDescription = Awaited<ReturnType<HollwareReader['describeSite']>>['site']
+
+/**
+ * The versions of the content of a collection that readers see, in their order, and the aliases
+ * that name them (`stable` is the default): what a version selector lists, and what tells an old
+ * version's page to show a banner.
+ */
+export type ContentVersions = NonNullable<SiteDescription['collections'][number]['contentVersions']>
 
 /** The read side of one Hollware site, for any code that turns a `Request` into data. */
 export interface Hollware {
@@ -289,7 +323,11 @@ export interface Hollware {
   /** The published entries of a collection, newest first. */
   listEntries(collection: string, options?: ListEntriesOptions): Promise<EntryPage>
   /** The published entries of a translation group of a collection, one per locale. */
-  getTranslations(collection: string, group: string): Promise<Translation[]>
+  getTranslations(
+    collection: string,
+    group: string,
+    options?: ContentVersionOption,
+  ): Promise<Translation[]>
   /**
    * The published entries of a collection, grouped and ordered as its navigation says: by the
    * group field, then the order field, then the title. At most 1,000 of them.
@@ -299,6 +337,8 @@ export interface Hollware {
   search(query: string, options?: SearchOptions): Promise<SearchPage>
   /** The site: its locales, its collections, their routes and their schemas. */
   describeSite(): Promise<SiteDescription>
+  /** The public versions of the content of a collection, or `undefined` when it has none. */
+  getContentVersions(collection: string): Promise<ContentVersions | undefined>
   /**
    * Where an entry that moved is now, for the slug it had: its slug and path, for a 301 from the
    * old path; `undefined` when nothing moved from there. Read it when `getEntry` finds nothing.
@@ -307,6 +347,7 @@ export interface Hollware {
     collection: string,
     locale: string,
     slug: string,
+    options?: ContentVersionOption,
   ): Promise<{ readonly slug: string; readonly path: string | null } | undefined>
   /**
    * The reads for one request: in the candidate of a ChangeSet when its cookie holds the session
@@ -315,6 +356,10 @@ export interface Hollware {
    * published site otherwise.
    */
   forRequest(request: Request): Hollware
+}
+
+function versionOf(options: ContentVersionOption): ContentVersionOption {
+  return options.contentVersion === undefined ? {} : { contentVersion: options.contentVersion }
 }
 
 function readerOf(options: ReaderOptions): HollwareReader {
@@ -327,6 +372,7 @@ function readerOf(options: ReaderOptions): HollwareReader {
 interface SummaryFields {
   readonly id: string
   readonly collection: string
+  readonly contentVersion?: string
   readonly locale: string
   readonly slug: string
   readonly parent: string | null
@@ -344,6 +390,7 @@ function summaryOf(entry: SummaryFields): PageSummary {
   return {
     id: entry.id,
     collection: entry.collection,
+    ...(entry.contentVersion === undefined ? {} : { contentVersion: entry.contentVersion }),
     locale: entry.locale,
     slug: entry.slug,
     parent: entry.parent,
@@ -391,18 +438,29 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
     },
     async getPage(path, getOptions = {}) {
       const resolved = await readerOf(options).resolvePath(site, path)
-      if (resolved.outcome === 'not_found') return { outcome: 'not_found' }
-      if (resolved.outcome === 'redirect') return { outcome: 'redirect', path: resolved.path }
-      const answer = await hollware.getEntry(
-        resolved.collection,
-        resolved.locale,
-        resolved.slug,
-        getOptions,
-      )
+      if (resolved.outcome === 'not_found') {
+        return {
+          outcome: 'not_found',
+          ...versionOf(resolved),
+          ...(resolved.alternates === undefined ? {} : { alternates: resolved.alternates }),
+        }
+      }
+      if (resolved.outcome === 'redirect') {
+        return {
+          outcome: 'redirect',
+          path: resolved.path,
+          ...(resolved.permanent === false ? { permanent: false } : {}),
+        }
+      }
+      const answer = await hollware.getEntry(resolved.collection, resolved.locale, resolved.slug, {
+        ...getOptions,
+        ...versionOf(resolved),
+      })
       return answer === undefined ? { outcome: 'not_found' } : { outcome: 'ok', ...answer }
     },
     async getEntry(collection, locale, slug, getOptions = {}) {
       const answer = await readerOf(options).getEntry(site, collection, slug, locale, {
+        ...versionOf(getOptions),
         formats: ['document'],
         ...(getOptions.references === true ? { references: true } : {}),
         ...(getOptions.fields === undefined ? {} : { fields: getOptions.fields }),
@@ -430,6 +488,8 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
             }),
         ...(answer.release === undefined ? {} : { release: answer.release }),
         ...(schemaVersion === undefined ? {} : { schemaVersion }),
+        ...(answer.alternates === undefined ? {} : { alternates: answer.alternates }),
+        ...(answer.indexing === undefined ? {} : { indexing: answer.indexing }),
         ...(answer.references === undefined
           ? {}
           : {
@@ -446,8 +506,13 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
       const page = await readerOf(options).listEntries(site, collection, listOptions)
       return { entries: page.entries.map(summaryOf), nextCursor: page.nextCursor }
     },
-    async getTranslations(collection, group) {
-      const answer = await readerOf(options).getTranslations(site, collection, group)
+    async getTranslations(collection, group, translationOptions = {}) {
+      const answer = await readerOf(options).getTranslations(
+        site,
+        collection,
+        group,
+        versionOf(translationOptions),
+      )
       return (answer.entries ?? []).map((entry) => ({
         locale: entry.locale,
         slug: entry.slug,
@@ -456,7 +521,12 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
     },
     async getNavigation(collection, navigationOptions = {}) {
       const answer = await readerOf(options).getNavigation(site, collection, navigationOptions)
-      return { collection: answer.collection, locale: answer.locale, groups: answer.groups }
+      return {
+        collection: answer.collection,
+        ...versionOf(answer),
+        locale: answer.locale,
+        groups: answer.groups,
+      }
     },
     async search(query, searchOptions = {}) {
       const answer = await readerOf(options).search(site, query, searchOptions)
@@ -470,12 +540,13 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
         })),
       }
     },
-    async redirectFor(collection, locale, slug) {
+    async redirectFor(collection, locale, slug, redirectOptions = {}) {
       const reader = readerOf(options)
       let cursor: string | undefined
       do {
         const page = await reader.listRedirects(site, {
           collection,
+          ...versionOf(redirectOptions),
           locale,
           limit: 500,
           ...(cursor === undefined ? {} : { cursor }),
@@ -488,6 +559,10 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
     },
     async describeSite() {
       return (await readerOf(options).describeSite(site)).site
+    },
+    async getContentVersions(collection) {
+      const described = (await readerOf(options).describeSite(site)).site
+      return described.collections.find((one) => one.name === collection)?.contentVersions
     },
   }
   return hollware

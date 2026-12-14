@@ -31,6 +31,15 @@ export function tagsOf(event: Tagged): string[] {
 
 interface Entryish {
   readonly id?: unknown
+  readonly contentVersion?: unknown
+}
+
+function servedVersion(
+  entries: readonly Entryish[],
+  asked: string | undefined,
+): string | undefined {
+  const served = entries.find((entry) => typeof entry.contentVersion === 'string')?.contentVersion
+  return typeof served === 'string' ? served : asked
 }
 
 function idsOf(entries: readonly Entryish[]): string[] {
@@ -45,20 +54,29 @@ export function listTags(
   collection: string,
   locale: string | undefined,
   entries: readonly Entryish[],
+  contentVersion?: string,
 ): string[] {
-  return [listTag(collection, locale ?? EVERY_LOCALE), ...idsOf(entries)]
+  return [
+    listTag(collection, locale ?? EVERY_LOCALE, servedVersion(entries, contentVersion)),
+    ...idsOf(entries),
+  ]
 }
 
-export function navigationTags(collection: string, locale: string): string[] {
-  return [listTag(collection, locale)]
+export function navigationTags(
+  collection: string,
+  locale: string,
+  contentVersion?: string,
+): string[] {
+  return [listTag(collection, locale, contentVersion)]
 }
 
 export function groupTags(
   collection: string,
   group: string,
   entries: readonly Entryish[],
+  contentVersion?: string,
 ): string[] {
-  return [groupTag(collection, group), ...idsOf(entries)]
+  return [groupTag(collection, group, servedVersion(entries, contentVersion)), ...idsOf(entries)]
 }
 
 export function siteTags(): string[] {

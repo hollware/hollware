@@ -12,6 +12,12 @@ export default defineEventHandler(async (event) => {
   const page = await answer(event, () =>
     createHollware({ site, reader }).getPage(path, entryOptionsOf(query)),
   )
-  if (page.outcome === 'redirect') return { outcome: 'redirect', path: page.path }
+  if (page.outcome === 'redirect') {
+    return {
+      outcome: 'redirect',
+      path: page.path,
+      ...(page.permanent === false ? { permanent: false } : {}),
+    }
+  }
   return { outcome: page.outcome, ...forPageAnswer(page), ancestors: page.ancestors ?? [] }
 })
