@@ -122,6 +122,7 @@ export const listEntries = defineOperation({
   }),
   output: z.object({
     outcome: z.enum(['ok']),
+    contentVersion: servedVersion.describe('The version listed, when the collection has versions.'),
     entries: z.array(entrySummary),
     nextCursor: z.string().nullable().describe('The cursor of the next page, or null.'),
   }),

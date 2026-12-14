@@ -32,7 +32,7 @@ describe('the tags of a response', () => {
     const served = [{ id: 'ent_1', contentVersion: '2.x' }]
 
     expect([
-      ...listTags('docs', 'en', served, 'stable'),
+      ...listTags('docs', 'en', served, '2.x'),
       ...listTags('docs', undefined, [], '1.x'),
       ...groupTags('docs', 'hola', served),
       ...groupTags('docs', 'hola', [], '1.x'),

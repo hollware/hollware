@@ -25,5 +25,10 @@ export default defineEventHandler(async (event) => {
     reader.listEntries(site, getRouterParam(event, 'collection') ?? '', options),
   )
   const entries = page.entries.map(forPage).flatMap((entry) => (entry === undefined ? [] : [entry]))
-  return { outcome: page.outcome, entries, nextCursor: page.nextCursor }
+  return {
+    outcome: page.outcome,
+    ...(page.contentVersion === undefined ? {} : { contentVersion: page.contentVersion }),
+    entries,
+    nextCursor: page.nextCursor,
+  }
 })

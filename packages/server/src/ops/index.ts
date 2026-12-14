@@ -12,6 +12,11 @@ import {
   previewChangeset,
 } from './changesets.ts'
 import { contentStats } from './content-stats.ts'
+import {
+  createContentVersion,
+  setContentVersionAlias,
+  updateContentVersion,
+} from './content-versions.ts'
 import { createDraft } from './create-draft.ts'
 import { describeSite } from './describe-site.ts'
 import { getEntry } from './get-entry.ts'
@@ -79,6 +84,9 @@ export const handlers = defineHandlers({
   get_revision: getRevision,
   get_structure: getStructure,
   enable_content_versions: enableContentVersions,
+  create_content_version: createContentVersion,
+  update_content_version: updateContentVersion,
+  set_content_version_alias: setContentVersionAlias,
   get_translations: getTranslations,
   insert_section: insertSection,
   list_assets: listAssets,

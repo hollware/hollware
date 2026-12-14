@@ -121,6 +121,12 @@ const OUTPUT_TOO_LARGE_FIX = {
   restore_site: 'Nothing to ask for less of: the answer is an outcome. Try again.',
   enable_content_versions:
     'Too many problems for one answer: fix the first ones and enable the versions again.',
+  create_content_version:
+    'Too many problems for one answer: fix the first ones and add the version again.',
+  update_content_version:
+    'Too many problems for one answer: fix the first ones and change the version again.',
+  set_content_version_alias:
+    'Too many problems for one answer: fix the first ones and point the alias again.',
   set_collection:
     'Too many problems for one answer: fix the first ones and send the collection again.',
   update_site:

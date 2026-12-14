@@ -1164,6 +1164,87 @@ export const enableContentVersions = defineOperation({
   outcomes: STRUCTURE_OUTCOMES,
 })
 
+const versionLabel = z
+  .record(z.string(), z.string().min(1))
+  .describe('What a reader calls the version, per locale; its key when not given.')
+
+const versionOrder = z
+  .number()
+  .int()
+  .describe('Where the version goes among the others, lowest first.')
+
+export const createContentVersion = defineOperation({
+  name: 'create_content_version',
+  title: 'Add a version of the content of a collection',
+  description:
+    'Adds a version to a collection with versions, under key, with the definition of the version from (stable when not given): its schema, routes, components and rules. mode empty starts it with no entries. It starts in prerelease and public, and no alias names it until set_content_version_alias does. Answers as update_site does.',
+  input: z.strictObject({
+    idempotencyKey,
+    collection: collectionName,
+    key: versionKey,
+    label: versionLabel.optional(),
+    order: versionOrder
+      .optional()
+      .describe('Where the version goes; after the others when not given.'),
+    from: versionKey.optional().describe('The key of the version whose definition it takes.'),
+    mode: z.enum(['empty']).default('empty').describe('empty: the version starts with no entries.'),
+  }),
+  output: structureChange.describe('What became of the definition.'),
+  scopes: ['schema:admin'],
+  effect: 'write',
+  outcomes: STRUCTURE_OUTCOMES,
+})
+
+export const updateContentVersion = defineOperation({
+  name: 'update_content_version',
+  title: 'Change a version of the content',
+  description:
+    'Changes the label, order, maintenance, visibility or indexing of a version, named by its key, never by an alias. An archived version is read and never written: every write to its entries answers archived. Answers as update_site does.',
+  input: z.strictObject({
+    idempotencyKey,
+    collection: collectionName,
+    contentVersion: versionKey,
+    label: versionLabel.optional(),
+    order: versionOrder.optional(),
+    maintenance: z
+      .enum(['prerelease', 'supported', 'deprecated', 'archived'])
+      .optional()
+      .describe('archived refuses every write to its entries.'),
+    visibility: z
+      .enum(['public', 'unlisted', 'private'])
+      .optional()
+      .describe('unlisted is read by its path only; private only in a preview.'),
+    indexing: z
+      .enum(['index', 'noindex'])
+      .nullable()
+      .optional()
+      .describe('null lets the default version and a supported one be indexed, and no other.'),
+  }),
+  output: structureChange.describe('What became of the definition.'),
+  scopes: ['schema:admin'],
+  effect: 'write',
+  outcomes: STRUCTURE_OUTCOMES,
+})
+
+export const setContentVersionAlias = defineOperation({
+  name: 'set_content_version_alias',
+  title: 'Point an alias at a version of the content',
+  description:
+    'Points alias, such as stable, latest or next, at the version with the key contentVersion, which must be ready; null removes the alias. stable names the default version, whose paths are the clean ones: it moves, and is never removed. Answers as update_site does.',
+  input: z.strictObject({
+    idempotencyKey,
+    collection: collectionName,
+    alias: versionKey.describe('The name of the alias, such as stable.'),
+    contentVersion: versionKey
+      .nullable()
+      .describe('The key of the version it names, or null to remove it.'),
+  }),
+  output: structureChange.describe('What became of the definition.'),
+  scopes: ['schema:admin'],
+  effect: 'destructive',
+  outcomes: STRUCTURE_OUTCOMES,
+})
+
 export const createSite = defineOperation({
   name: 'create_site',
   title: 'Create a site',
@@ -2267,6 +2348,7 @@ export const OPERATIONS = [
   connectAnalytics,
   contentStats,
   createChangeset,
+  createContentVersion,
   createDraft,
   createSite,
   deleteEntry,
@@ -2313,8 +2395,10 @@ export const OPERATIONS = [
   scheduleUnpublish,
   search,
   setCollection,
+  setContentVersionAlias,
   unpublish,
   updateAsset,
+  updateContentVersion,
   updateDraft,
   updateFields,
   updateSection,

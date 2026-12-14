@@ -46,7 +46,7 @@ function tagging(event: H3Event, reader: HollwareReader): HollwareReader {
     },
     listEntries: async (...args) => {
       const answer = await reader.listEntries(...args)
-      recordTags(event, listTags(args[1], args[2]?.locale, answer.entries, args[2]?.contentVersion))
+      recordTags(event, listTags(args[1], args[2]?.locale, answer.entries, answer.contentVersion))
       return answer
     },
     getTranslations: async (...args) => {

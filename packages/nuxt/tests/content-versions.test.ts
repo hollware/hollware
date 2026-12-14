@@ -52,7 +52,7 @@ class Binding {
 
   listEntries(...args: unknown[]) {
     this.calls.push(['list', ...args])
-    return Promise.resolve({ outcome: 'ok', entries: [], nextCursor: null })
+    return Promise.resolve({ outcome: 'ok', contentVersion: '1.x', entries: [], nextCursor: null })
   }
 
   getTranslations(...args: unknown[]) {
@@ -106,7 +106,7 @@ describe('a version of the content', () => {
   it('is read by the routes of lists, translations and navigation, and ends their tags', async () => {
     const binding = new Binding()
     const events = [
-      eventAt('/_hollware/entries/docs?contentVersion=1.x&locale=en', binding, {
+      eventAt('/_hollware/entries/docs?contentVersion=stable&locale=en', binding, {
         collection: 'docs',
       }),
       eventAt('/_hollware/translations/docs/g1?contentVersion=1.x', binding, {
@@ -116,15 +116,16 @@ describe('a version of the content', () => {
       eventAt('/_hollware/navigation/docs?contentVersion=2.x', binding, { collection: 'docs' }),
     ] as const
 
-    await routes.entries(events[0])
+    const listed = await routes.entries(events[0])
     await routes.translations(events[1])
     await routes.navigation(events[2])
 
     expect(binding.calls).toEqual([
-      ['list', 'site', 'docs', { contentVersion: '1.x', locale: 'en' }],
+      ['list', 'site', 'docs', { contentVersion: 'stable', locale: 'en' }],
       ['translations', 'site', 'docs', 'g1', { contentVersion: '1.x' }],
       ['navigation', 'site', 'docs', { contentVersion: '2.x' }],
     ])
+    expect(listed).toEqual({ outcome: 'ok', contentVersion: '1.x', entries: [], nextCursor: null })
     expect(events.map(tagsOf)).toEqual([
       ['list:docs:en:1.x'],
       ['group:docs:g1:1.x'],

@@ -1,0 +1,181 @@
+import { HollwareError, type SiteDefinitionData } from '@hollware/core'
+import { internalError } from './errors.ts'
+import { change, currentOf } from './structure.ts'
+import type { OperationContext, OperationHandler } from './types.ts'
+
+type Family = SiteDefinitionData['contentVersions'][string]
+type Edition = Family['versions'][string]
+
+interface Current {
+  readonly version: number
+  readonly definition: SiteDefinitionData
+}
+
+function familyOf(current: Current, name: string): Family {
+  const family = current.definition.contentVersions[name]
+  if (family !== undefined) return family
+  if (current.definition.collections[name] === undefined) {
+    throw new HollwareError(
+      'unknown_collection',
+      `The site has no collection ${JSON.stringify(name)}.`,
+      'Name a collection with versions, as describe_site lists it.',
+    )
+  }
+  throw new HollwareError(
+    'invalid_input',
+    `The collection ${JSON.stringify(name)} has no versions.`,
+    'Give it versions with enable_content_versions first.',
+  )
+}
+
+function keysOf(family: Family): string {
+  return Object.values(family.versions)
+    .map((edition) => JSON.stringify(edition.key))
+    .join(', ')
+}
+
+function versionNamed(
+  family: Family,
+  collection: string,
+  key: string,
+): { readonly name: string; readonly edition: Edition } {
+  for (const [name, edition] of Object.entries(family.versions)) {
+    if (edition.key === key) return { name, edition }
+  }
+  if (Object.hasOwn(family.aliases, key)) {
+    throw new HollwareError(
+      'invalid_input',
+      `${JSON.stringify(key)} is an alias of a version, and only a key names the version to change.`,
+      `Pass the key of a version: ${keysOf(family)}.`,
+    )
+  }
+  throw new HollwareError(
+    'unknown_content_version',
+    `The collection ${JSON.stringify(collection)} has no version ${JSON.stringify(key)}.`,
+    `Pass one of its versions: ${keysOf(family)}.`,
+  )
+}
+
+function withFamily(current: Current, name: string, family: Family): SiteDefinitionData {
+  return {
+    ...current.definition,
+    contentVersions: { ...current.definition.contentVersions, [name]: family },
+  }
+}
+
+function problem(context: OperationContext, path: string, message: string, fix: string) {
+  return {
+    outcome: 'invalid' as const,
+    problems: [{ path: `sites.${context.site.key}.contentVersions.${path}`, message, fix }],
+  }
+}
+
+export const createContentVersion: OperationHandler<'create_content_version'> = async (
+  input,
+  context,
+) => {
+  const current = await currentOf(context)
+  const family = familyOf(current, input.collection)
+  const keys = [
+    ...Object.values(family.versions).map((one) => one.key),
+    ...Object.keys(family.aliases),
+  ]
+  if (keys.includes(input.key)) {
+    return problem(
+      context,
+      `${input.collection}.versions`,
+      `has ${JSON.stringify(input.key)} already, as the key of a version or an alias`,
+      'Give the new version a key of its own.',
+    )
+  }
+  const source = versionNamed(
+    family,
+    input.collection,
+    input.from ?? family.aliases['stable'] ?? '',
+  )
+  const collection = current.definition.collections[source.name]
+  if (collection === undefined) {
+    throw internalError(context, `The version ${source.name} has no collection in the definition.`)
+  }
+  const name = `${input.collection}@${family.next}`
+  const next = withFamily(current, input.collection, {
+    ...family,
+    next: family.next + 1,
+    versions: {
+      ...family.versions,
+      [name]: {
+        key: input.key,
+        label: input.label ?? {},
+        order:
+          input.order ?? Math.max(...Object.values(family.versions).map((one) => one.order)) + 1,
+        copiedFrom: null,
+        maintenance: 'prerelease',
+        visibility: 'public',
+        indexing: null,
+        state: 'ready',
+      },
+    },
+  })
+  return change(
+    context,
+    current.version,
+    { ...next, collections: { ...next.collections, [name]: collection } },
+    false,
+  )
+}
+
+export const updateContentVersion: OperationHandler<'update_content_version'> = async (
+  input,
+  context,
+) => {
+  const current = await currentOf(context)
+  const family = familyOf(current, input.collection)
+  const { name, edition } = versionNamed(family, input.collection, input.contentVersion)
+  const { idempotencyKey: _key, collection: _family, contentVersion: _version, ...given } = input
+  return change(
+    context,
+    current.version,
+    withFamily(current, input.collection, {
+      ...family,
+      versions: { ...family.versions, [name]: { ...edition, ...given } },
+    }),
+    false,
+  )
+}
+
+export const setContentVersionAlias: OperationHandler<'set_content_version_alias'> = async (
+  input,
+  context,
+) => {
+  const current = await currentOf(context)
+  const family = familyOf(current, input.collection)
+  const at = `${input.collection}.aliases.${input.alias}`
+  const { [input.alias]: _old, ...kept } = family.aliases
+  let aliases = kept
+  if (input.contentVersion === null && input.alias === 'stable') {
+    return problem(
+      context,
+      at,
+      'names the default version, so it cannot be removed',
+      'Point stable at another ready version instead.',
+    )
+  }
+  if (input.contentVersion !== null) {
+    const { edition } = versionNamed(family, input.collection, input.contentVersion)
+    if (edition.state !== 'ready') {
+      return problem(
+        context,
+        at,
+        `cannot name ${JSON.stringify(edition.key)}, which is ${edition.state}`,
+        'Point it at a ready version.',
+      )
+    }
+    aliases = { ...family.aliases, [input.alias]: edition.key }
+  }
+  return change(
+    context,
+    current.version,
+    withFamily(current, input.collection, { ...family, aliases }),
+    false,
+  )
+}

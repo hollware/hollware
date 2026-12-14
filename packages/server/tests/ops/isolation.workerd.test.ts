@@ -611,6 +611,57 @@ const STRANGER: {
     expect(answer).toEqual({ outcome: 'updated', version: 2 })
     expect(await siteRow(pair.otherSite)).toEqual(before)
   },
+  create_content_version: async (pair) => {
+    const before = await siteRow(pair.otherSite)
+    await run(
+      spec('enable_content_versions'),
+      { collection: 'blog', key: '1.x' },
+      pair.ports.caller,
+    )
+
+    const answer = await run(
+      spec('create_content_version'),
+      { collection: 'blog', key: '2.x' },
+      pair.ports.caller,
+    )
+
+    expect(answer).toEqual({ outcome: 'updated', version: 3 })
+    expect(await siteRow(pair.otherSite)).toEqual(before)
+  },
+  update_content_version: async (pair) => {
+    const before = await siteRow(pair.otherSite)
+    await run(
+      spec('enable_content_versions'),
+      { collection: 'blog', key: '1.x' },
+      pair.ports.caller,
+    )
+
+    const answer = await run(
+      spec('update_content_version'),
+      { collection: 'blog', contentVersion: '1.x', maintenance: 'deprecated' },
+      pair.ports.caller,
+    )
+
+    expect(answer).toEqual({ outcome: 'updated', version: 3 })
+    expect(await siteRow(pair.otherSite)).toEqual(before)
+  },
+  set_content_version_alias: async (pair) => {
+    const before = await siteRow(pair.otherSite)
+    await run(
+      spec('enable_content_versions'),
+      { collection: 'blog', key: '1.x' },
+      pair.ports.caller,
+    )
+
+    const answer = await run(
+      spec('set_content_version_alias'),
+      { collection: 'blog', alias: 'latest', contentVersion: '1.x' },
+      pair.ports.caller,
+    )
+
+    expect(answer).toEqual({ outcome: 'updated', version: 3 })
+    expect(await siteRow(pair.otherSite)).toEqual(before)
+  },
   create_site: async (pair) => {
     const before = await siteRow(pair.otherSite)
 

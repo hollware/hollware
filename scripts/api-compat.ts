@@ -199,7 +199,13 @@ export function onlyAddsOptional(was: string, now: string): boolean {
   const flat = (text: string) => text.replace(/\s+/g, ' ').trim()
   const before = flat(was)
   const members = /readonly (\w+)\?: ((?:[^{}]|\{[^{}]*\})+?)(?= readonly |\s*\})/g
-  const trimmed = flat(now).replace(members, (member, name: string) =>
+  const trailing = /, (\w+)\?: ((?:[^{}(),]|\{[^{}]*\})+)\)(?=: )/
+  let trimmed = flat(now)
+  for (let match = trailing.exec(trimmed); match !== null; match = trailing.exec(trimmed)) {
+    if (before.includes(`${match[1]}?:`)) break
+    trimmed = trimmed.replace(match[0], ')')
+  }
+  trimmed = trimmed.replace(members, (member, name: string) =>
     before.includes(`readonly ${name}?:`) ? member : '',
   )
   return flat(trimmed) === before

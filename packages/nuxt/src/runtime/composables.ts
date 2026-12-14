@@ -85,12 +85,20 @@ export function useHollwareEntries(
 ) {
   const path = computed(() => `/_hollware/entries/${encodeURIComponent(toValue(collection))}`)
   const event = pageRequest()
-  return useFetch<{ outcome: 'ok'; entries: PageEntry[]; nextCursor: string | null }>(path, {
+  return useFetch<{
+    outcome: 'ok'
+    contentVersion?: string
+    entries: PageEntry[]
+    nextCursor: string | null
+  }>(path, {
     query: computed(() => toValue(options)),
     ...fetching,
     transform: (answer) => {
-      const { locale, contentVersion } = toValue(options)
-      recordTags(event, listTags(toValue(collection), locale, answer.entries, contentVersion))
+      const { locale } = toValue(options)
+      recordTags(
+        event,
+        listTags(toValue(collection), locale, answer.entries, answer.contentVersion),
+      )
       return answer
     },
   })

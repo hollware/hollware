@@ -1,5 +1,7 @@
 import {
   collectionDefinitionData,
+  createDraft,
+  HollwareError,
   newId,
   siteDefinitionData,
   type SiteDefinitionInput,
@@ -9,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { connect } from '../../src/db/d1.ts'
 import { deliverEvent } from '../../src/events/deliver.ts'
 import { handlers } from '../../src/ops/index.ts'
+import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
 import { createStructureStore } from '../../src/structure/store.ts'
@@ -804,5 +807,359 @@ describe('enable_content_versions', () => {
       message: 'The site has no collection "talks".',
     })
     expect((await storedOf(key)).version).toBe(2)
+  })
+})
+
+describe('the versions of a collection', () => {
+  async function familyOf(key: string) {
+    const row = await env.DB.prepare('SELECT definition FROM sites WHERE id = ?1')
+      .bind(key)
+      .first<{ definition: string }>()
+    const definition = siteDefinitionData.parse(JSON.parse(row?.definition ?? '{}'))
+    return { collections: definition.collections, family: definition.contentVersions['blog'] }
+  }
+
+  async function versioned() {
+    const set = await setUp()
+    await handlers.enable_content_versions(
+      { collection: 'blog', key: '1.x', urlStrategy: 'clean' },
+      set.context,
+    )
+    return set
+  }
+
+  async function refusal(answer: Promise<unknown>) {
+    try {
+      return { answered: await answer }
+    } catch (error) {
+      if (!(error instanceof HollwareError)) throw error
+      return { code: error.code, message: error.message, fix: error.fix }
+    }
+  }
+
+  const EDITION = {
+    copiedFrom: null,
+    maintenance: 'prerelease',
+    visibility: 'public',
+    indexing: null,
+    state: 'ready',
+  }
+
+  it('adds a version with the definition of stable, after the others, and moves next', async () => {
+    const { key, context, registry, seeded } = await versioned()
+
+    const answer = await handlers.create_content_version(
+      { collection: 'blog', key: '2.x', label: { en: 'Two' }, mode: 'empty' },
+      context,
+    )
+
+    const { collections, family } = await familyOf(key)
+    expect(answer).toEqual({ outcome: 'updated', version: 3 })
+    expect(collections['blog@2']).toEqual(collections['blog'])
+    expect(family).toEqual({
+      urlStrategy: 'clean',
+      next: 3,
+      aliases: { stable: '1.x' },
+      versions: {
+        blog: { ...EDITION, key: '1.x', label: {}, order: 1, maintenance: 'supported' },
+        'blog@2': { ...EDITION, key: '2.x', label: { en: 'Two' }, order: 2 },
+      },
+    })
+    expect(registry.sites.get(key)?.collections.get('blog@2')?.routes).toEqual({
+      en: '/blog/2.x/:slug/',
+      es: '/es/blog/2.x/:slug/',
+    })
+    expect((await changesOf(key)).at(-1)).toEqual({
+      version: 3,
+      actor_user_id: seeded.userId,
+      actor_meta: '{"name":"test-agent"}',
+      had: 1,
+      has: 1,
+    })
+  })
+
+  it('takes the order it is given and the definition of from, and names each new collection by next', async () => {
+    const { key, context } = await versioned()
+    await handlers.create_content_version(
+      { collection: 'blog', key: '2.x', mode: 'empty' },
+      context,
+    )
+    const { collections } = await familyOf(key)
+    const routes = { en: '/two/:contentVersion/:slug/', es: '/dos/:contentVersion/:slug/' }
+    const blog = collections['blog@2']
+    if (blog === undefined) throw new Error('no blog@2')
+    await handlers.set_collection(
+      { version: 3, name: 'blog@2', collection: { ...blog, routes }, confirm: false },
+      context,
+    )
+
+    const answer = await handlers.create_content_version(
+      { collection: 'blog', key: '0.x', order: 0, from: '2.x', mode: 'empty' },
+      context,
+    )
+
+    const after = await familyOf(key)
+    expect(answer).toEqual({ outcome: 'updated', version: 5 })
+    expect(after.collections['blog@3']?.routes).toEqual(routes)
+    expect([after.family?.next, after.family?.versions['blog@3']]).toEqual([
+      4,
+      { ...EDITION, key: '0.x', label: {}, order: 0 },
+    ])
+  })
+
+  it('refuses a key the family has, an alias as from, and a collection without versions', async () => {
+    const { key, context } = await versioned()
+    await handlers.set_collection(
+      {
+        version: 2,
+        name: 'talks',
+        collection: collectionDefinitionData.parse({
+          schema: { type: 'object' },
+          routes: { en: '/talks/:slug/', es: '/es/charlas/:slug/' },
+        }),
+        confirm: false,
+      },
+      context,
+    )
+
+    const taken = await handlers.create_content_version(
+      { collection: 'blog', key: '1.x', mode: 'empty' },
+      context,
+    )
+    const aliased = await handlers.create_content_version(
+      { collection: 'blog', key: 'stable', mode: 'empty' },
+      context,
+    )
+
+    expect(taken).toEqual({
+      outcome: 'invalid',
+      problems: [
+        {
+          path: `sites.${key}.contentVersions.blog.versions`,
+          message: 'has "1.x" already, as the key of a version or an alias',
+          fix: 'Give the new version a key of its own.',
+        },
+      ],
+    })
+    expect(aliased).toMatchObject({
+      problems: [{ message: 'has "stable" already, as the key of a version or an alias' }],
+    })
+    expect(
+      await refusal(
+        handlers.create_content_version(
+          { collection: 'blog', key: '2.x', from: 'stable', mode: 'empty' },
+          context,
+        ),
+      ),
+    ).toEqual({
+      code: 'invalid_input',
+      message: '"stable" is an alias of a version, and only a key names the version to change.',
+      fix: 'Pass the key of a version: "1.x".',
+    })
+    expect(
+      await refusal(
+        handlers.create_content_version(
+          { collection: 'talks', key: '2.x', mode: 'empty' },
+          context,
+        ),
+      ),
+    ).toEqual({
+      code: 'invalid_input',
+      message: 'The collection "talks" has no versions.',
+      fix: 'Give it versions with enable_content_versions first.',
+    })
+    expect(
+      await refusal(
+        handlers.create_content_version({ collection: 'news', key: '2.x', mode: 'empty' }, context),
+      ),
+    ).toMatchObject({ code: 'unknown_collection' })
+    expect((await familyOf(key)).family?.next).toBe(2)
+  })
+
+  it('changes the states of a version by its key, and refuses an alias or a key it lacks', async () => {
+    const { key, context } = await versioned()
+
+    const answer = await handlers.update_content_version(
+      {
+        collection: 'blog',
+        contentVersion: '1.x',
+        label: { es: 'Uno' },
+        order: 5,
+        maintenance: 'deprecated',
+        visibility: 'unlisted',
+        indexing: 'noindex',
+      },
+      context,
+    )
+
+    expect(answer).toEqual({ outcome: 'updated', version: 3 })
+    expect((await familyOf(key)).family?.versions['blog']).toEqual({
+      ...EDITION,
+      key: '1.x',
+      label: { es: 'Uno' },
+      order: 5,
+      maintenance: 'deprecated',
+      visibility: 'unlisted',
+      indexing: 'noindex',
+    })
+    expect(
+      await refusal(
+        handlers.update_content_version(
+          { collection: 'blog', contentVersion: 'stable', maintenance: 'archived' },
+          context,
+        ),
+      ),
+    ).toEqual({
+      code: 'invalid_input',
+      message: '"stable" is an alias of a version, and only a key names the version to change.',
+      fix: 'Pass the key of a version: "1.x".',
+    })
+    expect(
+      await refusal(
+        handlers.update_content_version(
+          { collection: 'blog', contentVersion: '9.x', maintenance: 'archived' },
+          context,
+        ),
+      ),
+    ).toEqual({
+      code: 'unknown_content_version',
+      message: 'The collection "blog" has no version "9.x".',
+      fix: 'Pass one of its versions: "1.x".',
+    })
+  })
+
+  it('points an alias at a ready version, moves stable and its clean paths, and removes any alias but stable', async () => {
+    const { key, context, registry } = await versioned()
+    await handlers.create_content_version(
+      { collection: 'blog', key: '2.x', mode: 'empty' },
+      context,
+    )
+
+    const latest = await handlers.set_content_version_alias(
+      { collection: 'blog', alias: 'latest', contentVersion: '2.x' },
+      context,
+    )
+    const stable = await handlers.set_content_version_alias(
+      { collection: 'blog', alias: 'stable', contentVersion: '2.x' },
+      context,
+    )
+    const removed = await handlers.set_content_version_alias(
+      { collection: 'blog', alias: 'latest', contentVersion: null },
+      context,
+    )
+    const kept = await handlers.set_content_version_alias(
+      { collection: 'blog', alias: 'stable', contentVersion: null },
+      context,
+    )
+
+    expect([latest, stable, removed]).toEqual([
+      { outcome: 'updated', version: 4 },
+      { outcome: 'updated', version: 5 },
+      { outcome: 'updated', version: 6 },
+    ])
+    expect(kept).toEqual({
+      outcome: 'invalid',
+      problems: [
+        {
+          path: `sites.${key}.contentVersions.blog.aliases.stable`,
+          message: 'names the default version, so it cannot be removed',
+          fix: 'Point stable at another ready version instead.',
+        },
+      ],
+    })
+    expect((await familyOf(key)).family?.aliases).toEqual({ stable: '2.x' })
+    expect(registry.sites.get(key)?.collections.get('blog@2')?.routes).toEqual({
+      en: '/blog/:slug/',
+      es: '/es/blog/:slug/',
+    })
+  })
+
+  it('refuses an alias to a version that is not ready', async () => {
+    const { key, context } = await versioned()
+    await handlers.create_content_version(
+      { collection: 'blog', key: '2.x', mode: 'empty' },
+      context,
+    )
+    const structure = await handlers.get_structure({}, context)
+    const family = structure.definition.contentVersions['blog']
+    const preparing = family?.versions['blog@2']
+    if (family === undefined || preparing === undefined) throw new Error('no blog@2')
+    await handlers.update_site(
+      {
+        version: structure.version,
+        definition: {
+          ...structure.definition,
+          contentVersions: {
+            blog: {
+              ...family,
+              versions: { ...family.versions, 'blog@2': { ...preparing, state: 'preparing' } },
+            },
+          },
+        },
+        confirm: false,
+      },
+      context,
+    )
+
+    const answer = await handlers.set_content_version_alias(
+      { collection: 'blog', alias: 'next', contentVersion: '2.x' },
+      context,
+    )
+
+    expect(answer).toEqual({
+      outcome: 'invalid',
+      problems: [
+        {
+          path: `sites.${key}.contentVersions.blog.aliases.next`,
+          message: 'cannot name "2.x", which is preparing',
+          fix: 'Point it at a ready version.',
+        },
+      ],
+    })
+  })
+
+  it('archives a version, so that a draft of it answers archived on its next write', async () => {
+    const { key, context, registry } = await versioned()
+    await handlers.create_content_version(
+      { collection: 'blog', key: '2.x', mode: 'empty' },
+      context,
+    )
+    const site = registry.sites.get(key)
+    if (site === undefined) throw new Error(`no site ${key}`)
+    const created = await invoke(
+      handlers,
+      createDraft,
+      createDraft.input.parse({
+        collection: 'blog',
+        contentVersion: '2.x',
+        locale: 'en',
+        slug: 'kept',
+        markdown: '---\ntitle: Kept\n---\n\nKept.\n',
+      }),
+      { ...context, site },
+    )
+    const entry = createDraft.output.parse(created).entry
+    if (entry === undefined) throw new Error(`not saved: ${JSON.stringify(created)}`)
+
+    await handlers.update_content_version(
+      { collection: 'blog', contentVersion: '2.x', maintenance: 'archived' },
+      context,
+    )
+    const archived = registry.sites.get(key)
+    if (archived === undefined) throw new Error(`no site ${key}`)
+
+    expect([entry.collection, entry.contentVersion]).toEqual(['blog', '2.x'])
+    expect(
+      await refusal(
+        handlers.update_draft(
+          { id: entry.id, version: entry.version, markdown: '---\ntitle: Again\n---\n\nAgain.\n' },
+          { ...context, site: archived },
+        ),
+      ),
+    ).toEqual({
+      code: 'archived',
+      message: 'This version of the collection is archived: its entries are read, never written.',
+      fix: 'Write to a version that is not archived.',
+    })
   })
 })

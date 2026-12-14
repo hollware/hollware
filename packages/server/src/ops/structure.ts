@@ -79,7 +79,7 @@ async function impactOf(
   return { removedCollections, removedLocales, refused }
 }
 
-async function currentOf(context: OperationContext) {
+export async function currentOf(context: OperationContext) {
   const stored = await structureOf(context).store.read(context.site.key)
   if (stored === null) {
     throw internalError(
@@ -155,7 +155,7 @@ async function nestingProblems(
   return problems
 }
 
-async function change(
+export async function change(
   context: OperationContext,
   version: number,
   next: SiteDefinitionData,

@@ -50,6 +50,28 @@ describe('an RPC signature that gains options', () => {
   })
 })
 
+describe('an RPC signature that gains a parameter', () => {
+  const was = 'getTranslations( site: string, group: string): Promise<X>'
+
+  it('fits a minor version when the new last parameter is optional', () => {
+    expect(
+      onlyAddsOptional(
+        was,
+        'getTranslations( site: string, group: string, options?: { readonly contentVersion?: string }): Promise<X>',
+      ),
+    ).toBe(true)
+  })
+
+  it('breaks when the new parameter is required', () => {
+    expect(
+      onlyAddsOptional(
+        was,
+        'getTranslations( site: string, group: string, options: { readonly contentVersion?: string }): Promise<X>',
+      ),
+    ).toBe(false)
+  })
+})
+
 describe('breakingChanges', () => {
   it('finds none between a version and itself, nor in what a minor version may add', () => {
     const before = tool(object({ slug: { type: 'string' } }, ['slug']), outcomes('ok'))
