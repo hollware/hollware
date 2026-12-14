@@ -1,5 +1,5 @@
 import { defineEventHandler, setResponseHeader } from 'h3'
-import { docLinks } from '../../app/utils/docs'
+import { defaultIndexed, docLinks, docsVersionsOf, markdownOfPath } from '../../app/utils/docs'
 import { markdownPathOf, ORIGIN } from '../../app/utils/pages'
 import { listedPages, type ListedPage } from '../utils/pages'
 
@@ -13,10 +13,12 @@ const line = (page: ListedPage) =>
 
 export default defineEventHandler(async (event) => {
   const { site, reader } = useHollware(event)
-  const [pages, navigation] = await Promise.all([
+  const [pages, navigation, described] = await Promise.all([
     listedPages(reader, site),
     reader.getNavigation(site, 'docs', { locale: 'en' }),
+    reader.describeSite(site),
   ])
+  const docs = defaultIndexed(docsVersionsOf(described.site)) ? docLinks(navigation) : []
   const shown = pages.filter((page) => !page.noindex)
   const home = shown.find((page) => page.collection === 'home')
   const install = shown.find((page) => page.collection === 'pages' && page.slug === 'install')
@@ -42,8 +44,8 @@ export default defineEventHandler(async (event) => {
     ...(glossary.length === 0 ? [] : ['## Glossary', '', ...glossary.map(line), '']),
     '## Docs',
     '',
-    ...docLinks(navigation).map(
-      (doc) => `- [${doc.title}](${ORIGIN}/docs/${doc.slug}.md): ${doc.description}`,
+    ...docs.map(
+      (doc) => `- [${doc.title}](${ORIGIN}${markdownOfPath(doc.to)}): ${doc.description}`,
     ),
     `- [MCP tools](${ORIGIN}/reference/mcp-tools.md): every tool of the MCP server, its scopes and its input schema`,
     `- [Read API](${ORIGIN}/reference/read-api.md): every endpoint of /v1, what it answers and its parameters`,

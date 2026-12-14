@@ -1,24 +1,58 @@
 import { defineEventHandler, setResponseHeader } from 'h3'
-import { docLinks } from '../../app/utils/docs'
+import { docLinks, docsVersionsOf, indexedVersions, inLocale } from '../../app/utils/docs'
 import { pathOf } from '../../app/utils/pages'
 import { sitemapOf, type SitemapUrl } from '../../app/utils/seo'
 import { listedPages } from '../utils/pages'
 
 const REFERENCE = ['/reference/mcp-tools/', '/reference/read-api/', '/reference/events/']
 
-export default defineEventHandler(async (event) => {
-  const { site, reader } = useHollware(event)
-  const [pages, english, spanish, docs] = await Promise.all([
-    listedPages(reader, site),
-    reader.getNavigation(site, 'docs', { locale: 'en' }),
-    reader.getNavigation(site, 'docs', { locale: 'es' }),
-    reader.listEntries(site, 'docs', { locale: 'en', limit: 100 }).catch(() => null),
+type Reader = ReturnType<typeof useHollware>['reader']
+
+const both = (en: string, es: string): SitemapUrl['alternates'] => ({ en, es })
+
+async function docsUrls(
+  reader: Reader,
+  site: string,
+  version: { readonly contentVersion?: string; readonly index: string },
+): Promise<SitemapUrl[]> {
+  const chosen =
+    version.contentVersion === undefined ? {} : { contentVersion: version.contentVersion }
+  const [english, spanish, docs] = await Promise.all([
+    reader.getNavigation(site, 'docs', { locale: 'en', ...chosen }),
+    reader.getNavigation(site, 'docs', { locale: 'es', ...chosen }),
+    reader.listEntries(site, 'docs', { locale: 'en', limit: 100, ...chosen }).catch(() => null),
   ])
   const modified = new Map(
     docs?.outcome === 'ok' ? docs.entries.map((entry) => [entry.slug, entry.updatedAt]) : [],
   )
-  const translated = new Set(docLinks(spanish, 'es').map((doc) => doc.slug))
-  const both = (en: string, es: string): SitemapUrl['alternates'] => ({ en, es })
+  const translated = new Map(docLinks(spanish, 'es').map((doc) => [doc.slug, doc.to]))
+  const index = both(version.index, inLocale(version.index, 'es'))
+  return [
+    { path: version.index, alternates: index },
+    { path: inLocale(version.index, 'es'), alternates: index },
+    ...docLinks(english).flatMap((doc) => {
+      const es = translated.get(doc.slug)
+      const alternates = es === undefined ? null : both(doc.to, es)
+      const day = modified.get(doc.slug) ?? null
+      return [
+        { path: doc.to, modified: day, alternates },
+        ...(es === undefined ? [] : [{ path: es, modified: day, alternates }]),
+      ]
+    }),
+  ]
+}
+
+export default defineEventHandler(async (event) => {
+  const { site, reader } = useHollware(event)
+  const [pages, described] = await Promise.all([
+    listedPages(reader, site),
+    reader.describeSite(site),
+  ])
+  const docs = await Promise.all(
+    indexedVersions(docsVersionsOf(described.site)).map((version) =>
+      docsUrls(reader, site, version),
+    ),
+  )
   const urls: SitemapUrl[] = [
     ...pages
       .filter((page) => !page.noindex)
@@ -31,18 +65,7 @@ export default defineEventHandler(async (event) => {
           ...(alternates === null ? [] : [{ path: es, modified: page.modified, alternates }]),
         ]
       }),
-    { path: '/docs/', alternates: both('/docs/', '/es/docs/') },
-    { path: '/es/docs/', alternates: both('/docs/', '/es/docs/') },
-    ...docLinks(english).flatMap((doc) => {
-      const en = `/docs/${doc.slug}/`
-      const es = `/es/docs/${doc.slug}/`
-      const alternates = translated.has(doc.slug) ? both(en, es) : null
-      const day = modified.get(doc.slug) ?? null
-      return [
-        { path: en, modified: day, alternates },
-        ...(alternates === null ? [] : [{ path: es, modified: day, alternates }]),
-      ]
-    }),
+    ...docs.flat(),
     ...REFERENCE.flatMap((path) => {
       const alternates = both(path, `/es${path}`)
       return [

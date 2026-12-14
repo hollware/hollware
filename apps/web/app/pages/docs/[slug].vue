@@ -2,19 +2,24 @@
 const route = useRoute()
 const { locale, m } = useLocale()
 const slug = computed(() => String(route.params['slug']))
-const [own, pages] = await Promise.all([
-  useHollwareEntry('docs', locale.value, slug),
-  useDocsPages(locale.value),
+const version = useDocsVersion()
+const query = versionQuery(version.value)
+const [own, pages, versions, english, spanish] = await Promise.all([
+  useHollwareEntry('docs', locale.value, slug, query),
+  useDocsPages(locale.value, version.value),
+  useDocsVersions(),
+  useHollwareNavigation('docs', { locale: 'en', ...query }),
+  useHollwareNavigation('docs', { locale: 'es', ...query }),
 ])
-const english =
+const fallback =
   own.error.value?.statusCode === 404 && locale.value !== 'en'
-    ? await useHollwareEntry('docs', 'en', slug)
+    ? await useHollwareEntry('docs', 'en', slug, query)
     : null
-const found = english ?? own
+const found = fallback ?? own
 if (found.error.value) failRead(found.error.value, route.fullPath, m.value.docs.notFound)
 
 const entry = computed(() => found.data.value?.entry ?? null)
-const page = computed(() => (entry.value === null ? null : docLink(entry.value, locale.value)))
+const page = computed(() => (entry.value === null ? null : docPage(entry.value)))
 const untranslated = computed(() => entry.value !== null && entry.value.locale !== locale.value)
 const headings = computed(() => headingsOf(entry.value?.document))
 const surround = computed(() => {
@@ -25,22 +30,41 @@ const section = computed(() => {
   const key = SECTIONS.find((candidate) => candidate === page.value?.section)
   return key === undefined ? m.value.docs.label : m.value.docs.sections[key]
 })
-const markdown = computed(
-  () => `${entry.value?.locale === 'es' ? '/es' : ''}/docs/${slug.value}.md`,
+const served = computed(() => entry.value?.contentVersion)
+const alternates = computed(() => found.data.value?.alternates ?? [])
+const latest = computed(
+  () => served.value === undefined || served.value === versions.value?.aliases['stable'],
 )
-const spanish = await useHollwareNavigation('docs', { locale: 'es' })
-const translated = computed(() =>
-  docLinks(spanish.data.value, 'es').some((doc) => doc.slug === slug.value),
+const choices = computed(() =>
+  versionChoices(versions.value, served.value, alternates.value, locale.value),
 )
+const banner = computed(() =>
+  versionBanner(
+    versions.value,
+    served.value,
+    alternates.value,
+    locale.value,
+    m.value.docs.versions,
+  ),
+)
+const canonical = computed(() => entry.value?.path ?? route.path)
+const markdown = computed(() => (latest.value ? markdownOfPath(canonical.value) : null))
+const pathAt = (navigation: typeof english.data.value, at: string) =>
+  docLinks(navigation, at).find((doc) => doc.slug === slug.value)?.to
 const links = computed(() => {
-  const en = pathOf('docs', slug.value, 'en')
-  const shown = untranslated.value ? en : pathOf('docs', slug.value, locale.value)
+  const en = pathAt(english.data.value, 'en')
+  const es = pathAt(spanish.data.value, 'es')
   return linksOf({
-    path: shown,
-    alternates: translated.value ? { en, es: pathOf('docs', slug.value, 'es') } : null,
+    path: canonical.value,
+    alternates: untranslated.value || en === undefined || es === undefined ? null : { en, es },
     markdown: markdown.value,
   })
 })
+const docsIndex = computed(() =>
+  versions.value === null || served.value === undefined
+    ? pathIn(locale.value, '/docs/')
+    : versionIndexOf(versions.value, served.value, locale.value),
+)
 
 useSeoMeta({
   title: () => page.value?.title ?? m.value.docs.label,
@@ -49,6 +73,8 @@ useSeoMeta({
   ogDescription: () => page.value?.description ?? '',
   ogUrl: () => links.value[0]?.href,
   ogType: 'article',
+  robots: () =>
+    robotsOf({ path: canonical.value, noindex: found.data.value?.indexing === 'noindex' }),
 })
 useHead({
   link: () => links.value.map((link) => ({ ...link })),
@@ -63,14 +89,14 @@ useHead({
               techArticle({
                 title: page.value.title,
                 description: page.value.description,
-                path: links.value[0]?.href ?? pathOf('docs', slug.value, locale.value),
+                path: canonical.value,
                 locale: entry.value.locale,
                 modified: entry.value.updatedAt,
               }),
               breadcrumbs([
                 { name: 'Hollware', path: pathIn(locale.value, '/') },
-                { name: m.value.docs.label, path: pathIn(locale.value, '/docs/') },
-                { name: page.value.title, path: pathOf('docs', slug.value, locale.value) },
+                { name: m.value.docs.label, path: docsIndex.value },
+                { name: page.value.title, path: canonical.value },
               ]),
             ]),
           },
@@ -92,13 +118,15 @@ const components = { callout: resolveComponent('DocsCallout') }
       </aside>
 
       <article v-if="page" class="min-w-0" :lang="entry?.locale">
+        <DocsVersionBanner :banner="banner" />
         <p class="font-mono text-xs text-primary">{{ section }}</p>
         <h1 class="mt-2 text-4xl font-semibold tracking-tight text-highlighted text-balance">
           {{ page.title }}
         </h1>
         <p class="mt-3 max-w-2xl text-lg text-muted text-pretty">{{ page.description }}</p>
-        <div class="mt-4 flex gap-2">
+        <div class="mt-4 flex flex-wrap items-center gap-2">
           <UButton
+            v-if="markdown"
             :to="markdown"
             :label="m.docs.markdown"
             icon="i-lucide-file-text"
@@ -106,6 +134,7 @@ const components = { callout: resolveComponent('DocsCallout') }
             color="neutral"
             variant="outline"
           />
+          <DocsVersionSelect :choices="choices" />
         </div>
         <UAlert
           v-if="untranslated"
