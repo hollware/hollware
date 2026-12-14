@@ -129,5 +129,6 @@ export function sitePreset(
     agents: [],
     review: { requireAgents: false },
     collections,
+    contentVersions: {},
   }
 }

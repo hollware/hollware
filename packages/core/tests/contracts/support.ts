@@ -96,6 +96,8 @@ export function collectionOf(parts: CollectionParts = {}): ResolvedCollection {
     nesting: null,
     fields: {},
     body: { split: 2, required: [] },
+    edition: null,
+    alternateRoutes: {},
   }
 }
 
@@ -125,6 +127,7 @@ export function siteOf(
       keepOriginals: true,
       maxBytes: 104857600,
     },
+    families: new Map(),
   }
 }
 

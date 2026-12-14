@@ -21,7 +21,14 @@ import {
   resolveSchema,
   toJsonSchema,
 } from './json-schema.ts'
-import type { ComponentDefinition, DescribedSchema, ResolvedCollection } from './types.ts'
+import type {
+  ComponentDefinition,
+  DescribedSchema,
+  ResolvedCollection,
+  ResolvedEdition,
+  ResolvedFamily,
+} from './types.ts'
+import { CONTENT_VERSION } from './versions.ts'
 import {
   isRecord,
   itemPath,
@@ -38,6 +45,8 @@ export interface SiteContext {
   readonly locales: readonly string[]
   readonly localesOk: boolean
   readonly routes: Map<string, string>
+  readonly editions: ReadonlyMap<string, ResolvedEdition>
+  readonly families: ReadonlyMap<string, ResolvedFamily>
 }
 
 const RESERVED: ReadonlySet<string> = new Set(BUILT_IN_CONTRACT_IDS)
@@ -125,8 +134,38 @@ const ROUTES_FIX =
 
 const SLUG_PLACEHOLDER = /:slug(?![A-Za-z0-9_])/g
 
-function isRoutePattern(path: string, route: string, problems: Problems): boolean {
-  let valid = true
+function hasVersionSegment(
+  path: string,
+  route: string,
+  edition: ResolvedEdition | null,
+  problems: Problems,
+): boolean {
+  const count = route.split(CONTENT_VERSION).length - 1
+  if (edition === null) {
+    if (count === 0) return true
+    problems.add(
+      path,
+      `${quote(route)} has ${CONTENT_VERSION}, but the collection has no versions`,
+      `Remove ${CONTENT_VERSION}: only a collection with versions has it.`,
+    )
+    return false
+  }
+  if (count === 1 && route.split('/').includes(CONTENT_VERSION)) return true
+  problems.add(
+    path,
+    `${quote(route)} must have ${CONTENT_VERSION} once, as a whole segment`,
+    `Write ${CONTENT_VERSION} once between two slashes, such as "/docs/${CONTENT_VERSION}/:slug/".`,
+  )
+  return false
+}
+
+function isRoutePattern(
+  path: string,
+  route: string,
+  edition: ResolvedEdition | null,
+  problems: Problems,
+): boolean {
+  let valid = hasVersionSegment(path, route, edition, problems)
   if (!route.startsWith('/')) {
     problems.add(
       path,
@@ -165,7 +204,7 @@ const FIXED_ROUTE_FIX =
   'Write the one path of its entry in this locale, without :slug, such as "/" or "/en/".'
 
 function isFixedRoute(path: string, route: string, problems: Problems): boolean {
-  let valid = true
+  let valid = hasVersionSegment(path, route, null, problems)
   if (!route.startsWith('/')) {
     problems.add(
       path,
@@ -237,10 +276,19 @@ function readSingleton(path: string, raw: unknown, problems: Problems): boolean 
   return false
 }
 
+function prefixedRoute(route: string, edition: ResolvedEdition): string {
+  return route.replace(CONTENT_VERSION, edition.key)
+}
+
+function cleanRoute(route: string): string {
+  return route.replace(`/${CONTENT_VERSION}`, '')
+}
+
 function readRoutes(
   path: string,
   raw: unknown,
   collection: string,
+  edition: ResolvedEdition | null,
   site: SiteContext,
   problems: Problems,
 ): Record<string, string> {
@@ -261,8 +309,13 @@ function readRoutes(
     }
     if (typeof route !== 'string') {
       problems.add(routePath, wrongType(route, 'a path such as "/blog/:slug/"'), ROUTES_FIX)
-    } else if (isRoutePattern(routePath, route, problems) && known) {
-      claimRoute(route, routePath, site, problems)
+    } else if (isRoutePattern(routePath, route, edition, problems) && known) {
+      if (edition === null) {
+        claimRoute(route, routePath, site, problems)
+      } else {
+        claimRoute(prefixedRoute(route, edition), routePath, site, problems)
+        if (edition.default) claimRoute(cleanRoute(route), routePath, site, problems)
+      }
     }
   }
   if (site.localesOk) {
@@ -565,6 +618,38 @@ function readMaxMarkdownBytes(path: string, raw: unknown, problems: Problems): n
   return DEFAULT_MAX_MARKDOWN_BYTES
 }
 
+function servedRoutes(
+  routes: Readonly<Record<string, string>>,
+  edition: ResolvedEdition,
+  site: SiteContext,
+): Pick<ResolvedCollection, 'routes' | 'alternateRoutes'> {
+  const clean = site.families.get(edition.family)?.urlStrategy !== 'prefixed'
+  const served: Record<string, string> = {}
+  const alternateRoutes: Record<string, readonly string[]> = {}
+  for (const [locale, route] of Object.entries(routes)) {
+    const prefixed = prefixedRoute(route, edition)
+    served[locale] = clean && edition.default ? cleanRoute(route) : prefixed
+    if (!edition.default) continue
+    alternateRoutes[locale] = [clean ? prefixed : cleanRoute(route)]
+  }
+  return { routes: served, alternateRoutes }
+}
+
+function ownReferences(
+  fields: ResolvedCollection['fields'],
+  family: string,
+  name: string,
+): ResolvedCollection['fields'] {
+  return Object.fromEntries(
+    Object.entries(fields).map(([field, meta]) => [
+      field,
+      meta.reference?.collection === family
+        ? { ...meta, reference: { ...meta.reference, collection: name } }
+        : meta,
+    ]),
+  )
+}
+
 export function readCollection(
   path: string,
   name: string,
@@ -572,13 +657,21 @@ export function readCollection(
   site: SiteContext,
   problems: Problems,
 ): ResolvedCollection | null {
-  if (!NAME.test(name)) {
-    problems.add(path, `${quote(name)} is not a valid collection name`, nameFix('blog'))
-  } else if (RESERVED_COLLECTION_NAMES.includes(name)) {
+  const edition = site.editions.get(name) ?? null
+  const base = edition?.family ?? name
+  if (edition === null && name.includes('@')) {
     problems.add(
       path,
-      `${quote(name)} is a route of the read API (/v1/${name}), so no collection may take it`,
-      `Name the collection otherwise, such as "${name}-pages".`,
+      `${quote(name)} is not a version the site declares`,
+      'Create versions with create_content_version.',
+    )
+  } else if (!NAME.test(base)) {
+    problems.add(path, `${quote(name)} is not a valid collection name`, nameFix('blog'))
+  } else if (RESERVED_COLLECTION_NAMES.includes(base)) {
+    problems.add(
+      path,
+      `${quote(base)} is a route of the read API (/v1/${base}), so no collection may take it`,
+      `Name the collection otherwise, such as "${base}-pages".`,
     )
   }
   if (!isRecord(raw)) {
@@ -591,9 +684,16 @@ export function readCollection(
   }
   const schema = readSchema(keyPath(path, 'schema'), raw['schema'], 'frontmatter', problems)
   const singleton = readSingleton(keyPath(path, 'singleton'), raw['singleton'], problems)
+  if (singleton && edition !== null) {
+    problems.add(
+      keyPath(path, 'singleton'),
+      'is true, but the collection has versions',
+      'Remove singleton.',
+    )
+  }
   const routes = singleton
     ? readSingletonRoutes(keyPath(path, 'routes'), raw['routes'], site, problems)
-    : readRoutes(keyPath(path, 'routes'), raw['routes'], name, site, problems)
+    : readRoutes(keyPath(path, 'routes'), raw['routes'], name, edition, site, problems)
   const translationGroupField = readTranslations(
     keyPath(path, 'translations'),
     raw['translations'],
@@ -650,10 +750,11 @@ export function readCollection(
     new Set(Object.keys(automaticFields)),
     problems,
   )
+  const served = edition === null ? null : servedRoutes(routes, edition, site)
   return {
     name,
     schema: schema.schema,
-    routes,
+    routes: served?.routes ?? routes,
     singleton,
     translationGroupField,
     tagsField,
@@ -665,7 +766,9 @@ export function readCollection(
     styleGuide,
     navigation,
     nesting,
-    fields,
+    fields: edition === null ? fields : ownReferences(fields, edition.family, name),
     body,
+    edition,
+    alternateRoutes: served?.alternateRoutes ?? {},
   }
 }

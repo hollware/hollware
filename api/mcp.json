@@ -2624,6 +2624,104 @@
                 },
                 "type": "object"
               },
+              "contentVersions": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "aliases": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "propertyNames": {
+                        "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "next": {
+                      "maximum": 9007199254740991,
+                      "minimum": 2,
+                      "type": "integer"
+                    },
+                    "urlStrategy": {
+                      "default": "clean",
+                      "enum": ["clean", "prefixed"],
+                      "type": "string"
+                    },
+                    "versions": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "copiedFrom": {
+                            "default": null,
+                            "type": ["string", "null"]
+                          },
+                          "indexing": {
+                            "anyOf": [
+                              {
+                                "enum": ["index", "noindex"],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null
+                          },
+                          "key": {
+                            "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
+                            "type": "string"
+                          },
+                          "label": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "default": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "maintenance": {
+                            "default": "supported",
+                            "enum": ["prerelease", "supported", "deprecated", "archived"],
+                            "type": "string"
+                          },
+                          "order": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "state": {
+                            "default": "ready",
+                            "enum": ["preparing", "ready", "deleted"],
+                            "type": "string"
+                          },
+                          "visibility": {
+                            "default": "public",
+                            "enum": ["public", "unlisted", "private"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["key", "order"],
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": ["next", "aliases", "versions"],
+                  "type": "object"
+                },
+                "default": {},
+                "description": "The versions of each family of collections, by the name of its first collection.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "cors": {
                 "additionalProperties": false,
                 "default": {
@@ -7762,6 +7860,113 @@
                 },
                 "type": "object"
               },
+              "contentVersions": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "aliases": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "propertyNames": {
+                        "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "next": {
+                      "maximum": 9007199254740991,
+                      "minimum": 2,
+                      "type": "integer"
+                    },
+                    "urlStrategy": {
+                      "default": "clean",
+                      "enum": ["clean", "prefixed"],
+                      "type": "string"
+                    },
+                    "versions": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "copiedFrom": {
+                            "default": null,
+                            "type": ["string", "null"]
+                          },
+                          "indexing": {
+                            "anyOf": [
+                              {
+                                "enum": ["index", "noindex"],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null
+                          },
+                          "key": {
+                            "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
+                            "type": "string"
+                          },
+                          "label": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "default": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "maintenance": {
+                            "default": "supported",
+                            "enum": ["prerelease", "supported", "deprecated", "archived"],
+                            "type": "string"
+                          },
+                          "order": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "state": {
+                            "default": "ready",
+                            "enum": ["preparing", "ready", "deleted"],
+                            "type": "string"
+                          },
+                          "visibility": {
+                            "default": "public",
+                            "enum": ["public", "unlisted", "private"],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "order",
+                          "copiedFrom",
+                          "maintenance",
+                          "visibility",
+                          "indexing",
+                          "state"
+                        ],
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": ["urlStrategy", "next", "aliases", "versions"],
+                  "type": "object"
+                },
+                "default": {},
+                "description": "The versions of each family of collections, by the name of its first collection.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "cors": {
                 "additionalProperties": false,
                 "default": {
@@ -7958,7 +8163,8 @@
               "access",
               "agents",
               "review",
-              "collections"
+              "collections",
+              "contentVersions"
             ],
             "type": "object"
           },
@@ -18651,6 +18857,104 @@
                   "required": ["schema"],
                   "type": "object"
                 },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "contentVersions": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "aliases": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "propertyNames": {
+                        "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "next": {
+                      "maximum": 9007199254740991,
+                      "minimum": 2,
+                      "type": "integer"
+                    },
+                    "urlStrategy": {
+                      "default": "clean",
+                      "enum": ["clean", "prefixed"],
+                      "type": "string"
+                    },
+                    "versions": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "copiedFrom": {
+                            "default": null,
+                            "type": ["string", "null"]
+                          },
+                          "indexing": {
+                            "anyOf": [
+                              {
+                                "enum": ["index", "noindex"],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null
+                          },
+                          "key": {
+                            "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
+                            "type": "string"
+                          },
+                          "label": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "default": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "maintenance": {
+                            "default": "supported",
+                            "enum": ["prerelease", "supported", "deprecated", "archived"],
+                            "type": "string"
+                          },
+                          "order": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "state": {
+                            "default": "ready",
+                            "enum": ["preparing", "ready", "deleted"],
+                            "type": "string"
+                          },
+                          "visibility": {
+                            "default": "public",
+                            "enum": ["public", "unlisted", "private"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["key", "order"],
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": ["next", "aliases", "versions"],
+                  "type": "object"
+                },
+                "default": {},
+                "description": "The versions of each family of collections, by the name of its first collection.",
                 "propertyNames": {
                   "type": "string"
                 },
