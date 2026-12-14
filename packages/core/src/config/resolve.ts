@@ -10,6 +10,7 @@ import { readCors, readEvents, readSiteUrl } from './events.ts'
 import { LOCALE_TAG } from './constants.ts'
 import { fieldMetaPath } from './fields.ts'
 import { isSiteKey, SITE_KEY_MAX_LENGTH } from './site-key.ts'
+import { readContentVersions } from './versions.ts'
 import type {
   AdminPath,
   ResolvedAdmin,
@@ -162,12 +163,29 @@ function readSite(key: string, raw: unknown, problems: Problems): ResolvedSite |
     locales,
     problems,
   )
+  const versionsPath = keyPath(path, 'contentVersions')
+  const editions = readContentVersions(versionsPath, raw['contentVersions'], problems)
   const collections = readCollections(
     keyPath(path, 'collections'),
     raw['collections'],
-    { path, locales, localesOk: ok, routes: new Map() },
+    {
+      path,
+      locales,
+      localesOk: ok,
+      routes: new Map(),
+      editions: editions.byName,
+      families: editions.families,
+    },
     problems,
   )
+  for (const [name, edition] of editions.byName) {
+    if (isRecord(raw['collections']) && Object.hasOwn(raw['collections'], name)) continue
+    problems.add(
+      keyPath(keyPath(keyPath(versionsPath, edition.family), 'versions'), name),
+      `names the collection ${quote(name)}, which the site does not have`,
+      'Remove the version, or add its collection.',
+    )
+  }
   const styleGuide = readOptionalString(
     keyPath(path, 'styleGuide'),
     raw['styleGuide'],
@@ -198,6 +216,7 @@ function readSite(key: string, raw: unknown, problems: Problems): ResolvedSite |
     access,
     agents,
     review,
+    families: editions.families,
   }
 }
 

@@ -48,6 +48,22 @@ describe('a site path, matched against the fixed routes of a singleton', () => {
 })
 
 describe('a site path, matched against routes of nested collections', () => {
+  it('tries the routes with the most literal segments before the slug first', () => {
+    const site = compileRoutes(
+      {
+        docs: { en: '/docs/:slug/' },
+        'docs@2': { en: '/docs/2.x/:slug/' },
+        glossary: { en: '/glossary/:slug/' },
+        pages: { en: '/:slug/' },
+      },
+      { docs: 3, pages: 3 },
+    )
+    expect(matchRoute('/docs/2.x/a/', site)).toMatchObject({ collection: 'docs@2', slug: 'a' })
+    expect(matchRoute('/docs/guide/a/', site)).toMatchObject({ collection: 'docs', slug: 'a' })
+    expect(matchRoute('/glossary/edge/', site)).toMatchObject({ collection: 'glossary' })
+    expect(matchRoute('/about/team/', site)).toMatchObject({ collection: 'pages', slug: 'team' })
+  })
+
   it('names the entry by the last slug of a path as deep as the collection allows', () => {
     expect(matchRoute('/help/billing/payments/refunds/', routes)).toEqual({
       collection: 'help',

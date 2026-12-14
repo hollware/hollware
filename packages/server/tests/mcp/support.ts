@@ -48,6 +48,7 @@ export const SITE: ResolvedSite = {
     keepOriginals: true,
     maxBytes: 104857600,
   },
+  families: new Map(),
 }
 
 const unused = (): never => {

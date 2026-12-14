@@ -37,7 +37,7 @@ export function compileRoutes(
       }
     }
   }
-  return [...fixed, ...compiled]
+  return [...fixed, ...compiled.sort((a, b) => b.slugAt - a.slugAt)]
 }
 
 function isFixedAt(path: readonly string[], route: CompiledRoute): boolean {

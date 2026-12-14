@@ -169,6 +169,7 @@ function compileSite(path: string, site: SiteDefinitionData, problems: Problems)
       required: agent.required,
     })),
     review: site.review,
+    contentVersions: site.contentVersions,
   }
 }
 

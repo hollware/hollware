@@ -106,6 +106,8 @@ export interface SiteDefinition {
   readonly locales: readonly [string, ...string[]]
   readonly defaultLocale: string
   readonly collections: Readonly<Record<string, CollectionDefinition>>
+  /** The versions of the content of each family of collections, written over MCP, never in the config. */
+  readonly contentVersions?: Readonly<Record<string, ContentVersionsDefinition>>
   /** Guidance for whoever writes anywhere in the site, in Markdown. */
   readonly styleGuide?: string
   /** The public origin of the site, such as `https://example.com`: entries' URLs start with it. */
@@ -291,6 +293,65 @@ export interface ResolvedCollection {
   readonly nesting: ResolvedNesting | null
   readonly fields: Readonly<Record<string, ResolvedFieldMeta>>
   readonly body: ResolvedBody
+  /** The version of its family it holds, or `null` for a collection without versions. */
+  readonly edition: ResolvedEdition | null
+  /** The other routes that serve its entries in each locale, besides `routes`. */
+  readonly alternateRoutes: Readonly<Record<string, readonly string[]>>
+}
+
+/** The maintenance of a version of the content. */
+export type EditionMaintenance = 'prerelease' | 'supported' | 'deprecated' | 'archived'
+
+/** Who reads a version of the content. */
+export type EditionVisibility = 'public' | 'unlisted' | 'private'
+
+/** A version of the content as its family declares it, keyed by its internal collection name. */
+export interface EditionDefinition {
+  readonly key: string
+  readonly label?: Readonly<Record<string, string>>
+  readonly order: number
+  readonly copiedFrom?: string | null
+  readonly maintenance?: EditionMaintenance
+  readonly visibility?: EditionVisibility
+  /** `null` indexes the default version and the supported ones. */
+  readonly indexing?: 'index' | 'noindex' | null
+  readonly state?: 'preparing' | 'ready' | 'deleted'
+}
+
+/** The versions of a family of collections: `docs` is its first, `docs@2` the next. */
+export interface ContentVersionsDefinition {
+  /** `clean` serves the default version without its key in the path; `prefixed` serves none so. */
+  readonly urlStrategy?: 'clean' | 'prefixed'
+  /** The number of the next internal collection, never reused. */
+  readonly next: number
+  /** Names of versions, such as `stable`, which every family has, and the key each points to. */
+  readonly aliases: Readonly<Record<string, string>>
+  readonly versions: Readonly<Record<string, EditionDefinition>>
+}
+
+/** The version of the content a collection holds, with its indexing decided. */
+export interface ResolvedEdition {
+  readonly family: string
+  readonly key: string
+  readonly label: Readonly<Record<string, string>>
+  readonly order: number
+  readonly copiedFrom: string | null
+  readonly maintenance: EditionMaintenance
+  readonly visibility: EditionVisibility
+  readonly indexing: 'index' | 'noindex'
+  readonly state: 'preparing' | 'ready' | 'deleted'
+  /** Whether `stable` points to it. */
+  readonly default: boolean
+}
+
+/** A family of collections that are versions of one content. */
+export interface ResolvedFamily {
+  readonly urlStrategy: 'clean' | 'prefixed'
+  readonly next: number
+  /** The internal collection names of its versions, in their order. */
+  readonly versions: readonly string[]
+  /** Each alias and the internal collection name it points to. */
+  readonly aliases: ReadonlyMap<string, string>
 }
 
 /** A collection's nesting once resolved. */
@@ -323,6 +384,8 @@ export interface ResolvedSite {
   readonly access: ResolvedAccess
   readonly agents: readonly ResolvedAgent[]
   readonly review: ResolvedReview
+  /** The families of collections with versions, by the name of their first collection. */
+  readonly families: ReadonlyMap<string, ResolvedFamily>
 }
 
 /** An event an agent may hear. */

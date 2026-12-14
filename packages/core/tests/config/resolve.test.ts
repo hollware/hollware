@@ -153,9 +153,12 @@ describe('resolveConfig', () => {
               translationGroup: PLAIN_FIELD,
             },
             body: { split: 2, required: [] },
+            edition: null,
+            alternateRoutes: {},
           },
         ],
       ]),
+      families: new Map(),
     })
   })
 
@@ -250,9 +253,12 @@ describe('resolveConfig', () => {
             nesting: null,
             fields: { title: PLAIN_FIELD },
             body: { split: 2, required: [] },
+            edition: null,
+            alternateRoutes: {},
           },
         ],
       ]),
+      families: new Map(),
     })
   })
 

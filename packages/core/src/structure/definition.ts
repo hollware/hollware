@@ -1,5 +1,6 @@
 import { AUTOMATIC_KINDS } from '../config/automatic.ts'
 import { AGENT_EVENT_KINDS } from '../config/agents.ts'
+import { contentVersionsData } from '../config/versions.ts'
 import { SCOPES } from '../scopes.ts'
 import * as z from 'zod'
 import { AUDIT_RETENTION_MAX_DAYS, AUDIT_RETENTION_MIN_DAYS } from '../config/audit.ts'
@@ -302,6 +303,9 @@ export const siteDefinitionData = z.strictObject({
     .default({ requireAgents: false })
     .describe('How reviews are decided. Only an owner should change it.'),
   collections: z.record(z.string(), collectionDefinitionData),
+  contentVersions: contentVersionsData
+    .default({})
+    .describe('The versions of each family of collections, by the name of its first collection.'),
 })
 
 export type RuleDefinition = z.output<typeof ruleDefinition>
