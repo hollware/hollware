@@ -17,6 +17,7 @@ import { printable } from '../format.ts'
 import { openSession, ToolFailure, type Session } from '../import/session.ts'
 import type { Io } from '../io.ts'
 import { readVersion } from '../version.ts'
+import { pinned, pinVersion, type Pinned } from '../content-version.ts'
 import { withFrontmatterValues } from '../import/frontmatter-values.ts'
 import { ORDER_FILE, orderOf } from '../import/order.ts'
 import { MANIFEST_FILE, recordOf, type Exported, type Manifest } from '../import/manifest.ts'
@@ -25,6 +26,7 @@ import { mcpEndpoint, readToken, redact, withoutToken } from './import.ts'
 export const EXPORT_USAGE = [
   'Usage: hollware export <directory> --url <hollware url> (--token-file <file> | token on stdin)',
   '                       [--site <key>] [--collection <name>]... [--locale <code>]...',
+  '                       [--content-version <key>]',
   '                       [--published] [--assets <dir> --assets-url <path>] [--dry-run]',
   '',
   'Writes the entries of a running Hollware, read over MCP, as Markdown files at',
@@ -46,6 +48,9 @@ export const EXPORT_USAGE = [
   '  --site <key>         Stop unless the token is of this site (a token reads the one site it is of)',
   '  --collection <name>  Export only this collection; repeat it for several',
   '  --locale <code>      Export only this locale; repeat it for several',
+  '  --content-version <key>  In a collection with versions, the version to export, by key or alias:',
+  '                       required there, with that collection alone. _export.json records it, and',
+  '                       "hollware import" writes back to that version',
   '  --published          Export only the published entries, as they are published; by default the',
   '                       latest revision of every entry, drafts included; with it, redirects.json',
   '                       holds the 301s of the entries that moved (move_entry), for a site to serve',
@@ -74,6 +79,7 @@ export async function exportContent(argv: readonly string[], io: Io): Promise<nu
       site: { type: 'string' },
       collection: { type: 'string', multiple: true },
       locale: { type: 'string', multiple: true },
+      'content-version': { type: 'string' },
       published: { type: 'boolean' },
       assets: { type: 'string' },
       'assets-url': { type: 'string' },
@@ -122,6 +128,7 @@ export async function exportContent(argv: readonly string[], io: Io): Promise<nu
       site: values.site,
       collections: values.collection,
       locales: values.locale,
+      contentVersion: values['content-version'],
       published: values.published === true,
       assets,
       dryRun: values['dry-run'] === true,
@@ -159,6 +166,7 @@ interface Plan {
   site: string | undefined
   collections: readonly string[] | undefined
   locales: readonly string[] | undefined
+  contentVersion: string | undefined
   published: boolean
   assets: { root: string; directory: string; url: string } | undefined
   dryRun: boolean
@@ -189,6 +197,7 @@ async function exportEntries(plan: Plan): Promise<number> {
   let images: ExportImage[]
   let moved: { from: string; to: string; status: 301 }[] = []
   let siteKey: string
+  let version: Pinned | undefined
   try {
     const { site } = await session.call(describeSite, {})
     siteKey = site.key
@@ -202,18 +211,26 @@ async function exportEntries(plan: Plan): Promise<number> {
       site.collections.map((collection) => collection.name),
       plan.collections,
     )
+    version = pinVersion(
+      site.collections.filter((collection) => collections.includes(collection.name)),
+      plan.contentVersion,
+      true,
+    )
+    const reading = pinned(session, version)
     const locales =
       plan.locales === undefined ? [undefined] : chosen('locale', site.locales, plan.locales)
-    const listed = await listAll(session, collections, locales, published)
+    const listed = await listAll(reading, collections, locales, published)
     order = orderOf(listed)
-    files = await readAll(session, listed, published)
+    files = await readAll(reading, listed, published)
     images = await readImages(session, plan, files)
-    if (published && (await session.has(listRedirects.name))) moved = await readRedirects(session)
+    if (published && (await session.has(listRedirects.name))) {
+      moved = await readRedirects(reading, version?.collection)
+    }
   } finally {
     await session.close()
   }
 
-  const view = published ? 'the published revisions' : 'the latest revisions, drafts included'
+  const view = `${published ? 'the published revisions' : 'the latest revisions, drafts included'}${version === undefined ? '' : `, version ${printable(version.key)}`}`
   if (files.length === 0) {
     out(`No entries to export from the site ${printable(siteKey)} (${view}). Nothing was written.`)
     return 0
@@ -262,7 +279,7 @@ async function exportEntries(plan: Plan): Promise<number> {
   if (!published && plan.assets === undefined) {
     writeFileSync(
       join(root, MANIFEST_FILE),
-      `${JSON.stringify(manifestOf(siteKey, files), null, 2)}\n`,
+      `${JSON.stringify(manifestOf(siteKey, version, files), null, 2)}\n`,
       {
         flag: 'wx',
       },
@@ -289,11 +306,13 @@ async function exportEntries(plan: Plan): Promise<number> {
 
 async function readRedirects(
   session: Session,
+  collection: string | undefined,
 ): Promise<{ from: string; to: string; status: 301 }[]> {
   const all: { from: string; to: string; status: 301 }[] = []
   let cursor: string | undefined
   do {
     const page = await session.call(listRedirects, {
+      ...(collection === undefined ? {} : { collection }),
       limit: 500,
       ...(cursor === undefined ? {} : { cursor }),
     })
@@ -491,8 +510,18 @@ async function download(url: URL, token: string | null, id: string): Promise<Uin
   return new Uint8Array(await response.arrayBuffer())
 }
 
-function manifestOf(site: string, files: readonly ExportFile[]): Manifest {
-  return { site, entries: Object.fromEntries(files.map((file) => [file.path, file.exported])) }
+function manifestOf(
+  site: string,
+  version: Pinned | undefined,
+  files: readonly ExportFile[],
+): Manifest {
+  return {
+    site,
+    ...(version === undefined
+      ? {}
+      : { contentVersion: { collection: version.collection, key: version.key } }),
+    entries: Object.fromEntries(files.map((file) => [file.path, file.exported])),
+  }
 }
 
 function sentence(message: string): string {

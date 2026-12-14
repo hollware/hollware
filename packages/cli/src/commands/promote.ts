@@ -34,11 +34,13 @@ import {
   type PromoteState,
 } from '../promote/state.ts'
 import { readVersion } from '../version.ts'
+import { pinned, pinVersion } from '../content-version.ts'
 import { mcpEndpoint, readToken, redact, withAssetIds, withoutToken } from './import.ts'
 
 export const PROMOTE_USAGE = [
   'Usage: hollware promote --from <url> --from-token-file <file> --to <url> --to-token-file <file>',
   '                        [--collection <name>]... [--locale <code>] [--tag <tag>]',
+  '                        [--content-version <key>]',
   '                        [--since <time> | --all] [--state <file>] [--publish] [--dry-run] [--json]',
   '',
   'Copies what is published on one Hollware (such as staging) to another (such as production), as',
@@ -63,6 +65,8 @@ export const PROMOTE_USAGE = [
   '  --collection <name>      Promote only this collection; repeat it for several',
   '  --locale <code>          Promote only this locale',
   '  --tag <tag>              Promote only the entries with this tag',
+  '  --content-version <key>  In a collection with versions, the version to promote, by key: required',
+  '                           there, with that collection alone; the destination must have it too',
   '  --since <time>           Read what changed at or after this ISO 8601 time, not since the state',
   '  --all                    Read every published entry, whatever the state says',
   '  --state <file>           Where to keep the state (default .hollware/promote-<from>-<to>.json)',
@@ -82,6 +86,7 @@ interface Options {
   collections: readonly string[] | undefined
   locale: string | undefined
   tag: string | undefined
+  contentVersion: string | undefined
   since: string | undefined
   all: boolean
   statePath: string
@@ -104,6 +109,7 @@ export async function promote(argv: readonly string[], io: Io): Promise<number> 
       collection: { type: 'string', multiple: true },
       locale: { type: 'string' },
       tag: { type: 'string' },
+      'content-version': { type: 'string' },
       since: { type: 'string' },
       all: { type: 'boolean' },
       state: { type: 'string' },
@@ -152,9 +158,10 @@ export async function promote(argv: readonly string[], io: Io): Promise<number> 
       '--from and --to are the same Hollware: promote copies from one to another.',
     )
   }
-  const stateShown = values.state ?? defaultStatePath(from, to)
+  const contentVersion = values['content-version']
+  const stateShown = values.state ?? defaultStatePath(from, to, contentVersion)
   const statePath = resolve(io.cwd, stateShown)
-  const state = readState(statePath, stateShown, from, to)
+  const state = readState(statePath, stateShown, from, to, contentVersion)
   const fromToken = await readToken(io, fromTokenFile)
   const toToken = await readToken(io, toTokenFile)
   try {
@@ -167,6 +174,7 @@ export async function promote(argv: readonly string[], io: Io): Promise<number> 
       collections: values.collection,
       locale: values.locale,
       tag: values.tag,
+      contentVersion,
       since: values.since,
       all: values.all === true,
       statePath,
@@ -212,15 +220,15 @@ async function promoteEntries(options: Options): Promise<number> {
 
 async function promoteWith(
   options: Options,
-  source: Session,
-  to: Session,
+  reader: Session,
+  writer: Session,
   say: (message: string) => void,
   out: (message: string) => void,
 ): Promise<number> {
   const { state, dryRun } = options
   const [{ site: from }, { site: into }] = [
-    await source.call(describeSite, {}),
-    await to.call(describeSite, {}),
+    await reader.call(describeSite, {}),
+    await writer.call(describeSite, {}),
   ]
   const collections = chosen(
     from.collections.map((collection) => collection.name),
@@ -244,6 +252,23 @@ async function promoteWith(
       `the destination nests ${shallower.map((name) => printable(name)).join(', ')} less deep than the source, so its tree would not fit: give ${shallower.length === 1 ? 'it' : 'them'} the nesting of the source there first, then promote again. Nothing was written.`,
     )
   }
+  const version = pinVersion(
+    from.collections.filter((one) => collections.includes(one.name)),
+    options.contentVersion,
+    false,
+  )
+  try {
+    pinVersion(
+      into.collections.filter((one) => collections.includes(one.name)),
+      version?.key,
+      false,
+    )
+  } catch (error) {
+    if (!(error instanceof CliError)) throw error
+    throw new CliError(`in the destination, ${error.message}`)
+  }
+  const source = pinned(reader, version)
+  const to = pinned(writer, version)
   if (options.locale !== undefined && !from.locales.includes(options.locale)) {
     throw new CliError(
       `the source has no locale ${printable(options.locale)}: it has ${from.locales.map(printable).join(', ')}.`,

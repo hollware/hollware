@@ -156,6 +156,9 @@
           "multiple": true,
           "type": "string"
         },
+        "content-version": {
+          "type": "string"
+        },
         "dry-run": {
           "type": "boolean"
         },
@@ -189,6 +192,9 @@
           "type": "string"
         },
         "collection": {
+          "type": "string"
+        },
+        "content-version": {
           "type": "string"
         },
         "dry-run": {
@@ -365,6 +371,9 @@
         },
         "collection": {
           "multiple": true,
+          "type": "string"
+        },
+        "content-version": {
           "type": "string"
         },
         "dry-run": {
