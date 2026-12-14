@@ -255,6 +255,7 @@ export async function createEntry(
     scheduledAt: null,
     createdAt: now,
     updatedAt: now,
+    pageKey: entryId,
   })
   const statements: [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]] = [
     insert,
