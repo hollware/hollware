@@ -11,7 +11,7 @@ import { entryPath } from './event.ts'
 import type { EntryView } from '../ports.ts'
 import type { OperationContext } from './types.ts'
 
-function routesOf(site: ResolvedSite) {
+export function routesOf(site: ResolvedSite) {
   const collections = [...site.collections]
   return compileRoutes(
     Object.fromEntries(collections.map(([name, collection]) => [name, collection.routes])),

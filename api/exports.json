@@ -688,6 +688,8 @@
       "ImageInfo": "type",
       "InTrash": "type",
       "IndexColumn": "type",
+      "LinkedPage": "type",
+      "LinkedPagesQuery": "type",
       "ListOptions": "type",
       "ListQuery": "type",
       "MAX_ROW_BYTES": "value",

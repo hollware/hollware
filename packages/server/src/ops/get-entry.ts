@@ -46,9 +46,13 @@ export const getEntry: OperationHandler<'get_entry'> = async (input, context) =>
       alternates: await alternatesOf(context, collection, input.locale, { slug: input.slug }),
     }
   }
-  const answer = await entryAnswer(input, context, found)
-  if (collection.edition === null) return answer
-  const { versionOf } = await import('./alternates.ts')
+  if (collection.edition === null) return entryAnswer(input, context, found)
+  const { linksInVersion, versionOf } = await import('./alternates.ts')
+  const rendered =
+    input.outline || !(input.formats.includes('document') || input.formats.includes('html'))
+      ? found
+      : await linksInVersion(context, collection, found)
+  const answer = await entryAnswer(input, context, rendered)
   return { ...answer, ...(await versionOf(context, collection, input.locale, found.entry.id)) }
 }
 

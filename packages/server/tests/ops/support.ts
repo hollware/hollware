@@ -446,6 +446,7 @@ export const UNTOUCHED: ContentStore = {
   redirectOf: () => touched('redirectOf'),
   searchEntries: () => touched('searchEntries'),
   alternatesOf: () => touched('alternatesOf'),
+  linkedPages: () => touched('linkedPages'),
   findSummaries: () => touched('findSummaries'),
   referrers: () => touched('referrers'),
   relatedOf: () => touched('relatedOf'),

@@ -430,3 +430,110 @@ describe('a page at the root of a collection with versions', () => {
     ).rejects.toMatchObject({ code: 'invalid_input' })
   })
 })
+
+describe('the links of a version that is not the default', () => {
+  it('lead to the same page in the version read, in the document and the HTML, and stay where it has none', async () => {
+    const world = await newDocs('versions-links')
+    const two = await world.publish('docs@2', 'guia')
+    const one = await world.publish('docs', 'guia-vieja')
+    await world.samePage(two, two, one)
+    await world.publish('docs@2', 'solo-dos')
+    await world.publish('notes', 'mareas')
+    const write = async (collection: string, body: string, slug = 'indice') => {
+      const markdown = `---\ntitle: Índice\n---\n\n${body}\n`
+      const created = await world.writer.createDraft({
+        collection,
+        locale: 'es',
+        slug,
+        markdown,
+      })
+      if (created.entry === undefined) throw new Error(JSON.stringify(created))
+      const published = await world.writer.publish({
+        id: created.entry.id,
+        version: created.entry.version,
+      })
+      if (published.outcome !== 'published') throw new Error(published.outcome)
+      return markdown
+    }
+    const old = await write(
+      'docs',
+      '[Guía](/docs/guia/#mareas) [Prefijo](/docs/2.x/guia/?v=1) [Sola](/docs/solo-dos/) [Notas](/notas/mareas/) [Aquí](/docs/1.x/guia-vieja/)',
+    )
+    await write('docs@2', '[Antes](/docs/1.x/guia-vieja/)')
+    await write('docs', '[Aquí](/docs/1.x/guia-vieja/) [Notas](/notas/mareas/)', 'propia')
+    const asked: unknown[] = []
+    const store = world.reader.store
+    const counted = {
+      ...world.reader,
+      store: {
+        ...store,
+        linkedPages: (...args: Parameters<typeof store.linkedPages>) => {
+          asked.push(args[1])
+          return store.linkedPages(...args)
+        },
+      },
+    }
+    const read = (contentVersion: string, slug = 'indice') =>
+      invoke(
+        handlers,
+        getEntrySpec,
+        getEntrySpec.input.parse({
+          collection: 'docs',
+          contentVersion,
+          locale: 'es',
+          slug,
+          formats: ['markdown', 'document', 'html'],
+        }),
+        counted,
+      ).then((answer) => getEntrySpec.output.parse(answer).entry)
+    const hrefs = (node: unknown): unknown[] =>
+      Array.isArray(node)
+        ? [
+            ...(node[0] === 'a' ? [Reflect.get(Object(node[1]), 'href')] : []),
+            ...node.slice(2).flatMap(hrefs),
+          ]
+        : []
+
+    const first = await read('1.x')
+    const stable = await read('stable')
+
+    expect(first?.document?.nodes.flatMap(hrefs)).toEqual([
+      '/docs/1.x/guia-vieja/#mareas',
+      '/docs/1.x/guia-vieja/?v=1',
+      '/docs/solo-dos/',
+      '/notas/mareas/',
+      '/docs/1.x/guia-vieja/',
+    ])
+    expect(first?.html).toContain('<a href="/docs/1.x/guia-vieja/#mareas">Guía</a>')
+    expect(first?.markdown).toBe(old)
+    expect(stable?.document?.nodes.flatMap(hrefs)).toEqual(['/docs/1.x/guia-vieja/'])
+    expect(asked).toHaveLength(1)
+    await read('1.x', 'propia')
+    expect(asked).toHaveLength(1)
+  })
+})
+
+describe('the webhook of a page of a version', () => {
+  it('names the family as its collection, and the version', async () => {
+    const world = await newDocs('versions-webhook')
+    const id = await world.publish('docs@2', 'guia')
+
+    const row = await world.db
+      .prepare("SELECT payload FROM outbox WHERE site_id = ?1 AND kind = 'entry.published'")
+      .bind(world.tenant.key)
+      .first<{ payload: string }>()
+    const { entry, path } = JSON.parse(row?.payload ?? '{}')
+
+    expect({ entry, path }).toEqual({
+      entry: {
+        id,
+        collection: 'docs',
+        contentVersion: '2.x',
+        locale: 'es',
+        slug: 'guia',
+        translationGroup: null,
+      },
+      path: '/docs/guia/',
+    })
+  })
+})
