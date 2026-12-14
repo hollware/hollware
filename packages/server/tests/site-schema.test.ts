@@ -221,3 +221,27 @@ it('bases each item of an open ChangeSet on the place of its entry, and gives ea
     site.prepare("SELECT generation FROM changesets WHERE id = 'chs_open'").get()?.['generation'],
   ).toBe(generation)
 })
+
+it('keys each page by the id of its entry, at version 23 of a site', () => {
+  const site = migratedSite(22)
+  const at = '2026-12-13T00:00:00.000Z'
+  site.exec(`INSERT INTO sites (id, created_at, updated_at) VALUES ('s', '${at}', '${at}')`)
+  for (const [entry, collection] of [
+    ['ent_one', 'docs'],
+    ['ent_two', 'blog'],
+  ] as const) {
+    site
+      .prepare(
+        `INSERT INTO entries (id, site_id, collection, locale, slug, status, version, head_rev,
+          created_at, updated_at) VALUES (?1, 's', ?2, 'en', ?1, 'draft', 1, 'rev_head', ?3, ?3)`,
+      )
+      .run(entry, collection, at)
+  }
+
+  for (const statement of SITE_MIGRATIONS[22] ?? []) site.exec(statement)
+
+  expect(site.prepare('SELECT id, page_key FROM entries ORDER BY id').all()).toEqual([
+    { id: 'ent_one', page_key: 'ent_one' },
+    { id: 'ent_two', page_key: 'ent_two' },
+  ])
+})

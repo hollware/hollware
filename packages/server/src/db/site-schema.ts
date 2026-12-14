@@ -46,6 +46,7 @@ export const entries = sqliteTable(
     deletedAt: text('deleted_at'),
     changesetId: text('changeset_id'),
     ...timestamps(),
+    pageKey: text('page_key'),
   },
   (t) => [
     unique('entries_id_site').on(t.id, t.siteId),
@@ -62,6 +63,7 @@ export const entries = sqliteTable(
     index('entries_head_locale').on(t.siteId, t.collection, t.locale, t.updatedAt, t.id),
     index('entries_children').on(t.siteId, t.collection, t.locale, t.parentId, t.position),
     index('entries_slug_path').on(t.siteId, t.collection, t.locale, t.slugPath),
+    index('entries_page_key').on(t.siteId, t.pageKey, t.locale, t.collection),
     index('entries_published')
       .on(t.siteId, t.collection, t.locale, t.publishedSortKey, t.id)
       .where(sql`${t.status} = 'published'`),
@@ -397,6 +399,8 @@ export const changesetItems = sqliteTable(
     parentId: text('parent_id'),
     unpublish: integer('unpublish', { mode: 'boolean' }).notNull().default(false),
     ...timestamps(),
+    portBaseRevisionId: text('port_base_revision_id'),
+    portRevisionId: text('port_revision_id'),
   },
   (t) => [
     unique('changeset_items_id_site').on(t.id, t.siteId),

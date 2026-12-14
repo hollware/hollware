@@ -128,6 +128,7 @@ describe('appendRevision', () => {
       scheduled_at: null,
       deleted_at: null,
       changeset_id: null,
+      page_key: entryId,
       created_at: T1,
       updated_at: T2,
     })

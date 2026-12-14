@@ -2,6 +2,7 @@ import { HollwareError, type ErrorCode } from '@hollware/core'
 import { DurableObject } from 'cloudflare:workers'
 
 import type { D1Like } from '../db/d1.ts'
+import { archivedRefusal } from '../db/errors.ts'
 import { createSiteStore, type SiteContent } from '../db/store.ts'
 import type { OperationStamp } from '../ports.ts'
 import { migrateSite } from './migrate.ts'
@@ -106,8 +107,12 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
     try {
       return { ok: true, value: await run(...(lookup === null ? args : args.slice(2))) }
     } catch (error) {
-      if (!(error instanceof HollwareError)) throw error
-      return { ok: false, refused: { code: error.code, message: error.message, fix: error.fix } }
+      const refusal = error instanceof HollwareError ? error : archivedRefusal(error)
+      if (refusal === null) throw error
+      return {
+        ok: false,
+        refused: { code: refusal.code, message: refusal.message, fix: refusal.fix },
+      }
     }
   }
 }

@@ -196,6 +196,8 @@ function itemRow(input: {
     unpublish: input.unpublish === true ? 1 : 0,
     createdAt: input.now,
     updatedAt: input.now,
+    portBaseRevisionId: null,
+    portRevisionId: null,
   }
 }
 
@@ -305,6 +307,7 @@ export async function createEntryIn(
     changesetId: changeset,
     createdAt: now,
     updatedAt: now,
+    pageKey: entryId,
   }
   try {
     await db.batch([

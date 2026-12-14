@@ -109,6 +109,7 @@ describe('createEntry', () => {
       scheduled_at: null,
       deleted_at: null,
       changeset_id: null,
+      page_key: entry.id,
       created_at: NOW,
       updated_at: NOW,
     })

@@ -35,14 +35,13 @@ serve them. Boundary rules for this package:
 - `createHollware(config)` in `src/index.ts` is `createHollwareWith(config, handlers)`. The entry
   imports `cloudflare:workers`, so whatever imports it runs in workerd
   (`tests/index.workerd.test.ts`).
-- Every method of the store takes the site first, and reads and writes only that site's rows.
 - `src/db/` is the SQL of the store, run in the site's SiteStore. A write is one `db.batch`: the revision or
   publication is inserted only while the entry is at `expectedVersion`, its tags only `WHERE
   EXISTS` their revision, and the entry is updated with the same predicate and `RETURNING`; an
   empty `RETURNING` is followed by one read that tells `conflict` from `not_found`
   (`tests/db/append-revision.workerd.test.ts` pins the SQL of the batch).
-- Every statement of the store carries `site_id`, the follow-up reads included
-  (`tests/db/isolation.workerd.test.ts` runs every method against two seeded sites).
+- Every method of the store takes the site first, and every statement carries `site_id`, follow-up
+  reads included (`tests/db/isolation.workerd.test.ts` runs every method against two seeded sites).
 - SQLite's limits (D1 and a SiteStore) are kept in code: at most 90 bound values per statement (`src/db/chunks.ts`),
   compound `SELECT`s of at most 5 terms (tags go in a `VALUES` list), and rows under
   `MAX_ROW_BYTES`, refused as `too_large` before they are written: Miniflare does not enforce
@@ -54,8 +53,7 @@ serve them. Boundary rules for this package:
 - `tests/support/sites.ts` seeds a whole site with SQL, the same natural keys every time; the
   tests that check one site cannot reach another seed two.
 - `src/mcp/annotations.ts` maps each effect to its MCP hints, and `src/limits.ts` holds the output
-  cap, the timeouts (10 s, and 30 s for the open-world tools of the same file) and the store's
-  limits under SQLite's.
+  cap, the timeouts (10 s; 30 s for the open-world tools there) and the store's limits.
 - `src/auth` is what the gateway runs before the MCP endpoint, in this order:
   `checkHostAndOrigin` (fails closed: no valid `HOLLWARE_PUBLIC_URL` is a 500; another Host or
   Origin, port and scheme included, is a 403; `X-Forwarded-Host` counts for nothing),
@@ -85,6 +83,8 @@ serve them. Boundary rules for this package:
   store (the contracts' lookups included) leaves a trashed entry out but `listEntries` with
   `trashed`; it keeps its slug and translation, so `create_draft` answers `in_trash`
   (`tests/ops/trash.workerd.test.ts`).
+- SiteStore triggers refuse every write to an entry of an `archived` content version, as `archived`
+  (`tests/site/archived.workerd.test.ts`).
 - `src/identity` is the sign-in: passkeys, providers (`federation.ts`, `jwt.ts`), invitations and
   sessions: `/setup`, `/signin`, the ceremonies, `/auth/federate/:provider` and its GET callback, and
   `POST /authorize/signout`, below the one path the session cookie is sent to. Only a verified email
@@ -103,7 +103,7 @@ serve them. Boundary rules for this package:
   the Hono 4 form answers a plain-text 500, so everything version-specific stays in
   `src/http/errors.ts`. A route's error reaches `onError` before any middleware around it, so a
   route catches what it answers itself (`src/http/read-api.ts`).
-- `src/rpc` is what other Workers of the account call over a service binding: `src/rpc/AGENTS.md`.
+- `src/rpc`, what other Workers of the account call over a service binding: `src/rpc/AGENTS.md`.
 - `src/mcp` is the MCP adapter: `createMcpEndpoint` returns `{ fetch(request, call) }`, which
   the gateway mounts at `/mcp` once per isolate, passing `{ principal, requestId, context }`.
   It sets the view (`head`) and the client itself, asks for each tool's scopes before its
@@ -113,8 +113,7 @@ serve them. Boundary rules for this package:
   rewrite the body or the `Mcp-*` headers before it.
 - `src` type-checks with the Workers runtime types that `wrangler types` generates for
   `wrangler.jsonc` (the test configuration, without Node.js), and nothing else.
-- Tests that need workerd (D1, `cloudflare:*`) are `*.workerd.test.ts` and run in
-  `server:workerd`, on a local D1 and SiteStores; the rest run in Node.
+- `*.workerd.test.ts` run in `server:workerd`, on a local D1 and SiteStores; the rest in Node.
 
 ## Decisions
 

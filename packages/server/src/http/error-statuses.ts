@@ -9,6 +9,7 @@ export const ERROR_STATUSES = {
   insufficient_scope: 403,
   unauthorized: 401,
   conflict: 409,
+  archived: 409,
   output_too_large: 422,
   timeout: 504,
   unavailable: 503,
