@@ -14,7 +14,7 @@ interface Current {
   readonly definition: SiteDefinitionData
 }
 
-function familyOf(current: Current, name: string): Family {
+export function familyOf(current: Current, name: string): Family {
   const family = current.definition.contentVersions[name]
   if (family !== undefined) return family
   if (current.definition.collections[name] === undefined) {
@@ -37,7 +37,7 @@ function keysOf(family: Family): string {
     .join(', ')
 }
 
-function versionNamed(
+export function versionNamed(
   family: Family,
   collection: string,
   key: string,
@@ -66,14 +66,14 @@ function withFamily(current: Current, name: string, family: Family): SiteDefinit
   }
 }
 
-function problem(context: OperationContext, path: string, message: string, fix: string) {
+export function problem(context: OperationContext, path: string, message: string, fix: string) {
   return {
     outcome: 'invalid' as const,
     problems: [{ path: `sites.${context.site.key}.contentVersions.${path}`, message, fix }],
   }
 }
 
-async function recorded(
+export async function recorded(
   context: OperationContext,
   current: Current,
   changeset: string,

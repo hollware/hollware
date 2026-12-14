@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type {
   Clock,
+  EditionRestore,
   EntryProduction,
   ProductionChange,
   RedirectProduction,
@@ -274,7 +275,12 @@ function chunks(ids: readonly string[]): string[][] {
   return out
 }
 
-function redirectStatements(db: Db, site: string, write: RollbackWrite, now: string) {
+function redirectStatements(
+  db: Db,
+  site: string,
+  write: Pick<RollbackWrite, 'redirects'>,
+  now: string,
+) {
   const byId = (id: string) => and(eq(redirects.siteId, site), eq(redirects.id, id))
   const statements: BatchItem<'sqlite'>[] = []
   for (const { id, before } of write.redirects) {
@@ -296,7 +302,12 @@ function redirectStatements(db: Db, site: string, write: RollbackWrite, now: str
   return statements
 }
 
-function entryStatements(db: Db, site: string, write: RollbackWrite, now: string) {
+function entryStatements(
+  db: Db,
+  site: string,
+  write: Pick<RollbackWrite, 'entries' | 'actor' | 'trees'>,
+  now: string,
+) {
   const byId = (id: string) => and(eq(entries.siteId, site), eq(entries.id, id))
   const statements: BatchItem<'sqlite'>[] = write.entries.map(({ id, before }) =>
     db
@@ -424,4 +435,39 @@ export async function rollbackRelease(
     .where(and(eq(releases.siteId, site), eq(releases.id, write.releaseId)))
   if (release === undefined) throw new Error(`The rollback ${write.releaseId} left no release`)
   return { outcome: 'rolled_back', release }
+}
+
+export async function restoreEdition(
+  db: Db,
+  clock: Clock,
+  site: string,
+  write: EditionRestore,
+): Promise<{ readonly outcome: 'restored' | 'conflict' | 'taken' }> {
+  const now = clock.now().toISOString()
+  const statements: BatchItem<'sqlite'>[] = [
+    guardOf(
+      db,
+      site,
+      sql`(${sites.activationSeq} <> ${write.base.activationSeq} or ${sites.releaseId} is not ${write.base.releaseId})`,
+    ),
+    ...redirectStatements(db, site, write, now),
+    ...entryStatements(db, site, write, now),
+    ...treeGuards(db, site, write.trees),
+  ]
+  const [head, ...rest] = statements
+  if (head === undefined) throw new Error('A restore has no statements')
+  try {
+    await db.batch([head, ...rest])
+  } catch (error) {
+    if (isUniqueViolation(error)) return { outcome: 'taken' }
+    if (!isGuardFailure(error)) throw error
+    const [now] = await db
+      .select({ releaseId: sites.releaseId, activationSeq: sites.activationSeq })
+      .from(sites)
+      .where(eq(sites.id, site))
+    const moved =
+      now?.releaseId !== write.base.releaseId || now.activationSeq !== write.base.activationSeq
+    return { outcome: moved ? 'conflict' : 'taken' }
+  }
+  return { outcome: 'restored' }
 }

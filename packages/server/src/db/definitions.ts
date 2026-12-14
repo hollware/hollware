@@ -6,7 +6,9 @@ import type {
   Clock,
   DefinitionChange,
   DefinitionWrite,
+  EditionDeletion,
   StoredReleaseRecord,
+  UnmatchedPage,
 } from '../ports.ts'
 import type { Db } from './d1.ts'
 import { isGuardFailure } from './errors.ts'
@@ -35,8 +37,9 @@ async function held(db: Db, site: string) {
 export async function changesetDefinition(
   db: Db,
   site: string,
-  changeset: string,
+  changeset: string | null,
 ): Promise<ChangesetDefinition> {
+  if (changeset === null) return { ...(await held(db, site)), changes: [] }
   const rows = await db
     .select({ path: changesetVersions.path, value: changesetVersions.value })
     .from(changesetVersions)
@@ -110,6 +113,82 @@ function promotionOf(db: Db, site: string, from: string, to: string, now: string
   )
 }
 
+const live = (alias: string) =>
+  sql.raw(
+    `"${alias}"."status" = 'published' and "${alias}"."changeset_id" is null and "${alias}"."deleted_at" is null`,
+  )
+
+function landing(to: EditionDeletion['to']) {
+  if ('entry' in to) {
+    return sql`(select "x"."id" from "entries" as "x" where "x"."site_id" = "o"."site_id" and "x"."id" = ${to.entry} and ${live('x')})`
+  }
+  const same = (column: string) =>
+    sql`(select "n"."id" from "entries" as "n" where "n"."site_id" = "o"."site_id" and "n"."collection" = ${to.collection}
+      and "n"."locale" = "o"."locale" and ${sql.raw(`"n"."${column}" = "o"."${column}"`)} and ${live('n')} order by "n"."id" limit 1)`
+  return sql`coalesce(${same('page_key')}, ${same('slug_path')})`
+}
+
+function deletionStatements(db: Db, site: string, deletion: EditionDeletion, now: string) {
+  const target = landing(deletion.to)
+  const pages = sql`"o"."site_id" = ${site} and "o"."collection" = ${deletion.from} and ${live('o')}`
+  return [
+    guardOf(
+      db,
+      site,
+      sql`exists (select 1 from "entries" as "o" where ${pages} and ${target} is null)`,
+    ),
+    db
+      .update(redirects)
+      .set({
+        entryId: sql`(select ${target} from "entries" as "o" where "o"."site_id" = "redirects"."site_id" and "o"."id" = "redirects"."entry_id")`,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(redirects.siteId, site),
+          sql`"redirects"."entry_id" in (select "o"."id" from "entries" as "o" where ${pages})`,
+        ),
+      ),
+    db.insert(redirects).select(
+      sql`select 'rdr_' || upper(hex(randomblob(13))), "o"."site_id", ${deletion.from}, "o"."locale", "o"."slug", "o"."slug_path", ${target}, ${now}, ${now}
+      from "entries" as "o"
+      where ${pages}
+        and not exists (select 1 from "redirects" as "r" where "r"."site_id" = "o"."site_id" and "r"."collection" = "o"."collection"
+          and "r"."locale" = "o"."locale" and "r"."from_path" = "o"."slug_path")`,
+    ),
+  ]
+}
+
+export async function unmatchedPages(
+  db: Db,
+  site: string,
+  from: string,
+  to: string,
+): Promise<readonly UnmatchedPage[]> {
+  return db.all<UnmatchedPage>(sql`
+    select "o"."locale" as "locale", "o"."slug_path" as "slugPath" from "entries" as "o"
+    where "o"."site_id" = ${site} and "o"."collection" = ${from} and ${live('o')}
+      and ${landing({ collection: to })} is null
+    order by "o"."locale", "o"."slug_path"`)
+}
+
+export async function writeDefinition(
+  db: Db,
+  clock: Clock,
+  site: string,
+  write: DefinitionWrite,
+): Promise<'written' | 'conflict'> {
+  const [first, ...rest] = definitionStatements(db, site, write, clock.now().toISOString())
+  if (first === undefined) return 'written'
+  try {
+    await db.batch([first, ...rest])
+  } catch (error) {
+    if (isGuardFailure(error)) return 'conflict'
+    throw error
+  }
+  return 'written'
+}
+
 export function definitionStatements(
   db: Db,
   site: string,
@@ -143,6 +222,7 @@ export function definitionStatements(
       ),
     ),
     ...write.promotions.map(({ from, to }) => promotionOf(db, site, from, to, now)),
+    ...write.deletions.flatMap((deletion) => deletionStatements(db, site, deletion, now)),
     db.insert(outbox).values({
       id: write.event.id,
       siteId: site,

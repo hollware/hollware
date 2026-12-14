@@ -10,6 +10,7 @@ import type {
   ContentStore,
   DefinitionChange,
   DefinitionWrite,
+  EditionDeletion,
 } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import { siteEventFor } from './event.ts'
@@ -17,7 +18,15 @@ import type { OperationContext } from './types.ts'
 
 type Path = readonly string[]
 
-const FIELDS = ['label', 'order', 'maintenance', 'visibility', 'indexing'] as const
+const FIELDS = [
+  'label',
+  'order',
+  'maintenance',
+  'visibility',
+  'indexing',
+  'state',
+  'redirectTo',
+] as const
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -72,11 +81,35 @@ function promotionsOf(before: ResolvedSite, after: ResolvedSite) {
   })
 }
 
+export interface DeletedEdition {
+  readonly from: string
+  readonly redirectTo: string
+}
+
+function deletedIn(before: ResolvedSite, after: ResolvedSite, next: unknown): DeletedEdition[] {
+  return [...after.collections].flatMap(([name, collection]) => {
+    const edition = collection.edition
+    if (edition?.state !== 'deleted') return []
+    if (before.collections.get(name)?.edition?.state === 'deleted') return []
+    const redirectTo = parsed(
+      valueAt(next, ['contentVersions', edition.family, 'versions', name, 'redirectTo']),
+    )
+    return typeof redirectTo === 'string' ? [{ from: name, redirectTo }] : []
+  })
+}
+
+export interface MadeWrite {
+  readonly write: DefinitionWrite
+  readonly before: string
+  readonly site: ResolvedSite
+  readonly deleted: readonly DeletedEdition[]
+}
+
 export function definitionWrite(
   key: string,
   held: ChangesetDefinition,
   at: string,
-): { readonly write: DefinitionWrite; readonly before: string } | 'none' | 'broken' {
+): MadeWrite | 'none' | 'broken' {
   if (held.definition === null) return held.changes.length === 0 ? 'none' : 'broken'
   const current: unknown = JSON.parse(held.definition)
   const changes = held.changes
@@ -92,11 +125,14 @@ export function definitionWrite(
   if (was === null || now === null) return 'broken'
   return {
     before: held.definition,
+    site: now,
+    deleted: deletedIn(was, now, next),
     write: {
       expected: held.version,
       definition: JSON.stringify(next),
       changes,
       promotions: promotionsOf(was, now),
+      deletions: [],
       event: siteEventFor({
         site: key,
         at,
@@ -170,4 +206,19 @@ export async function mirrored(
   const { userId, meta } = actorOf(context)
   await structure.store.mirror(context.site.key, { userId, meta }, before)
   await structure.changed()
+}
+
+export async function withDeletions(
+  context: OperationContext,
+  made: MadeWrite,
+): Promise<DefinitionWrite | null> {
+  if (made.deleted.length === 0) return made.write
+  const { deletionTarget } = await import('./content-version-delete.ts')
+  const deletions: EditionDeletion[] = []
+  for (const { from, redirectTo } of made.deleted) {
+    const to = await deletionTarget(context, made.site, from, redirectTo)
+    if (to === null) return null
+    deletions.push({ from, to })
+  }
+  return { ...made.write, deletions }
 }

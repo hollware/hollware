@@ -1283,6 +1283,29 @@ export const setContentVersionAlias = defineOperation({
   outcomes: RECORDED_OUTCOMES,
 })
 
+export const deleteContentVersion = defineOperation({
+  name: 'delete_content_version',
+  title: 'Delete a version of the content',
+  description:
+    'Deletes the version with the key contentVersion, which stable must not name: its entries stay stored, but no read serves them and search leaves them out, and each path it published redirects (301), the ones of other versions that led to its pages too. With redirectTo a key, each page goes to the page of that version with the same pageKey, or at the same path; with a path, every page goes to the page there. A page left with nowhere to go answers invalid, naming it, and nothing changes. The other aliases that name it go. With changeset, the deletion waits in that ChangeSet and goes live with it, whole, and answers recorded; a rollback of its release brings the version and its paths back. Answers as update_site does.',
+  input: z.strictObject({
+    idempotencyKey,
+    collection: collectionName,
+    contentVersion: versionKey,
+    changeset: inChangeset,
+    redirectTo: z
+      .string()
+      .regex(/^(?:\/|[a-z0-9][a-z0-9.-]{0,31}$)/)
+      .describe(
+        'The key of the version its pages redirect to, page by page, or a path of the site, such as /docs/, where all of them go.',
+      ),
+  }),
+  output: recordedChange(),
+  scopes: ['schema:admin'],
+  effect: 'destructive',
+  outcomes: RECORDED_OUTCOMES,
+})
+
 export const createSite = defineOperation({
   name: 'create_site',
   title: 'Create a site',
@@ -1595,7 +1618,7 @@ const versionChange = z.object({
     .describe('The version it changes, or the one the alias will name; null when the alias goes.'),
   alias: z.string().optional().describe('With a move of an alias: its name.'),
   field: z
-    .enum(['label', 'order', 'maintenance', 'visibility', 'indexing'])
+    .enum(['label', 'order', 'maintenance', 'visibility', 'indexing', 'state', 'redirectTo'])
     .optional()
     .describe('With a change of a version: what it changes.'),
   value: z.unknown().optional().describe('With field: what it becomes.'),
@@ -2039,6 +2062,38 @@ export const rollbackRelease = defineOperation({
   },
 })
 
+export const restoreContentVersion = defineOperation({
+  name: 'restore_content_version',
+  title: 'Restore a version of the content to a release',
+  description:
+    'Brings the entries of one version of a collection, and its redirects, back to how the site published them at a release: each page of it published, moved or taken off since goes back, and no other version or collection changes. Drafts stay, and no release is published. Only a person signed in to the admin restores. An archived version answers archived; a deleted one is refused, as rollback_release of the release that deleted it brings it back. unchanged: nothing of it changed since; taken: a slug or place it gives back is held by an entry it does not move; conflict: the site changed meanwhile.',
+  input: z.strictObject({
+    idempotencyKey,
+    collection: collectionName,
+    contentVersion: versionKey,
+    release: releaseId.describe(
+      'The release to bring the version back to, as list_releases lists it.',
+    ),
+  }),
+  output: z.object({
+    receipt: operationReceipt,
+    outcome: z.enum(['restored', 'unchanged', 'not_found', 'conflict', 'taken']),
+    restored: z
+      .array(entryId)
+      .optional()
+      .describe('With restored: the entries whose page went back to the release.'),
+  }),
+  scopes: ['content:publish'],
+  effect: 'write',
+  outcomes: {
+    restored: { isError: false },
+    unchanged: { isError: false },
+    not_found: { isError: true },
+    conflict: { isError: true },
+    taken: { isError: true },
+  },
+})
+
 export const previewChangeset = defineOperation({
   name: 'preview_changeset',
   title: 'Preview a ChangeSet',
@@ -2422,6 +2477,7 @@ export const OPERATIONS = [
   createContentVersion,
   createDraft,
   createSite,
+  deleteContentVersion,
   deleteEntry,
   deleteSection,
   deleteSite,
@@ -2459,6 +2515,7 @@ export const OPERATIONS = [
   requestChanges,
   requestReview,
   resolveItem,
+  restoreContentVersion,
   restoreEntry,
   restoreRevision,
   restoreSite,

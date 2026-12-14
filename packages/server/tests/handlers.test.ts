@@ -60,6 +60,8 @@ const handlers: Handlers = {
   create_content_version: notYet,
   update_content_version: notYet,
   set_content_version_alias: notYet,
+  delete_content_version: notYet,
+  restore_content_version: notYet,
   unpublish: notYet,
   update_draft: notYet,
   update_section: notYet,

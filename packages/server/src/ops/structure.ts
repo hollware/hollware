@@ -90,7 +90,7 @@ export async function currentOf(context: OperationContext) {
   return { version: stored.version, definition: siteDefinitionData.parse(stored.definition) }
 }
 
-function conflict(sent: number, current: number) {
+export function conflict(sent: number, current: number) {
   return {
     outcome: 'conflict' as const,
     currentVersion: current,

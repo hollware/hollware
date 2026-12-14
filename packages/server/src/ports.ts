@@ -619,7 +619,19 @@ export interface DefinitionWrite {
     readonly after: string | null
   }[]
   readonly promotions: readonly { readonly from: string; readonly to: string }[]
+  /** The versions it deletes, each path of whose published pages redirects where it says. */
+  readonly deletions: readonly EditionDeletion[]
   readonly event: OutboxEvent
+}
+
+export interface EditionDeletion {
+  readonly from: string
+  readonly to: { readonly collection: string } | { readonly entry: string }
+}
+
+export interface UnmatchedPage {
+  readonly locale: string
+  readonly slugPath: string
 }
 
 /** An activation that waits for its time. */
@@ -768,6 +780,11 @@ export type RollbackAnswer =
       readonly release: StoredRelease
     }
   | { readonly outcome: 'conflict' | 'taken' }
+
+export type EditionRestore = Pick<
+  RollbackWrite,
+  'base' | 'actor' | 'entries' | 'redirects' | 'trees'
+>
 
 export interface NotOpen {
   readonly outcome: 'not_open'
@@ -1179,6 +1196,11 @@ export interface ContentStore {
    * at the base it was planned on.
    */
   rollbackRelease(site: string, write: RollbackWrite): Promise<RollbackAnswer>
+  /** Writes a restore of one version, whole, only while the site publishes what `base` says. */
+  restoreEdition(
+    site: string,
+    write: EditionRestore,
+  ): Promise<{ readonly outcome: 'restored' | 'conflict' | 'taken' }>
   /**
    * Keeps what a person approved, to plan and check again at its time with the actor that
    * scheduled it; it replaces the one the ChangeSet had scheduled.
@@ -1257,8 +1279,12 @@ export interface ContentStore {
   findEntryByIdIn(site: string, changeset: string, id: string): Promise<ChangesetEntryView | null>
   /** The entries a ChangeSet changes, as it has them, the latest change first. */
   changesetItems(site: string, changeset: string): Promise<readonly ChangesetEntryView[]>
-  /** The definition of the site, and the changes of it a ChangeSet holds, by path. */
-  changesetDefinition(site: string, changeset: string): Promise<ChangesetDefinition>
+  /** The definition of the site, and the changes of it a ChangeSet holds, by path; none with `null`. */
+  changesetDefinition(site: string, changeset: string | null): Promise<ChangesetDefinition>
+  /** Writes a change of the definition outside a ChangeSet: `conflict` once it moved, or broke a guard. */
+  writeDefinition(site: string, write: DefinitionWrite): Promise<'written' | 'conflict'>
+  /** Published pages of `from` that `to` publishes neither with their pageKey nor at their path. */
+  unmatchedPages(site: string, from: string, to: string): Promise<readonly UnmatchedPage[]>
   /** Records changes of the definition in an open ChangeSet, each replacing the one at its path. */
   recordDefinitionChanges(
     site: string,

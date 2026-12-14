@@ -1,10 +1,19 @@
 <script setup lang="ts">
+import { useQuery } from '@pinia/colada'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref } from 'vue'
 import StructureDialogs from './StructureDialogs.vue'
-import { useMessages } from '../i18n/index.ts'
-import type { Output } from '../lib/api.ts'
-import { familyOf, versionRows, type VersionRow } from '../lib/content-versions.ts'
+import { formatDateTime, useMessages } from '../i18n/index.ts'
+import { ApiError, type Output } from '../lib/api.ts'
+import {
+  deletable,
+  familyOf,
+  redirectTargets,
+  restorable,
+  versionRows,
+  type VersionRow,
+} from '../lib/content-versions.ts'
+import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
 import { useStructureChange } from '../lib/structure.ts'
 
@@ -20,6 +29,19 @@ const rows = computed(() => versionRows(props.contentVersions, props.collection)
 const newKey = ref('')
 const alias = ref('stable')
 const target = ref('')
+const doomed = ref('')
+const redirectTo = ref('')
+const restoring = ref('')
+const release = ref('')
+const restoreBusy = ref(false)
+const targets = computed(() => redirectTargets(rows.value, doomed.value))
+const releasesQuery = useQuery(operation('list_releases', { limit: 20 }))
+const releaseItems = computed(() =>
+  (releasesQuery.data.value?.releases ?? []).map((one) => ({
+    value: one.id,
+    label: `${m.value.changesets.releaseKind[one.kind]} · ${formatDateTime(one.createdAt)}`,
+  })),
+)
 
 const MAINTENANCE = ['prerelease', 'supported', 'deprecated', 'archived'] as const
 const VISIBILITY = ['public', 'unlisted', 'private'] as const
@@ -79,6 +101,50 @@ async function update(
 
 function setIndexing(row: VersionRow, value: string) {
   return update(row, { indexing: value === 'index' || value === 'noindex' ? value : null })
+}
+
+async function remove() {
+  const to = redirectTo.value.trim()
+  if (doomed.value === '' || to === '') return
+  await change.run(() =>
+    api.call('delete_content_version', {
+      collection: family.value,
+      contentVersion: doomed.value,
+      redirectTo: to,
+    }),
+  )
+  doomed.value = ''
+  redirectTo.value = ''
+}
+
+async function restore() {
+  if (restoring.value === '' || release.value === '') return
+  restoreBusy.value = true
+  try {
+    const answer = await api.call('restore_content_version', {
+      collection: family.value,
+      contentVersion: restoring.value,
+      release: release.value,
+    })
+    toast.add({
+      title:
+        answer.outcome === 'restored'
+          ? m.value.versions.restored(answer.restored?.length ?? 0)
+          : m.value.versions.notRestored,
+      ...(answer.outcome === 'restored'
+        ? {}
+        : { description: m.value.versions.restoreOutcome[answer.outcome] }),
+      color: answer.outcome === 'restored' ? 'success' : 'warning',
+    })
+  } catch (error) {
+    toast.add({
+      title: m.value.versions.notRestored,
+      description: error instanceof ApiError ? `${error.message} ${error.fix}` : String(error),
+      color: 'error',
+    })
+  } finally {
+    restoreBusy.value = false
+  }
 }
 
 async function point(name: string, key: string | null) {
@@ -193,5 +259,44 @@ async function point(name: string, key: string | null) {
         @click="point(alias.trim(), target)"
       />
     </div>
+    <section class="space-y-2">
+      <h3 class="text-sm font-semibold">{{ m.versions.deleteTitle }}</h3>
+      <p class="text-sm text-muted">{{ m.versions.deleteHelp }}</p>
+      <div class="flex flex-wrap items-end gap-3">
+        <UFormField :label="m.versions.deleteWhich">
+          <USelect v-model="doomed" :items="deletable(rows)" class="w-32 font-mono" />
+        </UFormField>
+        <UFormField :label="m.versions.redirectTo" :help="m.versions.redirectHelp">
+          <UInput v-model="redirectTo" class="font-mono" :placeholder="targets.join(', ') || '/'" />
+        </UFormField>
+        <UButton
+          :label="m.versions.deleteAction"
+          color="error"
+          variant="outline"
+          :loading="change.busy.value"
+          :disabled="doomed === '' || redirectTo.trim() === ''"
+          @click="remove"
+        />
+      </div>
+    </section>
+    <section class="space-y-2">
+      <h3 class="text-sm font-semibold">{{ m.versions.restoreTitle }}</h3>
+      <p class="text-sm text-muted">{{ m.versions.restoreHelp }}</p>
+      <div class="flex flex-wrap items-end gap-3">
+        <UFormField :label="m.versions.restoreWhich">
+          <USelect v-model="restoring" :items="restorable(rows)" class="w-32 font-mono" />
+        </UFormField>
+        <UFormField :label="m.versions.release">
+          <USelect v-model="release" :items="releaseItems" class="w-72" />
+        </UFormField>
+        <UButton
+          :label="m.versions.restoreAction"
+          variant="outline"
+          :loading="restoreBusy"
+          :disabled="restoring === '' || release === ''"
+          @click="restore"
+        />
+      </div>
+    </section>
   </div>
 </template>

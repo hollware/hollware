@@ -316,6 +316,8 @@ export interface EditionDefinition {
   /** `null` indexes the default version and the supported ones. */
   readonly indexing?: 'index' | 'noindex' | null
   readonly state?: 'preparing' | 'ready' | 'deleted'
+  /** Where a deleted version's paths redirect: the key of a version, or a path of the site. */
+  readonly redirectTo?: string
 }
 
 /** The versions of a family of collections: `docs` is its first, `docs@2` the next. */

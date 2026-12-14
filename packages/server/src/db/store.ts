@@ -108,6 +108,8 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await editorial()).releases.rollbackPlan(database, site, release),
     rollbackRelease: async (site, write) =>
       (await editorial()).releases.rollbackRelease(database, clock, site, write),
+    restoreEdition: async (site, write) =>
+      (await editorial()).releases.restoreEdition(database, clock, site, write),
     scheduleActivation: async (site, job) =>
       (await editorial()).activationJobs.scheduleActivation(database, clock, site, job),
     cancelActivation: async (site, changeset, generation) =>
@@ -142,6 +144,10 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await editorial()).overlay.itemsOf(database, site, changeset),
     changesetDefinition: async (site, changeset) =>
       (await editorial()).definitions.changesetDefinition(database, site, changeset),
+    writeDefinition: async (site, write) =>
+      (await editorial()).definitions.writeDefinition(database, clock, site, write),
+    unmatchedPages: async (site, from, to) =>
+      (await editorial()).definitions.unmatchedPages(database, site, from, to),
     recordDefinitionChanges: async (site, changeset, changes) =>
       (await editorial()).definitions.recordDefinitionChanges(
         database,

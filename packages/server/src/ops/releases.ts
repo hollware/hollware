@@ -1,5 +1,5 @@
 import { newId } from '@hollware/core'
-import type { StoredReleaseRecord, TreeScope } from '../ports.ts'
+import type { RollbackPlan, StoredReleaseRecord, TreeScope } from '../ports.ts'
 import { actorOf, personInTheLoop } from './actor.ts'
 import { eventFor } from './event.ts'
 import { definitionWrite, mirrored } from './promotion.ts'
@@ -50,31 +50,13 @@ export const getRelease: OperationHandler<'get_release'> = async (input, context
   }
 }
 
-export const rollbackRelease: OperationHandler<'rollback_release'> = async (input, context) => {
-  personInTheLoop(context, 'roll back a release')
-  const site = context.site.key
-  const releaseId = newId('rel')
-  const target = await context.store.findRelease(site, input.id)
-  if (target === null) return { outcome: 'not_found' }
-  const plan = await context.store.rollbackPlan(site, target.release)
-  if (plan.base.activationSeq !== input.seen.activationSeq) return { outcome: 'conflict' }
-  const at = context.clock.now().toISOString()
-  const definition = definitionWrite(
-    site,
-    {
-      version: plan.definition.version,
-      definition: plan.definition.definition,
-      changes: plan.definition.before,
-    },
-    at,
-  )
-  if (definition === 'broken') return { outcome: 'conflict' }
-  const restores = definition === 'none' ? null : definition
-  if (plan.entries.length === 0 && plan.redirects.length === 0 && restores === null) {
-    return { outcome: 'unchanged' }
-  }
+export function restoredEntries(
+  context: OperationContext,
+  planned: RollbackPlan['entries'],
+  at: string,
+) {
   const trees = new Map<string, TreeScope>()
-  const entries = plan.entries.map(({ id, collection, locale, before, now }) => {
+  const entries = planned.map(({ id, collection, locale, before, now }) => {
     const tree = treeOf(context.site, collection, locale)
     if (tree !== null) trees.set(`${collection}\u0000${locale}`, tree)
     const published = before.publishedRev !== now.publishedRev
@@ -99,6 +81,33 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
           })
     return { id, before, published, event }
   })
+  return { entries, trees: [...trees.values()] }
+}
+
+export const rollbackRelease: OperationHandler<'rollback_release'> = async (input, context) => {
+  personInTheLoop(context, 'roll back a release')
+  const site = context.site.key
+  const releaseId = newId('rel')
+  const target = await context.store.findRelease(site, input.id)
+  if (target === null) return { outcome: 'not_found' }
+  const plan = await context.store.rollbackPlan(site, target.release)
+  if (plan.base.activationSeq !== input.seen.activationSeq) return { outcome: 'conflict' }
+  const at = context.clock.now().toISOString()
+  const definition = definitionWrite(
+    site,
+    {
+      version: plan.definition.version,
+      definition: plan.definition.definition,
+      changes: plan.definition.before,
+    },
+    at,
+  )
+  if (definition === 'broken') return { outcome: 'conflict' }
+  const restores = definition === 'none' ? null : definition
+  if (plan.entries.length === 0 && plan.redirects.length === 0 && restores === null) {
+    return { outcome: 'unchanged' }
+  }
+  const { entries, trees } = restoredEntries(context, plan.entries, at)
   const written = await context.store.rollbackRelease(site, {
     target: input.id,
     releaseId,
@@ -106,7 +115,7 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
     actor: actorOf(context),
     entries,
     redirects: plan.redirects,
-    trees: [...trees.values()],
+    trees,
     definition: restores === null ? null : { ...restores.write, promotions: [] },
   })
   if (written.outcome !== 'rolled_back') return { outcome: written.outcome }

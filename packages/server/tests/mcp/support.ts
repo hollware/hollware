@@ -93,6 +93,7 @@ export const STORE: ContentStore = {
   findRelease: unused,
   rollbackPlan: unused,
   rollbackRelease: unused,
+  restoreEdition: unused,
   scheduleActivation: unused,
   cancelActivation: unused,
   scheduledActivation: unused,
@@ -108,6 +109,8 @@ export const STORE: ContentStore = {
   changesetItems: unused,
   changesetDefinition: unused,
   recordDefinitionChanges: unused,
+  writeDefinition: unused,
+  unmatchedPages: unused,
   createEntryIn: unused,
   reviseIn: unused,
   rebaseIn: unused,
@@ -1011,6 +1014,17 @@ export const CANNED: Canned = {
     ...STRUCTURE_CHANGES,
     recorded: { outcome: 'recorded', version: 2 },
   },
+  delete_content_version: {
+    ...STRUCTURE_CHANGES,
+    recorded: { outcome: 'recorded', version: 2 },
+  },
+  restore_content_version: {
+    restored: { outcome: 'restored', restored: [ENTRY_ID] },
+    unchanged: { outcome: 'unchanged' },
+    not_found: { outcome: 'not_found' },
+    conflict: { outcome: 'conflict' },
+    taken: { outcome: 'taken' },
+  },
 }
 
 export function cannedOutput(tool: OperationName, outcome: string): unknown {
@@ -1099,6 +1113,12 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     create_content_version: { collection: 'blog', key: '2.x' },
     update_content_version: { collection: 'blog', contentVersion: '1.x', maintenance: 'archived' },
     set_content_version_alias: { collection: 'blog', alias: 'latest', contentVersion: '1.x' },
+    delete_content_version: { collection: 'blog', contentVersion: '2.x', redirectTo: '1.x' },
+    restore_content_version: {
+      collection: 'blog',
+      contentVersion: '1.x',
+      release: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+    },
     update_site: { version: 2, definition: STRUCTURE },
   }
 
@@ -1446,6 +1466,18 @@ export function fakeHandlers(
       overrides.set_content_version_alias ??
         (async () =>
           pick(CANNED.set_content_version_alias, outcomes.set_content_version_alias ?? 'updated')),
+    ),
+    delete_content_version: record(
+      'delete_content_version',
+      overrides.delete_content_version ??
+        (async () =>
+          pick(CANNED.delete_content_version, outcomes.delete_content_version ?? 'updated')),
+    ),
+    restore_content_version: record(
+      'restore_content_version',
+      overrides.restore_content_version ??
+        (async () =>
+          pick(CANNED.restore_content_version, outcomes.restore_content_version ?? 'restored')),
     ),
   }
   return { handlers, seen }

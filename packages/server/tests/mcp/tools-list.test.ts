@@ -111,6 +111,11 @@ const TOOLS = [
   },
   { name: 'create_draft', title: 'Create a draft', annotations: CHANGE },
   { name: 'create_site', title: 'Create a site', annotations: CHANGE },
+  {
+    name: 'delete_content_version',
+    title: 'Delete a version of the content',
+    annotations: DESTROY,
+  },
   { name: 'delete_entry', title: 'Move an entry to the trash', annotations: DESTROY },
   { name: 'delete_section', title: 'Delete a section', annotations: CHANGE },
   { name: 'delete_site', title: 'Put a site in the trash', annotations: DESTROY },
@@ -156,6 +161,11 @@ const TOOLS = [
   { name: 'request_changes', title: 'Ask for changes', annotations: CHANGE },
   { name: 'request_review', title: 'Ask for a review', annotations: CHANGE },
   { name: 'resolve_item', title: 'Resolve an entry of a ChangeSet', annotations: CHANGE },
+  {
+    name: 'restore_content_version',
+    title: 'Restore a version of the content to a release',
+    annotations: CHANGE,
+  },
   { name: 'restore_entry', title: 'Bring an entry back from the trash', annotations: CHANGE },
   { name: 'restore_revision', title: 'Go back to a revision', annotations: CHANGE },
   { name: 'restore_site', title: 'Bring a site back from the trash', annotations: CHANGE },
@@ -219,6 +229,15 @@ const OUTCOMES: Record<string, string[]> = {
     'conflict',
     'recorded',
   ],
+  delete_content_version: [
+    'updated',
+    'unchanged',
+    'invalid',
+    'needs_confirmation',
+    'conflict',
+    'recorded',
+  ],
+  restore_content_version: ['restored', 'unchanged', 'not_found', 'conflict', 'taken'],
   get_analytics: ['connected', 'not_connected'],
   create_draft: ['saved', 'refused', 'in_trash'],
   create_site: ['created', 'taken', 'invalid'],
@@ -452,7 +471,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(64)
+      expect(whole).toHaveLength(66)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -506,9 +525,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(128)
+    expect(converters).toHaveLength(132)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 128 }, () => 1),
+      Array.from({ length: 132 }, () => 1),
     )
   })
 })
@@ -528,6 +547,7 @@ describe('the tool table', () => {
       'create_content_version',
       'create_draft',
       'create_site',
+      'delete_content_version',
       'delete_entry',
       'delete_section',
       'delete_site',
@@ -565,6 +585,7 @@ describe('the tool table', () => {
       'request_changes',
       'request_review',
       'resolve_item',
+      'restore_content_version',
       'restore_entry',
       'restore_revision',
       'restore_site',

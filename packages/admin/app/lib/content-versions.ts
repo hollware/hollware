@@ -25,3 +25,19 @@ export function versionRows(versions: ContentVersions, collection: string): Vers
     }))
     .sort((a, b) => a.order - b.order)
 }
+
+export function deletable(rows: readonly VersionRow[]): string[] {
+  return rows.filter((row) => !row.aliases.includes('stable')).map((row) => row.key)
+}
+
+export function redirectTargets(rows: readonly VersionRow[], key: string): string[] {
+  return rows
+    .filter((row) => row.key !== key && row.state === 'ready' && row.visibility !== 'private')
+    .map((row) => row.key)
+}
+
+export function restorable(rows: readonly VersionRow[]): string[] {
+  return rows
+    .filter((row) => row.state === 'ready' && row.maintenance !== 'archived')
+    .map((row) => row.key)
+}
