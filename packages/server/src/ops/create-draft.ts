@@ -2,6 +2,7 @@ import { HollwareError, parentViolation, type ResolvedCollection } from '@hollwa
 import { actorOf } from './actor.ts'
 import { entrySummary, refusalVerdict, verdictView, violationOf } from './answers.ts'
 import { requireCollection, requireLocale } from './collections.ts'
+import { refuseVersionSlug } from './versions.ts'
 import { formatFor, judge, revisionOf, translationGroupOf } from './draft.ts'
 import { notOpen } from './changeset-open.ts'
 import { unexpectedAnswer } from './errors.ts'
@@ -21,6 +22,7 @@ export const createDraft: OperationHandler<'create_draft'> = async (input, conte
       )
     }
   }
+  if (input.parent === undefined) refuseVersionSlug(context.site, collection, input.slug)
   if (collection.singleton) await refuseSecondSingleton(context, collection, input.locale)
   const actor = actorOf(context)
   const { markdown, processed } = await formatFor(context.site, collection, input.markdown)

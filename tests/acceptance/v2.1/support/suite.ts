@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 
-import { createPlaygroundHarness, SITE_KEY } from '../../v0.1/support/harness.ts'
+import {
+  createPlaygroundHarness,
+  HOLLWARE_URL,
+  seedOwnerToken,
+  SITE_KEY,
+} from '../../v0.1/support/harness.ts'
 import {
   eventually,
   expectOutcome,
@@ -11,6 +16,13 @@ import {
   type Site,
 } from '../../v2.0/support/site.ts'
 
+const FACTURACION = {
+  contentVersion: '1.x',
+  label: '1.x',
+  path: '/ayuda/facturacion/',
+  url: 'https://demo.hollware.com/ayuda/facturacion/',
+}
+
 const PATHS = [
   '/ayuda/cuenta/',
   '/ayuda/facturacion/',
@@ -18,6 +30,30 @@ const PATHS = [
   '/ayuda/facturacion/pagos/reembolsos/',
   '/blog/cache-en-el-borde/',
 ] as const
+
+function versioned(read: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(read).map(([key, answer]) => {
+      const help = field(answer, 'collection') === 'help' || key.startsWith('help/')
+      if (!isRecord(answer) || !help) return [key, answer]
+      return [
+        key,
+        key.startsWith('/')
+          ? { ...answer, alternates: [] }
+          : { ...answer, indexing: 'index', alternates: [] },
+      ]
+    }),
+  )
+}
+
+async function refusal(call: () => Promise<unknown>): Promise<unknown[]> {
+  try {
+    await call()
+  } catch (error) {
+    return [Reflect.get(Object(error), 'code'), error instanceof Error ? error.message : error]
+  }
+  throw new Error('the call did not fail')
+}
 
 function inVersion(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(inVersion)
@@ -43,6 +79,72 @@ export function contentVersionsSuite(): void {
     await server.close()
   })
 
+  async function addVersion(key: string, visibility: 'public' | 'unlisted' | 'private') {
+    const structure = await site.agent.call('get_structure', {})
+    const version = Number(structure.output['version'])
+    const definition = field(structure.output, 'definition')
+    const collections = field(definition, 'collections')
+    const versions = field(definition, 'contentVersions')
+    const family = field(versions, 'help')
+    if (!isRecord(definition) || !isRecord(collections) || !isRecord(versions)) {
+      throw new Error(`no definition: ${JSON.stringify(structure.output).slice(0, 600)}`)
+    }
+    if (!isRecord(family) || !isRecord(family['versions'])) throw new Error('help has no versions')
+    const number = Number(family['next'])
+    const name = `help@${number}`
+    const changed = {
+      ...definition,
+      collections: { ...collections, [name]: collections['help'] },
+      contentVersions: {
+        ...versions,
+        help: {
+          ...family,
+          next: number + 1,
+          versions: {
+            ...family['versions'],
+            [name]: {
+              key,
+              label: {},
+              order: number,
+              copiedFrom: null,
+              maintenance: 'supported',
+              visibility,
+              indexing: null,
+              state: 'ready',
+            },
+          },
+        },
+      },
+    }
+    expectOutcome(await site.agent.call('update_site', { version, definition: changed }), 'updated')
+  }
+
+  async function writeIn(contentVersion: string, slug: string, title: string) {
+    const created = await eventually(
+      () =>
+        site.agent.call('create_draft', {
+          collection: 'help',
+          contentVersion,
+          locale: 'es',
+          slug,
+          markdown: `---\ntitle: ${title}\n---\n\nTexto de ${title}.\n`,
+        }),
+      (answer) => answer.output['outcome'] === 'saved',
+    )
+    expectOutcome(created, 'saved')
+    return {
+      id: String(field(created.output, 'entry', 'id')),
+      version: Number(field(created.output, 'entry', 'version')),
+    }
+  }
+
+  async function publishIn(contentVersion: string, slug: string, title: string) {
+    expectOutcome(
+      await site.agent.call('publish', await writeIn(contentVersion, slug, title)),
+      'published',
+    )
+  }
+
   async function reads(): Promise<Record<string, unknown>> {
     const rpc = await site.rpc()
     const read: Record<string, unknown> = {}
@@ -67,7 +169,7 @@ export function contentVersionsSuite(): void {
         Object.values(read).some((answer) => field(answer, 'entry', 'contentVersion') === '1.x'),
       )
 
-      expect(after).toEqual(inVersion(before))
+      expect(after).toEqual(versioned(Object(inVersion(before))))
       expect(field(after, '/ayuda/facturacion/pagos/reembolsos/')).toEqual({
         outcome: 'ok',
         collection: 'help',
@@ -75,6 +177,7 @@ export function contentVersionsSuite(): void {
         locale: 'es',
         slug: 'reembolsos',
         path: '/ayuda/facturacion/pagos/reembolsos/',
+        alternates: [],
       })
     })
 
@@ -96,6 +199,118 @@ export function contentVersionsSuite(): void {
         field(read.output, 'entry', 'contentVersion'),
       ]).toEqual(['help', '1.x'])
       expect([write.isError, write.output['code']]).toEqual([true, 'invalid_input'])
+    })
+  })
+
+  describe('AC-2.1-2: a page missing in a version answers not_found with the versions that have it', () => {
+    it('answers resolvePath and getEntry of a page 2.x lacks with where 1.x has it', async () => {
+      await addVersion('2.x', 'public')
+      await publishIn('2.x', 'cuenta', 'Cuenta en 2.x')
+      const rpc = await site.rpc()
+
+      const resolved = await rpc.resolvePath(SITE_KEY, '/ayuda/2.x/facturacion/')
+      const read = await rpc.getEntry(SITE_KEY, 'help', 'facturacion', 'es', {
+        contentVersion: '2.x',
+      })
+
+      expect(resolved).toEqual({
+        outcome: 'not_found',
+        contentVersion: '2.x',
+        alternates: [FACTURACION],
+      })
+      expect(read).toEqual({ outcome: 'not_found', alternates: [FACTURACION] })
+    })
+  })
+
+  describe('AC-2.1-3: an unlisted version is read by its URL only, a private one only in a preview', () => {
+    it('leaves an unlisted version out of search and listings, and reads it by its path and its key', async () => {
+      await addVersion('3.x', 'unlisted')
+      await publishIn('3.x', 'cuenta', 'Cuenta oculta')
+      const rpc = await site.rpc()
+
+      const searched = await rpc.search(SITE_KEY, 'oculta')
+      const asked = await rpc.search(SITE_KEY, 'oculta', {
+        collection: 'help',
+        contentVersion: '3.x',
+      })
+      const listed = await rpc.listEntries(SITE_KEY, 'help', { locale: 'es', limit: 100 })
+      const resolved = await rpc.resolvePath(SITE_KEY, '/ayuda/3.x/cuenta/')
+
+      expect(searched.results).toEqual([])
+      expect(asked.results.map(({ entry }) => [entry.collection, entry.contentVersion])).toEqual([
+        ['help', '3.x'],
+      ])
+      expect([...new Set(listed.entries.map((entry) => entry.contentVersion))]).toEqual(['1.x'])
+      expect(resolved).toMatchObject({
+        outcome: 'ok',
+        collection: 'help',
+        contentVersion: '3.x',
+        path: '/ayuda/3.x/cuenta/',
+      })
+    })
+
+    it('refuses a private version over RPC and HTTP, and serves it in a preview', async () => {
+      await addVersion('4.x', 'private')
+      const draft = await writeIn('4.x', 'cuenta', 'Cuenta privada')
+      const rpc = await site.rpc()
+      const token = await seedOwnerToken(server)
+      const link = new URL(
+        String((await site.agent.call('preview_entry', { id: draft.id })).output['url']),
+      )
+      const redeemed = await server.fetch(`${HOLLWARE_URL}/v1/preview/redeem`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ticket: link.searchParams.get('hollware-preview'),
+          origin: link.origin,
+        }),
+      })
+      const session = String(field(await redeemed.json(), 'session'))
+      const overHttp = async (preview: boolean) => {
+        const answer = await server.fetch(`${HOLLWARE_URL}/v1/help/es/cuenta?contentVersion=4.x`, {
+          headers: {
+            authorization: `Bearer ${token}`,
+            ...(preview
+              ? { 'hollware-preview-session': session, 'hollware-preview-origin': link.origin }
+              : {}),
+          },
+        })
+        const body = await answer.json()
+        return [answer.status, field(body, 'code') ?? field(body, 'entry', 'contentVersion')]
+      }
+
+      expect(
+        await refusal(async () =>
+          rpc.getEntry(SITE_KEY, 'help', 'cuenta', 'es', { contentVersion: '4.x' }),
+        ),
+      ).toEqual(['unknown_content_version', 'The collection "help" has no version "4.x".'])
+      expect(await rpc.resolvePath(SITE_KEY, '/ayuda/4.x/cuenta/')).toEqual({
+        outcome: 'not_found',
+      })
+      expect(await overHttp(false)).toEqual([404, 'unknown_content_version'])
+      expect(await overHttp(true)).toEqual([200, '4.x'])
+    })
+  })
+
+  describe('AC-2.1-4: the cursor of a version is of that version only', () => {
+    it('pages 1.x with its cursor, and answers invalid_input for it on 2.x', async () => {
+      const rpc = await site.rpc()
+
+      const first = await rpc.listEntries(SITE_KEY, 'help', { locale: 'es', limit: 1 })
+      const cursor = first.nextCursor ?? ''
+      const next = await rpc.listEntries(SITE_KEY, 'help', { locale: 'es', limit: 1, cursor })
+
+      expect(next.entries.map((entry) => entry.contentVersion)).toEqual(['1.x'])
+      expect(
+        await refusal(async () =>
+          rpc.listEntries(SITE_KEY, 'help', {
+            locale: 'es',
+            limit: 1,
+            cursor,
+            contentVersion: '2.x',
+          }),
+        ),
+      ).toEqual(['invalid_input', 'The cursor is not valid for this listing.'])
     })
   })
 }

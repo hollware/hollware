@@ -14,7 +14,7 @@ export async function semanticSearch(
   const matches = await semantic.index.query(vector ?? [], {
     topK: SEMANTIC_TOP_K,
     site,
-    ...(query.collection === undefined ? {} : { collection: query.collection }),
+    ...(query.collections === undefined ? {} : { collections: query.collections }),
     ...(query.locale === undefined ? {} : { locale: query.locale }),
   })
   const best = new Map<string, VectorMatch>()

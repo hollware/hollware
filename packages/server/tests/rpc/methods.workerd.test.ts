@@ -109,7 +109,7 @@ describe('the options of a call', () => {
       expect(error).toMatchObject({
         code: 'invalid_input',
         message: 'The options of the call are not an object.',
-        fix: 'Pass an object with only these options: locale, tag, limit, cursor, where, orderBy, or none.',
+        fix: 'Pass an object with only these options: contentVersion, locale, tag, limit, cursor, where, orderBy, or none.',
       })
       expect(seen).toEqual([])
       expect(sessions).toEqual([])
@@ -192,27 +192,27 @@ describe('the options of a call', () => {
     {
       method: 'listEntries',
       unknown: 'status',
-      allowed: 'locale, tag, limit, cursor, where, orderBy',
+      allowed: 'contentVersion, locale, tag, limit, cursor, where, orderBy',
       call: (rpc: HollwareRpc) =>
         rpc.listEntries(SITE_KEY, 'blog', JSON.parse('{"status":"draft"}')),
     },
     {
       method: 'listEntries',
       unknown: 'lcoale',
-      allowed: 'locale, tag, limit, cursor, where, orderBy',
+      allowed: 'contentVersion, locale, tag, limit, cursor, where, orderBy',
       call: (rpc: HollwareRpc) => rpc.listEntries(SITE_KEY, 'blog', JSON.parse('{"lcoale":"es"}')),
     },
     {
       method: 'listEntries',
       unknown: 'collection',
-      allowed: 'locale, tag, limit, cursor, where, orderBy',
+      allowed: 'contentVersion, locale, tag, limit, cursor, where, orderBy',
       call: (rpc: HollwareRpc) =>
         rpc.listEntries(SITE_KEY, 'blog', JSON.parse('{"collection":"talks"}')),
     },
     {
       method: 'getEntry',
       unknown: 'format',
-      allowed: 'formats, related, references, fields, sections, outline',
+      allowed: 'contentVersion, formats, related, references, fields, sections, outline',
       call: (rpc: HollwareRpc) =>
         rpc.getEntry(SITE_KEY, 'blog', 'hello-world', 'en', JSON.parse('{"format":["html"]}')),
     },
@@ -519,12 +519,16 @@ describe('a read over RPC of a site with versions', () => {
     [SITE_KEY]: {
       locales: ['en'],
       defaultLocale: 'en',
-      collections: { docs, 'docs@2': docs },
+      collections: { docs, 'docs@2': docs, 'docs@3': docs },
       contentVersions: {
         docs: {
-          next: 3,
+          next: 4,
           aliases: { stable: '2.x' },
-          versions: { docs: { key: '1.x', order: 1 }, 'docs@2': { key: '2.x', order: 2 } },
+          versions: {
+            docs: { key: '1.x', order: 1 },
+            'docs@2': { key: '2.x', order: 2 },
+            'docs@3': { key: '3.x', order: 3, visibility: 'private' },
+          },
         },
       },
     },
@@ -547,5 +551,33 @@ describe('a read over RPC of a site with versions', () => {
 
     expect(onlyCall(seen).input).toMatchObject({ collection: 'docs@2' })
     expect([answer.entry?.collection, answer.entry?.contentVersion]).toEqual(['docs', '2.x'])
+  })
+
+  it('takes the version each read names, and refuses a private one', async () => {
+    if (versioned === undefined) throw new Error('no site')
+    const { handlers, seen } = fakeHandlers()
+    const rpc = createRpc(
+      { sites: new Map([[SITE_KEY, versioned]]), handlers, clock: testClock(), log: () => {} },
+      { DB: env.DB, SITES: env.SITES },
+    )
+    const one = { contentVersion: '1.x' }
+
+    await rpc.getEntry(SITE_KEY, 'docs', 'hello-world', 'en', one)
+    await rpc.listEntries(SITE_KEY, 'docs', one)
+    await rpc.getTranslations(SITE_KEY, 'docs', 'group', one)
+    await rpc.listRedirects(SITE_KEY, { collection: 'docs', ...one })
+    await rpc.search(SITE_KEY, 'tide', { collection: 'docs', ...one })
+    const refused = await failure(
+      rpc.getEntry(SITE_KEY, 'docs', 'hello-world', 'en', { contentVersion: '3.x' }),
+    )
+
+    expect(seen.map((call) => [call.tool, Reflect.get(Object(call.input), 'collection')])).toEqual([
+      ['get_entry', 'docs'],
+      ['list_entries', 'docs'],
+      ['get_translations', 'docs'],
+      ['list_redirects', 'docs'],
+      ['search', 'docs'],
+    ])
+    expect(refused).toMatchObject({ code: 'unknown_content_version' })
   })
 })

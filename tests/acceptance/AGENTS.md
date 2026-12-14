@@ -35,3 +35,6 @@ The ChangeSets of phase 1 run on a site that keeps its content in its SiteStore 
 Content versions run on the site of 2.0 (`tests/acceptance/v2.1/support/suite.ts`): a family of collections is one collection to an agent and a site, named by `contentVersion`.
 
 - AC-2.1-1: enabling versions on a collection changes no URL: every `resolvePath` and `getEntry` answers as before, plus `contentVersion`, and a write over MCP that names no version is refused.
+- AC-2.1-2: a page a version lacks answers `not_found` over `resolvePath` and `getEntry`, with `alternates`: where the other public versions have it.
+- AC-2.1-3: an unlisted version stays out of search and listings and is read by its path or its key; a private one is refused over RPC and HTTP and served in a preview.
+- AC-2.1-4: the cursor of a listing of one version answers `invalid_input` on another.

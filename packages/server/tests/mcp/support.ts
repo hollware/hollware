@@ -66,6 +66,7 @@ export const STORE: ContentStore = {
   deepestDepth: unused,
   redirectOf: unused,
   searchEntries: unused,
+  alternatesOf: unused,
   findSummaries: unused,
   referrers: unused,
   relatedOf: unused,

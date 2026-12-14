@@ -97,7 +97,7 @@ describe('the Vectorize index', () => {
     await index.query([1], {
       topK: 3,
       site: 'blog',
-      collection: 'posts',
+      collections: ['posts', 'posts@2'],
       locale: 'es',
       summariesOnly: true,
     })
@@ -107,7 +107,12 @@ describe('the Vectorize index', () => {
       {
         topK: 3,
         returnMetadata: 'all',
-        filter: { site: 'blog', collection: 'posts', locale: 'es', piece: 0 },
+        filter: {
+          site: 'blog',
+          collection: { $in: ['posts', 'posts@2'] },
+          locale: 'es',
+          piece: 0,
+        },
       },
     ])
   })

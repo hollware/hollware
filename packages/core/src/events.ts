@@ -19,6 +19,7 @@ export const entryEvent = z.object({
     .object({
       id: z.string(),
       collection: z.string(),
+      contentVersion: z.string().optional(),
       locale: z.string(),
       slug: z.string(),
       translationGroup: z.string().nullable(),

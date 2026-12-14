@@ -103,6 +103,8 @@ type Output<Spec extends { output: z.ZodType }> = z.output<Spec['output']>
 
 /** What `listEntries` narrows a page to. */
 export interface ListOptions {
+  /** The version of the content, by its key or an alias; stable when absent. */
+  readonly contentVersion?: string
   readonly locale?: string
   readonly tag?: string
   readonly limit?: number
@@ -115,6 +117,8 @@ export interface ListOptions {
 
 /** What `getEntry` reads of an entry. */
 export interface EntryOptions {
+  /** The version of the content, by its key or an alias; stable when absent. */
+  readonly contentVersion?: string
   readonly formats?: readonly ('markdown' | 'document' | 'html')[]
   /** Also the published entries closest by meaning. */
   readonly related?: boolean
@@ -152,6 +156,7 @@ export interface HollwareRpc {
     site: string,
     collection: string,
     translationGroup: string,
+    options?: { readonly contentVersion?: string },
   ): Promise<Output<typeof getTranslations>>
   /**
    * The published entries of a collection in a locale (the site's default when absent), grouped
@@ -160,7 +165,7 @@ export interface HollwareRpc {
   getNavigation(
     site: string,
     collection: string,
-    options?: { readonly locale?: string },
+    options?: { readonly contentVersion?: string; readonly locale?: string },
   ): Promise<Navigation>
   /**
    * The published entry a path of the site names, by the routes of its collections: its
@@ -175,6 +180,8 @@ export interface HollwareRpc {
     query: string,
     options?: {
       readonly collection?: string
+      /** The version of the content; with no collection, each family's, stable when absent. */
+      readonly contentVersion?: string
       readonly locale?: string
       readonly limit?: number
       readonly mode?: 'fulltext' | 'semantic' | 'hybrid'
@@ -189,6 +196,7 @@ export interface HollwareRpc {
     site: string,
     options?: {
       readonly collection?: string
+      readonly contentVersion?: string
       readonly locale?: string
       readonly limit?: number
       readonly cursor?: string
@@ -245,11 +253,12 @@ export interface HollwarePreviewRpc {
     preview: PreviewScope,
     collection: string,
     translationGroup: string,
+    options?: { readonly contentVersion?: string },
   ): Promise<Output<typeof getTranslations>>
   getNavigation(
     preview: PreviewScope,
     collection: string,
-    options?: { readonly locale?: string },
+    options?: { readonly contentVersion?: string; readonly locale?: string },
   ): Promise<Navigation>
   resolvePath(preview: PreviewScope, path: string): Promise<ResolvedPath>
   describeSite(preview: PreviewScope): Promise<Output<typeof describeSite>>
@@ -258,6 +267,8 @@ export interface HollwarePreviewRpc {
     query: string,
     options?: {
       readonly collection?: string
+      /** The version of the content; with no collection, each family's, stable when absent. */
+      readonly contentVersion?: string
       readonly locale?: string
       readonly limit?: number
       readonly mode?: 'fulltext' | 'semantic' | 'hybrid'
@@ -269,6 +280,7 @@ export interface HollwarePreviewRpc {
     preview: PreviewScope,
     options?: {
       readonly collection?: string
+      readonly contentVersion?: string
       readonly locale?: string
       readonly limit?: number
       readonly cursor?: string

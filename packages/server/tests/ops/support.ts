@@ -412,6 +412,7 @@ export const UNTOUCHED: ContentStore = {
   deepestDepth: () => touched('deepestDepth'),
   redirectOf: () => touched('redirectOf'),
   searchEntries: () => touched('searchEntries'),
+  alternatesOf: () => touched('alternatesOf'),
   findSummaries: () => touched('findSummaries'),
   referrers: () => touched('referrers'),
   relatedOf: () => touched('relatedOf'),

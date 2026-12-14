@@ -1,6 +1,7 @@
 import {
   compileRoutes,
   matchRoute,
+  type ResolvedCollection,
   type ResolvedPath,
   type resolvePathInput,
   type ResolvedSite,
@@ -11,15 +12,15 @@ import type { EntryView } from '../ports.ts'
 import type { OperationContext } from './types.ts'
 
 function routesOf(site: ResolvedSite) {
+  const collections = [...site.collections]
   return compileRoutes(
+    Object.fromEntries(collections.map(([name, collection]) => [name, collection.routes])),
     Object.fromEntries(
-      [...site.collections].map(([name, collection]) => [name, collection.routes]),
-    ),
-    Object.fromEntries(
-      [...site.collections].flatMap(([name, collection]) =>
+      collections.flatMap(([name, collection]) =>
         collection.nesting === null ? [] : [[name, collection.nesting.maxDepth]],
       ),
     ),
+    Object.fromEntries(collections.map(([name, collection]) => [name, collection.alternateRoutes])),
   )
 }
 
@@ -38,6 +39,12 @@ function pathnameOf(path: string): string {
   return end === -1 ? path : path.slice(0, end)
 }
 
+const versions = () => import('./versions.ts')
+
+async function hiddenFrom(context: OperationContext, collection: ResolvedCollection) {
+  return collection.edition !== null && (await versions()).hidden(context, collection.edition)
+}
+
 export async function resolvePath(
   input: z.output<typeof resolvePathInput>,
   context: OperationContext,
@@ -46,6 +53,9 @@ export async function resolvePath(
   if (matched === undefined) return { outcome: 'not_found' }
   const collection = context.site.collections.get(matched.collection)
   if (collection === undefined) return { outcome: 'not_found' }
+  const edition = collection.edition
+  const gone = edition?.state === 'deleted'
+  if (!gone && (await hiddenFrom(context, collection))) return { outcome: 'not_found' }
   const visible = <V extends Pick<EntryView, 'entry'>>(view: V | null | undefined) =>
     view !== null && view !== undefined && view.entry.status === 'published' ? view : null
   if (matched.slug === '') {
@@ -61,7 +71,9 @@ export async function resolvePath(
         }
   }
   const ref = { collection: matched.collection, locale: matched.locale, slug: matched.slug }
-  const live = visible(await context.store.findEntry(context.site.key, ref, context.view))
+  const live = gone
+    ? null
+    : visible(await context.store.findEntry(context.site.key, ref, context.view))
   const here = live !== null && live.entry.slugPath === matched.slugPath
   const moved = here
     ? null
@@ -72,15 +84,40 @@ export async function resolvePath(
       : moved === null
         ? live
         : visible(await context.store.findEntryById(context.site.key, moved.entryId, context.view))
-  if (target === null) return { outcome: 'not_found' }
+  const owner = target === null ? undefined : context.site.collections.get(target.entry.collection)
+  const path =
+    target === null || owner === undefined || (await hiddenFrom(context, owner))
+      ? null
+      : entryPath(owner, target.entry.locale, target.entry.slugPath)
+  if (target === null || owner === undefined || path === null) {
+    if (edition === null || gone) return { outcome: 'not_found' }
+    const { alternatesOf } = await import('./alternates.ts')
+    return {
+      outcome: 'not_found',
+      contentVersion: edition.key,
+      alternates: await alternatesOf(context, collection, matched.locale, {
+        slugPath: matched.slugPath,
+      }),
+    }
+  }
   const { entry } = target
-  const path = entryPath(collection, entry.locale, entry.slugPath)
-  if (path === null) return { outcome: 'not_found' }
-  return {
-    outcome: here && entry.id === live?.entry.id ? 'ok' : 'redirect',
+  const temporary =
+    matched.alternate === true &&
+    context.site.families.get(edition?.family ?? '')?.urlStrategy === 'prefixed'
+  const answer = {
     collection: entry.collection,
     locale: entry.locale,
     slug: entry.slug,
     path,
+  }
+  if (!here || entry.id !== live?.entry.id || temporary) {
+    return { outcome: 'redirect', ...answer, ...(temporary ? { permanent: false } : {}) }
+  }
+  if (owner.edition === null) return { outcome: 'ok', ...answer }
+  const { alternatesOf } = await import('./alternates.ts')
+  return {
+    outcome: 'ok',
+    ...answer,
+    alternates: await alternatesOf(context, owner, entry.locale, { entryId: entry.id }),
   }
 }

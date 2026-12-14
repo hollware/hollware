@@ -7,6 +7,7 @@ export interface CompiledRoute {
   readonly segments: readonly string[]
   readonly slugAt: number
   readonly maxDepth: number
+  readonly alternate?: true
 }
 
 const SLUG = ':slug'
@@ -20,6 +21,7 @@ function segmentsOf(path: string): string[] {
 export function compileRoutes(
   routes: Readonly<Record<string, Readonly<Record<string, string>>>>,
   depths: Readonly<Record<string, number>> = {},
+  alternates: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {},
 ): CompiledRoute[] {
   const compiled: CompiledRoute[] = []
   const fixed: CompiledRoute[] = []
@@ -27,14 +29,21 @@ export function compileRoutes(
     const byLocale = routes[collection] ?? {}
     const maxDepth = depths[collection] ?? 1
     for (const locale of Object.keys(byLocale).sort()) {
-      const pattern = byLocale[locale] ?? ''
-      if (!pattern.startsWith('/')) continue
-      const segments = segmentsOf(pattern)
-      const slugAt = segments.indexOf(SLUG)
-      if (slugAt !== -1) compiled.push({ collection, locale, segments, slugAt, maxDepth })
-      else if (!pattern.includes(SLUG)) {
-        fixed.push({ collection, locale, segments, slugAt, maxDepth: 0 })
-      }
+      const patterns = [byLocale[locale] ?? '', ...(alternates[collection]?.[locale] ?? [])]
+      patterns.forEach((pattern, at) => {
+        if (!pattern.startsWith('/')) return
+        const segments = segmentsOf(pattern)
+        const slugAt = segments.indexOf(SLUG)
+        const route = {
+          collection,
+          locale,
+          segments,
+          slugAt,
+          ...(at > 0 ? { alternate: true as const } : {}),
+        }
+        if (slugAt !== -1) compiled.push({ ...route, maxDepth })
+        else if (!pattern.includes(SLUG)) fixed.push({ ...route, maxDepth: 0 })
+      })
     }
   }
   return [...fixed, ...compiled.sort((a, b) => b.slugAt - a.slugAt)]
@@ -78,7 +87,13 @@ function matchesAt(path: readonly string[], route: CompiledRoute, depth: number)
 export function matchRoute(
   path: string,
   routes: readonly CompiledRoute[],
-): (LinkTarget & { readonly slugPath: string; readonly nested: boolean }) | undefined {
+):
+  | (LinkTarget & {
+      readonly slugPath: string
+      readonly nested: boolean
+      readonly alternate?: true
+    })
+  | undefined {
   const segments = segmentsOf(path)
   for (const route of routes) {
     if (route.slugAt === -1) {
@@ -100,6 +115,7 @@ export function matchRoute(
         slug: slugs[slugs.length - 1] ?? '',
         slugPath: slugs.join('/'),
         nested: route.maxDepth > 1,
+        ...(route.alternate === true ? { alternate: true as const } : {}),
       }
     }
   }

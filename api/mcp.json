@@ -5924,6 +5924,29 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "alternates": {
+            "description": "The page in the other public versions.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "contentVersion": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": ["string", "null"]
+                },
+                "url": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["contentVersion", "label", "path", "url"],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "ancestors": {
             "description": "In a nested collection, the ancestors of the entry from the root down, for breadcrumbs.",
             "items": {
@@ -6478,6 +6501,10 @@
               "lastPublication"
             ],
             "type": "object"
+          },
+          "indexing": {
+            "enum": ["index", "noindex"],
+            "type": "string"
           },
           "outcome": {
             "enum": ["ok", "not_found"],

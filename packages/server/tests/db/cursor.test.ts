@@ -62,6 +62,21 @@ describe('a cursor', () => {
     ).toBe('invalid_input')
   })
 
+  it('is of the collection it was made in: another version of it refuses it', () => {
+    const first = encodeCursor('published', { key: '2026-10-01', id: 'ent_9' }, '', 'docs')
+
+    expect(atob(first.replaceAll('-', '+').replaceAll('_', '/'))).toBe(
+      '{"v":"published@docs","k":"2026-10-01","i":"ent_9"}',
+    )
+    expect(decodeCursor(first, 'published', '', 'docs')).toEqual({
+      key: '2026-10-01',
+      id: 'ent_9',
+    })
+    expect(rejection(() => decodeCursor(first, 'published', '', 'docs@2')).code).toBe(
+      'invalid_input',
+    )
+  })
+
   it('holds a number as its key only in a listing ordered by an indexed field, and only in that order', () => {
     const ordered = encodeCursor('published', { key: 25.5, id: 'ent_9' }, ':price:asc')
 

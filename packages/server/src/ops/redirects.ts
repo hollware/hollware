@@ -71,9 +71,13 @@ export const listRedirects: OperationHandler<'list_redirects'> = async (input, c
   })
   const page = rows.slice(0, input.limit)
   const last = page.at(-1)
+  const shown =
+    context.site.families.size === 0
+      ? page
+      : page.filter((await import('./versions.ts')).readableIn(context))
   return {
     outcome: 'ok',
-    redirects: page.map((redirect) => redirectView(context, redirect)),
+    redirects: shown.map((redirect) => redirectView(context, redirect)),
     nextCursor: rows.length > input.limit && last !== undefined ? cursorOf(last) : null,
   }
 }

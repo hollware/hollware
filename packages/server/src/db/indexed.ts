@@ -162,6 +162,9 @@ export async function listIndexed(
     ])
   }
   const tag = tagOf(query)
-  const cursor = query.cursor === undefined ? null : decodeCursor(query.cursor, query.view, tag)
+  const cursor =
+    query.cursor === undefined
+      ? null
+      : decodeCursor(query.cursor, query.view, tag, query.collection)
   return pageOf(query, await indexedListQuery(db, site, query, cursor), tag)
 }

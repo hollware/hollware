@@ -392,7 +392,7 @@ export {
   tagsOfEntries,
   type TaggedEntry,
 } from './cache.ts'
-export { resolvePathInput, type ResolvedPath } from './resolve.ts'
+export { resolvePathInput, type ContentVersionAlternate, type ResolvedPath } from './resolve.ts'
 export {
   arrangeNavigation,
   flattenNavigation,

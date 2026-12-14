@@ -11,9 +11,15 @@ import { fuse, semanticSearch, SEMANTIC_TOP_K } from './semantic-search.ts'
 export const search: OperationHandler<'search'> = async (input, context) => {
   if (input.collection !== undefined) requireCollection(context.site, input.collection)
   if (input.locale !== undefined) requireLocale(context.site, input.locale)
+  const collections =
+    input.collection !== undefined
+      ? [input.collection]
+      : context.site.families.size === 0 && input.contentVersion === undefined
+        ? undefined
+        : (await import('./versions.ts')).searchScope(context, input.contentVersion)
   const query = {
     text: input.query,
-    collection: input.collection,
+    collections,
     locale: input.locale,
     limit: input.limit,
     minScore: input.minScore,

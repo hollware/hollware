@@ -449,7 +449,8 @@ describe('the statements of a listing', () => {
     const owner = await seedOwner(content, siteKey('list-sql'))
     const { db, prepared } = recordStatements(content)
     const store = sqlStore(db)
-    const after = (view: ListQuery['view']) => encodeCursor(view, { key: 'k', id: 'ent_z' })
+    const after = (view: ListQuery['view']) =>
+      encodeCursor(view, { key: 'k', id: 'ent_z' }, '', 'blog')
     const queries: ListQuery[] = [
       { collection: 'blog', view: 'head', limit: 10 },
       { collection: 'blog', view: 'head', limit: 10, locale: 'en', status: 'draft', tag: 'x' },
@@ -492,7 +493,7 @@ describe('the statements of a listing', () => {
       view: 'head',
       limit: 20,
       locale: 'en',
-      cursor: encodeCursor('head', { key: T2, id: 'ent_z' }),
+      cursor: encodeCursor('head', { key: T2, id: 'ent_z' }, '', 'blog'),
     })
     await store.listEntries(owner.site, {
       collection: 'blog',

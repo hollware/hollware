@@ -20,7 +20,7 @@ import { entryPath } from './event.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 export const getEntry: OperationHandler<'get_entry'> = async (input, context) => {
-  requireCollection(context.site, input.collection)
+  const collection = requireCollection(context.site, input.collection)
   requireLocale(context.site, input.locale)
   const ref = { collection: input.collection, locale: input.locale, slug: input.slug }
   if (input.changeset !== undefined && (input.published || context.view === 'published')) {
@@ -38,8 +38,18 @@ export const getEntry: OperationHandler<'get_entry'> = async (input, context) =>
           input.published ? 'published' : context.view,
         )
       : await context.store.findEntryIn(context.site.key, input.changeset, ref)
-  if (found === null) return { outcome: 'not_found' }
-  return entryAnswer(input, context, found)
+  if (found === null) {
+    if (collection.edition === null) return { outcome: 'not_found' }
+    const { alternatesOf } = await import('./alternates.ts')
+    return {
+      outcome: 'not_found',
+      alternates: await alternatesOf(context, collection, input.locale, { slug: input.slug }),
+    }
+  }
+  const answer = await entryAnswer(input, context, found)
+  if (collection.edition === null) return answer
+  const { versionOf } = await import('./alternates.ts')
+  return { ...answer, ...(await versionOf(context, collection, input.locale, found.entry.id)) }
 }
 
 export async function entryAnswer(
