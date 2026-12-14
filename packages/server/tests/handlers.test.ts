@@ -56,6 +56,7 @@ const handlers: Handlers = {
   restore_entry: notYet,
   restore_site: notYet,
   set_collection: notYet,
+  enable_content_versions: notYet,
   unpublish: notYet,
   update_draft: notYet,
   update_section: notYet,

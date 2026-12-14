@@ -907,6 +907,12 @@ export const es: Messages = {
       'Una entrada puede ir dentro de otra, como las páginas de un centro de ayuda: su ruta lleva los slugs de sus padres, y el sitio las muestra como un árbol.',
     maxDepth: 'Niveles como máximo',
     maxDepthHelp: 'De 2 a 10. No puede quedar por debajo de la entrada más profunda que haya.',
+    versions: 'Versiones del contenido',
+    versionsHelp:
+      'Separa la 1.x y la 2.x de la documentación, cada una con sus páginas: las rutas de hoy quedan como están.',
+    versionKey: 'Clave de esta versión',
+    enableVersions: 'Activar versiones',
+    versionOf: (key: string) => `Esta colección tiene la versión ${key} de su contenido.`,
     rules: 'Reglas',
     addRule: 'Agregar una regla',
     rulesNote:
@@ -1428,6 +1434,7 @@ export const es: Messages = {
       reject_review: 'Rechazó una revisión',
       update_site: 'Cambió la estructura del sitio',
       set_collection: 'Cambió una colección',
+      enable_content_versions: 'Dio versiones del contenido a una colección',
       create_site: 'Creó un sitio',
       delete_site: 'Movió un sitio a la papelera',
       restore_site: 'Restauró un sitio de la papelera',

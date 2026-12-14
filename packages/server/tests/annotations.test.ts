@@ -58,6 +58,7 @@ describe('MCP hints', () => {
       get_analytics: 'read-only',
       get_asset: 'read-only',
       update_asset: 'changes',
+      enable_content_versions: 'changes',
       get_entry: 'read-only',
       get_operation: 'read-only',
       get_review: 'read-only',

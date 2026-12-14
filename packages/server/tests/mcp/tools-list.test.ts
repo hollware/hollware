@@ -115,6 +115,11 @@ const TOOLS = [
     title: 'Disconnect the analytics of the site',
     annotations: CHANGE,
   },
+  {
+    name: 'enable_content_versions',
+    title: 'Give a collection versions of its content',
+    annotations: CHANGE,
+  },
   { name: 'get_analytics', title: 'Read the analytics connection', annotations: READ },
   { name: 'get_asset', title: 'Get an image', annotations: READ },
   { name: 'get_changeset', title: 'Read a ChangeSet', annotations: READ },
@@ -178,6 +183,7 @@ const OUTCOMES: Record<string, string[]> = {
   connect_analytics: ['connected', 'refused', 'unreachable', 'invalid', 'unavailable'],
   content_stats: ['ok', 'unavailable'],
   disconnect_analytics: ['disconnected', 'not_connected'],
+  enable_content_versions: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
   get_analytics: ['connected', 'not_connected'],
   create_draft: ['saved', 'refused', 'in_trash'],
   create_site: ['created', 'taken', 'invalid'],
@@ -411,7 +417,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(60)
+      expect(whole).toHaveLength(61)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -465,9 +471,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(120)
+    expect(converters).toHaveLength(122)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 120 }, () => 1),
+      Array.from({ length: 122 }, () => 1),
     )
   })
 })
@@ -491,6 +497,7 @@ describe('the tool table', () => {
       'delete_site',
       'describe_site',
       'disconnect_analytics',
+      'enable_content_versions',
       'get_analytics',
       'get_asset',
       'get_changeset',

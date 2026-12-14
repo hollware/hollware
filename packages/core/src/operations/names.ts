@@ -16,6 +16,7 @@ export const OPERATION_NAMES = [
   'delete_site',
   'describe_site',
   'disconnect_analytics',
+  'enable_content_versions',
   'get_analytics',
   'get_asset',
   'get_changeset',

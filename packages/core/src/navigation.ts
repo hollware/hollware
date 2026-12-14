@@ -1,10 +1,11 @@
 import * as z from 'zod'
 import type { ResolvedNavigation } from './config/types.ts'
-import { collectionName, locale } from './operations/schemas.ts'
+import { collectionName, contentVersion, locale } from './operations/schemas.ts'
 
 /** The arguments of `getNavigation`: a collection, and a locale (the site's default when absent). */
 export const navigationInput = z.strictObject({
   collection: collectionName,
+  contentVersion,
   locale: locale.optional(),
 })
 
@@ -38,6 +39,8 @@ export interface NavigationGroup {
 export interface Navigation {
   readonly outcome: 'ok'
   readonly collection: string
+  /** The version of the content it arranges, in a collection with versions. */
+  readonly contentVersion?: string
   readonly locale: string
   readonly groups: readonly NavigationGroup[]
 }

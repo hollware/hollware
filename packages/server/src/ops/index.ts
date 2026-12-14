@@ -26,6 +26,7 @@ import { search } from './search.ts'
 import {
   createSite,
   deleteSite,
+  enableContentVersions,
   getStructure,
   makeWebhookSecret,
   restoreSite,
@@ -77,6 +78,7 @@ export const handlers = defineHandlers({
   get_review: getReview,
   get_revision: getRevision,
   get_structure: getStructure,
+  enable_content_versions: enableContentVersions,
   get_translations: getTranslations,
   insert_section: insertSection,
   list_assets: listAssets,

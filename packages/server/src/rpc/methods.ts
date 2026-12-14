@@ -172,7 +172,14 @@ export async function run<Schema extends z.ZodType, Output>(
     media: mediaOfEnv(env, siteDb(env, site)),
     reader: true,
   }
-  const answer = () => handler(input, context)
+  const answer =
+    served.families.size === 0
+      ? () => handler(input, context)
+      : async () => {
+          const versions = await import('../ops/versions.ts')
+          const internal = versions.toInternal(context, { name: method, effect: 'read' }, input)
+          return versions.toPublic(served, await handler(internal as typeof input, context))
+        }
   try {
     const tag = view === 'published' ? await reading : undefined
     return deps.reads === undefined || tag === undefined

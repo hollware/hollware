@@ -14,6 +14,8 @@ export type ResolvedPath =
   | {
       readonly outcome: 'ok'
       readonly collection: string
+      /** The version of the content of the entry, in a collection with versions. */
+      readonly contentVersion?: string
       readonly locale: string
       readonly slug: string
       readonly path: string
@@ -21,6 +23,8 @@ export type ResolvedPath =
   | {
       readonly outcome: 'redirect'
       readonly collection: string
+      /** The version of the content of the entry, in a collection with versions. */
+      readonly contentVersion?: string
       readonly locale: string
       readonly slug: string
       /** The path it has now, to answer the one asked for with a 301. */

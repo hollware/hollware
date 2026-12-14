@@ -12,6 +12,15 @@ export async function invoke(
     input: unknown,
     context: OperationContext,
   ) => Promise<unknown>
-  if (spec.effect === 'read' || context.receipts !== true) return handler(input, context)
-  return withReceipt(spec, Object(input), context, (operating) => handler(input, operating))
+  const call = (given: unknown) =>
+    spec.effect === 'read' || context.receipts !== true
+      ? handler(given, context)
+      : withReceipt(spec, Object(given), context, (operating) => handler(given, operating))
+  if (
+    context.site.families.size === 0 &&
+    Reflect.get(Object(input), 'contentVersion') === undefined
+  )
+    return call(input)
+  const versions = await import('./versions.ts')
+  return versions.toPublic(context.site, await call(versions.toInternal(context, spec, input)))
 }

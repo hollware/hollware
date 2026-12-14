@@ -29,6 +29,7 @@ export const OPERATION_AUDIT_ACTIONS = [
   'reject_review',
   'update_site',
   'set_collection',
+  'enable_content_versions',
   'create_site',
   'delete_site',
   'restore_site',

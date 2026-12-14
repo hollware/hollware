@@ -1,11 +1,11 @@
-import { HollwareError } from '@hollware/core'
+import { compileSites, HollwareError } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import type { HollwareRpc } from '../../src/index.ts'
 import { createReadCache, createRpc, type RpcLogEntry } from '../../src/rpc/index.ts'
 import { failure, onlyCall, SITE, SITE_KEY, testClock, watchDb } from '../http/support.ts'
-import { fakeHandlers, type Overrides } from '../mcp/support.ts'
+import { ENTRY, fakeHandlers, type Overrides } from '../mcp/support.ts'
 import { CALLS } from './support.ts'
 
 const STRANGER = 'a-stranger-site'
@@ -507,5 +507,45 @@ describe('a published read over RPC with a read cache', () => {
     await rpc.listEntries(SITE_KEY, 'blog', { limit: 6 })
 
     expect(runs()).toBe(2)
+  })
+})
+
+describe('a read over RPC of a site with versions', () => {
+  const docs = {
+    schema: { type: 'object', properties: { title: { type: 'string' } } },
+    routes: { en: '/docs/:contentVersion/:slug/' },
+  }
+  const versioned = compileSites({
+    [SITE_KEY]: {
+      locales: ['en'],
+      defaultLocale: 'en',
+      collections: { docs, 'docs@2': docs },
+      contentVersions: {
+        docs: {
+          next: 3,
+          aliases: { stable: '2.x' },
+          versions: { docs: { key: '1.x', order: 1 }, 'docs@2': { key: '2.x', order: 2 } },
+        },
+      },
+    },
+  }).sites.get(SITE_KEY)
+
+  it('reads stable, and answers the family and the version of what it read', async () => {
+    if (versioned === undefined) throw new Error('no site')
+    const { handlers, seen } = fakeHandlers({
+      get_entry: async (input) => ({
+        outcome: 'ok',
+        entry: { ...ENTRY, collection: input.collection },
+      }),
+    })
+    const rpc = createRpc(
+      { sites: new Map([[SITE_KEY, versioned]]), handlers, clock: testClock(), log: () => {} },
+      { DB: env.DB, SITES: env.SITES },
+    )
+
+    const answer = await rpc.getEntry(SITE_KEY, 'docs', 'hello-world', 'en')
+
+    expect(onlyCall(seen).input).toMatchObject({ collection: 'docs@2' })
+    expect([answer.entry?.collection, answer.entry?.contentVersion]).toEqual(['docs', '2.x'])
   })
 })
