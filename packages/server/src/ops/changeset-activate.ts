@@ -16,6 +16,7 @@ import { collectionOfEntry } from './collections.ts'
 import { sortKeyOf } from './draft.ts'
 import { eventFor } from './event.ts'
 import { plannedPaths } from './move-plan.ts'
+import { definitionWrite, mirrored } from './promotion.ts'
 import { descendantsSnapshot, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -171,6 +172,7 @@ type Prepared =
   | {
       readonly changeset: StoredChangeset
       readonly write: Omit<ActivationWrite, 'job'>
+      readonly before: string | null
     }
 
 async function prepare(
@@ -237,8 +239,11 @@ async function prepare(
     const tree = treeOf(context.site, view.entry.collection, view.entry.locale)
     if (tree !== null) trees.set(`${tree.collection}\u0000${tree.locale}`, tree)
   }
+  const definition = definitionWrite(site, generation.definition, at)
+  if (definition === 'broken') return { answer: { outcome: 'conflict', changeset } }
   return {
     changeset,
+    before: definition === 'none' ? null : definition.before,
     write: {
       changeset: input.id,
       generation: changeset.generation,
@@ -251,7 +256,19 @@ async function prepare(
       replacedDrafts,
       items,
       trees: [...trees.values()],
+      definition: definition === 'none' ? null : definition.write,
     },
+  }
+}
+
+async function settle(
+  context: OperationContext,
+  prepared: { readonly write: Omit<ActivationWrite, 'job'>; readonly before: string | null },
+): Promise<void> {
+  notifyOf(context, prepared.write)
+  const { definition } = prepared.write
+  if (definition !== null && prepared.before !== null) {
+    await mirrored(context, prepared.before, definition)
   }
 }
 
@@ -300,7 +317,7 @@ export const activateChangeset: OperationHandler<'activate_changeset'> = async (
   }
   const written = await context.store.activateChangeset(site, write)
   if (written.outcome !== 'activated') return { outcome: written.outcome, changeset }
-  notifyOf(context, write)
+  await settle(context, prepared)
   const activated = await context.store.findChangeset(site, input.id)
   return {
     outcome: 'activated',
@@ -330,7 +347,7 @@ export async function runScheduledActivation(
   } else {
     const written = await context.store.activateChangeset(site, { ...prepared.write, job: job.id })
     if (written.outcome === 'activated') {
-      notifyOf(context, prepared.write)
+      await settle(context, prepared)
       return { release: written.release.id, failure: null, ran: true }
     }
     failure = written.outcome

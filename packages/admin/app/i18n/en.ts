@@ -527,6 +527,20 @@ export const en = {
     items: 'What it changes',
     noItems:
       'It changes nothing yet: an agent writes in it with create_draft and update_draft and its changeset.',
+    versionChanges: 'Versions of the content',
+    aliasMove: (collection: string, alias: string, from: string | null, to: string | null) =>
+      to === null
+        ? `${collection}: the alias ${alias} goes, which names ${from ?? 'nothing'} now`
+        : `${collection}: ${alias} moves from ${from ?? 'nothing'} to ${to}`,
+    versionField: {
+      label: 'label',
+      order: 'order',
+      maintenance: 'maintenance',
+      visibility: 'visibility',
+      indexing: 'indexing',
+    },
+    versionState: (collection: string, version: string, field: string, from: string, to: string) =>
+      `${collection} ${version}: ${field} from ${from} to ${to}`,
     change: {
       created: 'Creates it',
       edited: 'Edits it',

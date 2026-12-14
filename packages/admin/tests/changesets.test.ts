@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test'
+import { en } from '../app/i18n/en.ts'
+import { es } from '../app/i18n/es.ts'
 import {
   actionsOf,
   changeText,
   scheduledInstant,
   undoneBy,
+  versionChangeText,
   type ChangesetRead,
 } from '../app/lib/changesets.ts'
 
@@ -106,6 +109,19 @@ describe('what a person may do with a ChangeSet', () => {
     ])
     expect(actionsOf(read({ items: [], total: 0 }), AUTHOR)).toEqual([
       { action: 'requestReview', off: 'empty' },
+      { action: 'abandon', off: null },
+    ])
+    expect(
+      actionsOf(
+        read({
+          items: [],
+          total: 0,
+          versions: [{ collection: 'docs', contentVersion: '2.x', alias: 'stable', was: '1.x' }],
+        }),
+        AUTHOR,
+      ),
+    ).toEqual([
+      { action: 'requestReview', off: null },
       { action: 'abandon', off: null },
     ])
     expect(actionsOf(read({}), { ...OWNER, scopes: ['content:read'] })).toEqual([
@@ -231,5 +247,48 @@ describe('a change of a release', () => {
       name: 'summer',
       at: 'Summer',
     })
+  })
+})
+
+describe('the changes of the versions of the content a ChangeSet holds', () => {
+  const stable = { collection: 'docs', contentVersion: '3.x', alias: 'stable', was: '2.x' }
+  const deprecated = {
+    collection: 'docs',
+    contentVersion: '2.x',
+    field: 'maintenance' as const,
+    value: 'deprecated',
+    was: 'supported',
+  }
+
+  it('says where an alias moves, and which state of a version changes, in each language', () => {
+    expect([stable, deprecated].map((change) => versionChangeText(change, en.changesets))).toEqual([
+      'docs: stable moves from 2.x to 3.x',
+      'docs 2.x: maintenance from supported to deprecated',
+    ])
+    expect([stable, deprecated].map((change) => versionChangeText(change, es.changesets))).toEqual([
+      'docs: stable pasa de 2.x a 3.x',
+      'docs 2.x: mantenimiento de supported a deprecated',
+    ])
+  })
+
+  it('says an alias goes, and shows a derived indexing as a dash', () => {
+    expect(
+      versionChangeText(
+        { collection: 'docs', contentVersion: null, alias: 'next', was: '4.x' },
+        en.changesets,
+      ),
+    ).toBe('docs: the alias next goes, which names 4.x now')
+    expect(
+      versionChangeText(
+        {
+          collection: 'docs',
+          contentVersion: '1.x',
+          field: 'indexing',
+          value: null,
+          was: 'noindex',
+        },
+        en.changesets,
+      ),
+    ).toBe('docs 1.x: indexing from noindex to —')
   })
 })

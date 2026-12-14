@@ -270,6 +270,19 @@ async function call<Input extends z.ZodType, Output extends z.ZodType>(
   return answer
 }
 
+function specNamed<Name extends (typeof OPERATIONS)[number]['name']>(name: Name) {
+  const found = OPERATIONS.find(
+    (one): one is Extract<(typeof OPERATIONS)[number], { readonly name: Name }> =>
+      one.name === name,
+  )
+  if (found === undefined) throw new Error(`There is no operation ${name}`)
+  return found
+}
+
+const setContentVersionAliasSpec = specNamed('set_content_version_alias')
+
+const updateContentVersionSpec = specNamed('update_content_version')
+
 export function agent(context: OperationContext) {
   return {
     approveReview: (input: z.input<typeof approveReviewSpec.input>) =>
@@ -367,6 +380,10 @@ export function agent(context: OperationContext) {
       call(getOperationSpec, handlers.get_operation, input, context),
     listOperations: (input: z.input<typeof listOperationsSpec.input> = {}) =>
       call(listOperationsSpec, handlers.list_operations, input, context),
+    setContentVersionAlias: (input: z.input<typeof setContentVersionAliasSpec.input>) =>
+      call(setContentVersionAliasSpec, handlers.set_content_version_alias, input, context),
+    updateContentVersion: (input: z.input<typeof updateContentVersionSpec.input>) =>
+      call(updateContentVersionSpec, handlers.update_content_version, input, context),
   }
 }
 
@@ -452,6 +469,8 @@ export const UNTOUCHED: ContentStore = {
   findEntryIn: () => touched('findEntryIn'),
   findEntryByIdIn: () => touched('findEntryByIdIn'),
   changesetItems: () => touched('changesetItems'),
+  changesetDefinition: () => touched('changesetDefinition'),
+  recordDefinitionChanges: () => touched('recordDefinitionChanges'),
   createEntryIn: () => touched('createEntryIn'),
   reviseIn: () => touched('reviseIn'),
   rebaseIn: () => touched('rebaseIn'),

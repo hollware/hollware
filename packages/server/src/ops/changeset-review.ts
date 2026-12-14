@@ -24,11 +24,11 @@ export async function requestChangesetReview(context: OperationContext, id: stri
   const generation = await generationOf(context, id)
   if (generation === null) return { outcome: 'not_found' as const }
   if (generation.changeset.status !== 'open') throw notOpen(id)
-  if (generation.items.length === 0) {
+  if (generation.items.length === 0 && generation.definition.changes.length === 0) {
     throw new HollwareError(
       'invalid_input',
       `The ChangeSet ${id} changes nothing yet, so there is nothing to review.`,
-      'Write in it with create_draft, update_draft, move_entry or unpublish and its changeset, then ask again.',
+      'Write in it with create_draft, update_draft, move_entry, unpublish, update_content_version or set_content_version_alias and its changeset, then ask again.',
     )
   }
   const failing = await failingItem(context, id, generation)

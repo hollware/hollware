@@ -534,6 +534,20 @@ export const es: Messages = {
     items: 'Qué cambia',
     noItems:
       'Todavía no cambia nada: un agente escribe en él con create_draft y update_draft y su changeset.',
+    versionChanges: 'Versiones del contenido',
+    aliasMove: (collection: string, alias: string, from: string | null, to: string | null) =>
+      to === null
+        ? `${collection}: se quita el alias ${alias}, que ahora nombra ${from ?? 'ninguna'}`
+        : `${collection}: ${alias} pasa de ${from ?? 'ninguna'} a ${to}`,
+    versionField: {
+      label: 'etiqueta',
+      order: 'orden',
+      maintenance: 'mantenimiento',
+      visibility: 'visibilidad',
+      indexing: 'indexación',
+    },
+    versionState: (collection: string, version: string, field: string, from: string, to: string) =>
+      `${collection} ${version}: ${field} de ${from} a ${to}`,
     change: {
       created: 'La crea',
       edited: 'La edita',

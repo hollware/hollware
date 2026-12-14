@@ -53,7 +53,7 @@ export function actionsOf(read: ChangesetRead, person: Person): readonly Allowed
   } else if (approval?.status !== 'valid') {
     allowed.push({
       action: 'requestReview',
-      off: writes ?? ((total ?? 0) === 0 ? 'empty' : null),
+      off: writes ?? ((total ?? 0) + (read.versions?.length ?? 0) === 0 ? 'empty' : null),
     })
   }
   if (approval !== null && approval !== undefined) {
@@ -65,6 +65,52 @@ export function actionsOf(read: ChangesetRead, person: Person): readonly Allowed
   }
   allowed.push({ action: 'abandon', off: writes })
   return allowed
+}
+
+export type VersionChange = NonNullable<ChangesetRead['versions']>[number]
+
+type VersionField = NonNullable<VersionChange['field']>
+
+export interface VersionTexts {
+  readonly aliasMove: (
+    collection: string,
+    alias: string,
+    from: string | null,
+    to: string | null,
+  ) => string
+  readonly versionField: Readonly<Record<VersionField, string>>
+  readonly versionState: (
+    collection: string,
+    version: string,
+    field: string,
+    from: string,
+    to: string,
+  ) => string
+}
+
+function shownValue(value: unknown): string {
+  if (value === null || value === undefined) return '—'
+  return typeof value === 'string' || typeof value === 'number'
+    ? String(value)
+    : JSON.stringify(value)
+}
+
+export function versionChangeText(change: VersionChange, text: VersionTexts): string {
+  if (change.alias !== undefined) {
+    return text.aliasMove(
+      change.collection,
+      change.alias,
+      typeof change.was === 'string' ? change.was : null,
+      change.contentVersion,
+    )
+  }
+  return text.versionState(
+    change.collection,
+    change.contentVersion ?? '',
+    change.field === undefined ? '' : text.versionField[change.field],
+    shownValue(change.was),
+    shownValue(change.value),
+  )
 }
 
 export type ItemConflict = NonNullable<ChangesetItemSummary['conflicts']>[number]

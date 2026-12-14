@@ -34,7 +34,7 @@ function actor(context: OperationContext): StructureActor {
 
 type Problems = { path: string; message: string; fix: string }[]
 
-function problemsOf(key: string, definition: SiteDefinitionData): Problems {
+export function problemsOf(key: string, definition: unknown): Problems {
   try {
     compileSites({ [key]: definition })
     return []

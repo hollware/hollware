@@ -40,3 +40,4 @@ Content versions run on the site of 2.0 (`tests/acceptance/v2.1/support/suite.ts
 - AC-2.1-4: the cursor of a listing of one version answers `invalid_input` on another.
 - AC-2.1-5: a version archived with `update_content_version` answers `archived` over MCP to every operation that writes one of its entries, in place or in a ChangeSet, while it is still read.
 - AC-2.1-6: `create_content_version` copies 120 published pages of a version in steps of its site's alarm, resumes after a step that throws, keeps each pageKey and section id, and stays out of every read until it is ready, when its receipt succeeds.
+- AC-2.1-7: a ChangeSet that publishes a page of 7.x, makes it supported, moves `stable` to it and deprecates 2.x goes live in one activation, leaves the site as it was until then, redirects the clean paths of the old default that the new one lacks to their version, and its rollback brings all of it back.

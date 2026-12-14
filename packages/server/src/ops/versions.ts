@@ -118,7 +118,7 @@ function walk(site: ResolvedSite, value: unknown): unknown {
   const edition = typeof collection === 'string' ? editionOf(site, collection) : null
   if (edition !== null) {
     answer['collection'] = edition.family
-    answer['contentVersion'] = edition.key
+    if (typeof value['contentVersion'] !== 'string') answer['contentVersion'] = edition.key
   }
   return answer
 }

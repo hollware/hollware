@@ -456,4 +456,161 @@ export function contentVersionsSuite(): void {
       expect(field(read, 'entry', 'contentVersion')).toBe('6.x')
     })
   })
+
+  describe('AC-2.1-7: promoting a version is one activation, and its rollback brings all of it back', () => {
+    async function states(): Promise<unknown> {
+      const structure = await site.agent.call('get_structure', {})
+      const family = field(structure.output, 'definition', 'contentVersions', 'help')
+      if (!isRecord(family) || !isRecord(family['versions']))
+        throw new Error('help has no versions')
+      return {
+        aliases: family['aliases'],
+        maintenance: Object.fromEntries(
+          Object.values(family['versions']).map((version) => [
+            field(version, 'key'),
+            field(version, 'maintenance'),
+          ]),
+        ),
+      }
+    }
+
+    async function resolved(): Promise<unknown[]> {
+      const rpc = await site.rpc()
+      const read: unknown[] = []
+      for (const path of ['/ayuda/cuenta/', '/ayuda/facturacion/']) {
+        const answer = await rpc.resolvePath(SITE_KEY, path)
+        read.push([path, answer.outcome, field(answer, 'contentVersion'), field(answer, 'path')])
+      }
+      return read
+    }
+
+    it('publishes 7.x, moves stable to it and deprecates 2.x at once, redirects the old clean paths, and rolls back', async () => {
+      expectOutcome(
+        await site.agent.call('create_content_version', { collection: 'help', key: '7.x' }),
+        'updated',
+      )
+      const before = { states: await states(), resolved: await resolved() }
+      const changeset = String(
+        field(
+          (await site.agent.call('create_changeset', { title: 'Promover 7.x' })).output,
+          'changeset',
+          'id',
+        ),
+      )
+      const written = await site.agent.call('create_draft', {
+        collection: 'help',
+        contentVersion: '7.x',
+        locale: 'es',
+        slug: 'cuenta',
+        markdown: '---\ntitle: Cuenta en 7.x\n---\n\nTexto de Cuenta en 7.x.\n',
+        changeset,
+      })
+      const recorded = [
+        await site.agent.call('update_content_version', {
+          collection: 'help',
+          contentVersion: '7.x',
+          maintenance: 'supported',
+          changeset,
+        }),
+        await site.agent.call('set_content_version_alias', {
+          collection: 'help',
+          alias: 'stable',
+          contentVersion: '7.x',
+          changeset,
+        }),
+        await site.agent.call('update_content_version', {
+          collection: 'help',
+          contentVersion: '2.x',
+          maintenance: 'deprecated',
+          changeset,
+        }),
+      ].map((answer) => answer.output['outcome'])
+      const waiting = { states: await states(), resolved: await resolved() }
+      const asked = await site.agent.call('request_review', { changeset })
+      const shown = (await site.agent.call('get_changeset', { id: changeset })).output
+      const seen = {
+        generation: field(shown, 'changeset', 'generation'),
+        hash: field(shown, 'hash'),
+        base: field(shown, 'base'),
+      }
+      const approved = await site.person.call('approve_review', {
+        id: field(asked.output, 'changesetReview', 'id'),
+        seen,
+      })
+      const activated = await site.person.call('activate_changeset', {
+        id: changeset,
+        generation: seen.generation,
+      })
+      const live = { states: await states(), resolved: await resolved() }
+      const listed = await site.agent.call('list_releases', {})
+      const back = await site.person.call('rollback_release', {
+        id: field(activated, 'release', 'previousId'),
+        seen: listed.output['base'],
+      })
+      const after = { states: await states(), resolved: await resolved() }
+
+      expectOutcome(written, 'saved')
+      expect(recorded).toEqual(['recorded', 'recorded', 'recorded'])
+      expect(waiting).toEqual(before)
+      expect(field(shown, 'versions')).toEqual([
+        { collection: 'help', contentVersion: '7.x', alias: 'stable', was: '1.x' },
+        {
+          collection: 'help',
+          contentVersion: '2.x',
+          field: 'maintenance',
+          value: 'deprecated',
+          was: 'supported',
+        },
+        {
+          collection: 'help',
+          contentVersion: '7.x',
+          field: 'maintenance',
+          value: 'supported',
+          was: 'prerelease',
+        },
+      ])
+      expect([approved['outcome'], activated['outcome'], back['outcome']]).toEqual([
+        'approved',
+        'activated',
+        'rolled_back',
+      ])
+      expect(before).toEqual({
+        states: {
+          aliases: { stable: '1.x' },
+          maintenance: {
+            '1.x': 'supported',
+            '2.x': 'supported',
+            '3.x': 'supported',
+            '4.x': 'supported',
+            '5.x': 'archived',
+            '6.x': 'prerelease',
+            '7.x': 'prerelease',
+          },
+        },
+        resolved: [
+          ['/ayuda/cuenta/', 'ok', '1.x', '/ayuda/cuenta/'],
+          ['/ayuda/facturacion/', 'ok', '1.x', '/ayuda/facturacion/'],
+        ],
+      })
+      expect(live).toEqual({
+        states: {
+          aliases: { stable: '7.x' },
+          maintenance: {
+            '1.x': 'supported',
+            '2.x': 'deprecated',
+            '3.x': 'supported',
+            '4.x': 'supported',
+            '5.x': 'archived',
+            '6.x': 'prerelease',
+            '7.x': 'supported',
+          },
+        },
+        resolved: [
+          ['/ayuda/cuenta/', 'ok', '7.x', '/ayuda/cuenta/'],
+          ['/ayuda/facturacion/', 'redirect', '1.x', '/ayuda/1.x/facturacion/'],
+        ],
+      })
+      expect(after).toEqual(before)
+    })
+  })
 }

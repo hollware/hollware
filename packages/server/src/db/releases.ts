@@ -11,6 +11,7 @@ import type {
   StoredReleaseRecord,
 } from '../ports.ts'
 import type { Db } from './d1.ts'
+import { definitionSince, definitionStatements } from './definitions.ts'
 import { isGuardFailure, isUniqueViolation } from './errors.ts'
 import { dropSchedule, dropUnpublish } from './schedules.ts'
 import {
@@ -264,7 +265,7 @@ export async function rollbackPlan(
       if (!sameRedirect(before, now)) plan.redirects.push({ id, before, now })
     }
   }
-  return { base, ...plan }
+  return { base, ...plan, definition: await definitionSince(db, site, release) }
 }
 
 function chunks(ids: readonly string[]): string[][] {
@@ -377,14 +378,22 @@ export async function rollbackRelease(
 ): Promise<RollbackAnswer> {
   const now = clock.now().toISOString()
   const atSite = eq(sites.id, site)
+  const definition =
+    write.definition === null ? [] : definitionStatements(db, site, write.definition, now)
+  const archives =
+    write.definition?.changes.some(
+      ({ path, after }) => path.at(-1) === 'maintenance' && after === '"archived"',
+    ) ?? false
   const statements: BatchItem<'sqlite'>[] = [
     guardOf(
       db,
       site,
       sql`(${sites.activationSeq} <> ${write.base.activationSeq} or ${sites.releaseId} is not ${write.base.releaseId})`,
     ),
+    ...(archives ? [] : definition),
     ...redirectStatements(db, site, write, now),
     ...entryStatements(db, site, write, now),
+    ...(archives ? definition : []),
     db
       .insert(releases)
       .select(
