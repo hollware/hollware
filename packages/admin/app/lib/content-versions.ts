@@ -42,6 +42,10 @@ export function restorable(rows: readonly VersionRow[]): string[] {
     .map((row) => row.key)
 }
 
+export function portTargets(rows: readonly VersionRow[], key: string): string[] {
+  return restorable(rows).filter((one) => one !== key)
+}
+
 export function comparable(rows: readonly VersionRow[]): string[] {
   return rows.filter((row) => row.state === 'ready').map((row) => row.key)
 }
@@ -66,5 +70,25 @@ export function appendComparison(before: Comparison | null, page: Comparison): C
     },
     changed: [...before.changed, ...page.changed],
     identical: [...before.identical, ...page.identical],
+  }
+}
+
+type Ported = Output<'port_change'>
+
+export interface PortCounts {
+  readonly ported: number
+  readonly waiting: number
+  readonly unchanged: number
+  readonly missing: readonly string[]
+  readonly archived: readonly string[]
+}
+
+export function portCounts(answer: Ported): PortCounts {
+  return {
+    ported: answer.ported?.length ?? 0,
+    waiting: answer.conflicts?.length ?? 0,
+    unchanged: answer.unchanged?.length ?? 0,
+    missing: answer.missing ?? [],
+    archived: answer.archived ?? [],
   }
 }

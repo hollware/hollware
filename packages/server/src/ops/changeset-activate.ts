@@ -185,6 +185,10 @@ async function prepare(
   if (generation === null) return { answer: { outcome: 'not_found' } }
   const { changeset } = generation
   if (changeset.status !== 'open') return { answer: { outcome: 'not_open', changeset } }
+  const waiting = generation.items.find((item) => item.port !== null)
+  if (waiting !== undefined) {
+    return { answer: { outcome: 'unresolved', changeset, failedEntry: waiting.entry.id } }
+  }
   const last = await context.store.lastChangesetDecision(site, input.id)
   const approval = approvalOf(last, generation)
   if (last === null || approval === null) return { answer: { outcome: 'not_approved', changeset } }

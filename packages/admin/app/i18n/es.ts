@@ -305,6 +305,32 @@ export const es: Messages = {
     },
     restored: 'Restaurada como una revisión nueva',
     notRestored: 'No se restauró',
+    port: {
+      title: 'Llevar este cambio a otras versiones',
+      help: 'Lo que cambió esta revisión va, parte por parte, a la misma página de cada versión que elijas, en un ChangeSet. Donde una versión cambió la misma parte a su manera, la parte espera ahí a que la resuelvas.',
+      versions: 'Versiones',
+      changeset: 'ChangeSet',
+      newChangeset: 'Un ChangeSet nuevo',
+      newTitle: (title: string) => `Llevar ${title} a otras versiones`,
+      none: 'Ninguna otra versión acepta cambios.',
+      action: 'Llevar el cambio',
+      notPorted: 'No se llevó el cambio',
+      done: (ported: number, waiting: number) =>
+        `Llevado a ${String(ported)} ${ported === 1 ? 'versión' : 'versiones'}; ${String(waiting)} ${waiting === 1 ? 'espera' : 'esperan'} a que se resuelvan en el ChangeSet.`,
+      skipped: (missing: readonly string[], archived: readonly string[]) =>
+        [
+          missing.length === 0 ? '' : `Sin la página: ${missing.join(', ')}.`,
+          archived.length === 0 ? '' : `Archivadas: ${archived.join(', ')}.`,
+        ]
+          .filter((text) => text !== '')
+          .join(' '),
+      openChangeset: 'Abrir el ChangeSet',
+      refused: {
+        not_found: 'No existe esa revisión o ese ChangeSet.',
+        not_open: 'El ChangeSet ya no estaba abierto.',
+        conflict: 'El ChangeSet cambió mientras tanto: llévalo de nuevo.',
+      },
+    },
   },
   entry: {
     readOnly: 'En este sitio lees y comentas: un revisor no escribe.',
@@ -566,6 +592,19 @@ export const es: Messages = {
     settling: (title: string) => `Resolver ${title} con el sitio`,
     settleHelp:
       'El ChangeSet y el sitio cambiaron las mismas partes. Elige para cada parte qué queda, o escríbela tú.',
+    port: {
+      waits: 'Espera un cambio traído de otra versión',
+      settling: (title: string) => `Resolver el cambio traído a ${title}`,
+      help: 'Esta versión y el cambio traído cambiaron las mismas partes. Elige para cada parte qué queda, o escríbela tú.',
+      from: (version: string) => `Traído de ${version}`,
+      side: {
+        base: 'Antes del cambio',
+        ours: 'En esta versión',
+        theirs: 'El cambio',
+      },
+      changedHere: 'Lo que cambió esta versión',
+      changedThere: 'Lo que trae el cambio',
+    },
     noConflicts: 'Ninguna parte difiere ahora: pon el ChangeSet al día para unirla.',
     unit: {
       field: (name: string) => `El campo ${name}`,
@@ -699,6 +738,7 @@ export const es: Messages = {
         'Una entrada suya tiene advertencias: un agente las acepta al pedirla.',
       conflict: 'Cambió mientras tanto, o ya espera una revisión.',
       not_found: 'Este sitio no tiene ese ChangeSet.',
+      unresolved: 'Espera en él un cambio traído de otra versión: resuélvelo primero.',
     },
     approvedToast: 'Aprobado: ya puede salir en vivo',
     notApproved: 'No se aprobó',
@@ -746,6 +786,7 @@ export const es: Messages = {
         'Una ruta que crea se ocupó en el sitio desde entonces: cámbiala y pide una revisión de nuevo.',
       scheduled: 'Está programado para salir en vivo a su hora.',
       cancelled: 'Se canceló su hora de salir en vivo.',
+      unresolved: 'Espera en él un cambio traído de otra versión: resuélvelo primero.',
     },
     releases: 'Versiones publicadas',
     live: 'En vivo',
@@ -1513,6 +1554,7 @@ export const es: Messages = {
       activate_changeset: 'Activó un ChangeSet',
       rebase_changeset: 'Rebasó un ChangeSet',
       resolve_item: 'Resolvió una entrada de un ChangeSet',
+      port_change: 'Llevó un cambio a otras versiones',
       rollback_release: 'Devolvió el sitio a una versión publicada',
       abandon_changeset: 'Abandonó un ChangeSet',
       preview_changeset: 'Creó un enlace de vista previa de un ChangeSet',

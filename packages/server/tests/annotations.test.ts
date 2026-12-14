@@ -93,6 +93,7 @@ describe('MCP hints', () => {
       publish: 'changes',
       rebase_changeset: 'changes',
       resolve_item: 'changes',
+      port_change: 'changes',
       request_changes: 'changes',
       reject_review: 'changes',
       request_review: 'changes',

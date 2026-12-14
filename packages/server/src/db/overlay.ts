@@ -10,6 +10,7 @@ import type {
   NewEntry,
   NewRevision,
   NotOpen,
+  PortItem,
   RebaseItem,
   WriteRefusal,
 } from '../ports.ts'
@@ -48,6 +49,8 @@ function overlayQuery(
       itemSlugPath: changesetItems.slugPath,
       itemParent: changesetItems.parentId,
       unpublish: changesetItems.unpublish,
+      portBase: changesetItems.portBaseRevisionId,
+      portRevision: changesetItems.portRevisionId,
       born: entries.changesetId,
       changedAt: changesetItems.updatedAt,
     })
@@ -111,6 +114,7 @@ function overlayView(row: OverlayRow): ChangesetEntryView {
     movedFrom: moved === null ? null : { slug: entry.slug, slugPath: entry.slugPath },
     baseRevision: row.itemBase,
     basePlace: row.itemBasePlace,
+    port: row.portRevision === null ? null : { base: row.portBase, revision: row.portRevision },
   }
 }
 
@@ -615,4 +619,124 @@ export async function rebaseIn(
     return { outcome: state?.status === 'open' ? 'conflict' : 'not_open' }
   }
   return { outcome: 'rebased' }
+}
+
+function portStatements(
+  db: Db,
+  site: string,
+  changeset: string,
+  item: PortItem,
+  revisionId: string,
+  now: string,
+): BatchItem<'sqlite'>[] {
+  const port = {
+    portBaseRevisionId: item.port?.base ?? null,
+    portRevisionId: item.port?.revision ?? null,
+  }
+  const version = sql`${versionIn(site, changeset, item.entryId)} + 1`
+  const upsert = (revision: string | null) =>
+    db
+      .insert(changesetItems)
+      .select(
+        sql`select ${valuesOf(changesetItems, {
+          ...itemRow({
+            site,
+            changeset,
+            entryId: item.entryId,
+            revisionId: revision,
+            version,
+            now,
+          }),
+          ...port,
+        })} from ${entries} where ${visibleIn(site, changeset, item.entryId)}`,
+      )
+      .onConflictDoUpdate({
+        target: sameItem,
+        set: {
+          ...(revision === null ? {} : { revisionId: sql`excluded.revision_id` }),
+          version: sql`excluded.version`,
+          portBaseRevisionId: sql`excluded.port_base_revision_id`,
+          portRevisionId: sql`excluded.port_revision_id`,
+          updatedAt: sql`excluded.updated_at`,
+        },
+      })
+  const guard = guardOf(
+    db,
+    site,
+    sql`not exists (select 1 from ${entries} where ${and(
+      visibleIn(site, changeset, item.entryId),
+      sql`${versionIn(site, changeset, item.entryId)} = ${item.expectedVersion}`,
+    )})`,
+  )
+  if (item.revision === null) return [guard, upsert(null)]
+  const row = {
+    ...revisionRow({
+      id: revisionId,
+      site,
+      entryId: item.entryId,
+      now,
+      revision: item.revision,
+      translationGroup: item.translationGroup,
+    }),
+    changesetId: changeset,
+  }
+  return [
+    guard,
+    db.insert(revisions).values(row),
+    ...insertTags(db, { site, revisionId, tags: distinctTags(item.revision.tags), now }),
+    ...insertSections(db, { site, revisionId, sections: item.revision.sections, now }),
+    upsert(revisionId),
+  ]
+}
+
+export async function portIn(
+  db: Db,
+  clock: Clock,
+  site: string,
+  changeset: string,
+  write: Parameters<ContentStore['portIn']>[2],
+): ReturnType<ContentStore['portIn']> {
+  const now = clock.now().toISOString()
+  const statements: BatchItem<'sqlite'>[] = [
+    guardOf(
+      db,
+      site,
+      sql`not exists (select 1 from ${changesets} where ${and(
+        eq(changesets.id, changeset),
+        eq(changesets.siteId, site),
+        eq(changesets.status, 'open'),
+        eq(changesets.generation, write.generation),
+      )})`,
+    ),
+  ]
+  for (const item of write.items) {
+    const revisionId = newId('rev')
+    if (item.revision !== null) {
+      const refusal = tooLarge(
+        revisionRow({
+          id: revisionId,
+          site,
+          entryId: item.entryId,
+          now,
+          revision: item.revision,
+          translationGroup: item.translationGroup,
+        }),
+      )
+      if (refusal !== null) return { ...refusal, entryId: item.entryId }
+    }
+    statements.push(...portStatements(db, site, changeset, item, revisionId, now))
+  }
+  const [first, ...rest] = statements
+  if (first === undefined) throw new Error('A port has no statements')
+  try {
+    await db.batch([first, ...rest])
+  } catch (error) {
+    if (!isGuardFailure(error)) throw error
+    const [state] = await db
+      .select({ status: changesets.status })
+      .from(changesets)
+      .where(and(eq(changesets.id, changeset), eq(changesets.siteId, site)))
+    return { outcome: state?.status === 'open' ? 'conflict' : 'not_open' }
+  }
+  return { outcome: 'ported' }
 }

@@ -115,6 +115,9 @@ export const STORE: ContentStore = {
   createEntryIn: unused,
   reviseIn: unused,
   rebaseIn: unused,
+  portSource: unused,
+  pagesOf: unused,
+  portIn: unused,
   moveIn: unused,
   unpublishIn: unused,
   childrenIn: unused,
@@ -636,6 +639,7 @@ export const CANNED: Canned = {
     },
     conflict: { outcome: 'conflict', conflict: { currentVersion: 2, headRevision: REVISION_ID } },
     not_found: { outcome: 'not_found' },
+    unresolved: { outcome: 'unresolved', failedEntry: ENTRY_ID },
   },
   request_changes: {
     changes_requested: {
@@ -847,6 +851,29 @@ export const CANNED: Canned = {
     not_open: { outcome: 'not_open', changeset: CHANGESET },
     conflict: { outcome: 'conflict', changeset: CHANGESET },
   },
+  port_change: {
+    ported: {
+      outcome: 'ported',
+      changeset: CHANGESET,
+      ported: [SUMMARY],
+      conflicts: [],
+      unchanged: [],
+      missing: ['3.x'],
+      archived: [],
+    },
+    unchanged: {
+      outcome: 'unchanged',
+      changeset: CHANGESET,
+      ported: [],
+      conflicts: [],
+      unchanged: [SUMMARY],
+      missing: [],
+      archived: ['0.x'],
+    },
+    not_found: { outcome: 'not_found' },
+    not_open: { outcome: 'not_open', changeset: CHANGESET },
+    conflict: { outcome: 'conflict', changeset: CHANGESET },
+  },
   resolve_item: {
     resolved: { outcome: 'resolved', changeset: CHANGESET },
     unresolved: {
@@ -907,6 +934,7 @@ export const CANNED: Canned = {
     },
     conflict: { outcome: 'conflict', changeset: CHANGESET },
     taken: { outcome: 'taken', changeset: CHANGESET },
+    unresolved: { outcome: 'unresolved', changeset: CHANGESET, failedEntry: ENTRY_ID },
   },
   preview_entry: {
     ok: {
@@ -1111,6 +1139,7 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     abandon_changeset: { id: CHANGESET_ID },
     rebase_changeset: { id: CHANGESET_ID },
     resolve_item: { id: CHANGESET_ID, item: ENTRY_ID, generation: 3 },
+    port_change: { revision: REVISION_ID, to: ['1.x'], changeset: CHANGESET_ID },
     activate_changeset: { id: CHANGESET_ID, generation: 3 },
     list_releases: {},
     get_release: { id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX' },
@@ -1387,6 +1416,11 @@ export function fakeHandlers(
       'rebase_changeset',
       overrides.rebase_changeset ??
         (async () => pick(CANNED.rebase_changeset, outcomes.rebase_changeset ?? 'rebased')),
+    ),
+    port_change: record(
+      'port_change',
+      overrides.port_change ??
+        (async () => pick(CANNED.port_change, outcomes.port_change ?? 'ported')),
     ),
     resolve_item: record(
       'resolve_item',

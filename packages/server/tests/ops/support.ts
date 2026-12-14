@@ -289,6 +289,8 @@ const compareContentVersionsSpec = specNamed('compare_content_versions')
 
 const restoreContentVersionSpec = specNamed('restore_content_version')
 
+const portChangeSpec = specNamed('port_change')
+
 export function agent(context: OperationContext) {
   return {
     approveReview: (input: z.input<typeof approveReviewSpec.input>) =>
@@ -352,6 +354,8 @@ export function agent(context: OperationContext) {
       call(rebaseChangesetSpec, handlers.rebase_changeset, input, context),
     resolveItem: (input: z.input<typeof resolveItemSpec.input>) =>
       call(resolveItemSpec, handlers.resolve_item, input, context),
+    portChange: (input: z.input<typeof portChangeSpec.input>) =>
+      call(portChangeSpec, handlers.port_change, input, context),
     rollbackRelease: (input: z.input<typeof rollbackReleaseSpec.input>) =>
       call(rollbackReleaseSpec, handlers.rollback_release, input, context),
     describeSite: (input: z.input<typeof describeSiteSpec.input> = {}) =>
@@ -490,6 +494,9 @@ export const UNTOUCHED: ContentStore = {
   createEntryIn: () => touched('createEntryIn'),
   reviseIn: () => touched('reviseIn'),
   rebaseIn: () => touched('rebaseIn'),
+  portSource: () => touched('portSource'),
+  pagesOf: () => touched('pagesOf'),
+  portIn: () => touched('portIn'),
   moveIn: () => touched('moveIn'),
   unpublishIn: () => touched('unpublishIn'),
   childrenIn: () => touched('childrenIn'),

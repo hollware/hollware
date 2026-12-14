@@ -80,6 +80,7 @@ describe('the MCP endpoint in workerd', () => {
         'make_webhook_secret',
         'move_entry',
         'move_section',
+        'port_change',
         'preview_changeset',
         'preview_entry',
         'publish',

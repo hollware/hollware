@@ -839,4 +839,161 @@ export function contentVersionsSuite(): void {
       expect(identical.length).toBeGreaterThan(100)
     })
   })
+
+  describe('AC-2.1-11: a fix ported to other versions merges where it can and waits where a version diverged', () => {
+    const PORTAR = (usage: string) =>
+      `---\ntitle: Portar\n---\n\nUna página para portar.\n\n## Uso\n\n${usage}\n\n## Límites\n\nSobre los límites.\n`
+
+    async function copied(key: string, from: string) {
+      const started = expectOutcome(
+        await site.agent.call('create_content_version', {
+          collection: 'help',
+          key,
+          from,
+          mode: 'published',
+        }),
+        'preparing',
+      )
+      const id = String(field(started.output, 'receipt', 'id'))
+      await eventually(
+        async () => field((await site.agent.call('get_operation', { id })).output, 'operation'),
+        (read) => field(read, 'state') === 'succeeded',
+      )
+    }
+
+    async function rewrite(contentVersion: string, usage: string) {
+      const read = await eventually(
+        () =>
+          site.agent.call('get_entry', {
+            collection: 'help',
+            contentVersion,
+            locale: 'es',
+            slug: 'portar',
+          }),
+        (answer) => answer.output['outcome'] === 'ok',
+      )
+      const saved = await site.agent.call('update_draft', {
+        id: field(read.output, 'entry', 'id'),
+        version: field(read.output, 'entry', 'version'),
+        markdown: PORTAR(usage),
+      })
+      expectOutcome(
+        await site.agent.call('publish', {
+          id: field(saved.output, 'entry', 'id'),
+          version: field(saved.output, 'entry', 'version'),
+        }),
+        'published',
+      )
+      return String(field(read.output, 'entry', 'id'))
+    }
+
+    it('ports a fix of 11.x to 1.x and 12.x in one ChangeSet, settles the conflict of 12.x and puts both live', async () => {
+      const created = await site.agent.call('create_draft', {
+        collection: 'help',
+        contentVersion: '1.x',
+        locale: 'es',
+        slug: 'portar',
+        markdown: PORTAR('Sobre el uso.'),
+      })
+      expectOutcome(
+        await site.agent.call('publish', {
+          id: field(created.output, 'entry', 'id'),
+          version: field(created.output, 'entry', 'version'),
+        }),
+        'published',
+      )
+      await copied('11.x', '1.x')
+      await copied('12.x', '11.x')
+      const diverged = await rewrite('12.x', 'Sobre el uso en 12.x.')
+      const fixed = await rewrite('11.x', 'Sobre el buen uso.')
+      const revisions = await site.agent.call('list_revisions', { id: fixed, limit: 1 })
+      const listed = field(revisions.output, 'revisions')
+      const revision = Array.isArray(listed) ? field(listed[0], 'id') : null
+      const changeset = String(
+        field(
+          (await site.agent.call('create_changeset', { title: 'Portar el arreglo' })).output,
+          'changeset',
+          'id',
+        ),
+      )
+
+      const ported = (
+        await site.agent.call('port_change', { revision, to: ['1.x', '12.x'], changeset })
+      ).output
+      const waits = (await site.agent.call('request_review', { changeset })).output
+      const shown = (await site.agent.call('get_changeset', { id: changeset, item: diverged }))
+        .output
+      const items = field(shown, 'items')
+      const conflicts = Array.isArray(items) ? field(items[0], 'port', 'conflicts') : null
+      const section = Array.isArray(conflicts) ? field(conflicts[0], 'id') : null
+      const resolved = (
+        await site.agent.call('resolve_item', {
+          id: changeset,
+          item: diverged,
+          generation: field(shown, 'changeset', 'generation'),
+          resolutions: [{ kind: 'section', id: section, take: 'theirs' }],
+        })
+      ).output
+      const asked = await site.agent.call('request_review', { changeset })
+      const now = (await site.agent.call('get_changeset', { id: changeset })).output
+      const seen = {
+        generation: field(now, 'changeset', 'generation'),
+        hash: field(now, 'hash'),
+        base: field(now, 'base'),
+      }
+      const approved = await site.person.call('approve_review', {
+        id: field(asked.output, 'changesetReview', 'id'),
+        seen,
+      })
+      const activated = await site.person.call('activate_changeset', {
+        id: changeset,
+        generation: seen.generation,
+      })
+      const rpc = await site.rpc()
+      const live: unknown[] = []
+      for (const contentVersion of ['1.x', '11.x', '12.x']) {
+        const read = await rpc.getEntry(SITE_KEY, 'help', 'portar', 'es', {
+          contentVersion,
+          formats: ['markdown'],
+        })
+        live.push(field(read, 'entry', 'markdown'))
+      }
+
+      expect([
+        field(ported, 'outcome'),
+        field(ported, 'ported'),
+        field(ported, 'missing'),
+        field(ported, 'archived'),
+      ]).toEqual([
+        'ported',
+        [expect.objectContaining({ collection: 'help', contentVersion: '1.x', slug: 'portar' })],
+        [],
+        [],
+      ])
+      expect(field(ported, 'conflicts')).toEqual([
+        {
+          entry: expect.objectContaining({ id: diverged, contentVersion: '12.x' }),
+          conflicts: [
+            expect.objectContaining({
+              kind: 'section',
+              base: '## Uso\n\nSobre el uso.\n\n',
+              ours: '## Uso\n\nSobre el uso en 12.x.\n\n',
+              theirs: '## Uso\n\nSobre el buen uso.\n\n',
+            }),
+          ],
+        },
+      ])
+      expect([field(waits, 'outcome'), field(waits, 'failedEntry')]).toEqual([
+        'unresolved',
+        diverged,
+      ])
+      expect(field(resolved, 'outcome')).toBe('resolved')
+      expect([approved['outcome'], activated['outcome']]).toEqual(['approved', 'activated'])
+      expect(live).toEqual([
+        PORTAR('Sobre el buen uso.'),
+        PORTAR('Sobre el buen uso.'),
+        PORTAR('Sobre el buen uso.'),
+      ])
+    })
+  })
 }

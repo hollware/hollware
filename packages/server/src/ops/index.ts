@@ -41,7 +41,9 @@ import {
   updateSite,
 } from './structure.ts'
 import { publish } from './publish.ts'
-import { rebaseChangeset, resolveItem } from './rebase.ts'
+import { portChange } from './port.ts'
+import { rebaseChangeset } from './rebase.ts'
+import { resolveItem } from './resolve-item.ts'
 import {
   approveReview,
   commentReview,
@@ -107,6 +109,7 @@ export const handlers = defineHandlers({
   make_webhook_secret: makeWebhookSecret,
   move_entry: moveEntry,
   move_section: moveSection,
+  port_change: portChange,
   preview_changeset: previewChangeset,
   preview_entry: previewEntry,
   publish,

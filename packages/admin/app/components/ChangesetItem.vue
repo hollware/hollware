@@ -13,6 +13,7 @@ const props = defineProps<{ changeset: string; item: ChangesetItemSummary }>()
 const m = useMessages()
 const open = ref(false)
 const settling = ref(false)
+const porting = ref(false)
 const wholeQuery = useQuery(() => ({
   ...operation('get_changeset', { id: props.changeset, item: props.item.entry.id }),
   enabled: open.value,
@@ -51,7 +52,7 @@ const whole = computed(() => wholeQuery.data.value?.items?.[0] ?? null)
     <p v-if="item.movedFrom !== null" class="text-sm text-muted">
       {{ m.changesets.movedFrom(item.movedFrom) }}
     </p>
-    <div v-if="item.stale" class="flex flex-wrap items-center gap-2">
+    <div v-if="item.stale && item.port === undefined" class="flex flex-wrap items-center gap-2">
       <UBadge :label="m.changesets.stale" color="warning" variant="subtle" size="sm" />
       <UButton
         :label="settling ? m.changesets.hideSettle : m.changesets.settle"
@@ -63,7 +64,28 @@ const whole = computed(() => wholeQuery.data.value?.items?.[0] ?? null)
       />
     </div>
     <ChangesetConflicts
-      v-if="item.stale && settling"
+      v-if="item.stale && item.port === undefined && settling"
+      :changeset="changeset"
+      :item="item.entry.id"
+      :title="titleOf(item.entry)"
+    />
+    <div v-if="item.port !== undefined" class="flex flex-wrap items-center gap-2">
+      <UBadge :label="m.changesets.port.waits" color="warning" variant="subtle" size="sm" />
+      <span class="text-xs text-muted">
+        {{ m.changesets.port.from(item.port.from.contentVersion ?? item.port.from.collection) }}
+      </span>
+      <UButton
+        :label="porting ? m.changesets.hideSettle : m.changesets.settle"
+        icon="i-lucide-git-merge"
+        variant="soft"
+        size="sm"
+        :aria-expanded="porting"
+        @click="porting = !porting"
+      />
+    </div>
+    <ChangesetConflicts
+      v-if="item.port !== undefined && porting"
+      port
       :changeset="changeset"
       :item="item.entry.id"
       :title="titleOf(item.entry)"

@@ -16,6 +16,7 @@ export const OPERATION_AUDIT_ACTIONS = [
   'activate_changeset',
   'rebase_changeset',
   'resolve_item',
+  'port_change',
   'rollback_release',
   'preview_changeset',
   'preview_entry',
