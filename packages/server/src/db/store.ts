@@ -183,6 +183,7 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     listOperations: async (site, query) => (await receipts()).listOperations(db, site, query),
     settleOperation: async (site, settled) =>
       (await receipts()).settleOperation(db, clock, site, settled),
+    copyProgress: async (site, operation) => (await receipts()).copyProgress(db, site, operation),
   }
 }
 

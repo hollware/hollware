@@ -15,6 +15,8 @@ export type Effect = 'read' | 'edit' | 'write' | 'destructive'
 export interface OutcomeInfo {
   /** Whether the outcome is an error for the caller: `isError` over MCP, a 4xx over HTTP. */
   readonly isError: boolean
+  /** Whether the change goes on after the answer, so that its receipt stays running until it ends. */
+  readonly pending?: boolean
 }
 
 /** The outcomes an output schema allows: the values of its `outcome` field. */

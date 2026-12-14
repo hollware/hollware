@@ -5,6 +5,8 @@ import { OPERATION_RETENTION_DAYS } from '../db/operations.ts'
 import { CLAIM_MINUTES } from '../ops/uploads.ts'
 import { RELATED_REFRESH_MS, RELATED_RETRY_MS } from '../semantic/index-entry.ts'
 
+export const COPY_STALE_MS = 60_000
+
 export interface DueWork {
   readonly schedules: boolean
   readonly unpublishes: boolean
@@ -17,6 +19,7 @@ export interface DueWork {
   readonly related: boolean
   readonly activations: boolean
   readonly operations: boolean
+  readonly copies: boolean
 }
 
 const exists = (query: string) => `SELECT EXISTS (${query}) AS due`
@@ -86,6 +89,13 @@ export async function dueWork(
     db
       .prepare(exists('SELECT 1 FROM operations WHERE site_id = ?1 AND created_at < ?2'))
       .bind(site, at(OPERATION_RETENTION_DAYS * 86_400_000)),
+    db
+      .prepare(
+        exists(
+          "SELECT 1 FROM content_version_jobs WHERE site_id = ?1 AND state = 'running' AND updated_at <= ?2",
+        ),
+      )
+      .bind(site, at(COPY_STALE_MS)),
   ]
   if (model !== null) {
     statements.push(
@@ -129,6 +139,7 @@ export async function dueWork(
     outbox = false,
     activations = false,
     operations = false,
+    copies = false,
     vectors = false,
     related = false,
   ] = due
@@ -144,5 +155,6 @@ export async function dueWork(
     related,
     activations,
     operations,
+    copies,
   }
 }

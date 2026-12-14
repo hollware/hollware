@@ -8,6 +8,7 @@ import type {
   ContentStore,
   Media,
   Members,
+  OperationStamp,
   PreviewGrants,
   RunDeclaration,
   Semantic,
@@ -61,6 +62,8 @@ export interface OperationContext {
   readonly run?: RunDeclaration
   /** Who the members of the sites are, so a change made for a person checks that they are one. */
   readonly members?: Members
+  /** The receipt this change runs under, where it takes one. */
+  readonly receipt?: OperationStamp
 }
 
 /** The handler of one operation: its parsed input in, its output out. */

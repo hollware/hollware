@@ -434,6 +434,7 @@ export const UNTOUCHED: ContentStore = {
   findOperation: () => touched('findOperation'),
   listOperations: () => touched('listOperations'),
   settleOperation: () => touched('settleOperation'),
+  copyProgress: () => touched('copyProgress'),
   listReleases: () => touched('listReleases'),
   findRelease: () => touched('findRelease'),
   rollbackPlan: () => touched('rollbackPlan'),

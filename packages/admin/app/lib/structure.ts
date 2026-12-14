@@ -2,7 +2,9 @@ import { ref } from 'vue'
 import type { Messages } from '../i18n/en.ts'
 import { ApiError, type Output } from './api.ts'
 
-type Change = Output<'update_site'>
+type Change = Omit<Output<'update_site'>, 'outcome'> & {
+  outcome: Output<'update_site'>['outcome'] | 'preparing'
+}
 export type Impact = NonNullable<Change['impact']>
 export type Problem = NonNullable<Change['problems']>[number]
 
@@ -34,6 +36,7 @@ export function useStructureChange(onDone: (answer: Change) => Promise<void> | v
           break
         case 'updated':
         case 'unchanged':
+        case 'preparing':
           impact.value = null
           await onDone(answer)
           break

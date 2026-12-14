@@ -652,6 +652,8 @@
       "ChangesetEntryView": "type",
       "Clock": "type",
       "ContentStore": "type",
+      "CopyJob": "type",
+      "CopyProgress": "type",
       "CreateHollware": "type",
       "DueActivation": "type",
       "Embedder": "type",

@@ -153,7 +153,14 @@ describe('operation specs', () => {
       create_content_version: {
         effect: 'write',
         scopes: ['schema:admin'],
-        outcomes: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
+        outcomes: [
+          'updated',
+          'unchanged',
+          'invalid',
+          'needs_confirmation',
+          'conflict',
+          'preparing',
+        ],
         errors: ['invalid', 'conflict'],
       },
       update_content_version: {

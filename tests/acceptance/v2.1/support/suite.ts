@@ -3,10 +3,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import {
   createPlaygroundHarness,
   HOLLWARE_URL,
+  inSiteStore,
   seedOwnerToken,
   SITE_KEY,
 } from '../../v0.1/support/harness.ts'
 import {
+  cron,
   eventually,
   expectOutcome,
   field,
@@ -364,6 +366,94 @@ export function contentVersionsSuite(): void {
       expect(answers.map((answer) => [answer.isError, answer.output['code']])).toEqual(
         Array.from({ length: 8 }, () => [true, 'archived']),
       )
+    })
+  })
+
+  describe('AC-2.1-6: copying a version resumes after a step that throws, and stays invisible until ready', () => {
+    it('copies 120 published pages with their pageKey and section ids, and reads them once ready', async () => {
+      for (let index = 1; index <= 120; index += 1) {
+        const slug = `pagina-${String(index).padStart(3, '0')}`
+        await publishIn('1.x', slug, `Página ${index}`)
+      }
+      await inSiteStore(server, SITE_KEY, [
+        {
+          query: `CREATE TRIGGER copy_breaks BEFORE INSERT ON entries
+            WHEN NEW.collection LIKE 'help@%' AND NEW.slug = 'pagina-075'
+            BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`,
+          params: [],
+        },
+      ])
+      const started = expectOutcome(
+        await site.agent.call('create_content_version', {
+          collection: 'help',
+          key: '6.x',
+          mode: 'published',
+        }),
+        'preparing',
+      )
+      const id = String(field(started.output, 'receipt', 'id'))
+      const operation = async () =>
+        field((await site.agent.call('get_operation', { id })).output, 'operation')
+      const rpc = await site.rpc()
+
+      const stuck = await eventually(operation, (read) => field(read, 'progress', 'copied') === 50)
+      const hidden = [
+        await refusal(async () =>
+          rpc.getEntry(SITE_KEY, 'help', 'pagina-001', 'es', { contentVersion: '6.x' }),
+        ),
+        await rpc.resolvePath(SITE_KEY, '/ayuda/6.x/pagina-001/'),
+      ]
+      await inSiteStore(server, SITE_KEY, [
+        { query: 'DROP TRIGGER copy_breaks', params: [] },
+        {
+          query:
+            "UPDATE content_version_jobs SET updated_at = '2000-01-01T00:00:00.000Z' WHERE state = 'running'",
+          params: [],
+        },
+      ])
+      await cron(server)
+      const ended = await eventually(operation, (read) => field(read, 'state') === 'succeeded')
+      const [kept] = await inSiteStore(server, SITE_KEY, [
+        {
+          query: `SELECT count(*) AS pages, sum(t.page_key = s.page_key) AS keys,
+              sum((SELECT group_concat(section_id) FROM revision_sections WHERE revision_id = s.published_rev)
+                IS (SELECT group_concat(section_id) FROM revision_sections WHERE revision_id = t.published_rev))
+                AS sections
+            FROM entries s JOIN entries t ON t.site_id = s.site_id AND t.locale = s.locale
+              AND t.slug = s.slug AND t.collection = (SELECT target FROM content_version_jobs
+                WHERE operation_id = ?1)
+            WHERE s.site_id = ?2 AND s.collection = 'help' AND s.status = 'published'
+              AND t.status = 'published'`,
+          params: [id, SITE_KEY],
+        },
+      ])
+      const read = await eventually(
+        async () => {
+          try {
+            return await rpc.getEntry(SITE_KEY, 'help', 'pagina-075', 'es', {
+              contentVersion: '6.x',
+            })
+          } catch {
+            return null
+          }
+        },
+        (answer) => answer?.outcome === 'ok',
+      )
+
+      expect([field(stuck, 'state'), field(stuck, 'progress')]).toEqual([
+        'running',
+        { phase: 'entries', copied: 50, total: 124 },
+      ])
+      expect(hidden).toEqual([
+        ['unknown_content_version', 'The collection "help" has no version "6.x".'],
+        { outcome: 'not_found' },
+      ])
+      expect([field(ended, 'answer', 'outcome'), field(ended, 'progress')]).toEqual([
+        'updated',
+        { phase: 'finish', copied: 124, total: 124 },
+      ])
+      expect(kept).toEqual([{ pages: 124, keys: 124, sections: 124 }])
+      expect(field(read, 'entry', 'contentVersion')).toBe('6.x')
     })
   })
 }

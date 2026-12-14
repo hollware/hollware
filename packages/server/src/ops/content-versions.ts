@@ -1,4 +1,4 @@
-import { HollwareError, type SiteDefinitionData } from '@hollware/core'
+import { HollwareError, newId, type SiteDefinitionData } from '@hollware/core'
 import { internalError } from './errors.ts'
 import { change, currentOf } from './structure.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -97,6 +97,15 @@ export const createContentVersion: OperationHandler<'create_content_version'> = 
   if (collection === undefined) {
     throw internalError(context, `The version ${source.name} has no collection in the definition.`)
   }
+  const copies = input.mode !== 'empty'
+  if (copies && source.edition.state !== 'ready') {
+    return problem(
+      context,
+      `${input.collection}.versions`,
+      `cannot copy ${JSON.stringify(source.edition.key)}, which is ${source.edition.state}`,
+      'Copy a ready version, or create this one with mode empty.',
+    )
+  }
   const name = `${input.collection}@${family.next}`
   const next = withFamily(current, input.collection, {
     ...family,
@@ -108,20 +117,31 @@ export const createContentVersion: OperationHandler<'create_content_version'> = 
         label: input.label ?? {},
         order:
           input.order ?? Math.max(...Object.values(family.versions).map((one) => one.order)) + 1,
-        copiedFrom: null,
+        copiedFrom: copies ? source.edition.key : null,
         maintenance: 'prerelease',
         visibility: 'public',
         indexing: null,
-        state: 'ready',
+        state: copies ? 'preparing' : 'ready',
       },
     },
   })
-  return change(
-    context,
-    current.version,
-    { ...next, collections: { ...next.collections, [name]: collection } },
-    false,
-  )
+  const definition = { ...next, collections: { ...next.collections, [name]: collection } }
+  if (input.mode === 'empty') return change(context, current.version, definition, false)
+  const { receipt } = context
+  if (receipt === undefined) {
+    throw internalError(context, 'A copy of a content version ran with no receipt to settle.')
+  }
+  const job = {
+    id: newId('cvj'),
+    operation: receipt,
+    source: source.name,
+    target: name,
+    mode: input.mode,
+  }
+  const answer = await change(context, current.version, definition, false, job)
+  if (answer.outcome !== 'updated') return answer
+  await context.structure?.wake?.(context.site.key)
+  return { ...answer, outcome: 'preparing' as const }
 }
 
 export const updateContentVersion: OperationHandler<'update_content_version'> = async (

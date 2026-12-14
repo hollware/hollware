@@ -1784,8 +1784,8 @@
           },
           "mode": {
             "default": "empty",
-            "description": "empty: the version starts with no entries.",
-            "enum": ["empty"],
+            "description": "empty: no entries; published: what from publishes, published, with its pageKey and section ids; drafts: the last version of each entry of from, as drafts.",
+            "enum": ["empty", "published", "drafts"],
             "type": "string"
           },
           "order": {
@@ -1895,7 +1895,14 @@
             "type": "string"
           },
           "outcome": {
-            "enum": ["updated", "unchanged", "invalid", "needs_confirmation", "conflict"],
+            "enum": [
+              "updated",
+              "unchanged",
+              "invalid",
+              "needs_confirmation",
+              "conflict",
+              "preparing"
+            ],
             "type": "string"
           },
           "problems": {
@@ -7141,6 +7148,35 @@
               "parent": {
                 "description": "The operation its client declared it came from.",
                 "type": ["string", "null"]
+              },
+              "progress": {
+                "additionalProperties": false,
+                "description": "With a copy of create_content_version: its phase, and the entries copied of total.",
+                "properties": {
+                  "copied": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "phase": {
+                    "enum": ["entries", "redirects", "finish"],
+                    "type": "string"
+                  },
+                  "total": {
+                    "anyOf": [
+                      {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["phase", "copied", "total"],
+                "type": "object"
               },
               "run": {
                 "description": "The run its client declared it part of.",

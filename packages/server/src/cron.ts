@@ -116,6 +116,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         const published = work.schedules || work.unpublishes || activated
         await dropExpiredLines(env.DB, site, clock.now())
         if (work.operations) await dropOperations(content, site.key, clock.now())
+        if (work.copies) await env.SITES.get(env.SITES.idFromName(site.key)).wake(site.key)
         const media = mediaOfEnv(env, content)
         if (media !== null && work.uploads) await abortExpiredUploads(media, site.key, clock.now())
         const backups = backupBucketOf(env)

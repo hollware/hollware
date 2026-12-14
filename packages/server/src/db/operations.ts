@@ -1,6 +1,7 @@
 import { HollwareError } from '@hollware/core'
 import type {
   Clock,
+  CopyProgress,
   OperationRecord,
   OperationState,
   SettledOperation,
@@ -152,4 +153,20 @@ export async function dropOperations(db: D1Like, site: string, now: Date): Promi
     .prepare('DELETE FROM operations WHERE site_id = ?1 AND created_at < ?2')
     .bind(site, before)
     .run()
+}
+
+export async function copyProgress(
+  db: D1Like,
+  site: string,
+  operation: string,
+): Promise<CopyProgress | null> {
+  const row = await db
+    .prepare(
+      'SELECT phase, copied, total FROM content_version_jobs WHERE site_id = ?1 AND operation_id = ?2',
+    )
+    .bind(site, operation)
+    .first<{ phase: string; copied: number; total: number | null }>()
+  if (row === null) return null
+  const phase = row.phase === 'redirects' || row.phase === 'finish' ? row.phase : 'entries'
+  return { phase, copied: row.copied, total: row.total }
 }
