@@ -1,5 +1,17 @@
 # @hollware/react
 
+## 2.1.0
+
+### Minor Changes
+
+- [#222](https://github.com/hollware/hollware/pull/222) [`f58d9c4`](https://github.com/hollware/hollware/commit/f58d9c4f541c81815ebc32268c55f5668214d3b6) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Content versions in the client and the adapters. `createHollware` and the reader take `contentVersion` on `getEntry`, `listEntries`, `search`, `getNavigation`, `getTranslations` and `redirectFor`, over a service binding and over HTTP (`?contentVersion=`). An entry answers its `contentVersion`, and `getEntry` its `alternates`, the same page in the other public versions, and its `indexing`. `getPage` reads the entry in the version its path names, answers a temporary redirect with `permanent: false`, and a missing page with its `contentVersion` and `alternates`. `getContentVersions(collection)` lists the public versions of a collection and their aliases, from `describeSite`, for a version selector and an old-version banner. `@hollware/nuxt` passes `contentVersion` through its composables and routes, gives a page `alternates` and `indexing`, carries `contentVersion` and `alternates` in the data of a page's 404, and ends the list and group cache tags of a versioned collection with the version served; `useHollwareTranslations` takes its options before `{ lazy, server }`. `@hollware/astro` loaders take `contentVersion` and put `alternates` and `indexing` in `rendered.metadata`. `@hollware/vue` adds `useHollwareContentVersions`, and `@hollware/react` and `@hollware/vue` re-export `ContentVersions` and `ContentVersionAlternate`.
+
+### Patch Changes
+
+- Updated dependencies [[`f58d9c4`](https://github.com/hollware/hollware/commit/f58d9c4f541c81815ebc32268c55f5668214d3b6), [`f31ae1f`](https://github.com/hollware/hollware/commit/f31ae1f165e7b81b9a4e04c087f53832f3b753b2), [`b25620a`](https://github.com/hollware/hollware/commit/b25620ac4e12ef3e80ec77488dfa9cff6e850de2), [`b6fd59d`](https://github.com/hollware/hollware/commit/b6fd59d318758c68819551342439e550a8351d7b), [`7313856`](https://github.com/hollware/hollware/commit/7313856e3bba0395dd3570d62efa51c4251af897), [`23fd9d6`](https://github.com/hollware/hollware/commit/23fd9d6c98822822f2fe2835a4cd6e1678069d66), [`a9def53`](https://github.com/hollware/hollware/commit/a9def53ff6405427ac630886b661100fbbec50ff), [`d90dd38`](https://github.com/hollware/hollware/commit/d90dd38faef8adbdacdfd71ecea440754016b92b), [`8ad3026`](https://github.com/hollware/hollware/commit/8ad3026332f5690accd188941114da4c810e89e9), [`7cd952a`](https://github.com/hollware/hollware/commit/7cd952a0ff8012a58b54d3b1329036f0aea4c0e4), [`5c78cc0`](https://github.com/hollware/hollware/commit/5c78cc0e604a0c4e2b1f6b263bfff64619ac50a3)]:
+  - @hollware/client@2.1.0
+  - @hollware/core@2.1.0
+
 ## 2.0.0
 
 ### Major Changes
