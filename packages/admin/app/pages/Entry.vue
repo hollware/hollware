@@ -192,6 +192,9 @@ const ref_ = computed(() => ({
   collection: props.collection,
   locale: props.locale,
   slug: props.slug,
+  ...(typeof route.query['contentVersion'] === 'string'
+    ? { contentVersion: route.query['contentVersion'] }
+    : {}),
 }))
 const definition = computed(() =>
   site.value?.collections.find((candidate) => candidate.name === props.collection),

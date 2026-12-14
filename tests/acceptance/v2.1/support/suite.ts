@@ -740,4 +740,103 @@ export function contentVersionsSuite(): void {
       expect(after).toEqual(['Cuenta en 1.x, otra vez', before[1]])
     })
   })
+
+  describe('AC-2.1-10: comparing two versions names the pages one lacks, what changed and what is identical', () => {
+    it('marks the pages a fix applies to as is, and the sections and fields of the ones that differ', async () => {
+      const started = expectOutcome(
+        await site.agent.call('create_content_version', {
+          collection: 'help',
+          key: '9.x',
+          mode: 'published',
+        }),
+        'preparing',
+      )
+      const id = String(field(started.output, 'receipt', 'id'))
+      await eventually(
+        async () => field((await site.agent.call('get_operation', { id })).output, 'operation'),
+        (read) => field(read, 'state') === 'succeeded',
+      )
+      const read = await eventually(
+        () =>
+          site.agent.call('get_entry', {
+            collection: 'help',
+            contentVersion: '9.x',
+            locale: 'es',
+            slug: 'cuenta',
+            formats: ['markdown'],
+          }),
+        (answer) => answer.output['outcome'] === 'ok',
+      )
+      const markdown = String(field(read.output, 'entry', 'markdown'))
+      const saved = await site.agent.call('update_draft', {
+        id: field(read.output, 'entry', 'id'),
+        version: field(read.output, 'entry', 'version'),
+        markdown: `${markdown.replace(/^title: .*$/m, 'title: Cuenta en 9.x')}\n## Seguridad\n\nLa clave nueva.\n`,
+      })
+      expectOutcome(
+        await site.agent.call('publish', {
+          id: field(saved.output, 'entry', 'id'),
+          version: field(saved.output, 'entry', 'version'),
+        }),
+        'published',
+      )
+      await publishIn('9.x', 'novedades-9', 'Novedades de 9.x')
+      await publishIn('1.x', 'solo-en-1', 'Solo en 1.x')
+      const compare = async (input: Record<string, unknown>) =>
+        (
+          await site.agent.call('compare_content_versions', {
+            collection: 'help',
+            from: '1.x',
+            to: '9.x',
+            locale: 'es',
+            ...input,
+          })
+        ).output
+      const identical: unknown[] = []
+      let cursor: unknown = null
+      do {
+        const page = await compare({
+          only: 'identical',
+          limit: 100,
+          ...(cursor === null ? {} : { cursor }),
+        })
+        const listed = field(page, 'identical')
+        if (Array.isArray(listed)) identical.push(...listed)
+        cursor = field(page, 'nextCursor')
+      } while (cursor !== null)
+
+      const onlyIn = await compare({ only: 'onlyIn' })
+      const changed = await compare({ only: 'changed' })
+      const listed = field(changed, 'changed')
+      const sections = Array.isArray(listed) ? field(listed[0], 'sections') : null
+
+      expect(field(onlyIn, 'onlyIn')).toEqual({
+        from: [expect.objectContaining({ slug: 'solo-en-1', path: '/ayuda/solo-en-1/' })],
+        to: [expect.objectContaining({ slug: 'novedades-9', path: '/ayuda/9.x/novedades-9/' })],
+      })
+      expect(listed).toEqual([
+        expect.objectContaining({
+          locale: 'es',
+          from: expect.objectContaining({ slug: 'cuenta', path: '/ayuda/cuenta/' }),
+          to: expect.objectContaining({ slug: 'cuenta', path: '/ayuda/9.x/cuenta/' }),
+          fields: ['title'],
+        }),
+      ])
+      expect(sections).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ heading: 'Seguridad', change: 'added' }),
+        ]),
+      )
+      expect(identical).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            from: expect.objectContaining({ slug: 'facturacion', path: '/ayuda/facturacion/' }),
+            to: expect.objectContaining({ slug: 'facturacion', path: '/ayuda/9.x/facturacion/' }),
+          }),
+        ]),
+      )
+      expect(identical.map((page) => field(page, 'from', 'slug'))).not.toContain('cuenta')
+      expect(identical.length).toBeGreaterThan(100)
+    })
+  })
 }

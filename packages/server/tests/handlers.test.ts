@@ -18,6 +18,7 @@ const handlers: Handlers = {
   preview_entry: notYet,
   comment_review: notYet,
   connect_analytics: notYet,
+  compare_content_versions: notYet,
   content_stats: notYet,
   disconnect_analytics: notYet,
   get_analytics: notYet,

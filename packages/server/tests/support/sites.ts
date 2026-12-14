@@ -87,9 +87,9 @@ export async function seedSite(d1: D1Database, site: string): Promise<SeededSite
         .prepare(
           `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, translation_group,
             status, version, head_rev, published_rev, published_at, published_sort_key, created_at,
-            updated_at, published_translation_group)
+            updated_at, published_translation_group, page_key)
             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?10, ?11, ?11,
-              CASE WHEN ?9 IS NULL THEN NULL ELSE ?6 END)`,
+              CASE WHEN ?9 IS NULL THEN NULL ELSE ?6 END, ?1)`,
         )
         .bind(
           entry.id,

@@ -111,6 +111,7 @@ export const STORE: ContentStore = {
   recordDefinitionChanges: unused,
   writeDefinition: unused,
   unmatchedPages: unused,
+  compareEditions: unused,
   createEntryIn: unused,
   reviseIn: unused,
   rebaseIn: unused,
@@ -483,6 +484,22 @@ export const CANNED: Canned = {
     },
     not_pending: { outcome: 'not_pending' },
     not_found: { outcome: 'not_found' },
+  },
+  compare_content_versions: {
+    ok: {
+      outcome: 'ok',
+      onlyIn: { from: [], to: [] },
+      changed: [],
+      identical: [
+        {
+          pageKey: ENTRY_ID,
+          locale: 'en',
+          from: { id: ENTRY_ID, slug: 'hello-world', path: '/blog/hello-world/' },
+          to: { id: ENTRY_ID, slug: 'hello-world', path: '/blog/2.x/hello-world/' },
+        },
+      ],
+      nextCursor: null,
+    },
   },
   content_stats: {
     ok: {
@@ -1036,6 +1053,7 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     approve_review: { id: REVIEW_ID },
     comment_review: { id: REVIEW_ID, body: 'Add an example.' },
     connect_analytics: { provider: 'posthog', credential: 'phx_test_key' },
+    compare_content_versions: { collection: 'blog', from: '1.x', to: '2.x' },
     content_stats: {},
     create_draft: { collection: 'blog', locale: 'en', slug: 'hello-world', markdown: MARKDOWN },
     describe_site: {},
@@ -1176,6 +1194,12 @@ export function fakeHandlers(
       'get_analytics',
       overrides.get_analytics ??
         (async () => pick(CANNED.get_analytics, outcomes.get_analytics ?? 'connected')),
+    ),
+    compare_content_versions: record(
+      'compare_content_versions',
+      overrides.compare_content_versions ??
+        (async () =>
+          pick(CANNED.compare_content_versions, outcomes.compare_content_versions ?? 'ok')),
     ),
     content_stats: record(
       'content_stats',

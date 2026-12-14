@@ -1222,6 +1222,286 @@
       "title": "Comment on a review"
     },
     {
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "description": "A collection of the site, as describe_site lists it.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "from": {
+            "description": "The key or alias of the version to compare from.",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
+            "type": "string"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "locale": {
+            "description": "Only the pages of this locale.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "only": {
+            "description": "Only the pages of one list.",
+            "enum": ["onlyIn", "changed", "identical"],
+            "type": "string"
+          },
+          "to": {
+            "description": "The key or alias of the version to compare to.",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
+            "type": "string"
+          },
+          "view": {
+            "default": "published",
+            "description": "published: what each version publishes; head: the latest revision of each.",
+            "enum": ["published", "head"],
+            "type": "string"
+          }
+        },
+        "required": ["collection", "from", "to"],
+        "type": "object"
+      },
+      "name": "compare_content_versions",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "fields": {
+                  "description": "The fields whose value differs, or one lacks.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "from": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "path": {
+                      "description": "Its path on the site; null when its locale has no route.",
+                      "type": ["string", "null"]
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "slug", "path"],
+                  "type": "object"
+                },
+                "locale": {
+                  "description": "A locale of the site, as describe_site lists it.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "pageKey": {
+                  "description": "What the page is in every version: the copy keeps it.",
+                  "type": "string"
+                },
+                "sections": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "change": {
+                        "enum": ["added", "removed", "changed", "moved"],
+                        "type": "string"
+                      },
+                      "heading": {
+                        "type": ["string", "null"]
+                      },
+                      "id": {
+                        "description": "The id of a section of the body, such as sec_….",
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id", "heading", "change"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "to": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "path": {
+                      "description": "Its path on the site; null when its locale has no route.",
+                      "type": ["string", "null"]
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "slug", "path"],
+                  "type": "object"
+                }
+              },
+              "required": ["pageKey", "locale", "from", "to", "sections", "fields"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "identical": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "from": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "path": {
+                      "description": "Its path on the site; null when its locale has no route.",
+                      "type": ["string", "null"]
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "slug", "path"],
+                  "type": "object"
+                },
+                "locale": {
+                  "description": "A locale of the site, as describe_site lists it.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "pageKey": {
+                  "description": "What the page is in every version: the copy keeps it.",
+                  "type": "string"
+                },
+                "to": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "path": {
+                      "description": "Its path on the site; null when its locale has no route.",
+                      "type": ["string", "null"]
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "slug", "path"],
+                  "type": "object"
+                }
+              },
+              "required": ["pageKey", "locale", "from", "to"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": ["string", "null"]
+          },
+          "onlyIn": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "locale": {
+                      "description": "A locale of the site, as describe_site lists it.",
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "pageKey": {
+                      "description": "What the page is in every version: the copy keeps it.",
+                      "type": "string"
+                    },
+                    "path": {
+                      "description": "Its path on the site; null when its locale has no route.",
+                      "type": ["string", "null"]
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["pageKey", "locale", "id", "slug", "path"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "to": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "locale": {
+                      "description": "A locale of the site, as describe_site lists it.",
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "pageKey": {
+                      "description": "What the page is in every version: the copy keeps it.",
+                      "type": "string"
+                    },
+                    "path": {
+                      "description": "Its path on the site; null when its locale has no route.",
+                      "type": ["string", "null"]
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["pageKey", "locale", "id", "slug", "path"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["from", "to"],
+            "type": "object"
+          },
+          "outcome": {
+            "enum": ["ok"],
+            "type": "string"
+          }
+        },
+        "required": ["outcome", "onlyIn", "changed", "identical", "nextCursor"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "Compare two versions of the content"
+    },
+    {
       "effect": "write",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

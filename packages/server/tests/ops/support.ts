@@ -285,6 +285,8 @@ const updateContentVersionSpec = specNamed('update_content_version')
 
 const deleteContentVersionSpec = specNamed('delete_content_version')
 
+const compareContentVersionsSpec = specNamed('compare_content_versions')
+
 const restoreContentVersionSpec = specNamed('restore_content_version')
 
 export function agent(context: OperationContext) {
@@ -301,6 +303,8 @@ export function agent(context: OperationContext) {
       call(commentReviewSpec, handlers.comment_review, input, context),
     getReview: (input: z.input<typeof getReviewSpec.input>) =>
       call(getReviewSpec, handlers.get_review, input, context),
+    compareContentVersions: (input: z.input<typeof compareContentVersionsSpec.input>) =>
+      call(compareContentVersionsSpec, handlers.compare_content_versions, input, context),
     contentStats: (input: z.input<typeof contentStatsSpec.input>) =>
       call(contentStatsSpec, handlers.content_stats, input, context),
     getAnalytics: () => call(getAnalyticsSpec, handlers.get_analytics, {}, context),
@@ -482,6 +486,7 @@ export const UNTOUCHED: ContentStore = {
   recordDefinitionChanges: () => touched('recordDefinitionChanges'),
   writeDefinition: () => touched('writeDefinition'),
   unmatchedPages: () => touched('unmatchedPages'),
+  compareEditions: () => touched('compareEditions'),
   createEntryIn: () => touched('createEntryIn'),
   reviseIn: () => touched('reviseIn'),
   rebaseIn: () => touched('rebaseIn'),

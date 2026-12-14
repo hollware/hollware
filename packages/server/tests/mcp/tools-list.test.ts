@@ -18,6 +18,7 @@ import {
 const WRITER_TOOLS = [
   'abandon_changeset',
   'comment_review',
+  'compare_content_versions',
   'content_stats',
   'create_changeset',
   'create_draft',
@@ -97,6 +98,11 @@ const TOOLS = [
   { name: 'activate_changeset', title: 'Activate a ChangeSet', annotations: CHANGE },
   { name: 'approve_review', title: 'Approve a review', annotations: CHANGE },
   { name: 'comment_review', title: 'Comment on a review', annotations: CHANGE },
+  {
+    name: 'compare_content_versions',
+    title: 'Compare two versions of the content',
+    annotations: READ,
+  },
   {
     name: 'connect_analytics',
     title: 'Connect the analytics of the site',
@@ -202,6 +208,7 @@ const OUTCOMES: Record<string, string[]> = {
   ],
   comment_review: ['commented', 'not_pending', 'not_found'],
   connect_analytics: ['connected', 'refused', 'unreachable', 'invalid', 'unavailable'],
+  compare_content_versions: ['ok'],
   content_stats: ['ok', 'unavailable'],
   disconnect_analytics: ['disconnected', 'not_connected'],
   enable_content_versions: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
@@ -471,7 +478,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(66)
+      expect(whole).toHaveLength(67)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -525,9 +532,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(132)
+    expect(converters).toHaveLength(134)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 132 }, () => 1),
+      Array.from({ length: 134 }, () => 1),
     )
   })
 })
@@ -541,6 +548,7 @@ describe('the tool table', () => {
       'activate_changeset',
       'approve_review',
       'comment_review',
+      'compare_content_versions',
       'connect_analytics',
       'content_stats',
       'create_changeset',

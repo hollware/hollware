@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import {
+  compileSites,
   newId,
   OPERATIONS,
   siteDefinitionData,
@@ -104,6 +105,11 @@ const OTHER_DEFINITION = siteDefinitionData.parse({
   },
   events: { webhooks: [{ name: 'deploy', url: 'https://hooks.example.com/deploy' }] },
 })
+
+const VERSIONED_BLOG = {
+  ...CALLER_DEFINITION.collections['blog'],
+  routes: { es: '/blog/:contentVersion/:slug/', en: '/en/blog/:contentVersion/:slug/' },
+}
 
 async function defineStructure(site: string, definition: unknown): Promise<void> {
   await routed(env.DB, site)
@@ -661,6 +667,36 @@ const STRANGER: {
 
     expect(answer).toEqual({ outcome: 'updated', version: 3 })
     expect(await siteRow(pair.otherSite)).toEqual(before)
+  },
+  compare_content_versions: async (pair) => {
+    const site = compileSites({
+      [pair.callerSite]: {
+        ...CALLER_DEFINITION,
+        collections: { blog: VERSIONED_BLOG, 'blog@2': VERSIONED_BLOG },
+        contentVersions: {
+          blog: {
+            next: 3,
+            aliases: { stable: '1.x' },
+            versions: { blog: { key: '1.x', order: 1 }, 'blog@2': { key: '2.x', order: 2 } },
+          },
+        },
+      },
+    }).sites.get(pair.callerSite)
+    if (site === undefined) throw new Error('no site of the caller')
+
+    const answer = await run(
+      spec('compare_content_versions'),
+      { collection: 'blog', from: '1.x', to: '2.x' },
+      { ...pair.ports.caller, site },
+    )
+
+    expect(answer.onlyIn.from.map((page) => [page.pageKey, page.slug])).toEqual(
+      [
+        [pair.mine.english.id, 'edge-caching-basics'],
+        [pair.mine.spanish.id, 'cache-en-el-borde'],
+      ].sort(([a = ''], [b = '']) => (a < b ? -1 : 1)),
+    )
+    expect([answer.onlyIn.to, answer.changed, answer.identical]).toEqual([[], [], []])
   },
   delete_content_version: async (pair) => {
     const before = await siteRow(pair.otherSite)

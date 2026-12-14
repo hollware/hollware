@@ -27,6 +27,7 @@ export interface ApiDeps {
 }
 
 export const READS: ReadonlySet<OperationName> = new Set<OperationName>([
+  'compare_content_versions',
   'content_stats',
   'describe_site',
   'get_analytics',

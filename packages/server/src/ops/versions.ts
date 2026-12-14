@@ -10,6 +10,7 @@ import type { OperationContext } from './types.ts'
 type Reading = Pick<OperationContext, 'site' | 'reader' | 'view'>
 
 const FAMILY_INPUT: ReadonlySet<string> = new Set([
+  'compare_content_versions',
   'create_content_version',
   'delete_content_version',
   'enable_content_versions',
@@ -101,12 +102,19 @@ export function toInternal(
       `Pass the key of a version: ${keysOf(context, collection)}.`,
     )
   }
-  const name = alias ?? family.versions.find((one) => editionOf(context.site, one)?.key === key)
+  return { ...rest, collection: versionIn(context, collection, key ?? 'stable') }
+}
+
+export function versionIn(context: Reading, collection: string, key: string): string {
+  const family = context.site.families.get(collection)
+  const name =
+    family?.aliases.get(key) ??
+    family?.versions.find((one) => editionOf(context.site, one)?.key === key)
   const edition = editionOf(context.site, name)
-  if (edition === null || hidden(context, edition)) {
-    throw unknownVersion(context, collection, key ?? 'stable')
+  if (name === undefined || edition === null || hidden(context, edition)) {
+    throw unknownVersion(context, collection, key)
   }
-  return { ...rest, collection: name }
+  return name
 }
 
 function walk(site: ResolvedSite, value: unknown): unknown {

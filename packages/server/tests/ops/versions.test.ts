@@ -172,8 +172,9 @@ describe('toInternal', () => {
         'set_content_version_alias',
         'delete_content_version',
         'restore_content_version',
+        'compare_content_versions',
       ].map((name) => toInternal(AGENT, { name, effect: 'write' }, input)),
-    ).toEqual([input, input, input, input, input, input])
+    ).toEqual([input, input, input, input, input, input, input])
   })
 })
 

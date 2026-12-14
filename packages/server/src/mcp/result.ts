@@ -55,6 +55,8 @@ const OUTPUT_TOO_LARGE_FIX = {
   list_changesets: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   abandon_changeset:
     'The operation ran and the ChangeSet may have been abandoned: read it with get_changeset before you repeat it.',
+  compare_content_versions:
+    'Ask for less: pass a smaller limit, a locale or only, and the nextCursor of a page for the next.',
   list_releases: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   get_release: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   get_operation:
