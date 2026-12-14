@@ -44,7 +44,7 @@ async function nearestTo(
   const nearest = await semantic.index.query(input.summary, {
     topK: RELATED_LIMIT + 1,
     site: input.site,
-    collection: input.collection,
+    collections: [input.collection],
     locale: input.locale,
     summariesOnly: true,
   })

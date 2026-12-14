@@ -9,6 +9,7 @@
  * - `list:<collection>:<locale>`: a page that lists the entries of a collection in a locale, and
  *   `list:<collection>:*` one that lists them in every locale;
  * - `group:<collection>:<group>`: a page that links to the translations of a group;
+ * - in a collection with versions, each list and group tag ends with `:<contentVersion>`;
  * - `site`: a page that shows the structure of the site, such as its navigation.
  */
 
@@ -28,12 +29,16 @@ export function entryTag(id: string): string {
   return cut(`entry:${part(id)}`)
 }
 
-export function listTag(collection: string, locale: string): string {
-  return cut(`list:${part(collection)}:${part(locale)}`)
+function versioned(contentVersion: string | undefined): string {
+  return contentVersion === undefined ? '' : `:${part(contentVersion)}`
 }
 
-export function groupTag(collection: string, group: string): string {
-  return cut(`group:${part(collection)}:${part(group)}`)
+export function listTag(collection: string, locale: string, contentVersion?: string): string {
+  return cut(`list:${part(collection)}:${part(locale)}${versioned(contentVersion)}`)
+}
+
+export function groupTag(collection: string, group: string, contentVersion?: string): string {
+  return cut(`group:${part(collection)}:${part(group)}${versioned(contentVersion)}`)
 }
 
 /** The locale of a list of every locale. */
@@ -43,6 +48,7 @@ export const EVERY_LOCALE = '*'
 export interface TaggedEntry {
   readonly id: string
   readonly collection: string
+  readonly contentVersion?: string
   readonly locale: string
   readonly translationGroup: string | null
 }
@@ -59,11 +65,11 @@ export function tagsOfEntries(entries: readonly TaggedEntry[]): string[] {
 export function tagsOfChange(entry: TaggedEntry): string[] {
   return [
     entryTag(entry.id),
-    listTag(entry.collection, entry.locale),
-    listTag(entry.collection, EVERY_LOCALE),
+    listTag(entry.collection, entry.locale, entry.contentVersion),
+    listTag(entry.collection, EVERY_LOCALE, entry.contentVersion),
     ...(entry.translationGroup === null
       ? []
-      : [groupTag(entry.collection, entry.translationGroup)]),
+      : [groupTag(entry.collection, entry.translationGroup, entry.contentVersion)]),
   ]
 }
 

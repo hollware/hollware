@@ -267,6 +267,18 @@ export const getEntry = defineOperation({
   output: z.object({
     outcome: z.enum(['ok', 'not_found']),
     entry: entry.optional(),
+    indexing: z.enum(['index', 'noindex']).optional(),
+    alternates: z
+      .array(
+        z.object({
+          contentVersion: z.string(),
+          label: z.string(),
+          path: z.string().nullable(),
+          url: z.string().nullable(),
+        }),
+      )
+      .optional()
+      .describe('The page in the other public versions.'),
     release: z
       .string()
       .nullable()

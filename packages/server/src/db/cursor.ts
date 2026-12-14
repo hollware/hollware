@@ -40,16 +40,29 @@ function parseJson(text: string): unknown {
   }
 }
 
-function tagOf(view: View, order: string): string {
-  if (typeof view === 'string') return `${view}${order}`
-  return 'entry' in view ? `draft:${view.entry}${order}` : `candidate:${view.changeset}${order}`
+function tagOf(view: View, order: string, collection: string): string {
+  const scope = `${order}${collection === '' ? '' : `@${collection}`}`
+  if (typeof view === 'string') return `${view}${scope}`
+  return 'entry' in view ? `draft:${view.entry}${scope}` : `candidate:${view.changeset}${scope}`
 }
 
-export function encodeCursor(view: View, position: CursorPosition, order = ''): string {
-  return encodeBase64Url(JSON.stringify({ v: tagOf(view, order), k: position.key, i: position.id }))
+export function encodeCursor(
+  view: View,
+  position: CursorPosition,
+  order = '',
+  collection = '',
+): string {
+  return encodeBase64Url(
+    JSON.stringify({ v: tagOf(view, order, collection), k: position.key, i: position.id }),
+  )
 }
 
-export function decodeCursor(cursor: string, view: View, order = ''): CursorPosition {
+export function decodeCursor(
+  cursor: string,
+  view: View,
+  order = '',
+  collection = '',
+): CursorPosition {
   const text = decodeBase64Url(cursor)
   const value = text === null ? undefined : parseJson(text)
   if (
@@ -58,7 +71,7 @@ export function decodeCursor(cursor: string, view: View, order = ''): CursorPosi
     'v' in value &&
     'k' in value &&
     'i' in value &&
-    value.v === tagOf(view, order) &&
+    value.v === tagOf(view, order, collection) &&
     (typeof value.k === 'string' || (order !== '' && typeof value.k === 'number')) &&
     typeof value.i === 'string'
   ) {

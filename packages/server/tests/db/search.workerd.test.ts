@@ -218,12 +218,14 @@ describe('full-text search', () => {
     await page(store, owner, { slug: 'b', title: 'Tide', text: 'Two.', locale: 'es' })
     await page(store, owner, { slug: 'c', title: 'Tide', text: 'Three.', collection: 'docs' })
 
-    const search = (query: { collection?: string; locale?: string; limit?: number }) =>
+    await page(store, owner, { slug: 'd', title: 'Tide', text: 'Four.', collection: 'docs@2' })
+    const search = (query: { collections?: readonly string[]; locale?: string; limit?: number }) =>
       store.searchEntries(owner.site, { text: 'tide', limit: 10, ...query }).then(slugs)
 
-    expect((await search({})).sort()).toEqual(['a', 'b', 'c'])
-    expect(await search({ collection: 'docs' })).toEqual(['c'])
-    expect((await search({ locale: 'en' })).sort()).toEqual(['a', 'c'])
+    expect((await search({})).sort()).toEqual(['a', 'b', 'c', 'd'])
+    expect(await search({ collections: ['docs'], limit: 1 })).toEqual(['c'])
+    expect((await search({ collections: ['blog', 'docs@2'] })).sort()).toEqual(['a', 'b', 'd'])
+    expect((await search({ locale: 'en' })).sort()).toEqual(['a', 'c', 'd'])
     expect(await search({ limit: 1 })).toHaveLength(1)
   })
 

@@ -77,6 +77,11 @@ function readerOf(c: Context<GatewayEnv>, options: ReadApiOptions): HollwareRpc 
   }
 }
 
+function versionOf(c: Context<GatewayEnv>): { readonly contentVersion?: string } {
+  const contentVersion = c.req.query('contentVersion')
+  return contentVersion === undefined ? {} : { contentVersion }
+}
+
 async function etagOf(body: string): Promise<string> {
   const digest = new Uint8Array(
     await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)),
@@ -208,6 +213,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
         c,
         await readerOf(c, options).listRedirects(c.get('site'), {
           ...(query['collection'] === undefined ? {} : { collection: query['collection'] }),
+          ...versionOf(c),
           ...(query['locale'] === undefined ? {} : { locale: query['locale'] }),
           ...(limit === undefined ? {} : { limit }),
           ...(query['cursor'] === undefined ? {} : { cursor: query['cursor'] }),
@@ -230,6 +236,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
         c,
         await readerOf(c, options).search(c.get('site'), query['q'] ?? '', {
           ...(query['collection'] === undefined ? {} : { collection: query['collection'] }),
+          ...versionOf(c),
           ...(query['locale'] === undefined ? {} : { locale: query['locale'] }),
           ...(limit === undefined ? {} : { limit }),
           ...(query['mode'] === undefined ? {} : { mode: searchModeOf(query['mode']) }),
@@ -247,6 +254,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
       return answer(
         c,
         await readerOf(c, options).listEntries(c.get('site'), c.req.param('collection'), {
+          ...versionOf(c),
           ...(query['locale'] === undefined ? {} : { locale: query['locale'] }),
           ...(query['tag'] === undefined ? {} : { tag: query['tag'] }),
           ...(limit === undefined ? {} : { limit }),
@@ -265,11 +273,10 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
       const locale = c.req.query('locale')
       return answer(
         c,
-        await readerOf(c, options).getNavigation(
-          c.get('site'),
-          c.req.param('collection'),
-          locale === undefined ? {} : { locale },
-        ),
+        await readerOf(c, options).getNavigation(c.get('site'), c.req.param('collection'), {
+          ...versionOf(c),
+          ...(locale === undefined ? {} : { locale }),
+        }),
       )
     }),
   )
@@ -282,6 +289,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
           c.get('site'),
           c.req.param('collection'),
           c.req.param('group'),
+          versionOf(c),
         ),
       ),
     ),
@@ -293,6 +301,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
       const fields = c.req.query('fields')
       const sections = c.req.query('sections')
       const base = {
+        ...versionOf(c),
         ...(c.req.query('related') === 'true' ? { related: true } : {}),
         ...(c.req.query('references') === 'true' ? { references: true } : {}),
         ...(c.req.query('outline') === 'true' ? { outline: true } : {}),
@@ -427,6 +436,7 @@ export function openApiDocument(): object {
           operationId: 'list_redirects',
           parameters: [
             param('collection', 'query', false),
+            param('contentVersion', 'query', false),
             param('locale', 'query', false),
             param('limit', 'query', false),
             param('cursor', 'query', false),
@@ -446,7 +456,10 @@ export function openApiDocument(): object {
             '200': ok(
               'The entry a path of the site names, or where it is now when it moved (redirect)',
             ),
-            '404': { description: 'No entry has that path' },
+            '404': {
+              description:
+                'No entry has that path; in a version of the content, alternates names the page in the others',
+            },
             ...common,
           },
         },
@@ -457,6 +470,7 @@ export function openApiDocument(): object {
           parameters: [
             param('q', 'query', true),
             param('collection', 'query', false),
+            param('contentVersion', 'query', false),
             param('locale', 'query', false),
             param('limit', 'query', false),
             param('mode', 'query', false),
@@ -472,6 +486,7 @@ export function openApiDocument(): object {
           operationId: 'list_entries',
           parameters: [
             param('collection', 'path', true),
+            param('contentVersion', 'query', false),
             param('locale', 'query', false),
             param('tag', 'query', false),
             param('limit', 'query', false),
@@ -503,6 +518,7 @@ export function openApiDocument(): object {
           operationId: 'get_navigation',
           parameters: [
             param('collection', 'path', true),
+            param('contentVersion', 'query', false),
             param('locale', 'query', false),
             ...session,
           ],
@@ -520,7 +536,12 @@ export function openApiDocument(): object {
       '/v1/{collection}/translations/{group}': {
         get: {
           operationId: 'get_translations',
-          parameters: [param('collection', 'path', true), param('group', 'path', true), ...session],
+          parameters: [
+            param('collection', 'path', true),
+            param('group', 'path', true),
+            param('contentVersion', 'query', false),
+            ...session,
+          ],
           responses: {
             '200': ok('The published entries of the group'),
             '404': { description: 'No such group' },
@@ -535,6 +556,7 @@ export function openApiDocument(): object {
             param('collection', 'path', true),
             param('locale', 'path', true),
             param('slug', 'path', true),
+            param('contentVersion', 'query', false),
             param('formats', 'query', false),
             param('related', 'query', false),
             param('references', 'query', false),

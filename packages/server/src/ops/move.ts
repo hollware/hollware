@@ -6,6 +6,7 @@ import { liveIn } from './changesets.ts'
 import { notOpen } from './changeset-open.ts'
 import { plannedRedirect, redirectView } from './redirects.ts'
 import { collectionOfEntry } from './collections.ts'
+import { refuseVersionSlug } from './versions.ts'
 import { plannedPaths } from './move-plan.ts'
 import { depthOf, descendantsSnapshot, heightOf, parentFor, TREE_ATTEMPTS, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -89,6 +90,9 @@ async function moveOnce(
       return invalid('unpublished')
     }
     parent = { id: placed.parent.id, slugPath: placed.parent.slugPath }
+  }
+  if (parent === null && (slug !== entry.slug || reparented)) {
+    refuseVersionSlug(context.site, collection, slug)
   }
   const granted: readonly Scope[] = context.principal.scopes
   const slugPath = parent === null ? slug : `${parent.slugPath}/${slug}`
@@ -249,6 +253,7 @@ async function moveIn(
     const holder = await context.store.findEntryIn(site, changeset, { ...ref, slug })
     if (holder !== null) return { outcome: 'taken' }
   }
+  if (parent === null) refuseVersionSlug(context.site, collection, slug)
   const slugPath = parent === null ? slug : `${parent.slugPath}/${slug}`
   const written = await context.store.moveIn(site, changeset, {
     entryId: entry.id,

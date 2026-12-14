@@ -217,7 +217,9 @@ describe('listEntries and listTranslations', () => {
 
     await sqlStore(db).listEntries(site, {
       ...shape.query,
-      ...(after === null ? {} : { cursor: encodeCursor(shape.query.view, after) }),
+      ...(after === null
+        ? {}
+        : { cursor: encodeCursor(shape.query.view, after, '', shape.query.collection) }),
     })
 
     expect(prepared).toEqual([sql])

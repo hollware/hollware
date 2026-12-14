@@ -348,11 +348,28 @@ export interface FieldOrder {
 export interface SearchQuery {
   /** What the person or the agent typed: its words are matched, its punctuation is not. */
   readonly text: string
-  readonly collection?: string
+  /** Only these collections, before ranking; every collection when absent. */
+  readonly collections?: readonly string[]
   readonly locale?: string
   readonly limit: number
   /** The least score a match by meaning must reach (0 to 1); full text ignores it. */
   readonly minScore?: number
+}
+
+/** Which page to find in other versions of its content. */
+export interface AlternatesQuery {
+  readonly collections: readonly string[]
+  readonly locale: string
+  readonly page:
+    | { readonly entryId: string }
+    | { readonly slugPath: string }
+    | { readonly slug: string }
+}
+
+/** A published entry by its collection and the path of its slugs. */
+export interface PlacedPage {
+  readonly collection: string
+  readonly slugPath: string
 }
 
 /** An entry that a search found, best first. */
@@ -886,6 +903,11 @@ export interface ContentStore {
     site: string,
     ref: EntryRef & { readonly slugPath: string },
   ): Promise<{ readonly entryId: string; readonly exact: boolean } | null>
+  /**
+   * The published entries of `collections` in the locale with the page key of the entry, or of the
+   * published entries of `collections` at that path or slug: the same page in other versions.
+   */
+  alternatesOf(site: string, query: AlternatesQuery): Promise<readonly PlacedPage[]>
   /** The entries closest to one by meaning, closest first; `[]` when it has no vectors. */
   relatedOf(site: string, entryId: string): Promise<readonly RelatedEntry[]>
   /** The entries of a translation group, one per locale, in the given view. */
@@ -1445,7 +1467,7 @@ export interface VectorIndex {
     options: {
       readonly topK: number
       readonly site: string
-      readonly collection?: string
+      readonly collections?: readonly string[]
       readonly locale?: string
       /** Only the summaries, one vector per entry. */
       readonly summariesOnly?: boolean

@@ -1,10 +1,10 @@
 {
   "describeSite": "describeSite(site: string): Promise<Output<typeof describeSite>>",
   "getEntry": "getEntry( site: string, collection: string, slug: string, locale: string, options?: EntryOptions): Promise<Output<typeof getEntry>>",
-  "getNavigation": "getNavigation( site: string, collection: string, options?: { readonly locale?: string }): Promise<Navigation>",
-  "getTranslations": "getTranslations( site: string, collection: string, translationGroup: string): Promise<Output<typeof getTranslations>>",
+  "getNavigation": "getNavigation( site: string, collection: string, options?: { readonly contentVersion?: string; readonly locale?: string }): Promise<Navigation>",
+  "getTranslations": "getTranslations( site: string, collection: string, translationGroup: string, options?: { readonly contentVersion?: string }): Promise<Output<typeof getTranslations>>",
   "listEntries": "listEntries( site: string, collection: string, options?: ListOptions): Promise<Output<typeof listEntries>>",
-  "listRedirects": "listRedirects( site: string, options?: { readonly collection?: string readonly locale?: string readonly limit?: number readonly cursor?: string }): Promise<Output<typeof listRedirects>>",
+  "listRedirects": "listRedirects( site: string, options?: { readonly collection?: string readonly contentVersion?: string readonly locale?: string readonly limit?: number readonly cursor?: string }): Promise<Output<typeof listRedirects>>",
   "resolvePath": "resolvePath(site: string, path: string): Promise<ResolvedPath>",
-  "search": "search( site: string, query: string, options?: { readonly collection?: string readonly locale?: string readonly limit?: number readonly mode?: 'fulltext' | 'semantic' | 'hybrid' readonly passages?: boolean readonly minScore?: number }): Promise<Output<typeof search>>"
+  "search": "search( site: string, query: string, options?: { readonly collection?: string readonly contentVersion?: string readonly locale?: string readonly limit?: number readonly mode?: 'fulltext' | 'semantic' | 'hybrid' readonly passages?: boolean readonly minScore?: number }): Promise<Output<typeof search>>"
 }

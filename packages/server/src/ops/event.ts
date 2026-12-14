@@ -36,15 +36,20 @@ export function eventFor(input: {
 }): OutboxEvent {
   const id = newId('evt')
   const path = entryPath(input.collection, input.entry.locale, input.slugPath)
+  const edition = input.collection.edition
+  const entry =
+    edition === null
+      ? input.entry
+      : { ...input.entry, collection: edition.family, contentVersion: edition.key }
   const payload: EntryEventPayload = {
     id,
     kind: input.kind,
     site: input.site.key,
     at: input.at,
-    entry: input.entry,
+    entry,
     path,
     url: path === null || input.site.url === null ? null : `${input.site.url}${path}`,
-    cacheTags: tagsOfChange(input.entry),
+    cacheTags: tagsOfChange(entry),
   }
   return { id, payload: JSON.stringify(payload) }
 }

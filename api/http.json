@@ -75,6 +75,14 @@
           },
           {
             "in": "query",
+            "name": "contentVersion",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "locale",
             "required": false,
             "schema": {
@@ -201,7 +209,7 @@
             "description": "The token lacks content:read."
           },
           "404": {
-            "description": "No entry has that path"
+            "description": "No entry has that path; in a version of the content, alternates names the page in the others"
           }
         }
       }
@@ -221,6 +229,14 @@
           {
             "in": "query",
             "name": "collection",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "contentVersion",
             "required": false,
             "schema": {
               "type": "string"
@@ -378,6 +394,14 @@
           },
           {
             "in": "query",
+            "name": "contentVersion",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "locale",
             "required": false,
             "schema": {
@@ -501,6 +525,14 @@
           },
           {
             "in": "query",
+            "name": "contentVersion",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "locale",
             "required": false,
             "schema": {
@@ -573,6 +605,14 @@
             "in": "path",
             "name": "group",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "contentVersion",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -651,6 +691,14 @@
             "in": "path",
             "name": "slug",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "contentVersion",
+            "required": false,
             "schema": {
               "type": "string"
             }

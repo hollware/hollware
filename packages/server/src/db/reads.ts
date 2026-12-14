@@ -296,7 +296,7 @@ export async function searchEntries(
     select entry_id, snippet(entries_fts, 2, '[', ']', '…', 16) as snippet, ${BM25} as rank
     from entries_fts
     where entries_fts match ${match} and site_id = ${site}
-      ${query.collection === undefined ? sql`` : sql`and collection = ${query.collection}`}
+      ${query.collections === undefined ? sql`` : sql`and collection in ${query.collections}`}
       ${query.locale === undefined ? sql`` : sql`and locale = ${query.locale}`}
     order by rank
     limit ${query.limit}
@@ -476,7 +476,8 @@ export async function listEntries(
   if (query.where !== undefined || query.orderBy !== undefined) {
     return (await import('./indexed.ts')).listIndexed(db, site, query)
   }
-  const cursor = query.cursor === undefined ? null : decodeCursor(query.cursor, query.view)
+  const cursor =
+    query.cursor === undefined ? null : decodeCursor(query.cursor, query.view, '', query.collection)
   return pageOf(query, await listEntriesQuery(db, site, query, cursor))
 }
 
@@ -496,7 +497,7 @@ export function pageOf(
   }
   return {
     entries: page.map(toEntrySummaryView),
-    nextCursor: encodeCursor(query.view, { key, id: last.entry.id }, order),
+    nextCursor: encodeCursor(query.view, { key, id: last.entry.id }, order, query.collection),
   }
 }
 

@@ -20,7 +20,7 @@ interface VectorizeBinding {
     vector: number[],
     options: {
       topK: number
-      filter?: Record<string, string | number | boolean>
+      filter?: Record<string, string | number | boolean | { $in: string[] }>
       returnMetadata?: 'all' | 'indexed' | 'none'
     },
   ): Promise<{ matches: { id: string; score: number; metadata?: Record<string, unknown> }[] }>
@@ -90,7 +90,9 @@ export function vectorizeIndex(binding: VectorizeBinding): VectorIndex {
         returnMetadata: 'all',
         filter: {
           site: options.site,
-          ...(options.collection === undefined ? {} : { collection: options.collection }),
+          ...(options.collections === undefined
+            ? {}
+            : { collection: { $in: [...options.collections] } }),
           ...(options.locale === undefined ? {} : { locale: options.locale }),
           ...(options.summariesOnly === true ? { piece: 0 } : {}),
         },

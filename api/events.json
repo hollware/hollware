@@ -22,6 +22,9 @@
             "collection": {
               "type": "string"
             },
+            "contentVersion": {
+              "type": "string"
+            },
             "id": {
               "type": "string"
             },

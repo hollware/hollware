@@ -64,6 +64,31 @@ describe('a site path, matched against routes of nested collections', () => {
     expect(matchRoute('/about/team/', site)).toMatchObject({ collection: 'pages', slug: 'team' })
   })
 
+  it('marks a match on another route of a collection as alternate', () => {
+    const site = compileRoutes(
+      { docs: { en: '/docs/:slug/' }, 'docs@2': { en: '/docs/2.x/:slug/' } },
+      { docs: 2 },
+      { docs: { en: ['/docs/1.x/:slug/'] } },
+    )
+
+    expect(matchRoute('/docs/1.x/a/', site)).toEqual({
+      collection: 'docs',
+      locale: 'en',
+      slug: 'a',
+      slugPath: 'a',
+      nested: true,
+      alternate: true,
+    })
+    expect(matchRoute('/docs/a/', site)).toEqual({
+      collection: 'docs',
+      locale: 'en',
+      slug: 'a',
+      slugPath: 'a',
+      nested: true,
+    })
+    expect(matchRoute('/docs/2.x/a/', site)?.collection).toBe('docs@2')
+  })
+
   it('names the entry by the last slug of a path as deep as the collection allows', () => {
     expect(matchRoute('/help/billing/payments/refunds/', routes)).toEqual({
       collection: 'help',

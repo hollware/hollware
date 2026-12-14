@@ -30,7 +30,7 @@ function editionOf(site: ResolvedSite, name: string | undefined): ResolvedEditio
   return name === undefined ? null : (site.collections.get(name)?.edition ?? null)
 }
 
-function hidden(context: Reading, edition: ResolvedEdition): boolean {
+export function hidden(context: Reading, edition: ResolvedEdition): boolean {
   return (
     edition.state !== 'ready' ||
     (edition.visibility === 'private' && context.reader === true && context.view === 'published')
@@ -118,6 +118,40 @@ function walk(site: ResolvedSite, value: unknown): unknown {
   return answer
 }
 
+export function readableIn(context: Reading) {
+  return ({ collection }: { readonly collection: string }): boolean => {
+    const edition = editionOf(context.site, collection)
+    return edition === null || edition.state === 'deleted' || !hidden(context, edition)
+  }
+}
+
+export function searchScope(context: Reading, contentVersion: string | undefined): string[] {
+  const site = context.site
+  const scope = [...site.collections]
+    .filter(([, collection]) => collection.edition === null)
+    .map(([name]) => name)
+  let named = contentVersion === undefined
+  for (const family of site.families.values()) {
+    const chosen =
+      contentVersion === undefined
+        ? undefined
+        : (family.aliases.get(contentVersion) ??
+          family.versions.find((name) => editionOf(site, name)?.key === contentVersion))
+    if (chosen !== undefined) named = true
+    const name = chosen ?? family.aliases.get('stable')
+    const edition = editionOf(site, name)
+    if (name !== undefined && edition?.visibility === 'public' && edition.state === 'ready') {
+      scope.push(name)
+    }
+  }
+  if (named) return scope
+  throw new HollwareError(
+    'unknown_content_version',
+    `No collection of the site has a version ${JSON.stringify(contentVersion)}.`,
+    'Leave contentVersion out, or pass a version that describe_site lists.',
+  )
+}
+
 export function toPublic<Output>(site: ResolvedSite, output: Output): Output {
   if (site.families.size === 0) return output
   return walk(site, output) as Output
@@ -170,4 +204,20 @@ export function describeVersions(
     })
   }
   return { ...described, collections }
+}
+
+export function refuseVersionSlug(
+  site: ResolvedSite,
+  collection: { readonly edition: ResolvedEdition | null },
+  slug: string,
+): void {
+  const family = site.families.get(collection.edition?.family ?? '')
+  if (family === undefined) return
+  const keys = family.versions.map((name) => site.collections.get(name)?.edition?.key)
+  if (!family.aliases.has(slug) && !keys.includes(slug)) return
+  throw new HollwareError(
+    'invalid_input',
+    `The slug ${JSON.stringify(slug)} names a version of the collection, so a page at the root cannot take it.`,
+    'Give the entry another slug, or put it under a parent.',
+  )
 }

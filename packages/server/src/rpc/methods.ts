@@ -173,7 +173,7 @@ export async function run<Schema extends z.ZodType, Output>(
     reader: true,
   }
   const answer =
-    served.families.size === 0
+    served.families.size === 0 && Reflect.get(Object(input), 'contentVersion') === undefined
       ? () => handler(input, context)
       : async () => {
           const versions = await import('../ops/versions.ts')
@@ -208,6 +208,7 @@ export function createRpc(
           locale,
           slug,
           ...readOptions(options, [
+            'contentVersion',
             'formats',
             'related',
             'references',
@@ -228,7 +229,15 @@ export function createRpc(
         listEntriesSpec.input,
         () => ({
           collection,
-          ...readOptions(options, ['locale', 'tag', 'limit', 'cursor', 'where', 'orderBy']),
+          ...readOptions(options, [
+            'contentVersion',
+            'locale',
+            'tag',
+            'limit',
+            'cursor',
+            'where',
+            'orderBy',
+          ]),
         }),
         deps.handlers.list_entries,
         candidate,
@@ -240,7 +249,7 @@ export function createRpc(
         'getNavigation',
         site,
         navigationInput,
-        () => ({ collection, ...readOptions(options, ['locale']) }),
+        () => ({ collection, ...readOptions(options, ['contentVersion', 'locale']) }),
         (input, context) => getNavigation(input, context),
         candidate,
       ),
@@ -255,14 +264,14 @@ export function createRpc(
         (input, context) => resolvePath(input, context),
         candidate,
       ),
-    getTranslations: (site, collection, translationGroup) =>
+    getTranslations: (site, collection, translationGroup, options) =>
       run(
         deps,
         env,
         'getTranslations',
         site,
         getTranslationsSpec.input,
-        () => ({ collection, translationGroup }),
+        () => ({ collection, translationGroup, ...readOptions(options, ['contentVersion']) }),
         deps.handlers.get_translations,
         candidate,
       ),
@@ -284,7 +293,7 @@ export function createRpc(
         'listRedirects',
         site,
         listRedirectsSpec.input,
-        () => readOptions(options, ['collection', 'locale', 'limit', 'cursor']),
+        () => readOptions(options, ['collection', 'contentVersion', 'locale', 'limit', 'cursor']),
         deps.handlers.list_redirects,
         candidate,
       ),
@@ -299,6 +308,7 @@ export function createRpc(
           query,
           ...readOptions(options, [
             'collection',
+            'contentVersion',
             'locale',
             'limit',
             'mode',

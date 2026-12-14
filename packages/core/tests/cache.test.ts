@@ -35,6 +35,15 @@ describe('cache tags', () => {
     expect(tagsOfEntries([ENTRY, ENTRY])).toEqual(['entry:ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW'])
   })
 
+  it('of a change in a version of the content end with the version', () => {
+    expect(tagsOfChange({ ...ENTRY, collection: 'docs', contentVersion: '2.x' })).toEqual([
+      'entry:ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+      'list:docs:es:2.x',
+      'list:docs:*:2.x',
+      'group:docs:hola%2C%20mundo:2.x',
+    ])
+  })
+
   it('purges the site and every list of its collections when its structure changes', () => {
     expect(tagsOfSiteChange(['blog', 'talks'], ['es', 'en'])).toEqual([
       'site',
