@@ -43,10 +43,12 @@ import {
 import { openSession, ToolFailure, type Session } from '../import/session.ts'
 import type { Io } from '../io.ts'
 import { readVersion } from '../version.ts'
+import { pinned, pinVersion, type Pinned } from '../content-version.ts'
 
 export const IMPORT_USAGE = [
   'Usage: hollware import <directory> --url <hollware url> (--token-file <file> | token on stdin)',
   '                       [--publish | --changeset <id>] [--dry-run] [--from markdown | nuxt-content]',
+  '                       [--content-version <key>]',
   '       hollware import --from notion --root <page> --collection <name> --url <hollware url>',
   '',
   'Sends the Markdown files of a directory to a running Hollware over MCP, as drafts. The files',
@@ -65,6 +67,8 @@ export const IMPORT_USAGE = [
   'so you keep editing and import again; a file in conflict keeps what it had. The ids are of the',
   'site exported: into another site, the files are imported as new Markdown and _export.json stays',
   'as it is. A directory without one gets none: its Markdown goes in by collection, locale and slug.',
+  'An export of one version of a collection records it in _export.json, and its import writes to',
+  'that version, never to another.',
   '',
   'Options:',
   '  --url <url>          The address of your Hollware, such as https://cms.example.com (MCP is at <url>/mcp)',
@@ -74,6 +78,9 @@ export const IMPORT_USAGE = [
   '                       the site sees nothing until a person activates it. A new entry goes at the',
   '                       root, so a new file in a folder of a nested collection is refused',
   '  --dry-run            Only validate: write nothing, publish nothing',
+  '  --content-version <key>  In a collection with versions, the version to write to, by key, never',
+  '                       an alias: required there, with that collection alone, unless _export.json',
+  '                       names it',
   '  --from <source>      What the directory is: markdown (the default), or the content/ of a',
   '                       Nuxt Content site; notion reads a public Notion page and its subpages',
   '  --collection <name>  nuxt-content, notion: the collection its pages go to',
@@ -117,6 +124,7 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
       'token-file': { type: 'string' },
       publish: { type: 'boolean' },
       changeset: { type: 'string' },
+      'content-version': { type: 'string' },
       'dry-run': { type: 'boolean' },
       from: { type: 'string' },
       collection: { type: 'string' },
@@ -178,6 +186,7 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
       report: values.report,
       publish: values.publish === true,
       changeset,
+      contentVersion: values['content-version'],
       dryRun: values['dry-run'] === true,
     })
   }
@@ -222,6 +231,7 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
       directory,
       saved: read === undefined ? undefined : { root, manifest: read },
       changeset,
+      contentVersion: values['content-version'],
       early: corpus,
       load: () =>
         Promise.resolve({
@@ -268,6 +278,7 @@ interface NotionFlags {
   report: string | undefined
   publish: boolean
   changeset: string | undefined
+  contentVersion: string | undefined
   dryRun: boolean
 }
 
@@ -323,6 +334,7 @@ async function importNotion(
       directory: 'Notion',
       saved: undefined,
       changeset: flags.changeset,
+      contentVersion: flags.contentVersion,
       early: undefined,
       load: async (session, out) => {
         const loaded = await corpusFromNotion({
@@ -486,6 +498,7 @@ interface Plan {
   directory: string
   saved: Saved | undefined
   changeset: string | undefined
+  contentVersion: string | undefined
   early: Corpus | undefined
   load: (session: Session, out: (message: string) => void) => Promise<Loaded>
   publish: boolean
@@ -499,6 +512,7 @@ async function importFiles({
   directory,
   saved: given,
   changeset: asked,
+  contentVersion,
   early,
   load,
   publish: publishToo,
@@ -507,12 +521,15 @@ async function importFiles({
   const out = (message: string): void => io.out(redact(message, token))
 
   if (early !== undefined) checkCorpus(early, directory, out)
-  const session = await openSession(endpoint, token, readVersion())
+  const connected = await openSession(endpoint, token, readVersion())
   try {
-    const { corpus, images } = await load(session, out)
+    const { corpus, images } = await load(connected, out)
     if (early === undefined) checkCorpus(corpus, directory, out)
-    const nested = await checkNesting(session, corpus.files)
-    const saved = given === undefined ? undefined : await ofThisSite(session, given, directory, out)
+    const { site } = await connected.call(describeSite, {})
+    const version = versionOf(site.collections, corpus.files, given?.manifest, contentVersion)
+    const session = pinned(connected, version)
+    const nested = await checkNesting(session, site.collections, corpus.files)
+    const saved = given === undefined ? undefined : ofThisSite(site.key, given, directory, out)
     const manifest = saved?.manifest
     const changeset = asked === undefined ? undefined : await openChangeset(session, asked)
     const moved = await uploadImages(session, images, dryRun, out)
@@ -535,11 +552,16 @@ async function importFiles({
     const synced = new Map<string, Exported>()
     let drafts: Drafts
     try {
-      drafts = await writeDrafts(session, files, out, checks, { manifest, changeset, synced })
+      drafts = await writeDrafts(session, files, out, checks, {
+        manifest,
+        changeset,
+        version,
+        synced,
+      })
     } finally {
       if (saved !== undefined) {
         writeManifest(saved.root, directory, {
-          site: saved.manifest.site,
+          ...saved.manifest,
           entries: { ...saved.manifest.entries, ...Object.fromEntries(synced) },
         })
       }
@@ -596,20 +618,41 @@ async function importFiles({
     }
     return 0
   } finally {
-    await session.close()
+    await connected.close()
   }
 }
 
-async function ofThisSite(
-  session: Session,
+type Described = z.output<typeof schemas.collectionDescription>
+
+function versionOf(
+  collections: readonly Described[],
+  files: readonly ContentFile[],
+  manifest: Manifest | undefined,
+  asked: string | undefined,
+): Pinned | undefined {
+  const exported = manifest?.contentVersion?.key
+  if (asked !== undefined && exported !== undefined && asked !== exported) {
+    throw new CliError(
+      `the export is of the version ${printable(exported)}, not ${printable(asked)}: its ids are of ${printable(exported)}. Import it without --content-version, or export ${printable(asked)} into a new directory. Nothing was sent.`,
+    )
+  }
+  const names = new Set(files.map((file) => file.collection))
+  return pinVersion(
+    collections.filter((collection) => names.has(collection.name)),
+    asked ?? exported,
+    false,
+  )
+}
+
+function ofThisSite(
+  key: string,
   saved: Saved,
   directory: string,
   out: (message: string) => void,
-): Promise<Saved | undefined> {
-  const { site } = await session.call(describeSite, {})
-  if (site.key === saved.manifest.site) return saved
+): Saved | undefined {
+  if (key === saved.manifest.site) return saved
   out(
-    `${printable(directory)}/${MANIFEST_FILE} is of the site ${printable(saved.manifest.site)}, and this is ${printable(site.key)}: its files go in as new Markdown, by collection, locale and slug, and it stays as it is.`,
+    `${printable(directory)}/${MANIFEST_FILE} is of the site ${printable(saved.manifest.site)}, and this is ${printable(key)}: its files go in as new Markdown, by collection, locale and slug, and it stays as it is.`,
   )
   return undefined
 }
@@ -650,14 +693,14 @@ function checkRoots(checks: readonly Check[], changeset: string): void {
 
 async function checkNesting(
   session: Session,
+  collections: readonly Described[],
   files: readonly ContentFile[],
 ): Promise<ReadonlySet<string>> {
   if (files.every((file) => file.parent === undefined && file.position === undefined)) {
     return new Set()
   }
-  const { site } = await session.call(describeSite, {})
   const depths = new Map(
-    site.collections.map((one) => [one.name, one.nesting?.maxDepth ?? null] as const),
+    collections.map((one) => [one.name, one.nesting?.maxDepth ?? null] as const),
   )
   const seen = new Set<string>()
   const problems: string[] = []
@@ -700,7 +743,7 @@ async function checkNesting(
       ].join('\n'),
     )
   }
-  return new Set(site.collections.filter((one) => one.nesting !== undefined).map((one) => one.name))
+  return new Set(collections.filter((one) => one.nesting !== undefined).map((one) => one.name))
 }
 
 async function arrange(
@@ -970,6 +1013,7 @@ interface Drafts {
 interface Target {
   manifest: Manifest | undefined
   changeset: string | undefined
+  version: Pinned | undefined
   synced: Map<string, Exported>
 }
 
@@ -982,7 +1026,7 @@ async function writeDrafts(
   files: readonly ContentFile[],
   out: (message: string) => void,
   checks: readonly Check[],
-  { manifest, changeset, synced }: Target,
+  { manifest, changeset, version, synced }: Target,
 ): Promise<Drafts> {
   const drafts: Drafts = {
     created: 0,
@@ -1012,6 +1056,7 @@ async function writeDrafts(
         }
         const input = {
           collection: file.collection,
+          ...(file.collection === version?.collection ? { contentVersion: version.key } : {}),
           locale: file.locale,
           slug: file.slug,
           markdown: file.markdown,

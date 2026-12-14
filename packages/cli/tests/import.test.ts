@@ -81,6 +81,7 @@ describe('hollware import --dry-run', () => {
       'Dry run: 2 files validated, none would be refused. Nothing was written.',
     ])
     expect(stub.calls).toEqual([
+      { tool: 'describe_site', args: {} },
       {
         tool: 'get_entry',
         args: {
@@ -189,6 +190,7 @@ describe('hollware import validates every file first and writes nothing when one
       ].join('\n'),
     ])
     expect(tools(stub.calls)).toEqual([
+      'describe_site',
       'get_entry',
       'validate',
       'get_entry',
@@ -220,7 +222,13 @@ describe('hollware import validates every file first and writes nothing when one
         'Fix them and run the import again.',
       ].join('\n'),
     ])
-    expect(tools(stub.calls)).toEqual(['get_entry', 'validate', 'get_entry', 'validate'])
+    expect(tools(stub.calls)).toEqual([
+      'describe_site',
+      'get_entry',
+      'validate',
+      'get_entry',
+      'validate',
+    ])
   })
 
   it('does not tell what is not refusal-level: errors that are saved with a draft go on', async () => {
@@ -267,6 +275,7 @@ describe('hollware import writes the drafts in phase one, then publishes in phas
       'Publishing: 2 published, 0 need acknowledgement, 0 blocked.',
     ])
     expect(tools(stub.calls)).toEqual([
+      'describe_site',
       'get_entry',
       'validate',
       'get_entry',
@@ -295,7 +304,7 @@ describe('hollware import writes the drafts in phase one, then publishes in phas
 
     expect(code).toBe(0)
     expect(out.at(-1)).toBe('Drafts: 1 created, 0 updated, 0 unchanged.')
-    expect(tools(stub.calls)).toEqual(['get_entry', 'validate', 'create_draft'])
+    expect(tools(stub.calls)).toEqual(['describe_site', 'get_entry', 'validate', 'create_draft'])
     expect(stub.entries.get('blog/en/a')?.published).toBeNull()
   })
 
@@ -387,7 +396,9 @@ describe('hollware import writes the drafts in phase one, then publishes in phas
     expect(code).toBe(0)
     expect(stub.entries.get('blog/en/bom')?.revisions).toEqual([markdown])
     expect(
-      stub.calls.filter((call) => call.tool !== 'get_entry').map((call) => call.args.markdown),
+      stub.calls
+        .filter((call) => call.tool !== 'get_entry' && call.tool !== 'describe_site')
+        .map((call) => call.args.markdown),
     ).toEqual([markdown, markdown])
   })
 })
@@ -439,7 +450,11 @@ describe('a second run of the fixture corpus', () => {
     expect(out[1]).toMatch(
       /^Skipped \d+ Markdown files that are not at <collection>\/<locale>\/<slug>\.md: bench\/long-post\.md, hostile\//,
     )
-    expect(stub.calls.every((call) => call.args.collection === 'blog')).toBe(true)
+    expect(
+      stub.calls
+        .filter((call) => call.tool !== 'describe_site')
+        .every((call) => call.args.collection === 'blog'),
+    ).toBe(true)
   })
 })
 
@@ -684,7 +699,7 @@ describe('hollware import stops with what to do', () => {
     expect(err).toEqual([
       'hollware import: the token lacks a scope this call needs (403 insufficient_scope: content:write). "hollware token create --scopes <list>" makes one that has it.',
     ])
-    expect(tools(stub.calls)).toEqual(['get_entry', 'validate'])
+    expect(tools(stub.calls)).toEqual(['describe_site', 'get_entry', 'validate'])
   })
 
   it('on a token that lacks the scope of publish: a lone entry is asked for review', async () => {

@@ -20,6 +20,9 @@ const exported = z.strictObject({
 
 const manifest = z.strictObject({
   site: z.string().min(1),
+  contentVersion: z
+    .strictObject({ collection: z.string().min(1), key: z.string().min(1) })
+    .optional(),
   entries: z.record(z.string(), exported),
 })
 

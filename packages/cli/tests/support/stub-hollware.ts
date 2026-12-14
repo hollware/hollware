@@ -59,6 +59,7 @@ export interface StubFile {
 export interface StubEntry {
   id: string
   collection: string
+  contentVersion?: string
   locale: string
   slug: string
   slugPath?: string
@@ -141,7 +142,10 @@ export interface StubOptions {
   changesets?: StubChangeset[]
   analytics?: (args: Record<string, unknown>) => { outcome: string; [field: string]: unknown }
   refuseUploads?: { message: string; fix: string }
+  versions?: Record<string, { versions: string[]; aliases: Record<string, string> }>
 }
+
+class StubRefusal extends Error {}
 
 const EMPTY_GENERATION = '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'
 
@@ -283,8 +287,38 @@ export function startStub(options: StubOptions): Promise<StubServer> {
   let nextId = 0
   const site = options.site ?? { key: 'blog', locales: ['en', 'es'], collections: ['blog'] }
 
-  const key = (file: Pick<StubFile, 'collection' | 'locale' | 'slug'>): string =>
-    `${file.collection}/${file.locale}/${file.slug}`
+  const key = (
+    file: Pick<StubFile, 'collection' | 'locale' | 'slug'> & {
+      contentVersion?: string | undefined
+    },
+  ): string =>
+    `${file.collection}${file.contentVersion === undefined ? '' : `@${file.contentVersion}`}/${file.locale}/${file.slug}`
+
+  function versioned<Args extends { collection: string; contentVersion?: string | undefined }>(
+    args: Args,
+    writes: boolean,
+  ): Args {
+    const family = options.versions?.[args.collection]
+    const asked = args.contentVersion
+    if (family === undefined) {
+      if (asked === undefined) return args
+      throw new StubRefusal(`The collection "${args.collection}" has no versions.`)
+    }
+    if (asked === undefined && writes) {
+      throw new StubRefusal(
+        `The collection "${args.collection}" has versions: pass contentVersion.`,
+      )
+    }
+    const aliased = family.aliases[asked ?? 'stable']
+    if (aliased !== undefined && writes) {
+      throw new StubRefusal(`"${asked}" is an alias, and aliases resolve only on reads.`)
+    }
+    const chosen = aliased ?? asked ?? ''
+    if (!family.versions.includes(chosen)) {
+      throw new StubRefusal(`The collection "${args.collection}" has no version "${chosen}".`)
+    }
+    return { ...args, contentVersion: chosen }
+  }
 
   function violationsOf(file: StubFile): { errors: StubViolation[]; warnings: StubViolation[] } {
     const errors: StubViolation[] = []
@@ -342,6 +376,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
     return {
       id: entry.id,
       collection: entry.collection,
+      ...(entry.contentVersion === undefined ? {} : { contentVersion: entry.contentVersion }),
       locale: entry.locale,
       slug: entry.slug,
       parent: entry.slugPath?.split('/').at(-2) ?? null,
@@ -387,8 +422,16 @@ export function startStub(options: StubOptions): Promise<StubServer> {
         return { content: [{ type: 'text', text: failure }], isError: true }
       }
       options.before?.(call, entries)
+      const run = (): CallToolResult => {
+        try {
+          return handler(args)
+        } catch (error) {
+          if (!(error instanceof StubRefusal)) throw error
+          return { content: [{ type: 'text', text: error.message }], isError: true }
+        }
+      }
       const key = args['idempotencyKey']
-      if (typeof key !== 'string') return handler(args)
+      if (typeof key !== 'string') return run()
       const { idempotencyKey: _, ...rest } = args
       const held = keyed.get(key)
       if (held !== undefined) {
@@ -401,7 +444,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
         replays.push(call)
         return held.result
       }
-      const result = handler(args)
+      const result = run()
       if (result.isError !== true) keyed.set(key, { args: JSON.stringify([tool, rest]), result })
       return result
     }
@@ -437,7 +480,8 @@ export function startStub(options: StubOptions): Promise<StubServer> {
       server.registerTool(
         getEntry.name,
         { ...describe(getEntry), inputSchema: getEntry.input, outputSchema: getEntry.output },
-        guarded(getEntry.name, (args) => {
+        guarded(getEntry.name, (given) => {
+          const args = versioned(given, false)
           const entry = entries.get(key(args))
           if (entry === undefined) return reply(getEntry.outcomes, { outcome: 'not_found' })
           const view = inChangeset(entry, args.changeset)
@@ -703,6 +747,24 @@ export function startStub(options: StubOptions): Promise<StubServer> {
               contracts: [],
               collections: site.collections.map((name) => ({
                 name,
+                ...(options.versions?.[name] === undefined
+                  ? {}
+                  : {
+                      contentVersions: {
+                        urlStrategy: 'clean',
+                        versions: options.versions[name].versions.map((version, order) => ({
+                          key: version,
+                          label: {},
+                          order,
+                          copiedFrom: null,
+                          maintenance: 'supported',
+                          visibility: 'public',
+                          indexing: 'index',
+                          state: 'ready',
+                        })),
+                        aliases: options.versions[name].aliases,
+                      },
+                    }),
                 schema: {},
                 routes: options.declared?.[name]?.routes ?? {},
                 translationGroupField: null,
@@ -736,12 +798,14 @@ export function startStub(options: StubOptions): Promise<StubServer> {
           inputSchema: listEntries.input,
           outputSchema: listEntries.output,
         },
-        guarded(listEntries.name, (args) => {
+        guarded(listEntries.name, (given) => {
+          const args = versioned(given, false)
           const matching = [...entries.values()]
             .reverse()
             .filter(
               (entry) =>
                 entry.collection === args.collection &&
+                entry.contentVersion === args.contentVersion &&
                 (args.locale === undefined || entry.locale === args.locale) &&
                 (args.status === undefined || summaryOf(entry).status === args.status) &&
                 (args.tag === undefined || (entry.tags ?? []).includes(args.tag)) &&
@@ -771,10 +835,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
           if (entry === undefined) return reply(moveEntry.outcomes, { outcome: 'not_found' })
           const from = parentSlug(entry)
           const to = args.parent === undefined ? from : args.parent
-          const above =
-            to === null
-              ? undefined
-              : entries.get(key({ collection: entry.collection, locale: entry.locale, slug: to }))
+          const above = to === null ? undefined : entries.get(key({ ...entry, slug: to }))
           if (to !== null && above === undefined) {
             return reply(moveEntry.outcomes, { outcome: 'invalid_parent', reason: 'missing' })
           }
@@ -820,7 +881,8 @@ export function startStub(options: StubOptions): Promise<StubServer> {
           inputSchema: createDraft.input,
           outputSchema: createDraft.output,
         },
-        guarded(createDraft.name, (args) => {
+        guarded(createDraft.name, (given) => {
+          const args = versioned(given, true)
           const verdict = verdictOf(args, 'write')
           if (verdict.errors.some((found) => REFUSALS.includes(found.contract))) {
             return reply(createDraft.outcomes, { outcome: 'refused', verdict })
@@ -845,11 +907,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
           }
           nextId += 1
           const parent =
-            args.parent === undefined
-              ? undefined
-              : entries.get(
-                  key({ collection: args.collection, locale: args.locale, slug: args.parent }),
-                )
+            args.parent === undefined ? undefined : entries.get(key({ ...args, slug: args.parent }))
           if (args.parent !== undefined && parent === undefined) {
             const missing = violation(
               'invalid-parent',
@@ -866,6 +924,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
           const entry: StubEntry = {
             id: `ent_${String(nextId).padStart(26, '0')}`,
             collection: args.collection,
+            ...(args.contentVersion === undefined ? {} : { contentVersion: args.contentVersion }),
             locale: args.locale,
             slug: args.slug,
             ...(parent === undefined
@@ -975,7 +1034,10 @@ export function startStub(options: StubOptions): Promise<StubServer> {
         validate.name,
         { ...describe(validate), inputSchema: validate.input, outputSchema: validate.output },
         guarded(validate.name, (args) =>
-          reply(validate.outcomes, { outcome: 'ok', verdict: verdictOf(args, 'publish') }),
+          reply(validate.outcomes, {
+            outcome: 'ok',
+            verdict: verdictOf(versioned(args, false), 'publish'),
+          }),
         ),
       ),
     )
@@ -1116,13 +1178,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
             const above =
               entry === undefined || member.action !== 'publish'
                 ? undefined
-                : entries.get(
-                    key({
-                      collection: entry.collection,
-                      locale: entry.locale,
-                      slug: parentSlug(entry) ?? '',
-                    }),
-                  )
+                : entries.get(key({ ...entry, slug: parentSlug(entry) ?? '' }))
             if (above !== undefined && above.published === null && !askedIds.has(above.id)) {
               return reply(requestReview.outcomes, { outcome: 'blocked', failedEntry: member.id })
             }

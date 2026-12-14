@@ -126,6 +126,13 @@ The `hollware` command. Boundary rules for this package:
   none: such a directory is the source, imported by collection, locale and slug. Bound by
   `tests/edited-export.test.ts` and `tests/import.test.ts`.
 
+## Content versions
+
+- `export`, `import` and `promote` work on one version of a collection with versions, named by
+  `--content-version` with that collection alone (`src/content-version.ts`); without it they list
+  the versions and stop. _export.json records the key an export read, an alias resolved; import
+  writes to it, never to an alias. Bound by `tests/content-version.test.ts` and AC-2.1-12.
+
 ## Promote
 
 - `promote` reads the source over MCP and writes the destination as drafts, matched by collection,

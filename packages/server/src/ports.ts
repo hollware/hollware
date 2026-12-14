@@ -366,6 +366,24 @@ export interface AlternatesQuery {
     | { readonly slug: string }
 }
 
+/** Pages of other versions, by where a link puts them, to find in one version. */
+export interface LinkedPagesQuery {
+  readonly collection: string
+  readonly pages: readonly {
+    readonly collection: string
+    readonly locale: string
+    readonly slugPath: string
+  }[]
+}
+
+/** A page a link names, and the path of the same page in the version asked for. */
+export interface LinkedPage {
+  readonly collection: string
+  readonly locale: string
+  readonly slugPath: string
+  readonly to: string
+}
+
 /** A published entry by its collection and the path of its slugs. */
 export interface PlacedPage {
   readonly collection: string
@@ -1033,6 +1051,8 @@ export interface ContentStore {
    * published entries of `collections` at that path or slug: the same page in other versions.
    */
   alternatesOf(site: string, query: AlternatesQuery): Promise<readonly PlacedPage[]>
+  /** The published pages of `pages` that `collection` has too, by page key and locale, with its path. */
+  linkedPages(site: string, query: LinkedPagesQuery): Promise<readonly LinkedPage[]>
   /** The entries closest to one by meaning, closest first; `[]` when it has no vectors. */
   relatedOf(site: string, entryId: string): Promise<readonly RelatedEntry[]>
   /** The entries of a translation group, one per locale, in the given view. */

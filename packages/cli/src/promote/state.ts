@@ -18,6 +18,7 @@ const promoteState = z.strictObject({
   version: z.literal(1),
   from: z.string(),
   to: z.string(),
+  contentVersion: z.string().optional(),
   cursors: z.record(z.string(), z.string()),
   entries: z.record(z.string(), promotedEntry),
   reviews: z.array(z.string()),
@@ -26,22 +27,37 @@ const promoteState = z.strictObject({
 export type PromotedEntry = z.output<typeof promotedEntry>
 export type PromoteState = z.output<typeof promoteState>
 
-export function emptyState(from: URL, to: URL): PromoteState {
-  return { version: 1, from: from.origin, to: to.origin, cursors: {}, entries: {}, reviews: [] }
+export function emptyState(from: URL, to: URL, contentVersion: string | undefined): PromoteState {
+  return {
+    version: 1,
+    from: from.origin,
+    to: to.origin,
+    ...(contentVersion === undefined ? {} : { contentVersion }),
+    cursors: {},
+    entries: {},
+    reviews: [],
+  }
 }
 
-export function defaultStatePath(from: URL, to: URL): string {
-  const host = (url: URL) => url.host.replace(/[^A-Za-z0-9.-]/g, '_')
-  return join('.hollware', `promote-${host(from)}-${host(to)}.json`)
+export function defaultStatePath(from: URL, to: URL, contentVersion: string | undefined): string {
+  const safe = (text: string) => text.replace(/[^A-Za-z0-9.-]/g, '_')
+  const suffix = contentVersion === undefined ? '' : `-${safe(contentVersion)}`
+  return join('.hollware', `promote-${safe(from.host)}-${safe(to.host)}${suffix}.json`)
 }
 
-export function readState(path: string, shown: string, from: URL, to: URL): PromoteState {
+export function readState(
+  path: string,
+  shown: string,
+  from: URL,
+  to: URL,
+  contentVersion: string | undefined,
+): PromoteState {
   let text: string
   try {
     text = readFileSync(path, 'utf8')
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      return emptyState(from, to)
+      return emptyState(from, to, contentVersion)
     }
     throw new CliError(
       `could not read the state ${printable(shown)}: ${error instanceof Error ? error.message : String(error)}`,
@@ -62,6 +78,13 @@ export function readState(path: string, shown: string, from: URL, to: URL): Prom
   if (state.data.from !== from.origin || state.data.to !== to.origin) {
     throw new CliError(
       `the state ${printable(shown)} is of ${printable(state.data.from)} to ${printable(state.data.to)}, not of ${from.origin} to ${to.origin}: give each pair of instances its own --state.`,
+    )
+  }
+  if (state.data.contentVersion !== contentVersion) {
+    const of = (key: string | undefined) =>
+      key === undefined ? 'no version' : `the version ${printable(key)}`
+    throw new CliError(
+      `the state ${printable(shown)} is of ${of(state.data.contentVersion)}, not of ${of(contentVersion)}: give each version its own --state.`,
     )
   }
   return state.data
