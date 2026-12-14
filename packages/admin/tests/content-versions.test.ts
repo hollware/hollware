@@ -5,6 +5,8 @@ import {
   comparable,
   deletable,
   familyOf,
+  portCounts,
+  portTargets,
   redirectTargets,
   restorable,
   versionEntryPath,
@@ -60,6 +62,50 @@ describe('the versions of a collection in the admin', () => {
 
   it('offer to restore the ready versions that are not archived', () => {
     expect(restorable(versionRows(VERSIONS, 'docs'))).toEqual(['1.x', '2.x', '3.x', '4.x'])
+  })
+
+  it('carry a change to the other ready versions that are not archived', () => {
+    expect(portTargets(versionRows(VERSIONS, 'docs'), '2.x')).toEqual(['1.x', '3.x', '4.x'])
+  })
+
+  it('count what a port carried, what waits and the versions it skipped', () => {
+    const entry = {
+      id: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+      collection: 'docs',
+      locale: 'en',
+      slug: 'guide',
+      parent: null,
+      slugPath: 'guide',
+      position: null,
+      translationGroup: null,
+      status: 'published' as const,
+      version: 2,
+      frontmatter: {},
+      tags: [],
+      hasUnpublishedChanges: true,
+      publishedAt: null,
+      scheduledAt: null,
+      deletedAt: null,
+      updatedAt: '2026-12-14T12:00:00.000Z',
+    }
+
+    expect(
+      portCounts({
+        outcome: 'ported',
+        ported: [entry, entry],
+        conflicts: [{ entry, conflicts: [] }],
+        unchanged: [],
+        missing: ['1.x'],
+        archived: ['0.x'],
+      }),
+    ).toEqual({ ported: 2, waiting: 1, unchanged: 0, missing: ['1.x'], archived: ['0.x'] })
+    expect(portCounts({ outcome: 'not_found' })).toEqual({
+      ported: 0,
+      waiting: 0,
+      unchanged: 0,
+      missing: [],
+      archived: [],
+    })
   })
 
   it('compare the ready versions, and link each page to its entry in its version', () => {

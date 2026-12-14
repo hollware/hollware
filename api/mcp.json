@@ -222,7 +222,7 @@
             "type": "object"
           },
           "failedEntry": {
-            "description": "With blocked: the entry whose contracts fail.",
+            "description": "With blocked: the entry whose contracts fail; with unresolved, one with a port that waits.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
           },
@@ -258,7 +258,8 @@
               "void",
               "blocked",
               "conflict",
-              "taken"
+              "taken",
+              "unresolved"
             ],
             "type": "string"
           },
@@ -5713,7 +5714,7 @@
                     "description": "One unit that does not merge on its own.",
                     "properties": {
                       "base": {
-                        "description": "What the site published when the ChangeSet took the entry: a value, the Markdown of a section (null when it had none), the ids of the sections in order, or the place. Absent for a field it did not have."
+                        "description": "What the site published when the ChangeSet took the entry, or for a port the revision before the change: a value, the Markdown of a section (null when it had none), the ids of the sections in order, or the place. Absent for a field it did not have."
                       },
                       "field": {
                         "description": "With field, its name; with dependency, the field that names the entry, or null.",
@@ -5772,7 +5773,7 @@
                         "type": "object"
                       },
                       "theirs": {
-                        "description": "The same, as the site publishes it now."
+                        "description": "The same, as the site publishes it now, or for a port as the change made it."
                       }
                     },
                     "required": ["kind"],
@@ -5948,6 +5949,110 @@
                 "movedFrom": {
                   "description": "With moved: the path the site has it at now.",
                   "type": ["string", "null"]
+                },
+                "port": {
+                  "additionalProperties": false,
+                  "description": "A change port_change carried here that waits: the revision it came from and the units that keep it from merging. resolve_item settles them; until then the ChangeSet is neither reviewed nor activated.",
+                  "properties": {
+                    "conflicts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "description": "One unit that does not merge on its own.",
+                        "properties": {
+                          "base": {
+                            "description": "What the site published when the ChangeSet took the entry, or for a port the revision before the change: a value, the Markdown of a section (null when it had none), the ids of the sections in order, or the place. Absent for a field it did not have."
+                          },
+                          "field": {
+                            "description": "With field, its name; with dependency, the field that names the entry, or null.",
+                            "type": ["string", "null"]
+                          },
+                          "id": {
+                            "description": "With section, its id; with dependency, the id to name it by in resolve_item.",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "description": "field: a field of the frontmatter; section: a section of the body; order: the order of the sections; place: the slug and parent of the entry; dependency: a link or reference to an entry the site moved or took off since.",
+                            "enum": ["field", "section", "order", "place", "dependency"],
+                            "type": "string"
+                          },
+                          "ours": {
+                            "description": "The same, as the ChangeSet has it."
+                          },
+                          "path": {
+                            "description": "With dependency and moved: the path the entry has now.",
+                            "type": ["string", "null"]
+                          },
+                          "reason": {
+                            "description": "With dependency: whether the entry it names moved or was taken off the site.",
+                            "enum": ["moved", "unpublished"],
+                            "type": "string"
+                          },
+                          "section": {
+                            "description": "With dependency: the section whose link names the entry, or null.",
+                            "type": ["string", "null"]
+                          },
+                          "target": {
+                            "additionalProperties": false,
+                            "description": "With dependency: the entry it names.",
+                            "properties": {
+                              "collection": {
+                                "description": "A collection of the site, as describe_site lists it.",
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "contentVersion": {
+                                "type": "string"
+                              },
+                              "locale": {
+                                "description": "A locale of the site, as describe_site lists it.",
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "slug": {
+                                "description": "The entry's path segment: lowercase letters and digits joined by hyphens, such as edge-caching-guide.",
+                                "maxLength": 200,
+                                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                                "type": "string"
+                              }
+                            },
+                            "required": ["collection", "locale", "slug"],
+                            "type": "object"
+                          },
+                          "theirs": {
+                            "description": "The same, as the site publishes it now, or for a port as the change made it."
+                          }
+                        },
+                        "required": ["kind"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "from": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "collection": {
+                          "type": "string"
+                        },
+                        "contentVersion": {
+                          "type": "string"
+                        },
+                        "entry": {
+                          "description": "The id of an entry (ent_…), as the other operations return it.",
+                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "revision": {
+                          "description": "The id of a revision (rev_…).",
+                          "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["entry", "revision", "collection"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["from", "conflicts"],
+                  "type": "object"
                 },
                 "proposed": {
                   "description": "With item: the Markdown the ChangeSet gives it, or null when it keeps its own.",
@@ -12634,6 +12739,724 @@
       "title": "Move a section"
     },
     {
+      "effect": "edit",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "description": "The open ChangeSet that takes the change.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision whose change is carried, as list_revisions or get_entry gives it.",
+            "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "to": {
+            "description": "The keys of the versions to carry it to, as describe_site lists them.",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": ["revision", "to", "changeset"],
+        "type": "object"
+      },
+      "name": "port_change",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "description": "The archived versions, by key: they take no change.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "changeset": {
+            "additionalProperties": false,
+            "properties": {
+              "abandonedAt": {
+                "type": ["string", "null"]
+              },
+              "activatedAt": {
+                "description": "When it went live, or null.",
+                "type": ["string", "null"]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "createdBy": {
+                "description": "The user who opened it, or whose token or app their agent used.",
+                "type": "string"
+              },
+              "generation": {
+                "description": "Its generation: 0 when opened, and one more with each change made in it.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "releaseId": {
+                "description": "The release it went live as, or null.",
+                "type": ["string", "null"]
+              },
+              "status": {
+                "description": "open while it takes changes; abandoned once someone dropped it, and nothing of it reached the site; activated once it went live.",
+                "enum": ["open", "abandoned", "activated"],
+                "type": "string"
+              },
+              "title": {
+                "description": "What it is for, as whoever opened it said.",
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "status",
+              "createdBy",
+              "createdAt",
+              "updatedAt",
+              "abandonedAt",
+              "activatedAt",
+              "releaseId",
+              "generation"
+            ],
+            "type": "object"
+          },
+          "conflicts": {
+            "description": "The pages where the change waits, each with the units to settle.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "conflicts": {
+                  "items": {
+                    "additionalProperties": false,
+                    "description": "One unit that does not merge on its own.",
+                    "properties": {
+                      "base": {
+                        "description": "What the site published when the ChangeSet took the entry, or for a port the revision before the change: a value, the Markdown of a section (null when it had none), the ids of the sections in order, or the place. Absent for a field it did not have."
+                      },
+                      "field": {
+                        "description": "With field, its name; with dependency, the field that names the entry, or null.",
+                        "type": ["string", "null"]
+                      },
+                      "id": {
+                        "description": "With section, its id; with dependency, the id to name it by in resolve_item.",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "field: a field of the frontmatter; section: a section of the body; order: the order of the sections; place: the slug and parent of the entry; dependency: a link or reference to an entry the site moved or took off since.",
+                        "enum": ["field", "section", "order", "place", "dependency"],
+                        "type": "string"
+                      },
+                      "ours": {
+                        "description": "The same, as the ChangeSet has it."
+                      },
+                      "path": {
+                        "description": "With dependency and moved: the path the entry has now.",
+                        "type": ["string", "null"]
+                      },
+                      "reason": {
+                        "description": "With dependency: whether the entry it names moved or was taken off the site.",
+                        "enum": ["moved", "unpublished"],
+                        "type": "string"
+                      },
+                      "section": {
+                        "description": "With dependency: the section whose link names the entry, or null.",
+                        "type": ["string", "null"]
+                      },
+                      "target": {
+                        "additionalProperties": false,
+                        "description": "With dependency: the entry it names.",
+                        "properties": {
+                          "collection": {
+                            "description": "A collection of the site, as describe_site lists it.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "contentVersion": {
+                            "type": "string"
+                          },
+                          "locale": {
+                            "description": "A locale of the site, as describe_site lists it.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "slug": {
+                            "description": "The entry's path segment: lowercase letters and digits joined by hyphens, such as edge-caching-guide.",
+                            "maxLength": 200,
+                            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["collection", "locale", "slug"],
+                        "type": "object"
+                      },
+                      "theirs": {
+                        "description": "The same, as the site publishes it now, or for a port as the change made it."
+                      }
+                    },
+                    "required": ["kind"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "entry": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "contentVersion": {
+                      "type": "string"
+                    },
+                    "deletedAt": {
+                      "description": "When the entry went to the trash, or null for one that is not in the trash.",
+                      "type": ["string", "null"]
+                    },
+                    "frontmatter": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "hasUnpublishedChanges": {
+                      "description": "Whether the latest revision differs from the published one.",
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "images": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "alt": {
+                            "description": "What the image shows, as it was uploaded; absent from a Hollware before 1.0.0-rc.5.",
+                            "type": "string"
+                          },
+                          "height": {
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "srcset": {
+                            "type": ["string", "null"]
+                          },
+                          "width": {
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["width", "height", "srcset"],
+                        "type": "object"
+                      },
+                      "description": "Where asset: references are read as URLs (a site over RPC or the read API, or the published view): the images its frontmatter names, by URL, with their size and srcset, to lay out a cover. Absent when it names none.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "locale": {
+                      "type": "string"
+                    },
+                    "parent": {
+                      "description": "In a nested collection, the slug of its parent; null for an entry at the root.",
+                      "type": ["string", "null"]
+                    },
+                    "path": {
+                      "description": "Where reads give it: its public path by the collection's route in its locale (the slugs of its ancestors and its own in place of :slug, or the fixed path of a singleton), for a sitemap or hreflang links; null when the collection has no route for its locale.",
+                      "type": ["string", "null"]
+                    },
+                    "position": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "In a nested collection, its place among its siblings, from 0; null in a flat one."
+                    },
+                    "publishedAt": {
+                      "description": "When the entry was first published, or null.",
+                      "type": ["string", "null"]
+                    },
+                    "scheduledAt": {
+                      "description": "When a scheduled entry will be published, or null for one that is not scheduled.",
+                      "type": ["string", "null"]
+                    },
+                    "slug": {
+                      "type": "string"
+                    },
+                    "slugPath": {
+                      "description": "The slugs of its ancestors and its own, joined by /: what takes the place of :slug in the collection's route. Its slug alone in a flat collection.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": ["draft", "scheduled", "published"],
+                      "type": "string"
+                    },
+                    "tags": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "translationGroup": {
+                      "type": ["string", "null"]
+                    },
+                    "translationOutdated": {
+                      "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "collection",
+                    "locale",
+                    "slug",
+                    "parent",
+                    "slugPath",
+                    "position",
+                    "translationGroup",
+                    "status",
+                    "version",
+                    "frontmatter",
+                    "tags",
+                    "hasUnpublishedChanges",
+                    "publishedAt",
+                    "scheduledAt",
+                    "deletedAt",
+                    "updatedAt"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": ["entry", "conflicts"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "missing": {
+            "description": "The versions without the page, by key.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "enum": ["ported", "unchanged", "not_found", "not_open", "conflict"],
+            "type": "string"
+          },
+          "ported": {
+            "description": "The pages the change merged into, as the ChangeSet has them now.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "contentVersion": {
+                  "type": "string"
+                },
+                "deletedAt": {
+                  "description": "When the entry went to the trash, or null for one that is not in the trash.",
+                  "type": ["string", "null"]
+                },
+                "frontmatter": {
+                  "additionalProperties": {},
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "hasUnpublishedChanges": {
+                  "description": "Whether the latest revision differs from the published one.",
+                  "type": "boolean"
+                },
+                "id": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "images": {
+                  "additionalProperties": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "alt": {
+                        "description": "What the image shows, as it was uploaded; absent from a Hollware before 1.0.0-rc.5.",
+                        "type": "string"
+                      },
+                      "height": {
+                        "anyOf": [
+                          {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "srcset": {
+                        "type": ["string", "null"]
+                      },
+                      "width": {
+                        "anyOf": [
+                          {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["width", "height", "srcset"],
+                    "type": "object"
+                  },
+                  "description": "Where asset: references are read as URLs (a site over RPC or the read API, or the published view): the images its frontmatter names, by URL, with their size and srcset, to lay out a cover. Absent when it names none.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "locale": {
+                  "type": "string"
+                },
+                "parent": {
+                  "description": "In a nested collection, the slug of its parent; null for an entry at the root.",
+                  "type": ["string", "null"]
+                },
+                "path": {
+                  "description": "Where reads give it: its public path by the collection's route in its locale (the slugs of its ancestors and its own in place of :slug, or the fixed path of a singleton), for a sitemap or hreflang links; null when the collection has no route for its locale.",
+                  "type": ["string", "null"]
+                },
+                "position": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "In a nested collection, its place among its siblings, from 0; null in a flat one."
+                },
+                "publishedAt": {
+                  "description": "When the entry was first published, or null.",
+                  "type": ["string", "null"]
+                },
+                "scheduledAt": {
+                  "description": "When a scheduled entry will be published, or null for one that is not scheduled.",
+                  "type": ["string", "null"]
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "slugPath": {
+                  "description": "The slugs of its ancestors and its own, joined by /: what takes the place of :slug in the collection's route. Its slug alone in a flat collection.",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": ["draft", "scheduled", "published"],
+                  "type": "string"
+                },
+                "tags": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "translationGroup": {
+                  "type": ["string", "null"]
+                },
+                "translationOutdated": {
+                  "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                  "type": "boolean"
+                },
+                "updatedAt": {
+                  "type": "string"
+                },
+                "version": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "collection",
+                "locale",
+                "slug",
+                "parent",
+                "slugPath",
+                "position",
+                "translationGroup",
+                "status",
+                "version",
+                "frontmatter",
+                "tags",
+                "hasUnpublishedChanges",
+                "publishedAt",
+                "scheduledAt",
+                "deletedAt",
+                "updatedAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "unchanged": {
+            "description": "The pages that have the change already: nothing is written for them.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "contentVersion": {
+                  "type": "string"
+                },
+                "deletedAt": {
+                  "description": "When the entry went to the trash, or null for one that is not in the trash.",
+                  "type": ["string", "null"]
+                },
+                "frontmatter": {
+                  "additionalProperties": {},
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "hasUnpublishedChanges": {
+                  "description": "Whether the latest revision differs from the published one.",
+                  "type": "boolean"
+                },
+                "id": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "images": {
+                  "additionalProperties": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "alt": {
+                        "description": "What the image shows, as it was uploaded; absent from a Hollware before 1.0.0-rc.5.",
+                        "type": "string"
+                      },
+                      "height": {
+                        "anyOf": [
+                          {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "srcset": {
+                        "type": ["string", "null"]
+                      },
+                      "width": {
+                        "anyOf": [
+                          {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["width", "height", "srcset"],
+                    "type": "object"
+                  },
+                  "description": "Where asset: references are read as URLs (a site over RPC or the read API, or the published view): the images its frontmatter names, by URL, with their size and srcset, to lay out a cover. Absent when it names none.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "locale": {
+                  "type": "string"
+                },
+                "parent": {
+                  "description": "In a nested collection, the slug of its parent; null for an entry at the root.",
+                  "type": ["string", "null"]
+                },
+                "path": {
+                  "description": "Where reads give it: its public path by the collection's route in its locale (the slugs of its ancestors and its own in place of :slug, or the fixed path of a singleton), for a sitemap or hreflang links; null when the collection has no route for its locale.",
+                  "type": ["string", "null"]
+                },
+                "position": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "In a nested collection, its place among its siblings, from 0; null in a flat one."
+                },
+                "publishedAt": {
+                  "description": "When the entry was first published, or null.",
+                  "type": ["string", "null"]
+                },
+                "scheduledAt": {
+                  "description": "When a scheduled entry will be published, or null for one that is not scheduled.",
+                  "type": ["string", "null"]
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "slugPath": {
+                  "description": "The slugs of its ancestors and its own, joined by /: what takes the place of :slug in the collection's route. Its slug alone in a flat collection.",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": ["draft", "scheduled", "published"],
+                  "type": "string"
+                },
+                "tags": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "translationGroup": {
+                  "type": ["string", "null"]
+                },
+                "translationOutdated": {
+                  "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                  "type": "boolean"
+                },
+                "updatedAt": {
+                  "type": "string"
+                },
+                "version": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "collection",
+                "locale",
+                "slug",
+                "parent",
+                "slugPath",
+                "position",
+                "translationGroup",
+                "status",
+                "version",
+                "frontmatter",
+                "tags",
+                "hasUnpublishedChanges",
+                "publishedAt",
+                "scheduledAt",
+                "deletedAt",
+                "updatedAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:write"],
+      "title": "Port a change to other versions"
+    },
+    {
       "effect": "write",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -13415,7 +14238,7 @@
                     "description": "One unit that does not merge on its own.",
                     "properties": {
                       "base": {
-                        "description": "What the site published when the ChangeSet took the entry: a value, the Markdown of a section (null when it had none), the ids of the sections in order, or the place. Absent for a field it did not have."
+                        "description": "What the site published when the ChangeSet took the entry, or for a port the revision before the change: a value, the Markdown of a section (null when it had none), the ids of the sections in order, or the place. Absent for a field it did not have."
                       },
                       "field": {
                         "description": "With field, its name; with dependency, the field that names the entry, or null.",
@@ -13474,7 +14297,7 @@
                         "type": "object"
                       },
                       "theirs": {
-                        "description": "The same, as the site publishes it now."
+                        "description": "The same, as the site publishes it now, or for a port as the change made it."
                       }
                     },
                     "required": ["kind"],
@@ -14351,12 +15174,19 @@
             "type": "object"
           },
           "failedEntry": {
-            "description": "The entry that kept the review from being asked: blocked, stale, missing, not published, in another pending review, or with a warning to acknowledge.",
+            "description": "The entry that kept the review from being asked: blocked, stale, missing, not published, in another pending review, with a warning to acknowledge, or with a port that waits (unresolved).",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
           },
           "outcome": {
-            "enum": ["pending_review", "blocked", "needs_acknowledgement", "conflict", "not_found"],
+            "enum": [
+              "pending_review",
+              "blocked",
+              "needs_acknowledgement",
+              "conflict",
+              "not_found",
+              "unresolved"
+            ],
             "type": "string"
           },
           "receipt": {
@@ -14616,7 +15446,7 @@
                   "type": ["string", "null"]
                 },
                 "take": {
-                  "description": "ours keeps what the ChangeSet has, theirs takes what the site publishes now. A dependency takes ours only: the link or reference stays as it is.",
+                  "description": "ours keeps what the ChangeSet has, theirs takes what the site publishes now, or for a port the change carried. A dependency takes ours only: the link or reference stays as it is.",
                   "enum": ["ours", "theirs"],
                   "type": "string"
                 },
@@ -14705,7 +15535,7 @@
               "description": "One unit that does not merge on its own.",
               "properties": {
                 "base": {
-                  "description": "What the site published when the ChangeSet took the entry: a value, the Markdown of a section (null when it had none), the ids of the sections in order, or the place. Absent for a field it did not have."
+                  "description": "What the site published when the ChangeSet took the entry, or for a port the revision before the change: a value, the Markdown of a section (null when it had none), the ids of the sections in order, or the place. Absent for a field it did not have."
                 },
                 "field": {
                   "description": "With field, its name; with dependency, the field that names the entry, or null.",
@@ -14764,7 +15594,7 @@
                   "type": "object"
                 },
                 "theirs": {
-                  "description": "The same, as the site publishes it now."
+                  "description": "The same, as the site publishes it now, or for a port as the change made it."
                 }
               },
               "required": ["kind"],

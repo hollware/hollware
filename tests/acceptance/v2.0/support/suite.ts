@@ -595,6 +595,9 @@ export function changesetSuite(): void {
         (await call('restore_entry', { id: live.id }))[0],
         (await call('preview_entry', { id: live.id }))[0],
         (await call('preview_changeset', { id: own }))[0],
+        (
+          await call('port_change', { revision: publishedRevision, to: ['1.x'], changeset: own })
+        )[0],
       )
       const [uploaded, asset] = await call('upload_asset', {
         filename: 'notes.pdf',
@@ -638,6 +641,7 @@ export function changesetSuite(): void {
         'not_trashed',
         'ok',
         'ok',
+        'invalid_input',
         'created',
         'insufficient_scope',
         'unchanged',

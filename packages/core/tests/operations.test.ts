@@ -17,7 +17,7 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the sixty-seven operations, sorted by name, as tools/list shows them', () => {
+  it('are the sixty-eight operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
@@ -61,6 +61,7 @@ describe('operation specs', () => {
       'make_webhook_secret',
       'move_entry',
       'move_section',
+      'port_change',
       'preview_changeset',
       'preview_entry',
       'publish',
@@ -353,6 +354,12 @@ describe('operation specs', () => {
         outcomes: ['rebased', 'unchanged', 'conflicts', 'not_found', 'not_open', 'conflict'],
         errors: ['conflicts', 'not_found', 'not_open', 'conflict'],
       },
+      port_change: {
+        effect: 'edit',
+        scopes: ['content:write'],
+        outcomes: ['ported', 'unchanged', 'not_found', 'not_open', 'conflict'],
+        errors: ['not_found', 'not_open', 'conflict'],
+      },
       resolve_item: {
         effect: 'edit',
         scopes: ['content:write'],
@@ -379,8 +386,18 @@ describe('operation specs', () => {
           'blocked',
           'conflict',
           'taken',
+          'unresolved',
         ],
-        errors: ['not_found', 'not_open', 'not_approved', 'void', 'blocked', 'conflict', 'taken'],
+        errors: [
+          'not_found',
+          'not_open',
+          'not_approved',
+          'void',
+          'blocked',
+          'conflict',
+          'taken',
+          'unresolved',
+        ],
       },
       list_revisions: {
         effect: 'read',
@@ -435,8 +452,15 @@ describe('operation specs', () => {
       request_review: {
         effect: 'write',
         scopes: ['content:write'],
-        outcomes: ['pending_review', 'blocked', 'needs_acknowledgement', 'conflict', 'not_found'],
-        errors: ['blocked', 'conflict', 'not_found'],
+        outcomes: [
+          'pending_review',
+          'blocked',
+          'needs_acknowledgement',
+          'conflict',
+          'not_found',
+          'unresolved',
+        ],
+        errors: ['blocked', 'conflict', 'not_found', 'unresolved'],
       },
       restore_entry: {
         effect: 'write',
@@ -551,7 +575,7 @@ describe('operation specs', () => {
         operation.effect !== 'read',
       ]),
     )
-    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(43)
+    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(44)
   })
 
   it('take an idempotencyKey of 1 to 128 characters', () => {

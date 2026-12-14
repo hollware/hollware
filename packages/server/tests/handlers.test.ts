@@ -8,6 +8,7 @@ const handlers: Handlers = {
   activate_changeset: notYet,
   rebase_changeset: notYet,
   resolve_item: notYet,
+  port_change: notYet,
   get_release: notYet,
   get_operation: notYet,
   list_operations: notYet,

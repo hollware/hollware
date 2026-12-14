@@ -3,6 +3,7 @@ import { useToast } from '@nuxt/ui/composables'
 import { useInfiniteQuery, useQuery } from '@pinia/colada'
 import { computed, ref, watch } from 'vue'
 import DiffView from './DiffView.vue'
+import PortChange from './PortChange.vue'
 import { ApiError, type Output } from '../lib/api.ts'
 import { formatDateTime, formatNumber, useMessages } from '../i18n/index.ts'
 import { operation } from '../lib/queries.ts'
@@ -16,6 +17,9 @@ const props = defineProps<{
   latest: string
   dirty: boolean
   split: number
+  collection: string
+  contentVersion: string | null
+  title: string
 }>()
 const emit = defineEmits<{ restored: []; conflict: [] }>()
 
@@ -177,6 +181,13 @@ function author(revision: Revision): string {
             :modified="latest"
             :original-label="m.history.thisRevision"
             :modified-label="m.history.latestRevision"
+          />
+          <PortChange
+            v-if="chosen !== null && contentVersion !== null"
+            :revision="chosen.id"
+            :collection="collection"
+            :content-version="contentVersion"
+            :title="title"
           />
         </div>
       </template>

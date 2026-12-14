@@ -10,9 +10,9 @@ import {
   type ResolvedCollection,
 } from '@hollware/core'
 import type * as z from 'zod'
-import type { ChangesetEntryView, RebaseItem } from '../ports.ts'
+import type { ChangesetEntryView, NewRevision, RebaseItem } from '../ports.ts'
 import { actorOf } from './actor.ts'
-import { entrySummary, verdictView } from './answers.ts'
+import { verdictView } from './answers.ts'
 import { generationOf } from './changesets.ts'
 import { collectionOfEntry } from './collections.ts'
 import { dependenciesOf } from './dependencies.ts'
@@ -20,9 +20,9 @@ import { formatFor, judge, revisionOf, translationGroupOf } from './draft.ts'
 import { firstSections, sectionsFor, storedOf } from './sections.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
-type Resolution = z.output<OperationByName<'resolve_item'>['input']>['resolutions'][number]
+export type Resolution = z.output<OperationByName<'resolve_item'>['input']>['resolutions'][number]
 
-interface Choices {
+export interface Choices {
   readonly merge: readonly MergeResolution[]
   readonly kept: ReadonlySet<string>
 }
@@ -38,9 +38,9 @@ type Plan =
       } | null
     }
 
-const NO_CHOICES: Choices = { merge: [], kept: new Set() }
+export const NO_CHOICES: Choices = { merge: [], kept: new Set() }
 
-function placeAt(slugPath: string): EntryPlace {
+export function placeAt(slugPath: string): EntryPlace {
   const slugs = slugPath.split('/')
   return { slug: slugs.at(-1) ?? slugPath, parent: slugs.at(-2) ?? null, position: null }
 }
@@ -53,7 +53,7 @@ function placeOnly(place: EntryPlace): MergeSide {
   return { markdown: '', frontmatter: {}, sections: [], place }
 }
 
-interface Side {
+export interface Side {
   readonly id: string
   readonly markdown: string
   readonly frontmatter: Readonly<Record<string, unknown>>
@@ -74,7 +74,7 @@ async function published(
   )
 }
 
-async function sideOf(
+export async function sideOf(
   context: OperationContext,
   collection: ResolvedCollection,
   entryId: string,
@@ -103,6 +103,94 @@ function unprocessable(entryId: string): HollwareError {
     `The merged Markdown of the entry ${entryId} is no file Hollware can store.`,
     'Give the sections and fields of resolve_item a Markdown and values that parse, or write the entry again with update_draft in the ChangeSet.',
   )
+}
+
+export interface MergeSides {
+  readonly collection: ResolvedCollection
+  readonly entry: ChangesetEntryView['entry']
+  readonly base: MergeSide
+  readonly ours: MergeSide
+  readonly theirs: MergeSide
+  readonly prior: Side
+}
+
+type Merged =
+  | { readonly ok: false; readonly conflicts: readonly MergeConflict[] }
+  | {
+      readonly ok: true
+      readonly place: EntryPlace
+      readonly markdown: string
+      readonly translationGroup: string | null
+      readonly revision: NewRevision
+      readonly verdict: ReturnType<typeof verdictView>
+    }
+
+export async function planMerge(
+  context: OperationContext,
+  changeset: string,
+  sides: MergeSides,
+  choices: Choices = NO_CHOICES,
+): Promise<Merged> {
+  const { collection, entry } = sides
+  const merged = mergeEntry({
+    base: sides.base,
+    ours: sides.ours,
+    theirs: sides.theirs,
+    fields: collection.fields,
+    resolutions: choices.merge,
+  })
+  if (!merged.ok) return { ok: false, conflicts: merged.conflicts }
+  const { markdown, processed } = await formatFor(context.site, collection, merged.markdown)
+  if (!processed.ok) throw unprocessable(entry.id)
+  const dependencies = (
+    await dependenciesOf(context, {
+      changeset,
+      collection,
+      entry,
+      frontmatter: processed.value.frontmatter,
+      sections: merged.sections,
+      processed: processed.value,
+    })
+  ).filter((conflict) => !choices.kept.has(conflict.id))
+  if (dependencies.length > 0) return { ok: false, conflicts: dependencies }
+  const verdict = await judge(
+    context,
+    collection,
+    { locale: entry.locale, slug: entry.slug, entryId: entry.id },
+    processed.value,
+    'write',
+    context.store.lookup(context.site.key, changeset),
+  )
+  const next = await hashedSections(markdown, processed.value, collection.body.split)
+  const sections =
+    next.length === merged.sections.length
+      ? storedOf(
+          next,
+          merged.sections.map((section) => section.id),
+        )
+      : (
+          await sectionsFor(context, {
+            collection,
+            markdown,
+            processed: processed.value,
+            prior: { ...sides.prior, entryId: entry.id },
+          })
+        ).sections
+  return {
+    ok: true,
+    place: merged.place,
+    markdown,
+    translationGroup: translationGroupOf(collection, processed.value.frontmatter),
+    revision: await revisionOf({
+      markdown,
+      processed: processed.value,
+      collection,
+      verdict,
+      actor: actorOf(context),
+      sections,
+    }),
+    verdict: verdictView(verdict),
+  }
 }
 
 export async function planItem(
@@ -134,82 +222,45 @@ export async function planItem(
   }
   const collection = collectionOfEntry(context.site, view.entry)
   const id = view.entry.id
-  const merged = mergeEntry({
-    base: await sideOf(
-      context,
-      collection,
-      id,
-      await published(context, id, view.baseRevision),
-      places.base,
-    ),
-    ours: await sideOf(context, collection, id, view.revision, places.ours),
-    theirs: await sideOf(
-      context,
-      collection,
-      id,
-      await published(context, id, theirs),
-      places.theirs,
-    ),
-    fields: collection.fields,
-    resolutions: choices.merge,
-  })
-  if (!merged.ok) return { ok: false, conflicts: merged.conflicts }
-  const { markdown, processed } = await formatFor(context.site, collection, merged.markdown)
-  if (!processed.ok) throw unprocessable(view.entry.id)
-  const dependencies = (
-    await dependenciesOf(context, {
-      changeset,
+  const merged = await planMerge(
+    context,
+    changeset,
+    {
       collection,
       entry: view.entry,
-      frontmatter: processed.value.frontmatter,
-      sections: merged.sections,
-      processed: processed.value,
-    })
-  ).filter((conflict) => !choices.kept.has(conflict.id))
-  if (dependencies.length > 0) return { ok: false, conflicts: dependencies }
-  const verdict = await judge(
-    context,
-    collection,
-    { locale: view.entry.locale, slug: view.entry.slug, entryId: view.entry.id },
-    processed.value,
-    'write',
-    context.store.lookup(site, changeset),
+      base: await sideOf(
+        context,
+        collection,
+        id,
+        await published(context, id, view.baseRevision),
+        places.base,
+      ),
+      ours: await sideOf(context, collection, id, view.revision, places.ours),
+      theirs: await sideOf(
+        context,
+        collection,
+        id,
+        await published(context, id, theirs),
+        places.theirs,
+      ),
+      prior: view.revision,
+    },
+    choices,
   )
-  const next = await hashedSections(markdown, processed.value, collection.body.split)
-  const sections =
-    next.length === merged.sections.length
-      ? storedOf(
-          next,
-          merged.sections.map((section) => section.id),
-        )
-      : (
-          await sectionsFor(context, {
-            collection,
-            markdown,
-            processed: processed.value,
-            prior: view.revision,
-          })
-        ).sections
+  if (!merged.ok) return merged
   return {
     ok: true,
     item: {
       ...base,
       dropMove: dropsMove(view, merged.place, places.theirs),
-      translationGroup: translationGroupOf(collection, processed.value.frontmatter),
-      revision: await revisionOf({
-        markdown,
-        processed: processed.value,
-        collection,
-        verdict,
-        actor: actorOf(context),
-        sections,
-      }),
+      translationGroup: merged.translationGroup,
+      revision: merged.revision,
     },
-    written: { markdown, verdict: verdictView(verdict) },
+    written: { markdown: merged.markdown, verdict: merged.verdict },
   }
 }
 
-function tooLarge(entryId: string, bytes: number, limit: number): HollwareError {
+export function tooLarge(entryId: string, bytes: number, limit: number): HollwareError {
   return new HollwareError(
     'invalid_input',
     `The merged revision of the entry ${entryId} is ${bytes} bytes, over the limit of ${limit} bytes.`,
@@ -256,7 +307,7 @@ function invalid(resolution: Resolution, needs: string): HollwareError {
   )
 }
 
-function choicesOf(resolutions: readonly Resolution[]): Choices {
+export function choicesOf(resolutions: readonly Resolution[]): Choices {
   const merge: MergeResolution[] = []
   const kept = new Set<string>()
   for (const resolution of resolutions) {
@@ -284,35 +335,4 @@ function choicesOf(resolutions: readonly Resolution[]): Choices {
     }
   }
   return { merge, kept }
-}
-
-export const resolveItem: OperationHandler<'resolve_item'> = async (input, context) => {
-  const choices = choicesOf(input.resolutions)
-  const site = context.site.key
-  const generation = await generationOf(context, input.id)
-  if (generation === null) return { outcome: 'not_found' }
-  const { changeset } = generation
-  if (changeset.status !== 'open') return { outcome: 'not_open', changeset }
-  if (changeset.generation !== input.generation) return { outcome: 'conflict', changeset }
-  const view = generation.items.find((item) => item.entry.id === input.item)
-  if (view === undefined) return { outcome: 'not_found', changeset }
-  const plan = await planItem(context, input.id, view, choices)
-  if (plan === null) return { outcome: 'unchanged', changeset }
-  if (!plan.ok) return { outcome: 'unresolved', changeset, conflicts: [...plan.conflicts] }
-  const written = await context.store.rebaseIn(site, input.id, {
-    generation: changeset.generation,
-    items: [plan.item],
-  })
-  if (written.outcome === 'too_large') {
-    throw tooLarge(written.entryId, written.bytes, written.limit)
-  }
-  if (written.outcome !== 'rebased') return { outcome: written.outcome, changeset }
-  const after = await context.store.findChangeset(site, input.id)
-  const now = await context.store.findEntryByIdIn(site, input.id, input.item)
-  return {
-    outcome: 'resolved',
-    changeset: after ?? changeset,
-    ...(now === null ? {} : { entry: entrySummary(now) }),
-    ...(plan.written === null ? {} : plan.written),
-  }
 }

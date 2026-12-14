@@ -523,6 +523,41 @@ export interface ChangesetEntryView extends EntryView {
   readonly baseRevision: string | null
   /** The path of slugs the site had the entry at when the ChangeSet took it, or `null`. */
   readonly basePlace: string | null
+  /** A change `port_change` carried to the entry that waits for `resolve_item`, or `null`. */
+  readonly port: PendingPort | null
+}
+
+export interface PendingPort {
+  /** The revision before the change, or `null` when the change is the first revision. */
+  readonly base: string | null
+  readonly revision: string
+}
+
+/** A revision `port_change` carries, with its entry and the revision before it on the same line. */
+export interface PortSource {
+  readonly entryId: string
+  readonly collection: string
+  readonly locale: string
+  readonly pageKey: string
+  readonly revision: PortRevision
+  readonly base: PortRevision | null
+}
+
+export interface PortRevision {
+  readonly id: string
+  readonly markdown: string
+  readonly frontmatter: Readonly<Record<string, unknown>>
+}
+
+/** One entry `port_change` or `resolve_item` writes in a ChangeSet. */
+export interface PortItem {
+  readonly entryId: string
+  /** The version the entry has in the ChangeSet as it was read: written only while it still has it. */
+  readonly expectedVersion: number
+  readonly revision: NewRevision | null
+  readonly translationGroup: string | null
+  /** The change that waits on the entry; `null` clears it. */
+  readonly port: PendingPort | null
 }
 
 export interface RebaseItem {
@@ -1343,6 +1378,35 @@ export interface ContentStore {
     write: { readonly generation: number; readonly items: readonly RebaseItem[] },
   ): Promise<
     | { readonly outcome: 'rebased' | 'conflict' | 'not_open' }
+    | {
+        readonly outcome: 'too_large'
+        readonly entryId: string
+        readonly bytes: number
+        readonly limit: number
+      }
+  >
+  /** A revision of the site that no other ChangeSet holds, with the revision before it, or `null`. */
+  portSource(site: string, revision: string, changeset: string): Promise<PortSource | null>
+  /** The entries of `collections` with the page key and locale an open ChangeSet sees, by collection. */
+  pagesOf(
+    site: string,
+    changeset: string,
+    page: {
+      readonly pageKey: string
+      readonly locale: string
+      readonly collections: readonly string[]
+    },
+  ): Promise<ReadonlyMap<string, string>>
+  /**
+   * Writes the entries `port_change` or `resolve_item` carries a change to in an open ChangeSet,
+   * in one batch, only while the ChangeSet is at `generation`.
+   */
+  portIn(
+    site: string,
+    changeset: string,
+    write: { readonly generation: number; readonly items: readonly PortItem[] },
+  ): Promise<
+    | { readonly outcome: 'ported' | 'conflict' | 'not_open' }
     | {
         readonly outcome: 'too_large'
         readonly entryId: string

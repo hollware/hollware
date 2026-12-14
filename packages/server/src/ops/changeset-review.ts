@@ -31,6 +31,10 @@ export async function requestChangesetReview(context: OperationContext, id: stri
       'Write in it with create_draft, update_draft, move_entry, unpublish, update_content_version or set_content_version_alias and its changeset, then ask again.',
     )
   }
+  const waiting = generation.items.find((item) => item.port !== null)
+  if (waiting !== undefined) {
+    return { outcome: 'unresolved' as const, failedEntry: waiting.entry.id }
+  }
   const failing = await failingItem(context, id, generation)
   if (failing !== null) return { outcome: 'blocked' as const, ...failing }
   const asked = await context.store.requestChangesetReview(context.site.key, {

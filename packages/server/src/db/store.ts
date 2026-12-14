@@ -160,6 +160,12 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       ),
     rebaseIn: async (site, changeset, write) =>
       (await editorial()).overlay.rebaseIn(database, clock, site, changeset, write),
+    portSource: async (site, revision, changeset) =>
+      (await editorial()).port.portSource(database, site, revision, changeset),
+    pagesOf: async (site, changeset, page) =>
+      (await editorial()).port.pagesOf(database, site, changeset, page),
+    portIn: async (site, changeset, write) =>
+      (await editorial()).overlay.portIn(database, clock, site, changeset, write),
     createEntryIn: async (site, changeset, entry) =>
       (await editorial()).overlay.createEntryIn(database, clock, site, changeset, entry),
     reviseIn: async (site, changeset, write) =>

@@ -1623,6 +1623,9 @@ const stateLabel = computed(
         :latest="saved"
         :dirty="dirty"
         :split="split"
+        :collection="collection"
+        :content-version="entry.contentVersion ?? null"
+        :title="titleOf(entry)"
         @restored="load"
         @conflict="conflictOpen = true"
       />

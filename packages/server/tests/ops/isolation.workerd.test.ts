@@ -810,6 +810,19 @@ const STRANGER: {
       })
     })
   },
+  port_change: async (pair) => {
+    const mine = await run(spec('create_changeset'), { title: 'Mine' }, pair.ports.caller)
+    if (mine.outcome !== 'created') throw new Error('the caller opened no ChangeSet')
+
+    await unchangedThere(pair, async () => {
+      const answer = await run(
+        spec('port_change'),
+        { revision: pair.theirs.english.revisionId, to: ['2.x'], changeset: mine.changeset.id },
+        pair.ports.caller,
+      )
+      expect([answer.outcome, answer.changeset?.id]).toEqual(['not_found', mine.changeset.id])
+    })
+  },
   resolve_item: async (pair) => {
     const theirs = await theirChangeset(pair)
 

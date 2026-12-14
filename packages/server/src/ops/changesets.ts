@@ -17,6 +17,7 @@ import type {
 } from '../ports.ts'
 import { cursorOf, parseCursor } from './assets.ts'
 import { hashedChanges, versionChanges } from './promotion.ts'
+import { planPort } from './port-plan.ts'
 import { planItem } from './rebase.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -93,9 +94,21 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
           approved === null || view === undefined
             ? {}
             : await sinceApproval(context, approved.get(view.entry.id), view, input.item)
-        if (input.item !== undefined) return { ...item, ...conflicts, ...since }
+        const port = view === undefined ? {} : await portOf(context, input.id, view)
+        if (input.item !== undefined) return { ...item, ...conflicts, ...port, ...since }
         const { entry, revision, born, changes, movedFrom, stale, checks } = item
-        return { entry, revision, born, changes, movedFrom, stale, checks, ...conflicts, ...since }
+        return {
+          entry,
+          revision,
+          born,
+          changes,
+          movedFrom,
+          stale,
+          checks,
+          ...conflicts,
+          ...port,
+          ...since,
+        }
       }),
     ),
     versions: versionChanges(generation.definition),
@@ -139,6 +152,19 @@ async function sinceApproval(
       ? null
       : ((await context.store.revisionMarkdown(context.site.key, [revision])).get(revision) ?? null)
   return { sinceApproval: 'changed' as const, approved }
+}
+
+async function portOf(context: OperationContext, changeset: string, view: ChangesetEntryView) {
+  if (view.port === null) return {}
+  const source = await context.store.portSource(context.site.key, view.port.revision, changeset)
+  if (source === null) return {}
+  const plan = await planPort(context, changeset, view, source)
+  return {
+    port: {
+      from: { entry: source.entryId, revision: source.revision.id, collection: source.collection },
+      conflicts: plan.ok ? [] : [...plan.conflicts],
+    },
+  }
 }
 
 async function conflictsOf(context: OperationContext, changeset: string, view: ChangesetEntryView) {

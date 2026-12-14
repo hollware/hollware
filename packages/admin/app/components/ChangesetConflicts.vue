@@ -24,7 +24,7 @@ import { useMessages } from '../i18n/index.ts'
 import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
 
-const props = defineProps<{ changeset: string; item: string; title: string }>()
+const props = defineProps<{ changeset: string; item: string; title: string; port?: boolean }>()
 const m = useMessages()
 const toast = useToast()
 const busy = ref(false)
@@ -32,9 +32,34 @@ const picks = ref<Record<string, UnitPick>>({})
 const texts = ref<Record<string, string>>({})
 const notice = ref<{ readonly text: string; readonly reload: boolean } | null>(null)
 const readQuery = useQuery(() =>
-  operation('get_changeset', { id: props.changeset, item: props.item, conflicts: true }),
+  operation('get_changeset', {
+    id: props.changeset,
+    item: props.item,
+    conflicts: props.port !== true,
+  }),
 )
-const conflicts = computed(() => readQuery.data.value?.items?.[0]?.conflicts ?? [])
+const conflicts = computed(() => {
+  const read = readQuery.data.value?.items?.[0]
+  return (props.port === true ? read?.port?.conflicts : read?.conflicts) ?? []
+})
+const texts_ = computed(() => {
+  const text = m.value.changesets
+  return props.port === true
+    ? {
+        settling: text.port.settling(props.title),
+        help: text.port.help,
+        side: text.port.side,
+        changedHere: text.port.changedHere,
+        changedThere: text.port.changedThere,
+      }
+    : {
+        settling: text.settling(props.title),
+        help: text.settleHelp,
+        side: text.side,
+        changedHere: text.changedHere,
+        changedThere: text.changedThere,
+      }
+})
 const generation = computed(() => readQuery.data.value?.changeset?.generation ?? null)
 const settlement = computed(() => settle(conflicts.value, choicesFrom(picks.value, texts.value)))
 const left = computed(() => settlement.value.missing.length + settlement.value.invalid.length)
@@ -120,12 +145,9 @@ async function submit() {
 </script>
 
 <template>
-  <section
-    class="space-y-4 rounded-md bg-elevated/50 p-3"
-    :aria-label="m.changesets.settling(title)"
-  >
-    <h5 class="text-sm font-semibold">{{ m.changesets.settling(title) }}</h5>
-    <p class="text-sm text-muted">{{ m.changesets.settleHelp }}</p>
+  <section class="space-y-4 rounded-md bg-elevated/50 p-3" :aria-label="texts_.settling">
+    <h5 class="text-sm font-semibold">{{ texts_.settling }}</h5>
+    <p class="text-sm text-muted">{{ texts_.help }}</p>
     <p v-if="readQuery.data.value === undefined" class="text-sm text-muted">
       {{ m.common.loading }}
     </p>
@@ -149,19 +171,19 @@ async function submit() {
       >
         <legend class="px-1 text-sm font-semibold">{{ unitName(conflict) }}</legend>
         <template v-if="conflict.kind === 'section'">
-          <p class="text-xs text-muted">{{ m.changesets.changedHere }}</p>
+          <p class="text-xs text-muted">{{ texts_.changedHere }}</p>
           <DiffView
             :original="textOf(conflict, 'base')"
             :modified="textOf(conflict, 'ours')"
-            :original-label="m.changesets.side.base"
-            :modified-label="m.changesets.side.ours"
+            :original-label="texts_.side.base"
+            :modified-label="texts_.side.ours"
           />
-          <p class="text-xs text-muted">{{ m.changesets.changedThere }}</p>
+          <p class="text-xs text-muted">{{ texts_.changedThere }}</p>
           <DiffView
             :original="textOf(conflict, 'base')"
             :modified="textOf(conflict, 'theirs')"
-            :original-label="m.changesets.side.base"
-            :modified-label="m.changesets.side.theirs"
+            :original-label="texts_.side.base"
+            :modified-label="texts_.side.theirs"
           />
         </template>
         <p v-else-if="conflict.kind === 'dependency'" class="text-sm">
@@ -173,7 +195,7 @@ async function submit() {
         </p>
         <dl v-else class="grid gap-2 sm:grid-cols-3">
           <div v-for="side in SIDES" :key="side" class="min-w-0 space-y-1">
-            <dt class="text-xs text-muted">{{ m.changesets.side[side] }}</dt>
+            <dt class="text-xs text-muted">{{ texts_.side[side] }}</dt>
             <dd class="font-mono text-sm break-words whitespace-pre-wrap">
               {{ shownValue(conflict, side) }}
             </dd>

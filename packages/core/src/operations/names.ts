@@ -43,6 +43,7 @@ export const OPERATION_NAMES = [
   'make_webhook_secret',
   'move_entry',
   'move_section',
+  'port_change',
   'preview_changeset',
   'preview_entry',
   'publish',

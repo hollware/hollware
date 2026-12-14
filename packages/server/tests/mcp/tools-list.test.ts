@@ -45,6 +45,7 @@ const WRITER_TOOLS = [
   'list_revisions',
   'move_entry',
   'move_section',
+  'port_change',
   'preview_changeset',
   'preview_entry',
   'publish',
@@ -159,6 +160,7 @@ const TOOLS = [
   { name: 'make_webhook_secret', title: 'Make the secret of a webhook', annotations: CHANGE },
   { name: 'move_entry', title: 'Move an entry', annotations: CHANGE },
   { name: 'move_section', title: 'Move a section', annotations: CHANGE },
+  { name: 'port_change', title: 'Port a change to other versions', annotations: CHANGE },
   { name: 'preview_changeset', title: 'Preview a ChangeSet', annotations: CHANGE },
   { name: 'preview_entry', title: 'Preview the draft of an entry', annotations: CHANGE },
   { name: 'publish', title: 'Publish an entry', annotations: CHANGE },
@@ -283,6 +285,7 @@ const OUTCOMES: Record<string, string[]> = {
     'blocked',
     'conflict',
     'taken',
+    'unresolved',
   ],
   get_asset: ['ok', 'not_found'],
   list_revisions: ['ok', 'not_found'],
@@ -312,7 +315,15 @@ const OUTCOMES: Record<string, string[]> = {
   ],
   reject_review: ['rejected', 'not_pending', 'not_found'],
   request_changes: ['changes_requested', 'not_pending', 'not_found'],
-  request_review: ['pending_review', 'blocked', 'needs_acknowledgement', 'conflict', 'not_found'],
+  request_review: [
+    'pending_review',
+    'blocked',
+    'needs_acknowledgement',
+    'conflict',
+    'not_found',
+    'unresolved',
+  ],
+  port_change: ['ported', 'unchanged', 'not_found', 'not_open', 'conflict'],
   restore_entry: ['restored', 'not_trashed', 'parent_in_trash', 'not_found'],
   restore_site: ['restored', 'not_found'],
   search: ['ok'],
@@ -478,7 +489,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(67)
+      expect(whole).toHaveLength(68)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -532,9 +543,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(134)
+    expect(converters).toHaveLength(136)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 134 }, () => 1),
+      Array.from({ length: 136 }, () => 1),
     )
   })
 })
@@ -585,6 +596,7 @@ describe('the tool table', () => {
       'make_webhook_secret',
       'move_entry',
       'move_section',
+      'port_change',
       'preview_changeset',
       'preview_entry',
       'publish',

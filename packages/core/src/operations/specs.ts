@@ -680,7 +680,7 @@ export const requestReview = defineOperation({
   name: 'request_review',
   title: 'Ask for a review',
   description:
-    'Asks a person who may publish to review the latest revision of an entry, after the same checks publish makes, if the entry is still at the version you read. With group and unpublish, one review holds every change, which the reviewer approves as one step. With changeset instead of id and version, it asks for the review of a ChangeSet at its generation. It never publishes, whatever your scopes: the answer is pending_review, or why not (blocked by the contracts, warnings to acknowledge, a conflict). A new revision of any of its entries cancels the request.',
+    'Asks a person who may publish to review the latest revision of an entry, after the same checks publish makes, if the entry is still at the version you read. With group and unpublish, one review holds every change, which the reviewer approves as one step. With changeset instead of id and version, it asks for the review of a ChangeSet at its generation. It never publishes, whatever your scopes: the answer is pending_review, or why not (blocked by the contracts, warnings to acknowledge, a conflict, a port of the ChangeSet that waits for resolve_item). A new revision of any of its entries cancels the request.',
   input: z.strictObject({
     idempotencyKey,
     id: entryId.optional(),
@@ -713,6 +713,7 @@ export const requestReview = defineOperation({
       'needs_acknowledgement',
       'conflict',
       'not_found',
+      'unresolved',
     ]),
     entry: entrySummary.optional(),
     verdict: verdict.optional(),
@@ -726,7 +727,7 @@ export const requestReview = defineOperation({
     failedEntry: entryId
       .optional()
       .describe(
-        'The entry that kept the review from being asked: blocked, stale, missing, not published, in another pending review, or with a warning to acknowledge.',
+        'The entry that kept the review from being asked: blocked, stale, missing, not published, in another pending review, with a warning to acknowledge, or with a port that waits (unresolved).',
       ),
   }),
   scopes: ['content:write'],
@@ -737,6 +738,7 @@ export const requestReview = defineOperation({
     needs_acknowledgement: { isError: false },
     conflict: { isError: true },
     not_found: { isError: true },
+    unresolved: { isError: true },
   },
 })
 
@@ -1645,10 +1647,13 @@ const mergeConflict = z
       .unknown()
       .optional()
       .describe(
-        'What the site published when the ChangeSet took the entry: a value, the Markdown of a section (null when it had none), the ids of the sections in order, or the place. Absent for a field it did not have.',
+        'What the site published when the ChangeSet took the entry, or for a port the revision before the change: a value, the Markdown of a section (null when it had none), the ids of the sections in order, or the place. Absent for a field it did not have.',
       ),
     ours: z.unknown().optional().describe('The same, as the ChangeSet has it.'),
-    theirs: z.unknown().optional().describe('The same, as the site publishes it now.'),
+    theirs: z
+      .unknown()
+      .optional()
+      .describe('The same, as the site publishes it now, or for a port as the change made it.'),
     reason: z
       .enum(['moved', 'unpublished'])
       .optional()
@@ -1797,6 +1802,20 @@ export const getChangeset = defineOperation({
             .array(mergeConflict)
             .optional()
             .describe('With conflicts, for a stale entry: what keeps it from merging.'),
+          port: z
+            .object({
+              from: z.object({
+                entry: entryId,
+                revision: revisionId,
+                collection: z.string(),
+                contentVersion: servedVersion,
+              }),
+              conflicts: z.array(mergeConflict),
+            })
+            .optional()
+            .describe(
+              'A change port_change carried here that waits: the revision it came from and the units that keep it from merging. resolve_item settles them; until then the ChangeSet is neither reviewed nor activated.',
+            ),
           checks: z
             .object({
               errors: z.number().int().min(0),
@@ -1909,7 +1928,7 @@ export const activateChangeset = defineOperation({
   name: 'activate_changeset',
   title: 'Activate a ChangeSet',
   description:
-    'Puts an approved ChangeSet live, whole, in one step: its entries are published, moved or taken off the site as it has them, the versions of the content it changes change with them, and the site publishes a new release. Give the generation get_changeset gave and the approval was made at. Only a person signed in to the admin activates. It answers not_approved without a valid approval, void once the ChangeSet or what the site publishes moved since the approval, blocked when a contract fails now, taken when a slug it creates is held by now, and conflict when the site or its definition changed while it was written: nothing of it is written then.',
+    'Puts an approved ChangeSet live, whole, in one step: its entries are published, moved or taken off the site as it has them, the versions of the content it changes change with them, and the site publishes a new release. Give the generation get_changeset gave and the approval was made at. Only a person signed in to the admin activates. It answers not_approved without a valid approval, void once the ChangeSet or what the site publishes moved since the approval, blocked when a contract fails now, taken when a slug it creates is held by now, unresolved while a change port_change carried waits for resolve_item, and conflict when the site or its definition changed while it was written: nothing of it is written then.',
   input: z.strictObject({
     id: changesetId,
     generation: z
@@ -1941,6 +1960,7 @@ export const activateChangeset = defineOperation({
       'blocked',
       'conflict',
       'taken',
+      'unresolved',
     ]),
     changeset: changeset.optional(),
     release: z
@@ -1965,7 +1985,11 @@ export const activateChangeset = defineOperation({
       .enum(['changed', 'production_moved'])
       .optional()
       .describe('With void: whether the ChangeSet or what the site publishes moved.'),
-    failedEntry: entryId.optional().describe('With blocked: the entry whose contracts fail.'),
+    failedEntry: entryId
+      .optional()
+      .describe(
+        'With blocked: the entry whose contracts fail; with unresolved, one with a port that waits.',
+      ),
     verdict: verdict.optional().describe('With blocked: the verdict of its contracts.'),
   }),
   scopes: ['content:publish'],
@@ -1981,6 +2005,7 @@ export const activateChangeset = defineOperation({
     blocked: { isError: true },
     conflict: { isError: true },
     taken: { isError: true },
+    unresolved: { isError: true },
   },
 })
 
@@ -2400,7 +2425,7 @@ const resolution = z
     take: mergeSide
       .optional()
       .describe(
-        'ours keeps what the ChangeSet has, theirs takes what the site publishes now. A dependency takes ours only: the link or reference stays as it is.',
+        'ours keeps what the ChangeSet has, theirs takes what the site publishes now, or for a port the change carried. A dependency takes ours only: the link or reference stays as it is.',
       ),
     value: z
       .unknown()
@@ -2422,7 +2447,7 @@ export const resolveItem = defineOperation({
   name: 'resolve_item',
   title: 'Resolve an entry of a ChangeSet',
   description:
-    'Settles the conflicts of one stale entry of a ChangeSet, as rebase_changeset or get_changeset with conflicts named them, at the generation you read: each unit takes ours, theirs, or a value or Markdown of its own. A field or section that does not conflict may be given a value too, such as a section whose link names an entry that moved. When every unit is settled it writes the merged revision and brings the entry up to date with what the site publishes, and the ChangeSet takes a new generation; otherwise it writes nothing and answers unresolved with the units left.',
+    'Settles the conflicts of one stale entry of a ChangeSet, as rebase_changeset or get_changeset with conflicts named them, at the generation you read: each unit takes ours, theirs, or a value or Markdown of its own. A field or section that does not conflict may be given a value too, such as a section whose link names an entry that moved. When every unit is settled it writes the merged revision and brings the entry up to date with what the site publishes, and the ChangeSet takes a new generation; otherwise it writes nothing and answers unresolved with the units left. An entry with a port that waits settles the port first, theirs being the change carried.',
   input: z.strictObject({
     id: changesetId,
     item: entryId.describe('The entry of the ChangeSet to settle.'),
@@ -2457,6 +2482,56 @@ export const resolveItem = defineOperation({
     conflict: { isError: true },
     not_found: { isError: true },
     not_open: { isError: true },
+  },
+})
+
+export const portChange = defineOperation({
+  name: 'port_change',
+  title: 'Port a change to other versions',
+  description:
+    'Carries the change a revision made to a page of one version of the content to the same page, by pageKey and locale, of other versions of its collection, in one ChangeSet. For each version of to it merges three versions: the revision before it, the revision, and the page of that version as the ChangeSet has it, else as the site publishes it, else its latest revision, field by field and section by section, by the fields of that version; the page keeps its place. A page that merges is written in the ChangeSet (ported). One where that version changed the same unit otherwise waits in the ChangeSet with its conflicts, unwritten: get_changeset shows it under port, resolve_item settles it, and until then the ChangeSet is neither reviewed nor activated. A version without the page is listed in missing, an archived one in archived, and unchanged lists the pages that have the change already.',
+  input: z.strictObject({
+    idempotencyKey,
+    revision: revisionId.describe(
+      'The revision whose change is carried, as list_revisions or get_entry gives it.',
+    ),
+    to: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(20)
+      .describe('The keys of the versions to carry it to, as describe_site lists them.'),
+    changeset: changesetId.describe('The open ChangeSet that takes the change.'),
+  }),
+  output: z.object({
+    receipt: operationReceipt,
+    outcome: z.enum(['ported', 'unchanged', 'not_found', 'not_open', 'conflict']),
+    changeset: changeset.optional(),
+    ported: z
+      .array(entrySummary)
+      .optional()
+      .describe('The pages the change merged into, as the ChangeSet has them now.'),
+    conflicts: z
+      .array(z.object({ entry: entrySummary, conflicts: z.array(mergeConflict) }))
+      .optional()
+      .describe('The pages where the change waits, each with the units to settle.'),
+    unchanged: z
+      .array(entrySummary)
+      .optional()
+      .describe('The pages that have the change already: nothing is written for them.'),
+    missing: z.array(z.string()).optional().describe('The versions without the page, by key.'),
+    archived: z
+      .array(z.string())
+      .optional()
+      .describe('The archived versions, by key: they take no change.'),
+  }),
+  scopes: ['content:write'],
+  effect: 'edit',
+  outcomes: {
+    ported: { isError: false },
+    unchanged: { isError: false },
+    not_found: { isError: true },
+    not_open: { isError: true },
+    conflict: { isError: true },
   },
 })
 
@@ -2568,6 +2643,7 @@ export const OPERATIONS = [
   makeWebhookSecret,
   moveEntry,
   moveSection,
+  portChange,
   previewChangeset,
   previewEntry,
   publish,

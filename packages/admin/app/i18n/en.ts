@@ -299,6 +299,32 @@ export const en = {
     },
     restored: 'Restored as a new revision',
     notRestored: 'Not restored',
+    port: {
+      title: 'Carry this change to other versions',
+      help: 'What this revision changed goes, part by part, to the same page of each version you pick, in a ChangeSet. Where a version changed the same part its own way, the part waits there for you to settle it.',
+      versions: 'Versions',
+      changeset: 'ChangeSet',
+      newChangeset: 'A new ChangeSet',
+      newTitle: (title: string) => `Carry ${title} to other versions`,
+      none: 'No other version takes changes.',
+      action: 'Carry the change',
+      notPorted: 'The change was not carried',
+      done: (ported: number, waiting: number) =>
+        `Carried to ${String(ported)} ${ported === 1 ? 'version' : 'versions'}; ${String(waiting)} ${waiting === 1 ? 'waits' : 'wait'} to be settled in the ChangeSet.`,
+      skipped: (missing: readonly string[], archived: readonly string[]) =>
+        [
+          missing.length === 0 ? '' : `Without the page: ${missing.join(', ')}.`,
+          archived.length === 0 ? '' : `Archived: ${archived.join(', ')}.`,
+        ]
+          .filter((text) => text !== '')
+          .join(' '),
+      openChangeset: 'Open the ChangeSet',
+      refused: {
+        not_found: 'There is no such revision or ChangeSet.',
+        not_open: 'The ChangeSet was no longer open.',
+        conflict: 'The ChangeSet changed meanwhile: carry it again.',
+      },
+    },
   },
   entry: {
     readOnly: 'You read and comment on this site: a reviewer writes nothing.',
@@ -559,6 +585,19 @@ export const en = {
     settling: (title: string) => `Settle ${title} with the site`,
     settleHelp:
       'The ChangeSet and the site changed the same parts. Pick for each part what stays, or write it yourself.',
+    port: {
+      waits: 'A change carried from another version waits',
+      settling: (title: string) => `Settle the change carried to ${title}`,
+      help: 'This version and the change carried to it changed the same parts. Pick for each part what stays, or write it yourself.',
+      from: (version: string) => `Carried from ${version}`,
+      side: {
+        base: 'Before the change',
+        ours: 'In this version',
+        theirs: 'The change',
+      },
+      changedHere: 'What this version changed',
+      changedThere: 'What the change brings',
+    },
     noConflicts: 'No part differs now: bring the ChangeSet up to date to merge it.',
     unit: {
       field: (name: string) => `The field ${name}`,
@@ -687,6 +726,7 @@ export const en = {
       needs_acknowledgement: 'An entry of it has warnings: an agent accepts them as it asks.',
       conflict: 'It changed meanwhile, or a review already waits.',
       not_found: 'There is no such ChangeSet in this site.',
+      unresolved: 'A change carried from another version waits in it: settle it first.',
     },
     approvedToast: 'Approved: it may go live now',
     notApproved: 'It was not approved',
@@ -733,6 +773,7 @@ export const en = {
       taken: 'A path it creates was taken on the site since: change it and ask for a review again.',
       scheduled: 'It is scheduled to go live at its time.',
       cancelled: 'Its time to go live was cancelled.',
+      unresolved: 'A change carried from another version waits in it: settle it first.',
     },
     releases: 'Releases',
     live: 'Live',
@@ -1480,6 +1521,7 @@ export const en = {
       activate_changeset: 'Activated a ChangeSet',
       rebase_changeset: 'Rebased a ChangeSet',
       resolve_item: 'Resolved an entry of a ChangeSet',
+      port_change: 'Carried a change to other versions',
       rollback_release: 'Rolled the site back to a release',
       abandon_changeset: 'Abandoned a ChangeSet',
       preview_changeset: 'Made a preview link of a ChangeSet',
