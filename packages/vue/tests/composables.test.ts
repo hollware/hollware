@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   createHollwarePlugin,
   provideHollware,
+  useHollwareContentVersions,
   useHollwareEntries,
   useHollwareEntry,
   useHollwareNavigation,
@@ -389,6 +390,76 @@ describe('a part of an entry', () => {
     expect(state.data.value?.outcome === 'ok' && state.data.value.sections).toEqual([
       { id: 'sec_0000000000000001', heading: null, level: 0, anchor: null },
       { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2, anchor: 'why-it-matters' },
+    ])
+  })
+})
+
+describe('the versions of the content', () => {
+  const VERSIONS = {
+    urlStrategy: 'clean',
+    versions: [
+      {
+        key: '1.x',
+        label: { en: 'Version 1' },
+        order: 1,
+        copiedFrom: null,
+        maintenance: 'deprecated',
+        visibility: 'public',
+        indexing: 'noindex',
+        state: 'ready',
+      },
+    ],
+    aliases: { stable: '1.x' },
+  }
+
+  it('lists the versions of a collection, and reads an outline in a version', async () => {
+    const fake = fakeReader()
+    const reader: HollwareReader = {
+      ...fake.reader,
+      async describeSite() {
+        return {
+          outcome: 'ok',
+          site: {
+            key: 'my-site',
+            locales: ['en'],
+            defaultLocale: 'en',
+            url: null,
+            styleGuide: null,
+            contracts: [],
+            collections: [
+              {
+                name: 'docs',
+                schema: {},
+                routes: {},
+                translationGroupField: null,
+                tagsField: null,
+                sortByField: null,
+                components: [],
+                contracts: [],
+                maxMarkdownBytes: 1,
+                styleGuide: null,
+                contentVersions: VERSIONS,
+              },
+            ],
+          },
+        }
+      },
+    }
+    const app = appWith(reader)
+    const versions = inApp(app, () => useHollwareContentVersions('docs'))
+    inApp(app, () => useHollwareOutline('docs', 'en', 'hello', { contentVersion: '1.x' }))
+    await fake.release('hello')
+
+    expect(versions.data.value).toEqual(VERSIONS)
+    expect(fake.calls).toEqual([
+      [
+        'get',
+        'my-site',
+        'docs',
+        'hello',
+        'en',
+        { contentVersion: '1.x', formats: ['document'], outline: true },
+      ],
     ])
   })
 })

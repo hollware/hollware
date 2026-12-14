@@ -18,6 +18,7 @@ export {
   signWebhook,
   trailOf,
   verifyWebhook,
+  type ContentVersionAlternate,
   type EntryOrder,
   type FieldFilter,
   type Navigation,
@@ -32,6 +33,7 @@ export {
   createHollware,
   imageOf,
   type CollectionNavigation,
+  type ContentVersions,
   type EntryAnswer,
   type EntryPage,
   type GetEntryOptions,
@@ -97,8 +99,13 @@ export type Format = 'markdown' | 'document' | 'html'
 /** How a search is made: by its words, by meaning, or both merged. */
 export type SearchMode = 'fulltext' | 'semantic' | 'hybrid'
 
+/** The version of the content a read is of, by its key or an alias; stable when absent. */
+export interface ContentVersionOption {
+  readonly contentVersion?: string
+}
+
 /** What `listEntries` narrows a page to. */
-export interface ListOptions {
+export interface ListOptions extends ContentVersionOption {
   readonly locale?: string
   readonly tag?: string
   readonly limit?: number
@@ -110,7 +117,7 @@ export interface ListOptions {
 }
 
 /** What `getEntry` reads of an entry. */
-export interface EntryOptions {
+export interface EntryOptions extends ContentVersionOption {
   readonly formats?: readonly Format[]
   readonly related?: boolean
   /** Also the published entries the reference rules of the collection name, by field. */
@@ -148,6 +155,7 @@ export interface HollwareReader {
     site: string,
     collection: string,
     translationGroup: string,
+    options?: ContentVersionOption,
   ): Promise<Output<typeof getTranslations>>
   /**
    * The published entries of a collection in a locale (the site's default when absent), grouped
@@ -156,7 +164,7 @@ export interface HollwareReader {
   getNavigation(
     site: string,
     collection: string,
-    options?: { readonly locale?: string },
+    options?: ContentVersionOption & { readonly locale?: string },
   ): Promise<Navigation>
   /**
    * The published entry a path of the site names, by the routes of its collections: its
@@ -169,7 +177,7 @@ export interface HollwareReader {
   search(
     site: string,
     query: string,
-    options?: {
+    options?: ContentVersionOption & {
       readonly collection?: string
       readonly locale?: string
       readonly limit?: number
@@ -183,7 +191,7 @@ export interface HollwareReader {
   /** The old paths of entries that moved, and where each goes now: what a site answers with a 301. */
   listRedirects(
     site: string,
-    options?: {
+    options?: ContentVersionOption & {
       readonly collection?: string
       readonly locale?: string
       readonly limit?: number
@@ -307,6 +315,7 @@ function httpReader(
       options?: EntryOptions,
     ) =>
       get(`${segment(collection)}/${segment(locale)}/${segment(slug)}`, SHAPES.getEntry, {
+        contentVersion: options?.contentVersion,
         formats: options?.formats?.join(','),
         related: options?.related === true ? 'true' : undefined,
         references: options?.references === true ? 'true' : undefined,
@@ -316,6 +325,7 @@ function httpReader(
       }),
     listEntries: (_site: string, collection: string, options: ListOptions = {}) =>
       get(segment(collection), SHAPES.listEntries, {
+        contentVersion: options.contentVersion,
         locale: options.locale,
         tag: options.tag,
         limit: options.limit === undefined ? undefined : String(options.limit),
@@ -324,16 +334,30 @@ function httpReader(
         orderBy: options.orderBy?.field,
         direction: options.orderBy?.direction,
       }),
-    getTranslations: (_site: string, collection: string, group: string) =>
-      get(`${segment(collection)}/translations/${segment(group)}`, SHAPES.getTranslations),
-    getNavigation: (_site: string, collection: string, options: { locale?: string } = {}) =>
-      get(`${segment(collection)}/navigation`, SHAPES.getNavigation, { locale: options.locale }),
+    getTranslations: (
+      _site: string,
+      collection: string,
+      group: string,
+      options: ContentVersionOption = {},
+    ) =>
+      get(`${segment(collection)}/translations/${segment(group)}`, SHAPES.getTranslations, {
+        contentVersion: options.contentVersion,
+      }),
+    getNavigation: (
+      _site: string,
+      collection: string,
+      options: ContentVersionOption & { locale?: string } = {},
+    ) =>
+      get(`${segment(collection)}/navigation`, SHAPES.getNavigation, {
+        contentVersion: options.contentVersion,
+        locale: options.locale,
+      }),
     resolvePath: (_site: string, path: string) => get('resolve', SHAPES.resolvePath, { path }),
     describeSite: (_site: string) => get('site', SHAPES.describeSite),
     search: (
       _site: string,
       query: string,
-      options: {
+      options: ContentVersionOption & {
         collection?: string
         locale?: string
         limit?: number
@@ -345,6 +369,7 @@ function httpReader(
       get('search', SHAPES.search, {
         q: query,
         collection: options.collection,
+        contentVersion: options.contentVersion,
         locale: options.locale,
         limit: options.limit === undefined ? undefined : String(options.limit),
         mode: options.mode,
@@ -353,10 +378,16 @@ function httpReader(
       }),
     listRedirects: (
       _site: string,
-      options: { collection?: string; locale?: string; limit?: number; cursor?: string } = {},
+      options: ContentVersionOption & {
+        collection?: string
+        locale?: string
+        limit?: number
+        cursor?: string
+      } = {},
     ) =>
       get('redirects', SHAPES.listRedirects, {
         collection: options.collection,
+        contentVersion: options.contentVersion,
         locale: options.locale,
         limit: options.limit === undefined ? undefined : String(options.limit),
         cursor: options.cursor,

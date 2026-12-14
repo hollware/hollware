@@ -4,12 +4,15 @@ import { useHollware } from '../reader.ts'
 
 export default defineEventHandler((event) => {
   const { site, reader } = useHollware(event)
-  const locale = getQuery(event)['locale']
+  const query = getQuery(event)
+  const text = (key: string) => {
+    const value = query[key]
+    return typeof value === 'string' && value !== '' ? { [key]: value } : {}
+  }
   return answer(event, () =>
-    reader.getNavigation(
-      site,
-      getRouterParam(event, 'collection') ?? '',
-      typeof locale === 'string' && locale !== '' ? { locale } : {},
-    ),
+    reader.getNavigation(site, getRouterParam(event, 'collection') ?? '', {
+      ...text('contentVersion'),
+      ...text('locale'),
+    }),
   )
 })

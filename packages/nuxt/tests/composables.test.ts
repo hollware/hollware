@@ -2,13 +2,20 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 
 const calls: { path: string; server: unknown; lazy: unknown; query?: unknown }[] = []
 const page: { context: Record<string, unknown> } = { context: {} }
+const transforms: ((answer: Record<string, unknown>) => unknown)[] = []
 
 vi.mock('nuxt/app', () => ({
   useRequestEvent: () => page,
   useFetch: (
     path: string | { value: string },
-    options: { server?: unknown; lazy?: unknown; query?: { value: unknown } },
+    options: {
+      server?: unknown
+      lazy?: unknown
+      query?: { value: unknown }
+      transform?: (answer: Record<string, unknown>) => unknown
+    },
   ) => {
+    if (options.transform !== undefined) transforms.push(options.transform)
     calls.push({
       path: typeof path === 'string' ? path : path.value,
       server: options.server,
@@ -27,7 +34,7 @@ describe('the composables of pages', () => {
     const fetching = { server: false, lazy: true }
     await composables.useHollwareEntry('blog', 'en', 'hello', {}, fetching)
     await composables.useHollwareEntries('blog', {}, fetching)
-    await composables.useHollwareTranslations('blog', 'hello', fetching)
+    await composables.useHollwareTranslations('blog', 'hello', {}, fetching)
     await composables.useHollwareNavigation('docs', {}, fetching)
     await composables.useHollwareSite(fetching)
 
@@ -68,5 +75,26 @@ describe('the composables of pages', () => {
     useHollwareTags(hollwareTags.list('jobs', 'es', [{ id: 'ent_1' }, { id: 'ent_2' }]))
 
     expect(tagsOf(page)).toEqual(['list:jobs:es', 'entry:ent_1', 'entry:ent_2'])
+  })
+})
+
+describe('a version of the content', () => {
+  it('goes to the routes of translations and lists, and ends the tags of what they answered', async () => {
+    page.context = {}
+    transforms.length = 0
+    await composables.useHollwareTranslations('docs', 'g1', { contentVersion: '1.x' })
+    await composables.useHollwareEntries('docs', { contentVersion: '1.x', locale: 'en' })
+    await composables.useHollwareNavigation('docs', { contentVersion: '1.x' })
+
+    expect(calls.splice(0).map(({ path, query }) => [path, query])).toEqual([
+      ['/_hollware/translations/docs/g1', { contentVersion: '1.x' }],
+      ['/_hollware/entries/docs', { contentVersion: '1.x', locale: 'en' }],
+      ['/_hollware/navigation/docs', { contentVersion: '1.x' }],
+    ])
+    const [translations, entries, navigation] = transforms.splice(0)
+    translations?.({ entries: [] })
+    entries?.({ entries: [] })
+    navigation?.({ locale: 'en', contentVersion: '2.x' })
+    expect(tagsOf(page)).toEqual(['group:docs:g1:1.x', 'list:docs:en:1.x', 'list:docs:en:2.x'])
   })
 })

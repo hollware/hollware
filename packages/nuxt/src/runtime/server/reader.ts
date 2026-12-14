@@ -46,23 +46,23 @@ function tagging(event: H3Event, reader: HollwareReader): HollwareReader {
     },
     listEntries: async (...args) => {
       const answer = await reader.listEntries(...args)
-      recordTags(event, listTags(args[1], args[2]?.locale, answer.entries))
+      recordTags(event, listTags(args[1], args[2]?.locale, answer.entries, args[2]?.contentVersion))
       return answer
     },
     getTranslations: async (...args) => {
       const answer = await reader.getTranslations(...args)
-      recordTags(event, groupTags(args[1], args[2], answer.entries ?? []))
+      recordTags(event, groupTags(args[1], args[2], answer.entries ?? [], args[3]?.contentVersion))
       return answer
     },
     getNavigation: async (...args) => {
       const answer = await reader.getNavigation(...args)
-      recordTags(event, navigationTags(args[1], answer.locale))
+      recordTags(event, navigationTags(args[1], answer.locale, answer.contentVersion))
       return answer
     },
     resolvePath: async (...args) => {
       const answer = await reader.resolvePath(...args)
       if (answer.outcome !== 'not_found') {
-        recordTags(event, navigationTags(answer.collection, answer.locale))
+        recordTags(event, navigationTags(answer.collection, answer.locale, answer.contentVersion))
       }
       return answer
     },

@@ -1,4 +1,4 @@
-import type { HollwareReader } from '@hollware/client'
+import type { ContentVersionAlternate, HollwareReader } from '@hollware/client'
 import { appendResponseHeader, getResponseHeader, type H3Event } from 'h3'
 import { useFetch, useRequestEvent } from 'nuxt/app'
 import { entryTags, groupTags, listTags, navigationTags, recordTags, siteTags } from './tags.ts'
@@ -45,6 +45,8 @@ export interface EntryParts {
   readonly sections?: PageSection[]
   readonly release?: string | null
   readonly schemaVersion?: string
+  readonly alternates?: ContentVersionAlternate[]
+  readonly indexing?: 'index' | 'noindex'
 }
 
 export function useHollwareEntry(
@@ -73,6 +75,7 @@ export function useHollwareEntry(
 export function useHollwareEntries(
   collection: MaybeRefOrGetter<string>,
   options: MaybeRefOrGetter<{
+    contentVersion?: string
     locale?: string
     tag?: string
     limit?: number
@@ -86,7 +89,8 @@ export function useHollwareEntries(
     query: computed(() => toValue(options)),
     ...fetching,
     transform: (answer) => {
-      recordTags(event, listTags(toValue(collection), toValue(options).locale, answer.entries))
+      const { locale, contentVersion } = toValue(options)
+      recordTags(event, listTags(toValue(collection), locale, answer.entries, contentVersion))
       return answer
     },
   })
@@ -95,6 +99,7 @@ export function useHollwareEntries(
 export function useHollwareTranslations(
   collection: MaybeRefOrGetter<string>,
   group: MaybeRefOrGetter<string>,
+  options: MaybeRefOrGetter<{ contentVersion?: string }> = {},
   fetching: HollwareFetching = {},
 ) {
   const path = computed(
@@ -103,9 +108,18 @@ export function useHollwareTranslations(
   )
   const event = pageRequest()
   return useFetch<{ outcome: 'ok'; entries: PageEntry[] }>(path, {
+    query: computed(() => toValue(options)),
     ...fetching,
     transform: (answer) => {
-      recordTags(event, groupTags(toValue(collection), toValue(group), answer.entries))
+      recordTags(
+        event,
+        groupTags(
+          toValue(collection),
+          toValue(group),
+          answer.entries,
+          toValue(options).contentVersion,
+        ),
+      )
       return answer
     },
   })
@@ -113,7 +127,7 @@ export function useHollwareTranslations(
 
 export function useHollwareNavigation(
   collection: MaybeRefOrGetter<string>,
-  options: MaybeRefOrGetter<{ locale?: string }> = {},
+  options: MaybeRefOrGetter<{ contentVersion?: string; locale?: string }> = {},
   fetching: HollwareFetching = {},
 ) {
   const path = computed(() => `/_hollware/navigation/${encodeURIComponent(toValue(collection))}`)
@@ -122,7 +136,7 @@ export function useHollwareNavigation(
     query: computed(() => toValue(options)),
     ...fetching,
     transform: (answer) => {
-      recordTags(event, navigationTags(toValue(collection), answer.locale))
+      recordTags(event, navigationTags(toValue(collection), answer.locale, answer.contentVersion))
       return answer
     },
   })
@@ -142,7 +156,7 @@ export function useHollwarePage(
   const event = pageRequest()
   return useFetch<
     | ({ outcome: 'ok'; entry: PageEntry; ancestors: PageAncestor[] } & EntryParts)
-    | { outcome: 'redirect'; path: string }
+    | { outcome: 'redirect'; path: string; permanent?: false }
   >('/_hollware/page', {
     query: computed(() => ({ path: toValue(path), ...entryQuery(toValue(options)) })),
     ...fetching,

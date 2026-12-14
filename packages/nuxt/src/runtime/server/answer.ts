@@ -22,7 +22,12 @@ export async function answer<Value extends { outcome: string }>(
     throw error
   }
   if (value.outcome === 'not_found') {
-    throw createError({ statusCode: 404, statusMessage: 'Not found in Hollware' })
+    const { outcome: _outcome, ...found } = value
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'Not found in Hollware',
+      ...(Object.keys(found).length === 0 ? {} : { data: found }),
+    })
   }
   setResponseHeader(event, 'cache-control', 'no-cache')
   return value as Exclude<Value, { outcome: 'not_found' }>
