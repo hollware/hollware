@@ -599,6 +599,18 @@ const STRANGER: {
     expect(answer).toEqual({ outcome: 'updated', version: 2 })
     expect(await siteRow(pair.otherSite)).toEqual(before)
   },
+  enable_content_versions: async (pair) => {
+    const before = await siteRow(pair.otherSite)
+
+    const answer = await run(
+      spec('enable_content_versions'),
+      { collection: 'blog', key: '1.x' },
+      pair.ports.caller,
+    )
+
+    expect(answer).toEqual({ outcome: 'updated', version: 2 })
+    expect(await siteRow(pair.otherSite)).toEqual(before)
+  },
   create_site: async (pair) => {
     const before = await siteRow(pair.otherSite)
 

@@ -29,3 +29,9 @@ The ChangeSets of phase 1 run on a site that keeps its content in its SiteStore 
 - AC-2.0-22: a ChangeSet that moves an entry the site moved elsewhere since names the place both moved when rebased over MCP, keeps its own once the agent settles it, and puts the entry there once approved again.
 - AC-2.0-23: an export edited outside Hollware goes back with `hollware import`: an unedited file writes nothing, an edited section changes alone and every section keeps its id, the import writes its manifest again so the directory is edited and imported once more, a change of the site since the export is reported in conflict and not written over, and `--changeset` leaves the site as it was (`tests/acceptance/v2.0/cli-export.test.ts`).
 - AC-2.0-24: `where` and `orderBy` in the preview of a ChangeSet filter and order what it would publish, its items over what the site publishes, before the cron fills the index and after (`tests/acceptance/v2.0/field-index-preview.test.ts`).
+
+## Guarantees of 2.1
+
+Content versions run on the site of 2.0 (`tests/acceptance/v2.1/support/suite.ts`): a family of collections is one collection to an agent and a site, named by `contentVersion`.
+
+- AC-2.1-1: enabling versions on a collection changes no URL: every `resolvePath` and `getEntry` answers as before, plus `contentVersion`, and a write over MCP that names no version is refused.

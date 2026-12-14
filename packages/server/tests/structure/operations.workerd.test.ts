@@ -695,3 +695,114 @@ describe('the nesting of a collection', () => {
     expect(row?.version).toBe(2)
   })
 })
+
+describe('enable_content_versions', () => {
+  async function storedOf(key: string) {
+    const row = await env.DB.prepare('SELECT definition, version FROM sites WHERE id = ?1')
+      .bind(key)
+      .first<{ definition: string; version: number }>()
+    const definition = siteDefinitionData.parse(JSON.parse(row?.definition ?? '{}'))
+    return {
+      version: row?.version,
+      routes: definition.collections['blog']?.routes,
+      contentVersions: definition.contentVersions,
+    }
+  }
+
+  it('makes the collection version 1 of its family, under stable, and keeps its URLs', async () => {
+    const { key, context, registry, seeded } = await setUp()
+
+    const answer = await handlers.enable_content_versions(
+      { collection: 'blog', key: '1.x', label: { en: 'One' }, urlStrategy: 'clean' },
+      context,
+    )
+
+    expect(answer).toEqual({ outcome: 'updated', version: 2 })
+    expect(await storedOf(key)).toEqual({
+      version: 2,
+      routes: { en: '/blog/:contentVersion/:slug/', es: '/es/blog/:contentVersion/:slug/' },
+      contentVersions: {
+        blog: {
+          urlStrategy: 'clean',
+          next: 2,
+          aliases: { stable: '1.x' },
+          versions: {
+            blog: {
+              key: '1.x',
+              label: { en: 'One' },
+              order: 1,
+              copiedFrom: null,
+              maintenance: 'supported',
+              visibility: 'public',
+              indexing: null,
+              state: 'ready',
+            },
+          },
+        },
+      },
+    })
+    const served = registry.sites.get(key)?.collections.get('blog')
+    expect([served?.routes, served?.alternateRoutes, served?.edition?.default]).toEqual([
+      { en: '/blog/:slug/', es: '/es/blog/:slug/' },
+      { en: ['/blog/1.x/:slug/'], es: ['/es/blog/1.x/:slug/'] },
+      true,
+    ])
+    expect(await changesOf(key)).toEqual([
+      {
+        version: 2,
+        actor_user_id: seeded.userId,
+        actor_meta: '{"name":"test-agent"}',
+        had: 1,
+        has: 1,
+      },
+    ])
+  })
+
+  it('takes the routes it is given', async () => {
+    const { key, context } = await setUp()
+    const routes = { en: '/v/:contentVersion/blog/:slug/', es: '/v/:contentVersion/es/:slug/' }
+
+    await handlers.enable_content_versions(
+      { collection: 'blog', key: 'v1', routes, urlStrategy: 'clean' },
+      context,
+    )
+
+    expect((await storedOf(key)).routes).toEqual(routes)
+  })
+
+  it('refuses a collection with versions already, and one the site does not have', async () => {
+    const { key, context, registry } = await setUp()
+    await handlers.enable_content_versions(
+      { collection: 'blog', key: '1.x', urlStrategy: 'clean' },
+      context,
+    )
+    const site = registry.sites.get(key)
+    if (site === undefined) throw new Error(`no site ${key}`)
+
+    const again = await handlers.enable_content_versions(
+      { collection: 'blog', key: '2.x', urlStrategy: 'clean' },
+      { ...context, site },
+    )
+
+    expect(again).toEqual({
+      outcome: 'invalid',
+      problems: [
+        {
+          path: `sites.${key}.collections.blog`,
+          message: 'has versions already',
+          fix: 'Leave it as it is: its versions are already enabled.',
+        },
+      ],
+    })
+    await expect(
+      handlers.enable_content_versions(
+        { collection: 'talks', key: '1.x', urlStrategy: 'clean' },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: 'unknown_collection',
+      message: 'The site has no collection "talks".',
+    })
+    expect((await storedOf(key)).version).toBe(2)
+  })
+})

@@ -199,6 +199,17 @@ async function save() {
   )
 }
 
+const versionKey = ref('1.x')
+const ownVersion = computed(
+  () => structure.value?.definition.contentVersions[props.name]?.versions[props.name]?.key ?? null,
+)
+
+async function enableVersions() {
+  await change.run(() =>
+    api.call('enable_content_versions', { collection: props.name, key: versionKey.value }),
+  )
+}
+
 async function remove() {
   removeOpen.value = false
   const version = filled.value?.version
@@ -499,6 +510,24 @@ async function remove() {
               @update:model-value="collection.nesting = { maxDepth: Number($event ?? 3) }"
             />
           </UFormField>
+        </div>
+      </section>
+
+      <section v-if="!collection.singleton" aria-labelledby="versions" class="space-y-3">
+        <h2 id="versions" class="font-semibold">{{ m.collection.versions }}</h2>
+        <p class="text-sm text-muted">{{ m.collection.versionsHelp }}</p>
+        <p v-if="ownVersion !== null" class="text-sm">{{ m.collection.versionOf(ownVersion) }}</p>
+        <div v-else class="flex items-end gap-3">
+          <UFormField :label="m.collection.versionKey">
+            <UInput v-model="versionKey" class="font-mono" />
+          </UFormField>
+          <UButton
+            :label="m.collection.enableVersions"
+            variant="outline"
+            :loading="change.busy.value"
+            :disabled="dirty"
+            @click="enableVersions"
+          />
         </div>
       </section>
 

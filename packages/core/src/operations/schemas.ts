@@ -6,6 +6,14 @@ export const collectionName = z
   .min(1)
   .describe('A collection of the site, as describe_site lists it.')
 
+export const contentVersion = z
+  .string()
+  .min(1)
+  .optional()
+  .describe('A version of the content: its key, or on a read an alias; stable when absent.')
+
+export const servedVersion = z.string().optional()
+
 export const locale = z.string().min(1).describe('A locale of the site, as describe_site lists it.')
 
 export const slug = z
@@ -85,6 +93,7 @@ export const acknowledgedWarning = z.object({
 export const entrySummary = z.object({
   id: entryId,
   collection: z.string(),
+  contentVersion: servedVersion,
   locale: z.string(),
   slug: z.string(),
   parent: z
@@ -481,6 +490,25 @@ export const collectionDescription = z.object({
     .describe(
       "Nested entries: create_draft takes a parent's slug, move_entry moves an entry under another or among its siblings, and an entry's path holds the slugs of its ancestors, at most maxDepth levels. Slugs stay unique in a collection and locale. Absent when entries are flat.",
     ),
+  contentVersions: z
+    .object({
+      urlStrategy: z.string(),
+      versions: z.array(
+        z.object({
+          key: z.string(),
+          label: z.record(z.string(), z.string()),
+          order: z.number(),
+          copiedFrom: z.string().nullable(),
+          maintenance: z.string(),
+          visibility: z.string(),
+          indexing: z.string(),
+          state: z.string(),
+        }),
+      ),
+      aliases: z.record(z.string(), z.string()),
+    })
+    .optional()
+    .describe('Its versions and aliases, when it has them.'),
 })
 
 export const siteDescription = z.object({

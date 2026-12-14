@@ -2,6 +2,7 @@ import * as z from 'zod'
 import {
   changesetId,
   collectionName,
+  contentVersion,
   entry,
   entryId,
   entryStatus,
@@ -11,6 +12,7 @@ import {
   locale,
   searchMode,
   sectionId,
+  servedVersion,
   siteDescription,
   slug,
 } from './schemas.ts'
@@ -18,6 +20,7 @@ import { defineOperation } from './types.ts'
 
 export const redirect = z.object({
   collection: z.string(),
+  contentVersion: servedVersion,
   locale: z.string(),
   from: z.string().describe('The slug the entry had: its old path is answered with a 301.'),
   to: z.string().describe('The slug the entry has now.'),
@@ -38,6 +41,7 @@ export const describeSite = defineOperation({
     collection: collectionName
       .optional()
       .describe('Describe this collection only, instead of every collection of the site.'),
+    contentVersion,
   }),
   output: z.object({ outcome: z.enum(['ok']), site: siteDescription }),
   scopes: ['content:read'],
@@ -80,6 +84,7 @@ export const listEntries = defineOperation({
     'Lists the entries of a collection, newest first, filtered by locale, tag or status. Pass the nextCursor of an answer as cursor to get the next page. Entries in the trash are left out, unless trashed asks for them. With published, the entries as the site publishes them, which where filters and orderBy orders by their indexed fields.',
   input: z.strictObject({
     collection: collectionName,
+    contentVersion,
     locale: locale.optional(),
     tag: z.string().min(1).optional(),
     status: entryStatus.optional(),
@@ -138,6 +143,7 @@ export const search = defineOperation({
       .max(200)
       .describe('The words to find, or a question; punctuation is ignored by full text.'),
     collection: collectionName.optional(),
+    contentVersion,
     locale: locale.optional(),
     limit: z.number().int().min(1).max(50).default(10),
     mode: searchMode
@@ -204,6 +210,7 @@ export const getEntry = defineOperation({
     'Gets an entry by collection, locale and slug, with its latest revision: the Markdown, the frontmatter, the verdict of its contracts and its last publication.',
   input: z.strictObject({
     collection: collectionName,
+    contentVersion,
     locale,
     slug,
     formats: z
@@ -299,6 +306,7 @@ export const getTranslations = defineOperation({
     'Gets the entries of a translation group of a collection, one per locale. The group is the value of the field that describe_site names as translationGroupField.',
   input: z.strictObject({
     collection: collectionName,
+    contentVersion,
     translationGroup: z.string().min(1),
   }),
   output: z.object({
@@ -317,6 +325,7 @@ export const listRedirects = defineOperation({
     "Lists the old paths of the site's entries that moved (move_entry) and where each goes now, newest first: what a site answers with a 301. Narrow it to a collection or a locale; pass the nextCursor of an answer as cursor for the next page.",
   input: z.strictObject({
     collection: collectionName.optional(),
+    contentVersion,
     locale: locale.optional(),
     limit: z.number().int().min(1).max(500).default(100),
     cursor: z.string().min(1).optional(),

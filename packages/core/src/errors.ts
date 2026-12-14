@@ -3,6 +3,7 @@ export const ERROR_CODES = [
   'unknown_collection',
   'unknown_locale',
   'unknown_section',
+  'unknown_content_version',
   'invalid_preview',
   'insufficient_scope',
   'unauthorized',

@@ -119,6 +119,8 @@ const OUTPUT_TOO_LARGE_FIX = {
   get_structure:
     'The structure does not fit in one answer: read the collections with describe_site instead, and change them one at a time with set_collection.',
   restore_site: 'Nothing to ask for less of: the answer is an outcome. Try again.',
+  enable_content_versions:
+    'Too many problems for one answer: fix the first ones and enable the versions again.',
   set_collection:
     'Too many problems for one answer: fix the first ones and send the collection again.',
   update_site:

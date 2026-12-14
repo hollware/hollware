@@ -889,6 +889,12 @@ export const en = {
       'An entry can go under another, as the pages of a help center: its path holds the slugs of its parents, and the site shows them as a tree.',
     maxDepth: 'Most levels',
     maxDepthHelp: 'From 2 to 10. It cannot go below the deepest entry there is.',
+    versions: 'Versions of the content',
+    versionsHelp:
+      'Keep 1.x and 2.x of the docs apart, each with its pages: the paths of today stay as they are.',
+    versionKey: 'Key of this version',
+    enableVersions: 'Enable versions',
+    versionOf: (key: string) => `This collection holds version ${key} of its content.`,
     rules: 'Rules',
     addRule: 'Add a rule',
     rulesNote:
@@ -1402,6 +1408,7 @@ export const en = {
       reject_review: 'Rejected a review',
       update_site: "Changed the site's structure",
       set_collection: 'Changed a collection',
+      enable_content_versions: 'Gave a collection versions of its content',
       create_site: 'Created a site',
       delete_site: 'Moved a site to the trash',
       restore_site: 'Restored a site from the trash',

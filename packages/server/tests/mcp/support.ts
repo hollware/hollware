@@ -1000,6 +1000,7 @@ export const CANNED: Canned = {
   },
   set_collection: STRUCTURE_CHANGES,
   update_site: STRUCTURE_CHANGES,
+  enable_content_versions: STRUCTURE_CHANGES,
 }
 
 export function cannedOutput(tool: OperationName, outcome: string): unknown {
@@ -1084,6 +1085,7 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     restore_revision: { id: ENTRY_ID, version: 1, revision: REVISION_ID },
     restore_site: { key: 'notes' },
     set_collection: { version: 2, name: 'blog', collection: null },
+    enable_content_versions: { collection: 'blog', key: '1.x' },
     update_site: { version: 2, definition: STRUCTURE },
   }
 
@@ -1407,6 +1409,12 @@ export function fakeHandlers(
       'update_site',
       overrides.update_site ??
         (async () => pick(CANNED.update_site, outcomes.update_site ?? 'updated')),
+    ),
+    enable_content_versions: record(
+      'enable_content_versions',
+      overrides.enable_content_versions ??
+        (async () =>
+          pick(CANNED.enable_content_versions, outcomes.enable_content_versions ?? 'updated')),
     ),
   }
   return { handlers, seen }

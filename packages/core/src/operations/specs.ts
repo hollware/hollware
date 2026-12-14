@@ -8,8 +8,10 @@ import {
   changesetStatus,
   collectionName,
   conflict,
+  contentVersion,
   sectionChanges,
   sectionId,
+  servedVersion,
   unitHash,
   entryId,
   entrySummary,
@@ -63,6 +65,7 @@ export const createDraft = defineOperation({
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
+    contentVersion,
     locale,
     slug,
     markdown,
@@ -216,6 +219,7 @@ export const validate = defineOperation({
     'Checks a Markdown file against every contract of the collection, as publish would, without saving anything: the verdict lists each problem with its fix. Without id the file is checked as a new entry, so a slug or a translation group another entry holds is an error; with id, as a change to that entry.',
   input: z.strictObject({
     collection: collectionName,
+    contentVersion,
     locale,
     slug,
     markdown,
@@ -1031,6 +1035,7 @@ const impact = z.object({
     .array(
       z.object({
         collection: z.string(),
+        contentVersion: servedVersion,
         entries: z
           .number()
           .int()
@@ -1123,6 +1128,39 @@ export const setCollection = defineOperation({
   output: structureChange.describe('What became of the collection.'),
   scopes: ['schema:admin'],
   effect: 'destructive',
+  outcomes: STRUCTURE_OUTCOMES,
+})
+
+const versionKey = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9.-]{0,31}$/)
+  .describe('The key of a version, as its paths and contentVersion name it, such as 1.x.')
+
+export const enableContentVersions = defineOperation({
+  name: 'enable_content_versions',
+  title: 'Give a collection versions of its content',
+  description:
+    'Makes the collection the first version of its content, under key, which the alias stable names; reads then answer contentVersion, and writes to it name it. Its URLs stay as they are: each route gets :contentVersion/ before :slug, for the paths of the other versions, unless routes says where it goes. Answers as update_site does.',
+  input: z.strictObject({
+    idempotencyKey,
+    collection: collectionName,
+    key: versionKey,
+    label: z
+      .record(z.string(), z.string().min(1))
+      .optional()
+      .describe('What a reader calls the version, per locale; its key when not given.'),
+    routes: z
+      .record(z.string(), z.string())
+      .optional()
+      .describe('The routes of the collection, per locale, each with :contentVersion once.'),
+    urlStrategy: z
+      .enum(['clean', 'prefixed'])
+      .default('clean')
+      .describe('prefixed puts the key in the paths of the default version too.'),
+  }),
+  output: structureChange.describe('What became of the definition.'),
+  scopes: ['schema:admin'],
+  effect: 'write',
   outcomes: STRUCTURE_OUTCOMES,
 })
 
@@ -1414,7 +1452,7 @@ const mergeConflict = z
       .optional()
       .describe('With dependency: whether the entry it names moved or was taken off the site.'),
     target: z
-      .object({ collection: collectionName, locale, slug })
+      .object({ collection: collectionName, contentVersion: servedVersion, locale, slug })
       .optional()
       .describe('With dependency: the entry it names.'),
     section: z
@@ -1803,6 +1841,7 @@ export const getRelease = defineOperation({
           entry: z
             .object({
               collection: z.string(),
+              contentVersion: servedVersion,
               locale: z.string(),
               slugPath: z.string(),
               title: z.string().nullable(),
@@ -2235,6 +2274,7 @@ export const OPERATIONS = [
   deleteSite,
   describeSite,
   disconnectAnalytics,
+  enableContentVersions,
   getAnalytics,
   getAsset,
   getChangeset,

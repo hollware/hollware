@@ -53,6 +53,7 @@ describe('the MCP endpoint in workerd', () => {
         'delete_site',
         'describe_site',
         'disconnect_analytics',
+        'enable_content_versions',
         'get_analytics',
         'get_asset',
         'get_changeset',

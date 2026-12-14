@@ -3,6 +3,7 @@ import {
   compileSites,
   ConfigError,
   describeCatalog,
+  HollwareError,
   siteDefinitionData,
   type SiteDefinitionData,
 } from '@hollware/core'
@@ -256,6 +257,69 @@ export const setCollection: OperationHandler<'set_collection'> = async (input, c
   if (input.collection === null) delete collections[input.name]
   else collections[input.name] = input.collection
   return change(context, input.version, { ...current.definition, collections }, input.confirm)
+}
+
+const SLUG = /:slug(?![A-Za-z0-9_])/
+
+export const enableContentVersions: OperationHandler<'enable_content_versions'> = async (
+  input,
+  context,
+) => {
+  const current = await currentOf(context)
+  const name = input.collection
+  const collection = current.definition.collections[name]
+  if (collection === undefined) {
+    throw new HollwareError(
+      'unknown_collection',
+      `The site has no collection ${JSON.stringify(name)}.`,
+      `Use one of its collections: ${Object.keys(current.definition.collections).join(', ')}.`,
+    )
+  }
+  if ((context.site.collections.get(name)?.edition ?? null) !== null) {
+    return {
+      outcome: 'invalid',
+      problems: [
+        {
+          path: `sites.${context.site.key}.collections.${name}`,
+          message: 'has versions already',
+          fix: 'Leave it as it is: its versions are already enabled.',
+        },
+      ],
+    }
+  }
+  const routes =
+    input.routes ??
+    Object.fromEntries(
+      Object.entries(collection.routes).map(([locale, route]) => [
+        locale,
+        route.replace(SLUG, ':contentVersion/:slug'),
+      ]),
+    )
+  const next: SiteDefinitionData = {
+    ...current.definition,
+    collections: { ...current.definition.collections, [name]: { ...collection, routes } },
+    contentVersions: {
+      ...current.definition.contentVersions,
+      [name]: {
+        urlStrategy: input.urlStrategy,
+        next: 2,
+        aliases: { stable: input.key },
+        versions: {
+          [name]: {
+            key: input.key,
+            label: input.label ?? {},
+            order: 1,
+            copiedFrom: null,
+            maintenance: 'supported',
+            visibility: 'public',
+            indexing: null,
+            state: 'ready',
+          },
+        },
+      },
+    },
+  }
+  return change(context, current.version, next, false)
 }
 
 export const createSite: OperationHandler<'create_site'> = async (input, context) => {

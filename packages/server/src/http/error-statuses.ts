@@ -5,6 +5,7 @@ export const ERROR_STATUSES = {
   unknown_collection: 404,
   unknown_locale: 404,
   unknown_section: 404,
+  unknown_content_version: 404,
   invalid_preview: 400,
   insufficient_scope: 403,
   unauthorized: 401,
