@@ -11,7 +11,9 @@ type Reading = Pick<OperationContext, 'site' | 'reader' | 'view'>
 
 const FAMILY_INPUT: ReadonlySet<string> = new Set([
   'create_content_version',
+  'delete_content_version',
   'enable_content_versions',
+  'restore_content_version',
   'set_content_version_alias',
   'update_content_version',
 ])
@@ -142,7 +144,7 @@ export function searchScope(context: Reading, contentVersion: string | undefined
         ? undefined
         : (family.aliases.get(contentVersion) ??
           family.versions.find((name) => editionOf(site, name)?.key === contentVersion))
-    if (chosen !== undefined) named = true
+    if (chosen !== undefined && editionOf(site, chosen)?.state === 'ready') named = true
     const name = chosen ?? family.aliases.get('stable')
     const edition = editionOf(site, name)
     if (name !== undefined && edition?.visibility === 'public' && edition.state === 'ready') {

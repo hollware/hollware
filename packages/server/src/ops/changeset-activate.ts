@@ -16,7 +16,7 @@ import { collectionOfEntry } from './collections.ts'
 import { sortKeyOf } from './draft.ts'
 import { eventFor } from './event.ts'
 import { plannedPaths } from './move-plan.ts'
-import { definitionWrite, mirrored } from './promotion.ts'
+import { definitionWrite, mirrored, withDeletions } from './promotion.ts'
 import { descendantsSnapshot, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -241,6 +241,10 @@ async function prepare(
   }
   const definition = definitionWrite(site, generation.definition, at)
   if (definition === 'broken') return { answer: { outcome: 'conflict', changeset } }
+  const written = definition === 'none' ? null : await withDeletions(context, definition)
+  if (definition !== 'none' && written === null) {
+    return { answer: { outcome: 'conflict', changeset } }
+  }
   return {
     changeset,
     before: definition === 'none' ? null : definition.before,
@@ -256,7 +260,7 @@ async function prepare(
       replacedDrafts,
       items,
       trees: [...trees.values()],
-      definition: definition === 'none' ? null : definition.write,
+      definition: written,
     },
   }
 }

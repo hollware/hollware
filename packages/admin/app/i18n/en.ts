@@ -538,6 +538,8 @@ export const en = {
       maintenance: 'maintenance',
       visibility: 'visibility',
       indexing: 'indexing',
+      state: 'state',
+      redirectTo: 'redirects to',
     },
     versionState: (collection: string, version: string, field: string, from: string, to: string) =>
       `${collection} ${version}: ${field} from ${from} to ${to}`,
@@ -973,6 +975,29 @@ export const en = {
     target: 'Version',
     point: 'Point the alias',
     removeAlias: (alias: string) => `Remove the alias ${alias}`,
+    deleteTitle: 'Delete a version',
+    deleteHelp:
+      'Its entries stay stored, out of every read and of search, and each of its paths redirects (301). The default version is never deleted.',
+    deleteWhich: 'Version',
+    redirectTo: 'Its pages go to',
+    redirectHelp:
+      'Another version, page by page by pageKey or path, or a path of the site, such as /docs/, for all of them.',
+    deleteAction: 'Delete the version',
+    restoreTitle: 'Restore a version to a release',
+    restoreHelp:
+      'Its entries and redirects go back to how the site published them at that release; no other version changes. Only a person restores.',
+    restoreWhich: 'Version',
+    release: 'Release',
+    restoreAction: 'Restore',
+    restored: (count: number) =>
+      count === 1 ? 'Done: 1 page went back' : `Done: ${String(count)} pages went back`,
+    notRestored: 'The version was not restored',
+    restoreOutcome: {
+      unchanged: 'Nothing of it changed since.',
+      not_found: 'There is no such release in this site.',
+      conflict: 'The site changed meanwhile: try again.',
+      taken: 'A slug or place it gives back is held now by another entry.',
+    },
   },
   rule: {
     rule: 'Rule',
@@ -1457,6 +1482,8 @@ export const en = {
       create_content_version: 'Added a version of the content',
       update_content_version: 'Changed a version of the content',
       set_content_version_alias: 'Pointed an alias at a version of the content',
+      delete_content_version: 'Deleted a version of the content',
+      restore_content_version: 'Restored a version of the content to a release',
       create_site: 'Created a site',
       delete_site: 'Moved a site to the trash',
       restore_site: 'Restored a site from the trash',

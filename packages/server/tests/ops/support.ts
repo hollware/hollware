@@ -283,6 +283,10 @@ const setContentVersionAliasSpec = specNamed('set_content_version_alias')
 
 const updateContentVersionSpec = specNamed('update_content_version')
 
+const deleteContentVersionSpec = specNamed('delete_content_version')
+
+const restoreContentVersionSpec = specNamed('restore_content_version')
+
 export function agent(context: OperationContext) {
   return {
     approveReview: (input: z.input<typeof approveReviewSpec.input>) =>
@@ -384,6 +388,10 @@ export function agent(context: OperationContext) {
       call(setContentVersionAliasSpec, handlers.set_content_version_alias, input, context),
     updateContentVersion: (input: z.input<typeof updateContentVersionSpec.input>) =>
       call(updateContentVersionSpec, handlers.update_content_version, input, context),
+    deleteContentVersion: (input: z.input<typeof deleteContentVersionSpec.input>) =>
+      call(deleteContentVersionSpec, handlers.delete_content_version, input, context),
+    restoreContentVersion: (input: z.input<typeof restoreContentVersionSpec.input>) =>
+      call(restoreContentVersionSpec, handlers.restore_content_version, input, context),
   }
 }
 
@@ -456,6 +464,7 @@ export const UNTOUCHED: ContentStore = {
   findRelease: () => touched('findRelease'),
   rollbackPlan: () => touched('rollbackPlan'),
   rollbackRelease: () => touched('rollbackRelease'),
+  restoreEdition: () => touched('restoreEdition'),
   scheduleActivation: () => touched('scheduleActivation'),
   cancelActivation: () => touched('cancelActivation'),
   scheduledActivation: () => touched('scheduledActivation'),
@@ -471,6 +480,8 @@ export const UNTOUCHED: ContentStore = {
   changesetItems: () => touched('changesetItems'),
   changesetDefinition: () => touched('changesetDefinition'),
   recordDefinitionChanges: () => touched('recordDefinitionChanges'),
+  writeDefinition: () => touched('writeDefinition'),
+  unmatchedPages: () => touched('unmatchedPages'),
   createEntryIn: () => touched('createEntryIn'),
   reviseIn: () => touched('reviseIn'),
   rebaseIn: () => touched('rebaseIn'),

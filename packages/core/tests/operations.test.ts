@@ -17,7 +17,7 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the sixty-four operations, sorted by name, as tools/list shows them', () => {
+  it('are the sixty-six operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
@@ -30,6 +30,7 @@ describe('operation specs', () => {
       'create_content_version',
       'create_draft',
       'create_site',
+      'delete_content_version',
       'delete_entry',
       'delete_section',
       'delete_site',
@@ -67,6 +68,7 @@ describe('operation specs', () => {
       'request_changes',
       'request_review',
       'resolve_item',
+      'restore_content_version',
       'restore_entry',
       'restore_revision',
       'restore_site',
@@ -174,6 +176,18 @@ describe('operation specs', () => {
         scopes: ['schema:admin'],
         outcomes: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict', 'recorded'],
         errors: ['invalid', 'conflict'],
+      },
+      delete_content_version: {
+        effect: 'destructive',
+        scopes: ['schema:admin'],
+        outcomes: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict', 'recorded'],
+        errors: ['invalid', 'conflict'],
+      },
+      restore_content_version: {
+        effect: 'write',
+        scopes: ['content:publish'],
+        outcomes: ['restored', 'unchanged', 'not_found', 'conflict', 'taken'],
+        errors: ['not_found', 'conflict', 'taken'],
       },
       get_analytics: {
         effect: 'read',
@@ -530,7 +544,7 @@ describe('operation specs', () => {
         operation.effect !== 'read',
       ]),
     )
-    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(41)
+    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(43)
   })
 
   it('take an idempotencyKey of 1 to 128 characters', () => {

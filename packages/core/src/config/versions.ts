@@ -37,6 +37,7 @@ export const contentVersionsData = z.record(
         visibility: z.enum(['public', 'unlisted', 'private']).default('public'),
         indexing: z.enum(['index', 'noindex']).nullable().default(null),
         state: z.enum(['preparing', 'ready', 'deleted']).default('ready'),
+        redirectTo: z.string().min(1).optional(),
       }),
     ),
   }),

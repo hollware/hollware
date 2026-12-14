@@ -662,6 +662,37 @@ const STRANGER: {
     expect(answer).toEqual({ outcome: 'updated', version: 3 })
     expect(await siteRow(pair.otherSite)).toEqual(before)
   },
+  delete_content_version: async (pair) => {
+    const before = await siteRow(pair.otherSite)
+    await run(
+      spec('enable_content_versions'),
+      { collection: 'blog', key: '1.x' },
+      pair.ports.caller,
+    )
+    await run(spec('create_content_version'), { collection: 'blog', key: '2.x' }, pair.ports.caller)
+
+    const answer = await run(
+      spec('delete_content_version'),
+      { collection: 'blog', contentVersion: '2.x', redirectTo: '1.x' },
+      pair.ports.caller,
+    )
+
+    expect(answer).toEqual({ outcome: 'updated', version: 4 })
+    expect(await siteRow(pair.otherSite)).toEqual(before)
+  },
+  restore_content_version: async (pair) => {
+    const theirs = await theirRelease(pair)
+
+    await unchangedThere(pair, async () => {
+      expect(
+        await run(
+          spec('restore_content_version'),
+          { collection: 'blog', contentVersion: '1.x', release: theirs },
+          personOf(pair.ports.caller),
+        ),
+      ).toEqual({ outcome: 'not_found' })
+    })
+  },
   create_site: async (pair) => {
     const before = await siteRow(pair.otherSite)
 

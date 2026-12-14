@@ -613,4 +613,131 @@ export function contentVersionsSuite(): void {
       expect(after).toEqual(before)
     })
   })
+
+  describe('AC-2.1-8: deleting a version leaves its paths redirecting, never a silent 404', () => {
+    it('redirects each page of 6.x to the page of 1.x with its pageKey, and of 3.x to a path, and refuses the default', async () => {
+      const rpc = await site.rpc()
+      const before = await rpc.resolvePath(SITE_KEY, '/ayuda/6.x/facturacion/pagos/reembolsos/')
+
+      const refused = await site.agent.call('delete_content_version', {
+        collection: 'help',
+        contentVersion: '1.x',
+        redirectTo: '2.x',
+      })
+      const byKey = await site.agent.call('delete_content_version', {
+        collection: 'help',
+        contentVersion: '6.x',
+        redirectTo: '1.x',
+      })
+      const byPath = await site.agent.call('delete_content_version', {
+        collection: 'help',
+        contentVersion: '3.x',
+        redirectTo: '/ayuda/cuenta/',
+      })
+      const moved = await eventually(
+        async () => [
+          await rpc.resolvePath(SITE_KEY, '/ayuda/6.x/facturacion/pagos/reembolsos/'),
+          await rpc.resolvePath(SITE_KEY, '/ayuda/6.x/pagina-001/'),
+          await rpc.resolvePath(SITE_KEY, '/ayuda/3.x/cuenta/'),
+        ],
+        (answers) => answers.every((answer) => answer.outcome === 'redirect'),
+      )
+      const gone = [
+        await refusal(async () =>
+          rpc.getEntry(SITE_KEY, 'help', 'pagina-001', 'es', { contentVersion: '6.x' }),
+        ),
+        await refusal(async () => rpc.search(SITE_KEY, 'Página', { contentVersion: '6.x' })),
+      ]
+      const problems = field(refused.output, 'problems')
+
+      expect([
+        refused.isError,
+        Array.isArray(problems) ? field(problems[0], 'message') : null,
+      ]).toEqual([true, 'is the default version, which stable names'])
+      expect([byKey.output['outcome'], byPath.output['outcome']]).toEqual(['updated', 'updated'])
+      expect(before).toMatchObject({ outcome: 'ok', contentVersion: '6.x' })
+      expect(moved).toEqual([
+        {
+          outcome: 'redirect',
+          collection: 'help',
+          contentVersion: '1.x',
+          locale: 'es',
+          slug: 'reembolsos',
+          path: '/ayuda/facturacion/pagos/reembolsos/',
+        },
+        {
+          outcome: 'redirect',
+          collection: 'help',
+          contentVersion: '1.x',
+          locale: 'es',
+          slug: 'pagina-001',
+          path: '/ayuda/pagina-001/',
+        },
+        {
+          outcome: 'redirect',
+          collection: 'help',
+          contentVersion: '1.x',
+          locale: 'es',
+          slug: 'cuenta',
+          path: '/ayuda/cuenta/',
+        },
+      ])
+      expect(gone).toEqual([
+        ['unknown_content_version', 'The collection "help" has no version "6.x".'],
+        ['unknown_content_version', 'No collection of the site has a version "6.x".'],
+      ])
+    })
+  })
+
+  describe('AC-2.1-9: restoring a version to a release touches that version only', () => {
+    async function republish(contentVersion: string, title: string) {
+      const read = await site.agent.call('get_entry', {
+        collection: 'help',
+        contentVersion,
+        locale: 'es',
+        slug: 'cuenta',
+      })
+      const saved = await site.agent.call('update_draft', {
+        id: field(read.output, 'entry', 'id'),
+        version: field(read.output, 'entry', 'version'),
+        markdown: `---\ntitle: ${title}\n---\n\nTexto de ${title}.\n`,
+      })
+      expectOutcome(
+        await site.agent.call('publish', {
+          id: field(saved.output, 'entry', 'id'),
+          version: field(saved.output, 'entry', 'version'),
+        }),
+        'published',
+      )
+    }
+
+    async function titles(): Promise<unknown[]> {
+      const rpc = await site.rpc()
+      const read: unknown[] = []
+      for (const contentVersion of ['1.x', '2.x']) {
+        const answer = await rpc.getEntry(SITE_KEY, 'help', 'cuenta', 'es', { contentVersion })
+        read.push(field(answer, 'entry', 'frontmatter', 'title'))
+      }
+      return read
+    }
+
+    it('brings the pages of 2.x back to the release, keeps what 1.x published since, and is for a person only', async () => {
+      const releases = field((await site.agent.call('list_releases', {})).output, 'releases')
+      const release = Array.isArray(releases) ? field(releases[0], 'id') : null
+      const before = await titles()
+      await republish('2.x', 'Cuenta en 2.x, otra vez')
+      await republish('1.x', 'Cuenta en 1.x, otra vez')
+      const edited = await eventually(titles, (read) => read[1] === 'Cuenta en 2.x, otra vez')
+      const input = { collection: 'help', contentVersion: '2.x', release }
+
+      const byAgent = await site.agent.call('restore_content_version', input)
+      const restored = await site.person.call('restore_content_version', input)
+      const after = await eventually(titles, (read) => read[1] === before[1])
+
+      expect([byAgent.isError, byAgent.output['code']]).toEqual([true, 'insufficient_scope'])
+      expect(restored['outcome']).toBe('restored')
+      expect(edited).toEqual(['Cuenta en 1.x, otra vez', 'Cuenta en 2.x, otra vez'])
+      expect(after).toEqual(['Cuenta en 1.x, otra vez', before[1]])
+    })
+  })
 }

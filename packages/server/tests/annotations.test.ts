@@ -62,6 +62,8 @@ describe('MCP hints', () => {
       create_content_version: 'changes',
       update_content_version: 'changes',
       set_content_version_alias: 'destructive',
+      delete_content_version: 'destructive',
+      restore_content_version: 'changes',
       get_entry: 'read-only',
       get_operation: 'read-only',
       get_review: 'read-only',

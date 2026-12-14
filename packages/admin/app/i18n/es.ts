@@ -545,6 +545,8 @@ export const es: Messages = {
       maintenance: 'mantenimiento',
       visibility: 'visibilidad',
       indexing: 'indexación',
+      state: 'estado',
+      redirectTo: 'redirige a',
     },
     versionState: (collection: string, version: string, field: string, from: string, to: string) =>
       `${collection} ${version}: ${field} de ${from} a ${to}`,
@@ -991,6 +993,31 @@ export const es: Messages = {
     target: 'Versión',
     point: 'Apuntar el alias',
     removeAlias: (alias: string) => `Quitar el alias ${alias}`,
+    deleteTitle: 'Eliminar una versión',
+    deleteHelp:
+      'Sus entradas quedan guardadas, fuera de toda lectura y de la búsqueda, y cada una de sus rutas redirige (301). La versión por defecto nunca se elimina.',
+    deleteWhich: 'Versión',
+    redirectTo: 'Sus páginas van a',
+    redirectHelp:
+      'Otra versión, página por página según su pageKey o su ruta, o una ruta del sitio, como /docs/, para todas.',
+    deleteAction: 'Eliminar la versión',
+    restoreTitle: 'Devolver una versión a una versión publicada',
+    restoreHelp:
+      'Sus entradas y redirecciones vuelven a como el sitio las publicaba en esa versión publicada; ninguna otra versión cambia. Solo una persona la devuelve.',
+    restoreWhich: 'Versión',
+    release: 'Versión publicada',
+    restoreAction: 'Devolver',
+    restored: (count: number) =>
+      count === 1
+        ? 'Listo: 1 página volvió atrás'
+        : `Listo: ${String(count)} páginas volvieron atrás`,
+    notRestored: 'La versión no volvió atrás',
+    restoreOutcome: {
+      unchanged: 'Nada de ella cambió desde entonces.',
+      not_found: 'No existe esa versión publicada en este sitio.',
+      conflict: 'El sitio cambió mientras tanto: vuelve a intentarlo.',
+      taken: 'Otra entrada ocupa ahora un slug o un lugar que devolvería.',
+    },
   },
   rule: {
     rule: 'Regla',
@@ -1483,6 +1510,8 @@ export const es: Messages = {
       create_content_version: 'Agregó una versión del contenido',
       update_content_version: 'Cambió una versión del contenido',
       set_content_version_alias: 'Apuntó un alias a una versión del contenido',
+      delete_content_version: 'Eliminó una versión del contenido',
+      restore_content_version: 'Devolvió una versión del contenido a una versión publicada',
       create_site: 'Creó un sitio',
       delete_site: 'Movió un sitio a la papelera',
       restore_site: 'Restauró un sitio de la papelera',
