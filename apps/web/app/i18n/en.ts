@@ -71,6 +71,14 @@ export const en = {
     empty: 'No docs yet',
     untranslated: '',
     callout: { note: 'Note', tip: 'Tip', warning: 'Warning' },
+    versions: {
+      label: 'Version of the docs',
+      reading: (key: string) => `You are reading the docs of ${key}.`,
+      prerelease: (key: string) =>
+        `You are reading the docs of ${key}, a version not released yet.`,
+      samePage: (key: string) => `See this page for ${key}`,
+      index: (key: string) => `See the docs of ${key}`,
+    },
   },
   readApi: {
     title: 'Read API',

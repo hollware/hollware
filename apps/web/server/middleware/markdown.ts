@@ -25,7 +25,7 @@ export default defineEventHandler(async (event) => {
   setResponseHeader(
     event,
     'link',
-    canonicalLinkOf(pathOf(target.collection, target.slug, target.locale)),
+    canonicalLinkOf(found.entry.path ?? pathOf(target.collection, target.slug, target.locale)),
   )
   return withFacts(found.entry.markdown)
 })

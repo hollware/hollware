@@ -64,6 +64,8 @@ describe('the path of a page', () => {
       '/es/media-kit/',
       '/docs/deploy/',
       '/es/docs/deploy',
+      '/docs/1.x/deploy/',
+      '/es/docs/2.x/deploy/',
     ]) {
       expect(ownsHead(path), path).toBe(true)
     }
@@ -71,6 +73,7 @@ describe('the path of a page', () => {
       '/docs/',
       '/es/docs/',
       '/docs/a/b/',
+      '/docs/1.x/',
       '/reference/events/',
       '/featuresx/',
       '/home/',

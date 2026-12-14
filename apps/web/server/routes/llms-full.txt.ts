@@ -1,5 +1,5 @@
 import { defineEventHandler, setResponseHeader } from 'h3'
-import { docLinks } from '../../app/utils/docs'
+import { defaultIndexed, docLinks, docsVersionsOf } from '../../app/utils/docs'
 import { ORIGIN, pathOf, withFacts } from '../../app/utils/pages'
 import { listedPages } from '../utils/pages'
 import { REFERENCE_PATHS, referenceMarkdownOf } from '../utils/reference'
@@ -27,10 +27,12 @@ const section = (path: string, markdown: string | null) =>
 
 export default defineEventHandler(async (event) => {
   const { site, reader } = useHollware(event)
-  const [pages, navigation] = await Promise.all([
+  const [pages, navigation, described] = await Promise.all([
     listedPages(reader, site),
     reader.getNavigation(site, 'docs', { locale: 'en' }),
+    reader.describeSite(site),
   ])
+  const docs = defaultIndexed(docsVersionsOf(described.site)) ? docLinks(navigation) : []
   const shown = pages.filter((page) => !page.noindex)
   const sources = [
     ...[
@@ -38,11 +40,19 @@ export default defineEventHandler(async (event) => {
       ...PRODUCT.flatMap((slug) =>
         shown.filter((page) => page.collection === 'pages' && page.slug === slug),
       ),
-    ].map((page) => ({ collection: page.collection, slug: page.slug })),
-    ...docLinks(navigation).map((doc) => ({ collection: 'docs', slug: doc.slug })),
+    ].map((page) => ({
+      collection: page.collection,
+      slug: page.slug,
+      path: pathOf(page.collection, page.slug, 'en'),
+    })),
+    ...docs.map((doc) => ({ collection: 'docs', slug: doc.slug, path: doc.to })),
     ...shown
       .filter((page) => page.collection === 'glossary')
-      .map((page) => ({ collection: page.collection, slug: page.slug })),
+      .map((page) => ({
+        collection: page.collection,
+        slug: page.slug,
+        path: pathOf(page.collection, page.slug, 'en'),
+      })),
   ]
   const bodies = await Promise.all(
     sources.map((source) => markdownOf(reader, site, source.collection, source.slug)),
@@ -52,9 +62,7 @@ export default defineEventHandler(async (event) => {
     '',
     `> Every page of ${ORIGIN} in English, as Markdown. The index is ${ORIGIN}/llms.txt.`,
     '',
-    ...sources.flatMap((source, index) =>
-      section(pathOf(source.collection, source.slug, 'en'), bodies[index] ?? null),
-    ),
+    ...sources.flatMap((source, index) => section(source.path, bodies[index] ?? null)),
     ...REFERENCE_PATHS.flatMap((path) =>
       section(path.replace(/\.md$/, '/'), referenceMarkdownOf(path)),
     ),

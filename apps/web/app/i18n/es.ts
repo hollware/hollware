@@ -73,6 +73,14 @@ export const es: Messages = {
     empty: 'Todavía no hay documentación',
     untranslated: 'Esta página todavía no está traducida al español: la ves en inglés.',
     callout: { note: 'Nota', tip: 'Consejo', warning: 'Atención' },
+    versions: {
+      label: 'Versión de la documentación',
+      reading: (key: string) => `Estás leyendo la documentación de ${key}.`,
+      prerelease: (key: string) =>
+        `Estás leyendo la documentación de ${key}, una versión que todavía no sale.`,
+      samePage: (key: string) => `Ver esta página en ${key}`,
+      index: (key: string) => `Ver la documentación de ${key}`,
+    },
   },
   readApi: {
     title: 'API de lectura',

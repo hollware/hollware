@@ -11,6 +11,9 @@ the interface live in `app/i18n`.
   the Markdown of a page and llms.txt read the body. A prop is an enum, a pattern or an id.
 - A comparison cites a public source for every claim about another product, with the day it was
   read, and names no price.
+- The docs may have content versions, keyed `N.x`: a key holds a dot, which no slug does, so
+  `/docs/<key>/` and `/docs/<key>/<slug>/` route to a version. The selector lists the majors; the
+  sitemap lists the versions that index, and llms.txt and the Markdown routes the default one.
 - The mark lives as embers (`app/components/embers/`): a 2D canvas, paused out of view, still
   with reduced motion; the companion head reacts to the section in view by its id.
 

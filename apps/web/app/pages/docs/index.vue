@@ -1,8 +1,21 @@
 <script setup lang="ts">
 const { locale, m, to } = useLocale()
-const pages = await useDocsPages(locale.value)
+const route = useRoute()
+const version = useDocsVersion()
+const [pages, versions] = await Promise.all([
+  useDocsPages(locale.value, version.value),
+  useDocsVersions(),
+])
 if (pages.value.length === 0)
   throw createError({ statusCode: 404, statusMessage: m.value.docs.empty, fatal: true })
+const served = computed(() => version.value ?? versions.value?.aliases['stable'])
+const choices = computed(() => versionChoices(versions.value, served.value, [], locale.value))
+const banner = computed(() =>
+  versionBanner(versions.value, served.value, [], locale.value, m.value.docs.versions),
+)
+const noindex = computed(
+  () => versions.value?.versions.find((one) => one.key === served.value)?.indexing === 'noindex',
+)
 
 const reference = computed(() => [
   {
@@ -37,6 +50,7 @@ useSeoMeta({
   description: () => m.value.docs.description,
   ogTitle: () => `${m.value.docs.title} · Hollware`,
   ogDescription: () => m.value.docs.description,
+  robots: () => robotsOf({ path: route.path, noindex: noindex.value }),
 })
 useHead({
   script: () => [
@@ -46,7 +60,7 @@ useHead({
       innerHTML: jsonLdOf([
         breadcrumbs([
           { name: 'Hollware', path: to('/') },
-          { name: m.value.docs.label, path: to('/docs/') },
+          { name: m.value.docs.label, path: route.path },
         ]),
       ]),
     },
@@ -63,10 +77,12 @@ useHead({
         </div>
       </aside>
       <article class="min-w-0">
+        <DocsVersionBanner :banner="banner" />
         <h1 class="text-4xl font-semibold tracking-tight text-highlighted text-balance">
           {{ m.docs.title }}
         </h1>
         <p class="mt-3 max-w-2xl text-lg text-muted text-pretty">{{ m.docs.description }}</p>
+        <DocsVersionSelect :choices="choices" class="mt-4" />
         <USeparator class="my-8" />
         <section v-for="group in groups" :id="group.section" :key="group.section" class="py-6">
           <h2 class="text-xl font-semibold text-highlighted">{{ group.label }}</h2>

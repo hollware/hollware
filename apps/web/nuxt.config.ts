@@ -1,4 +1,5 @@
 import type { NuxtPage } from 'nuxt/schema'
+import { VERSION_SEGMENT } from './app/utils/docs'
 
 function named(page: NuxtPage): NuxtPage {
   return {
@@ -6,6 +7,18 @@ function named(page: NuxtPage): NuxtPage {
     ...(page.name === undefined ? {} : { name: `es-${page.name}` }),
     ...(page.children === undefined ? {} : { children: page.children.map(named) }),
   }
+}
+
+const VERSIONED: Readonly<Record<string, string>> = {
+  docs: `/docs/:version(${VERSION_SEGMENT})`,
+  'docs-slug': `/docs/:version(${VERSION_SEGMENT})/:slug()`,
+}
+
+function versioned(pages: NuxtPage[]): NuxtPage[] {
+  return pages.flatMap((page) => {
+    const path = page.name === undefined ? undefined : VERSIONED[page.name]
+    return path === undefined ? [] : [{ ...page, name: `${page.name}-version`, path }]
+  })
 }
 
 function inSpanish(pages: NuxtPage[]): NuxtPage[] {
@@ -25,6 +38,7 @@ export default defineNuxtConfig({
   icon: { serverBundle: { collections: ['lucide'] }, clientBundle: { scan: true } },
   hooks: {
     'pages:extend'(pages) {
+      pages.push(...versioned(pages))
       pages.push(...inSpanish(pages))
     },
   },
