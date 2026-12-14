@@ -3,7 +3,7 @@ import type { ResolvedSite, Scope } from '@hollware/core'
 import { runScheduledActivation } from '../ops/changeset-activate.ts'
 import type { Handlers, OperationContext } from '../ops/types.ts'
 import type { Principal } from '../auth/types.ts'
-import type { Actor, Clock, ContentStore } from '../ports.ts'
+import type { Actor, Clock, ContentStore, Structure } from '../ports.ts'
 
 function principalOf(actor: Actor, site: string, scopes: readonly Scope[]): Principal {
   if (actor.kind === 'oauth_client') {
@@ -196,6 +196,7 @@ export async function runDueActivations(input: {
   readonly store: ContentStore
   readonly clock: Clock
   readonly activators: () => Promise<readonly string[]>
+  readonly structure?: Structure
   readonly log: (entry: object) => void
   readonly audit?: (actor: AuditActor, requestId: string) => AuditLog
 }): Promise<number> {
@@ -216,6 +217,7 @@ export async function runDueActivations(input: {
             clock,
             client: job.actor.meta,
             requestId,
+            ...(input.structure === undefined ? {} : { structure: input.structure }),
           },
           job,
         )

@@ -44,4 +44,21 @@ describe('generationHash', () => {
 
     expect(new Set([BOTH, ...hashes]).size).toBe(5)
   })
+
+  it('takes the changes of the definition beside the items, ordered by path, with what each replaces', async () => {
+    const stable = {
+      path: ['contentVersions', 'docs', 'aliases', 'stable'],
+      was: '"1.x"',
+      value: '"2.x"',
+    }
+    const deprecated = {
+      path: ['contentVersions', 'docs', 'versions', 'docs', 'maintenance'],
+      was: '"supported"',
+      value: '"deprecated"',
+    }
+    const WITH = '3046dba3b6acdd15f6d51889f394fdd81c946c8e0b4b8719478ed2c246ff7dc4'
+
+    expect(await generationHash([], [deprecated, stable])).toBe(WITH)
+    expect(await generationHash([], [stable, deprecated])).toBe(WITH)
+  })
 })

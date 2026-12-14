@@ -166,13 +166,13 @@ describe('operation specs', () => {
       update_content_version: {
         effect: 'write',
         scopes: ['schema:admin'],
-        outcomes: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
+        outcomes: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict', 'recorded'],
         errors: ['invalid', 'conflict'],
       },
       set_content_version_alias: {
         effect: 'destructive',
         scopes: ['schema:admin'],
-        outcomes: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
+        outcomes: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict', 'recorded'],
         errors: ['invalid', 'conflict'],
       },
       get_analytics: {

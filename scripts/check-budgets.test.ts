@@ -79,8 +79,8 @@ describe('budgets.json', () => {
       readFileSync(join(import.meta.dirname, '..', 'budgets.json'), 'utf8'),
     )
 
-    expect(budgets.main.gzipKiB).toBe(139)
-    expect(budgets.total.gzipKiB).toBe(555)
+    expect(budgets.main.gzipKiB).toBe(140)
+    expect(budgets.total.gzipKiB).toBe(559)
     expect(budgets.startup.ms).toBe(50)
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',
@@ -118,6 +118,8 @@ describe('budgets.json', () => {
       'packages/server/src/db/alternates.ts',
       'packages/server/src/ops/content-versions.ts',
       'packages/server/src/versions/copy.ts',
+      'packages/server/src/ops/promotion.ts',
+      'packages/server/src/db/definitions.ts',
     ])
   })
 

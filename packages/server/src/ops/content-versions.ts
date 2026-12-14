@@ -1,6 +1,9 @@
-import { HollwareError, newId, type SiteDefinitionData } from '@hollware/core'
+import { canonicalJson, HollwareError, newId, type SiteDefinitionData } from '@hollware/core'
+import type { DefinitionChange } from '../ports.ts'
+import { notOpen } from './changeset-open.ts'
 import { internalError } from './errors.ts'
-import { change, currentOf } from './structure.ts'
+import { applied } from './promotion.ts'
+import { change, currentOf, problemsOf } from './structure.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type Family = SiteDefinitionData['contentVersions'][string]
@@ -68,6 +71,26 @@ function problem(context: OperationContext, path: string, message: string, fix: 
     outcome: 'invalid' as const,
     problems: [{ path: `sites.${context.site.key}.contentVersions.${path}`, message, fix }],
   }
+}
+
+async function recorded(
+  context: OperationContext,
+  current: Current,
+  changeset: string,
+  changes: readonly DefinitionChange[],
+) {
+  const site = context.site.key
+  if (changes.length === 0) return { outcome: 'unchanged' as const, version: current.version }
+  const held = await context.store.changesetDefinition(site, changeset)
+  const same = (one: DefinitionChange) => (other: DefinitionChange) =>
+    canonicalJson(one.path) === canonicalJson(other.path)
+  const pending = held.changes.filter((one) => !changes.some(same(one)))
+  const problems = problemsOf(site, applied(current.definition, [...pending, ...changes]))
+  if (problems.length > 0) return { outcome: 'invalid' as const, problems }
+  if ((await context.store.recordDefinitionChanges(site, changeset, changes)) === 'not_open') {
+    throw notOpen(changeset)
+  }
+  return { outcome: 'recorded' as const, version: current.version }
 }
 
 export const createContentVersion: OperationHandler<'create_content_version'> = async (
@@ -151,7 +174,24 @@ export const updateContentVersion: OperationHandler<'update_content_version'> = 
   const current = await currentOf(context)
   const family = familyOf(current, input.collection)
   const { name, edition } = versionNamed(family, input.collection, input.contentVersion)
-  const { idempotencyKey: _key, collection: _family, contentVersion: _version, ...given } = input
+  const {
+    idempotencyKey: _key,
+    collection: _family,
+    contentVersion: _version,
+    changeset,
+    ...given
+  } = input
+  if (changeset !== undefined) {
+    return recorded(
+      context,
+      current,
+      changeset,
+      Object.entries(given).map(([field, value]) => ({
+        path: ['contentVersions', input.collection, 'versions', name, field],
+        value: canonicalJson(value),
+      })),
+    )
+  }
   return change(
     context,
     current.version,
@@ -191,6 +231,14 @@ export const setContentVersionAlias: OperationHandler<'set_content_version_alias
       )
     }
     aliases = { ...family.aliases, [input.alias]: edition.key }
+  }
+  if (input.changeset !== undefined) {
+    return recorded(context, current, input.changeset, [
+      {
+        path: ['contentVersions', input.collection, 'aliases', input.alias],
+        value: input.contentVersion === null ? null : canonicalJson(input.contentVersion),
+      },
+    ])
   }
   return change(
     context,

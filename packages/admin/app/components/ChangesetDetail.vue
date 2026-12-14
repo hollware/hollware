@@ -7,6 +7,7 @@ import { ApiError } from '../lib/api.ts'
 import {
   actionsOf,
   scheduledInstant,
+  versionChangeText,
   type ChangesetAction,
   type ChangesetItemSummary,
 } from '../lib/changesets.ts'
@@ -354,9 +355,26 @@ async function preview() {
       </div>
     </section>
 
+    <section
+      v-if="(read.versions?.length ?? 0) > 0"
+      class="space-y-2"
+      :aria-label="m.changesets.versionChanges"
+    >
+      <h3 class="font-semibold">{{ m.changesets.versionChanges }}</h3>
+      <ul class="space-y-1 text-sm">
+        <li
+          v-for="change in read.versions"
+          :key="`${change.collection}:${change.alias ?? change.contentVersion}:${change.field ?? ''}`"
+        >
+          <UIcon name="i-lucide-git-branch" class="me-1 align-middle" />
+          {{ versionChangeText(change, m.changesets) }}
+        </li>
+      </ul>
+    </section>
+
     <section class="space-y-4" :aria-label="m.changesets.items">
       <h3 class="font-semibold">{{ m.changesets.items }}</h3>
-      <p v-if="items.length === 0" class="text-sm text-muted">
+      <p v-if="items.length === 0 && (read.versions?.length ?? 0) === 0" class="text-sm text-muted">
         {{ m.changesets.noItems }}
       </p>
       <ChangesetItem

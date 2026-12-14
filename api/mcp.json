@@ -6041,6 +6041,40 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "versions": {
+            "description": "With ok: what it changes in the versions of the content, which goes live with its entries.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "alias": {
+                  "description": "With a move of an alias: its name.",
+                  "type": "string"
+                },
+                "collection": {
+                  "description": "The collection with versions.",
+                  "type": "string"
+                },
+                "contentVersion": {
+                  "description": "The version it changes, or the one the alias will name; null when the alias goes.",
+                  "type": ["string", "null"]
+                },
+                "field": {
+                  "description": "With a change of a version: what it changes.",
+                  "enum": ["label", "order", "maintenance", "visibility", "indexing"],
+                  "type": "string"
+                },
+                "value": {
+                  "description": "With field: what it becomes."
+                },
+                "was": {
+                  "description": "What the site has now: the version the alias names, or null, or the field."
+                }
+              },
+              "required": ["collection", "contentVersion", "was"],
+              "type": "object"
+            },
+            "type": "array"
           }
         },
         "required": ["outcome"],
@@ -16874,6 +16908,11 @@
             "pattern": "^[a-z0-9][a-z0-9.-]{0,31}$",
             "type": "string"
           },
+          "changeset": {
+            "description": "An open ChangeSet to record the change in, to go live with it; now when not given.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
           "collection": {
             "description": "A collection of the site, as describe_site lists it.",
             "minLength": 1,
@@ -16906,7 +16945,7 @@
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "What became of the definition.",
+        "description": "What became of the definition, or recorded: the ChangeSet holds the change.",
         "properties": {
           "currentVersion": {
             "description": "With conflict: the version to read again.",
@@ -16999,7 +17038,14 @@
             "type": "string"
           },
           "outcome": {
-            "enum": ["updated", "unchanged", "invalid", "needs_confirmation", "conflict"],
+            "enum": [
+              "updated",
+              "unchanged",
+              "invalid",
+              "needs_confirmation",
+              "conflict",
+              "recorded"
+            ],
             "type": "string"
           },
           "problems": {
@@ -17946,6 +17992,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "changeset": {
+            "description": "An open ChangeSet to record the change in, to go live with it; now when not given.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
           "collection": {
             "description": "A collection of the site, as describe_site lists it.",
             "minLength": 1,
@@ -18009,7 +18060,7 @@
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "What became of the definition.",
+        "description": "What became of the definition, or recorded: the ChangeSet holds the change.",
         "properties": {
           "currentVersion": {
             "description": "With conflict: the version to read again.",
@@ -18102,7 +18153,14 @@
             "type": "string"
           },
           "outcome": {
-            "enum": ["updated", "unchanged", "invalid", "needs_confirmation", "conflict"],
+            "enum": [
+              "updated",
+              "unchanged",
+              "invalid",
+              "needs_confirmation",
+              "conflict",
+              "recorded"
+            ],
             "type": "string"
           },
           "problems": {

@@ -1211,15 +1211,36 @@ export const createContentVersion = defineOperation({
   outcomes: { ...STRUCTURE_OUTCOMES, preparing: { isError: false, pending: true } },
 })
 
+const inChangeset = changesetId
+  .optional()
+  .describe('An open ChangeSet to record the change in, to go live with it; now when not given.')
+
+const recordedChange = () =>
+  structureChange
+    .extend({
+      outcome: z.enum([
+        'updated',
+        'unchanged',
+        'invalid',
+        'needs_confirmation',
+        'conflict',
+        'recorded',
+      ]),
+    })
+    .describe('What became of the definition, or recorded: the ChangeSet holds the change.')
+
+const RECORDED_OUTCOMES = { ...STRUCTURE_OUTCOMES, recorded: { isError: false } } as const
+
 export const updateContentVersion = defineOperation({
   name: 'update_content_version',
   title: 'Change a version of the content',
   description:
-    'Changes the label, order, maintenance, visibility or indexing of a version, named by its key, never by an alias. An archived version is read and never written: every write to its entries answers archived. Answers as update_site does.',
+    'Changes the label, order, maintenance, visibility or indexing of a version, named by its key, never by an alias. An archived version is read and never written: every write to its entries answers archived. With changeset, the change waits in that ChangeSet and goes live with it, whole, and answers recorded. Answers as update_site does.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
     contentVersion: versionKey,
+    changeset: inChangeset,
     label: versionLabel.optional(),
     order: versionOrder.optional(),
     maintenance: z
@@ -1236,29 +1257,30 @@ export const updateContentVersion = defineOperation({
       .optional()
       .describe('null lets the default version and a supported one be indexed, and no other.'),
   }),
-  output: structureChange.describe('What became of the definition.'),
+  output: recordedChange(),
   scopes: ['schema:admin'],
   effect: 'write',
-  outcomes: STRUCTURE_OUTCOMES,
+  outcomes: RECORDED_OUTCOMES,
 })
 
 export const setContentVersionAlias = defineOperation({
   name: 'set_content_version_alias',
   title: 'Point an alias at a version of the content',
   description:
-    'Points alias, such as stable, latest or next, at the version with the key contentVersion, which must be ready; null removes the alias. stable names the default version, whose paths are the clean ones: it moves, and is never removed. Answers as update_site does.',
+    'Points alias, such as stable, latest or next, at the version with the key contentVersion, which must be ready; null removes the alias. stable names the default version, whose paths are the clean ones: it moves, and is never removed. With changeset, the move waits in that ChangeSet and goes live with it, whole, and answers recorded: once stable moves, the clean paths of the old default that the new one lacks, or has elsewhere, redirect. Answers as update_site does.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
+    changeset: inChangeset,
     alias: versionKey.describe('The name of the alias, such as stable.'),
     contentVersion: versionKey
       .nullable()
       .describe('The key of the version it names, or null to remove it.'),
   }),
-  output: structureChange.describe('What became of the definition.'),
+  output: recordedChange(),
   scopes: ['schema:admin'],
   effect: 'destructive',
-  outcomes: STRUCTURE_OUTCOMES,
+  outcomes: RECORDED_OUTCOMES,
 })
 
 export const createSite = defineOperation({
@@ -1565,6 +1587,23 @@ const mergeConflict = z
   })
   .describe('One unit that does not merge on its own.')
 
+const versionChange = z.object({
+  collection: z.string().describe('The collection with versions.'),
+  contentVersion: z
+    .string()
+    .nullable()
+    .describe('The version it changes, or the one the alias will name; null when the alias goes.'),
+  alias: z.string().optional().describe('With a move of an alias: its name.'),
+  field: z
+    .enum(['label', 'order', 'maintenance', 'visibility', 'indexing'])
+    .optional()
+    .describe('With a change of a version: what it changes.'),
+  value: z.unknown().optional().describe('With field: what it becomes.'),
+  was: z
+    .unknown()
+    .describe('What the site has now: the version the alias names, or null, or the field.'),
+})
+
 export const getChangeset = defineOperation({
   name: 'get_changeset',
   title: 'Read a ChangeSet',
@@ -1716,6 +1755,12 @@ export const getChangeset = defineOperation({
       .describe(
         'With ok: a page of the entries it changes, the latest change first; with item, that entry alone, or none when the ChangeSet does not change it.',
       ),
+    versions: z
+      .array(versionChange)
+      .optional()
+      .describe(
+        'With ok: what it changes in the versions of the content, which goes live with its entries.',
+      ),
     total: z
       .number()
       .int()
@@ -1781,7 +1826,7 @@ export const activateChangeset = defineOperation({
   name: 'activate_changeset',
   title: 'Activate a ChangeSet',
   description:
-    'Puts an approved ChangeSet live, whole, in one step: its entries are published, moved or taken off the site as it has them, and the site publishes a new release. Give the generation get_changeset gave and the approval was made at. Only a person signed in to the admin activates. It answers not_approved without a valid approval, void once the ChangeSet or what the site publishes moved since the approval, blocked when a contract fails now, taken when a slug it creates is held by now, and conflict when the site changed while it was written: nothing of it is written then.',
+    'Puts an approved ChangeSet live, whole, in one step: its entries are published, moved or taken off the site as it has them, the versions of the content it changes change with them, and the site publishes a new release. Give the generation get_changeset gave and the approval was made at. Only a person signed in to the admin activates. It answers not_approved without a valid approval, void once the ChangeSet or what the site publishes moved since the approval, blocked when a contract fails now, taken when a slug it creates is held by now, and conflict when the site or its definition changed while it was written: nothing of it is written then.',
   input: z.strictObject({
     id: changesetId,
     generation: z
@@ -1966,7 +2011,7 @@ export const rollbackRelease = defineOperation({
   name: 'rollback_release',
   title: 'Roll back to a release',
   description:
-    'Brings what the site publishes back to a release, whole, in one step: every entry and redirect changed since, publishes outside a ChangeSet included, goes back, and the site publishes a release of kind rollback. Drafts stay. A later release is a target too. Only a person signed in to the admin rolls back. unchanged: nothing changed since; taken: a slug or place it gives back is held by an entry it does not move; conflict: the site changed meanwhile.',
+    'Brings what the site publishes back to a release, whole, in one step: every entry, redirect and alias or state of a content version a ChangeSet changed since, publishes outside a ChangeSet included, goes back, and the site publishes a release of kind rollback. Drafts stay. A later release is a target too. Only a person signed in to the admin rolls back. unchanged: nothing changed since; taken: a slug or place it gives back is held by an entry it does not move; conflict: the site changed meanwhile.',
   input: z.strictObject({
     id: releaseId,
     seen: activationBase.describe(

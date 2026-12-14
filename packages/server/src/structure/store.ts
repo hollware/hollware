@@ -150,6 +150,10 @@ export function createStructureStore(
       return (made?.meta.changes ?? 0) === 1 ? 'created' : 'taken'
     },
 
+    async mirror(site, actor, before) {
+      await mirror(db, contentOf(site), site, actor, now().toISOString(), before, 'definition')
+    },
+
     async trash(site, actor) {
       const content = contentOf(site)
       const at = now().toISOString()

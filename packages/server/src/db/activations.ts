@@ -2,6 +2,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { ActivationAnswer, ActivationItem, ActivationWrite, Clock } from '../ports.ts'
 import type { Db } from './d1.ts'
+import { definitionStatements } from './definitions.ts'
 import { isGuardFailure, isUniqueViolation } from './errors.ts'
 import { cancelPendingReview } from './reviews.ts'
 import { dropSchedule, dropUnpublish } from './schedules.ts'
@@ -211,6 +212,7 @@ export async function activateChangeset(
       .set({ releaseId: write.genesisId })
       .where(and(atSite, sql`${sites.releaseId} is null`)),
     ...write.items.flatMap((item) => itemStatements(db, site, write, item, now)),
+    ...(write.definition === null ? [] : definitionStatements(db, site, write.definition, now)),
     db
       .insert(releases)
       .select(

@@ -8,6 +8,7 @@ import {
 import { actorOf } from './actor.ts'
 import { itemsAnswer } from './changeset-items.ts'
 import type {
+  ChangesetDefinition,
   ChangesetEntryView,
   ProductionBase,
   ReviewedItem,
@@ -15,6 +16,7 @@ import type {
   StoredChangesetReview,
 } from '../ports.ts'
 import { cursorOf, parseCursor } from './assets.ts'
+import { hashedChanges, versionChanges } from './promotion.ts'
 import { planItem } from './rebase.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -96,6 +98,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
         return { entry, revision, born, changes, movedFrom, stale, checks, ...conflicts, ...since }
       }),
     ),
+    versions: versionChanges(generation.definition),
     total: items.length,
     nextCursor:
       input.item === undefined && next < items.length
@@ -197,6 +200,7 @@ export async function generationOf(
 ): Promise<{
   readonly changeset: StoredChangeset
   readonly items: readonly ChangesetEntryView[]
+  readonly definition: ChangesetDefinition
   readonly hash: string
   readonly base: ProductionBase
 } | null> {
@@ -206,12 +210,14 @@ export async function generationOf(
     const changeset = await context.store.findChangeset(site, id)
     if (changeset === null) return null
     const items = await context.store.changesetItems(site, id)
+    const definition = await context.store.changesetDefinition(site, id)
     const after = await context.store.findChangeset(site, id)
     if (after?.generation !== changeset.generation) continue
     return {
       changeset,
       items,
-      hash: await generationHash(items.map(generationItem)),
+      definition,
+      hash: await generationHash(items.map(generationItem), hashedChanges(definition)),
       base,
     }
   }

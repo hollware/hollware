@@ -160,11 +160,21 @@ export async function run<Schema extends z.ZodType, Output>(
   } catch (error) {
     throw forCaller(deps, requestId, method, error)
   }
+  const store = contentStore(env)
+  let resolved: ResolvedSite
+  try {
+    resolved =
+      typeof view === 'object' && 'changeset' in view && served.families.size > 0
+        ? await (await import('../ops/promotion.ts')).previewSite(store, served, view.changeset)
+        : served
+  } catch (error) {
+    throw forCaller(deps, requestId, method, error)
+  }
   const context: OperationContext = {
-    site: served,
+    site: resolved,
     principal: BINDING_PRINCIPAL,
     view,
-    store: contentStore(env),
+    store,
     clock: deps.clock,
     client: null,
     requestId,
@@ -173,12 +183,12 @@ export async function run<Schema extends z.ZodType, Output>(
     reader: true,
   }
   const answer =
-    served.families.size === 0 && Reflect.get(Object(input), 'contentVersion') === undefined
+    resolved.families.size === 0 && Reflect.get(Object(input), 'contentVersion') === undefined
       ? () => handler(input, context)
       : async () => {
           const versions = await import('../ops/versions.ts')
           const internal = versions.toInternal(context, { name: method, effect: 'read' }, input)
-          return versions.toPublic(served, await handler(internal as typeof input, context))
+          return versions.toPublic(resolved, await handler(internal as typeof input, context))
         }
   try {
     const tag = view === 'published' ? await reading : undefined

@@ -593,8 +593,33 @@ export interface ActivationWrite {
   readonly replacedDrafts: readonly string[]
   readonly items: readonly ActivationItem[]
   readonly trees: readonly TreeScope[]
+  /** The definition it puts live with its entries, or `null` when it changes none. */
+  readonly definition: DefinitionWrite | null
   /** The scheduled job that runs it: it is written only while the job is still scheduled. */
   readonly job?: string
+}
+
+export interface DefinitionChange {
+  readonly path: readonly string[]
+  readonly value: string | null
+}
+
+export interface ChangesetDefinition {
+  readonly version: number
+  readonly definition: string | null
+  readonly changes: readonly DefinitionChange[]
+}
+
+export interface DefinitionWrite {
+  readonly expected: number
+  readonly definition: string
+  readonly changes: readonly {
+    readonly path: readonly string[]
+    readonly before: string | null
+    readonly after: string | null
+  }[]
+  readonly promotions: readonly { readonly from: string; readonly to: string }[]
+  readonly event: OutboxEvent
 }
 
 /** An activation that waits for its time. */
@@ -712,6 +737,12 @@ export interface RollbackPlan {
     readonly before: RedirectProduction | null
     readonly now: RedirectProduction | null
   }[]
+  /** The definition now, and the value each path a ChangeSet changed since had at the release. */
+  readonly definition: {
+    readonly version: number
+    readonly definition: string | null
+    readonly before: readonly DefinitionChange[]
+  }
 }
 
 /** A rollback, written whole or not at all. */
@@ -728,6 +759,7 @@ export interface RollbackWrite {
   }[]
   readonly redirects: RollbackPlan['redirects']
   readonly trees: readonly TreeScope[]
+  readonly definition: DefinitionWrite | null
 }
 
 export type RollbackAnswer =
@@ -1225,6 +1257,14 @@ export interface ContentStore {
   findEntryByIdIn(site: string, changeset: string, id: string): Promise<ChangesetEntryView | null>
   /** The entries a ChangeSet changes, as it has them, the latest change first. */
   changesetItems(site: string, changeset: string): Promise<readonly ChangesetEntryView[]>
+  /** The definition of the site, and the changes of it a ChangeSet holds, by path. */
+  changesetDefinition(site: string, changeset: string): Promise<ChangesetDefinition>
+  /** Records changes of the definition in an open ChangeSet, each replacing the one at its path. */
+  recordDefinitionChanges(
+    site: string,
+    changeset: string,
+    changes: readonly DefinitionChange[],
+  ): Promise<'recorded' | 'not_open'>
   /**
    * Brings entries of an open ChangeSet up to date with what the site publishes, in one batch:
    * written only while the ChangeSet is at `generation` and the site publishes each entry at
@@ -1604,6 +1644,8 @@ export interface StructureStore {
     readonly definition: unknown
     readonly actor: StructureActor
   }): Promise<'created' | 'taken'>
+  /** Copies the definition the site's store holds to D1, as changed by `actor` from `before`. */
+  mirror(site: string, actor: StructureActor, before: string | null): Promise<void>
   /** Puts a site in the trash, or takes it out: `false` when it was not where it had to be. */
   trash(site: string, actor: StructureActor): Promise<boolean>
   restore(site: string, actor: StructureActor): Promise<boolean>

@@ -2,6 +2,7 @@ import { newId } from '@hollware/core'
 import type { StoredReleaseRecord, TreeScope } from '../ports.ts'
 import { actorOf, personInTheLoop } from './actor.ts'
 import { eventFor } from './event.ts'
+import { definitionWrite, mirrored } from './promotion.ts'
 import { treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -57,8 +58,21 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
   if (target === null) return { outcome: 'not_found' }
   const plan = await context.store.rollbackPlan(site, target.release)
   if (plan.base.activationSeq !== input.seen.activationSeq) return { outcome: 'conflict' }
-  if (plan.entries.length === 0 && plan.redirects.length === 0) return { outcome: 'unchanged' }
   const at = context.clock.now().toISOString()
+  const definition = definitionWrite(
+    site,
+    {
+      version: plan.definition.version,
+      definition: plan.definition.definition,
+      changes: plan.definition.before,
+    },
+    at,
+  )
+  if (definition === 'broken') return { outcome: 'conflict' }
+  const restores = definition === 'none' ? null : definition
+  if (plan.entries.length === 0 && plan.redirects.length === 0 && restores === null) {
+    return { outcome: 'unchanged' }
+  }
   const trees = new Map<string, TreeScope>()
   const entries = plan.entries.map(({ id, collection, locale, before, now }) => {
     const tree = treeOf(context.site, collection, locale)
@@ -93,10 +107,12 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
     entries,
     redirects: plan.redirects,
     trees: [...trees.values()],
+    definition: restores === null ? null : { ...restores.write, promotions: [] },
   })
   if (written.outcome !== 'rolled_back') return { outcome: written.outcome }
   const events = entries.flatMap(({ event }) => (event === null ? [] : [event.id]))
   if (events.length > 0) context.notify?.(events)
+  if (restores !== null) await mirrored(context, restores.before, restores.write)
   const found = await context.store.findRelease(site, written.release.id)
   if (found === null) throw new Error(`The rollback ${written.release.id} is not there`)
   return {

@@ -134,7 +134,7 @@ async function rowCount(table: string, id: string): Promise<number | null> {
 }
 
 describe('append-only tables', () => {
-  it('have the nine triggers of migrations/0002_append_only.sql, the two of search, the three of site_changes and of audit_log, the two of assets and of entry_purges, the two that write the events of reviews, the one that closes the items of a review, the three that count the generations of a ChangeSet, the one that cancels the review of an abandoned ChangeSet, the four that journal what production shows, the one that takes the translation group of what an entry publishes from its revision, the one that indexes the fields of what an entry publishes, the six that keep that journal and the releases append-only, and the three that refuse a write to an archived version', async () => {
+  it('have the nine triggers of migrations/0002_append_only.sql, the two of search, the three of site_changes and of audit_log, the two of assets and of entry_purges, the two that write the events of reviews, the one that closes the items of a review, the three that count the generations of a ChangeSet, the one that cancels the review of an abandoned ChangeSet, the four that journal what production shows, the one that takes the translation group of what an entry publishes from its revision, the one that indexes the fields of what an entry publishes, the six that keep that journal and the releases append-only, the three that refuse a write to an archived version, the three that count the changes of versions of a ChangeSet in its generation, and the two that keep the journal of the definition append-only', async () => {
     const triggers =
       "SELECT name, tbl_name FROM sqlite_master WHERE type = 'trigger' AND name NOT LIKE '%content_version%' AND name NOT LIKE '%activation_seq%' ORDER BY name"
     const inD1 = await env.DB.prepare(triggers).all()
@@ -155,7 +155,12 @@ describe('append-only tables', () => {
         { name: 'changeset_items_generation_delete', tbl_name: 'changeset_items' },
         { name: 'changeset_items_generation_insert', tbl_name: 'changeset_items' },
         { name: 'changeset_items_generation_update', tbl_name: 'changeset_items' },
+        { name: 'changeset_versions_generation_delete', tbl_name: 'changeset_versions' },
+        { name: 'changeset_versions_generation_insert', tbl_name: 'changeset_versions' },
+        { name: 'changeset_versions_generation_update', tbl_name: 'changeset_versions' },
         { name: 'changesets_abandon_reviews', tbl_name: 'changesets' },
+        { name: 'definition_changes_immutable', tbl_name: 'definition_changes' },
+        { name: 'definition_changes_no_delete', tbl_name: 'definition_changes' },
         { name: 'entries_archived_insert', tbl_name: 'entries' },
         { name: 'entries_archived_update', tbl_name: 'entries' },
         { name: 'entries_fts_publication', tbl_name: 'entries' },
@@ -210,6 +215,29 @@ describe('append-only tables', () => {
     ).rejects.toThrow('append-only: the record of a purge never changes')
     await expect(attempt('DELETE FROM entry_purges WHERE id = ?1')).rejects.toThrow(
       'append-only: the record of a purge is never deleted',
+    )
+  })
+
+  it('keep the journal of the definition: a change of it is neither changed nor deleted', async () => {
+    const site = `definitions-${crypto.randomUUID().slice(0, 8)}`
+    await db
+      .prepare("INSERT INTO sites (id, created_at, updated_at) VALUES (?1, 'now', 'now')")
+      .bind(site)
+      .run()
+    await db
+      .prepare(
+        `INSERT INTO definition_changes (id, site_id, seq, path, before, after, created_at, updated_at)
+          VALUES (?1, ?2, 1, '["contentVersions","docs","aliases","stable"]', '"1.x"', '"2.x"', 'now', 'now')`,
+      )
+      .bind(`dch_${site}`, site)
+      .run()
+    const attempt = (sql: string) => db.prepare(sql).bind(`dch_${site}`).run()
+
+    await expect(
+      attempt(`UPDATE definition_changes SET after = '"3.x"' WHERE id = ?1`),
+    ).rejects.toThrow('append-only: a change of the definition is never changed')
+    await expect(attempt('DELETE FROM definition_changes WHERE id = ?1')).rejects.toThrow(
+      'append-only: a change of the definition is never deleted',
     )
   })
 

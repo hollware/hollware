@@ -1,0 +1,173 @@
+import {
+  canonicalJson,
+  compileSites,
+  ConfigError,
+  type GenerationDefinitionChange,
+  type ResolvedSite,
+} from '@hollware/core'
+import type {
+  ChangesetDefinition,
+  ContentStore,
+  DefinitionChange,
+  DefinitionWrite,
+} from '../ports.ts'
+import { actorOf } from './actor.ts'
+import { siteEventFor } from './event.ts'
+import type { OperationContext } from './types.ts'
+
+type Path = readonly string[]
+
+const FIELDS = ['label', 'order', 'maintenance', 'visibility', 'indexing'] as const
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function parsed(text: string | null): unknown {
+  return text === null ? null : JSON.parse(text)
+}
+
+export function valueAt(root: unknown, path: Path): string | null {
+  let at = root
+  for (const part of path) {
+    if (!isRecord(at) || !Object.hasOwn(at, part)) return null
+    at = at[part]
+  }
+  return canonicalJson(at)
+}
+
+function withValue(root: unknown, path: Path, value: string | null): unknown {
+  const [head, ...rest] = path
+  if (head === undefined) return value === null ? undefined : parsed(value)
+  const { [head]: inner, ...others } = isRecord(root) ? root : {}
+  const next = withValue(inner, rest, value)
+  return next === undefined ? others : { ...others, [head]: next }
+}
+
+export function applied(definition: unknown, changes: readonly DefinitionChange[]): unknown {
+  return changes.reduce((at, change) => withValue(at, change.path, change.value), definition)
+}
+
+export function hashedChanges(held: ChangesetDefinition): GenerationDefinitionChange[] {
+  const current = parsed(held.definition)
+  return held.changes.map(({ path, value }) => ({ path, was: valueAt(current, path), value }))
+}
+
+export function compiled(key: string, definition: unknown): ResolvedSite | null {
+  try {
+    return compileSites({ [key]: definition }).sites.get(key) ?? null
+  } catch (error) {
+    if (error instanceof ConfigError) return null
+    throw error
+  }
+}
+
+function promotionsOf(before: ResolvedSite, after: ResolvedSite) {
+  return [...after.families].flatMap(([name, family]) => {
+    const from = before.families.get(name)?.aliases.get('stable')
+    const to = family.aliases.get('stable')
+    return family.urlStrategy !== 'clean' || from === undefined || to === undefined || from === to
+      ? []
+      : [{ from, to }]
+  })
+}
+
+export function definitionWrite(
+  key: string,
+  held: ChangesetDefinition,
+  at: string,
+): { readonly write: DefinitionWrite; readonly before: string } | 'none' | 'broken' {
+  if (held.definition === null) return held.changes.length === 0 ? 'none' : 'broken'
+  const current: unknown = JSON.parse(held.definition)
+  const changes = held.changes
+    .map(({ path, value }) => ({ path, before: valueAt(current, path), after: value }))
+    .filter(({ before, after }) => before !== after)
+  if (changes.length === 0) return 'none'
+  const next = applied(
+    current,
+    changes.map(({ path, after }) => ({ path, value: after })),
+  )
+  const was = compiled(key, current)
+  const now = compiled(key, next)
+  if (was === null || now === null) return 'broken'
+  return {
+    before: held.definition,
+    write: {
+      expected: held.version,
+      definition: JSON.stringify(next),
+      changes,
+      promotions: promotionsOf(was, now),
+      event: siteEventFor({
+        site: key,
+        at,
+        collections: [...new Set([...was.collections.keys(), ...now.collections.keys()])],
+        locales: [...new Set([...was.locales, ...now.locales])],
+      }),
+    },
+  }
+}
+
+interface VersionChange {
+  readonly collection: string
+  readonly contentVersion: string | null
+  readonly alias?: string
+  readonly field?: (typeof FIELDS)[number]
+  readonly value?: unknown
+  readonly was: unknown
+}
+
+export function versionChanges(held: ChangesetDefinition): VersionChange[] {
+  const current = parsed(held.definition)
+  return held.changes.flatMap(({ path, value }): VersionChange[] => {
+    const [root, family, kind, name, field, ...rest] = path
+    if (root !== 'contentVersions' || family === undefined || name === undefined) return []
+    if (rest.length > 0) return []
+    const was = parsed(valueAt(current, path))
+    if (kind === 'aliases' && field === undefined) {
+      const target = parsed(value)
+      return [
+        {
+          collection: family,
+          contentVersion: typeof target === 'string' ? target : null,
+          alias: name,
+          was,
+        },
+      ]
+    }
+    const known = FIELDS.find((one) => one === field)
+    if (kind !== 'versions' || known === undefined) return []
+    const key = parsed(valueAt(current, ['contentVersions', family, 'versions', name, 'key']))
+    return [
+      {
+        collection: family,
+        contentVersion: typeof key === 'string' ? key : name,
+        field: known,
+        value: parsed(value),
+        was,
+      },
+    ]
+  })
+}
+
+export async function previewSite(
+  store: Pick<ContentStore, 'changesetDefinition'>,
+  site: ResolvedSite,
+  changeset: string,
+): Promise<ResolvedSite> {
+  const held = await store.changesetDefinition(site.key, changeset)
+  if (held.changes.length === 0 || held.definition === null) return site
+  return compiled(site.key, applied(JSON.parse(held.definition), held.changes)) ?? site
+}
+
+export async function mirrored(
+  context: OperationContext,
+  before: string,
+  write: DefinitionWrite,
+): Promise<void> {
+  context.notify?.([write.event.id])
+  const { structure } = context
+  if (structure === undefined) return
+  const { userId, meta } = actorOf(context)
+  await structure.store.mirror(context.site.key, { userId, meta }, before)
+  await structure.changed()
+}

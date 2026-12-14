@@ -106,6 +106,8 @@ export const STORE: ContentStore = {
   findEntryIn: unused,
   findEntryByIdIn: unused,
   changesetItems: unused,
+  changesetDefinition: unused,
+  recordDefinitionChanges: unused,
   createEntryIn: unused,
   reviseIn: unused,
   rebaseIn: unused,
@@ -1004,8 +1006,11 @@ export const CANNED: Canned = {
   update_site: STRUCTURE_CHANGES,
   enable_content_versions: STRUCTURE_CHANGES,
   create_content_version: { ...STRUCTURE_CHANGES, preparing: { outcome: 'preparing', version: 3 } },
-  update_content_version: STRUCTURE_CHANGES,
-  set_content_version_alias: STRUCTURE_CHANGES,
+  update_content_version: { ...STRUCTURE_CHANGES, recorded: { outcome: 'recorded', version: 2 } },
+  set_content_version_alias: {
+    ...STRUCTURE_CHANGES,
+    recorded: { outcome: 'recorded', version: 2 },
+  },
 }
 
 export function cannedOutput(tool: OperationName, outcome: string): unknown {

@@ -1,0 +1,556 @@
+import { HollwareError, OPERATIONS, type ResolvedSite, siteDefinitionData } from '@hollware/core'
+import { runInDurableObject } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+
+import type { Principal } from '../../src/auth/types.ts'
+import { handlers } from '../../src/ops/index.ts'
+import { invoke } from '../../src/ops/invoke.ts'
+import { previewGrantsOf } from '../../src/preview/grants.ts'
+import { resolvePath } from '../../src/ops/resolve.ts'
+import type { OperationContext } from '../../src/ops/types.ts'
+import type { ContentStore } from '../../src/ports.ts'
+import { createPreviewRpc } from '../../src/rpc/index.ts'
+import { siteDb } from '../../src/site/content.ts'
+import type { SiteStore } from '../../src/site/object.ts'
+import { createSiteRegistry } from '../../src/structure/registry.ts'
+import { createStructureStore } from '../../src/structure/store.ts'
+import { copyStep } from '../../src/versions/copy.ts'
+import { seedSite } from '../support/sites.ts'
+import { siteSql, storeOf } from '../support/store.ts'
+import { agent, BINDING, warmUpComark } from './support.ts'
+
+vi.setConfig({ testTimeout: 120_000 })
+beforeAll(warmUpComark, 120_000)
+
+const NOW = new Date('2026-12-14T12:00:00.000Z')
+
+const CREATE = OPERATIONS.find((operation) => operation.name === 'create_content_version')
+
+const ORIGIN = 'https://docs.example'
+const SECRET = 'p'.repeat(32)
+
+const DEFINITION = siteDefinitionData.parse({
+  url: ORIGIN,
+  locales: ['en'],
+  defaultLocale: 'en',
+  collections: {
+    docs: {
+      schema: { type: 'object', properties: { title: { type: 'string' } } },
+      routes: { en: '/docs/:slug/' },
+    },
+  },
+})
+
+const page = (title: string) => `---\ntitle: ${title}\n---\n\nThe page ${title}.\n`
+
+async function setUp(wrap: (store: ContentStore) => ContentStore = (store) => store) {
+  const key = `promote-${crypto.randomUUID().slice(0, 8)}`
+  const seeded = await seedSite(env.DB, key)
+  await env.DB.prepare('UPDATE sites SET definition = ?1, version = 1 WHERE id = ?2')
+    .bind(JSON.stringify(DEFINITION), key)
+    .run()
+  const registry = createSiteRegistry({ now: () => NOW, log: () => undefined })
+  await registry.refresh(env.DB)
+  const store = wrap(storeOf(env.DB, { now: () => NOW }))
+  const token: Principal = {
+    kind: 'token',
+    userId: seeded.userId,
+    tokenId: seeded.tokenId,
+    site: key,
+    scopes: ['schema:admin', 'content:read', 'content:write', 'content:publish'],
+  }
+  const person: Principal = {
+    kind: 'oauth',
+    userId: seeded.userId,
+    clientId: 'https://hollware.test/admin/oauth-client.json',
+    site: key,
+    scopes: ['schema:admin', 'content:read', 'content:write', 'content:publish'],
+    person: { signIn: 'google', decideWith: null },
+  }
+  const context = (principal: Principal = token, receipts = false): OperationContext => {
+    const site = registry.sites.get(key)
+    if (site === undefined) throw new Error(`no site ${key}`)
+    return {
+      site,
+      principal,
+      view: 'head',
+      store,
+      clock: { now: () => NOW },
+      client: { name: 'test-agent' },
+      requestId: 'req',
+      receipts,
+      structure: {
+        store: createStructureStore(
+          env.DB,
+          () => NOW,
+          (site) => siteDb(env, site),
+        ),
+        changed: () => registry.refresh(env.DB, { force: true }),
+      },
+    }
+  }
+  const reader = (): OperationContext => ({
+    ...context(BINDING),
+    view: 'published',
+    reader: true,
+  })
+  const sql = siteSql(key)
+  const rows = async (query: string, ...params: unknown[]) =>
+    (
+      await sql
+        .prepare(query)
+        .bind(...params)
+        .all()
+    ).results
+  const writer = () => agent(context())
+  const approver = () => agent(context(person))
+  const publish = async (collection: string, slug: string) => {
+    const created = await writer().createDraft({
+      collection,
+      locale: 'en',
+      slug,
+      markdown: page(slug),
+    })
+    const published = await writer().publish({
+      id: created.entry?.id ?? '',
+      version: created.entry?.version ?? 0,
+    })
+    if (published.outcome !== 'published') throw new Error(JSON.stringify(published))
+    return created.entry?.id ?? ''
+  }
+  await handlers.enable_content_versions(
+    { collection: 'docs', key: '1.x', urlStrategy: 'clean' },
+    context(),
+  )
+  const intro = await publish('docs', 'intro')
+  const install = await publish('docs', 'install')
+  if (CREATE === undefined) throw new Error('no create_content_version')
+  await invoke(
+    handlers,
+    CREATE,
+    CREATE.input.parse({ collection: 'docs', key: '2.x', mode: 'published' }),
+    context(token, true),
+  )
+  const stub = env.SITES.get(env.SITES.idFromName(key))
+  while (
+    await runInDurableObject(stub, (_: SiteStore, state) => copyStep(state.storage, env.DB, NOW))
+  );
+  await registry.refresh(env.DB, { force: true })
+  const moved = await writer().moveEntry({ id: install, version: 2, slug: 'setup' })
+  if (moved.outcome !== 'moved') throw new Error(JSON.stringify(moved))
+  const onlyOld = await publish('docs', 'only-old')
+  await publish('docs', 'fresh')
+  const copied = await rows(
+    "SELECT slug, id FROM entries WHERE site_id = ?1 AND collection = 'docs@2' ORDER BY slug",
+    key,
+  )
+  return {
+    key,
+    registry,
+    context,
+    reader,
+    rows,
+    sql,
+    writer,
+    approver,
+    intro,
+    onlyOld,
+    copied: Object.fromEntries(copied.map((row) => [String(row['slug']), String(row['id'])])),
+  }
+}
+
+type World = Awaited<ReturnType<typeof setUp>>
+
+async function promotion(world: World) {
+  const id = (await world.writer().createChangeset({ title: 'Promote 2.x' })).changeset.id
+  for (const slug of ['fresh', 'brand-new']) {
+    const saved = await world.writer().createDraft({
+      collection: 'docs@2',
+      locale: 'en',
+      slug,
+      markdown: page(`${slug} in 2.x`),
+      changeset: id,
+    })
+    if (saved.outcome !== 'saved') throw new Error(JSON.stringify(saved))
+  }
+  const moved = await world.writer().setContentVersionAlias({
+    collection: 'docs',
+    alias: 'stable',
+    contentVersion: '2.x',
+    changeset: id,
+  })
+  const deprecated = await world.writer().updateContentVersion({
+    collection: 'docs',
+    contentVersion: '1.x',
+    maintenance: 'deprecated',
+    changeset: id,
+  })
+  return { id, moved, deprecated }
+}
+
+async function approved(world: World, id: string) {
+  const asked = await world.writer().requestReview({ changeset: id })
+  const read = await world.writer().getChangeset({ id })
+  const seen = {
+    generation: read.changeset?.generation ?? -1,
+    hash: read.hash ?? '',
+    base: read.base ?? { releaseId: null, activationSeq: -1 },
+  }
+  const decided = await world
+    .approver()
+    .approveReview({ id: asked.changesetReview?.id ?? '', seen })
+  if (decided.outcome !== 'approved') throw new Error(JSON.stringify(decided))
+  return seen.generation
+}
+
+function defaultOf(world: World) {
+  const site = world.registry.sites.get(world.key)
+  return {
+    stable: site?.families.get('docs')?.aliases.get('stable'),
+    maintenance: site?.collections.get('docs')?.edition?.maintenance,
+  }
+}
+
+const REDIRECTS = `SELECT d.from_path AS fromPath, e.collection, e.slug FROM redirects d
+  JOIN entries e ON e.id = d.entry_id AND e.site_id = d.site_id
+  WHERE d.site_id = ?1 AND d.collection = 'docs@2' ORDER BY d.from_path`
+
+describe('a ChangeSet that promotes a content version', () => {
+  it('records the move of an alias and the state of a version, which get_changeset lists, without changing the site', async () => {
+    const world = await setUp()
+    const before = await world.writer().createChangeset({ title: 'Promote 2.x' })
+    const generation = before.changeset.generation
+
+    const { id, moved, deprecated } = await promotion(world)
+    const read = await world.writer().getChangeset({ id })
+    const again = await world.writer().getChangeset({ id: before.changeset.id })
+
+    expect([moved, deprecated]).toEqual([
+      { outcome: 'recorded', version: 4 },
+      { outcome: 'recorded', version: 4 },
+    ])
+    expect(read.versions).toEqual([
+      { collection: 'docs', contentVersion: '2.x', alias: 'stable', was: '1.x' },
+      {
+        collection: 'docs',
+        contentVersion: '1.x',
+        field: 'maintenance',
+        value: 'deprecated',
+        was: 'supported',
+      },
+    ])
+    expect(read.changeset?.generation).toBe(generation + 4)
+    expect(again.versions).toEqual([])
+    expect(defaultOf(world)).toEqual({ stable: 'docs', maintenance: 'supported' })
+  })
+
+  it('refuses to record in a ChangeSet that is not open', async () => {
+    const world = await setUp()
+    const { id } = await promotion(world)
+    await world.writer().abandonChangeset({ id })
+
+    const refused = await world
+      .writer()
+      .setContentVersionAlias({
+        collection: 'docs',
+        alias: 'latest',
+        contentVersion: '2.x',
+        changeset: id,
+      })
+      .catch((error: unknown) => (error instanceof HollwareError ? error.code : error))
+
+    expect(refused).toBe('invalid_input')
+    expect(
+      await world.rows("SELECT path FROM changeset_versions WHERE path LIKE '%latest%'"),
+    ).toEqual([])
+  })
+
+  it('puts the new default, the states and the entries live in one release, and redirects the old clean paths', async () => {
+    const world = await setUp()
+    const { id } = await promotion(world)
+    const generation = await approved(world, id)
+
+    const activated = await world.approver().activateChangeset({ id, generation })
+    const resolve = (path: string) => resolvePath({ path }, world.reader())
+
+    expect(activated.outcome).toBe('activated')
+    expect(defaultOf(world)).toEqual({ stable: 'docs@2', maintenance: 'deprecated' })
+    expect(await world.rows(REDIRECTS, world.key)).toEqual([
+      { fromPath: 'only-old', collection: 'docs', slug: 'only-old' },
+      { fromPath: 'setup', collection: 'docs@2', slug: 'install' },
+    ])
+    expect(await resolve('/docs/setup/')).toEqual({
+      outcome: 'redirect',
+      collection: 'docs@2',
+      locale: 'en',
+      slug: 'install',
+      path: '/docs/install/',
+    })
+    expect(await resolve('/docs/only-old/')).toEqual({
+      outcome: 'redirect',
+      collection: 'docs',
+      locale: 'en',
+      slug: 'only-old',
+      path: '/docs/1.x/only-old/',
+    })
+    expect(await resolve('/docs/brand-new/')).toMatchObject({
+      outcome: 'ok',
+      collection: 'docs@2',
+      slug: 'brand-new',
+    })
+    expect(
+      await world.rows(
+        `SELECT c.path, c.before, c.after, c.seq <= r.seq AS inRelease FROM definition_changes c
+          JOIN releases r ON r.id = ?2 WHERE c.site_id = ?1 ORDER BY c.path`,
+        world.key,
+        activated.release?.id,
+      ),
+    ).toEqual([
+      {
+        path: '["contentVersions","docs","aliases","stable"]',
+        before: '"1.x"',
+        after: '"2.x"',
+        inRelease: 1,
+      },
+      {
+        path: '["contentVersions","docs","versions","docs","maintenance"]',
+        before: '"supported"',
+        after: '"deprecated"',
+        inRelease: 1,
+      },
+    ])
+    expect(
+      await world.rows(
+        "SELECT kind FROM outbox WHERE site_id = ?1 AND kind = 'site.changed'",
+        world.key,
+      ),
+    ).toHaveLength(4)
+  })
+
+  it('brings the default, the states and the clean paths back with a rollback of the release', async () => {
+    const world = await setUp()
+    const { id } = await promotion(world)
+    const generation = await approved(world, id)
+    const activated = await world.approver().activateChangeset({ id, generation })
+    const { base } = await world.writer().listReleases({})
+
+    const rolled = await world.approver().rollbackRelease({
+      id: activated.release?.previousId ?? '',
+      seen: base,
+    })
+
+    expect(rolled.outcome).toBe('rolled_back')
+    expect(defaultOf(world)).toEqual({ stable: 'docs', maintenance: 'supported' })
+    expect(await world.rows(REDIRECTS, world.key)).toEqual([])
+    expect(await resolvePath({ path: '/docs/only-old/' }, world.reader())).toMatchObject({
+      outcome: 'ok',
+      collection: 'docs',
+      slug: 'only-old',
+      path: '/docs/only-old/',
+    })
+    expect(
+      await world.rows(
+        "SELECT slug, status FROM entries WHERE site_id = ?1 AND collection = 'docs@2' AND slug IN ('brand-new', 'fresh') ORDER BY slug",
+        world.key,
+      ),
+    ).toEqual([
+      { slug: 'brand-new', status: 'draft' },
+      { slug: 'fresh', status: 'draft' },
+    ])
+  })
+
+  it('rolls back a release that archived a version with a last edit of it, the version first', async () => {
+    const world = await setUp()
+    const id = (await world.writer().createChangeset({ title: 'Last edit of 1.x' })).changeset.id
+    const read = await world
+      .writer()
+      .getEntry({ collection: 'docs', locale: 'en', slug: 'intro', changeset: id })
+    await world.writer().updateDraft({
+      id: world.intro,
+      version: read.entry?.version ?? 0,
+      markdown: page('intro, for the last time'),
+      changeset: id,
+    })
+    await world.writer().updateContentVersion({
+      collection: 'docs',
+      contentVersion: '1.x',
+      maintenance: 'archived',
+      changeset: id,
+    })
+    const generation = await approved(world, id)
+    const activated = await world.approver().activateChangeset({ id, generation })
+    const { base } = await world.writer().listReleases({})
+
+    const rolled = await world.approver().rollbackRelease({
+      id: activated.release?.previousId ?? '',
+      seen: base,
+    })
+    const live = await agent(world.reader()).getEntry({
+      collection: 'docs',
+      locale: 'en',
+      slug: 'intro',
+    })
+
+    expect([activated.outcome, rolled.outcome]).toEqual(['activated', 'rolled_back'])
+    expect(defaultOf(world)).toEqual({ stable: 'docs', maintenance: 'supported' })
+    expect(live.entry?.markdown).toBe(page('intro'))
+  })
+
+  it('rolls back to the state a version had at the release, between two releases that change it', async () => {
+    const world = await setUp()
+    const release = async (maintenance: 'deprecated' | 'supported') => {
+      const id = (await world.writer().createChangeset({ title: maintenance })).changeset.id
+      await world.writer().updateContentVersion({
+        collection: 'docs',
+        contentVersion: '2.x',
+        maintenance,
+        changeset: id,
+      })
+      return world.approver().activateChangeset({ id, generation: await approved(world, id) })
+    }
+    await release('deprecated')
+    const second = await release('supported')
+    const { base } = await world.writer().listReleases({})
+
+    const rolled = await world.approver().rollbackRelease({
+      id: second.release?.previousId ?? '',
+      seen: base,
+    })
+
+    expect(rolled.outcome).toBe('rolled_back')
+    expect(
+      world.registry.sites.get(world.key)?.collections.get('docs@2')?.edition?.maintenance,
+    ).toBe('deprecated')
+  })
+
+  it('rolls back a release that took a version out of the archive, its entries first', async () => {
+    const world = await setUp()
+    await world.writer().updateContentVersion({
+      collection: 'docs',
+      contentVersion: '2.x',
+      maintenance: 'archived',
+    })
+    const id = (await world.writer().createChangeset({ title: 'Back from the archive' })).changeset
+      .id
+    await world.writer().updateContentVersion({
+      collection: 'docs',
+      contentVersion: '2.x',
+      maintenance: 'supported',
+      changeset: id,
+    })
+    const activated = await world
+      .approver()
+      .activateChangeset({ id, generation: await approved(world, id) })
+    const read = await world
+      .writer()
+      .getEntry({ collection: 'docs@2', locale: 'en', slug: 'intro' })
+    const edited = await world.writer().updateDraft({
+      id: world.copied['intro'] ?? '',
+      version: read.entry?.version ?? 0,
+      markdown: page('intro, edited in 2.x'),
+    })
+    await world
+      .writer()
+      .publish({ id: world.copied['intro'] ?? '', version: edited.entry?.version ?? 0 })
+    const { base } = await world.writer().listReleases({})
+
+    const rolled = await world.approver().rollbackRelease({
+      id: activated.release?.previousId ?? '',
+      seen: base,
+    })
+    const live = await agent(world.reader()).getEntry({
+      collection: 'docs@2',
+      locale: 'en',
+      slug: 'intro',
+    })
+
+    expect([activated.outcome, rolled.outcome]).toEqual(['activated', 'rolled_back'])
+    expect(
+      world.registry.sites.get(world.key)?.collections.get('docs@2')?.edition?.maintenance,
+    ).toBe('archived')
+    expect(live.entry?.markdown).toBe(page('intro'))
+  })
+
+  it('answers conflict and writes nothing when the definition moves while the activation is written', async () => {
+    let moves = false
+    const world = await setUp((store) => ({
+      ...store,
+      activateChangeset: async (site, write) => {
+        if (moves) {
+          await siteSql(site)
+            .prepare('UPDATE sites SET version = version + 1 WHERE id = ?1')
+            .bind(site)
+            .run()
+        }
+        return store.activateChangeset(site, write)
+      },
+    }))
+    const { id } = await promotion(world)
+    const generation = await approved(world, id)
+    moves = true
+
+    const activated = await world.approver().activateChangeset({ id, generation })
+
+    expect(activated.outcome).toBe('conflict')
+    expect(await world.rows(REDIRECTS, world.key)).toEqual([])
+    expect(
+      await world.rows(
+        "SELECT json_extract(definition, '$.contentVersions.docs.aliases.stable') AS stable FROM sites",
+      ),
+    ).toEqual([{ stable: '1.x' }])
+    expect(await world.rows("SELECT status FROM entries WHERE slug = 'brand-new'")).toEqual([
+      { status: 'draft' },
+    ])
+  })
+
+  it('voids the approval once the site changes what the ChangeSet changes in the definition', async () => {
+    const world = await setUp()
+    const { id } = await promotion(world)
+    const generation = await approved(world, id)
+    await world.writer().updateContentVersion({
+      collection: 'docs',
+      contentVersion: '1.x',
+      maintenance: 'prerelease',
+    })
+
+    const activated = await world.approver().activateChangeset({ id, generation })
+
+    expect([activated.outcome, activated.reason]).toEqual(['void', 'changed'])
+  })
+
+  it('reads the preview of a ChangeSet over RPC with the default it makes', async () => {
+    const world = await setUp()
+    const { id } = await promotion(world)
+    const clock = { now: () => NOW }
+    const minter = agent({ ...world.context(), previews: previewGrantsOf(env.DB, clock, SECRET) })
+    const made = await minter.previewChangeset({ id })
+    const ticket = new URL(made.url ?? ORIGIN).searchParams.get('hollware-preview') ?? ''
+    const sites = new Map<string, ResolvedSite>()
+    const preview = createPreviewRpc(
+      {
+        sites,
+        refresh: () => {
+          sites.set(world.key, world.context().site)
+          return Promise.resolve()
+        },
+        handlers,
+        clock,
+        log: () => {},
+      },
+      { DB: env.DB, SITES: env.SITES, HOLLWARE_SECRET: SECRET },
+    )
+    const opened = await preview.redeem(world.key, ticket, ORIGIN)
+
+    const read = await preview.resolvePath(
+      { site: world.key, session: opened.session, origin: ORIGIN },
+      '/docs/brand-new/',
+    )
+
+    expect([read.outcome, read.contentVersion, 'path' in read ? read.path : null]).toEqual([
+      'ok',
+      '2.x',
+      '/docs/brand-new/',
+    ])
+  })
+})

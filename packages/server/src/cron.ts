@@ -23,7 +23,7 @@ import { semanticOfEnv } from './semantic/cloudflare.ts'
 import { healVectors, refreshRelated } from './semantic/index-entry.ts'
 import type { SiteRegistry } from './structure/registry.ts'
 import { openSealed } from './structure/seal.ts'
-import { createSecretStore } from './structure/store.ts'
+import { createSecretStore, createStructureStore } from './structure/store.ts'
 
 export const AGENTS_EVERY_MINUTES = 10
 
@@ -112,6 +112,14 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           (await runDueActivations({
             ...due,
             activators: () => activatorsOf(env.DB, site.key),
+            structure: {
+              store: createStructureStore(
+                env.DB,
+                () => clock.now(),
+                (key) => siteDb(env, key),
+              ),
+              changed: () => refresh(env.DB, { force: true }),
+            },
           })) > 0
         const published = work.schedules || work.unpublishes || activated
         await dropExpiredLines(env.DB, site, clock.now())
