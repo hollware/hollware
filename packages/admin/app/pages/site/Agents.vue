@@ -28,6 +28,7 @@ import {
 import { admin } from '../../lib/queries.ts'
 import { api } from '../../lib/session.ts'
 import { useSiteSettings } from '../../lib/site-settings.ts'
+import { chooseScope } from '../../lib/tokens.ts'
 
 const toast = useToast()
 const m = useMessages()
@@ -482,7 +483,7 @@ function deliveryLine(delivery: AgentDeliveryRow): string {
               :model-value="form.scopes.includes(scope)"
               @update:model-value="
                 (on: boolean | 'indeterminate') =>
-                  update({ scopes: toggleIn(form?.scopes ?? [], scope, on === true) })
+                  update({ scopes: chooseScope(form?.scopes ?? [], scope, on === true) })
               "
             />
             <p v-if="problemOf('scopes') !== undefined" class="text-sm text-error">

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
 import { createSession } from '../../src/identity/store.ts'
+import { handlers } from '../../src/ops/index.ts'
 import { seedToken } from '../auth/support.ts'
 import { callRaw, INPUTS } from '../mcp/support.ts'
 import {
@@ -176,11 +177,22 @@ async function exchange(
   }>()
 }
 
-async function tokenFor(worker: Booted, role: 'owner' | 'editor' | 'author', site = SITE_KEY) {
+async function tokenFor(
+  worker: Booted,
+  role: 'owner' | 'editor' | 'author',
+  site = SITE_KEY,
+  scope = ALL,
+) {
   const person = await signedIn(role, site)
   const clientId = await register(worker)
   const { verifier, challenge } = await pkce()
-  const { handle, offered, cookies } = await consent(worker, clientId, challenge, person.cookie)
+  const { handle, offered, cookies } = await consent(
+    worker,
+    clientId,
+    challenge,
+    person.cookie,
+    scope,
+  )
   const redirect = await allow(
     worker,
     handle,
@@ -269,6 +281,9 @@ describe('the authorization endpoint', () => {
     const { page, html, offered } = await consent(worker, clientId, challenge, author.cookie)
 
     expect(offered).toEqual(['content:read', 'content:write'])
+    expect(html).toContain(
+      'Write drafts, changesets, menus and media <code>content:write</code>, which holds <code>review:comment</code> <code>entries:write</code> <code>changesets:write</code> <code>menus:manage</code> <code>media:write</code></label>',
+    )
     expect(html).toContain('This app registered itself: its name is not verified.')
     expect(html).toContain('Access goes to <strong>agent.example.com</strong>')
     expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
@@ -463,6 +478,45 @@ describe('an access token', () => {
         resource: MCP,
       }).toString(),
     })
+
+  it('keeps a grant of content:write from before the fine scopes writing, refreshed, until the role shrinks', async () => {
+    const worker = boot({ config: WITH_REGISTRATION, handlers })
+    const { userId, clientId, tokens } = await tokenFor(
+      worker,
+      'owner',
+      SITE_KEY,
+      'content:read content:write',
+    )
+    const grants = await env.OAUTH_KV.list({ prefix: 'grant:' })
+    const stored = await Promise.all(
+      grants.keys.map(async ({ name }) =>
+        Reflect.get(Object(await env.OAUTH_KV.get(name, 'json')), 'scope'),
+      ),
+    )
+    const draft = (access: string, slug: string) =>
+      callRaw(worker.endpoint(access), 'modern', 'create_draft', { ...INPUTS.create_draft, slug })
+
+    const first = await draft(tokens.access_token, 'before-refresh')
+    const refreshed = await (
+      await refreshWith(worker, clientId, tokens.refresh_token)
+    ).json<{ access_token: string; scope: string }>()
+    const second = await draft(refreshed.access_token, 'after-refresh')
+    await env.DB.prepare("UPDATE members SET role = 'reviewer' WHERE user_id = ?1")
+      .bind(userId)
+      .run()
+    const demoted = await draft(refreshed.access_token, 'after-demotion')
+
+    expect(stored).toContainEqual(['content:read', 'content:write'])
+    expect(refreshed.scope).toBe('content:read content:write')
+    expect([first.result.structuredContent, second.result.structuredContent]).toMatchObject([
+      { outcome: 'saved', entry: { slug: 'before-refresh' } },
+      { outcome: 'saved', entry: { slug: 'after-refresh' } },
+    ])
+    expect([demoted.status, demoted.message]).toEqual([
+      403,
+      { error: 'insufficient_scope', error_description: 'create_draft requires: entries:write' },
+    ])
+  })
 
   it('lives an hour', async () => {
     const worker = boot({ config: WITH_REGISTRATION })

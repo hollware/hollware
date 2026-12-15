@@ -1743,7 +1743,9 @@ export const en = {
     read: 'Read token',
     readDescription: 'Reads published content over the read API, and nothing else',
     scopes: 'Scopes',
-    fineScopes: 'One primitive only: content:write and schema:admin hold these',
+    fineScopes:
+      'One primitive only: choosing one takes off content:write or schema:admin, which hold it',
+    grants: (scopes: string) => `What it may do: ${scopes || 'nothing'}`,
     make: 'Make a token',
     copyNow: 'Copy the token now: it is not shown again',
     filter: 'Filter by label, person or scope',

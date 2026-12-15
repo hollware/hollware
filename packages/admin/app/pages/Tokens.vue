@@ -14,7 +14,7 @@ import { runAll, countOutcomes } from '../lib/bulk.ts'
 import { useBulkReport } from '../lib/bulk-report.ts'
 import { admin } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
-import { scopeGroups, scopesFor, tokenRequest } from '../lib/tokens.ts'
+import { chooseScope, grantedBy, scopeGroups, scopesFor, tokenRequest } from '../lib/tokens.ts'
 import type { AgentMember } from '../lib/agents.ts'
 import { PERSONAL_TOKEN_TTL_DAYS } from '@hollware/core'
 
@@ -77,8 +77,10 @@ function describe(error: unknown): string {
 }
 
 function toggle(scope: string, on: boolean) {
-  chosen.value = on ? [...chosen.value, scope] : chosen.value.filter((s) => s !== scope)
+  chosen.value = chooseScope(chosen.value, scope, on)
 }
+
+const granted = computed(() => grantedBy(chosen.value))
 
 async function make() {
   busy.value = true
@@ -207,6 +209,9 @@ const day = (value: string | null) => (value === null ? '—' : formatDate(value
               </div>
             </details>
           </fieldset>
+          <p v-if="!read" class="w-full text-sm" role="status">
+            {{ m.tokens.grants(granted.join(', ')) }}
+          </p>
           <p v-if="member !== ''" class="w-full text-sm text-muted">{{ m.tokens.agentNote }}</p>
           <p
             v-if="!read && chosen.includes('content:publish')"
