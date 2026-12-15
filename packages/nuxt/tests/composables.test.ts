@@ -99,6 +99,33 @@ describe('a version of the content', () => {
   })
 })
 
+describe('a locale that falls back to another', () => {
+  it('tags the page with the lists of the locales its entries, lists and navigation came from', async () => {
+    page.context = {}
+    transforms.length = 0
+    await composables.useHollwareEntry('docs', 'pt', 'a')
+    await composables.useHollwarePage('/pt/docs/a/')
+    await composables.useHollwareEntries('docs', { locale: 'pt' })
+    await composables.useHollwareNavigation('docs', { locale: 'pt', fallback: true })
+
+    expect(calls.splice(0).map(({ query }) => query)[3]).toEqual({ locale: 'pt', fallback: true })
+    const entry = { id: 'ent_1', collection: 'docs', locale: 'en' }
+    const [one, path, list, navigation] = transforms.splice(0)
+    one?.({ entry, fallbackFor: 'pt' })
+    path?.({ outcome: 'ok', entry: { ...entry, id: 'ent_2' }, fallbackFor: 'es' })
+    list?.({ entries: [], locales: ['pt', 'fr'] })
+    navigation?.({ locale: 'pt', locales: ['pt', 'it'] })
+    expect(tagsOf(page)).toEqual([
+      'entry:ent_1',
+      'list:docs:pt',
+      'entry:ent_2',
+      'list:docs:es',
+      'list:docs:fr',
+      'list:docs:it',
+    ])
+  })
+})
+
 describe('a menu', () => {
   it('goes to its route in the locale asked, and tags the page with the tags it answered', async () => {
     page.context = {}

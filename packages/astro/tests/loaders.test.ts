@@ -703,4 +703,42 @@ describe('a version of the content', () => {
     expect(Object(entry).rendered.metadata).toEqual({ alternates: ALTERNATES, indexing: 'noindex' })
     expect(navigation.contentVersion).toBe('1.x')
   })
+
+  it('passes fallback to every read of a locale, and hands a page the locale it fell back from', async () => {
+    const { reader, calls } = versionedReader()
+    const fallingBack: HollwareReader = {
+      ...reader,
+      async getEntry(...args) {
+        calls.push(['get', ...args])
+        return {
+          outcome: 'ok',
+          entry: { ...post('hello', 'Hello'), locale: 'en' },
+          fallbackFor: 'es',
+        }
+      },
+    }
+    const options = {
+      ...base,
+      collection: 'docs',
+      locale: 'es',
+      fallback: false,
+      reader: fallingBack,
+    }
+    const loader = hollwareLiveLoader(options)
+
+    await loader.loadCollection({ collection: 'docs', filter: {} })
+    const entry = await loader.loadEntry({ collection: 'docs', filter: { id: 'hello' } })
+    await hollwareOutline(options, 'hello')
+    await hollwareTranslations(options, 'g1')
+    await hollwareNavigation(options)
+
+    expect(calls.map((call) => call.at(-1))).toEqual([
+      { fallback: false, locale: 'es', tag: undefined, limit: 100, cursor: undefined },
+      { fallback: false, formats: ['html', 'document'] },
+      { fallback: false, formats: ['document'], outline: true },
+      {},
+      { fallback: false, locale: 'es' },
+    ])
+    expect(Object(entry).rendered.metadata).toEqual({ fallbackFor: 'es' })
+  })
 })

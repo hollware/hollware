@@ -1,4 +1,5 @@
 import { defineEventHandler, getQuery, getRouterParam } from 'h3'
+import { fallbackOf } from '../../entry-options.ts'
 import { answer } from '../answer.ts'
 import { useHollware } from '../reader.ts'
 
@@ -13,6 +14,7 @@ export default defineEventHandler((event) => {
     reader.getNavigation(site, getRouterParam(event, 'collection') ?? '', {
       ...text('contentVersion'),
       ...text('locale'),
+      ...fallbackOf(query['fallback']),
     }),
   )
 })

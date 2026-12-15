@@ -104,7 +104,9 @@ export function useHollwareEntry(
   collection: MaybeRefOrGetter<string>,
   locale: MaybeRefOrGetter<string>,
   slug: MaybeRefOrGetter<string>,
-  options: MaybeRefOrGetter<Pick<GetEntryOptions, 'contentVersion' | 'fields' | 'sections'>> = {},
+  options: MaybeRefOrGetter<
+    Pick<GetEntryOptions, 'contentVersion' | 'fields' | 'sections' | 'fallback'>
+  > = {},
 ): HollwareState<PageEntry> {
   return useRead(async (hollware) => {
     const answer = await hollware.getEntry(
@@ -126,7 +128,7 @@ export function useHollwareOutline(
   collection: MaybeRefOrGetter<string>,
   locale: MaybeRefOrGetter<string>,
   slug: MaybeRefOrGetter<string>,
-  options: MaybeRefOrGetter<Pick<GetEntryOptions, 'contentVersion'>> = {},
+  options: MaybeRefOrGetter<Pick<GetEntryOptions, 'contentVersion' | 'fallback'>> = {},
 ): HollwareState<readonly PageSection[]> {
   return useRead(async (hollware) => {
     const answer = await hollware.getEntry(toValue(collection), toValue(locale), toValue(slug), {

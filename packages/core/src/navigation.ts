@@ -45,6 +45,8 @@ export interface Navigation {
   /** The version of the content it arranges, in a collection with versions. */
   readonly contentVersion?: string
   readonly locale: string
+  /** The locales arranged, `locale` first and then those it falls back to, when it falls back. */
+  readonly locales?: readonly string[]
   readonly groups: readonly NavigationGroup[]
 }
 

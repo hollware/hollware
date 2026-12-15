@@ -53,7 +53,7 @@ export async function getNavigation(
     }
     cursor = page.nextCursor ?? undefined
   } while (cursor !== undefined)
-  return arrangeNavigation({
+  const arranged = arrangeNavigation({
     collection: collection.name,
     locale,
     navigation: collection.navigation,
@@ -61,4 +61,5 @@ export async function getNavigation(
     entries,
     pathOf: (slugPath) => entryPath(collection, locale, slugPath),
   })
+  return fallbacks.length === 0 ? arranged : { ...arranged, locales: [locale, ...fallbacks] }
 }

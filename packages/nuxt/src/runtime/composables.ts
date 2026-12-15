@@ -3,6 +3,7 @@ import { appendResponseHeader, getResponseHeader, type H3Event } from 'h3'
 import { useFetch, useRequestEvent } from 'nuxt/app'
 import {
   entryTags,
+  fallbackTags,
   groupTags,
   listTags,
   menuTags,
@@ -55,6 +56,7 @@ export interface EntryParts {
   readonly schemaVersion?: string
   readonly alternates?: ContentVersionAlternate[]
   readonly indexing?: 'index' | 'noindex'
+  readonly fallbackFor?: string
 }
 
 export function useHollwareEntry(
@@ -73,7 +75,10 @@ export function useHollwareEntry(
     query: computed(() => entryQuery(toValue(options))),
     ...fetching,
     transform: (answer) => {
-      recordTags(event, entryTags(answer.entry))
+      recordTags(event, [
+        ...entryTags(answer.entry),
+        ...fallbackTags(toValue(collection), answer.fallbackFor, answer.entry.contentVersion),
+      ])
       return answer
     },
     onResponseError: ({ response }) => carryCookies(event, response),
@@ -88,6 +93,7 @@ export function useHollwareEntries(
     tag?: string
     limit?: number
     cursor?: string
+    fallback?: boolean
   }> = {},
   fetching: HollwareFetching = {},
 ) {
@@ -96,6 +102,7 @@ export function useHollwareEntries(
   return useFetch<{
     outcome: 'ok'
     contentVersion?: string
+    locales?: string[]
     entries: PageEntry[]
     nextCursor: string | null
   }>(path, {
@@ -107,6 +114,9 @@ export function useHollwareEntries(
         event,
         listTags(toValue(collection), locale, answer.entries, answer.contentVersion),
       )
+      for (const one of answer.locales ?? []) {
+        recordTags(event, navigationTags(toValue(collection), one, answer.contentVersion))
+      }
       return answer
     },
   })
@@ -143,7 +153,7 @@ export function useHollwareTranslations(
 
 export function useHollwareNavigation(
   collection: MaybeRefOrGetter<string>,
-  options: MaybeRefOrGetter<{ contentVersion?: string; locale?: string }> = {},
+  options: MaybeRefOrGetter<{ contentVersion?: string; locale?: string; fallback?: boolean }> = {},
   fetching: HollwareFetching = {},
 ) {
   const path = computed(() => `/_hollware/navigation/${encodeURIComponent(toValue(collection))}`)
@@ -152,7 +162,9 @@ export function useHollwareNavigation(
     query: computed(() => toValue(options)),
     ...fetching,
     transform: (answer) => {
-      recordTags(event, navigationTags(toValue(collection), answer.locale, answer.contentVersion))
+      for (const locale of answer.locales ?? [answer.locale]) {
+        recordTags(event, navigationTags(toValue(collection), locale, answer.contentVersion))
+      }
       return answer
     },
   })
@@ -194,7 +206,12 @@ export function useHollwarePage(
     query: computed(() => ({ path: toValue(path), ...entryQuery(toValue(options)) })),
     ...fetching,
     transform: (answer) => {
-      if (answer.outcome === 'ok') recordTags(event, entryTags(answer.entry))
+      if (answer.outcome === 'ok') {
+        recordTags(event, [
+          ...entryTags(answer.entry),
+          ...fallbackTags(answer.entry.collection, answer.fallbackFor, answer.entry.contentVersion),
+        ])
+      }
       return answer
     },
     onResponseError: ({ response }) => carryCookies(event, response),

@@ -164,6 +164,11 @@ export interface EntryAnswer {
   readonly alternates?: readonly ContentVersionAlternate[]
   /** In a collection with versions, whether search engines may index the version it is in. */
   readonly indexing?: 'index' | 'noindex'
+  /**
+   * The locale asked for, when it has no such entry and `entry` is of a locale it falls back to:
+   * what a page says to readers before text of another language.
+   */
+  readonly fallbackFor?: string
 }
 
 /** An ancestor of a nested entry, as a breadcrumb links to it. */
@@ -206,6 +211,11 @@ export interface GetEntryOptions extends ContentVersionOption {
   readonly sections?: readonly string[]
   /** Its sections in `answer.sections`, and no document. */
   readonly outline?: boolean
+  /**
+   * When the locale has none, the entries of the locales it falls back to, as the site's
+   * `localeFallbacks` say; `false` reads the locale alone. On by default.
+   */
+  readonly fallback?: boolean
 }
 
 /** A section of the body of an entry, split at its headings. */
@@ -231,12 +241,19 @@ export interface ListEntriesOptions extends ContentVersionOption {
   readonly where?: Readonly<Record<string, FieldFilter>>
   /** An indexed field to order by, in place of the newest first; entries without it are left out. */
   readonly orderBy?: EntryOrder
+  /**
+   * When the locale has none, the entries of the locales it falls back to, as the site's
+   * `localeFallbacks` say; `false` reads the locale alone. On by default.
+   */
+  readonly fallback?: boolean
 }
 
 /** A page of a listing: published entries, newest first unless ordered by a field. */
 export interface EntryPage {
   readonly entries: PageSummary[]
   readonly nextCursor: string | null
+  /** The locales listed, the one asked for first, when it falls back to others. */
+  readonly locales?: readonly string[]
 }
 
 /** The same entry in another locale. */
@@ -259,6 +276,11 @@ export interface SearchOptions extends ContentVersionOption {
   readonly passages?: boolean
   /** The least score a match by meaning must reach, 0 to 1: a question nothing answers finds nothing. */
   readonly minScore?: number
+  /**
+   * When the locale has none, the entries of the locales it falls back to, as the site's
+   * `localeFallbacks` say; `false` reads the locale alone. On by default.
+   */
+  readonly fallback?: boolean
 }
 
 /** What a search finds, best first, and how it searched. */
@@ -281,6 +303,11 @@ export interface SearchPage {
 /** What a navigation reads: the locale, the site's default when not set. */
 export interface NavigationOptions extends ContentVersionOption {
   readonly locale?: string
+  /**
+   * When the locale has none, the entries of the locales it falls back to, as the site's
+   * `localeFallbacks` say; `false` reads the locale alone. On by default.
+   */
+  readonly fallback?: boolean
 }
 
 /** The published entries of a collection in a locale, grouped and ordered for a sidebar. */
@@ -289,6 +316,8 @@ export interface CollectionNavigation {
   /** In a collection with versions, the version of the content it arranges. */
   readonly contentVersion?: string
   readonly locale: string
+  /** The locales arranged, the one asked for first, when it falls back to others. */
+  readonly locales?: readonly string[]
   /** In their order; the group named `null`, of entries with no group, comes last. */
   readonly groups: readonly NavigationGroup[]
 }
@@ -449,7 +478,10 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
       )
     },
     async getPage(path, getOptions = {}) {
-      const resolved = await readerOf(options).resolvePath(site, path)
+      const reader = readerOf(options)
+      const resolved = await (getOptions.fallback === undefined
+        ? reader.resolvePath(site, path)
+        : reader.resolvePath(site, path, { fallback: getOptions.fallback }))
       if (resolved.outcome === 'not_found') {
         return {
           outcome: 'not_found',
@@ -468,7 +500,12 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
         ...getOptions,
         ...versionOf(resolved),
       })
-      return answer === undefined ? { outcome: 'not_found' } : { outcome: 'ok', ...answer }
+      if (answer === undefined) return { outcome: 'not_found' }
+      return {
+        outcome: 'ok',
+        ...answer,
+        ...(resolved.fallbackFor === undefined ? {} : { fallbackFor: resolved.fallbackFor }),
+      }
     },
     async getEntry(collection, locale, slug, getOptions = {}) {
       const answer = await readerOf(options).getEntry(site, collection, slug, locale, {
@@ -478,6 +515,7 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
         ...(getOptions.fields === undefined ? {} : { fields: getOptions.fields }),
         ...(getOptions.sections === undefined ? {} : { sections: getOptions.sections }),
         ...(getOptions.outline === true ? { outline: true } : {}),
+        ...(getOptions.fallback === undefined ? {} : { fallback: getOptions.fallback }),
       })
       if (answer.outcome === 'not_found' || answer.entry === undefined) return undefined
       const { document, sections, schemaVersion } = answer.entry
@@ -502,6 +540,7 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
         ...(schemaVersion === undefined ? {} : { schemaVersion }),
         ...(answer.alternates === undefined ? {} : { alternates: answer.alternates }),
         ...(answer.indexing === undefined ? {} : { indexing: answer.indexing }),
+        ...(answer.fallbackFor === undefined ? {} : { fallbackFor: answer.fallbackFor }),
         ...(answer.references === undefined
           ? {}
           : {
@@ -516,7 +555,11 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
     },
     async listEntries(collection, listOptions = {}) {
       const page = await readerOf(options).listEntries(site, collection, listOptions)
-      return { entries: page.entries.map(summaryOf), nextCursor: page.nextCursor }
+      return {
+        entries: page.entries.map(summaryOf),
+        nextCursor: page.nextCursor,
+        ...(page.locales === undefined ? {} : { locales: page.locales }),
+      }
     },
     async getTranslations(collection, group, translationOptions = {}) {
       const answer = await readerOf(options).getTranslations(
@@ -537,6 +580,7 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
         collection: answer.collection,
         ...versionOf(answer),
         locale: answer.locale,
+        ...(answer.locales === undefined ? {} : { locales: answer.locales }),
         groups: answer.groups,
       }
     },

@@ -36,5 +36,6 @@ export function forPageAnswer(answer: EntryAnswer): Record<string, unknown> {
     ...(answer.schemaVersion === undefined ? {} : { schemaVersion: answer.schemaVersion }),
     ...(answer.alternates === undefined ? {} : { alternates: answer.alternates }),
     ...(answer.indexing === undefined ? {} : { indexing: answer.indexing }),
+    ...(answer.fallbackFor === undefined ? {} : { fallbackFor: answer.fallbackFor }),
   }
 }

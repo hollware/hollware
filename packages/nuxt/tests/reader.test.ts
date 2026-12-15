@@ -13,8 +13,29 @@ const { useHollware } = await import('../src/runtime/server/reader.ts')
 const { tagsOf } = await import('../src/runtime/tags.ts')
 
 class Binding {
-  getEntry() {
-    return Promise.resolve({ outcome: 'ok', entry: { id: 'ent_1' } })
+  getEntry(_site: string, _collection: string, _slug: string, locale: string) {
+    return Promise.resolve(
+      locale === 'pt'
+        ? { outcome: 'ok', entry: { id: 'ent_1' }, fallbackFor: 'pt' }
+        : { outcome: 'ok', entry: { id: 'ent_1' } },
+    )
+  }
+  listEntries() {
+    return Promise.resolve({
+      outcome: 'ok',
+      entries: [{ id: 'ent_3' }],
+      nextCursor: null,
+      locales: ['pt', 'es'],
+    })
+  }
+  getNavigation(_site: string, collection: string) {
+    return Promise.resolve({
+      outcome: 'ok',
+      collection,
+      locale: 'pt',
+      locales: ['pt', 'es'],
+      groups: [],
+    })
   }
   search(site: string, query: string) {
     return Promise.resolve({ outcome: 'ok', results: [{ site, query }] })
@@ -33,7 +54,16 @@ class Binding {
     return Promise.resolve(
       path === '/nothing/'
         ? { outcome: 'not_found' }
-        : { outcome: 'ok', collection: 'help', locale: 'es', slug: 'pagos', path },
+        : path.startsWith('/pt/')
+          ? {
+              outcome: 'ok',
+              collection: 'help',
+              locale: 'es',
+              slug: 'pagos',
+              path,
+              fallbackFor: 'pt',
+            }
+          : { outcome: 'ok', collection: 'help', locale: 'es', slug: 'pagos', path },
     )
   }
 }
@@ -75,6 +105,27 @@ describe('resolvePath over a service binding', () => {
 
     expect(tagsOf(found)).toEqual(['list:help:es'])
     expect(tagsOf(missing)).toEqual([])
+  })
+})
+
+describe('a read that falls back to another locale', () => {
+  it('tags the page with the list of the locale asked for too, which a publication in it purges', async () => {
+    const entry = eventWith(new Binding())
+    const page = eventWith(new Binding())
+    const listing = eventWith(new Binding())
+    const sidebar = eventWith(new Binding())
+
+    await useHollware(entry).reader.getEntry('blog', 'help', 'pagos', 'pt')
+    await useHollware(page).reader.resolvePath('blog', '/pt/ajuda/pagos/')
+    await useHollware(listing).reader.listEntries('blog', 'help', { locale: 'pt' })
+    await useHollware(sidebar).reader.getNavigation('blog', 'help', { locale: 'pt' })
+
+    expect([tagsOf(entry), tagsOf(page), tagsOf(listing), tagsOf(sidebar)]).toEqual([
+      ['entry:ent_1', 'list:help:pt'],
+      ['list:help:es', 'list:help:pt'],
+      ['list:help:pt', 'entry:ent_3', 'list:help:es'],
+      ['list:help:pt', 'list:help:es'],
+    ])
   })
 })
 

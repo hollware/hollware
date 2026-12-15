@@ -67,6 +67,14 @@ export function navigationTags(
   return [listTag(collection, locale, contentVersion)]
 }
 
+export function fallbackTags(
+  collection: string,
+  fallbackFor: string | undefined,
+  contentVersion?: string,
+): string[] {
+  return fallbackFor === undefined ? [] : [listTag(collection, fallbackFor, contentVersion)]
+}
+
 export function groupTags(
   collection: string,
   group: string,

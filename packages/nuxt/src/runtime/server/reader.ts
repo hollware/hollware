@@ -4,6 +4,7 @@ import { useRuntimeConfig } from 'nitropack/runtime'
 import { changesetPreviewOf } from './changeset.ts'
 import {
   entryTags,
+  fallbackTags,
   groupTags,
   listTags,
   menuTags,
@@ -49,12 +50,18 @@ function tagging(event: H3Event, reader: HollwareReader): HollwareReader {
   return {
     getEntry: async (...args) => {
       const answer = await reader.getEntry(...args)
-      recordTags(event, entryTags(answer.entry))
+      recordTags(event, [
+        ...entryTags(answer.entry),
+        ...fallbackTags(args[1], answer.fallbackFor, answer.entry?.contentVersion),
+      ])
       return answer
     },
     listEntries: async (...args) => {
       const answer = await reader.listEntries(...args)
       recordTags(event, listTags(args[1], args[2]?.locale, answer.entries, answer.contentVersion))
+      for (const locale of answer.locales ?? []) {
+        recordTags(event, navigationTags(args[1], locale, answer.contentVersion))
+      }
       return answer
     },
     getTranslations: async (...args) => {
@@ -64,13 +71,21 @@ function tagging(event: H3Event, reader: HollwareReader): HollwareReader {
     },
     getNavigation: async (...args) => {
       const answer = await reader.getNavigation(...args)
-      recordTags(event, navigationTags(args[1], answer.locale, answer.contentVersion))
+      for (const locale of answer.locales ?? [answer.locale]) {
+        recordTags(event, navigationTags(args[1], locale, answer.contentVersion))
+      }
       return answer
     },
     resolvePath: async (...args) => {
       const answer = await reader.resolvePath(...args)
       if (answer.outcome !== 'not_found') {
         recordTags(event, navigationTags(answer.collection, answer.locale, answer.contentVersion))
+      }
+      if (answer.outcome === 'ok') {
+        recordTags(
+          event,
+          fallbackTags(answer.collection, answer.fallbackFor, answer.contentVersion),
+        )
       }
       return answer
     },

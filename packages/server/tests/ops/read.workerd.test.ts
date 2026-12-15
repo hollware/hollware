@@ -632,6 +632,7 @@ describe('the fallbacks of a locale in a listing', () => {
       expect.objectContaining({ slug: 'solo', path: '/en/notes/solo/', locale: 'es' }),
     ])
     expect('locale' in (navigation.groups[0]?.entries[0] ?? {})).toBe(false)
+    expect(navigation.locales).toEqual(['en', 'es'])
     expect(
       new Set(found.results.map((result) => `${result.entry.locale}:${result.entry.slug}`)),
     ).toEqual(new Set(['en:aviso', 'es:solo']))

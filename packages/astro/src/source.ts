@@ -23,6 +23,11 @@ export interface SourceOptions {
   readonly locale: string
   /** The version of the content to read, by its key or an alias; stable when absent. */
   readonly contentVersion?: string
+  /**
+   * When the locale has none, the entries of the locales it falls back to, as the site's
+   * `localeFallbacks` say; `false` reads the locale alone. On by default.
+   */
+  readonly fallback?: boolean
 }
 
 /** Where to read from: a reader (a service binding is one), or a Hollware URL and a read token. */
@@ -85,6 +90,8 @@ export interface SourceEntry {
   readonly alternates?: readonly ContentVersionAlternate[]
   /** In a collection with versions, whether search engines may index its version. */
   readonly indexing?: 'index' | 'noindex'
+  /** The locale of the loader, when it has no such entry and this one is of a locale it falls back to. */
+  readonly fallbackFor?: string
 }
 
 /** The same entry in another locale. */
@@ -158,6 +165,10 @@ export function createSource(
   const { site, collection, locale } = options
   const version =
     options.contentVersion === undefined ? {} : { contentVersion: options.contentVersion }
+  const reading = {
+    ...version,
+    ...(options.fallback === undefined ? {} : { fallback: options.fallback }),
+  }
   const reader = () => scopedReader(options, changeset)
   return {
     async list(listOptions = {}) {
@@ -168,7 +179,7 @@ export function createSource(
         const remaining = listOptions.limit === undefined ? PAGE : listOptions.limit - found.length
         if (remaining <= 0) break
         const page = await listing.listEntries(site, collection, {
-          ...version,
+          ...reading,
           locale,
           tag: listOptions.tag,
           limit: Math.min(PAGE, remaining),
@@ -189,7 +200,7 @@ export function createSource(
     },
     async get(id, parts = {}) {
       const answer = await reader().getEntry(site, collection, slugOf(id), locale, {
-        ...version,
+        ...reading,
         formats: ['html', 'document'],
         ...(parts.fields === undefined ? {} : { fields: parts.fields }),
         ...(parts.sections === undefined ? {} : { sections: parts.sections }),
@@ -206,6 +217,7 @@ export function createSource(
         ...(answer.entry.images === undefined ? {} : { images: answer.entry.images }),
         ...(answer.alternates === undefined ? {} : { alternates: answer.alternates }),
         ...(answer.indexing === undefined ? {} : { indexing: answer.indexing }),
+        ...(answer.fallbackFor === undefined ? {} : { fallbackFor: answer.fallbackFor }),
       }
     },
     async outline(id) {
@@ -213,7 +225,7 @@ export function createSource(
         collection,
         locale,
         slugOf(id),
-        { ...version, outline: true },
+        { ...reading, outline: true },
       )
       return answer?.sections
     },
@@ -226,7 +238,7 @@ export function createSource(
       }))
     },
     async navigation() {
-      const answer = await reader().getNavigation(site, collection, { ...version, locale })
+      const answer = await reader().getNavigation(site, collection, { ...reading, locale })
       return {
         collection: answer.collection,
         ...(answer.contentVersion === undefined ? {} : { contentVersion: answer.contentVersion }),
