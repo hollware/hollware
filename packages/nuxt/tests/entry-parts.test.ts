@@ -84,18 +84,27 @@ const PARAMS = { collection: 'blog', locale: 'en', slug: 'hello' }
 
 describe('the options of a read of part of an entry', () => {
   it('go from a page to its route in the query, and back', () => {
-    const options = { fields: ['title', 'date'], sections: ['sec_1', 'sec_2'], outline: true }
+    const options = {
+      fields: ['title', 'date'],
+      sections: ['sec_1', 'sec_2'],
+      outline: true,
+      fallback: false,
+    }
 
     expect(entryQuery(options)).toEqual({
       fields: 'title,date',
       sections: 'sec_1,sec_2',
       outline: 'true',
+      fallback: 'false',
     })
     expect(entryOptionsOf(entryQuery(options))).toEqual(options)
     expect(entryQuery({})).toEqual({})
-    expect(entryOptionsOf({ outline: 'yes', sections: ['a'], fields: 'a,,b' })).toEqual({
+    expect(
+      entryOptionsOf({ outline: 'yes', sections: ['a'], fields: 'a,,b', fallback: 'no' }),
+    ).toEqual({
       fields: ['a', 'b'],
     })
+    expect(entryOptionsOf({ fallback: 'true' })).toEqual({ fallback: true })
   })
 })
 

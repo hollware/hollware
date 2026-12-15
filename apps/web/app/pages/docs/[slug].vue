@@ -4,18 +4,13 @@ const { locale, m } = useLocale()
 const slug = computed(() => String(route.params['slug']))
 const version = useDocsVersion()
 const query = versionQuery(version.value)
-const [own, pages, versions, english, spanish] = await Promise.all([
+const [found, pages, versions, english, spanish] = await Promise.all([
   useHollwareEntry('docs', locale.value, slug, query),
   useDocsPages(locale.value, version.value),
   useDocsVersions(),
   useHollwareNavigation('docs', { locale: 'en', ...query }),
   useHollwareNavigation('docs', { locale: 'es', ...query }),
 ])
-const fallback =
-  own.error.value?.statusCode === 404 && locale.value !== 'en'
-    ? await useHollwareEntry('docs', 'en', slug, query)
-    : null
-const found = fallback ?? own
 if (found.error.value) failRead(found.error.value, route.fullPath, m.value.docs.notFound)
 
 const entry = computed(() => found.data.value?.entry ?? null)
@@ -50,7 +45,7 @@ const banner = computed(() =>
 const canonical = computed(() => entry.value?.path ?? route.path)
 const markdown = computed(() => (latest.value ? markdownOfPath(canonical.value) : null))
 const pathAt = (navigation: typeof english.data.value, at: string) =>
-  docLinks(navigation, at).find((doc) => doc.slug === slug.value)?.to
+  docLinks(navigation, at).find((doc) => doc.slug === slug.value && doc.locale === at)?.to
 const links = computed(() => {
   const en = pathAt(english.data.value, 'en')
   const es = pathAt(spanish.data.value, 'es')

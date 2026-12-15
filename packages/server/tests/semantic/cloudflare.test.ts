@@ -101,6 +101,7 @@ describe('the Vectorize index', () => {
       locale: 'es',
       summariesOnly: true,
     })
+    await index.query([1], { topK: 2, site: 'blog', locales: ['es', 'en'] })
 
     expect(vectorize.queries.map((query) => query.options)).toEqual([
       { topK: 5, returnMetadata: 'all', filter: { site: 'blog' } },
@@ -113,6 +114,11 @@ describe('the Vectorize index', () => {
           locale: 'es',
           piece: 0,
         },
+      },
+      {
+        topK: 2,
+        returnMetadata: 'all',
+        filter: { site: 'blog', locale: { $in: ['es', 'en'] } },
       },
     ])
   })

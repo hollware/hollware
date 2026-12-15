@@ -179,6 +179,38 @@ describe('update_site', () => {
     expect(await changesOf(key)).toEqual([])
   })
 
+  it('sets the fallbacks of the locales, which describe_site shows, and refuses a locale the site lacks', async () => {
+    const { key, context, contextOf, seeded } = await setUp()
+
+    const refused = await handlers.update_site(
+      {
+        version: 1,
+        definition: siteDefinitionData.parse({ ...BLOG, localeFallbacks: { es: ['fr'] } }),
+        confirm: false,
+      },
+      context,
+    )
+    const updated = await handlers.update_site(
+      {
+        version: 1,
+        definition: siteDefinitionData.parse({ ...BLOG, localeFallbacks: { es: ['en'] } }),
+        confirm: false,
+      },
+      context,
+    )
+    const described = await handlers.describe_site({}, contextOf(seeded.userId))
+
+    expect(refused.problems).toEqual([
+      {
+        path: `sites.${key}.localeFallbacks.es[0]`,
+        message: 'is "fr", which is not one of the locales ("en", "es")',
+        fix: 'Use one of "en", "es".',
+      },
+    ])
+    expect(updated).toEqual({ outcome: 'updated', version: 2 })
+    expect(described.site.localeFallbacks).toEqual({ es: ['en'] })
+  })
+
   it('answers set_collection at the version before an update_site with a conflict that says to read again', async () => {
     const { context } = await setUp()
     const updated = await handlers.update_site(

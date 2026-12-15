@@ -396,6 +396,21 @@ describe('a part of an entry', () => {
     expect(state.data.value?.document?.nodes).toEqual([['h2', {}, 'sec_0000000000000001']])
   })
 
+  it('reads an entry and its outline in the locale alone when fallback is false', async () => {
+    const fake = fakeReader()
+    inApp(appWith(fake.reader), () => {
+      useHollwareEntry('blog', 'es', 'hello', { fallback: false })
+      useHollwareOutline('blog', 'es', 'hello', { fallback: false })
+    })
+    await fake.release('hello')
+    await fake.release('hello')
+
+    expect(fake.calls.map((call) => call.at(-1))).toEqual([
+      { formats: ['document'], fallback: false },
+      { formats: ['document'], fallback: false, outline: true },
+    ])
+  })
+
   it('gives the outline of an entry: the id, heading and level of each section', async () => {
     const fake = fakeReader({ missing: ['ghost'] })
     const slug = ref('hello')

@@ -53,7 +53,13 @@ class Binding {
 
   listEntries(...args: unknown[]) {
     this.calls.push(['list', ...args])
-    return Promise.resolve({ outcome: 'ok', contentVersion: '1.x', entries: [], nextCursor: null })
+    return Promise.resolve({
+      outcome: 'ok',
+      contentVersion: '1.x',
+      entries: [],
+      nextCursor: null,
+      ...(Object(args[2]).locale === 'pt' ? { locales: ['pt', 'en'] } : {}),
+    })
   }
 
   getTranslations(...args: unknown[]) {
@@ -90,6 +96,9 @@ class Binding {
     const where = { collection: 'docs', locale: 'en', slug: 'a' }
     if (path === '/docs/stable/a/') {
       return Promise.resolve({ outcome: 'redirect', ...where, path: '/docs/a/', permanent: false })
+    }
+    if (path === '/pt/docs/a/') {
+      return Promise.resolve({ outcome: 'ok', ...where, path: '/docs/a/', fallbackFor: 'pt' })
     }
     if (path === '/docs/2.x/a/') {
       return Promise.resolve({ outcome: 'ok', ...where, contentVersion: '2.x', path: '/docs/a/' })
@@ -205,6 +214,28 @@ describe('a version of the content', () => {
     expect([temporary, missing]).toEqual([
       { outcome: 'redirect', path: '/docs/a/', permanent: false },
       [404, { contentVersion: '2.x', alternates: ALTERNATES }],
+    ])
+  })
+
+  it('falls back from a locale on the routes of a page, a list and navigation, and says so', async () => {
+    const binding = new Binding()
+    const listing = eventAt('/_hollware/entries/docs?locale=pt&fallback=false', binding, {
+      collection: 'docs',
+    })
+
+    const page = await routes.page(eventAt('/_hollware/page?path=/pt/docs/a/', binding))
+    const listed = await routes.entries(listing)
+    await routes.navigation(
+      eventAt('/_hollware/navigation/docs?locale=pt&fallback=false', binding, {
+        collection: 'docs',
+      }),
+    )
+
+    expect(page).toMatchObject({ outcome: 'ok', fallbackFor: 'pt' })
+    expect(Object(listed).locales).toEqual(['pt', 'en'])
+    expect(binding.calls.slice(2)).toEqual([
+      ['list', 'site', 'docs', { locale: 'pt', fallback: false }],
+      ['navigation', 'site', 'docs', { locale: 'pt', fallback: false }],
     ])
   })
 })

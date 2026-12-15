@@ -129,8 +129,8 @@ describe('what the sitemap and llms.txt list of the docs', () => {
 })
 
 describe('the links of the docs', () => {
-  it('links each page at the path the server answers, under /es/ when it falls back to English', () => {
-    const navigation = (locale: string, path: string): Navigation => ({
+  it('links each page at the path the server answers, and says the locale of one that falls back', () => {
+    const navigation = (locale: string, path: string, of = locale): Navigation => ({
       outcome: 'ok',
       collection: 'docs',
       contentVersion: '1.x',
@@ -147,16 +147,18 @@ describe('the links of the docs', () => {
               order: 1,
               parent: null,
               children: [],
+              ...(of === locale ? {} : { locale: of }),
             },
           ],
         },
       ],
     })
 
+    const fellBack = docLinks(navigation('es', '/es/docs/1.x/install/', 'en'), 'es')[0]
+
     expect(docLinks(navigation('en', '/docs/1.x/install/'))[0]?.to).toBe('/docs/1.x/install/')
-    expect(docLinks(null, 'es', navigation('en', '/docs/1.x/install/'))[0]?.to).toBe(
-      '/es/docs/1.x/install/',
-    )
+    expect([fellBack?.to, fellBack?.locale]).toEqual(['/es/docs/1.x/install/', 'en'])
+    expect(docLinks(navigation('es', '/es/docs/1.x/install/'), 'es')[0]?.locale).toBe('es')
     expect(markdownOfPath('/es/docs/install/')).toBe('/es/docs/install.md')
   })
 

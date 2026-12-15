@@ -3547,6 +3547,23 @@
                 },
                 "type": "object"
               },
+              "localeFallbacks": {
+                "additionalProperties": {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "description": "For a locale, the locales a reader of it gets an entry of when it has none, first one first: { \"es\": [\"en\"] }. Each is a locale of the site; the default locale falls back to none. Sites read with the fallbacks; an agent reads them only with fallback.",
+                "propertyNames": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "locales": {
                 "items": {
                   "minLength": 1,
@@ -5264,6 +5281,19 @@
               },
               "key": {
                 "type": "string"
+              },
+              "localeFallbacks": {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "description": "For a locale, the locales a reader of it gets an entry of when it has none, first one first.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
               },
               "locales": {
                 "items": {
@@ -7114,6 +7144,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "fallback": {
+            "description": "true to read, when locale has no entry of slug, the entry of slug in the first of the locales it falls back to (localeFallbacks of describe_site) that has one, in the same collection. Off over MCP, on for sites.",
+            "type": "boolean"
+          },
           "fields": {
             "description": "Answer only these fields of the frontmatter, and of fieldHashes; markdown is then the body alone. Every field when not given.",
             "items": {
@@ -7761,6 +7795,10 @@
               "lastPublication"
             ],
             "type": "object"
+          },
+          "fallbackFor": {
+            "description": "The locale asked for, when it has no such entry and entry is of a locale it falls back to.",
+            "type": "string"
           },
           "indexing": {
             "enum": ["index", "noindex"],
@@ -9922,6 +9960,23 @@
                 "required": ["webhooks", "indexNow"],
                 "type": "object"
               },
+              "localeFallbacks": {
+                "additionalProperties": {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "description": "For a locale, the locales a reader of it gets an entry of when it has none, first one first: { \"es\": [\"en\"] }. Each is a locale of the site; the default locale falls back to none. Sites read with the fallbacks; an agent reads them only with fallback.",
+                "propertyNames": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "locales": {
                 "items": {
                   "minLength": 1,
@@ -11276,6 +11331,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "fallback": {
+            "description": "true to list, after the entries of locale, those of the locales it falls back to (localeFallbacks of describe_site), each left out when an earlier locale has its translation. Off over MCP, on for sites.",
+            "type": "boolean"
+          },
           "fields": {
             "description": "Answer only these fields of the frontmatter of each entry, to read less; every field when not given. A field an entry has not is left out.",
             "items": {
@@ -11550,6 +11609,13 @@
                 "updatedAt"
               ],
               "type": "object"
+            },
+            "type": "array"
+          },
+          "locales": {
+            "description": "The locales listed, locale first and then those it falls back to, when it falls back.",
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -18775,6 +18841,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "fallback": {
+            "description": "true to search, with locale, the locales it falls back to as well, keeping of an entry and its translations the one of the earliest locale. Off over MCP, on for sites.",
+            "type": "boolean"
+          },
           "fields": {
             "description": "Answer only these fields of the frontmatter of each entry, to read less; every field when not given. A field an entry has not is left out.",
             "items": {
@@ -23060,6 +23130,23 @@
                     },
                     "type": "array"
                   }
+                },
+                "type": "object"
+              },
+              "localeFallbacks": {
+                "additionalProperties": {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "description": "For a locale, the locales a reader of it gets an entry of when it has none, first one first: { \"es\": [\"en\"] }. Each is a locale of the site; the default locale falls back to none. Sites read with the fallbacks; an agent reads them only with fallback.",
+                "propertyNames": {
+                  "minLength": 1,
+                  "type": "string"
                 },
                 "type": "object"
               },

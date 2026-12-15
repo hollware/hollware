@@ -55,6 +55,7 @@ export function fakeIndex(): VectorIndex & { readonly vectors: Map<string, Store
         if (options.collections !== undefined && !options.collections.includes(metadata.collection))
           continue
         if (options.locale !== undefined && metadata.locale !== options.locale) continue
+        if (options.locales !== undefined && !options.locales.includes(metadata.locale)) continue
         if (options.summariesOnly === true && metadata.piece !== 0) continue
         matches.push({ id: vector.id, score: cosine(values, vector.values), metadata })
       }

@@ -114,6 +114,11 @@ export interface ListOptions {
   readonly where?: Readonly<Record<string, FieldFilter>>
   /** An indexed field to order by, in place of the newest first; entries without it are left out. */
   readonly orderBy?: EntryOrder
+  /**
+   * After the entries of the locale, those of the locales it falls back to, each left out when an
+   * earlier locale has its translation, with `locales`; `false` lists the locale alone. On by default.
+   */
+  readonly fallback?: boolean
 }
 
 /** What `getEntry` reads of an entry. */
@@ -134,6 +139,20 @@ export interface EntryOptions {
   readonly sections?: readonly string[]
   /** The sections of the body (id, heading, level, anchor and hash) and no body. */
   readonly outline?: boolean
+  /**
+   * When the locale has no entry of the slug, the entry of the first locale it falls back to that
+   * has one, with `fallbackFor`; `false` reads the locale alone. On by default.
+   */
+  readonly fallback?: boolean
+}
+
+/** How `resolvePath` reads a path. */
+export interface ResolveOptions {
+  /**
+   * When the locale of the path has no entry there, the entry of the first locale it falls back
+   * to that has one, with `fallbackFor`; a redirect of the locale comes first. On by default.
+   */
+  readonly fallback?: boolean
 }
 
 /**
@@ -166,14 +185,19 @@ export interface HollwareRpc {
   getNavigation(
     site: string,
     collection: string,
-    options?: { readonly contentVersion?: string; readonly locale?: string },
+    options?: {
+      readonly contentVersion?: string
+      readonly locale?: string
+      /** Also the entries of the locales it falls back to, as `listEntries` lists them. */
+      readonly fallback?: boolean
+    },
   ): Promise<Navigation>
   /**
    * The published entry a path of the site names, by the routes of its collections: its
    * collection, locale and slug, to read with `getEntry`. A path the entry had (an old slug, or
    * the old place of it or of an ancestor) answers `redirect` with the path it has now.
    */
-  resolvePath(site: string, path: string): Promise<ResolvedPath>
+  resolvePath(site: string, path: string, options?: ResolveOptions): Promise<ResolvedPath>
   /**
    * The menu `name` of the site as a reader of a locale (the site's default when absent) follows
    * it, nested: an item whose page cannot be served there is left out, with the items below it.
@@ -201,6 +225,8 @@ export interface HollwareRpc {
       readonly passages?: boolean
       /** The least score a match by meaning must reach, 0 to 1. */
       readonly minScore?: number
+      /** Also the locales it falls back to, an entry once, in the earliest locale. */
+      readonly fallback?: boolean
     },
   ): Promise<Output<typeof search>>
   /** The old paths of entries that moved, and where each goes now: what a site answers with a 301. */
@@ -270,9 +296,13 @@ export interface HollwarePreviewRpc {
   getNavigation(
     preview: PreviewScope,
     collection: string,
-    options?: { readonly contentVersion?: string; readonly locale?: string },
+    options?: {
+      readonly contentVersion?: string
+      readonly locale?: string
+      readonly fallback?: boolean
+    },
   ): Promise<Navigation>
-  resolvePath(preview: PreviewScope, path: string): Promise<ResolvedPath>
+  resolvePath(preview: PreviewScope, path: string, options?: ResolveOptions): Promise<ResolvedPath>
   getMenu(
     preview: PreviewScope,
     name: string,
@@ -291,6 +321,7 @@ export interface HollwarePreviewRpc {
       readonly mode?: 'fulltext' | 'semantic' | 'hybrid'
       readonly passages?: boolean
       readonly minScore?: number
+      readonly fallback?: boolean
     },
   ): Promise<Output<typeof search>>
   listRedirects(

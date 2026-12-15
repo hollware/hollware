@@ -1,7 +1,7 @@
 import { withFields } from './answers.ts'
 import { summaryFor } from './automatic.ts'
 import { forReaders, imagesNamed, readsUrls, summaryImages } from './asset-reads.ts'
-import { requireCollection, requireLocale } from './collections.ts'
+import { fallbacksOf, requireCollection, requireLocale } from './collections.ts'
 import { translationOutdated } from './translations.ts'
 import type { OperationHandler } from './types.ts'
 
@@ -13,8 +13,13 @@ export const listEntries: OperationHandler<'list_entries'> = async (input, given
     input.where === undefined && input.orderBy === undefined
       ? {}
       : (await import('./where.ts')).indexedQuery(collection, context.view, input)
+  const fallbacks =
+    input.locale === undefined || input.trashed === true
+      ? []
+      : fallbacksOf(context, input.locale, input.fallback)
   const page = await context.store.listEntries(context.site.key, {
     ...indexed,
+    ...(fallbacks.length === 0 ? {} : { fallbacks }),
     collection: input.collection,
     locale: input.locale,
     tag: input.tag,
@@ -38,6 +43,7 @@ export const listEntries: OperationHandler<'list_entries'> = async (input, given
   return {
     outcome: 'ok',
     ...(collection.edition === null ? {} : { contentVersion: collection.edition.key }),
+    ...(fallbacks.length === 0 ? {} : { locales: [input.locale ?? '', ...fallbacks] }),
     entries: summaries.map((summary) => {
       const stale = outdated.get(summary.id)
       return {

@@ -65,6 +65,7 @@ function withMetadata(html: string, entry: SourceEntry) {
     ...(entry.images === undefined ? {} : { images: entry.images }),
     ...(entry.alternates === undefined ? {} : { alternates: entry.alternates }),
     ...(entry.indexing === undefined ? {} : { indexing: entry.indexing }),
+    ...(entry.fallbackFor === undefined ? {} : { fallbackFor: entry.fallbackFor }),
   }
   return Object.keys(metadata).length === 0 ? { html } : { html, metadata }
 }

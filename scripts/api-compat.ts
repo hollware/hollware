@@ -196,7 +196,7 @@ function compareHttp(before: Json, after: Json, breaks: string[]): void {
 }
 
 export function onlyAddsOptional(was: string, now: string): boolean {
-  const flat = (text: string) => text.replace(/\s+/g, ' ').trim()
+  const flat = (text: string) => text.replaceAll(';', ' ').replace(/\s+/g, ' ').trim()
   const before = flat(was)
   const members = /readonly (\w+)\?: ((?:[^{}]|\{[^{}]*\})+?)(?= readonly |\s*\})/g
   const trailing = /, (\w+)\?: ((?:[^{}(),]|\{[^{}]*\})+)\)(?=: )/

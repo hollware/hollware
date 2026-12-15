@@ -120,6 +120,16 @@ export interface ListOptions extends ContentVersionOption {
   readonly where?: Readonly<Record<string, FieldFilter>>
   /** An indexed field to order by, in place of the newest first; entries without it are left out. */
   readonly orderBy?: EntryOrder
+  /**
+   * After the entries of the locale, those of the locales it falls back to, each left out when an
+   * earlier locale has its translation, with `locales`; `false` lists the locale alone. On by default.
+   */
+  readonly fallback?: boolean
+}
+
+/** Whether a read takes in the locales the locale falls back to; on by default. */
+export interface FallbackOption {
+  readonly fallback?: boolean
 }
 
 /** What `getEntry` reads of an entry. */
@@ -137,6 +147,20 @@ export interface EntryOptions extends ContentVersionOption {
   readonly sections?: readonly string[]
   /** The sections of the body (id, heading, level, anchor and hash) and no body. */
   readonly outline?: boolean
+  /**
+   * When the locale has no entry of the slug, the entry of the first locale it falls back to that
+   * has one, with `fallbackFor`; `false` reads the locale alone. On by default.
+   */
+  readonly fallback?: boolean
+}
+
+/** How `resolvePath` reads a path. */
+export interface ResolveOptions {
+  /**
+   * When the locale of the path has no entry there, the entry of the first locale it falls back
+   * to that has one, with `fallbackFor`; a redirect of the locale comes first. On by default.
+   */
+  readonly fallback?: boolean
 }
 
 /**
@@ -170,14 +194,14 @@ export interface HollwareReader {
   getNavigation(
     site: string,
     collection: string,
-    options?: ContentVersionOption & { readonly locale?: string },
+    options?: ContentVersionOption & FallbackOption & { readonly locale?: string },
   ): Promise<Navigation>
   /**
    * The published entry a path of the site names, by the routes of its collections: its
    * collection, locale and slug, to read with `getEntry`. A path the entry had (an old slug, or the
    * old place of it or of an ancestor) answers `redirect` with the path it has now.
    */
-  resolvePath(site: string, path: string): Promise<ResolvedPath>
+  resolvePath(site: string, path: string, options?: ResolveOptions): Promise<ResolvedPath>
   /**
    * The menu `name` as a reader of a locale (the site's default when absent) follows it, nested,
    * each link to an entry at the path the entry has now; `tags` purge it from a cache.
@@ -192,16 +216,17 @@ export interface HollwareReader {
   search(
     site: string,
     query: string,
-    options?: ContentVersionOption & {
-      readonly collection?: string
-      readonly locale?: string
-      readonly limit?: number
-      readonly mode?: SearchMode
-      /** Also the section each result matched, with its heading and the URL of the entry. */
-      readonly passages?: boolean
-      /** The least score a match by meaning must reach, 0 to 1. */
-      readonly minScore?: number
-    },
+    options?: ContentVersionOption &
+      FallbackOption & {
+        readonly collection?: string
+        readonly locale?: string
+        readonly limit?: number
+        readonly mode?: SearchMode
+        /** Also the section each result matched, with its heading and the URL of the entry. */
+        readonly passages?: boolean
+        /** The least score a match by meaning must reach, 0 to 1. */
+        readonly minScore?: number
+      },
   ): Promise<Output<typeof search>>
   /** The old paths of entries that moved, and where each goes now: what a site answers with a 301. */
   listRedirects(
@@ -277,6 +302,10 @@ function fits(body: Record<string, unknown>, shape: Shape): boolean {
   })
 }
 
+function fallbackOf(fallback: boolean | undefined): string | undefined {
+  return fallback === undefined ? undefined : String(fallback)
+}
+
 function httpReader(
   url: string,
   token: string,
@@ -341,6 +370,7 @@ function httpReader(
         fields: options?.fields?.join(','),
         sections: options?.sections?.join(','),
         outline: options?.outline === true ? 'true' : undefined,
+        fallback: fallbackOf(options?.fallback),
       }),
     listEntries: (_site: string, collection: string, options: ListOptions = {}) =>
       get(segment(collection), SHAPES.listEntries, {
@@ -352,6 +382,7 @@ function httpReader(
         where: options.where === undefined ? undefined : JSON.stringify(options.where),
         orderBy: options.orderBy?.field,
         direction: options.orderBy?.direction,
+        fallback: fallbackOf(options.fallback),
       }),
     getTranslations: (
       _site: string,
@@ -365,13 +396,15 @@ function httpReader(
     getNavigation: (
       _site: string,
       collection: string,
-      options: ContentVersionOption & { locale?: string } = {},
+      options: ContentVersionOption & FallbackOption & { locale?: string } = {},
     ) =>
       get(`${segment(collection)}/navigation`, SHAPES.getNavigation, {
         contentVersion: options.contentVersion,
         locale: options.locale,
+        fallback: fallbackOf(options.fallback),
       }),
-    resolvePath: (_site: string, path: string) => get('resolve', SHAPES.resolvePath, { path }),
+    resolvePath: (_site: string, path: string, options: ResolveOptions = {}) =>
+      get('resolve', SHAPES.resolvePath, { path, fallback: fallbackOf(options.fallback) }),
     getMenu: (
       _site: string,
       name: string,
@@ -385,14 +418,15 @@ function httpReader(
     search: (
       _site: string,
       query: string,
-      options: ContentVersionOption & {
-        collection?: string
-        locale?: string
-        limit?: number
-        mode?: SearchMode
-        passages?: boolean
-        minScore?: number
-      } = {},
+      options: ContentVersionOption &
+        FallbackOption & {
+          collection?: string
+          locale?: string
+          limit?: number
+          mode?: SearchMode
+          passages?: boolean
+          minScore?: number
+        } = {},
     ) =>
       get('search', SHAPES.search, {
         q: query,
@@ -403,6 +437,7 @@ function httpReader(
         mode: options.mode,
         passages: options.passages === true ? 'true' : undefined,
         minScore: options.minScore === undefined ? undefined : String(options.minScore),
+        fallback: fallbackOf(options.fallback),
       }),
     listRedirects: (
       _site: string,
@@ -504,7 +539,7 @@ export function createPreviewClient(options: PreviewClientOptions): HollwarePrev
     listEntries: (scope, ...rest) => over(scope).listEntries(scope.site, ...rest),
     getTranslations: (scope, ...rest) => over(scope).getTranslations(scope.site, ...rest),
     getNavigation: (scope, ...rest) => over(scope).getNavigation(scope.site, ...rest),
-    resolvePath: (scope, path) => over(scope).resolvePath(scope.site, path),
+    resolvePath: (scope, ...rest) => over(scope).resolvePath(scope.site, ...rest),
     getMenu: (scope, ...rest) => over(scope).getMenu(scope.site, ...rest),
     describeSite: (scope) => over(scope).describeSite(scope.site),
     search: (scope, ...rest) => over(scope).search(scope.site, ...rest),

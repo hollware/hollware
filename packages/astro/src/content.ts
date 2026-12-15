@@ -17,6 +17,8 @@ export interface HollwareMetadata {
   readonly alternates?: readonly ContentVersionAlternate[]
   /** In a collection with versions, whether search engines may index its version. */
   readonly indexing?: 'index' | 'noindex'
+  /** The locale of the loader, when the entry is of a locale it falls back to. */
+  readonly fallbackFor?: string
 }
 
 /** An entry as `getEntry` or `getLiveEntry` gives it. */

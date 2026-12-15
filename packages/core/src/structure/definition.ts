@@ -1,7 +1,7 @@
 import { AUTOMATIC_KINDS } from '../config/automatic.ts'
 import { AGENT_EVENT_KINDS } from '../config/agents.ts'
 import { contentVersionsData } from '../config/versions.ts'
-import { NAME } from '../config/constants.ts'
+import { LOCALE_FALLBACKS_MAX, NAME } from '../config/constants.ts'
 import { SCOPES } from '../scopes.ts'
 import * as z from 'zod'
 import { AUDIT_RETENTION_MAX_DAYS, AUDIT_RETENTION_MIN_DAYS } from '../config/audit.ts'
@@ -161,6 +161,12 @@ export const agentDefinition = z.strictObject({
 export const siteDefinitionData = z.strictObject({
   locales: z.array(z.string().min(1)).min(1),
   defaultLocale: z.string().min(1),
+  localeFallbacks: z
+    .record(z.string().min(1), z.array(z.string().min(1)).min(1).max(LOCALE_FALLBACKS_MAX))
+    .optional()
+    .describe(
+      'For a locale, the locales a reader of it gets an entry of when it has none, first one first: { "es": ["en"] }. Each is a locale of the site; the default locale falls back to none. Sites read with the fallbacks; an agent reads them only with fallback.',
+    ),
   url: z.string().min(1).nullable().default(null),
   styleGuide: z.string().nullable().default(null),
   cors: z.strictObject({ origins: z.array(z.string().min(1)) }).default({ origins: [] }),

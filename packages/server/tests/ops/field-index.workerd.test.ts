@@ -336,6 +336,43 @@ describe('where on the published entries', () => {
     expect((await list({ category: { eq: 'muebles' } }, { limit: 1 })).nextCursor).not.toBeNull()
   })
 
+  it('orders by an indexed field over a locale and the one it falls back to, a page at a time, each path once', async () => {
+    const shop = await stocked('where-fallback')
+    const lamp = await shop.world.writer.createDraft({
+      collection: 'products',
+      locale: 'en',
+      slug: 'lampara',
+      markdown: markdownOf('lampara', { price: 30, category: 'luz' }),
+    })
+    if (lamp.entry === undefined) throw new Error('lampara was not saved in en')
+    await shop.world.writer.publish({ id: lamp.entry.id, version: lamp.entry.version })
+    const site = { ...shop.world.tenant.site, localeFallbacks: new Map([['en', ['es']]]) }
+    const reader = agent({ ...shop.world.reader, site, reader: true })
+    const page = async (cursor?: string) => {
+      const listed = await reader.listEntries({
+        collection: 'products',
+        locale: 'en',
+        where: { price: { exists: true } },
+        orderBy: { field: 'price', direction: 'asc' },
+        limit: 2,
+        ...(cursor === undefined ? {} : { cursor }),
+      })
+      return {
+        entries: listed.entries.map((entry) => `${entry.locale}:${entry.slug}`),
+        nextCursor: listed.nextCursor,
+      }
+    }
+
+    const first = await page()
+    const second = await page(first.nextCursor ?? '')
+
+    expect([first.entries, second.entries, second.nextCursor]).toEqual([
+      ['es:silla', 'en:lampara'],
+      ['es:mesa'],
+      null,
+    ])
+  })
+
   it('pages a filtered listing newest first, as a listing without where', async () => {
     const { list } = await stocked('where-pages')
     const first = await list({ category: { eq: 'luz' } }, { limit: 1 })

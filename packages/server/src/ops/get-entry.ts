@@ -16,7 +16,7 @@ import {
   withFields,
   type EntrySummary as EntrySummaryOutput,
 } from './answers.ts'
-import { collectionOfEntry, requireCollection, requireLocale } from './collections.ts'
+import { collectionOfEntry, fallbacksOf, requireCollection, requireLocale } from './collections.ts'
 import { entryPath } from './event.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -31,14 +31,20 @@ export const getEntry: OperationHandler<'get_entry'> = async (input, context) =>
       'Read it without published, with a token of a member of the site.',
     )
   }
-  const found =
-    input.changeset === undefined
-      ? await context.store.findEntry(
+  const changeset = input.changeset
+  const find = (locale: string) =>
+    changeset === undefined
+      ? context.store.findEntry(
           context.site.key,
-          ref,
+          { ...ref, locale },
           input.published ? 'published' : context.view,
         )
-      : await context.store.findEntryIn(context.site.key, input.changeset, ref)
+      : context.store.findEntryIn(context.site.key, changeset, { ...ref, locale })
+  const own = await find(input.locale)
+  const fallbacks = own === null ? fallbacksOf(context, input.locale, input.fallback) : []
+  const found =
+    fallbacks.length === 0 ? own : await (await import('./fallbacks.ts')).firstOf(fallbacks, find)
+  const fallbackFor = own === null && found !== null ? { fallbackFor: input.locale } : {}
   if (found === null) {
     if (collection.edition === null) return { outcome: 'not_found' }
     const { alternatesOf } = await import('./alternates.ts')
@@ -47,14 +53,20 @@ export const getEntry: OperationHandler<'get_entry'> = async (input, context) =>
       alternates: await alternatesOf(context, collection, input.locale, { slug: input.slug }),
     }
   }
-  if (collection.edition === null) return entryAnswer(input, context, found)
+  if (collection.edition === null) {
+    return { ...(await entryAnswer(input, context, found)), ...fallbackFor }
+  }
   const { linksInVersion, versionOf } = await import('./alternates.ts')
   const rendered =
     input.outline || !(input.formats.includes('document') || input.formats.includes('html'))
       ? found
       : await linksInVersion(context, collection, found)
   const answer = await entryAnswer(input, context, rendered)
-  return { ...answer, ...(await versionOf(context, collection, input.locale, found.entry.id)) }
+  return {
+    ...answer,
+    ...fallbackFor,
+    ...(await versionOf(context, collection, found.entry.locale, found.entry.id)),
+  }
 }
 
 export async function entryAnswer(

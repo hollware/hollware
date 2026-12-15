@@ -252,6 +252,30 @@ describe('compileSites', () => {
     expect(definitions['web']?.collections['posts']?.singleton).toBeUndefined()
   })
 
+  it('keeps the fallbacks of the locales, once stored as JSON and compiled', () => {
+    const definitions = definitionsFromConfig({
+      sites: {
+        web: {
+          locales: ['en', 'es', 'pt'],
+          defaultLocale: 'en',
+          localeFallbacks: { pt: ['es', 'en'] },
+          collections: {
+            posts: {
+              schema: z.object({ title: z.string() }),
+              routes: { en: '/:slug/', es: '/es/:slug/', pt: '/pt/:slug/' },
+            },
+          },
+        },
+      },
+    })
+
+    expect(definitions['web']?.localeFallbacks).toEqual({ pt: ['es', 'en'] })
+    expect([
+      ...(compileSites(JSON.parse(JSON.stringify(definitions))).sites.get('web')?.localeFallbacks ??
+        []),
+    ]).toEqual([['pt', ['es', 'en']]])
+  })
+
   it('compiles no site to none', () => {
     expect(compileSites({}).sites.size).toBe(0)
   })

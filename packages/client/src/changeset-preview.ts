@@ -117,7 +117,7 @@ export function candidateReader(
     listEntries: (_site, ...rest) => preview.listEntries(scope, ...rest),
     getTranslations: (_site, ...rest) => preview.getTranslations(scope, ...rest),
     getNavigation: (_site, ...rest) => preview.getNavigation(scope, ...rest),
-    resolvePath: (_site, path) => preview.resolvePath(scope, path),
+    resolvePath: (_site, ...rest) => preview.resolvePath(scope, ...rest),
     getMenu: (_site, ...rest) => preview.getMenu(scope, ...rest),
     describeSite: () => preview.describeSite(scope),
     search: (_site, ...rest) => preview.search(scope, ...rest),

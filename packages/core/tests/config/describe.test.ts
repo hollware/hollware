@@ -89,6 +89,7 @@ describe('describeResolvedSite', () => {
       key: 'docs',
       locales: ['en', 'es'],
       defaultLocale: 'en',
+      localeFallbacks: {},
       url: 'https://docs.example.com',
       styleGuide: 'Write for beginners.',
       contracts: [
@@ -184,6 +185,7 @@ describe('describeResolvedSite', () => {
       key: 'notes',
       locales: ['en'],
       defaultLocale: 'en',
+      localeFallbacks: {},
       url: null,
       styleGuide: null,
       contracts: [],
@@ -215,6 +217,29 @@ describe('describeResolvedSite', () => {
     const site = siteOf(resolveConfig({ sites: { notes: { ...notes, menus: MENUS } } }), 'notes')
 
     expect(describeResolvedSite(site).menus).toEqual(['main', 'footer'])
+  })
+
+  it('shows the locales each locale falls back to', () => {
+    const site = siteOf(
+      resolveConfig({
+        sites: {
+          notes: {
+            ...notes,
+            locales: ['en', 'es'],
+            localeFallbacks: { es: ['en'] },
+            collections: {
+              posts: {
+                schema: z.object({ title: z.string() }),
+                routes: { en: '/posts/:slug/', es: '/es/posts/:slug/' },
+              },
+            },
+          },
+        },
+      }),
+      'notes',
+    )
+
+    expect(describeResolvedSite(site).localeFallbacks).toEqual({ es: ['en'] })
   })
 
   it('names the fields of a collection: the translation group, the tags and the sorting field', () => {

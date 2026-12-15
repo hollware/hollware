@@ -90,6 +90,9 @@ export function describeResolvedSite(
       key: site.key,
       locales: [...site.locales],
       defaultLocale: site.defaultLocale,
+      localeFallbacks: Object.fromEntries(
+        [...site.localeFallbacks].map(([locale, chain]) => [locale, [...chain]]),
+      ),
       url: site.url,
       styleGuide: site.styleGuide,
       contracts: builtIn.map((contract) => describeContract(contract)),

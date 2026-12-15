@@ -74,6 +74,57 @@ describe('GET /v1/:collection', () => {
   })
 })
 
+describe('fallback over HTTP', () => {
+  it('passes fallback=false as false and fallback=true as true to an entry, a list and a search, and none when it is not given', async () => {
+    const worker = boot()
+    const { token } = await seedToken(env.DB, SITE_KEY, { read: true })
+
+    const fallbacks = []
+    for (const path of ['/v1/blog/es/hello-world?', '/v1/blog?', '/v1/search?q=tide&']) {
+      for (const query of ['fallback=false', 'fallback=true', '']) {
+        worker.seen.length = 0
+        await worker.send(`${path}${query}`, { token })
+        fallbacks.push(Reflect.get(Object(onlyCall(worker.seen).input), 'fallback'))
+      }
+    }
+
+    expect(fallbacks).toEqual([
+      false,
+      true,
+      undefined,
+      false,
+      true,
+      undefined,
+      false,
+      true,
+      undefined,
+    ])
+  })
+
+  it('is a query parameter of the reads that take it in the OpenAPI document', async () => {
+    const worker = boot()
+
+    const document = Object(await (await worker.send('/v1/openapi.json')).json())
+    const paths: Record<
+      string,
+      { get?: { operationId: string; parameters?: { name: string }[] } }
+    > = document.paths
+    const taking = Object.values(paths).flatMap(({ get }) =>
+      get?.parameters?.some((parameter) => parameter.name === 'fallback') === true
+        ? [get.operationId]
+        : [],
+    )
+
+    expect(taking).toEqual([
+      'resolve_path',
+      'search',
+      'list_entries',
+      'get_navigation',
+      'get_entry',
+    ])
+  })
+})
+
 describe('contentVersion over HTTP', () => {
   const PATHS = [
     '/v1/blog?contentVersion=2.x',

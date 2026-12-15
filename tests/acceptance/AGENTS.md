@@ -56,3 +56,4 @@ Menus run on the site of 2.0 (`tests/acceptance/v2.2/menus.test.ts`): a menu is 
 - AC-2.2-3: a menu another ChangeSet put live first makes the ChangeSet that set it stale, whose review answers conflict, and a rollback of that release serves the menu as it was.
 - AC-2.2-4: a menu leads to the path an entry moves to with no change of its own, and the preview of a ChangeSet shows the menu the ChangeSet sets, which the site does not serve.
 - AC-2.2-5: unpublishing an entry a live menu links answers blocked, with the item, and the entry stays published.
+- AC-2.2-6: a locale of the site's `localeFallbacks` with no entry gives a site, over RPC and HTTP, the entry, the path and the listing of the locale it falls back to, with `fallbackFor` and `locales`; a listing leaves out a fallback the locale translates, `fallback: false` reads the locale alone, and so does an agent over MCP unless it asks (`tests/acceptance/v2.2/locales.test.ts`).

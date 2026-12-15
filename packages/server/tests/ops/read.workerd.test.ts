@@ -1,8 +1,10 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { blogPost, warmUpComark } from './support.ts'
-import { createPost, newWorld, publicationsOf, publishPost } from './world.ts'
+import { getNavigation } from '../../src/ops/navigation.ts'
+import { resolvePath } from '../../src/ops/resolve.ts'
+import { agent, BINDING, blogPost, warmUpComark } from './support.ts'
+import { createPost, newWorld, publicationsOf, publishPost, type World } from './world.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -482,5 +484,160 @@ describe('get_translations', () => {
     expect(
       await world.agent.getTranslations({ collection: 'blog', translationGroup: 'agents' }),
     ).toEqual({ outcome: 'not_found' })
+  })
+})
+
+function fallingBack(world: World) {
+  const site = { ...world.tenant.site, localeFallbacks: new Map([['en', ['es']]]) }
+  const reader = { ...world.context({ view: 'published', principal: BINDING }), site, reader: true }
+  return { reader, writer: { ...world.context(), site } }
+}
+
+async function spanishOnly(world: World) {
+  await createPost(world, { slug: 'hi', locale: 'en', group: 'hola' })
+  return publishPost(world, await createPost(world, { slug: 'hola', locale: 'es', group: 'hola' }))
+}
+
+describe('the fallbacks of a locale', () => {
+  const hola = { collection: 'blog', locale: 'en', slug: 'hola' }
+
+  it('give a site the entry of the locale an entry falls back to, with fallbackFor, and an agent only when it asks', async () => {
+    const world = await newWorld(env.DB, 'fallback')
+    await spanishOnly(world)
+    const { reader, writer } = fallingBack(world)
+
+    const read = await agent(reader).getEntry(hola)
+    const alone = await agent(reader).getEntry({ ...hola, fallback: false })
+    const own = await agent(reader).getEntry({ ...hola, locale: 'es' })
+    const asAgent = await agent(writer).getEntry(hola)
+    const asked = await agent(writer).getEntry({ ...hola, fallback: true })
+
+    expect([read.outcome, read.entry?.locale, read.entry?.slug, read.fallbackFor]).toEqual([
+      'ok',
+      'es',
+      'hola',
+      'en',
+    ])
+    expect(alone).toEqual({ outcome: 'not_found' })
+    expect([own.entry?.locale, 'fallbackFor' in own]).toEqual(['es', false])
+    expect(asAgent).toEqual({ outcome: 'not_found' })
+    expect([asked.entry?.locale, asked.fallbackFor]).toEqual(['es', 'en'])
+  })
+
+  it('resolve a path of the locale to the entry it falls back to, after a redirect of the locale', async () => {
+    const world = await newWorld(env.DB, 'fallback')
+    await spanishOnly(world)
+    const english = await createPost(world, { slug: 'hello', locale: 'en', group: 'hello' })
+    await publishPost(
+      world,
+      await createPost(world, { slug: 'hello', locale: 'es', group: 'hello' }),
+    )
+    const live = await publishPost(world, english)
+    await world.agent.moveEntry({ id: live.id, version: live.version, slug: 'hello-again' })
+    const { reader } = fallingBack(world)
+
+    expect(await resolvePath({ path: '/en/blog/hola/' }, reader)).toEqual({
+      outcome: 'ok',
+      collection: 'blog',
+      locale: 'es',
+      slug: 'hola',
+      path: '/blog/hola/',
+      fallbackFor: 'en',
+    })
+    expect(await resolvePath({ path: '/en/blog/hola/', fallback: false }, reader)).toEqual({
+      outcome: 'not_found',
+    })
+    expect(await resolvePath({ path: '/en/blog/hello/' }, reader)).toEqual({
+      outcome: 'redirect',
+      collection: 'blog',
+      locale: 'en',
+      slug: 'hello-again',
+      path: '/en/blog/hello-again/',
+    })
+  })
+})
+
+async function note(world: World, locale: string, slug: string, title: string) {
+  const created = await world.agent.createDraft({
+    collection: 'notes',
+    locale,
+    slug,
+    markdown: `---\ntitle: ${title}\n---\n\nTexto.\n`,
+  })
+  if (created.entry === undefined) throw new Error(`${slug} was not saved`)
+  await world.agent.publish({ id: created.entry.id, version: created.entry.version })
+}
+
+describe('the fallbacks of a locale in a listing', () => {
+  it('list after the entries of a locale those of its fallbacks without a translation there, a page at a time', async () => {
+    const world = await newWorld(env.DB, 'fallback-list')
+    await createPost(world, { slug: 'hi', locale: 'en', group: 'hola' })
+    await publishPost(
+      world,
+      await createPost(world, { slug: 'hola', locale: 'es', group: 'hola', date: '2026-10-02' }),
+    )
+    const hello = await createPost(world, { slug: 'hello', group: 'hello', date: '2026-10-03' })
+    await publishPost(
+      world,
+      await createPost(world, { slug: 'hello-es', locale: 'es', group: 'hello' }),
+    )
+    await publishPost(world, hello)
+    const reader = agent(fallingBack(world).reader)
+    const where = (page: { entries: readonly { locale: string; slug: string }[] }) =>
+      page.entries.map((entry) => [entry.locale, entry.slug])
+
+    const whole = await reader.listEntries({ collection: 'blog', locale: 'en' })
+    const first = await reader.listEntries({ collection: 'blog', locale: 'en', limit: 1 })
+    const second = await reader.listEntries({
+      collection: 'blog',
+      locale: 'en',
+      limit: 1,
+      cursor: first.nextCursor ?? '',
+    })
+    const alone = await reader.listEntries({ collection: 'blog', locale: 'en', fallback: false })
+
+    expect([where(whole), whole.locales]).toEqual([
+      [
+        ['en', 'hello'],
+        ['es', 'hola'],
+      ],
+      ['en', 'es'],
+    ])
+    expect([where(first), where(second), second.nextCursor]).toEqual([
+      [['en', 'hello']],
+      [['es', 'hola']],
+      null,
+    ])
+    expect([where(alone), 'locales' in alone]).toEqual([[['en', 'hello']], false])
+  })
+
+  it('leave out an entry of a collection without translation groups when the locale has its path, in a listing, a navigation and a search', async () => {
+    const world = await newWorld(env.DB, 'fallback-notes')
+    await note(world, 'en', 'aviso', 'Aviso in English')
+    await note(world, 'es', 'aviso', 'Aviso')
+    await note(world, 'es', 'solo', 'Solo un aviso')
+    const { reader } = fallingBack(world)
+
+    const listed = await agent(reader).listEntries({ collection: 'notes', locale: 'en' })
+    const navigation = await getNavigation({ collection: 'notes', locale: 'en' }, reader)
+    const found = await agent(reader).search({ query: 'aviso', locale: 'en' })
+    const alone = await agent(reader).search({ query: 'aviso', locale: 'en', fallback: false })
+
+    expect(listed.entries.map((entry) => `${entry.locale}:${entry.slug}`)).toEqual([
+      'es:solo',
+      'en:aviso',
+    ])
+    expect(navigation.groups.flatMap((group) => group.entries)).toEqual([
+      expect.objectContaining({ slug: 'aviso', path: '/en/notes/aviso/' }),
+      expect.objectContaining({ slug: 'solo', path: '/en/notes/solo/', locale: 'es' }),
+    ])
+    expect('locale' in (navigation.groups[0]?.entries[0] ?? {})).toBe(false)
+    expect(navigation.locales).toEqual(['en', 'es'])
+    expect(
+      new Set(found.results.map((result) => `${result.entry.locale}:${result.entry.slug}`)),
+    ).toEqual(new Set(['en:aviso', 'es:solo']))
+    expect(alone.results.map((result) => [result.entry.locale, result.entry.slug])).toEqual([
+      ['en', 'aviso'],
+    ])
   })
 })

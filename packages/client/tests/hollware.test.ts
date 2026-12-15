@@ -58,11 +58,17 @@ function fakeReader(missing: readonly string[] = []) {
     async getEntry(...args) {
       calls.push(['get', ...args])
       if (missing.includes(args[2])) return { outcome: 'not_found' }
+      if (args[3] === 'pt') return { outcome: 'ok', entry: entry(args[2]), fallbackFor: 'pt' }
       return { outcome: 'ok', entry: entry(args[2]) }
     },
     async listEntries(...args) {
       calls.push(['list', ...args])
-      return { outcome: 'ok', entries: [{ ...entry('one'), images: COVER }], nextCursor: 'c2' }
+      return {
+        outcome: 'ok',
+        entries: [{ ...entry('one'), images: COVER }],
+        nextCursor: 'c2',
+        ...(args[2]?.locale === 'pt' ? { locales: ['pt', 'en'] } : {}),
+      }
     },
     async getTranslations(...args) {
       calls.push(['translations', ...args])
@@ -77,6 +83,7 @@ function fakeReader(missing: readonly string[] = []) {
         outcome: 'ok',
         collection: args[1],
         locale: args[2]?.locale ?? 'en',
+        ...(args[2]?.locale === 'pt' ? { locales: ['pt', 'en'] } : {}),
         groups: [
           {
             name: 'start',
@@ -100,6 +107,7 @@ function fakeReader(missing: readonly string[] = []) {
       const where = { collection: 'blog', locale: 'en', slug: 'hello', path: '/help/start/hello/' }
       if (args[1] === '/help/start/hello/') return { outcome: 'ok', ...where }
       if (args[1] === '/help/hello/') return { outcome: 'redirect', ...where }
+      if (args[1] === '/es/help/hello/') return { outcome: 'ok', ...where, fallbackFor: 'es' }
       return { outcome: 'not_found' }
     },
     async getMenu(...args) {
@@ -275,6 +283,24 @@ describe('createHollware', () => {
     expect(outline?.entry.document).toBeUndefined()
   })
 
+  it('says the locale an entry and a listing fell back from', async () => {
+    const { reader } = fakeReader()
+    const hollware = createHollware({ site: 's', reader })
+
+    const read = await hollware.getEntry('blog', 'pt', 'hello')
+    const listed = await hollware.listEntries('blog', { locale: 'pt' })
+    const own = await hollware.listEntries('blog', { locale: 'en' })
+    const navigation = await hollware.getNavigation('docs', { locale: 'pt' })
+
+    expect([
+      read?.entry.locale,
+      read?.fallbackFor,
+      listed.locales,
+      'locales' in own,
+      navigation?.locales,
+    ]).toEqual(['en', 'pt', ['pt', 'en'], false, ['pt', 'en']])
+  })
+
   it('answers undefined for an entry that is not found', async () => {
     const { reader } = fakeReader(['gone'])
 
@@ -428,6 +454,31 @@ describe('getPage', () => {
     expect(calls.slice(0, 2)).toEqual([
       ['resolve', 's', '/help/start/hello/'],
       ['get', 's', 'blog', 'hello', 'en', { formats: ['document'] }],
+    ])
+  })
+
+  it('reads the entry of the locale a path falls back to, and says which locale it was for', async () => {
+    const { reader, calls } = fakeReader()
+    const hollware = createHollware({ site: 's', reader })
+
+    const answer = await hollware.getPage('/es/help/hello/')
+    await hollware.getPage('/es/help/hello/', { fallback: false })
+
+    expect(answer.outcome === 'ok' ? [answer.entry.locale, answer.fallbackFor] : answer).toEqual([
+      'en',
+      'es',
+    ])
+    expect(calls.filter(([kind]) => kind === 'resolve')).toEqual([
+      ['resolve', 's', '/es/help/hello/'],
+      ['resolve', 's', '/es/help/hello/', { fallback: false }],
+    ])
+    expect(calls.at(-1)).toEqual([
+      'get',
+      's',
+      'blog',
+      'hello',
+      'en',
+      { formats: ['document'], fallback: false },
     ])
   })
 

@@ -45,7 +45,7 @@ async function publish(world: World, slug: keyof typeof POSTS): Promise<string> 
 
 async function indexed(label: string, slugs: readonly (keyof typeof POSTS)[]) {
   const world = await newWorld(env.DB, label)
-  const { semantic } = fakeSemantic()
+  const { semantic, index } = fakeSemantic()
   const ids: Record<string, string> = {}
   for (const slug of slugs) ids[slug] = await publish(world, slug)
   for (const slug of slugs) {
@@ -57,7 +57,7 @@ async function indexed(label: string, slugs: readonly (keyof typeof POSTS)[]) {
   }
   const reader = (with_: Semantic | null) =>
     agent({ ...world.context({ view: 'published', principal: BINDING }), semantic: with_ })
-  return { world, ids, semantic, reader }
+  return { world, ids, semantic, index, reader }
 }
 
 const slugsOf = (answer: { results: readonly { entry: { slug: string } }[] }) =>
@@ -96,6 +96,31 @@ describe('search by meaning', () => {
 
     expect(slugsOf(answer)).toEqual(['moon'])
     expect(slugsOf(spanish)).toEqual([])
+  })
+
+  it('keeps to a locale and the ones it falls back to, for a site', async () => {
+    const { world, semantic, index } = await indexed('semantic-fallback', ['jazz', 'moon'])
+    for (const [id, vector] of index.vectors) {
+      if (vector.metadata.excerpt.includes('Moon')) {
+        index.vectors.set(id, { ...vector, metadata: { ...vector.metadata, locale: 'fr' } })
+      }
+    }
+    const site = agent({
+      ...world.context({ view: 'published', principal: BINDING }),
+      site: { ...world.tenant.site, localeFallbacks: new Map([['es', ['en']]]) },
+      reader: true,
+      semantic,
+    })
+
+    const falling = await site.search({ query: 'jazz moon', mode: 'semantic', locale: 'es' })
+    const alone = await site.search({
+      query: 'jazz moon',
+      mode: 'semantic',
+      locale: 'es',
+      fallback: false,
+    })
+
+    expect([slugsOf(falling), slugsOf(alone)]).toEqual([['jazz'], []])
   })
 
   it('merges both in hybrid: the words found keep their snippet, and meaning adds the rest', async () => {

@@ -23,15 +23,9 @@ export async function usePage(
   collection: PageCollection,
   slug: MaybeRefOrGetter<string>,
 ): Promise<LoadedPage> {
-  const nuxtApp = useNuxtApp()
   const route = useRoute()
   const { locale, m } = useLocale()
-  const own = await readOf(collection, locale.value, slug)
-  const english =
-    own.error.value?.statusCode === 404 && locale.value !== 'en'
-      ? await nuxtApp.runWithContext(() => readOf(collection, 'en', slug))
-      : null
-  const found = english ?? own
+  const found = await readOf(collection, locale.value, slug)
   const error = found.error.value
   if (error) {
     failRead(

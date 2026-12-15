@@ -1,4 +1,5 @@
 import { defineEventHandler, getQuery, getRouterParam } from 'h3'
+import { fallbackOf } from '../../entry-options.ts'
 import { answer, forPage } from '../answer.ts'
 import { useHollware } from '../reader.ts'
 
@@ -20,6 +21,7 @@ export default defineEventHandler(async (event) => {
     ...(tag === undefined ? {} : { tag }),
     ...(cursor === undefined ? {} : { cursor }),
     ...(limit === undefined ? {} : { limit: Number(limit) }),
+    ...fallbackOf(query['fallback']),
   }
   const page = await answer(event, () =>
     reader.listEntries(site, getRouterParam(event, 'collection') ?? '', options),
@@ -28,6 +30,7 @@ export default defineEventHandler(async (event) => {
   return {
     outcome: page.outcome,
     ...(page.contentVersion === undefined ? {} : { contentVersion: page.contentVersion }),
+    ...(page.locales === undefined ? {} : { locales: page.locales }),
     entries,
     nextCursor: page.nextCursor,
   }

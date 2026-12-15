@@ -178,7 +178,22 @@ export function summaryQuery(
     .where(viewWhere(view, conditions, trashed))
 }
 
-type SummaryRow = Awaited<ReturnType<typeof summaryQuery>>[number]
+export type SummaryRow = Awaited<ReturnType<typeof summaryQuery>>[number]
+
+export function translationKeyOf(view: View): SQL<string> {
+  return sql<string>`coalesce('g:' || ${groupOf(view)}, 'p:' || ${columnsOf(view).slugPath})`
+}
+
+export function translationKeysIn(db: Db, view: View, conditions: readonly (SQL | undefined)[]) {
+  const changeset = changesetOf(view)
+  const query = db
+    .select({ key: translationKeyOf(view) })
+    .from(entries)
+    .$dynamic()
+  return (changeset === null ? query : query.leftJoin(itemsOf(view), itemJoin(changeset)))
+    .innerJoin(revisions, revisionOf(view))
+    .where(viewWhere(view, conditions))
+}
 
 export function toEntrySummaryView(row: SummaryRow): EntrySummaryView {
   return { entry: toEntry(row.entry), revision: toRevisionSummary(row.revision, row.tags) }
@@ -298,6 +313,7 @@ export async function searchEntries(
     where entries_fts match ${match} and site_id = ${site}
       ${query.collections === undefined ? sql`` : sql`and collection in ${query.collections}`}
       ${query.locale === undefined ? sql`` : sql`and locale = ${query.locale}`}
+      ${query.locales === undefined ? sql`` : sql`and locale in ${query.locales}`}
     order by rank
     limit ${query.limit}
   `)
@@ -478,6 +494,15 @@ export async function listEntries(
   }
   const cursor =
     query.cursor === undefined ? null : decodeCursor(query.cursor, query.view, '', query.collection)
+  if ((query.fallbacks ?? []).length > 0) {
+    return (await import('./fallbacks.ts')).pageFallingBack(
+      db,
+      site,
+      query,
+      '',
+      (one, conditions) => listEntriesQuery(db, site, one, cursor, { conditions }),
+    )
+  }
   return pageOf(query, await listEntriesQuery(db, site, query, cursor))
 }
 

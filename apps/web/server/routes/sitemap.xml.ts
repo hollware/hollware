@@ -19,7 +19,7 @@ async function docsUrls(
     version.contentVersion === undefined ? {} : { contentVersion: version.contentVersion }
   const [english, spanish, docs] = await Promise.all([
     reader.getNavigation(site, 'docs', { locale: 'en', ...chosen }),
-    reader.getNavigation(site, 'docs', { locale: 'es', ...chosen }),
+    reader.getNavigation(site, 'docs', { locale: 'es', fallback: false, ...chosen }),
     reader.listEntries(site, 'docs', { locale: 'en', limit: 100, ...chosen }).catch(() => null),
   ])
   const modified = new Map(

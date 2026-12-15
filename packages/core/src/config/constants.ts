@@ -37,3 +37,5 @@ export const CONTRACT_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 export function nameFix(example: string): string {
   return `Use lowercase letters, digits and hyphens, starting with a letter, at most 63 characters, such as "${example}".`
 }
+
+export const LOCALE_FALLBACKS_MAX = 3
