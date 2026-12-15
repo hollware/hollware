@@ -285,6 +285,7 @@ export {
   schemas,
   search,
   unpublish,
+  updateAsset,
   updateDraft,
   updateFields,
   updateSection,

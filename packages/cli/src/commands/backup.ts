@@ -9,7 +9,7 @@ import { openSession } from '../import/session.ts'
 import type { Io } from '../io.ts'
 import { readVersion } from '../version.ts'
 import { checkTarget } from './export.ts'
-import { mcpEndpoint, readToken, redact } from './import.ts'
+import { isAlts, mcpEndpoint, readToken, redact } from './import.ts'
 
 export const BACKUP_USAGE = [
   'Usage: hollware backup list --url <hollware url> (--token-file <file> | token on stdin)',
@@ -50,6 +50,7 @@ interface BackupRedirect {
 interface BackupAsset {
   readonly id: string
   readonly alt: string
+  readonly alts?: unknown
   readonly filename: string
 }
 
@@ -216,7 +217,8 @@ export async function backup(argv: readonly string[], io: Io): Promise<number> {
       flag: 'wx',
     })
   }
-  const manifest: Record<string, { alt: string; filename: string }> = {}
+  const manifest: Record<string, { alt: string; alts?: Record<string, string>; filename: string }> =
+    {}
   const missing: string[] = []
   for (const asset of listOf(record, 'assets').filter(isBackupAsset)) {
     const response = await fetch(new URL(`/v1/assets/${asset.id}/original`, endpoint), {
@@ -232,7 +234,11 @@ export async function backup(argv: readonly string[], io: Io): Promise<number> {
     const name = `${asset.id}.${EXTENSIONS[format]}`
     mkdirSync(join(root, '_assets'), { recursive: true })
     writeFileSync(join(root, '_assets', name), bytes, { flag: 'wx' })
-    manifest[name] = { alt: asset.alt, filename: asset.filename }
+    manifest[name] = {
+      alt: asset.alt,
+      ...(isAlts(asset.alts) ? { alts: asset.alts } : {}),
+      filename: asset.filename,
+    }
   }
   const images = Object.keys(manifest).length
   if (images > 0) {
