@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { ASSET_FORMATS } from '@hollware/core'
-import { ACCEPTED_FILES, kindOf, markdownOf, needsAssets, usageLink } from '../app/lib/images.ts'
+import {
+  ACCEPTED_FILES,
+  altToEdit,
+  kindOf,
+  markdownOf,
+  needsAssets,
+  usageLink,
+} from '../app/lib/images.ts'
 
 const red = 'asset:ast_0123456789abcdef0123456789'
 const blue = 'asset:ast_fedcba9876543210fedcba9876'
@@ -59,5 +66,17 @@ describe('where the library links a use of an image', () => {
       '/entries/docs/es/guia?contentVersion=2.x',
       '/changesets?id=chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
     ])
+  })
+})
+
+describe('the alt the library edits in a locale', () => {
+  it('is the alt itself in the default locale, the alt of another locale there, and empty where it has none', () => {
+    const asset = { alt: 'A red square', alts: { es: 'Un cuadrado rojo' } }
+
+    expect([
+      altToEdit(asset, 'en', 'en'),
+      altToEdit(asset, 'es', 'en'),
+      altToEdit(asset, 'pt', 'en'),
+    ]).toEqual(['A red square', 'Un cuadrado rojo', ''])
   })
 })

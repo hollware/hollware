@@ -1,6 +1,6 @@
 import { withFields } from './answers.ts'
 import { summaryFor } from './automatic.ts'
-import { forReaders, imagesNamed, readsUrls, summaryImages } from './assets.ts'
+import { forReaders, imagesNamed, readsUrls, summaryImages } from './asset-reads.ts'
 import { requireCollection, requireLocale } from './collections.ts'
 import { translationOutdated } from './translations.ts'
 import type { OperationHandler } from './types.ts'
@@ -45,7 +45,7 @@ export const listEntries: OperationHandler<'list_entries'> = async (input, given
           ...summary,
           ...(stale === undefined ? {} : { translationOutdated: stale }),
         }),
-        ...summaryImages(context, summary.frontmatter, images),
+        ...summaryImages(context, summary.frontmatter, images, summary.locale),
       }
     }),
     nextCursor: page.nextCursor,

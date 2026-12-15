@@ -1510,7 +1510,21 @@ const asset = z.object({
     ),
   originalFormat: z.enum(ASSET_FORMATS).describe('What it was sent as.'),
   originalBytes: z.number().int(),
-  alt: z.string().describe('What it shows, for whoever cannot see it.'),
+  alt: z
+    .string()
+    .describe(
+      'What it shows, for whoever cannot see it: in the default locale of the site, and in every locale alts does not name.',
+    ),
+  alts: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe(
+      'Its alt in other locales of the site, by locale: an entry of such a locale reads it where the image has no alt of its own. update_asset with locale sets one.',
+    ),
+  sha256: z
+    .string()
+    .optional()
+    .describe('The SHA-256 of the file as it was uploaded, in hexadecimal.'),
   filename: z.string().describe('The name it was sent with.'),
   createdAt: z.string(),
 })
@@ -1673,7 +1687,7 @@ export const updateAsset = defineOperation({
   name: 'update_asset',
   title: 'Change the alt of an image',
   description:
-    'Changes what an image shows for whoever cannot see it, its alt: every entry that shows it with no alt of its own reads the new one, at once, so it takes content:publish. The file never changes: a new picture is a new upload.',
+    'Changes what an image shows for whoever cannot see it, its alt: every entry that shows it with no alt of its own reads the new one, at once, so it takes content:publish. With locale, the alt of that locale of the site: the entries of that locale read it, and the others keep theirs; the default locale is the alt itself. The file never changes: a new picture is a new upload.',
   input: z.strictObject({
     idempotencyKey,
     id: assetId,
@@ -1683,6 +1697,11 @@ export const updateAsset = defineOperation({
       .min(1)
       .max(500)
       .describe('What the image shows, for whoever cannot see it.'),
+    locale: locale
+      .optional()
+      .describe(
+        'A locale of the site, for the alt its entries read. Leave it out, or name the default locale, for the alt itself.',
+      ),
   }),
   output: z.object({
     receipt: operationReceipt,

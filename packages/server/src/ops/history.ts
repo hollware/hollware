@@ -1,7 +1,7 @@
 import type { OperationByName } from '@hollware/core'
 import type * as z from 'zod'
 import type { HistoryRevision, StoredEntry } from '../ports.ts'
-import { cursorOf, parseCursor } from './assets.ts'
+import { cursorOf, parseCursor } from './asset-reads.ts'
 import type { OperationHandler } from './types.ts'
 import { updateDraft } from './update-draft.ts'
 

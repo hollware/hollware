@@ -1,4 +1,4 @@
-import type { Conversion } from '@hollware/core'
+import { newId, type Conversion } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import type {
   AssetCatalog,
@@ -157,9 +157,21 @@ interface Row {
   readonly original_format: string
   readonly original_bytes: number
   readonly alt: string
+  readonly alts?: string
   readonly filename: string
   readonly created_by: string
   readonly created_at: string
+}
+
+const SELECT_ASSETS = `SELECT a.*, (SELECT json_group_object(l.locale, l.alt) FROM asset_alts AS l
+    WHERE l.site_id = a.site_id AND l.asset_id = a.id) AS alts FROM assets AS a`
+
+function altsOf(text: string | undefined): Record<string, string> {
+  const parsed: unknown = JSON.parse(text ?? '{}')
+  if (typeof parsed !== 'object' || parsed === null) return {}
+  return Object.fromEntries(
+    Object.entries(parsed).filter((pair): pair is [string, string] => typeof pair[1] === 'string'),
+  )
 }
 
 export function widthsOf(text: string): number[] {
@@ -185,6 +197,7 @@ const rowOf = (row: Row): AssetRow => ({
   originalFormat: row.original_format,
   originalBytes: row.original_bytes,
   alt: row.alt,
+  alts: altsOf(row.alts),
   filename: row.filename,
   createdBy: row.created_by,
   createdAt: row.created_at,
@@ -193,7 +206,7 @@ const rowOf = (row: Row): AssetRow => ({
 export function d1Catalog(db: D1Like): AssetCatalog {
   const byId = async (site: string, id: string) => {
     const row = await db
-      .prepare('SELECT * FROM assets WHERE site_id = ? AND id = ?')
+      .prepare(`${SELECT_ASSETS} WHERE a.site_id = ? AND a.id = ?`)
       .bind(site, id)
       .first<Row>()
     return row === null ? null : rowOf(row)
@@ -206,7 +219,7 @@ export function d1Catalog(db: D1Like): AssetCatalog {
         const slice = ids.slice(start, start + 90)
         const { results } = await db
           .prepare(
-            `SELECT * FROM assets WHERE site_id = ? AND id IN (${slice.map(() => '?').join(', ')})`,
+            `${SELECT_ASSETS} WHERE a.site_id = ? AND a.id IN (${slice.map(() => '?').join(', ')})`,
           )
           .bind(site, ...slice)
           .all<Row>()
@@ -214,18 +227,28 @@ export function d1Catalog(db: D1Like): AssetCatalog {
       }
       return rows
     },
-    async updateAlt(site, id, alt) {
-      const row = await db
-        .prepare(
-          'UPDATE assets SET alt = ?3, updated_at = ?4 WHERE site_id = ?1 AND id = ?2 RETURNING *',
-        )
-        .bind(site, id, alt, new Date().toISOString())
-        .first<Row>()
-      return row === null ? null : rowOf(row)
+    async updateAlt(site, id, alt, locale) {
+      const at = new Date().toISOString()
+      await (
+        locale === null
+          ? db
+              .prepare('UPDATE assets SET alt = ?3, updated_at = ?4 WHERE site_id = ?1 AND id = ?2')
+              .bind(site, id, alt, at)
+          : db
+              .prepare(
+                `INSERT INTO asset_alts (id, site_id, asset_id, locale, alt, created_at, updated_at)
+               SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6
+                WHERE EXISTS (SELECT 1 FROM assets WHERE site_id = ?2 AND id = ?3)
+               ON CONFLICT (site_id, asset_id, locale) DO UPDATE SET alt = excluded.alt,
+                 updated_at = excluded.updated_at`,
+              )
+              .bind(newId('aal'), site, id, locale, alt, at)
+      ).run()
+      return byId(site, id)
     },
     async bySha256(site, sha256) {
       const row = await db
-        .prepare('SELECT * FROM assets WHERE site_id = ? AND sha256 = ?')
+        .prepare(`${SELECT_ASSETS} WHERE a.site_id = ? AND a.sha256 = ?`)
         .bind(site, sha256)
         .first<Row>()
       return row === null ? null : rowOf(row)
@@ -270,13 +293,13 @@ export function d1Catalog(db: D1Like): AssetCatalog {
         cursor === null
           ? db
               .prepare(
-                'SELECT * FROM assets WHERE site_id = ? ORDER BY created_at DESC, id DESC LIMIT ?',
+                `${SELECT_ASSETS} WHERE a.site_id = ? ORDER BY a.created_at DESC, a.id DESC LIMIT ?`,
               )
               .bind(site, limit)
           : db
               .prepare(
-                `SELECT * FROM assets WHERE site_id = ? AND (created_at, id) < (?, ?)
-                 ORDER BY created_at DESC, id DESC LIMIT ?`,
+                `${SELECT_ASSETS} WHERE a.site_id = ? AND (a.created_at, a.id) < (?, ?)
+                 ORDER BY a.created_at DESC, a.id DESC LIMIT ?`,
               )
               .bind(site, cursor.createdAt, cursor.id, limit)
       const { results } = await statement.all<Row>()

@@ -82,6 +82,7 @@ describe('D1 schema and SiteStore schema', () => {
       'activation_jobs',
       'agent_grants',
       'anonymizations',
+      'asset_alts',
       'assets',
       'audit_log',
       'auth_challenges',

@@ -4,6 +4,7 @@ import { DEFAULT_MEDIA } from '../src/config/media.ts'
 import { assetIdIn } from '../src/media/index.ts'
 
 import {
+  altIn,
   assetIdOf,
   assetIdsIn,
   checkSvg,
@@ -265,6 +266,17 @@ describe('asset references', () => {
       ['img', { src: url(logo), alt: 'Logo' }],
       ['img', { src: url(gone), alt: 'Gone' }],
     ])
+  })
+
+  it('gives an image the alt of the locale it is read in, else its own alt', () => {
+    const asset = { alt: 'A red square', alts: { es: 'Un cuadrado rojo' } }
+
+    expect(['es', 'en', 'constructor'].map((locale) => altIn(asset, locale))).toEqual([
+      'Un cuadrado rojo',
+      'A red square',
+      'A red square',
+    ])
+    expect(altIn({ alt: 'A red square' }, 'es')).toBe('A red square')
   })
 
   it('keeps an asset: image through the Markdown pipeline', async () => {

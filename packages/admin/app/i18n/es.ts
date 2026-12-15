@@ -1596,6 +1596,9 @@ export const es: Messages = {
     editAltOf: (name: string) => `Editar lo que muestra: ${name}`,
     altSaved: 'Guardado: cada entrada que la muestra sin un alt propio lo lee',
     altNotSaved: 'No se guardó el texto alternativo',
+    altLocale: 'Idioma',
+    altLocaleHelp: (defaultLocale: string) =>
+      `En ${defaultLocale}, el texto alternativo al que vuelve cada idioma; en otro idioma, el que leen sus entradas.`,
     copied: 'Copiado: pégalo en una entrada',
     altReaches: (published: number, draft: number, changeset: number) =>
       `Se muestra de inmediato en ${published} usos publicados, ${draft} en borradores y ${changeset} en ChangeSets.`,

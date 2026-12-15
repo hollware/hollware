@@ -1987,6 +1987,8 @@ export interface AssetRow {
   readonly originalFormat: string
   readonly originalBytes: number
   readonly alt: string
+  /** Its alt in the other locales of the site, by locale: rows of `asset_alts`. */
+  readonly alts: Readonly<Record<string, string>>
   readonly filename: string
   readonly createdBy: string
   readonly createdAt: string
@@ -1997,12 +1999,17 @@ export interface AssetCatalog {
   byId(site: string, id: string): Promise<AssetRow | null>
   /** The assets of the site with these ids, in no order; an id it does not have is left out. */
   byIds(site: string, ids: readonly string[]): Promise<readonly AssetRow[]>
-  /** Changes the alt of an asset of the site: `null` when it has no such asset. */
-  updateAlt(site: string, id: string, alt: string): Promise<AssetRow | null>
+  /**
+   * Changes the alt of an asset of the site, its own with `locale` null, else the one of that
+   * locale: `null` when it has no such asset.
+   */
+  updateAlt(site: string, id: string, alt: string, locale: string | null): Promise<AssetRow | null>
   /** The asset of the site with these bytes, by their SHA-256. */
   bySha256(site: string, sha256: string): Promise<AssetRow | null>
   /** Writes the row, or answers the one of the same bytes that is there already. */
-  insert(row: AssetRow): Promise<{ readonly row: AssetRow; readonly created: boolean }>
+  insert(
+    row: Omit<AssetRow, 'alts'>,
+  ): Promise<{ readonly row: AssetRow; readonly created: boolean }>
   /** Newest first; the cursor is the `createdAt` and id of the last row of the page before. */
   list(
     site: string,

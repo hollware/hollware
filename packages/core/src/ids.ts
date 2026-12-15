@@ -8,6 +8,7 @@ export const ID_PREFIXES = {
   analytics: 'ana',
   anonymization: 'anm',
   asset: 'ast',
+  assetAlt: 'aal',
   auditLine: 'aud',
   challenge: 'chl',
   changeset: 'chs',

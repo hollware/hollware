@@ -15,7 +15,7 @@ import type {
   StoredChangeset,
   StoredChangesetReview,
 } from '../ports.ts'
-import { cursorOf, parseCursor } from './assets.ts'
+import { cursorOf, parseCursor } from './asset-reads.ts'
 import { hashedChanges, menuChanges, versionChanges } from './promotion.ts'
 import { planPort } from './port-plan.ts'
 import { planItem } from './rebase.ts'

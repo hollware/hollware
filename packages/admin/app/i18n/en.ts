@@ -1560,6 +1560,9 @@ export const en = {
     editAltOf: (name: string) => `Edit what it shows: ${name}`,
     altSaved: 'Saved: every entry that shows it without an alt of its own reads it',
     altNotSaved: 'The alt was not saved',
+    altLocale: 'Locale',
+    altLocaleHelp: (defaultLocale: string) =>
+      `In ${defaultLocale}, the alt every locale falls back to; in another locale, the alt its entries read.`,
     altReaches: (published: number, draft: number, changeset: number) =>
       `It shows at once in ${published} published uses, ${draft} in drafts and ${changeset} in ChangeSets.`,
     more: 'Show more',

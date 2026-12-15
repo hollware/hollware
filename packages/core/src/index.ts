@@ -332,6 +332,7 @@ export {
 } from './webhooks.ts'
 export {
   ASSET_FORMATS,
+  altIn,
   assetIdOf,
   assetIdsIn,
   checkSvg,

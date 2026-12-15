@@ -398,4 +398,13 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     `CREATE TRIGGER \`revision_assets_update\`\nAFTER UPDATE OF \`document\`, \`frontmatter\` ON \`revisions\`\nBEGIN\n\tDELETE FROM \`revision_assets\` WHERE \`site_id\` = NEW.\`site_id\` AND \`revision_id\` = NEW.\`id\`;\n\t${REVISION_ASSETS_OF('NEW')}\n\tWHERE u.\`site_id\` = NEW.\`site_id\` AND u.\`revision_id\` = NEW.\`id\`;\nEND`,
     `${REVISION_ASSETS_OF('x')}\n\tJOIN \`revisions\` AS x ON x.\`id\` = u.\`revision_id\` AND x.\`site_id\` = u.\`site_id\`\n\tWHERE (u.\`site_id\`, u.\`revision_id\`) IN (SELECT \`site_id\`, \`head_rev\` FROM \`entries\` UNION SELECT \`site_id\`, \`published_rev\` FROM \`entries\` WHERE \`published_rev\` IS NOT NULL UNION SELECT \`site_id\`, \`revision_id\` FROM \`changeset_items\` WHERE \`revision_id\` IS NOT NULL)`,
   ],
+  [
+    'CREATE TABLE `asset_alts` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`asset_id` text NOT NULL,\n\t`locale` text NOT NULL,\n\t`alt` text NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`asset_id`,`site_id`) REFERENCES `assets`(`id`,`site_id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "asset_alts_alt" CHECK(length("asset_alts"."alt") BETWEEN 1 AND 500)\n)',
+    'CREATE UNIQUE INDEX `asset_alts_id_site` ON `asset_alts` (`id`,`site_id`)',
+    'CREATE UNIQUE INDEX `asset_alts_locale` ON `asset_alts` (`site_id`,`asset_id`,`locale`)',
+    'CREATE TRIGGER `asset_alts_content_version_insert`\nAFTER INSERT ON `asset_alts`\nBEGIN\n\tUPDATE `sites` SET `content_version` = `content_version` + 1 WHERE `id` = NEW.`site_id`;\nEND',
+    'CREATE TRIGGER `asset_alts_content_version_update`\nAFTER UPDATE ON `asset_alts`\nBEGIN\n\tUPDATE `sites` SET `content_version` = `content_version` + 1 WHERE `id` = NEW.`site_id`;\nEND',
+    'CREATE TRIGGER `asset_alts_activation_seq_insert`\nAFTER INSERT ON `asset_alts`\nBEGIN\n\tUPDATE `sites` SET `activation_seq` = `activation_seq` + 1 WHERE `id` = NEW.`site_id`;\nEND',
+    'CREATE TRIGGER `asset_alts_activation_seq_update`\nAFTER UPDATE ON `asset_alts`\nBEGIN\n\tUPDATE `sites` SET `activation_seq` = `activation_seq` + 1 WHERE `id` = NEW.`site_id`;\nEND',
+  ],
 ]

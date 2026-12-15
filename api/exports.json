@@ -424,6 +424,7 @@
       "admitsEmail": "value",
       "agentDelivery": "value",
       "agentGrant": "value",
+      "altIn": "value",
       "analyticsSettings": "value",
       "approveReview": "value",
       "arrangeNavigation": "value",

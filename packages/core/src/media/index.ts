@@ -234,6 +234,16 @@ export interface ImageSizes {
   readonly alt?: string
 }
 
+/** The alt of an asset in a locale: the one given for that locale, else its own. */
+export function altIn(
+  asset: { readonly alt: string; readonly alts?: Readonly<Record<string, string>> },
+  locale: string,
+): string {
+  const given =
+    asset.alts !== undefined && Object.hasOwn(asset.alts, locale) ? asset.alts[locale] : undefined
+  return given ?? asset.alt
+}
+
 /** The `srcset` of an image served at `url`: its copies and itself, or `null` when it has no copy. */
 export function srcsetOf(url: string, image: ImageSizes): string | null {
   if (image.width === null || image.widths.length === 0) return null

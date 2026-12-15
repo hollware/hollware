@@ -5460,8 +5460,18 @@
             "additionalProperties": false,
             "properties": {
               "alt": {
-                "description": "What it shows, for whoever cannot see it.",
+                "description": "What it shows, for whoever cannot see it: in the default locale of the site, and in every locale alts does not name.",
                 "type": "string"
+              },
+              "alts": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Its alt in other locales of the site, by locale: an entry of such a locale reads it where the image has no alt of its own. update_asset with locale sets one.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
               },
               "bytes": {
                 "description": "The size of the file served.",
@@ -5530,6 +5540,10 @@
               },
               "reference": {
                 "description": "What content writes to name it: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, [text](asset:ast_…) for a link to a video or a PDF.",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "The SHA-256 of the file as it was uploaded, in hexadecimal.",
                 "type": "string"
               },
               "srcset": {
@@ -10729,8 +10743,18 @@
               "additionalProperties": false,
               "properties": {
                 "alt": {
-                  "description": "What it shows, for whoever cannot see it.",
+                  "description": "What it shows, for whoever cannot see it: in the default locale of the site, and in every locale alts does not name.",
                   "type": "string"
+                },
+                "alts": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Its alt in other locales of the site, by locale: an entry of such a locale reads it where the image has no alt of its own. update_asset with locale sets one.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
                 },
                 "bytes": {
                   "description": "The size of the file served.",
@@ -10799,6 +10823,10 @@
                 },
                 "reference": {
                   "description": "What content writes to name it: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, [text](asset:ast_…) for a link to a video or a PDF.",
+                  "type": "string"
+                },
+                "sha256": {
+                  "description": "The SHA-256 of the file as it was uploaded, in hexadecimal.",
                   "type": "string"
                 },
                 "srcset": {
@@ -20108,6 +20136,11 @@
             "maxLength": 128,
             "minLength": 1,
             "type": "string"
+          },
+          "locale": {
+            "description": "A locale of the site, for the alt its entries read. Leave it out, or name the default locale, for the alt itself.",
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": ["id", "alt"],
@@ -20122,8 +20155,18 @@
             "additionalProperties": false,
             "properties": {
               "alt": {
-                "description": "What it shows, for whoever cannot see it.",
+                "description": "What it shows, for whoever cannot see it: in the default locale of the site, and in every locale alts does not name.",
                 "type": "string"
+              },
+              "alts": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Its alt in other locales of the site, by locale: an entry of such a locale reads it where the image has no alt of its own. update_asset with locale sets one.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
               },
               "bytes": {
                 "description": "The size of the file served.",
@@ -20192,6 +20235,10 @@
               },
               "reference": {
                 "description": "What content writes to name it: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, [text](asset:ast_…) for a link to a video or a PDF.",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "The SHA-256 of the file as it was uploaded, in hexadecimal.",
                 "type": "string"
               },
               "srcset": {
@@ -22865,8 +22912,18 @@
             "additionalProperties": false,
             "properties": {
               "alt": {
-                "description": "What it shows, for whoever cannot see it.",
+                "description": "What it shows, for whoever cannot see it: in the default locale of the site, and in every locale alts does not name.",
                 "type": "string"
+              },
+              "alts": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Its alt in other locales of the site, by locale: an entry of such a locale reads it where the image has no alt of its own. update_asset with locale sets one.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
               },
               "bytes": {
                 "description": "The size of the file served.",
@@ -22935,6 +22992,10 @@
               },
               "reference": {
                 "description": "What content writes to name it: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, [text](asset:ast_…) for a link to a video or a PDF.",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "The SHA-256 of the file as it was uploaded, in hexadecimal.",
                 "type": "string"
               },
               "srcset": {

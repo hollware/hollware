@@ -69,3 +69,14 @@ export function usageLink(usage: UsageTarget): string {
     ? path
     : `${path}?contentVersion=${encodeURIComponent(contentVersion)}`
 }
+
+export interface LocalizedAlt {
+  readonly alt: string
+  readonly alts?: Readonly<Record<string, string>> | undefined
+}
+
+export function altToEdit(asset: LocalizedAlt, locale: string, defaultLocale: string): string {
+  if (locale === defaultLocale) return asset.alt
+  const alts = asset.alts ?? {}
+  return Object.hasOwn(alts, locale) ? (alts[locale] ?? '') : ''
+}

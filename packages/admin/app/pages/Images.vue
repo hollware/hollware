@@ -6,7 +6,7 @@ import { computed, ref, useTemplateRef } from 'vue'
 import Page from '../components/Page.vue'
 import { formatDate, useMessages } from '../i18n/index.ts'
 import { ApiError, type Output } from '../lib/api.ts'
-import { ACCEPTED_FILES, kindOf, markdownOf, sizeOf, usageLink } from '../lib/images.ts'
+import { ACCEPTED_FILES, altToEdit, kindOf, markdownOf, sizeOf, usageLink } from '../lib/images.ts'
 import { can, me } from '../lib/me.ts'
 import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
@@ -22,6 +22,10 @@ const input = useTemplateRef('input')
 const clipboard = useClipboard({ legacy: true })
 const editing = ref<Asset | null>(null)
 const editedAlt = ref('')
+const editedLocale = ref('')
+const siteQuery = useQuery(operation('describe_site', {}))
+const locales = computed(() => siteQuery.data.value?.site?.locales ?? [])
+const defaultLocale = computed(() => siteQuery.data.value?.site?.defaultLocale ?? '')
 const viewing = ref<string | null>(null)
 
 const viewedQuery = useQuery(() => ({
@@ -100,7 +104,15 @@ async function copy(asset: Asset) {
 
 function edit(asset: Asset) {
   editing.value = asset
+  editedLocale.value = defaultLocale.value
   editedAlt.value = asset.alt
+}
+
+function editIn(locale: string) {
+  editedLocale.value = locale
+  if (editing.value !== null) {
+    editedAlt.value = altToEdit(editing.value, locale, defaultLocale.value)
+  }
 }
 
 async function saveAlt() {
@@ -108,7 +120,11 @@ async function saveAlt() {
   if (asset === null || editedAlt.value.trim() === '') return
   busy.value = true
   try {
-    const answer = await api.call('update_asset', { id: asset.id, alt: editedAlt.value.trim() })
+    const answer = await api.call('update_asset', {
+      id: asset.id,
+      alt: editedAlt.value.trim(),
+      ...(editedLocale.value === '' ? {} : { locale: editedLocale.value }),
+    })
     const reached = answer.usages
     toast.add({
       title: m.value.images.altSaved,
@@ -291,7 +307,19 @@ async function saveAlt() {
       @update:open="(open) => (open ? null : (editing = null))"
     >
       <template #body>
-        <form id="edit-alt" @submit.prevent="saveAlt">
+        <form id="edit-alt" class="flex flex-col gap-3" @submit.prevent="saveAlt">
+          <UFormField
+            v-if="locales.length > 1"
+            :label="m.images.altLocale"
+            :help="m.images.altLocaleHelp(defaultLocale)"
+          >
+            <USelect
+              :model-value="editedLocale"
+              :items="locales"
+              class="w-full"
+              @update:model-value="editIn"
+            />
+          </UFormField>
           <UFormField :label="m.images.alt" :help="m.images.altHelp" required>
             <UInput v-model="editedAlt" class="w-full" />
           </UFormField>
