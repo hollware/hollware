@@ -57,7 +57,11 @@ export interface ToolAnswer {
 
 export function agentWith(server: TestHarness, token: string) {
   return {
-    async call(tool: string, args: Record<string, unknown>): Promise<ToolAnswer> {
+    async call(
+      tool: string,
+      args: Record<string, unknown>,
+      meta: Record<string, unknown> = {},
+    ): Promise<ToolAnswer> {
       const response = await server.fetch(`${HOLLWARE_URL}/mcp`, {
         method: 'POST',
         headers: {
@@ -79,6 +83,7 @@ export function agentWith(server: TestHarness, token: string) {
               'io.modelcontextprotocol/protocolVersion': '2026-07-28',
               'io.modelcontextprotocol/clientInfo': { name: 'harness-agent', version: '0.0.0' },
               'io.modelcontextprotocol/clientCapabilities': {},
+              ...meta,
             },
           },
         }),

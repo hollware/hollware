@@ -342,6 +342,7 @@ export interface OpsOptions {
   readonly run?: string
   readonly parent?: string
   readonly onBehalfOf?: string
+  readonly model?: { readonly name: string; readonly version: string }
 }
 
 /**
@@ -353,7 +354,8 @@ export interface HollwareOpsRpc {
    * Runs one operation as the personal token (`hw_pat_…`) or the agent grant (`hw_agt_…`) of
    * `options`, on its site. A read token, or a token that is unknown, expired or revoked, is an
    * `unauthorized` error. `run`, `parent` and `onBehalfOf` declare the run the operation is part
-   * of, the operation it came from and the person of the site it is for: its receipt keeps them.
+   * of, the operation it came from and the person of the site it is for, and `model` the model its
+   * client claims, which is recorded and never checked: its receipt keeps them.
    */
   ops<Name extends OperationName>(
     name: Name,

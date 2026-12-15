@@ -21,6 +21,7 @@ const IN_CONTENT = [
   'DELETE FROM operations WHERE site_id = ?1 AND instr(result, ?2) > 0',
   'UPDATE operations SET agent_id = NULL WHERE site_id = ?1 AND actor_user_id = ?2 AND agent_id = actor_token_id',
   `UPDATE operations SET on_behalf_of = ${FORMER} WHERE site_id = ?1 AND on_behalf_of = ?2`,
+  'UPDATE operations SET claims = NULL WHERE site_id = ?1 AND actor_user_id = ?2',
   ...[
     'revisions',
     'publications',

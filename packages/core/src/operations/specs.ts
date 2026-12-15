@@ -980,6 +980,7 @@ export const connectAnalytics = defineOperation({
   }),
   scopes: ['analytics:manage'],
   effect: 'write',
+  secrets: ['credential'],
   outcomes: {
     connected: { isError: false },
     refused: { isError: true },

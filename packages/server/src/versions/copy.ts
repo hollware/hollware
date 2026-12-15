@@ -1,4 +1,5 @@
 import type { D1Like } from '../db/d1.ts'
+import { claimsOf } from '../db/operations.ts'
 import { siteEventFor } from '../ops/event.ts'
 import type { CopyJob, StructureActor } from '../ports.ts'
 import { sqlStorageD1 } from '../site/sql.ts'
@@ -43,8 +44,9 @@ export function startCopy(
     content
       .prepare(
         `INSERT INTO operations (id, site_id, key, name, args_hash, state, actor_kind, actor_user_id,
-          actor_token_id, actor_meta, run, parent_operation_id, on_behalf_of, agent_id, created_at, updated_at)
-          SELECT ?4, ?1, ?5, ?6, ?7, 'running', ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16
+          actor_token_id, actor_meta, run, parent_operation_id, on_behalf_of, agent_id, claims,
+          created_at, updated_at)
+          SELECT ?4, ?1, ?5, ?6, ?7, 'running', ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?17, ?16, ?16
           WHERE ${written} ON CONFLICT (id) DO NOTHING`,
       )
       .bind(
@@ -64,6 +66,7 @@ export function startCopy(
         identity.onBehalfOf,
         identity.agent,
         operation.at,
+        claimsOf(identity),
       ),
     content
       .prepare(

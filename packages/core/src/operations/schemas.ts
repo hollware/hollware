@@ -578,6 +578,17 @@ export const runId = z
   .regex(/^\w[\w.:-]{0,127}$/)
   .describe('A run, as its client named it: up to 128 letters, digits and . _ : -.')
 
+export const claim = z.object({
+  type: z.enum(['model']),
+  name: z.string(),
+  version: z.string(),
+  issuer: z
+    .string()
+    .describe(
+      'Who asserted it: the token (token:tok_…), the app (oauth:<client id>) or the grant (grant:agt_…) of the call.',
+    ),
+})
+
 export const operationSummary = z.object({
   id: operationId,
   key: z.string(),
@@ -599,6 +610,23 @@ export const operationSummary = z.object({
   onBehalfOf: z.string().nullable().describe('The person it was run for, as its client declared.'),
   run: z.string().nullable().describe('The run its client declared it part of.'),
   parent: z.string().nullable().describe('The operation its client declared it came from.'),
+  claims: z
+    .array(claim)
+    .describe(
+      'What its client claimed, such as its model, with who asserted it: recorded, never checked, never an authority.',
+    ),
+  inputDigest: z
+    .string()
+    .nullable()
+    .describe(
+      'v1: and the SHA-256 of its name and input in canonical JSON, its secrets left out; null on a receipt older than the digests.',
+    ),
+  resultDigest: z
+    .string()
+    .nullable()
+    .describe(
+      'v1: and the SHA-256 of its answer in canonical JSON, without what it showed once; null while running.',
+    ),
   createdAt: z.string(),
   updatedAt: z.string(),
 })

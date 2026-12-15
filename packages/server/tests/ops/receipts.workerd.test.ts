@@ -1,10 +1,11 @@
-import { HollwareError, newId } from '@hollware/core'
+import { HollwareError, newId, OPERATIONS } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { membersOf } from '../../src/auth/members.ts'
 import type { Principal } from '../../src/auth/types.ts'
 import type { ContentStore, RunDeclaration } from '../../src/ports.ts'
+import { inputDigestOf } from '../../src/ops/receipts.ts'
 import { previewGrantsOf } from '../../src/preview/grants.ts'
 import { routed } from '../support/store.ts'
 import { newHelp } from './help.ts'
@@ -57,6 +58,9 @@ describe('receipts of the operations that change a site', () => {
         onBehalfOf: null,
         run: null,
         parent: null,
+        claims: [],
+        inputDigest: expect.stringMatching(/^v1:[0-9a-f]{64}$/),
+        resultDigest: expect.stringMatching(/^v1:[0-9a-f]{64}$/),
         createdAt: START,
         updatedAt: START,
         answer: JSON.parse(JSON.stringify(answer)),
@@ -581,5 +585,202 @@ describe('the run of an operation', () => {
     expect(await rows(world.tenant.key, 'SELECT id FROM operations WHERE site_id = ?1')).toEqual([])
     expect(await rows(world.tenant.key, 'SELECT id FROM entries WHERE site_id = ?1')).toEqual([])
     expect(await attempt(declared({ onBehalfOf: world.tenant.userId }))).toBeNull()
+  })
+})
+
+const MODEL = { name: 'claude-opus', version: '5.5' }
+
+const claiming: RunDeclaration = { run: null, parent: null, onBehalfOf: null, model: MODEL }
+
+describe('the provenance of a receipt', () => {
+  it('digests its input and its answer, as v1: and the SHA-256 of their canonical JSON', async () => {
+    const world = await newHelp('receipt-digests')
+
+    await world.operator.createDraft(draft('pagos', 'firma'))
+    const read = await world.operator.getOperation({ key: 'firma' })
+    const listed = await world.operator.listOperations({})
+
+    expect(read.operation?.inputDigest).toBe(
+      'v1:2916afcc4e82a6319db33b2f198aee0109b02951e6ae19c766502263201e83ce',
+    )
+    expect(read.operation?.resultDigest).toMatch(/^v1:[0-9a-f]{64}$/)
+    expect(listed.operations[0]).toMatchObject({
+      inputDigest: read.operation?.inputDigest,
+      resultDigest: read.operation?.resultDigest,
+    })
+  })
+
+  it('digests the error of a failed operation as its answer, and leaves a receipt of before without an input digest', async () => {
+    const world = await newHelp('receipt-digest-failed')
+    const failing = withEntries(world.plain, () =>
+      Promise.reject(new HollwareError('unavailable', 'The store is down.', 'Try again.')),
+    )
+    const broken = agent(world.context({ principal: world.person, receipts: true }, failing))
+    await routed(env.DB, world.tenant.key)
+      .prepare(
+        `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind, actor_user_id, created_at, updated_at)
+          VALUES ('opn_01M9PRVZEPNMS2XMNAQMBC5N60', ?1, 'antes', 'create_draft', 'ab12', 'succeeded', 'saved', '{}', 'user', ?2, ?3, ?3)`,
+      )
+      .bind(world.tenant.key, world.tenant.userId, START)
+      .run()
+
+    await expect(broken.createDraft(draft('pagos', 'caida'))).rejects.toMatchObject({
+      code: 'unavailable',
+    })
+
+    expect((await world.operator.getOperation({ key: 'caida' })).operation?.resultDigest).toBe(
+      'v1:d81f386173bb9aa4bb23d4caed28cbb7e9907b61eb5d25da45fe6e74f984119f',
+    )
+    expect((await world.operator.getOperation({ key: 'antes' })).operation).toMatchObject({
+      inputDigest: null,
+      resultDigest: null,
+      claims: [],
+    })
+  })
+
+  it('leaves the secrets of an input out of its digest', async () => {
+    const connect = OPERATIONS.find((operation) => operation.name === 'connect_analytics')
+    const input = { provider: 'plausible', settings: { site: 'help.example' } }
+
+    const withSecret = await inputDigestOf(
+      { name: 'connect_analytics', secrets: connect?.secrets ?? [] },
+      { ...input, credential: 'pl_s3cret' },
+    )
+
+    expect(withSecret).toBe('v1:9ac381ef3bff9b27aaf0f0c421e690a96344f0bee94d0c07f3254dcf21982abd')
+    expect(await inputDigestOf({ name: 'connect_analytics' }, input)).toBe(withSecret)
+    expect(
+      await inputDigestOf({ name: 'connect_analytics' }, { ...input, credential: 'pl_s3cret' }),
+    ).not.toBe(withSecret)
+  })
+
+  it('records the model its client claimed, with the token, app or grant that asserted it', async () => {
+    const world = await newHelp('receipt-claims')
+    const grant: Principal = {
+      kind: 'token',
+      userId: world.tenant.userId,
+      tokenId: 'agt_01M9PRVZEPNMS2XMNAQMBC5N60',
+      site: world.tenant.key,
+      scopes: ALL_SCOPES,
+      agent: { name: 'translator', review: null },
+    }
+    const as = (principal: Principal | undefined) =>
+      agent(
+        world.context({
+          ...(principal === undefined ? {} : { principal }),
+          receipts: true,
+          run: claiming,
+        }),
+      )
+
+    await as(undefined).createDraft(draft('pagos', 'con-token'))
+    await as(world.person).createDraft(draft('envios', 'con-app'))
+    await as(grant).createDraft(draft('cambios', 'con-grant'))
+    const claims = async (key: string) =>
+      (await world.operator.getOperation({ key })).operation?.claims
+
+    expect(await claims('con-token')).toEqual([
+      { type: 'model', ...MODEL, issuer: `token:${world.tenant.tokenId}` },
+    ])
+    expect(await claims('con-app')).toEqual([
+      { type: 'model', ...MODEL, issuer: 'oauth:https://hollware.test/admin/oauth-client.json' },
+    ])
+    expect(await claims('con-grant')).toEqual([
+      { type: 'model', ...MODEL, issuer: 'grant:agt_01M9PRVZEPNMS2XMNAQMBC5N60' },
+    ])
+  })
+
+  it('keeps the claim on the receipt of an operation that failed before it wrote', async () => {
+    const world = await newHelp('receipt-claims-failed')
+    const failing = withEntries(world.plain, () =>
+      Promise.reject(new HollwareError('unavailable', 'The store is down.', 'Try again.')),
+    )
+    const broken = agent(world.context({ receipts: true, run: claiming }, failing))
+
+    await expect(broken.createDraft(draft('pagos', 'sin-escribir'))).rejects.toMatchObject({
+      code: 'unavailable',
+    })
+
+    expect((await world.operator.getOperation({ key: 'sin-escribir' })).operation).toMatchObject({
+      state: 'failed',
+      claims: [{ type: 'model', ...MODEL, issuer: `token:${world.tenant.tokenId}` }],
+    })
+  })
+
+  type World = Awaited<ReturnType<typeof newHelp>>
+  const tokenOf = (world: World, tokenId: string): Principal => ({
+    kind: 'token',
+    userId: world.tenant.userId,
+    tokenId,
+    site: world.tenant.key,
+    scopes: ALL_SCOPES,
+  })
+
+  it.each([
+    [
+      'the app of the same person, after a token',
+      'app',
+      (world: World) => tokenOf(world, world.tenant.tokenId),
+      (world: World) => world.person,
+    ],
+    [
+      'another token of the same person',
+      'token',
+      (world: World) => tokenOf(world, world.tenant.tokenId),
+      (world: World) => tokenOf(world, 'tok_01M9PRVZEPNMS2XMNAQMBC5N61'),
+    ],
+    [
+      'another person through the same app',
+      'person',
+      (world: World) => world.person,
+      (world: World): Principal => ({
+        ...world.person,
+        kind: 'oauth',
+        userId: 'usr_01M9PRVZEPNMS2XMNAQMBC5N61',
+      }),
+    ],
+    [
+      'the same person through another app',
+      'client',
+      (world: World) => world.person,
+      (world: World): Principal => ({
+        ...world.person,
+        kind: 'oauth',
+        clientId: 'https://other.example/client.json',
+      }),
+    ],
+  ] as const)(
+    'never replays to %s the receipt another principal made under the same key and input, and writes nothing',
+    async (_, label, maker, other) => {
+      const world = await newHelp(`receipt-principal-${label}`)
+      const as = (principal: Principal | undefined) =>
+        agent(world.context({ receipts: true, ...(principal === undefined ? {} : { principal }) }))
+
+      const first = await as(maker(world)).createDraft(draft('pagos', 'compartida'))
+      const refused = await as(other(world))
+        .createDraft(draft('pagos', 'compartida'))
+        .then(
+          () => null,
+          (error: unknown) => error,
+        )
+
+      expect(first.outcome).toBe('saved')
+      expect(refused).toMatchObject({
+        code: 'conflict',
+        message: 'The idempotencyKey compartida names a change another principal made.',
+      })
+      expect(await rows(world.tenant.key, 'SELECT key FROM operations WHERE site_id = ?1')).toEqual(
+        [{ key: 'compartida' }],
+      )
+    },
+  )
+
+  it('replays to the principal that made it', async () => {
+    const world = await newHelp('receipt-same-principal')
+
+    const first = await world.operator.createDraft(draft('pagos', 'propia'))
+    const again = await world.operator.createDraft(draft('pagos', 'propia'))
+
+    expect(again).toEqual({ ...first, receipt: { ...first.receipt, replayed: true } })
   })
 })

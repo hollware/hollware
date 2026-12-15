@@ -399,6 +399,33 @@ it('shows its progress in get_operation and settles its receipt when the copy en
   ).toMatchObject({ key: '2.x', copiedFrom: '1.x', state: 'ready' })
 })
 
+it('keeps on the receipt of its copy the model its client claimed, with the token that asserted it', async () => {
+  const world = await setUp()
+  await library(world)
+  if (CREATE === undefined) throw new Error('no create_content_version')
+  const model = { name: 'claude-opus', version: '5.5' }
+  const claimed = { ...world.context(), run: { run: null, parent: null, onBehalfOf: null, model } }
+  const answer = CREATE.output.parse(
+    await invoke(
+      handlers,
+      CREATE,
+      CREATE.input.parse({ collection: 'docs', key: '2.x', from: '1.x', mode: 'published' }),
+      claimed,
+    ),
+  )
+  await untilDone(world)
+  const read = await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())
+  const principal = world.context().principal
+
+  expect(read.operation?.claims).toEqual([
+    {
+      type: 'model',
+      ...model,
+      issuer: `token:${principal.kind === 'token' ? principal.tokenId : ''}`,
+    },
+  ])
+})
+
 it('resumes after a step that throws, from the batch it was copying, and copies each entry once', async () => {
   const world = await setUp()
   for (let index = 1; index <= 55; index += 1) {

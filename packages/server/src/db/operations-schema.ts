@@ -23,6 +23,8 @@ export const operations = sqliteTable(
     parentOperationId: text('parent_operation_id'),
     onBehalfOf: text('on_behalf_of'),
     agentId: text('agent_id'),
+    claims: text('claims'),
+    resultHash: text('result_hash'),
   },
   (t) => [
     unique('operations_id_site').on(t.id, t.siteId),

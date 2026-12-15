@@ -48,4 +48,33 @@ describe('the run a client declares', () => {
       }),
     )
   })
+
+  it('takes the model a client claims, as an object or the JSON of one, alone or with a run', () => {
+    const model = { name: 'claude-opus', version: '5.5' }
+
+    expect(from({ model })).toEqual({ run: null, parent: null, onBehalfOf: null, model })
+    expect(from({ model: JSON.stringify(model), run: 'nightly' })).toEqual({
+      run: 'nightly',
+      parent: null,
+      onBehalfOf: null,
+      model,
+    })
+  })
+
+  it.each([
+    ['a model without its version', { model: { name: 'claude-opus' } }],
+    [
+      'a model with more than a name and a version',
+      { model: { name: 'a', version: '1', by: 'x' } },
+    ],
+    ['a model of an empty name', { model: { name: '', version: '1' } }],
+    ['a model that is no JSON', { model: 'claude-opus 5.5' }],
+  ])('refuses %s as invalid_input, naming the model', (_, values) => {
+    expect(() => from(values)).toThrow(
+      expect.objectContaining({
+        code: 'invalid_input',
+        message: expect.stringMatching(/^The run declared in _meta is not valid: model/),
+      }),
+    )
+  })
 })

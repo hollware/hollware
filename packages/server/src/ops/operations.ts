@@ -1,5 +1,6 @@
 import { HollwareError } from '@hollware/core'
 import type { OperationRecord } from '../ports.ts'
+import { DIGEST_FORMAT } from './receipts.ts'
 import type { OperationHandler } from './types.ts'
 
 function summaryOf(record: OperationRecord) {
@@ -14,6 +15,9 @@ function summaryOf(record: OperationRecord) {
     onBehalfOf: record.identity.onBehalfOf,
     run: record.identity.run,
     parent: record.identity.parent,
+    claims: [...(record.identity.claims ?? [])],
+    inputDigest: record.argsHash.startsWith(DIGEST_FORMAT) ? record.argsHash : null,
+    resultDigest: record.resultHash,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   }
