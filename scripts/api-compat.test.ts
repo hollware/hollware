@@ -50,6 +50,17 @@ describe('an RPC signature that gains options', () => {
   })
 })
 
+describe('an RPC signature printed on one line and then on several', () => {
+  it('fits a minor version when it only gains an optional member', () => {
+    expect(
+      onlyAddsOptional(
+        'getNavigation( site: string, options?: { readonly contentVersion?: string; readonly locale?: string }): Promise<X>',
+        'getNavigation( site: string, options?: { readonly contentVersion?: string readonly locale?: string readonly fallback?: boolean }): Promise<X>',
+      ),
+    ).toBe(true)
+  })
+})
+
 describe('an RPC signature that gains a parameter', () => {
   const was = 'getTranslations( site: string, group: string): Promise<X>'
 
