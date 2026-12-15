@@ -6,6 +6,7 @@ export const FINE_SCOPES: readonly string[] = [
   'entries:write',
   'changesets:write',
   'menus:manage',
+  'layouts:manage',
   'media:write',
   'versions:manage',
   'analytics:manage',

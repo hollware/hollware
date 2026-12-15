@@ -44,6 +44,7 @@ const { data } = await useHollwareEntry('blog', 'en', useRoute().params.slug as 
 | `useHollwareTranslations(collection, group, opts?)` | The entries of a translation group                   |
 | `useHollwareSite()`                                 | The site: its locales and collections                |
 | `<HollwareContent :entry :components>`              | Renders the document with `@comark/vue`              |
+| `<HollwareLayout :entry :layout :components>`       | Renders the layout of an entry read with `layout`    |
 | `useHollware(event)` (server)                       | The reader itself, for routes of your own            |
 | `useHollwareTags(tags)`, `hollwareTags`             | The cache tags of what a route of your own read      |
 

@@ -1,4 +1,4 @@
-import type { ContentVersionAlternate, EntryOrder, FieldFilter } from '@hollware/core'
+import type { ContentVersionAlternate, EntryLayout, EntryOrder, FieldFilter } from '@hollware/core'
 import {
   createClient,
   type ContentVersionOption,
@@ -153,6 +153,8 @@ export interface EntryAnswer {
   readonly ancestors?: readonly PageAncestor[]
   /** With `outline`, every section of its body; with `sections`, the ones asked for. */
   readonly sections?: readonly PageSection[]
+  /** With `layout`: its recipe, resolved for it; `null` when its collection has none. */
+  readonly layout?: EntryLayout | null
   /** Outside a preview: the release the site publishes now, or `null` before its first. */
   readonly release?: string | null
   /** The version of the schema of its collection when the revision was written. */
@@ -211,6 +213,8 @@ export interface GetEntryOptions extends ContentVersionOption {
   readonly sections?: readonly string[]
   /** Its sections in `answer.sections`, and no document. */
   readonly outline?: boolean
+  /** Its recipe in `answer.layout`, each slot with the nodes of the document it shows. */
+  readonly layout?: boolean
   /**
    * When the locale has none, the entries of the locales it falls back to, as the site's
    * `localeFallbacks` say; `false` reads the locale alone. On by default.
@@ -515,6 +519,7 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
         ...(getOptions.fields === undefined ? {} : { fields: getOptions.fields }),
         ...(getOptions.sections === undefined ? {} : { sections: getOptions.sections }),
         ...(getOptions.outline === true ? { outline: true } : {}),
+        ...(getOptions.layout === true ? { layout: true } : {}),
         ...(getOptions.fallback === undefined ? {} : { fallback: getOptions.fallback }),
       })
       if (answer.outcome === 'not_found' || answer.entry === undefined) return undefined
@@ -537,6 +542,7 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
               })),
             }),
         ...(answer.release === undefined ? {} : { release: answer.release }),
+        ...(answer.layout === undefined ? {} : { layout: answer.layout as EntryLayout | null }),
         ...(schemaVersion === undefined ? {} : { schemaVersion }),
         ...(answer.alternates === undefined ? {} : { alternates: answer.alternates }),
         ...(answer.indexing === undefined ? {} : { indexing: answer.indexing }),

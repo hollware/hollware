@@ -863,6 +863,14 @@
           },
           {
             "in": "query",
+            "name": "layout",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "fallback",
             "required": false,
             "schema": {

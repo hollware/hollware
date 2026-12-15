@@ -3,7 +3,10 @@ import {
   compileSites,
   ConfigError,
   HollwareError,
+  layoutProblems,
+  storedLayout,
   storedMenu,
+  storedRecipe,
   type ResolvedSite,
 } from '@hollware/core'
 import type { ChangesetDefinition, HeldDefinition } from '../ports.ts'
@@ -16,7 +19,11 @@ export interface Problem {
   readonly fix: string
 }
 
-export const GOVERNED = { menus: { schema: storedMenu, operation: 'set_menu' } } as const
+export const GOVERNED = {
+  menus: { schema: storedMenu, operation: 'set_menu' },
+  recipes: { schema: storedRecipe, operation: 'set_recipe' },
+  layouts: { schema: storedLayout, operation: 'set_layout' },
+} as const
 
 export type GovernedRoot = keyof typeof GOVERNED
 
@@ -66,6 +73,8 @@ export function compileCandidate(
   const problems = governedProblems(key, definition)
   if (problems.length > 0) return { problems }
   if (site === undefined) throw new Error(`The site ${key} compiled to no site`)
+  const layouts = layoutProblems(site)
+  if (layouts.length > 0) return { problems: layouts }
   return { site }
 }
 
@@ -113,6 +122,9 @@ const BY_ID = new Set([
 const DEFINES = new Set([
   'set_menu',
   'delete_menu',
+  'set_recipe',
+  'delete_recipe',
+  'set_layout',
   'update_content_version',
   'set_content_version_alias',
   'delete_content_version',

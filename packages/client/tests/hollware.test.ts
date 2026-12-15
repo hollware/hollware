@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { createHollware, hollwareBinding, type HollwareReader } from '../src/index.ts'
+import {
+  createHollware,
+  hollwareBinding,
+  type EntryLayout,
+  type HollwareReader,
+} from '../src/index.ts'
 
 type Found = NonNullable<Awaited<ReturnType<HollwareReader['getEntry']>>['entry']>
 const AT = '2026-10-01T00:00:00.000Z'
@@ -281,6 +286,45 @@ describe('createHollware', () => {
       'c'.repeat(64),
     ])
     expect(outline?.entry.document).toBeUndefined()
+  })
+
+  it('reads the layout of an entry when asked, and answers null for a collection with none', async () => {
+    const { reader, calls } = fakeReader()
+    const layout: EntryLayout = {
+      recipe: 'landing',
+      revision: 2,
+      nodes: [
+        {
+          id: 'rcn_a',
+          depth: 0,
+          kind: 'slot',
+          props: {},
+          slot: { name: null, section: null, nodes: [0, 1] },
+        },
+      ],
+      unresolved: [],
+      tags: ['site'],
+    }
+    const laid: HollwareReader = {
+      ...reader,
+      async getEntry(...args) {
+        calls.push(['get', ...args])
+        return { outcome: 'ok', entry: entry(args[2]), layout: args[2] === 'home' ? layout : null }
+      },
+    }
+    const hollware = createHollware({ site: 's', reader: laid })
+
+    const home = await hollware.getEntry('pages', 'en', 'home', { layout: true })
+    const plain = await hollware.getEntry('pages', 'en', 'plain', { layout: true })
+    const none = await hollware.getEntry('pages', 'en', 'home')
+
+    expect(calls).toEqual([
+      ['get', 's', 'pages', 'home', 'en', { formats: ['document'], layout: true }],
+      ['get', 's', 'pages', 'plain', 'en', { formats: ['document'], layout: true }],
+      ['get', 's', 'pages', 'home', 'en', { formats: ['document'] }],
+    ])
+    expect([home?.layout, plain?.layout]).toEqual([layout, null])
+    expect(none?.layout).toEqual(layout)
   })
 
   it('says the locale an entry and a listing fell back from', async () => {

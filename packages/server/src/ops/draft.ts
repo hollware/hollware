@@ -105,8 +105,17 @@ export async function judge(
           contract: imagesHaveAlt.id,
           assets: assets.rows,
         })
+  const layouts =
+    Object.keys(context.site.layouts).length === 0
+      ? []
+      : (await import('./recipes.ts')).layoutViolations(
+          context.site,
+          collection,
+          markdown.frontmatter,
+        )
   const found = [
     ...assets.missing,
+    ...layouts,
     ...(parent === null
       ? []
       : [

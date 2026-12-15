@@ -319,6 +319,16 @@ export const siteDefinitionData = z.strictObject({
     .describe(
       'The menus of the site, by name: set_menu and delete_menu change them in a ChangeSet.',
     ),
+  recipes: z
+    .record(z.string().regex(NAME), z.unknown())
+    .optional()
+    .describe(
+      'The recipes of the site, by name: set_recipe and delete_recipe change them in a ChangeSet.',
+    ),
+  layouts: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe('The recipe of each collection, by its name: set_layout changes it in a ChangeSet.'),
 })
 
 export type RuleDefinition = z.output<typeof ruleDefinition>

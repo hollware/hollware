@@ -6,6 +6,7 @@
       "entries:write",
       "changesets:write",
       "menus:manage",
+      "layouts:manage",
       "media:write"
     ],
     "schema:admin": ["versions:manage", "analytics:manage", "webhooks:manage"]
@@ -3267,6 +3268,7 @@
                           "entries:write",
                           "changesets:write",
                           "menus:manage",
+                          "layouts:manage",
                           "media:write",
                           "versions:manage",
                           "analytics:manage",
@@ -3756,6 +3758,14 @@
                 },
                 "type": "object"
               },
+              "layouts": {
+                "additionalProperties": {},
+                "description": "The recipe of each collection, by its name: set_layout changes it in a ChangeSet.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "localeFallbacks": {
                 "additionalProperties": {
                   "items": {
@@ -3842,6 +3852,15 @@
               "menus": {
                 "additionalProperties": {},
                 "description": "The menus of the site, by name: set_menu and delete_menu change them in a ChangeSet.",
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "recipes": {
+                "additionalProperties": {},
+                "description": "The recipes of the site, by name: set_recipe and delete_recipe change them in a ChangeSet.",
                 "propertyNames": {
                   "pattern": "^[a-z][a-z0-9-]{0,62}$",
                   "type": "string"
@@ -4673,6 +4692,132 @@
       "title": "Delete a menu"
     },
     {
+      "effect": "destructive",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of a recipe, such as landing: lowercase letters, digits and hyphens.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision of the recipe you read with get_recipe; 0 for a new recipe.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": ["changeset", "name", "revision"],
+        "type": "object"
+      },
+      "name": "delete_recipe",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "currentRevision": {
+            "description": "With conflict: the revision to read.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": ["recorded", "not_found", "conflict", "blocked"],
+            "type": "string"
+          },
+          "problems": {
+            "description": "With invalid: every problem, with its fix.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "fix": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "path": {
+                  "description": "Where, from the root: sites.<key>.collections.<name>.schema.",
+                  "type": "string"
+                }
+              },
+              "required": ["path", "message", "fix"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the ChangeSet holds now.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "usedBy": {
+            "additionalProperties": false,
+            "description": "With blocked: what names the recipe.",
+            "properties": {
+              "collections": {
+                "description": "The collections whose layout default it is.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "entries": {
+                "description": "Entries the ChangeSet would publish that name it in their layout field, up to 100.",
+                "items": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["collections", "entries"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["layouts:manage"],
+      "title": "Delete a recipe"
+    },
+    {
       "effect": "edit",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5491,6 +5636,31 @@
               "key": {
                 "type": "string"
               },
+              "layouts": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "default": {
+                      "type": ["string", "null"]
+                    },
+                    "field": {
+                      "type": ["string", "null"]
+                    },
+                    "revision": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["revision", "default", "field"],
+                  "type": "object"
+                },
+                "description": "The recipe of each collection that has one: its default, the field that names another, and the revision set_layout takes.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "localeFallbacks": {
                 "additionalProperties": {
                   "items": {
@@ -5512,6 +5682,13 @@
               },
               "menus": {
                 "description": "The names of its menus, which get_menu reads.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "recipes": {
+                "description": "The names of its recipes, which get_recipe reads.",
                 "items": {
                   "type": "string"
                 },
@@ -6836,6 +7013,54 @@
             },
             "type": "array"
           },
+          "layouts": {
+            "description": "With ok: the collections whose layout it changes.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "change": {
+                  "enum": ["created", "changed", "deleted"],
+                  "type": "string"
+                },
+                "liveRevision": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The revision live; null if none."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "revision": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The revision it holds; null deleted."
+                },
+                "stale": {
+                  "description": "true when the live one moved since: set it again.",
+                  "type": "boolean"
+                }
+              },
+              "required": ["name", "change", "revision", "liveRevision", "stale"],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "menus": {
             "description": "With ok: the menus it changes.",
             "items": {
@@ -6891,6 +7116,54 @@
           "outcome": {
             "enum": ["ok", "not_found", "conflict"],
             "type": "string"
+          },
+          "recipes": {
+            "description": "With ok: the recipes it changes.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "change": {
+                  "enum": ["created", "changed", "deleted"],
+                  "type": "string"
+                },
+                "liveRevision": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The revision live; null if none."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "revision": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The revision it holds; null deleted."
+                },
+                "stale": {
+                  "description": "true when the live one moved since: set it again.",
+                  "type": "boolean"
+                }
+              },
+              "required": ["name", "change", "revision", "liveRevision", "stale"],
+              "type": "object"
+            },
+            "type": "array"
           },
           "referrers": {
             "description": "With ok, on the first page: the published entries outside the ChangeSet that its unpublishes, or the slugs its moves give up, would leave with a broken link or reference. An error among them blocks its activation; a moved entry keeps its old path as a redirect, so only a reference by slug breaks when it moves.",
@@ -7401,6 +7674,11 @@
             },
             "minItems": 1,
             "type": "array"
+          },
+          "layout": {
+            "default": false,
+            "description": "Also answer layout: the recipe of the entry, as set_layout selects it, each node with what it binds; a slot names the nodes of the document it shows. null when its collection has no layout.",
+            "type": "boolean"
           },
           "locale": {
             "description": "A locale of the site, as describe_site lists it.",
@@ -8037,6 +8315,155 @@
           "indexing": {
             "enum": ["index", "noindex"],
             "type": "string"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "nodes": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "depth": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "external": {
+                          "type": "boolean"
+                        },
+                        "href": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "image": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alt": {
+                              "type": "string"
+                            },
+                            "height": {
+                              "type": ["number", "null"]
+                            },
+                            "src": {
+                              "type": "string"
+                            },
+                            "srcset": {
+                              "type": ["string", "null"]
+                            },
+                            "width": {
+                              "type": ["number", "null"]
+                            }
+                          },
+                          "required": ["src", "alt"],
+                          "type": "object"
+                        },
+                        "kind": {
+                          "description": "stack, grid, heading, text, image, link, button, spacer or slot.",
+                          "type": "string"
+                        },
+                        "props": {
+                          "additionalProperties": {
+                            "type": ["string", "number"]
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "slot": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "html": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": ["string", "null"]
+                            },
+                            "nodes": {
+                              "anyOf": [
+                                {
+                                  "items": false,
+                                  "maxItems": 2,
+                                  "minItems": 2,
+                                  "prefixItems": [
+                                    {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    }
+                                  ],
+                                  "type": "array"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "section": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["name", "section", "nodes"],
+                          "type": "object"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "depth", "kind", "props"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "recipe": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "tags": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "unresolved": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "node": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "enum": ["missing", "type", "unsafe", "long", "section", "ambiguous"],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["node", "reason"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": ["recipe", "revision", "nodes", "unresolved", "tags"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When layout was asked for: the recipe of the entry resolved for it, each node in order with its depth; the nodes whose bind finds nothing it may show are left out with their subtree, in unresolved."
           },
           "outcome": {
             "enum": ["ok", "not_found"],
@@ -8800,6 +9227,187 @@
       },
       "scopes": ["content:read"],
       "title": "Read an operation"
+    },
+    {
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of a recipe, such as landing: lowercase letters, digits and hyphens.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          }
+        },
+        "required": ["name"],
+        "type": "object"
+      },
+      "name": "get_recipe",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "defaultFor": {
+            "description": "With ok: the collections whose layout default it is.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "enum": ["ok", "not_found"],
+            "type": "string"
+          },
+          "recipe": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "additionalProperties": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "description": "The label in each locale: { \"en\": \"Landing page\" }.",
+                "propertyNames": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "nodes": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "bind": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "field": {
+                              "description": "A frontmatter field of the entry.",
+                              "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": ["field"],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "text": {
+                              "additionalProperties": {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "description": "Literal text in each locale, at most 200 characters: { \"en\": \"Start now\" }.",
+                              "propertyNames": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "type": "object"
+                            }
+                          },
+                          "required": ["text"],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["url"],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "body": {
+                              "const": true,
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["body"],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "section": {
+                              "description": "The heading of a section of the body, as written.",
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": ["section"],
+                          "type": "object"
+                        }
+                      ],
+                      "description": "What the node shows: { field } a frontmatter field, { text } literal text per locale, { url } a fixed link, { body: true } the whole body, { section } one section of the body by its heading."
+                    },
+                    "depth": {
+                      "maximum": 5,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "id": {
+                      "description": "The id of a node of a recipe (rcn_…), as get_recipe answers it.",
+                      "pattern": "^rcn_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "stack",
+                        "grid",
+                        "heading",
+                        "text",
+                        "image",
+                        "link",
+                        "button",
+                        "spacer",
+                        "slot"
+                      ],
+                      "type": "string"
+                    },
+                    "props": {
+                      "additionalProperties": {},
+                      "default": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": ["id", "depth", "kind", "props"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "revision": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": ["revision", "label", "nodes"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "Get a recipe"
     },
     {
       "effect": "read",
@@ -9726,6 +10334,7 @@
                           "entries:write",
                           "changesets:write",
                           "menus:manage",
+                          "layouts:manage",
                           "media:write",
                           "versions:manage",
                           "analytics:manage",
@@ -10242,6 +10851,14 @@
                 "required": ["webhooks", "indexNow"],
                 "type": "object"
               },
+              "layouts": {
+                "additionalProperties": {},
+                "description": "The recipe of each collection, by its name: set_layout changes it in a ChangeSet.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "localeFallbacks": {
                 "additionalProperties": {
                   "items": {
@@ -10336,6 +10953,15 @@
               "menus": {
                 "additionalProperties": {},
                 "description": "The menus of the site, by name: set_menu and delete_menu change them in a ChangeSet.",
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "recipes": {
+                "additionalProperties": {},
+                "description": "The recipes of the site, by name: set_recipe and delete_recipe change them in a ChangeSet.",
                 "propertyNames": {
                   "pattern": "^[a-z][a-z0-9-]{0,62}$",
                   "type": "string"
@@ -20536,6 +21162,133 @@
             "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
           },
+          "collection": {
+            "description": "The collection, as describe_site names it.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "description": "The name of a recipe, such as landing: lowercase letters, digits and hyphens.",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recipe of an entry that names none."
+          },
+          "field": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The frontmatter field whose value names the recipe of an entry."
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision of its layout describe_site gave; 0 for none.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": ["changeset", "collection", "revision", "default", "field"],
+        "type": "object"
+      },
+      "name": "set_layout",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "currentRevision": {
+            "description": "With conflict: the revision to read.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": ["recorded", "unchanged", "invalid", "conflict"],
+            "type": "string"
+          },
+          "problems": {
+            "description": "With invalid: every problem, with its fix.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "fix": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "path": {
+                  "description": "Where, from the root: sites.<key>.collections.<name>.schema.",
+                  "type": "string"
+                }
+              },
+              "required": ["path", "message", "fix"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision of the layout the ChangeSet holds now; none once taken away.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["layouts:manage"],
+      "title": "Set the layout of a collection"
+    },
+    {
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
           "idempotencyKey": {
             "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
             "maxLength": 128,
@@ -20724,6 +21477,238 @@
       },
       "scopes": ["menus:manage"],
       "title": "Set a menu"
+    },
+    {
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "label": {
+            "additionalProperties": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "description": "The label in each locale: { \"en\": \"Landing page\" }.",
+            "propertyNames": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "name": {
+            "description": "The name of a recipe, such as landing: lowercase letters, digits and hyphens.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "bind": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "field": {
+                          "description": "A frontmatter field of the entry.",
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["field"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "text": {
+                          "additionalProperties": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "description": "Literal text in each locale, at most 200 characters: { \"en\": \"Start now\" }.",
+                          "propertyNames": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": ["text"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "url": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["url"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "body": {
+                          "const": true,
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["body"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "section": {
+                          "description": "The heading of a section of the body, as written.",
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["section"],
+                      "type": "object"
+                    }
+                  ],
+                  "description": "What the node shows: { field } a frontmatter field, { text } literal text per locale, { url } a fixed link, { body: true } the whole body, { section } one section of the body by its heading."
+                },
+                "depth": {
+                  "maximum": 5,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "id": {
+                  "description": "The id of a node of a recipe (rcn_…), as get_recipe answers it.",
+                  "pattern": "^rcn_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "stack",
+                    "grid",
+                    "heading",
+                    "text",
+                    "image",
+                    "link",
+                    "button",
+                    "spacer",
+                    "slot"
+                  ],
+                  "type": "string"
+                },
+                "props": {
+                  "additionalProperties": {
+                    "type": ["string", "number"]
+                  },
+                  "description": "Its tokens: { \"gap\": \"md\", \"tone\": \"muted\" }.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                }
+              },
+              "required": ["depth", "kind"],
+              "type": "object"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          },
+          "revision": {
+            "description": "The revision of the recipe you read with get_recipe; 0 for a new recipe.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": ["changeset", "name", "revision", "nodes"],
+        "type": "object"
+      },
+      "name": "set_recipe",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "currentRevision": {
+            "description": "With conflict: the revision to read.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": ["recorded", "unchanged", "invalid", "conflict"],
+            "type": "string"
+          },
+          "problems": {
+            "description": "With invalid: every problem, with its fix.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "fix": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "path": {
+                  "description": "Where, from the root: sites.<key>.collections.<name>.schema.",
+                  "type": "string"
+                }
+              },
+              "required": ["path", "message", "fix"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the ChangeSet holds now.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["layouts:manage"],
+      "title": "Set a recipe"
     },
     {
       "effect": "destructive",
@@ -23446,6 +24431,7 @@
                           "entries:write",
                           "changesets:write",
                           "menus:manage",
+                          "layouts:manage",
                           "media:write",
                           "versions:manage",
                           "analytics:manage",
@@ -23935,6 +24921,14 @@
                 },
                 "type": "object"
               },
+              "layouts": {
+                "additionalProperties": {},
+                "description": "The recipe of each collection, by its name: set_layout changes it in a ChangeSet.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "localeFallbacks": {
                 "additionalProperties": {
                   "items": {
@@ -24021,6 +25015,15 @@
               "menus": {
                 "additionalProperties": {},
                 "description": "The menus of the site, by name: set_menu and delete_menu change them in a ChangeSet.",
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "recipes": {
+                "additionalProperties": {},
+                "description": "The recipes of the site, by name: set_recipe and delete_recipe change them in a ChangeSet.",
                 "propertyNames": {
                   "pattern": "^[a-z][a-z0-9-]{0,62}$",
                   "type": "string"

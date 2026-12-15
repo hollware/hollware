@@ -26,6 +26,7 @@ const WRITER_TOOLS = [
   'create_draft',
   'delete_entry',
   'delete_menu',
+  'delete_recipe',
   'delete_section',
   'describe_site',
   'get_asset',
@@ -33,6 +34,7 @@ const WRITER_TOOLS = [
   'get_entry',
   'get_menu',
   'get_operation',
+  'get_recipe',
   'get_release',
   'get_review',
   'get_revision',
@@ -63,7 +65,9 @@ const WRITER_TOOLS = [
   'restore_revision',
   'revoke_grant',
   'search',
+  'set_layout',
   'set_menu',
+  'set_recipe',
   'update_asset',
   'update_draft',
   'update_fields',
@@ -140,6 +144,7 @@ const TOOLS = [
   },
   { name: 'delete_entry', title: 'Move an entry to the trash', annotations: DESTROY },
   { name: 'delete_menu', title: 'Delete a menu', annotations: DESTROY },
+  { name: 'delete_recipe', title: 'Delete a recipe', annotations: DESTROY },
   { name: 'delete_section', title: 'Delete a section', annotations: CHANGE },
   { name: 'delete_site', title: 'Put a site in the trash', annotations: DESTROY },
   { name: 'describe_site', title: 'Describe the site', annotations: READ },
@@ -159,6 +164,7 @@ const TOOLS = [
   { name: 'get_entry', title: 'Get an entry', annotations: READ },
   { name: 'get_menu', title: 'Get a menu', annotations: READ },
   { name: 'get_operation', title: 'Read an operation', annotations: READ },
+  { name: 'get_recipe', title: 'Get a recipe', annotations: READ },
   { name: 'get_release', title: 'Read a release', annotations: READ },
   { name: 'get_review', title: 'Read a review', annotations: READ },
   { name: 'get_revision', title: 'Get a revision of an entry', annotations: READ },
@@ -207,7 +213,9 @@ const TOOLS = [
     title: 'Point an alias at a version of the content',
     annotations: DESTROY,
   },
+  { name: 'set_layout', title: 'Set the layout of a collection', annotations: CHANGE },
   { name: 'set_menu', title: 'Set a menu', annotations: CHANGE },
+  { name: 'set_recipe', title: 'Set a recipe', annotations: CHANGE },
   { name: 'unpublish', title: 'Unpublish an entry', annotations: DESTROY },
   { name: 'update_asset', title: 'Change the alt of an image', annotations: CHANGE },
   { name: 'update_content_version', title: 'Change a version of the content', annotations: CHANGE },
@@ -273,6 +281,10 @@ const OUTCOMES: Record<string, string[]> = {
   set_menu: ['recorded', 'unchanged', 'invalid', 'conflict'],
   delete_menu: ['recorded', 'not_found', 'conflict'],
   get_menu: ['ok', 'not_found'],
+  set_recipe: ['recorded', 'unchanged', 'invalid', 'conflict'],
+  delete_recipe: ['recorded', 'not_found', 'conflict', 'blocked'],
+  get_recipe: ['ok', 'not_found'],
+  set_layout: ['recorded', 'unchanged', 'invalid', 'conflict'],
   get_analytics: ['connected', 'not_connected'],
   create_draft: ['saved', 'refused', 'in_trash'],
   create_site: ['created', 'taken', 'invalid'],
@@ -521,7 +533,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(77)
+      expect(whole).toHaveLength(81)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -575,9 +587,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(154)
+    expect(converters).toHaveLength(162)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 154 }, () => 1),
+      Array.from({ length: 162 }, () => 1),
     )
   })
 })
@@ -603,6 +615,7 @@ describe('the tool table', () => {
       'delete_content_version',
       'delete_entry',
       'delete_menu',
+      'delete_recipe',
       'delete_section',
       'delete_site',
       'describe_site',
@@ -614,6 +627,7 @@ describe('the tool table', () => {
       'get_entry',
       'get_menu',
       'get_operation',
+      'get_recipe',
       'get_release',
       'get_review',
       'get_revision',
@@ -654,7 +668,9 @@ describe('the tool table', () => {
       'search',
       'set_collection',
       'set_content_version_alias',
+      'set_layout',
       'set_menu',
+      'set_recipe',
       'unpublish',
       'update_asset',
       'update_content_version',

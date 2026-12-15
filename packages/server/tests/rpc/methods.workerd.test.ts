@@ -126,6 +126,7 @@ describe('the options of a call', () => {
       fields: ['title'],
       sections: ['sec_0000000000000001'],
       outline: true,
+      layout: false,
       fallback: false,
     })
 
@@ -139,6 +140,7 @@ describe('the options of a call', () => {
         related: false,
         references: false,
         outline: false,
+        layout: false,
       },
       {
         collection: 'blog',
@@ -149,6 +151,7 @@ describe('the options of a call', () => {
         related: false,
         references: false,
         outline: false,
+        layout: false,
       },
       {
         collection: 'blog',
@@ -159,6 +162,7 @@ describe('the options of a call', () => {
         related: false,
         references: false,
         outline: false,
+        layout: false,
       },
       {
         collection: 'blog',
@@ -171,6 +175,7 @@ describe('the options of a call', () => {
         fields: ['title'],
         sections: ['sec_0000000000000001'],
         outline: true,
+        layout: false,
         fallback: false,
       },
     ])
@@ -233,7 +238,8 @@ describe('the options of a call', () => {
     {
       method: 'getEntry',
       unknown: 'format',
-      allowed: 'contentVersion, formats, related, references, fields, sections, outline, fallback',
+      allowed:
+        'contentVersion, formats, related, references, fields, sections, outline, layout, fallback',
       call: (rpc: HollwareRpc) =>
         rpc.getEntry(SITE_KEY, 'blog', 'hello-world', 'en', JSON.parse('{"format":["html"]}')),
     },

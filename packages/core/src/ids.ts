@@ -34,6 +34,7 @@ export const ID_PREFIXES = {
   productionChange: 'pch',
   publication: 'pub',
   purge: 'prg',
+  recipeNode: 'rcn',
   redirect: 'rdr',
   release: 'rel',
   revision: 'rev',

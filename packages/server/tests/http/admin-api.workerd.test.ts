@@ -45,6 +45,7 @@ describe("the admin's own routes", () => {
         'entries:write',
         'changesets:write',
         'menus:manage',
+        'layouts:manage',
         'media:write',
       ],
       sites: [{ site: SITE_KEY, role: 'author' }],

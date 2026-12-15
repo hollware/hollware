@@ -18,6 +18,7 @@ import { sortKeyOf } from './draft.ts'
 import { eventFor } from './event.ts'
 import { plannedPaths } from './move-plan.ts'
 import { brokenMenuLinks } from './menus.ts'
+import { unknownLayoutsOf } from './changeset-review.ts'
 import { definitionWrite, mirrored, withDeletions } from './promotion.ts'
 import { descendantsSnapshot, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -196,6 +197,8 @@ async function prepare(
   }
   const menuLinks = await brokenMenuLinks(context, input.id, generation.definition)
   if (menuLinks.length > 0) return { answer: { outcome: 'blocked', changeset, menuLinks } }
+  const layout = await unknownLayoutsOf(context, input.id, generation.definition)
+  if (layout !== null) return { answer: { outcome: 'blocked', changeset, ...layout } }
   const last = await context.store.lastChangesetDecision(site, input.id)
   const approval = approvalOf(last, generation)
   if (last === null || approval === null) return { answer: { outcome: 'not_approved', changeset } }

@@ -7,6 +7,21 @@ import { generationOf, reviewedOf } from './changesets.ts'
 import { notOpen } from './changeset-open.ts'
 import { brokenMenuLinks } from './menus.ts'
 import type { OperationContext } from './types.ts'
+import type { HeldDefinition } from '../ports.ts'
+import { refusalVerdict } from './answers.ts'
+
+export async function unknownLayoutsOf(
+  context: OperationContext,
+  changeset: string,
+  held: HeldDefinition,
+) {
+  if (!held.changes.some(({ path: [root] }) => root === 'recipes' || root === 'layouts')) {
+    return null
+  }
+  const found = await (await import('./recipes.ts')).unknownLayouts(context, changeset, held)
+  if (found === null) return null
+  return { failedEntry: found.failedEntry, verdict: refusalVerdict('publish', [found.violation]) }
+}
 
 async function failingItem(
   context: OperationContext,
@@ -44,6 +59,8 @@ export async function requestChangesetReview(context: OperationContext, id: stri
   }
   const menuLinks = await brokenMenuLinks(context, id, generation.definition)
   if (menuLinks.length > 0) return { outcome: 'blocked' as const, menuLinks }
+  const layout = await unknownLayoutsOf(context, id, generation.definition)
+  if (layout !== null) return { outcome: 'blocked' as const, ...layout }
   const asked = await context.store.requestChangesetReview(context.site.key, {
     changeset: id,
     generation: generation.changeset.generation,

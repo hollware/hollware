@@ -17,7 +17,7 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the seventy-six operations, sorted by name, as tools/list shows them', () => {
+  it('are the eighty operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
@@ -36,6 +36,7 @@ describe('operation specs', () => {
       'delete_content_version',
       'delete_entry',
       'delete_menu',
+      'delete_recipe',
       'delete_section',
       'delete_site',
       'describe_site',
@@ -47,6 +48,7 @@ describe('operation specs', () => {
       'get_entry',
       'get_menu',
       'get_operation',
+      'get_recipe',
       'get_release',
       'get_review',
       'get_revision',
@@ -87,7 +89,9 @@ describe('operation specs', () => {
       'search',
       'set_collection',
       'set_content_version_alias',
+      'set_layout',
       'set_menu',
+      'set_recipe',
       'unpublish',
       'update_asset',
       'update_content_version',
@@ -264,6 +268,30 @@ describe('operation specs', () => {
       set_menu: {
         effect: 'write',
         scopes: ['menus:manage'],
+        outcomes: ['recorded', 'unchanged', 'invalid', 'conflict'],
+        errors: ['invalid', 'conflict'],
+      },
+      set_recipe: {
+        effect: 'write',
+        scopes: ['layouts:manage'],
+        outcomes: ['recorded', 'unchanged', 'invalid', 'conflict'],
+        errors: ['invalid', 'conflict'],
+      },
+      delete_recipe: {
+        effect: 'destructive',
+        scopes: ['layouts:manage'],
+        outcomes: ['recorded', 'not_found', 'conflict', 'blocked'],
+        errors: ['not_found', 'conflict', 'blocked'],
+      },
+      get_recipe: {
+        effect: 'read',
+        scopes: ['content:read'],
+        outcomes: ['ok', 'not_found'],
+        errors: ['not_found'],
+      },
+      set_layout: {
+        effect: 'write',
+        scopes: ['layouts:manage'],
         outcomes: ['recorded', 'unchanged', 'invalid', 'conflict'],
         errors: ['invalid', 'conflict'],
       },
@@ -633,7 +661,7 @@ describe('operation specs', () => {
         operation.effect !== 'read',
       ]),
     )
-    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(49)
+    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(52)
   })
 
   it('take an idempotencyKey of 1 to 128 characters', () => {
@@ -694,6 +722,7 @@ describe('operation specs', () => {
         related: false,
         references: false,
         outline: false,
+        layout: false,
       },
     )
     const misspelled = updateDraft.input.safeParse({

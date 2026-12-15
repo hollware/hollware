@@ -53,6 +53,8 @@ export const SITE: ResolvedSite = {
   localeFallbacks: new Map(),
   families: new Map(),
   menus: {},
+  recipes: {},
+  layouts: {},
 }
 
 const unused = (): never => {
@@ -73,6 +75,7 @@ export const STORE: ContentStore = {
   alternatesOf: unused,
   linkedPages: unused,
   menuTargets: unused,
+  layoutNames: unused,
   assetUsages: unused,
   findSummaries: unused,
   referrers: unused,
@@ -1198,6 +1201,36 @@ export const CANNED: Canned = {
     },
     not_found: { outcome: 'not_found' },
   },
+  set_recipe: {
+    recorded: { outcome: 'recorded', revision: 1 },
+    unchanged: { outcome: 'unchanged', revision: 1 },
+    invalid: { outcome: 'invalid', problems: [] },
+    conflict: { outcome: 'conflict', currentRevision: 2 },
+  },
+  delete_recipe: {
+    recorded: { outcome: 'recorded' },
+    not_found: { outcome: 'not_found' },
+    conflict: { outcome: 'conflict', currentRevision: 2 },
+    blocked: { outcome: 'blocked', usedBy: { collections: ['pages'], entries: [] } },
+  },
+  get_recipe: {
+    ok: {
+      outcome: 'ok',
+      recipe: {
+        revision: 1,
+        label: {},
+        nodes: [{ id: 'rcn_01JAB3XQ8ZK4M6N2P5R7S9T0VW', depth: 0, kind: 'slot', props: {} }],
+      },
+      defaultFor: [],
+    },
+    not_found: { outcome: 'not_found' },
+  },
+  set_layout: {
+    recorded: { outcome: 'recorded', revision: 1 },
+    unchanged: { outcome: 'unchanged', revision: 1 },
+    invalid: { outcome: 'invalid', problems: [] },
+    conflict: { outcome: 'conflict', currentRevision: 2 },
+  },
 }
 
 export function cannedOutput(tool: OperationName, outcome: string): unknown {
@@ -1270,6 +1303,21 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     set_menu: { changeset: CHANGESET_ID, name: 'main', revision: 0, items: [] },
     delete_menu: { changeset: CHANGESET_ID, name: 'main', revision: 1 },
     get_menu: { name: 'main' },
+    set_recipe: {
+      changeset: CHANGESET_ID,
+      name: 'landing',
+      revision: 0,
+      nodes: [{ depth: 0, kind: 'slot', bind: { body: true } }],
+    },
+    delete_recipe: { changeset: CHANGESET_ID, name: 'landing', revision: 1 },
+    get_recipe: { name: 'landing' },
+    set_layout: {
+      changeset: CHANGESET_ID,
+      collection: 'blog',
+      revision: 0,
+      default: 'landing',
+      field: null,
+    },
     list_changesets: {},
     abandon_changeset: { id: CHANGESET_ID },
     rebase_changeset: { id: CHANGESET_ID },
@@ -1715,6 +1763,25 @@ export function fakeHandlers(
     get_menu: record(
       'get_menu',
       overrides.get_menu ?? (async () => pick(CANNED.get_menu, outcomes.get_menu ?? 'ok')),
+    ),
+    set_recipe: record(
+      'set_recipe',
+      overrides.set_recipe ??
+        (async () => pick(CANNED.set_recipe, outcomes.set_recipe ?? 'recorded')),
+    ),
+    delete_recipe: record(
+      'delete_recipe',
+      overrides.delete_recipe ??
+        (async () => pick(CANNED.delete_recipe, outcomes.delete_recipe ?? 'recorded')),
+    ),
+    get_recipe: record(
+      'get_recipe',
+      overrides.get_recipe ?? (async () => pick(CANNED.get_recipe, outcomes.get_recipe ?? 'ok')),
+    ),
+    set_layout: record(
+      'set_layout',
+      overrides.set_layout ??
+        (async () => pick(CANNED.set_layout, outcomes.set_layout ?? 'recorded')),
     ),
   }
   return { handlers, seen }

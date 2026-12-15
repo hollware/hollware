@@ -231,6 +231,7 @@ describe('the metadata of the OAuth server', () => {
         'entries:write',
         'changesets:write',
         'menus:manage',
+        'layouts:manage',
         'media:write',
         'versions:manage',
         'analytics:manage',
@@ -282,7 +283,7 @@ describe('the authorization endpoint', () => {
 
     expect(offered).toEqual(['content:read', 'content:write'])
     expect(html).toContain(
-      'Write drafts, changesets, menus and media <code>content:write</code>, which holds <code>review:comment</code> <code>entries:write</code> <code>changesets:write</code> <code>menus:manage</code> <code>media:write</code></label>',
+      'Write drafts, changesets, menus, layouts and media <code>content:write</code>, which holds <code>review:comment</code> <code>entries:write</code> <code>changesets:write</code> <code>menus:manage</code> <code>layouts:manage</code> <code>media:write</code></label>',
     )
     expect(html).toContain('This app registered itself: its name is not verified.')
     expect(html).toContain('Access goes to <strong>agent.example.com</strong>')
@@ -430,6 +431,7 @@ describe('an access token', () => {
         'entries:write',
         'changesets:write',
         'menus:manage',
+        'layouts:manage',
         'media:write',
       ],
     })
@@ -457,6 +459,7 @@ describe('an access token', () => {
         'entries:write',
         'changesets:write',
         'menus:manage',
+        'layouts:manage',
         'media:write',
       ],
     })

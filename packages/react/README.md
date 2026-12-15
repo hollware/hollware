@@ -82,19 +82,20 @@ return answer ? <HollwareContent entry={answer.entry} components={{ Callout }} /
 
 ## The server helpers
 
-| What                                        | Does                                                                                              |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `createHollware({ site, reader })`          | The read side of a site. `reader` is a service binding, or a function that gives it               |
-| `createHollware({ site, url, token })`      | The same over HTTP, with a read token (`hollware token create --read`)                            |
-| `getEntry(collection, locale, slug, opts?)` | `{ entry, preview }`, or `undefined` when there is none                                           |
-| `listEntries(collection, opts?)`            | `{ entries, nextCursor }` of published entries, newest first (`locale`, `tag`, `limit`, `cursor`) |
-| `getTranslations(collection, group)`        | The `{ locale, slug }` of each entry of a translation group                                       |
-| `hollwareBinding(env.HOLLWARE)`             | The service binding as a reader, with a clear error when it is missing                            |
-| `forRequest(request)`                       | The same reads, in the preview the request is in, or published                                    |
-| `changesetPreviewResponse(request, opts)`   | The answer to a preview link: a page that POSTs it, then a `303` with the session, or `null`      |
-| `previewHeaders(request, error?)`           | `private, no-store` for a visitor in a preview, and the `Set-Cookie` that ends a refused one      |
-| `<HollwareContent entry components />`      | Renders the entry's document on the server and hydrates it in the browser                         |
-| `<HollwareOutline sections href />`         | The table of contents of an entry: a link to each section with a heading                          |
+| What                                        | Does                                                                                                 |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `createHollware({ site, reader })`          | The read side of a site. `reader` is a service binding, or a function that gives it                  |
+| `createHollware({ site, url, token })`      | The same over HTTP, with a read token (`hollware token create --read`)                               |
+| `getEntry(collection, locale, slug, opts?)` | `{ entry, preview }`, or `undefined` when there is none                                              |
+| `listEntries(collection, opts?)`            | `{ entries, nextCursor }` of published entries, newest first (`locale`, `tag`, `limit`, `cursor`)    |
+| `getTranslations(collection, group)`        | The `{ locale, slug }` of each entry of a translation group                                          |
+| `hollwareBinding(env.HOLLWARE)`             | The service binding as a reader, with a clear error when it is missing                               |
+| `forRequest(request)`                       | The same reads, in the preview the request is in, or published                                       |
+| `changesetPreviewResponse(request, opts)`   | The answer to a preview link: a page that POSTs it, then a `303` with the session, or `null`         |
+| `previewHeaders(request, error?)`           | `private, no-store` for a visitor in a preview, and the `Set-Cookie` that ends a refused one         |
+| `<HollwareContent entry components />`      | Renders the entry's document on the server and hydrates it in the browser                            |
+| `<HollwareLayout entry layout slots />`     | Renders the layout of an entry read with `layout`: `data-hw-*` elements, its slots from the document |
+| `<HollwareOutline sections href />`         | The table of contents of an entry: a link to each section with a heading                             |
 
 An entry is what a reader sees: its frontmatter, tags, dates and Comark `document`. Its verdict, its
 revision and its last publication stay on the server, because a framework that renders on the server

@@ -473,6 +473,19 @@ export interface MenuTargetsQuery {
   readonly links: readonly { readonly entry: string; readonly collection: string }[]
 }
 
+/** The entries of some collections whose layout field names a recipe: `named` it, or one not in `except`. */
+export type LayoutNamesQuery = {
+  readonly collections: readonly string[]
+  readonly field: string
+  readonly limit: number
+} & ({ readonly named: string } | { readonly except: readonly string[] })
+
+export interface LayoutNameRow {
+  readonly id: string
+  readonly collection: string
+  readonly recipe: string
+}
+
 /** The uses of an asset to list: in one locale or all, a page after `after`. */
 export interface AssetUsagesQuery {
   readonly assetId: string
@@ -1244,6 +1257,8 @@ export interface ContentStore {
    * in the linked entry's locale, the same translation group in another.
    */
   menuTargets(site: string, query: MenuTargetsQuery, view: View): Promise<readonly MenuTargetRow[]>
+  /** The entries a view publishes whose layout field names a recipe, as the query asks. */
+  layoutNames(site: string, query: LayoutNamesQuery, view: View): Promise<readonly LayoutNameRow[]>
   /** The uses of an asset of the site, or `null` when the site has no such asset. */
   assetUsages(site: string, query: AssetUsagesQuery): Promise<AssetUsages | null>
   /** The published pages of `pages` that `collection` has too, by page key and locale, with its path. */

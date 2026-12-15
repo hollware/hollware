@@ -854,6 +854,62 @@ const STRANGER: {
       run(spec('get_menu'), { name: 'main', changeset: theirs }, pair.ports.caller),
     ).rejects.toThrow(`The ChangeSet ${theirs} is not open in this site.`)
   },
+  set_recipe: async (pair) => {
+    const theirs = await theirChangeset(pair)
+
+    await unchangedThere(pair, async () => {
+      await expect(
+        run(
+          spec('set_recipe'),
+          { changeset: theirs, name: 'landing', revision: 0, nodes: [{ depth: 0, kind: 'slot' }] },
+          pair.ports.caller,
+        ),
+      ).rejects.toThrow(`The ChangeSet ${theirs} is not open in this site.`)
+    })
+  },
+  delete_recipe: async (pair) => {
+    const theirs = await theirChangeset(pair)
+    await run(
+      spec('set_recipe'),
+      { changeset: theirs, name: 'landing', revision: 0, nodes: [{ depth: 0, kind: 'slot' }] },
+      pair.ports.other,
+    )
+
+    await unchangedThere(pair, async () => {
+      await expect(
+        run(
+          spec('delete_recipe'),
+          { changeset: theirs, name: 'landing', revision: 1 },
+          pair.ports.caller,
+        ),
+      ).rejects.toThrow(`The ChangeSet ${theirs} is not open in this site.`)
+    })
+  },
+  get_recipe: async (pair) => {
+    const theirs = await theirChangeset(pair)
+    await run(
+      spec('set_recipe'),
+      { changeset: theirs, name: 'landing', revision: 0, nodes: [{ depth: 0, kind: 'slot' }] },
+      pair.ports.other,
+    )
+
+    await expect(
+      run(spec('get_recipe'), { name: 'landing', changeset: theirs }, pair.ports.caller),
+    ).rejects.toThrow(`The ChangeSet ${theirs} is not open in this site.`)
+  },
+  set_layout: async (pair) => {
+    const theirs = await theirChangeset(pair)
+
+    await unchangedThere(pair, async () => {
+      await expect(
+        run(
+          spec('set_layout'),
+          { changeset: theirs, collection: 'blog', revision: 0, default: null, field: null },
+          pair.ports.caller,
+        ),
+      ).rejects.toThrow(`The ChangeSet ${theirs} is not open in this site.`)
+    })
+  },
   get_changeset: async (pair) => {
     const theirs = await theirChangeset(pair)
 

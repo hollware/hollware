@@ -222,7 +222,7 @@ describe('the admin', () => {
       redirectUri: `${PUBLIC_URL}/admin/callback`,
       resource: `${PUBLIC_URL}/v1`,
       scope:
-        'content:read content:write content:publish schema:admin site:owner review:read review:comment entries:write changesets:write menus:manage media:write versions:manage analytics:manage webhooks:manage',
+        'content:read content:write content:publish schema:admin site:owner review:read review:comment entries:write changesets:write menus:manage layouts:manage media:write versions:manage analytics:manage webhooks:manage',
     })
     expect(second.clientId).toBe(first.clientId)
   })

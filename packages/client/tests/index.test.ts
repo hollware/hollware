@@ -105,10 +105,14 @@ it('sends the fields, the sections and the outline of an entry in the url', asyn
     sections: ['sec_a', 'sec_b'],
   })
   await reader.getEntry('site', 'blog', 'hello', 'en', { outline: true })
+  await reader.getEntry('site', 'blog', 'hello', 'en', { layout: true })
+  await reader.getEntry('site', 'blog', 'hello', 'en', { layout: false })
 
   expect(sent.map((request) => request.url)).toEqual([
     'https://cms.test/v1/blog/en/hello?fields=title%2Cdate&sections=sec_a%2Csec_b',
     'https://cms.test/v1/blog/en/hello?outline=true',
+    'https://cms.test/v1/blog/en/hello?layout=true',
+    'https://cms.test/v1/blog/en/hello',
   ])
 })
 

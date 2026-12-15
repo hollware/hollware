@@ -91,3 +91,8 @@ a Cloudflare service binding instead. See the README of `@hollware/react` for `l
 was written, with `@comark/vue`. `components` maps the names of the components in the entry
 (`::callout` is `callout`) to your own Vue components; an element with no mapping renders as the
 plain tag. The page needs no Markdown parser: the document is already parsed.
+
+`<HollwareLayout :entry :layout :components>` renders `answer.layout` of an entry read with
+`{ layout: true, formats: ['document'] }`: its recipe's nodes as elements with `data-hw` and
+`data-hw-*` attributes your CSS styles, each slot as its part of the document, and a slot the site
+fills as the Vue slot of its name.

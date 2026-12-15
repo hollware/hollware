@@ -21,6 +21,7 @@ describe('scopes', () => {
       'entries:write',
       'changesets:write',
       'menus:manage',
+      'layouts:manage',
       'media:write',
       'versions:manage',
       'analytics:manage',
@@ -41,13 +42,14 @@ describe('scopes', () => {
     expect(withImplied(['review:comment'])).toEqual(['review:comment'])
   })
 
-  it('writes entries, changesets, menus and media with content:write, and manages versions, analytics and webhooks with schema:admin, as tokens before the fine scopes did', () => {
+  it('writes entries, changesets, menus, layouts and media with content:write, and manages versions, analytics and webhooks with schema:admin, as tokens before the fine scopes did', () => {
     expect(withImplied(['content:write'])).toEqual([
       'content:write',
       'review:comment',
       'entries:write',
       'changesets:write',
       'menus:manage',
+      'layouts:manage',
       'media:write',
     ])
     expect(withImplied(['schema:admin'])).toEqual([
@@ -68,6 +70,7 @@ describe('scopes', () => {
       'entries:write',
       'changesets:write',
       'menus:manage',
+      'layouts:manage',
       'media:write',
     ])
     expect(AGENT_DEFAULT_SCOPES).toEqual(['content:read', 'review:read', 'review:comment'])

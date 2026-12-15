@@ -1302,7 +1302,7 @@ test('the owner reviews a ChangeSet an agent wrote, approves it with their passk
   const write = owner.getByRole('checkbox', { name: 'content:write', exact: true })
   const menus = owner.getByRole('checkbox', { name: 'menus:manage', exact: true })
   await expect(grants).toHaveText(
-    'What it may do: content:read, content:write, review:read, review:comment, entries:write, changesets:write, menus:manage, media:write',
+    'What it may do: content:read, content:write, review:read, review:comment, entries:write, changesets:write, menus:manage, layouts:manage, media:write',
   )
   await owner.getByText('One primitive only').click()
   await menus.check()

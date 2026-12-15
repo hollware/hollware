@@ -9,6 +9,26 @@ export type SiteDescription = z.output<typeof siteDescription>
 
 const NO_BUILT_IN: readonly ContractDescription[] = []
 
+function layoutsOf(
+  layouts: Readonly<Record<string, unknown>>,
+): NonNullable<SiteDescription['layouts']> {
+  return Object.fromEntries(
+    Object.entries(layouts).map(([collection, raw]) => {
+      const revision: unknown = Reflect.get(Object(raw), 'revision')
+      const named: unknown = Reflect.get(Object(raw), 'default')
+      const field: unknown = Reflect.get(Object(raw), 'field')
+      return [
+        collection,
+        {
+          revision: typeof revision === 'number' ? revision : 0,
+          default: typeof named === 'string' ? named : null,
+          field: typeof field === 'string' ? field : null,
+        },
+      ]
+    }),
+  )
+}
+
 function describeCollection(
   collection: ResolvedCollection,
 ): SiteDescription['collections'][number] {
@@ -100,6 +120,8 @@ export function describeResolvedSite(
         describeCollection(collection),
       ),
       menus: Object.keys(site.menus),
+      ...(Object.keys(site.recipes).length === 0 ? {} : { recipes: Object.keys(site.recipes) }),
+      ...(Object.keys(site.layouts).length === 0 ? {} : { layouts: layoutsOf(site.layouts) }),
     })
     bySite.set(builtIn, description)
   }

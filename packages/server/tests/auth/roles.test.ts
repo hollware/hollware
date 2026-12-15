@@ -13,7 +13,13 @@ import {
 describe('ROLE_SCOPES', () => {
   it('gives the owner every scope, an admin all but site:owner, an editor the content, an author all but publishing and a reviewer reading and comments', () => {
     expect(ROLES).toEqual(['owner', 'admin', 'editor', 'author', 'reviewer'])
-    const writes = ['entries:write', 'changesets:write', 'menus:manage', 'media:write']
+    const writes = [
+      'entries:write',
+      'changesets:write',
+      'menus:manage',
+      'layouts:manage',
+      'media:write',
+    ]
     const administers = ['versions:manage', 'analytics:manage', 'webhooks:manage']
     expect(ROLE_SCOPES).toEqual({
       owner: [
@@ -84,6 +90,7 @@ describe('effectiveScopes', () => {
       'entries:write',
       'changesets:write',
       'menus:manage',
+      'layouts:manage',
       'media:write',
     ])
     expect(effectiveScopes('owner', ['content:read'])).toEqual(['content:read', 'review:read'])
@@ -114,6 +121,7 @@ describe('effectiveScopes', () => {
       'entries:write',
       'changesets:write',
       'menus:manage',
+      'layouts:manage',
       'media:write',
     ])
     expect(effectiveScopes('author', [...SCOPES])).toEqual([
@@ -124,6 +132,7 @@ describe('effectiveScopes', () => {
       'entries:write',
       'changesets:write',
       'menus:manage',
+      'layouts:manage',
       'media:write',
     ])
   })

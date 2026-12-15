@@ -115,6 +115,10 @@ export interface SiteDefinition {
   readonly contentVersions?: Readonly<Record<string, ContentVersionsDefinition>>
   /** The menus of the site, by name, written over MCP, never in the config. */
   readonly menus?: Readonly<Record<string, unknown>>
+  /** The recipes of the site, by name, written over MCP, never in the config. */
+  readonly recipes?: Readonly<Record<string, unknown>>
+  /** The layout selection of each collection, written over MCP, never in the config. */
+  readonly layouts?: Readonly<Record<string, unknown>>
   /** Guidance for whoever writes anywhere in the site, in Markdown. */
   readonly styleGuide?: string
   /** The public origin of the site, such as `https://example.com`: entries' URLs start with it. */
@@ -399,6 +403,10 @@ export interface ResolvedSite {
   readonly families: ReadonlyMap<string, ResolvedFamily>
   /** The menus of the site, by name, as stored: `storedMenu` reads one. */
   readonly menus: Readonly<Record<string, unknown>>
+  /** The recipes of the site, by name, as stored: `storedRecipe` reads one. */
+  readonly recipes: Readonly<Record<string, unknown>>
+  /** The layout selection of each collection, as stored: `storedLayout` reads one. */
+  readonly layouts: Readonly<Record<string, unknown>>
 }
 
 /** An event an agent may hear. */

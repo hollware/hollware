@@ -27,6 +27,7 @@ describe('BUILT_IN_CONTRACT_IDS', () => {
       'disallowed-attribute',
       'unsafe-url',
       'asset-exists',
+      'layout-exists',
       'translation-pair',
       'internal-links-resolve',
       'images-have-alt',
@@ -64,6 +65,7 @@ describe('REFUSAL_CONTRACT_IDS', () => {
       'disallowed-attribute',
       'unsafe-url',
       'asset-exists',
+      'layout-exists',
       ...REFUSAL_CONTRACT_IDS,
     ])
   })
@@ -124,6 +126,13 @@ describe('describeBuiltInContracts', () => {
           'Every asset:ast_… reference of the frontmatter and the body names an asset of the site, as upload_asset answered it.',
       },
       {
+        id: 'layout-exists',
+        severity: 'error',
+        phases: BOTH,
+        description:
+          'The recipe the layout of the entry names is a recipe of the site, or of the ChangeSet it is written in, and binds only fields of its collection.',
+      },
+      {
         id: 'size-limit',
         severity: 'error',
         phases: BOTH,
@@ -178,7 +187,7 @@ describe('describeBuiltInContracts', () => {
   it('answers with a new list each time', () => {
     const first = describeBuiltInContracts()
     first.pop()
-    expect(describeBuiltInContracts()).toHaveLength(13)
+    expect(describeBuiltInContracts()).toHaveLength(14)
   })
 })
 

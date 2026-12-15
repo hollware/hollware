@@ -51,6 +51,7 @@ export {
   type HollwareMetadata,
 } from './content.ts'
 export { hollwareBinding, hollwarePreviewBinding } from '@hollware/client'
+export { layoutHtml, type LayoutHtmlOptions } from './layout.ts'
 export {
   hollwarePreview,
   refusePreview,

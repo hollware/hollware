@@ -4,6 +4,7 @@ import * as z from 'zod'
 import type { DescribedSchema } from '../../src/config/types.ts'
 import { COMPONENTS } from '../../src/contracts/components.ts'
 import { RAW_HTML } from '../../src/contracts/safety.ts'
+import { layoutViolation } from '../../src/recipes.ts'
 import {
   BUILT_IN_CONTRACT_IDS,
   REFUSAL_CONTRACT_IDS,
@@ -663,6 +664,7 @@ describe('every built-in contract', () => {
       ...verdict.errors,
       ...pair.errors,
       missingAssetViolation({ id: 'ast_0123456789abcdef0123456789', path: '/body' }),
+      layoutViolation('landing', 'layout'),
     ]
 
     const ids = new Set(violations.map((violation) => violation.contract))

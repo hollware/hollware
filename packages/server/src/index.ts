@@ -146,6 +146,11 @@ export interface EntryOptions {
   /** The sections of the body (id, heading, level, anchor and hash) and no body. */
   readonly outline?: boolean
   /**
+   * Also `layout`: the recipe of the entry with what each node binds, its slots as ranges of the
+   * document, and with `html` their HTML; `null` when its collection has no layout.
+   */
+  readonly layout?: boolean
+  /**
    * When the locale has no entry of the slug, the entry of the first locale it falls back to that
    * has one, with `fallbackFor`; `false` reads the locale alone. On by default.
    */

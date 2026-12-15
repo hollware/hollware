@@ -167,7 +167,9 @@ export async function run<Schema extends z.ZodType, Output>(
     resolved =
       typeof view === 'object' &&
       'changeset' in view &&
-      (served.families.size > 0 || method === 'getMenu')
+      (served.families.size > 0 ||
+        method === 'getMenu' ||
+        (method === 'getEntry' && Reflect.get(Object(input), 'layout') === true))
         ? await (
             await import('../ops/candidate.ts')
           ).candidateSite({ site: served, store }, view.changeset)
@@ -230,6 +232,7 @@ export function createRpc(
             'fields',
             'sections',
             'outline',
+            'layout',
             'fallback',
           ]),
         }),
