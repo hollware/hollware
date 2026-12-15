@@ -625,8 +625,14 @@ const grantCount = (unit: string) =>
 export const grantSummary = z.object({
   id: grantId,
   kind: z
-    .enum(['delegation', 'event'])
-    .describe('delegation: a person issued it; event: the delivery of an event made it.'),
+    .enum(['delegation', 'event', 'changeset_review'])
+    .describe(
+      'delegation: a person issued it; event: the delivery of an event made it; changeset_review: a person issued it to record evidence on one ChangeSet.',
+    ),
+  changeset: z
+    .string()
+    .optional()
+    .describe('With changeset_review: the ChangeSet it records evidence on.'),
   agent: z.string().describe('The name of the agent member it is for.'),
   agentId: z.string().describe('The user id of that agent member.'),
   issuedBy: z.string().nullable().describe('The person who issued it; null for an event grant.'),

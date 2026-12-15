@@ -28,6 +28,7 @@ export const OPERATION_AUDIT_ACTIONS = [
   'comment_review',
   'request_changes',
   'reject_review',
+  'record_evidence',
   'update_site',
   'set_collection',
   'enable_content_versions',
