@@ -6633,6 +6633,31 @@
                   "description": "Whether the site published another revision of it, or moved it, since the ChangeSet took it: rebase_changeset brings it up to date.",
                   "type": "boolean"
                 },
+                "translations": {
+                  "description": "For an entry of a translation group: its translations, as the ChangeSet would publish them, that translate it. One outdated once the ChangeSet goes live wants its translation brought up to date, in the ChangeSet or after: compare_translation with changeset says what changed.",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "entryId": {
+                        "description": "The id of an entry (ent_…), as the other operations return it.",
+                        "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                        "type": "string"
+                      },
+                      "locale": {
+                        "description": "A locale of the site, as describe_site lists it.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "outdated": {
+                        "description": "Whether a section or a field of the entry, as the ChangeSet would publish it, differs from the revision of it the translation was made from.",
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["entryId", "locale", "outdated"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
                 "verdict": {
                   "anyOf": [
                     {

@@ -1,7 +1,9 @@
+import { defineCollection, defineConfig, resolveConfig } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import * as z from 'zod'
 
-import { blogPost, warmUpComark } from './support.ts'
+import { agent, blogPost, contextFor, warmUpComark } from './support.ts'
 import { newWorld, publishPost, type World } from './world.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -134,5 +136,109 @@ describe('compare_translation', () => {
       translation: { id: source.id, locale: 'es', revision: expect.stringMatching(/^rev_/) },
     })
     expect(missing).toEqual({ outcome: 'not_found' })
+  })
+})
+
+describe('get_changeset', () => {
+  it('lists with each entry the translations of it, outdated once the ChangeSet goes live, until the ChangeSet brings them up to date', async () => {
+    const { world, source, translation } = await pair('changeset-translations')
+    await publishPost(world, translation)
+    const changeset = (await world.agent.createChangeset({ title: 'Source' })).changeset.id
+    await edit(world, source.id, 'Origen', body('Uno!', 'Dos'), { changeset })
+    const translationsOf = async () =>
+      Object.fromEntries(
+        ((await world.agent.getChangeset({ id: changeset })).items ?? []).map((item) => [
+          item.entry.locale,
+          item.translations,
+        ]),
+      )
+    const behind = await translationsOf()
+    const flagOf = async (changesetOf?: string) =>
+      (
+        await world.agent.getEntry({
+          collection: 'blog',
+          locale: 'en',
+          slug: 'source',
+          ...(changesetOf === undefined ? {} : { changeset: changesetOf }),
+        })
+      ).entry?.translationOutdated
+    const flags = [await flagOf(changeset), await flagOf()]
+    await edit(world, translation.id, 'Source', body('One!', 'Two'), {
+      changeset,
+      translatedFrom: { locale: 'es' },
+    })
+    const caughtUp = await translationsOf()
+    const whole = await world.agent.getChangeset({ id: changeset, item: source.id })
+
+    expect(behind).toEqual({
+      es: [{ entryId: translation.id, locale: 'en', outdated: true }],
+    })
+    expect(caughtUp).toEqual({
+      es: [{ entryId: translation.id, locale: 'en', outdated: false }],
+      en: [],
+    })
+    expect(whole.items?.[0]?.translations).toEqual(caughtUp['es'])
+    expect(flags).toEqual([true, false])
+    expect(await flagOf(changeset)).toBe(false)
+  })
+})
+
+describe('the translations get_changeset lists with an entry', () => {
+  it('are only the ones made from it, whatever locale they are in', async () => {
+    const world = await newWorld(env.DB, 'changeset-chain')
+    const site = resolveConfig(
+      defineConfig({
+        sites: {
+          [world.tenant.key]: {
+            locales: ['es', 'en', 'fr'],
+            defaultLocale: 'es',
+            collections: {
+              blog: defineCollection({
+                schema: z.looseObject({ title: z.string(), group: z.string() }),
+                routes: { es: '/blog/:slug/', en: '/en/blog/:slug/', fr: '/fr/blog/:slug/' },
+                translations: { groupBy: 'group' },
+              }),
+            },
+          },
+        },
+      }),
+    ).sites.get(world.tenant.key)
+    if (site === undefined) throw new Error('no site')
+    const writer = agent(contextFor({ ...world.tenant, site }, world.store, world.time))
+    const page = (title: string) =>
+      `---\ntitle: ${title}\ngroup: chain\n---\n\nWhat ${title} says.\n`
+    const create = async (locale: string, from?: string) => {
+      const created = await writer.createDraft({
+        collection: 'blog',
+        locale,
+        slug: `page-${locale}`,
+        markdown: page(locale),
+        ...(from === undefined ? {} : { translatedFrom: { locale: from } }),
+      })
+      if (created.entry === undefined) throw new Error(JSON.stringify(created))
+      return created.entry
+    }
+    const es = await create('es')
+    const en = await create('en')
+    const fr = await create('fr', 'en')
+    for (const entry of [es, en, fr]) await writer.publish({ id: entry.id, version: 1 })
+    const changeset = (await writer.createChangeset({ title: 'Chain' })).changeset.id
+    for (const entry of [es, en]) {
+      await writer.updateDraft({
+        id: entry.id,
+        version: 2,
+        markdown: page(`${entry.locale} again`),
+        changeset,
+      })
+    }
+
+    const items = (await writer.getChangeset({ id: changeset })).items ?? []
+
+    expect(Object.fromEntries(items.map((item) => [item.entry.locale, item.translations]))).toEqual(
+      {
+        es: [{ entryId: en.id, locale: 'en', outdated: true }],
+        en: [{ entryId: fr.id, locale: 'fr', outdated: true }],
+      },
+    )
   })
 })

@@ -2105,6 +2105,22 @@ export const getChangeset = defineOperation({
             .describe(
               'A change port_change carried here that waits: the revision it came from and the units that keep it from merging. resolve_item settles them; until then the ChangeSet is neither reviewed nor activated.',
             ),
+          translations: z
+            .array(
+              z.object({
+                entryId,
+                locale,
+                outdated: z
+                  .boolean()
+                  .describe(
+                    'Whether a section or a field of the entry, as the ChangeSet would publish it, differs from the revision of it the translation was made from.',
+                  ),
+              }),
+            )
+            .optional()
+            .describe(
+              'For an entry of a translation group: its translations, as the ChangeSet would publish them, that translate it. One outdated once the ChangeSet goes live wants its translation brought up to date, in the ChangeSet or after: compare_translation with changeset says what changed.',
+            ),
           checks: z
             .object({
               errors: z.number().int().min(0),
