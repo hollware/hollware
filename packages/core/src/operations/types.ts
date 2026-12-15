@@ -43,6 +43,8 @@ export interface OperationSpec<
   readonly effect: Effect
   /** Every outcome of the output, and whether it is an error for the caller. */
   readonly outcomes: Readonly<Record<OutcomeOf<Output>, OutcomeInfo>>
+  /** Fields of the output answered once: its receipt keeps them out, so neither a replay nor get_operation answers them. */
+  readonly shownOnce?: readonly string[]
 }
 
 export function defineOperation<

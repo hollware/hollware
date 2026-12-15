@@ -58,7 +58,10 @@ function settlementOf(
   spec: Operation,
   output: unknown,
 ): Omit<SettledOperation, keyof OperationStamp> | null {
-  const result: Record<string, unknown> = Object(output)
+  const hidden = new Set<string>(spec.shownOnce ?? [])
+  const result: Record<string, unknown> = Object.fromEntries(
+    Object.entries(Object(output)).filter(([key]) => !hidden.has(key)),
+  )
   const outcome = String(result['outcome'])
   const info: OutcomeInfo | undefined = Reflect.get(spec.outcomes, outcome)
   if (info?.pending === true) return null

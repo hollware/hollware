@@ -11655,7 +11655,7 @@
             "type": "object"
           },
           "secret": {
-            "description": "With made: the secret, shown this once.",
+            "description": "With made: the secret, shown this once: a repeat with the same idempotencyKey and get_operation answer without it.",
             "type": "string"
           }
         },

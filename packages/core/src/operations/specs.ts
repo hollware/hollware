@@ -1442,7 +1442,12 @@ export const makeWebhookSecret = defineOperation({
   output: z.object({
     receipt: operationReceipt,
     outcome: z.enum(['made', 'not_found', 'unavailable']),
-    secret: z.string().optional().describe('With made: the secret, shown this once.'),
+    secret: z
+      .string()
+      .optional()
+      .describe(
+        'With made: the secret, shown this once: a repeat with the same idempotencyKey and get_operation answer without it.',
+      ),
   }),
   scopes: ['schema:admin'],
   effect: 'write',
@@ -1451,6 +1456,7 @@ export const makeWebhookSecret = defineOperation({
     not_found: { isError: true },
     unavailable: { isError: true },
   },
+  shownOnce: ['secret'],
 })
 
 const assetId = z

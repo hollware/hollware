@@ -2,6 +2,7 @@ import {
   collectionDefinitionData,
   createDraft,
   HollwareError,
+  OPERATIONS,
   newId,
   siteDefinitionData,
   type SiteDefinitionInput,
@@ -511,6 +512,30 @@ describe('make_webhook_secret', () => {
     expect(await unseal(MASTER, sealed ?? '', { site: key, name: 'webhook:site' })).toBe(
       'whsec_made',
     )
+  })
+
+  it('keeps the secret out of its receipt, which get_operation reads with content:read', async () => {
+    const { context } = await setUp()
+    const definition = siteDefinitionData.parse({
+      ...BLOG,
+      events: { webhooks: [{ name: 'site', url: 'https://example.com/_hollware/webhook' }] },
+    })
+    await handlers.update_site({ version: 1, definition, confirm: false }, context)
+    const receipted = { ...context, receipts: true }
+    const input = { idempotencyKey: 'secret-once', webhook: 'site' }
+    const spec = OPERATIONS.find((operation) => operation.name === 'make_webhook_secret')
+    if (spec === undefined) throw new Error('no make_webhook_secret')
+
+    const made = await invoke(handlers, spec, input, receipted)
+    const again = await invoke(handlers, spec, input, receipted)
+    const read = await handlers.get_operation({ key: 'secret-once' }, context)
+
+    expect(made).toMatchObject({ outcome: 'made', secret: 'whsec_made' })
+    expect(again).toMatchObject({ outcome: 'made', receipt: { replayed: true } })
+    expect([Object.keys(Object(again)), read.operation?.answer]).toEqual([
+      ['outcome', 'receipt'],
+      { outcome: 'made' },
+    ])
   })
 })
 
