@@ -211,7 +211,7 @@ describe('hollware on a real local D1', () => {
         label: 'hollware init',
         hash: sha256(token),
         scopes:
-          '["content:read","content:write","content:publish","schema:admin","site:owner","review:read","review:comment","entries:write","changesets:write","menus:manage","media:write","versions:manage","analytics:manage","webhooks:manage"]',
+          '["content:read","content:write","content:publish","schema:admin","site:owner","review:read","review:comment","entries:write","changesets:write","menus:manage","layouts:manage","media:write","versions:manage","analytics:manage","webhooks:manage"]',
         expires_at: '2027-01-10T12:00:00.000Z',
         revoked_at: null,
         last_used_at: null,

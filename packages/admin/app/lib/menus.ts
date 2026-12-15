@@ -168,12 +168,12 @@ export function labelMissing(row: MenuRow, defaultLocale: string): boolean {
 
 export const NEW_CHANGESET = 'new'
 
-export async function saveToChangeset(
+export async function saveToChangeset<Answer>(
   api: Api,
   chosen: string,
   title: string,
-  save: (changeset: string) => Promise<Output<'set_menu'> | Output<'delete_menu'>>,
-): Promise<{ changeset: string; answer: Output<'set_menu'> | Output<'delete_menu'> }> {
+  save: (changeset: string) => Promise<Answer>,
+): Promise<{ changeset: string; answer: Answer }> {
   const changeset =
     chosen === NEW_CHANGESET ? (await api.call('create_changeset', { title })).changeset.id : chosen
   return { changeset, answer: await save(changeset) }

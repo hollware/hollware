@@ -21,6 +21,7 @@ const SCOPES = [
   'entries:write',
   'changesets:write',
   'menus:manage',
+  'layouts:manage',
   'media:write',
   'versions:manage',
   'analytics:manage',

@@ -10,6 +10,7 @@ export type SettingsKey =
   | 'backups'
   | 'redirects'
   | 'menus'
+  | 'recipes'
   | 'danger'
   | 'people'
   | 'signin'
@@ -49,6 +50,7 @@ const GROUPS: readonly SettingsGroup[] = [
       section('backups', 'i-lucide-archive', '/settings/site/backups'),
       section('redirects', 'i-lucide-corner-down-right', '/settings/site/redirects'),
       section('menus', 'i-lucide-list-tree', '/settings/site/menus'),
+      section('recipes', 'i-lucide-layout-template', '/settings/site/recipes'),
       section('danger', 'i-lucide-triangle-alert', '/settings/site/danger'),
     ],
   },

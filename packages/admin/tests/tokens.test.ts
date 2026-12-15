@@ -65,7 +65,7 @@ describe('a token for an agent member', () => {
     })
   })
 
-  it('offers an agent the scopes of an author, and a person all fourteen', () => {
+  it('offers an agent the scopes of an author, and a person all fifteen', () => {
     expect([scopesFor('usr_01M66Q4Y3VA9JW082W47YN3MM0'), scopesFor(null).length]).toEqual([
       [
         'content:read',
@@ -75,9 +75,10 @@ describe('a token for an agent member', () => {
         'entries:write',
         'changesets:write',
         'menus:manage',
+        'layouts:manage',
         'media:write',
       ],
-      14,
+      15,
     ])
   })
 
@@ -96,6 +97,7 @@ describe('a token for an agent member', () => {
         'entries:write',
         'changesets:write',
         'menus:manage',
+        'layouts:manage',
         'media:write',
         'versions:manage',
         'analytics:manage',
@@ -106,6 +108,7 @@ describe('a token for an agent member', () => {
       'entries:write',
       'changesets:write',
       'menus:manage',
+      'layouts:manage',
       'media:write',
     ])
   })
@@ -151,6 +154,7 @@ describe('the scopes a person chooses', () => {
         'entries:write',
         'changesets:write',
         'menus:manage',
+        'layouts:manage',
         'media:write',
       ],
       ['content:read', 'review:read', 'menus:manage'],

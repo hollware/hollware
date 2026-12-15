@@ -22,6 +22,7 @@ describe('the navigation of the settings', () => {
           'backups',
           'redirects',
           'menus',
+          'recipes',
           'danger',
         ],
       ],
@@ -43,13 +44,26 @@ describe('the navigation of the settings', () => {
           'analytics',
           'redirects',
           'menus',
+          'recipes',
         ],
       ],
       ['access', ['people', 'signin', 'tokens', 'activity']],
       ['you', ['account']],
     ])
     expect(keys(['content:read', 'content:publish'])).toEqual([
-      ['site', ['general', 'collections', 'images', 'webhooks', 'analytics', 'redirects', 'menus']],
+      [
+        'site',
+        [
+          'general',
+          'collections',
+          'images',
+          'webhooks',
+          'analytics',
+          'redirects',
+          'menus',
+          'recipes',
+        ],
+      ],
       ['access', ['people', 'tokens']],
       ['you', ['account']],
     ])
@@ -67,6 +81,7 @@ describe('the navigation of the settings', () => {
       ['/settings/site/backups', false],
       ['/settings/site/redirects', false],
       ['/settings/site/menus', false],
+      ['/settings/site/recipes', false],
       ['/settings/site/danger', false],
     ])
   })
