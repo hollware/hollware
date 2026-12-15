@@ -13,6 +13,8 @@ import {
 describe('ROLE_SCOPES', () => {
   it('gives the owner every scope, an admin all but site:owner, an editor the content, an author all but publishing and a reviewer reading and comments', () => {
     expect(ROLES).toEqual(['owner', 'admin', 'editor', 'author', 'reviewer'])
+    const writes = ['entries:write', 'changesets:write', 'menus:manage', 'media:write']
+    const administers = ['versions:manage', 'analytics:manage', 'webhooks:manage']
     expect(ROLE_SCOPES).toEqual({
       owner: [
         'content:read',
@@ -22,6 +24,8 @@ describe('ROLE_SCOPES', () => {
         'site:owner',
         'review:read',
         'review:comment',
+        ...writes,
+        ...administers,
       ],
       admin: [
         'content:read',
@@ -30,9 +34,18 @@ describe('ROLE_SCOPES', () => {
         'schema:admin',
         'review:read',
         'review:comment',
+        ...writes,
+        ...administers,
       ],
-      editor: ['content:read', 'content:write', 'content:publish', 'review:read', 'review:comment'],
-      author: ['content:read', 'content:write', 'review:read', 'review:comment'],
+      editor: [
+        'content:read',
+        'content:write',
+        'content:publish',
+        'review:read',
+        'review:comment',
+        ...writes,
+      ],
+      author: ['content:read', 'content:write', 'review:read', 'review:comment', ...writes],
       reviewer: ['content:read', 'review:read', 'review:comment'],
     })
   })
@@ -54,11 +67,11 @@ describe('isRole', () => {
 
 describe('effectiveScopes', () => {
   it('keeps what the token carries and the role allows, in the order of the role', () => {
-    expect(effectiveScopes('owner', ['review:comment', 'schema:admin'])).toEqual([
-      'schema:admin',
+    expect(effectiveScopes('owner', ['review:comment', 'content:publish'])).toEqual([
+      'content:publish',
       'review:comment',
     ])
-    expect(effectiveScopes('owner', ['schema:admin'])).toEqual(['schema:admin'])
+    expect(effectiveScopes('owner', ['site:owner'])).toEqual(['site:owner'])
     expect(effectiveScopes('owner', [])).toEqual([])
   })
 
@@ -68,8 +81,23 @@ describe('effectiveScopes', () => {
       'content:write',
       'review:read',
       'review:comment',
+      'entries:write',
+      'changesets:write',
+      'menus:manage',
+      'media:write',
     ])
     expect(effectiveScopes('owner', ['content:read'])).toEqual(['content:read', 'review:read'])
+  })
+
+  it('keeps a fine scope a token holds alone, and the fine scopes of schema:admin only for a role that has it', () => {
+    expect(effectiveScopes('author', ['menus:manage'])).toEqual(['menus:manage'])
+    expect(effectiveScopes('editor', ['schema:admin', 'versions:manage'])).toEqual([])
+    expect(effectiveScopes('admin', ['schema:admin'])).toEqual([
+      'schema:admin',
+      'versions:manage',
+      'analytics:manage',
+      'webhooks:manage',
+    ])
   })
 
   it('lists a scope once, whatever the token says', () => {
@@ -83,12 +111,20 @@ describe('effectiveScopes', () => {
       'content:publish',
       'review:read',
       'review:comment',
+      'entries:write',
+      'changesets:write',
+      'menus:manage',
+      'media:write',
     ])
     expect(effectiveScopes('author', [...SCOPES])).toEqual([
       'content:read',
       'content:write',
       'review:read',
       'review:comment',
+      'entries:write',
+      'changesets:write',
+      'menus:manage',
+      'media:write',
     ])
   })
 

@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 import { breakingChanges, onlyAddsOptional } from './api-compat.ts'
 
@@ -117,6 +119,66 @@ describe('breakingChanges', () => {
     ])
   })
 
+  describe('the scopes a tool asks for, against what the candidate implies', () => {
+    const snapshot = (scopes: string[], implies?: Record<string, string[]>) => ({
+      'mcp.json': {
+        tools: [{ name: 'set_menu', scopes, input: object({}), output: object({}) }],
+        ...(implies === undefined ? {} : { implies }),
+      },
+    })
+    const LEGACY = { 'content:read': ['review:read'], 'content:write': ['review:comment'] }
+    const FINE = { ...LEGACY, 'content:write': ['review:comment', 'menus:manage'] }
+
+    it('reads a snapshot with no implications as the two of the review scopes', () => {
+      expect(
+        breakingChanges(snapshot(['content:write']), snapshot(['menus:manage'], FINE)),
+      ).toEqual([])
+      expect(
+        breakingChanges(snapshot(['content:write']), snapshot(['menus:manage'], LEGACY)),
+      ).toEqual(['mcp set_menu: now asks for menus:manage'])
+    })
+
+    it('takes a candidate with no implications as one that drops the review scopes', () => {
+      expect(breakingChanges(snapshot(['content:write']), snapshot(['menus:manage'], {}))).toEqual([
+        'mcp implies: content:read no longer implies review:read',
+        'mcp implies: content:write no longer implies review:comment',
+        'mcp set_menu: now asks for menus:manage',
+      ])
+    })
+
+    it('takes a new fine scope the broad one implies in the candidate as no break', () => {
+      expect(
+        breakingChanges(snapshot(['content:write'], LEGACY), snapshot(['menus:manage'], FINE)),
+      ).toEqual([])
+    })
+
+    it('takes an implication the candidate drops as a break', () => {
+      expect(
+        breakingChanges(snapshot(['menus:manage'], FINE), snapshot(['menus:manage'], LEGACY)),
+      ).toEqual(['mcp implies: content:write no longer implies menus:manage'])
+    })
+  })
+
+  describe('alternatives of a union that no kind or outcome tells apart', () => {
+    const links = (...variants: object[]) =>
+      tool(object({ link: { anyOf: [{ anyOf: variants }, { type: 'null' }] } }), object({}))
+    const entry = object({ entry: { type: 'string' } }, ['entry'])
+    const path = object({ path: { type: 'string' } }, ['path'])
+    const url = object({ url: { type: 'string' } }, ['url'])
+
+    it('matches each with the one it agrees with, so a union equals itself and another order', () => {
+      expect(breakingChanges(links(entry, path, url), links(entry, path, url))).toEqual([])
+      expect(breakingChanges(links(entry, path, url), links(url, entry, path))).toEqual([])
+    })
+
+    it('reports an alternative it no longer takes', () => {
+      expect(breakingChanges(links(entry, path, url), links(entry, url))).toEqual([
+        'mcp get_entry input.link.entry: is now required',
+        'mcp get_entry input.link.path: is refused',
+      ])
+    })
+  })
+
   it('reports an input that gets stricter, and an answer that loses what it sent', () => {
     const before = tool(
       object({ slug: { type: 'string' }, view: { type: 'string', enum: ['head', 'published'] } }, [
@@ -201,5 +263,21 @@ describe('breakingChanges', () => {
       'exports @hollware/core . Shape: is gone',
       'migration 0002_append_only.sql: it changed after it was published',
     ])
+  })
+})
+
+describe('the public API checked in', () => {
+  it('has no break against itself, in any of its files', () => {
+    const root = join(import.meta.dirname, '..', 'api')
+    const files = readdirSync(root).filter((file) => file.endsWith('.json'))
+    const surface = Object.fromEntries(
+      files.map((file): [string, Record<string, unknown>] => [
+        file,
+        JSON.parse(readFileSync(join(root, file), 'utf8')),
+      ]),
+    )
+
+    expect(files.length).toBeGreaterThan(8)
+    expect(breakingChanges(surface, surface)).toEqual([])
   })
 })

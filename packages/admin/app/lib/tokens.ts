@@ -1,14 +1,16 @@
-import { AGENT_SCOPE_CEILING } from '@hollware/core'
+import { AGENT_SCOPE_CEILING, IMPLIED, isScope, SCOPES, withImplied } from '@hollware/core'
 
-export const TOKEN_SCOPES = [
-  'content:read',
-  'content:write',
-  'content:publish',
-  'schema:admin',
-  'site:owner',
-  'review:read',
-  'review:comment',
-] as const
+export const TOKEN_SCOPES: readonly string[] = SCOPES
+
+export const FINE_SCOPES: readonly string[] = [
+  'entries:write',
+  'changesets:write',
+  'menus:manage',
+  'media:write',
+  'versions:manage',
+  'analytics:manage',
+  'webhooks:manage',
+]
 
 export interface TokenForm {
   readonly label: string
@@ -31,6 +33,39 @@ export interface TokenRequest {
 
 export function scopesFor(member: string | null | undefined): readonly string[] {
   return member ? AGENT_SCOPE_CEILING : TOKEN_SCOPES
+}
+
+export function scopeGroups(member: string | null | undefined): {
+  readonly broad: readonly string[]
+  readonly fine: readonly string[]
+} {
+  const all = scopesFor(member)
+  return {
+    broad: all.filter((scope) => !FINE_SCOPES.includes(scope)),
+    fine: all.filter((scope) => FINE_SCOPES.includes(scope)),
+  }
+}
+
+export function chooseScope<Chosen extends string>(
+  chosen: readonly Chosen[],
+  scope: Chosen,
+  on: boolean,
+): Chosen[] {
+  if (!on) return chosen.filter((one) => one !== scope)
+  const implied = (broad: string): readonly string[] =>
+    isScope(broad) ? (IMPLIED[broad] ?? []) : []
+  const fine = (one: string) => FINE_SCOPES.includes(one)
+  const replaced = chosen.filter(
+    (one) =>
+      one !== scope &&
+      !(fine(scope) && implied(one).includes(scope)) &&
+      !(fine(one) && implied(scope).includes(one)),
+  )
+  return [...replaced, scope]
+}
+
+export function grantedBy(chosen: readonly string[]): readonly string[] {
+  return withImplied(chosen.filter(isScope))
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/

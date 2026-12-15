@@ -126,7 +126,7 @@ async function fakeWorker(faults: Faults = {}) {
             'www-authenticate':
               faults.challengeWithoutScope === true
                 ? 'Bearer error="insufficient_scope"'
-                : `Bearer error="insufficient_scope", error_description="create_draft requires: content:write", scope="content:write", ${metadata}`,
+                : `Bearer error="insufficient_scope", error_description="create_draft requires: entries:write", scope="entries:write", ${metadata}`,
           },
         )
         return
@@ -310,7 +310,7 @@ describe('the probes of what the suite cannot see', () => {
     const results = await probe(port)
     expect(results['missing-scope-is-403-with-challenge']).toMatchObject({
       status: 'FAILURE',
-      errorMessage: `expected 403, got 200; expected www-authenticate: Bearer error="insufficient_scope", error_description="create_draft requires: content:write", scope="content:write", resource_metadata="http://${PUBLIC_HOST}/.well-known/oauth-protected-resource/mcp", got none`,
+      errorMessage: `expected 403, got 200; expected www-authenticate: Bearer error="insufficient_scope", error_description="create_draft requires: entries:write", scope="entries:write", resource_metadata="http://${PUBLIC_HOST}/.well-known/oauth-protected-resource/mcp", got none`,
     })
     expect(results['public-host-is-accepted']).toMatchObject({
       status: 'SUCCESS',

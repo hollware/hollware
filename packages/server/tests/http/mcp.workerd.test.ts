@@ -159,6 +159,13 @@ describe('what the handler gets from the gateway', () => {
         'site:owner',
         'review:read',
         'review:comment',
+        'entries:write',
+        'changesets:write',
+        'menus:manage',
+        'media:write',
+        'versions:manage',
+        'analytics:manage',
+        'webhooks:manage',
       ],
     })
     expect(context.view).toBe('head')
@@ -273,11 +280,11 @@ describe('a token without the scope of the tool', () => {
 
     expect(answer.status).toBe(403)
     expect(answer.headers.get('www-authenticate')).toBe(
-      'Bearer error="insufficient_scope", error_description="create_draft requires: content:write", scope="content:write", resource_metadata="https://hollware.test/.well-known/oauth-protected-resource/mcp"',
+      'Bearer error="insufficient_scope", error_description="create_draft requires: entries:write", scope="entries:write", resource_metadata="https://hollware.test/.well-known/oauth-protected-resource/mcp"',
     )
     expect(answer.message).toEqual({
       error: 'insufficient_scope',
-      error_description: 'create_draft requires: content:write',
+      error_description: 'create_draft requires: entries:write',
     })
     expect(worker.seen).toEqual([])
     expect(logs.entries()).toEqual([
@@ -314,6 +321,55 @@ describe('a token without the scope of the tool', () => {
     expect(onlyCall(worker.seen).context.principal).toMatchObject({
       scopes: ['content:read', 'review:read'],
     })
+  })
+})
+
+describe('a token of one primitive, and one made before the fine scopes', () => {
+  it('sets a menu with content:write alone, which implies menus:manage', async () => {
+    captureLogs()
+    const seeded = await seedToken(env.DB, SITE_KEY, {
+      scopes: ['content:write'],
+      expiresAt: LATER,
+    })
+    const worker = boot()
+
+    const answer = await callRaw(
+      worker.endpoint(seeded.token),
+      'modern',
+      'set_menu',
+      INPUTS.set_menu,
+    )
+    await worker.settle()
+
+    expect(answer.status).toBe(200)
+    expect(answer.result.structuredContent).toMatchObject(CANNED.set_menu.recorded)
+  })
+
+  it('sets a menu with menus:manage alone, and is refused create_draft with the challenge of entries:write', async () => {
+    captureLogs()
+    const seeded = await seedToken(env.DB, SITE_KEY, {
+      scopes: ['menus:manage'],
+      expiresAt: LATER,
+    })
+    const worker = boot()
+
+    const menu = await callRaw(worker.endpoint(seeded.token), 'modern', 'set_menu', INPUTS.set_menu)
+    const draft = await callRaw(
+      worker.endpoint(seeded.token),
+      'modern',
+      'create_draft',
+      INPUTS.create_draft,
+    )
+    await worker.settle()
+
+    expect(menu.status).toBe(200)
+    expect(draft.status).toBe(403)
+    expect(draft.message).toEqual({
+      error: 'insufficient_scope',
+      error_description: 'create_draft requires: entries:write',
+    })
+    expect(worker.seen.map((call) => call.tool)).toEqual(['set_menu'])
+    expect(worker.seen[0]?.context.principal).toMatchObject({ scopes: ['menus:manage'] })
   })
 })
 

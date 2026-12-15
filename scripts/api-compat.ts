@@ -1,5 +1,3 @@
-import { isScope, withImplied } from '../packages/core/src/scopes.ts'
-
 type Json = Readonly<Record<string, unknown>>
 type Schema = Json
 
@@ -53,16 +51,22 @@ function compareSchemas(
   const beforeVariants = variantsOf(before)
   const afterVariants = variantsOf(after)
   if (beforeVariants.length > 1 || afterVariants.length > 1) {
-    const afterByKey = new Map(afterVariants.map((variant) => [keyOf(variant), variant]))
     for (const variant of beforeVariants) {
       const key = keyOf(variant)
-      const match = afterByKey.get(key)
-      if (match === undefined) {
+      const found = afterVariants
+        .filter((candidate) => keyOf(candidate) === key)
+        .map((candidate) => {
+          const own: string[] = []
+          compareSchemas(path, variant, candidate, side, own)
+          return own
+        })
+        .sort((a, b) => a.length - b.length)[0]
+      if (found === undefined) {
         if (side === 'input') breaks.push(`${path}: the ${key} it took is refused`)
         else if (key.startsWith('kind=')) breaks.push(`${path}: ${key} is no longer sent`)
         continue
       }
-      compareSchemas(path, variant, match, side, breaks)
+      breaks.push(...found)
     }
     return
   }
@@ -134,7 +138,30 @@ function toolsOf(mcp: Json): Tool[] {
   return Array.isArray(tools) ? (tools.filter(isObject) as unknown as Tool[]) : []
 }
 
+const LEGACY_IMPLIES: Json = Object.freeze({
+  'content:read': Object.freeze(['review:read']),
+  'content:write': Object.freeze(['review:comment']),
+})
+
+function impliesOf(mcp: Json): Json {
+  const implies = mcp['implies']
+  return isObject(implies) ? implies : LEGACY_IMPLIES
+}
+
+function grantsOf(implies: Json): (scopes: readonly string[]) => readonly string[] {
+  return (scopes) => [...scopes, ...scopes.flatMap((scope) => stringsAt(implies, scope))]
+}
+
 function compareMcp(before: Json, after: Json, breaks: string[]): void {
+  const impliesBefore = impliesOf(before)
+  const impliesAfter = impliesOf(after)
+  for (const scope of Object.keys(impliesBefore)) {
+    const now = stringsAt(impliesAfter, scope)
+    for (const fine of stringsAt(impliesBefore, scope)) {
+      if (!now.includes(fine)) breaks.push(`mcp implies: ${scope} no longer implies ${fine}`)
+    }
+  }
+  const grants = grantsOf(impliesAfter)
   const next = new Map(toolsOf(after).map((tool) => [tool.name, tool]))
   for (const tool of toolsOf(before)) {
     const match = next.get(tool.name)
@@ -142,7 +169,7 @@ function compareMcp(before: Json, after: Json, breaks: string[]): void {
       breaks.push(`mcp ${tool.name}: the tool is gone`)
       continue
     }
-    const granted: readonly string[] = withImplied(tool.scopes.filter(isScope))
+    const granted = grants(tool.scopes)
     for (const scope of match.scopes) {
       if (!granted.includes(scope)) breaks.push(`mcp ${tool.name}: now asks for ${scope}`)
     }

@@ -18,6 +18,13 @@ const SCOPES = [
   'site:owner',
   'review:read',
   'review:comment',
+  'entries:write',
+  'changesets:write',
+  'menus:manage',
+  'media:write',
+  'versions:manage',
+  'analytics:manage',
+  'webhooks:manage',
 ]
 
 function initProject(files: Record<string, string> = { 'wrangler.jsonc': WITH_URL }) {

@@ -68,7 +68,16 @@ describe('the HollwareOps class', () => {
       userId: seeded.userId,
       tokenId: seeded.tokenId,
       site: SITE_KEY,
-      scopes: ['content:read', 'content:write', 'review:read', 'review:comment'],
+      scopes: [
+        'content:read',
+        'content:write',
+        'review:read',
+        'review:comment',
+        'entries:write',
+        'changesets:write',
+        'menus:manage',
+        'media:write',
+      ],
     })
     expect([context.view, context.client]).toEqual(['head', { name: 'binding' }])
   })

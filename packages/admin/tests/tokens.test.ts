@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { scopesFor, tokenRequest } from '../app/lib/tokens.ts'
+import { chooseScope, grantedBy, scopeGroups, scopesFor, tokenRequest } from '../app/lib/tokens.ts'
 
 const PERSONAL = {
   label: 'Agent',
@@ -65,10 +65,95 @@ describe('a token for an agent member', () => {
     })
   })
 
-  it('offers an agent the four scopes of an author, and a person all seven', () => {
+  it('offers an agent the scopes of an author, and a person all fourteen', () => {
     expect([scopesFor('usr_01M66Q4Y3VA9JW082W47YN3MM0'), scopesFor(null).length]).toEqual([
-      ['content:read', 'content:write', 'review:read', 'review:comment'],
-      7,
+      [
+        'content:read',
+        'content:write',
+        'review:read',
+        'review:comment',
+        'entries:write',
+        'changesets:write',
+        'menus:manage',
+        'media:write',
+      ],
+      14,
+    ])
+  })
+
+  it('shows the broad scopes first and the fine scopes of one primitive apart', () => {
+    expect(scopeGroups(null)).toEqual({
+      broad: [
+        'content:read',
+        'content:write',
+        'content:publish',
+        'schema:admin',
+        'site:owner',
+        'review:read',
+        'review:comment',
+      ],
+      fine: [
+        'entries:write',
+        'changesets:write',
+        'menus:manage',
+        'media:write',
+        'versions:manage',
+        'analytics:manage',
+        'webhooks:manage',
+      ],
+    })
+    expect(scopeGroups('usr_01M66Q4Y3VA9JW082W47YN3MM0').fine).toEqual([
+      'entries:write',
+      'changesets:write',
+      'menus:manage',
+      'media:write',
+    ])
+  })
+})
+
+describe('the scopes a person chooses', () => {
+  it('takes off the broad scope that holds a fine one chosen, and the fine ones a broad one holds', () => {
+    const menus = chooseScope(['content:read', 'content:write'], 'menus:manage', true)
+    const versions = chooseScope(['schema:admin', 'menus:manage'], 'versions:manage', true)
+    const back = chooseScope([...menus, 'media:write'], 'content:write', true)
+
+    expect({ menus, versions, back }).toEqual({
+      menus: ['content:read', 'menus:manage'],
+      versions: ['menus:manage', 'versions:manage'],
+      back: ['content:read', 'content:write'],
+    })
+  })
+
+  it('keeps a review scope beside its broad scope, never twice, and takes off only the one unticked', () => {
+    expect([
+      chooseScope(['content:read', 'content:write'], 'review:comment', true),
+      chooseScope(['review:comment', 'menus:manage'], 'content:write', true),
+      chooseScope(['content:read'], 'content:read', true),
+      chooseScope(['content:read', 'menus:manage'], 'menus:manage', false),
+    ]).toEqual([
+      ['content:read', 'content:write', 'review:comment'],
+      ['review:comment', 'content:write'],
+      ['content:read'],
+      ['content:read'],
+    ])
+  })
+
+  it('shows everything the token may do, with what its broad scopes imply', () => {
+    expect([
+      grantedBy(['content:read', 'content:write']),
+      grantedBy(['content:read', 'menus:manage']),
+    ]).toEqual([
+      [
+        'content:read',
+        'content:write',
+        'review:read',
+        'review:comment',
+        'entries:write',
+        'changesets:write',
+        'menus:manage',
+        'media:write',
+      ],
+      ['content:read', 'review:read', 'menus:manage'],
     ])
   })
 })

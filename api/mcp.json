@@ -1,4 +1,15 @@
 {
+  "implies": {
+    "content:read": ["review:read"],
+    "content:write": [
+      "review:comment",
+      "entries:write",
+      "changesets:write",
+      "menus:manage",
+      "media:write"
+    ],
+    "schema:admin": ["versions:manage", "analytics:manage", "webhooks:manage"]
+  },
   "tools": [
     {
       "effect": "edit",
@@ -114,7 +125,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["changesets:write"],
       "title": "Abandon a ChangeSet"
     },
     {
@@ -1902,7 +1913,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["media:write"],
       "title": "Complete the upload of a file"
     },
     {
@@ -2071,7 +2082,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["schema:admin"],
+      "scopes": ["analytics:manage"],
       "title": "Connect the analytics of the site"
     },
     {
@@ -2425,7 +2436,7 @@
         "required": ["outcome", "changeset"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["changesets:write"],
       "title": "Open a ChangeSet"
     },
     {
@@ -2477,6 +2488,11 @@
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
+          },
+          "visibility": {
+            "description": "unlisted is read by its path only; private only in a preview.",
+            "enum": ["public", "unlisted", "private"],
+            "type": "string"
           }
         },
         "required": ["collection", "key"],
@@ -2641,7 +2657,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["schema:admin"],
+      "scopes": ["versions:manage"],
       "title": "Add a version of the content of a collection"
     },
     {
@@ -3098,7 +3114,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["entries:write"],
       "title": "Create a draft"
     },
     {
@@ -3247,7 +3263,14 @@
                           "schema:admin",
                           "site:owner",
                           "review:read",
-                          "review:comment"
+                          "review:comment",
+                          "entries:write",
+                          "changesets:write",
+                          "menus:manage",
+                          "media:write",
+                          "versions:manage",
+                          "analytics:manage",
+                          "webhooks:manage"
                         ],
                         "type": "string"
                       },
@@ -4132,7 +4155,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["schema:admin"],
+      "scopes": ["versions:manage"],
       "title": "Delete a version of the content"
     },
     {
@@ -4544,7 +4567,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["entries:write"],
       "title": "Move an entry to the trash"
     },
     {
@@ -4646,7 +4669,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["menus:manage"],
       "title": "Delete a menu"
     },
     {
@@ -5091,7 +5114,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["entries:write"],
       "title": "Delete a section"
     },
     {
@@ -5569,7 +5592,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["schema:admin"],
+      "scopes": ["analytics:manage"],
       "title": "Disconnect the analytics of the site"
     },
     {
@@ -5858,7 +5881,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["schema:admin"],
+      "scopes": ["analytics:manage"],
       "title": "Read the analytics connection"
     },
     {
@@ -9658,7 +9681,14 @@
                           "schema:admin",
                           "site:owner",
                           "review:read",
-                          "review:comment"
+                          "review:comment",
+                          "entries:write",
+                          "changesets:write",
+                          "menus:manage",
+                          "media:write",
+                          "versions:manage",
+                          "analytics:manage",
+                          "webhooks:manage"
                         ],
                         "type": "string"
                       },
@@ -10994,7 +11024,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["entries:write"],
       "title": "Insert a section"
     },
     {
@@ -12794,7 +12824,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["schema:admin"],
+      "scopes": ["webhooks:manage"],
       "title": "Make the secret of a webhook"
     },
     {
@@ -13410,7 +13440,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["entries:write"],
       "title": "Move an entry"
     },
     {
@@ -13867,7 +13897,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["entries:write"],
       "title": "Move a section"
     },
     {
@@ -14585,7 +14615,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["changesets:write", "entries:write"],
       "title": "Port a change to other versions"
     },
     {
@@ -15271,7 +15301,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["entries:write"],
       "title": "Publish an entry"
     },
     {
@@ -15486,7 +15516,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["changesets:write"],
       "title": "Rebase a ChangeSet"
     },
     {
@@ -16547,7 +16577,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["entries:write"],
       "title": "Ask for a review"
     },
     {
@@ -16819,7 +16849,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["media:write"],
       "title": "Ask for the URLs to upload a file to"
     },
     {
@@ -17342,7 +17372,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["changesets:write", "entries:write"],
       "title": "Resolve an entry of a ChangeSet"
     },
     {
@@ -17637,7 +17667,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["entries:write"],
       "title": "Bring an entry back from the trash"
     },
     {
@@ -18075,7 +18105,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["entries:write"],
       "title": "Go back to a revision"
     },
     {
@@ -19956,7 +19986,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["schema:admin"],
+      "scopes": ["versions:manage"],
       "title": "Point an alias at a version of the content"
     },
     {
@@ -20156,7 +20186,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["menus:manage"],
       "title": "Set a menu"
     },
     {
@@ -21105,7 +21135,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["media:write"],
       "title": "Change the alt of an image"
     },
     {
@@ -21337,7 +21367,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["schema:admin"],
+      "scopes": ["versions:manage"],
       "title": "Change a version of the content"
     },
     {
@@ -21805,7 +21835,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["entries:write"],
       "title": "Update a draft"
     },
     {
@@ -22272,7 +22302,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["entries:write"],
       "title": "Update fields"
     },
     {
@@ -22722,7 +22752,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["entries:write"],
       "title": "Update a section"
     },
     {
@@ -22876,7 +22906,14 @@
                           "schema:admin",
                           "site:owner",
                           "review:read",
-                          "review:comment"
+                          "review:comment",
+                          "entries:write",
+                          "changesets:write",
+                          "menus:manage",
+                          "media:write",
+                          "versions:manage",
+                          "analytics:manage",
+                          "webhooks:manage"
                         ],
                         "type": "string"
                       },
@@ -23885,7 +23922,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["content:write"],
+      "scopes": ["media:write"],
       "title": "Upload an image, a video or a PDF"
     },
     {

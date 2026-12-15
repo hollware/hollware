@@ -119,7 +119,7 @@ describe('AC-0.1-16: init and tokens', () => {
       'Site     playground',
       'Owner    <usr>',
       'Token    <tok>',
-      'Scopes   content:read content:write content:publish schema:admin site:owner review:read review:comment',
+      'Scopes   content:read content:write content:publish schema:admin site:owner review:read review:comment entries:write changesets:write menus:manage media:write versions:manage analytics:manage webhooks:manage',
       'Expires  <time> (in 90 days)',
       '',
       'Your personal token. It is shown only once: Hollware keeps just its hash.',
@@ -138,7 +138,7 @@ describe('AC-0.1-16: init and tokens', () => {
           label: 'hollware init',
           revoked_at: null,
           scopes:
-            '["content:read","content:write","content:publish","schema:admin","site:owner","review:read","review:comment"]',
+            '["content:read","content:write","content:publish","schema:admin","site:owner","review:read","review:comment","entries:write","changesets:write","menus:manage","media:write","versions:manage","analytics:manage","webhooks:manage"]',
           hash: 64,
         },
       ],
@@ -188,7 +188,7 @@ describe('AC-0.1-16: init and tokens', () => {
         'active',
         '<time>',
         'never',
-        'content:read content:write content:publish schema:admin site:owner review:read review:comment',
+        'content:read content:write content:publish schema:admin site:owner review:read review:comment entries:write changesets:write menus:manage media:write versions:manage analytics:manage webhooks:manage',
       ],
       ['<tok>', 'acceptance reader', 'owner', 'active', '<time>', usedOrNot, 'content:read'],
     ])

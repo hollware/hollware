@@ -1,3 +1,5 @@
+import { IMPLIED, isScope } from '@hollware/core'
+
 const STYLE = `:root{color-scheme:dark;--bg:#0e0c0a;--card:#17140f;--fg:#f2ede4;--muted:#9e968a;--line:rgb(255 255 255/.1);--accent:#f0a93b;--on-accent:#0e0c0a;--mark:#f0a93b;--danger:#e5675c}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:2rem 1rem;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
 main{width:100%;max-width:26rem;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:2rem}
@@ -174,12 +176,26 @@ export function escapeHtml(value: string): string {
 
 const SCOPE_WORDS: Readonly<Record<string, string>> = {
   'content:read': 'Read the content, drafts included',
-  'content:write': 'Write drafts',
+  'content:write': 'Write drafts, changesets, menus and media',
   'content:publish': 'Publish and unpublish',
-  'schema:admin': 'Change the site settings and its people',
+  'schema:admin': 'Change the site settings and its people, versions, analytics and webhooks',
   'site:owner': 'Delete the site, read its backups and name its owners',
   'review:read': 'Read the reviews',
   'review:comment': 'Comment on reviews',
+  'entries:write': 'Write entries',
+  'changesets:write': 'Write changesets',
+  'menus:manage': 'Change the menus',
+  'media:write': 'Upload and edit media',
+  'versions:manage': 'Manage content versions',
+  'analytics:manage': 'Connect and read analytics',
+  'webhooks:manage': 'Make webhook secrets',
+}
+
+function heldBy(scope: string): string {
+  const held = isScope(scope) ? (IMPLIED[scope] ?? []) : []
+  return held.length === 0
+    ? ''
+    : `, which holds ${held.map((one) => `<code>${one}</code>`).join(' ')}`
 }
 
 export interface ConsentView {
@@ -214,7 +230,7 @@ export function consentPage(view: ConsentView): string {
   const scopes = view.scopes
     .map(
       (scope) =>
-        `<label><input type="checkbox" name="scope" value="${escapeHtml(scope)}" checked> ${escapeHtml(SCOPE_WORDS[scope] ?? scope)} <code>${escapeHtml(scope)}</code></label>`,
+        `<label><input type="checkbox" name="scope" value="${escapeHtml(scope)}" checked> ${escapeHtml(SCOPE_WORDS[scope] ?? scope)} <code>${escapeHtml(scope)}</code>${heldBy(scope)}</label>`,
     )
     .join('\n')
   return `<!doctype html>

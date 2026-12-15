@@ -151,7 +151,7 @@ describe('operation specs', () => {
       },
       connect_analytics: {
         effect: 'write',
-        scopes: ['schema:admin'],
+        scopes: ['analytics:manage'],
         outcomes: ['connected', 'refused', 'unreachable', 'invalid', 'unavailable'],
         errors: ['refused', 'unreachable', 'invalid', 'unavailable'],
       },
@@ -163,7 +163,7 @@ describe('operation specs', () => {
       },
       disconnect_analytics: {
         effect: 'write',
-        scopes: ['schema:admin'],
+        scopes: ['analytics:manage'],
         outcomes: ['disconnected', 'not_connected'],
         errors: ['not_connected'],
       },
@@ -175,7 +175,7 @@ describe('operation specs', () => {
       },
       create_content_version: {
         effect: 'write',
-        scopes: ['schema:admin'],
+        scopes: ['versions:manage'],
         outcomes: [
           'updated',
           'unchanged',
@@ -188,19 +188,19 @@ describe('operation specs', () => {
       },
       update_content_version: {
         effect: 'write',
-        scopes: ['schema:admin'],
+        scopes: ['versions:manage'],
         outcomes: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict', 'recorded'],
         errors: ['invalid', 'conflict'],
       },
       set_content_version_alias: {
         effect: 'destructive',
-        scopes: ['schema:admin'],
+        scopes: ['versions:manage'],
         outcomes: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict', 'recorded'],
         errors: ['invalid', 'conflict'],
       },
       delete_content_version: {
         effect: 'destructive',
-        scopes: ['schema:admin'],
+        scopes: ['versions:manage'],
         outcomes: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict', 'recorded'],
         errors: ['invalid', 'conflict'],
       },
@@ -212,13 +212,13 @@ describe('operation specs', () => {
       },
       get_analytics: {
         effect: 'read',
-        scopes: ['schema:admin'],
+        scopes: ['analytics:manage'],
         outcomes: ['connected', 'not_connected'],
         errors: [],
       },
       create_draft: {
         effect: 'write',
-        scopes: ['content:write'],
+        scopes: ['entries:write'],
         outcomes: ['saved', 'refused', 'in_trash'],
         errors: ['refused', 'in_trash'],
       },
@@ -230,7 +230,7 @@ describe('operation specs', () => {
       },
       delete_entry: {
         effect: 'destructive',
-        scopes: ['content:write'],
+        scopes: ['entries:write'],
         outcomes: ['trashed', 'published', 'has_children', 'conflict', 'not_found'],
         errors: ['published', 'has_children', 'conflict', 'not_found'],
       },
@@ -243,7 +243,7 @@ describe('operation specs', () => {
       describe_site: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
       delete_menu: {
         effect: 'destructive',
-        scopes: ['content:write'],
+        scopes: ['menus:manage'],
         outcomes: ['recorded', 'not_found', 'conflict'],
         errors: ['not_found', 'conflict'],
       },
@@ -261,7 +261,7 @@ describe('operation specs', () => {
       },
       set_menu: {
         effect: 'write',
-        scopes: ['content:write'],
+        scopes: ['menus:manage'],
         outcomes: ['recorded', 'unchanged', 'invalid', 'conflict'],
         errors: ['invalid', 'conflict'],
       },
@@ -295,19 +295,19 @@ describe('operation specs', () => {
       list_reviews: { effect: 'read', scopes: ['review:read'], outcomes: ['ok'], errors: [] },
       upload_asset: {
         effect: 'write',
-        scopes: ['content:write'],
+        scopes: ['media:write'],
         outcomes: ['created', 'exists', 'refused', 'unavailable'],
         errors: ['refused', 'unavailable'],
       },
       request_upload: {
         effect: 'write',
-        scopes: ['content:write'],
+        scopes: ['media:write'],
         outcomes: ['ready', 'exists', 'refused', 'unavailable'],
         errors: ['refused', 'unavailable'],
       },
       complete_upload: {
         effect: 'write',
-        scopes: ['content:write'],
+        scopes: ['media:write'],
         outcomes: ['created', 'exists', 'refused', 'unavailable'],
         errors: ['refused', 'unavailable'],
       },
@@ -320,7 +320,7 @@ describe('operation specs', () => {
       },
       update_asset: {
         effect: 'edit',
-        scopes: ['content:write'],
+        scopes: ['media:write'],
         outcomes: ['updated', 'unchanged', 'not_found'],
         errors: ['not_found'],
       },
@@ -346,7 +346,7 @@ describe('operation specs', () => {
       },
       move_entry: {
         effect: 'edit',
-        scopes: ['content:write'],
+        scopes: ['entries:write'],
         outcomes: [
           'moved',
           'unchanged',
@@ -373,7 +373,7 @@ describe('operation specs', () => {
       list_redirects: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
       create_changeset: {
         effect: 'write',
-        scopes: ['content:write'],
+        scopes: ['changesets:write'],
         outcomes: ['created'],
         errors: [],
       },
@@ -399,25 +399,25 @@ describe('operation specs', () => {
       },
       rebase_changeset: {
         effect: 'edit',
-        scopes: ['content:write'],
+        scopes: ['changesets:write'],
         outcomes: ['rebased', 'unchanged', 'conflicts', 'not_found', 'not_open', 'conflict'],
         errors: ['conflicts', 'not_found', 'not_open', 'conflict'],
       },
       port_change: {
         effect: 'edit',
-        scopes: ['content:write'],
+        scopes: ['entries:write', 'changesets:write'],
         outcomes: ['ported', 'unchanged', 'not_found', 'not_open', 'conflict'],
         errors: ['not_found', 'not_open', 'conflict'],
       },
       resolve_item: {
         effect: 'edit',
-        scopes: ['content:write'],
+        scopes: ['entries:write', 'changesets:write'],
         outcomes: ['resolved', 'unresolved', 'unchanged', 'conflict', 'not_found', 'not_open'],
         errors: ['unresolved', 'conflict', 'not_found', 'not_open'],
       },
       abandon_changeset: {
         effect: 'edit',
-        scopes: ['content:write'],
+        scopes: ['changesets:write'],
         outcomes: ['abandoned', 'not_open', 'not_found'],
         errors: ['not_open', 'not_found'],
       },
@@ -462,19 +462,19 @@ describe('operation specs', () => {
       },
       restore_revision: {
         effect: 'edit',
-        scopes: ['content:write'],
+        scopes: ['entries:write'],
         outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused', 'ambiguous'],
         errors: ['conflict', 'not_found', 'refused', 'ambiguous'],
       },
       make_webhook_secret: {
         effect: 'write',
-        scopes: ['schema:admin'],
+        scopes: ['webhooks:manage'],
         outcomes: ['made', 'not_found', 'unavailable'],
         errors: ['not_found', 'unavailable'],
       },
       publish: {
         effect: 'write',
-        scopes: ['content:write'],
+        scopes: ['entries:write'],
         outcomes: [
           'published',
           'scheduled',
@@ -500,7 +500,7 @@ describe('operation specs', () => {
       },
       request_review: {
         effect: 'write',
-        scopes: ['content:write'],
+        scopes: ['entries:write'],
         outcomes: [
           'pending_review',
           'blocked',
@@ -513,7 +513,7 @@ describe('operation specs', () => {
       },
       restore_entry: {
         effect: 'write',
-        scopes: ['content:write'],
+        scopes: ['entries:write'],
         outcomes: ['restored', 'not_trashed', 'parent_in_trash', 'not_found'],
         errors: ['not_trashed', 'parent_in_trash', 'not_found'],
       },
@@ -538,37 +538,37 @@ describe('operation specs', () => {
       },
       update_draft: {
         effect: 'edit',
-        scopes: ['content:write'],
+        scopes: ['entries:write'],
         outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused', 'ambiguous'],
         errors: ['conflict', 'not_found', 'refused', 'ambiguous'],
       },
       update_fields: {
         effect: 'edit',
-        scopes: ['content:write'],
+        scopes: ['entries:write'],
         outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
         errors: ['conflict', 'not_found', 'refused'],
       },
       update_section: {
         effect: 'edit',
-        scopes: ['content:write'],
+        scopes: ['entries:write'],
         outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
         errors: ['conflict', 'not_found', 'refused'],
       },
       delete_section: {
         effect: 'edit',
-        scopes: ['content:write'],
+        scopes: ['entries:write'],
         outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
         errors: ['conflict', 'not_found', 'refused'],
       },
       insert_section: {
         effect: 'edit',
-        scopes: ['content:write'],
+        scopes: ['entries:write'],
         outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
         errors: ['conflict', 'not_found', 'refused'],
       },
       move_section: {
         effect: 'edit',
-        scopes: ['content:write'],
+        scopes: ['entries:write'],
         outcomes: ['saved', 'unchanged', 'conflict', 'not_found', 'refused'],
         errors: ['conflict', 'not_found', 'refused'],
       },

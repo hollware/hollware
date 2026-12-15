@@ -54,7 +54,10 @@
     { "binding": "BACKUPS", "bucket_name": "hollware-playground-backups" },
   ],
   "images": { "binding": "IMAGES" },
-  "services": [{ "binding": "PROBE", "service": "hollware-playground", "entrypoint": "Probe" }],
+  "services": [
+    { "binding": "PROBE", "service": "hollware-playground", "entrypoint": "Probe" },
+    { "binding": "OPS", "service": "hollware-playground", "entrypoint": "HollwareOps" },
+  ],
   "env": {
     "demo": {
       "name": "hollware-demo",

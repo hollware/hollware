@@ -1,6 +1,6 @@
 # Tests
 
-What lives in `tests/`: the guards of what the repository claims, the tests of its CI scripts, the fixtures packages share. A package's tests sit by its code.
+What lives in `tests/`: the guards of what the repository claims, the tests of its CI scripts, shared fixtures. A package's tests sit by its code.
 
 - `tests/guards/` holds the guards. A guard is a pure function, `check...(input): Violation[]`, taking the repository's facts as arguments, with no exception list.
 - `tests/conventions/` has one test per guard of a repository fact, `tests/meta/` one per guard of the docs, tests and guards. Each runs its guard on the repository and, in `describe('self-test: ...')`, on bad fixtures, asserting the exact violation.
@@ -10,7 +10,7 @@ What lives in `tests/`: the guards of what the repository claims, the tests of i
 - `tests/conformance/` runs the MCP conformance suite against `tests/conformance/worker`: runner, token proxy, probes, baselines and must-pass profile.
 - `tests/fixtures/` holds the tests' synthetic content (`tests/fixtures/README.md`).
 
-Run the guards with `pnpm exec vp test --project repo`. Prove one can fail with `node scripts/break-line.ts`; failing otherwise proves nothing. After a build, `node scripts/check-bins.ts` runs each bin with `--version`.
+Run the guards with `pnpm exec vp test --project repo`. Prove one can fail with `node scripts/break-line.ts`. After a build, `node scripts/check-bins.ts` runs each bin with `--version`.
 
 ## Guards
 
@@ -40,26 +40,27 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/conformance-baselines.test.ts`: each revision's baseline names single checks with class and reason, none must-pass, at its recorded size; the profile keeps its claims.
 - `tests/conventions/workflow-pinning.test.ts`: every action is a commit SHA with its `# vX.Y.Z`.
 - `tests/conventions/workflow-permissions.test.ts`: `permissions: {}`, `id-token: write` only in `publish` and Scorecard, other writes per `WRITE_SCOPES`, no kept credentials, Scorecard rules.
-- `tests/conventions/workflow-forbidden.test.ts`: no npm token, `pnpm`/`yarn`/`changeset publish`, `npm stage`, `git push`, `npx` or `dlx`; `npm publish` only with `--provenance` in `release.yml`'s `publish`; zizmor ignores allowlisted.
+- `tests/conventions/workflow-forbidden.test.ts`: no npm token, `pnpm`/`yarn`/`changeset publish`, `npm stage`, `git push`, `npx`, `dlx`; `npm publish` only with `--provenance` in `release.yml`'s `publish`; zizmor ignores allowlisted.
 - `tests/conventions/release-workflow.test.ts`: `release.yml` versions on `main`, promotes, packs, publishes and finalizes on `release`; jobs gated, chained by `needs`; `publish` isolated; one run per ref; scripts get only their env; `finalize_only` takes only `RELEASE_SHA`/`release_sha`; the Version Packages title; `finalize` outlasts its wait.
 - `tests/conventions/deploy-workflow.test.ts`: `deploy.yml` deploys staging from `main`, production from `release` or either by hand, gated by `DEPLOY_ENABLED`, in `environment: deploy`.
 - `tests/conventions/required-checks.test.ts`: rulesets require only names of jobs.
 - `tests/conventions/setup-vp-version.test.ts`: `setup-vp` pins the catalog `vite-plus`; Node comes from `.node-version`.
 - `tests/conventions/reserved-collections.test.ts`: the `/v1/` segments of routes are the reserved collection names.
 - `tests/conventions/error-statuses.test.ts`: each error code's status is in `ERROR_STATUSES` alone; 500 is `internal`'s.
+- `tests/conventions/scopes.test.ts`: pinned scopes per tool; broad scopes imply only their own fine ones.
 - `tests/conventions/admin-parity.test.ts`: the admin calls every MCP operation, or says why not.
 - `tests/conventions/voice.test.ts`: no word Hollware never says; no price in public copy.
 - `tests/conventions/web-pages.test.ts`: hollware.com's collections: each component rendered, no free-text prop, voice words banned.
 - `tests/conventions/issue-forms.test.ts`: the issue forms are valid for GitHub and ask what `CONTRIBUTING.md` says.
 - `tests/conventions/advisory-url.test.ts`: one private vulnerability reporting address in the docs.
 - `tests/conventions/principles.test.ts`: the README principles are the feature request dropdown options; no MCP tool manages people or tokens.
-- `tests/conventions/code-of-conduct.test.ts`: no template placeholder, the issues as contact.
-- `tests/conventions/personal-email.test.ts`: no personal email address in any file.
+- `tests/conventions/code-of-conduct.test.ts`: no placeholder, the issues as contact.
+- `tests/conventions/personal-email.test.ts`: no personal email address.
 - `tests/conventions/invisible-characters.test.ts`: no text file but `INVISIBLE_CHARACTER_FILES` holds an invisible or bidirectional character.
-- `tests/conventions/drizzle-api.test.ts`: `packages/server/src` uses neither `db.query` nor drizzle's `relations`.
+- `tests/conventions/drizzle-api.test.ts`: `packages/server/src` uses no `db.query` or drizzle `relations`.
 - `tests/conventions/moved-first.test.ts`: D1 drops `entries` after a trigger refuses unmoved sites.
-- `tests/conventions/legacy-role.test.ts`: no package source reads `users.role`; a person's role in a site is in `members`.
-- `tests/conventions/admin-isolation.test.ts`: no code outside `packages/admin` imports `@hollware/admin`, but a project's `vite.config.ts` may import its root (`adminAssets()`).
+- `tests/conventions/legacy-role.test.ts`: no package source reads `users.role`; a site's roles are in `members`.
+- `tests/conventions/admin-isolation.test.ts`: only `packages/admin` imports `@hollware/admin`, but a project's `vite.config.ts` may import its root (`adminAssets()`).
 - `tests/conventions/admin-messages.test.ts`: admin and site templates read every text from messages.
 - `tests/conventions/public-api.test.ts`: `api/` is the public API; `scripts/api-check.test.ts`: a break needs a major changeset or version, or an accepted-breaks.json line, an rc none.
 - `tests/conventions/comments.test.ts`: no comment but a shebang, a top `/// <reference>`, a reasoned `@ts-expect-error` or `oxlint-disable-next-line`, theme markers, action pins, pnpm reasons, `ZIZMOR_IGNORES`, migration breakpoints, shipped migrations, TSDoc of exports.

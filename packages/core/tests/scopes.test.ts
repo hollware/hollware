@@ -9,7 +9,7 @@ import {
 } from '../src/scopes.ts'
 
 describe('scopes', () => {
-  it('are the four scopes of the design, that of owners and the two of reviews', () => {
+  it('are the four scopes of the design, that of owners, the two of reviews and the fine scopes of each primitive', () => {
     expect(SCOPES).toEqual([
       'content:read',
       'content:write',
@@ -18,6 +18,13 @@ describe('scopes', () => {
       'site:owner',
       'review:read',
       'review:comment',
+      'entries:write',
+      'changesets:write',
+      'menus:manage',
+      'media:write',
+      'versions:manage',
+      'analytics:manage',
+      'webhooks:manage',
     ])
   })
 
@@ -30,12 +37,26 @@ describe('scopes', () => {
 
   it('reads reviews with content:read and comments on them with content:write, as tokens of 1.0 did', () => {
     expect(withImplied(['content:read'])).toEqual(['content:read', 'review:read'])
-    expect(withImplied(['content:write'])).toEqual(['content:write', 'review:comment'])
-    expect(withImplied(['content:publish', 'schema:admin'])).toEqual([
-      'content:publish',
-      'schema:admin',
-    ])
+    expect(withImplied(['content:publish'])).toEqual(['content:publish'])
     expect(withImplied(['review:comment'])).toEqual(['review:comment'])
+  })
+
+  it('writes entries, changesets, menus and media with content:write, and manages versions, analytics and webhooks with schema:admin, as tokens before the fine scopes did', () => {
+    expect(withImplied(['content:write'])).toEqual([
+      'content:write',
+      'review:comment',
+      'entries:write',
+      'changesets:write',
+      'menus:manage',
+      'media:write',
+    ])
+    expect(withImplied(['schema:admin'])).toEqual([
+      'schema:admin',
+      'versions:manage',
+      'analytics:manage',
+      'webhooks:manage',
+    ])
+    expect(withImplied(['menus:manage'])).toEqual(['menus:manage'])
   })
 
   it('lets an agent ask for no more than an author has, and read and comment by default', () => {
@@ -44,6 +65,10 @@ describe('scopes', () => {
       'content:write',
       'review:read',
       'review:comment',
+      'entries:write',
+      'changesets:write',
+      'menus:manage',
+      'media:write',
     ])
     expect(AGENT_DEFAULT_SCOPES).toEqual(['content:read', 'review:read', 'review:comment'])
   })

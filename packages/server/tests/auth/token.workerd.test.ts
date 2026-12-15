@@ -32,7 +32,16 @@ describe('checkPersonalToken: who the token is', () => {
         userId: seeded.userId,
         tokenId: seeded.tokenId,
         site,
-        scopes: ['content:read', 'content:write', 'review:read', 'review:comment'],
+        scopes: [
+          'content:read',
+          'content:write',
+          'review:read',
+          'review:comment',
+          'entries:write',
+          'changesets:write',
+          'menus:manage',
+          'media:write',
+        ],
       },
       touch: expect.any(Promise),
     })
@@ -196,9 +205,31 @@ describe('checkPersonalToken: the scopes of the role', () => {
   it.each<['editor' | 'author', string[]]>([
     [
       'editor',
-      ['content:read', 'content:write', 'content:publish', 'review:read', 'review:comment'],
+      [
+        'content:read',
+        'content:write',
+        'content:publish',
+        'review:read',
+        'review:comment',
+        'entries:write',
+        'changesets:write',
+        'menus:manage',
+        'media:write',
+      ],
     ],
-    ['author', ['content:read', 'content:write', 'review:read', 'review:comment']],
+    [
+      'author',
+      [
+        'content:read',
+        'content:write',
+        'review:read',
+        'review:comment',
+        'entries:write',
+        'changesets:write',
+        'menus:manage',
+        'media:write',
+      ],
+    ],
   ])(
     'accepts the token of a user whose role is %s, with every scope, and leaves it what the role allows',
     async (role, scopes) => {
@@ -236,12 +267,30 @@ describe('checkPersonalToken: the scopes of the role', () => {
           'site:owner',
           'review:read',
           'review:comment',
+          'entries:write',
+          'changesets:write',
+          'menus:manage',
+          'media:write',
+          'versions:manage',
+          'analytics:manage',
+          'webhooks:manage',
         ],
       },
     })
     expect(after).toMatchObject({
       ok: true,
-      principal: { scopes: ['content:read', 'content:write', 'review:read', 'review:comment'] },
+      principal: {
+        scopes: [
+          'content:read',
+          'content:write',
+          'review:read',
+          'review:comment',
+          'entries:write',
+          'changesets:write',
+          'menus:manage',
+          'media:write',
+        ],
+      },
     })
     await settle(before)
     await settle(after)

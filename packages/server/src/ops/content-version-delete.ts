@@ -8,7 +8,14 @@ import {
 } from '@hollware/core'
 import type { DefinitionChange, EditionDeletion } from '../ports.ts'
 import { actorOf, personInTheLoop } from './actor.ts'
-import { familyOf, problem, recorded, versionNamed } from './content-versions.ts'
+import {
+  familyOf,
+  goesLive,
+  IN_A_CHANGESET,
+  problem,
+  recorded,
+  versionNamed,
+} from './content-versions.ts'
 import { internalError } from './errors.ts'
 import { applied, compiled, definitionWrite, mirrored } from './promotion.ts'
 import { restoredEntries } from './releases.ts'
@@ -153,6 +160,7 @@ export const deleteContentVersion: OperationHandler<'delete_content_version'> = 
       changes,
     )
   }
+  goesLive(context, true, IN_A_CHANGESET)
   const problems = problemsOf(site, applied(stored, changes))
   if (problems.length > 0) return { outcome: 'invalid', problems }
   const made = definitionWrite(

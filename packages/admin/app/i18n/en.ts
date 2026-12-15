@@ -1400,6 +1400,13 @@ export const en = {
       'site:owner': 'Delete the site and name owners',
       'review:read': 'Read reviews',
       'review:comment': 'Comment on reviews',
+      'entries:write': 'Write entries only',
+      'changesets:write': 'Write changesets only',
+      'menus:manage': 'Change menus only',
+      'media:write': 'Upload media only',
+      'versions:manage': 'Manage content versions only',
+      'analytics:manage': 'Manage analytics only',
+      'webhooks:manage': 'Make webhook secrets only',
     },
     required: 'Required for an approval',
     requiredHelp:
@@ -1736,6 +1743,9 @@ export const en = {
     read: 'Read token',
     readDescription: 'Reads published content over the read API, and nothing else',
     scopes: 'Scopes',
+    fineScopes:
+      'One primitive only: choosing one takes off content:write or schema:admin, which hold it',
+    grants: (scopes: string) => `What it may do: ${scopes || 'nothing'}`,
     make: 'Make a token',
     copyNow: 'Copy the token now: it is not shown again',
     filter: 'Filter by label, person or scope',

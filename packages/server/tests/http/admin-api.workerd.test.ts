@@ -37,7 +37,16 @@ describe("the admin's own routes", () => {
     expect(me.status).toBe(200)
     expect(await me.json()).toMatchObject({
       site: SITE_KEY,
-      scopes: ['content:read', 'content:write', 'review:read', 'review:comment'],
+      scopes: [
+        'content:read',
+        'content:write',
+        'review:read',
+        'review:comment',
+        'entries:write',
+        'changesets:write',
+        'menus:manage',
+        'media:write',
+      ],
       sites: [{ site: SITE_KEY, role: 'author' }],
       signIn: 'passkey',
       decideWith: null,

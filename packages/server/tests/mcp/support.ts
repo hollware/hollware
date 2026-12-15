@@ -1,5 +1,7 @@
 import {
+  SCOPES,
   siteDefinitionData,
+  withImplied,
   type OperationByName,
   type OperationName,
   type OutcomeOf,
@@ -159,15 +161,7 @@ export const STORE: ContentStore = {
 
 export const CLOCK: Clock = { now: () => new Date('2026-10-12T12:00:00.000Z') }
 
-export const ALL_SCOPES: readonly Scope[] = [
-  'content:read',
-  'content:write',
-  'content:publish',
-  'schema:admin',
-  'site:owner',
-  'review:read',
-  'review:comment',
-]
+export const ALL_SCOPES: readonly Scope[] = SCOPES
 
 export function tokenPrincipal(scopes: readonly Scope[] = ALL_SCOPES): Principal {
   return {
@@ -175,7 +169,7 @@ export function tokenPrincipal(scopes: readonly Scope[] = ALL_SCOPES): Principal
     userId: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VA',
     tokenId: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VB',
     site: 'playground',
-    scopes,
+    scopes: withImplied(scopes),
   }
 }
 
@@ -185,7 +179,7 @@ export function oauthPrincipal(scopes: readonly Scope[] = ALL_SCOPES): Principal
     userId: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VA',
     clientId: 'https://client.example/oauth/metadata.json',
     site: 'playground',
-    scopes,
+    scopes: withImplied(scopes),
   }
 }
 

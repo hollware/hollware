@@ -120,7 +120,7 @@ describe('hollware token create', () => {
     expect([publishing.code, publishing.err]).toEqual([
       1,
       [
-        'hollware token create: an agent\'s token never holds content:publish: choose among content:read, content:write, review:read, review:comment. An agent writes drafts and asks for review, and a person publishes. Run "hollware token create --help" for the options.',
+        'hollware token create: an agent\'s token never holds content:publish: choose among content:read, content:write, review:read, review:comment, entries:write, changesets:write, menus:manage, media:write. An agent writes drafts and asks for review, and a person publishes. Run "hollware token create --help" for the options.',
       ],
     ])
     expect(wrangler.calls).toHaveLength(3)
@@ -304,7 +304,7 @@ describe('hollware token create', () => {
     [['--label', ''], /^hollware token create: invalid --label "": /],
     [
       ['--label', 'ci', '--scopes', 'content:admin'],
-      /^hollware token create: invalid --scopes: "content:admin" is not a scope\. Choose from content:read, content:write, content:publish, schema:admin, site:owner, review:read, review:comment\./,
+      /^hollware token create: invalid --scopes: "content:admin" is not a scope\. Choose from content:read, content:write, content:publish, schema:admin, site:owner, review:read, review:comment, entries:write, changesets:write, menus:manage, media:write, versions:manage, analytics:manage, webhooks:manage\./,
     ],
     [
       ['--label', 'ci', '--expires-in-days', '0'],

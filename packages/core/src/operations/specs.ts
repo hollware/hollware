@@ -109,7 +109,7 @@ export const createDraft = defineOperation({
     verdict: verdict.optional(),
     sections: sectionChanges.optional().describe('With saved, the ids of its sections.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'write',
   outcomes: { saved: { isError: false }, refused: { isError: true }, in_trash: { isError: true } },
 })
@@ -154,7 +154,7 @@ export const updateDraft = defineOperation({
       .optional()
       .describe('With saved, the ids of its sections; with ambiguous, only what was ambiguous.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: {
     saved: { isError: false },
@@ -220,7 +220,7 @@ export const restoreRevision = defineOperation({
     conflict: conflict.optional(),
     sections: sectionChanges.optional().describe('With saved, the ids of its sections.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: {
     saved: { isError: false },
@@ -310,7 +310,7 @@ export const publish = defineOperation({
         'In a group, the entry that kept the group from being published: blocked, stale, missing, or with a warning to acknowledge.',
       ),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'write',
   outcomes: {
     published: { isError: false },
@@ -428,7 +428,7 @@ export const moveEntry = defineOperation({
       ),
     conflict: conflict.optional(),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: {
     moved: { isError: false },
@@ -519,7 +519,7 @@ export const deleteEntry = defineOperation({
     children: z.array(entrySummary).optional().describe('With has_children, the children it has.'),
     conflict: conflict.optional(),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'destructive',
   outcomes: {
     trashed: { isError: false },
@@ -541,7 +541,7 @@ export const restoreEntry = defineOperation({
     outcome: z.enum(['restored', 'not_trashed', 'parent_in_trash', 'not_found']),
     entry: entrySummary.optional(),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'write',
   outcomes: {
     restored: { isError: false },
@@ -767,7 +767,7 @@ export const requestReview = defineOperation({
       ),
     menuLinks: menuLinks.optional(),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'write',
   outcomes: {
     pending_review: { isError: false },
@@ -945,7 +945,7 @@ export const getAnalytics = defineOperation({
       .optional()
       .describe('When the provider last answered with views, in ISO 8601.'),
   }),
-  scopes: ['schema:admin'],
+  scopes: ['analytics:manage'],
   effect: 'read',
   outcomes: { connected: { isError: false }, not_connected: { isError: false } },
 })
@@ -978,7 +978,7 @@ export const connectAnalytics = defineOperation({
     message: z.string().optional().describe('Without connected: what the provider said.'),
     fix: z.string().optional().describe('Without connected: what to do next.'),
   }),
-  scopes: ['schema:admin'],
+  scopes: ['analytics:manage'],
   effect: 'write',
   outcomes: {
     connected: { isError: false },
@@ -999,7 +999,7 @@ export const disconnectAnalytics = defineOperation({
     outcome: z.enum(['disconnected', 'not_connected']),
     receipt: operationReceipt,
   }),
-  scopes: ['schema:admin'],
+  scopes: ['analytics:manage'],
   effect: 'write',
   outcomes: { disconnected: { isError: false }, not_connected: { isError: true } },
 })
@@ -1212,11 +1212,15 @@ const versionOrder = z
   .int()
   .describe('Where the version goes among the others, lowest first.')
 
+const versionVisibility = z
+  .enum(['public', 'unlisted', 'private'])
+  .describe('unlisted is read by its path only; private only in a preview.')
+
 export const createContentVersion = defineOperation({
   name: 'create_content_version',
   title: 'Add a version of the content of a collection',
   description:
-    'Adds a version to a collection with versions, under key, with the definition of the version from (stable when not given): its schema, routes, components and rules. mode empty starts it with no entries; published and drafts copy the entries of from and answer preparing: the version stays out of every read until the copy ends, and get_operation with the id of the receipt shows how far it went, then its answer. It starts in prerelease and public, and no alias names it until set_content_version_alias does. Answers as update_site does.',
+    'Adds a version to a collection with versions, under key, with the definition of the version from (stable when not given): its schema, routes, components and rules. mode empty starts it with no entries; published and drafts copy the entries of from and answer preparing: the version stays out of every read until the copy ends, and get_operation with the id of the receipt shows how far it went, then its answer. It starts in prerelease, with the visibility of from when it copies and public when empty, unless visibility says; no alias names it until set_content_version_alias does. Without schema:admin it makes only a private version, in mode empty or drafts. Answers as update_site does.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
@@ -1232,6 +1236,7 @@ export const createContentVersion = defineOperation({
       .describe(
         'empty: no entries; published: what from publishes, published, with its pageKey and section ids; drafts: the last version of each entry of from, as drafts.',
       ),
+    visibility: versionVisibility.optional(),
   }),
   output: structureChange
     .extend({
@@ -1245,7 +1250,7 @@ export const createContentVersion = defineOperation({
       ]),
     })
     .describe('What became of the definition.'),
-  scopes: ['schema:admin'],
+  scopes: ['versions:manage'],
   effect: 'write',
   outcomes: { ...STRUCTURE_OUTCOMES, preparing: { isError: false, pending: true } },
 })
@@ -1274,7 +1279,7 @@ export const updateContentVersion = defineOperation({
   name: 'update_content_version',
   title: 'Change a version of the content',
   description:
-    'Changes the label, order, maintenance, visibility or indexing of a version, named by its key, never by an alias. An archived version is read and never written: every write to its entries answers archived. With changeset, the change waits in that ChangeSet and goes live with it, whole, and answers recorded. Answers as update_site does.',
+    'Changes the label, order, maintenance, visibility or indexing of a version, named by its key, never by an alias. An archived version is read and never written: every write to its entries answers archived. With changeset, the change waits in that ChangeSet and goes live with it, whole, and answers recorded. Without schema:admin, a change readers would see goes live only in a ChangeSet. Answers as update_site does.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
@@ -1286,10 +1291,7 @@ export const updateContentVersion = defineOperation({
       .enum(['prerelease', 'supported', 'deprecated', 'archived'])
       .optional()
       .describe('archived refuses every write to its entries.'),
-    visibility: z
-      .enum(['public', 'unlisted', 'private'])
-      .optional()
-      .describe('unlisted is read by its path only; private only in a preview.'),
+    visibility: versionVisibility.optional(),
     indexing: z
       .enum(['index', 'noindex'])
       .nullable()
@@ -1297,7 +1299,7 @@ export const updateContentVersion = defineOperation({
       .describe('null lets the default version and a supported one be indexed, and no other.'),
   }),
   output: recordedChange(),
-  scopes: ['schema:admin'],
+  scopes: ['versions:manage'],
   effect: 'write',
   outcomes: RECORDED_OUTCOMES,
 })
@@ -1306,7 +1308,7 @@ export const setContentVersionAlias = defineOperation({
   name: 'set_content_version_alias',
   title: 'Point an alias at a version of the content',
   description:
-    'Points alias, such as stable, latest or next, at the version with the key contentVersion, which must be ready; null removes the alias. stable names the default version, whose paths are the clean ones: it moves, and is never removed. With changeset, the move waits in that ChangeSet and goes live with it, whole, and answers recorded: once stable moves, the clean paths of the old default that the new one lacks, or has elsewhere, redirect. Answers as update_site does.',
+    'Points alias, such as stable, latest or next, at the version with the key contentVersion, which must be ready; null removes the alias. stable names the default version, whose paths are the clean ones: it moves, and is never removed. With changeset, the move waits in that ChangeSet and goes live with it, whole, and answers recorded: once stable moves, the clean paths of the old default that the new one lacks, or has elsewhere, redirect. Without schema:admin, a change readers would see goes live only in a ChangeSet. Answers as update_site does.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
@@ -1317,7 +1319,7 @@ export const setContentVersionAlias = defineOperation({
       .describe('The key of the version it names, or null to remove it.'),
   }),
   output: recordedChange(),
-  scopes: ['schema:admin'],
+  scopes: ['versions:manage'],
   effect: 'destructive',
   outcomes: RECORDED_OUTCOMES,
 })
@@ -1450,7 +1452,7 @@ export const deleteContentVersion = defineOperation({
   name: 'delete_content_version',
   title: 'Delete a version of the content',
   description:
-    'Deletes the version with the key contentVersion, which stable must not name: its entries stay stored, but no read serves them and search leaves them out, and each path it published redirects (301), the ones of other versions that led to its pages too. With redirectTo a key, each page goes to the page of that version with the same pageKey, or at the same path; with a path, every page goes to the page there. A page left with nowhere to go answers invalid, naming it, and nothing changes. The other aliases that name it go. With changeset, the deletion waits in that ChangeSet and goes live with it, whole, and answers recorded; a rollback of its release brings the version and its paths back. Answers as update_site does.',
+    'Deletes the version with the key contentVersion, which stable must not name: its entries stay stored, but no read serves them and search leaves them out, and each path it published redirects (301), the ones of other versions that led to its pages too. With redirectTo a key, each page goes to the page of that version with the same pageKey, or at the same path; with a path, every page goes to the page there. A page left with nowhere to go answers invalid, naming it, and nothing changes. The other aliases that name it go. With changeset, the deletion waits in that ChangeSet and goes live with it, whole, and answers recorded; a rollback of its release brings the version and its paths back. Without schema:admin, a change readers would see goes live only in a ChangeSet. Answers as update_site does.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
@@ -1464,7 +1466,7 @@ export const deleteContentVersion = defineOperation({
       ),
   }),
   output: recordedChange(),
-  scopes: ['schema:admin'],
+  scopes: ['versions:manage'],
   effect: 'destructive',
   outcomes: RECORDED_OUTCOMES,
 })
@@ -1550,7 +1552,7 @@ export const makeWebhookSecret = defineOperation({
         'With made: the secret, shown this once: a repeat with the same idempotencyKey and get_operation answer without it.',
       ),
   }),
-  scopes: ['schema:admin'],
+  scopes: ['webhooks:manage'],
   effect: 'write',
   outcomes: {
     made: { isError: false },
@@ -1654,7 +1656,7 @@ export const uploadAsset = defineOperation({
       .optional()
       .describe('With refused or unavailable: what is wrong, and what to do.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['media:write'],
   effect: 'write',
   outcomes: {
     created: { isError: false },
@@ -1725,7 +1727,7 @@ export const requestUpload = defineOperation({
     asset: asset.optional().describe('With exists: the asset of the same bytes.'),
     problem: uploadProblem,
   }),
-  scopes: ['content:write'],
+  scopes: ['media:write'],
   effect: 'write',
   outcomes: {
     ready: { isError: false },
@@ -1751,7 +1753,7 @@ export const completeUpload = defineOperation({
     asset: asset.optional(),
     problem: uploadProblem,
   }),
-  scopes: ['content:write'],
+  scopes: ['media:write'],
   effect: 'write',
   outcomes: uploadOutcomes,
 })
@@ -1887,7 +1889,7 @@ export const updateAsset = defineOperation({
         'With updated or unchanged: the uses that show its alt, having none of their own, by state: what the change reaches at once. list_asset_usages lists them.',
       ),
   }),
-  scopes: ['content:write'],
+  scopes: ['media:write'],
   effect: 'edit',
   outcomes: {
     updated: { isError: false },
@@ -1910,7 +1912,7 @@ export const createChangeset = defineOperation({
     changeset,
     receipt: operationReceipt,
   }),
-  scopes: ['content:write'],
+  scopes: ['changesets:write'],
   effect: 'write',
   outcomes: { created: { isError: false } },
 })
@@ -2235,7 +2237,7 @@ export const abandonChangeset = defineOperation({
     outcome: z.enum(['abandoned', 'not_open', 'not_found']),
     changeset: changeset.optional(),
   }),
-  scopes: ['content:write'],
+  scopes: ['changesets:write'],
   effect: 'edit',
   outcomes: {
     abandoned: { isError: false },
@@ -2619,7 +2621,7 @@ export const updateSection = defineOperation({
     changeset: unitChangeset,
   }),
   output: unitOutput(),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: UNIT_OUTCOMES,
 })
@@ -2636,7 +2638,7 @@ export const insertSection = defineOperation({
     changeset: unitChangeset,
   }),
   output: unitOutput(),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: UNIT_OUTCOMES,
 })
@@ -2654,7 +2656,7 @@ export const moveSection = defineOperation({
     changeset: unitChangeset,
   }),
   output: unitOutput(),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: UNIT_OUTCOMES,
 })
@@ -2671,7 +2673,7 @@ export const deleteSection = defineOperation({
     changeset: unitChangeset,
   }),
   output: unitOutput(),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: UNIT_OUTCOMES,
 })
@@ -2700,7 +2702,7 @@ export const updateFields = defineOperation({
     changeset: unitChangeset,
   }),
   output: unitOutput(),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: UNIT_OUTCOMES,
 })
@@ -2724,7 +2726,7 @@ export const rebaseChangeset = defineOperation({
       .optional()
       .describe('With conflicts: the entries that do not merge, each with its units.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['changesets:write'],
   effect: 'edit',
   outcomes: {
     rebased: { isError: false },
@@ -2794,7 +2796,7 @@ export const resolveItem = defineOperation({
       .optional()
       .describe('With unresolved: the units no resolution settles.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write', 'changesets:write'],
   effect: 'edit',
   outcomes: {
     resolved: { isError: false },
@@ -2845,7 +2847,7 @@ export const portChange = defineOperation({
       .optional()
       .describe('The archived versions, by key: they take no change.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write', 'changesets:write'],
   effect: 'edit',
   outcomes: {
     ported: { isError: false },
@@ -2968,7 +2970,7 @@ export const setMenu = defineOperation({
       .max(MENU_LIMITS.items),
   }),
   output: menuChange,
-  scopes: ['content:write'],
+  scopes: ['menus:manage'],
   effect: 'write',
   outcomes: {
     recorded: { isError: false },
@@ -2990,7 +2992,7 @@ export const deleteMenu = defineOperation({
     revision: menuRevision,
   }),
   output: menuChange.extend({ outcome: z.enum(['recorded', 'not_found', 'conflict']) }),
-  scopes: ['content:write'],
+  scopes: ['menus:manage'],
   effect: 'destructive',
   outcomes: {
     recorded: { isError: false },
