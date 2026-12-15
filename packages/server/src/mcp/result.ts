@@ -59,6 +59,8 @@ const OUTPUT_TOO_LARGE_FIX = {
     'The operation ran and the change may have been carried: read the ChangeSet with get_changeset before you repeat it.',
   compare_content_versions:
     'Ask for less: pass a smaller limit, a locale or only, and the nextCursor of a page for the next.',
+  compare_translation:
+    'The sections of the source are too many to list: read the outline of the source with get_entry instead.',
   list_releases: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   get_release: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   get_operation:

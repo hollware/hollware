@@ -44,6 +44,7 @@ describe('the MCP endpoint in workerd', () => {
         'approve_review',
         'comment_review',
         'compare_content_versions',
+        'compare_translation',
         'complete_upload',
         'connect_analytics',
         'content_stats',

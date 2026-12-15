@@ -20,6 +20,7 @@ const handlers: Handlers = {
   comment_review: notYet,
   connect_analytics: notYet,
   compare_content_versions: notYet,
+  compare_translation: notYet,
   content_stats: notYet,
   disconnect_analytics: notYet,
   get_analytics: notYet,

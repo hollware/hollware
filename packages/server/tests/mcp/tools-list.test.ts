@@ -19,6 +19,7 @@ const WRITER_TOOLS = [
   'abandon_changeset',
   'comment_review',
   'compare_content_versions',
+  'compare_translation',
   'complete_upload',
   'content_stats',
   'create_changeset',
@@ -108,6 +109,11 @@ const TOOLS = [
   {
     name: 'compare_content_versions',
     title: 'Compare two versions of the content',
+    annotations: READ,
+  },
+  {
+    name: 'compare_translation',
+    title: 'Compare a translation with its source',
     annotations: READ,
   },
   { name: 'complete_upload', title: 'Complete the upload of a file', annotations: CHANGE },
@@ -223,6 +229,7 @@ const OUTCOMES: Record<string, string[]> = {
   comment_review: ['commented', 'not_pending', 'not_found'],
   connect_analytics: ['connected', 'refused', 'unreachable', 'invalid', 'unavailable'],
   compare_content_versions: ['ok'],
+  compare_translation: ['ok', 'not_found', 'no_source'],
   content_stats: ['ok', 'unavailable'],
   disconnect_analytics: ['disconnected', 'not_connected'],
   enable_content_versions: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
@@ -508,7 +515,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(74)
+      expect(whole).toHaveLength(75)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -562,9 +569,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(148)
+    expect(converters).toHaveLength(150)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 148 }, () => 1),
+      Array.from({ length: 150 }, () => 1),
     )
   })
 })
@@ -579,6 +586,7 @@ describe('the tool table', () => {
       'approve_review',
       'comment_review',
       'compare_content_versions',
+      'compare_translation',
       'complete_upload',
       'connect_analytics',
       'content_stats',

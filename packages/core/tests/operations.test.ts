@@ -25,6 +25,7 @@ describe('operation specs', () => {
       'approve_review',
       'comment_review',
       'compare_content_versions',
+      'compare_translation',
       'complete_upload',
       'connect_analytics',
       'content_stats',
@@ -141,6 +142,12 @@ describe('operation specs', () => {
         scopes: ['content:read'],
         outcomes: ['ok'],
         errors: [],
+      },
+      compare_translation: {
+        effect: 'read',
+        scopes: ['content:read'],
+        outcomes: ['ok', 'not_found', 'no_source'],
+        errors: ['not_found', 'no_source'],
       },
       connect_analytics: {
         effect: 'write',

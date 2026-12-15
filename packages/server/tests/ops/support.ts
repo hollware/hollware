@@ -290,6 +290,8 @@ const deleteContentVersionSpec = specNamed('delete_content_version')
 
 const compareContentVersionsSpec = specNamed('compare_content_versions')
 
+const compareTranslationSpec = specNamed('compare_translation')
+
 const restoreContentVersionSpec = specNamed('restore_content_version')
 
 const portChangeSpec = specNamed('port_change')
@@ -310,6 +312,8 @@ export function agent(context: OperationContext) {
       call(getReviewSpec, handlers.get_review, input, context),
     compareContentVersions: (input: z.input<typeof compareContentVersionsSpec.input>) =>
       call(compareContentVersionsSpec, handlers.compare_content_versions, input, context),
+    compareTranslation: (input: z.input<typeof compareTranslationSpec.input>) =>
+      call(compareTranslationSpec, handlers.compare_translation, input, context),
     contentStats: (input: z.input<typeof contentStatsSpec.input>) =>
       call(contentStatsSpec, handlers.content_stats, input, context),
     getAnalytics: () => call(getAnalyticsSpec, handlers.get_analytics, {}, context),
@@ -512,8 +516,7 @@ export const UNTOUCHED: ContentStore = {
   moveIn: () => touched('moveIn'),
   unpublishIn: () => touched('unpublishIn'),
   childrenIn: () => touched('childrenIn'),
-  sourceHeadTimes: () => touched('sourceHeadTimes'),
-  revisionTimes: () => touched('revisionTimes'),
+  translationStates: () => touched('translationStates'),
   scheduleUnpublish: () => touched('scheduleUnpublish'),
   cancelUnpublish: () => touched('cancelUnpublish'),
   unpublishOf: () => touched('unpublishOf'),

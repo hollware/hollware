@@ -1116,6 +1116,11 @@ const STRANGER: {
       outcome: 'not_found',
     })
   },
+  compare_translation: async (pair) => {
+    expect(
+      await run(spec('compare_translation'), { id: pair.theirs.spanish.id }, pair.ports.caller),
+    ).toEqual({ outcome: 'not_found' })
+  },
   get_revision: async (pair) => {
     expect(
       await run(spec('get_revision'), { id: pair.theirs.english.revisionId }, pair.ports.caller),

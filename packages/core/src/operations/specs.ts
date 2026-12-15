@@ -1381,6 +1381,68 @@ export const compareContentVersions = defineOperation({
   outcomes: { ok: { isError: false } },
 })
 
+export const compareTranslation = defineOperation({
+  name: 'compare_translation',
+  title: 'Compare a translation with its source',
+  description:
+    'Tells what changed in the source of a translation since the revision the translation was made from: the entry of its translation group in the locale of translatedFrom, as it publishes it (against published) or its latest revision (against head). sections lists each section of the source added, removed, changed or moved, by the ids and headings get_entry gives; fields, each field that differs; aligned is true when nothing did. Read the sections that changed with get_entry and sections, carry them over to the translation, and save it with update_draft and translatedFrom naming the revision compared against. no_source answers for an entry in the default locale, an entry that records no source, or a source no longer there.',
+  input: z.strictObject({
+    id: entryId.describe('The translation.'),
+    against: z
+      .enum(['published', 'head'])
+      .default('published')
+      .describe(
+        'published: what the source publishes, which is what translationOutdated compares; head: its latest revision, published or not.',
+      ),
+    changeset: changesetId
+      .optional()
+      .describe('Read the translation and its source as this open ChangeSet has them.'),
+  }),
+  output: z.object({
+    outcome: z.enum(['ok', 'not_found', 'no_source']),
+    translation: z
+      .object({ id: entryId, locale, revision: revisionId })
+      .optional()
+      .describe('With ok and no_source: the translation and the revision of it compared.'),
+    source: z
+      .object({
+        id: entryId,
+        locale,
+        from: revisionId
+          .nullable()
+          .describe(
+            'The revision the translation was made from; null when the source had none yet.',
+          ),
+        against: revisionId
+          .nullable()
+          .describe('The revision compared against; null when the source publishes none.'),
+      })
+      .optional()
+      .describe('With ok: the entry the translation translates.'),
+    aligned: z
+      .boolean()
+      .optional()
+      .describe('With ok: whether no section and no field of the source changed since.'),
+    sections: z
+      .array(
+        z.object({
+          id: sectionId,
+          heading: z.string().nullable(),
+          change: z.enum(['added', 'removed', 'changed', 'moved']),
+        }),
+      )
+      .optional()
+      .describe('With ok: the sections of the source that changed since, in its order.'),
+    fields: z
+      .array(z.string())
+      .optional()
+      .describe('With ok: the fields of the source whose value changed since.'),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false }, not_found: { isError: true }, no_source: { isError: true } },
+})
+
 export const deleteContentVersion = defineOperation({
   name: 'delete_content_version',
   title: 'Delete a version of the content',
@@ -2974,6 +3036,7 @@ export const OPERATIONS = [
   approveReview,
   commentReview,
   compareContentVersions,
+  compareTranslation,
   completeUpload,
   connectAnalytics,
   contentStats,

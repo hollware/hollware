@@ -136,6 +136,9 @@ describe('budgets.json', () => {
       'packages/server/src/ops/assets.ts',
       'packages/server/src/ops/fallbacks.ts',
       'packages/server/src/db/fallbacks.ts',
+      'packages/server/src/ops/translation-source.ts',
+      'packages/server/src/ops/translation-compare.ts',
+      'packages/server/src/db/translations.ts',
     ])
   })
 

@@ -139,7 +139,7 @@ export const entrySummary = z.object({
     .boolean()
     .optional()
     .describe(
-      "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+      "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
     ),
   images: z
     .record(

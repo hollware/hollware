@@ -812,6 +812,7 @@
       "StructureActor": "type",
       "StructureStore": "type",
       "TranslationSource": "type",
+      "TranslationState": "type",
       "TreeNode": "type",
       "TreeScope": "type",
       "UnmatchedPage": "type",
