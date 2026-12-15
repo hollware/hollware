@@ -185,6 +185,35 @@ export function versionChanges(held: ChangesetDefinition): VersionChange[] {
   })
 }
 
+function revisionOf(value: unknown): number | null {
+  return isRecord(value) && typeof value['revision'] === 'number' ? value['revision'] : null
+}
+
+export function menuChanges(held: ChangesetDefinition) {
+  const current = parsed(held.definition)
+  return held.changes.flatMap(({ path, value }) => {
+    const [root, name, ...rest] = path
+    if (root !== 'menus' || name === undefined || rest.length > 0) return []
+    const revision = revisionOf(parsed(value))
+    const liveRevision = revisionOf(parsed(valueAt(current, path)))
+    if (revision === null && liveRevision === null) return []
+    return [
+      {
+        name,
+        change:
+          revision === null
+            ? ('deleted' as const)
+            : liveRevision === null
+              ? ('created' as const)
+              : ('changed' as const),
+        revision,
+        liveRevision,
+        stale: revision !== null && (liveRevision ?? 0) !== revision - 1,
+      },
+    ]
+  })
+}
+
 export async function previewSite(
   store: Pick<ContentStore, 'changesetDefinition'>,
   site: ResolvedSite,

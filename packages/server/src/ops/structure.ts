@@ -250,8 +250,24 @@ export const getStructure: OperationHandler<'get_structure'> = async (_input, co
   }
 }
 
-export const updateSite: OperationHandler<'update_site'> = (input, context) =>
-  change(context, input.version, input.definition, input.confirm)
+export const updateSite: OperationHandler<'update_site'> = async (input, context) => {
+  const menus = (await currentOf(context)).definition.menus
+  const given = input.definition.menus
+  if (given !== undefined && canonicalJson(given) !== canonicalJson(menus ?? {})) {
+    return {
+      outcome: 'invalid',
+      problems: [
+        {
+          path: `sites.${context.site.key}.menus`,
+          message: 'differs from the menus of the site',
+          fix: 'Leave menus out, and change menus with set_menu in a ChangeSet.',
+        },
+      ],
+    }
+  }
+  const definition = menus === undefined ? input.definition : { ...input.definition, menus }
+  return change(context, input.version, definition, input.confirm)
+}
 
 export const setCollection: OperationHandler<'set_collection'> = async (input, context) => {
   const current = await currentOf(context)

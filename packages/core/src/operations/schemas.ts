@@ -524,6 +524,7 @@ export const siteDescription = z.object({
     .array(contractDescription)
     .describe('The contracts every collection is checked against, before its own.'),
   collections: z.array(collectionDescription),
+  menus: z.array(z.string()).optional().describe('The names of its menus, which get_menu reads.'),
 })
 
 export const frontmatterFields = z

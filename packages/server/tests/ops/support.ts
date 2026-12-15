@@ -280,6 +280,9 @@ function specNamed<Name extends (typeof OPERATIONS)[number]['name']>(name: Name)
 }
 
 const setContentVersionAliasSpec = specNamed('set_content_version_alias')
+const setMenuSpec = specNamed('set_menu')
+const deleteMenuSpec = specNamed('delete_menu')
+const getMenuSpec = specNamed('get_menu')
 
 const updateContentVersionSpec = specNamed('update_content_version')
 
@@ -400,6 +403,12 @@ export function agent(context: OperationContext) {
       call(deleteContentVersionSpec, handlers.delete_content_version, input, context),
     restoreContentVersion: (input: z.input<typeof restoreContentVersionSpec.input>) =>
       call(restoreContentVersionSpec, handlers.restore_content_version, input, context),
+    setMenu: (input: z.input<typeof setMenuSpec.input>) =>
+      call(setMenuSpec, handlers.set_menu, input, context),
+    deleteMenu: (input: z.input<typeof deleteMenuSpec.input>) =>
+      call(deleteMenuSpec, handlers.delete_menu, input, context),
+    getMenu: (input: z.input<typeof getMenuSpec.input>) =>
+      call(getMenuSpec, handlers.get_menu, input, context),
   }
 }
 
@@ -447,6 +456,7 @@ export const UNTOUCHED: ContentStore = {
   searchEntries: () => touched('searchEntries'),
   alternatesOf: () => touched('alternatesOf'),
   linkedPages: () => touched('linkedPages'),
+  menuTargets: () => touched('menuTargets'),
   findSummaries: () => touched('findSummaries'),
   referrers: () => touched('referrers'),
   relatedOf: () => touched('relatedOf'),

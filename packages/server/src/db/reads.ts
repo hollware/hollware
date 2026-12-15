@@ -89,7 +89,7 @@ function columnsOf(view: View) {
   }
 }
 
-function groupOf(view: View) {
+export function groupOf(view: View) {
   return view === 'published' ? entries.publishedTranslationGroup : entries.translationGroup
 }
 
@@ -155,7 +155,7 @@ function toEntryView(row: ViewRow): EntryView {
   return { entry: toEntry(row.entry), revision: toRevision(row.revision, row.tags) }
 }
 
-function summaryQuery(
+export function summaryQuery(
   db: Db,
   view: View,
   conditions: readonly (SQL | undefined)[],
@@ -180,7 +180,7 @@ function summaryQuery(
 
 type SummaryRow = Awaited<ReturnType<typeof summaryQuery>>[number]
 
-function toEntrySummaryView(row: SummaryRow): EntrySummaryView {
+export function toEntrySummaryView(row: SummaryRow): EntrySummaryView {
   return { entry: toEntry(row.entry), revision: toRevisionSummary(row.revision, row.tags) }
 }
 

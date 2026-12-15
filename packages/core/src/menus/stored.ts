@@ -1,6 +1,4 @@
 import * as z from 'zod'
-import { urlScheme } from '../markdown/policy.ts'
-import { entryId } from '../operations/schemas.ts'
 
 export const MENU_LIMITS = {
   menus: 50,
@@ -11,7 +9,7 @@ export const MENU_LIMITS = {
   bytes: 262_144,
 } as const
 
-const EXTERNAL_SCHEMES: ReadonlySet<string> = new Set(['http', 'https', 'mailto'])
+const EXTERNAL_SCHEMES: ReadonlySet<string> = new Set(['http:', 'https:', 'mailto:'])
 
 export const menuLabel = z
   .record(z.string().min(1), z.string().trim().min(1).max(MENU_LIMITS.label))
@@ -25,7 +23,10 @@ export const menuItemId = z
 export const menuLink = z
   .union([
     z.strictObject({
-      entry: entryId,
+      entry: z
+        .string()
+        .regex(/^ent_[0-9A-HJKMNP-TV-Z]{26}$/)
+        .describe('The id of the entry it links to (ent_…).'),
       collection: z.string().min(1),
       contentVersion: z.string().min(1).optional(),
     }),
@@ -39,7 +40,7 @@ export const menuLink = z
       url: z
         .string()
         .max(MENU_LIMITS.link)
-        .refine((value) => EXTERNAL_SCHEMES.has(urlScheme(value) ?? ''), {
+        .refine((value) => URL.canParse(value) && EXTERNAL_SCHEMES.has(new URL(value).protocol), {
           message: 'A URL of a menu starts with http:, https: or mailto:.',
         }),
     }),

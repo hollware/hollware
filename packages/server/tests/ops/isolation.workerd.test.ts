@@ -785,6 +785,56 @@ const STRANGER: {
       nextCursor: null,
     })
   },
+  set_menu: async (pair) => {
+    const mine = await run(spec('create_changeset'), { title: 'Mine' }, pair.ports.caller)
+    if (mine.outcome !== 'created') throw new Error('the caller opened no ChangeSet')
+
+    const answer = await run(
+      spec('set_menu'),
+      {
+        changeset: mine.changeset.id,
+        name: 'main',
+        revision: 0,
+        items: [{ depth: 0, link: { entry: pair.theirs.english.id } }],
+      },
+      pair.ports.caller,
+    )
+
+    expect([answer.outcome, answer.problems?.map((problem) => problem.path)]).toEqual([
+      'invalid',
+      [`sites.${pair.callerSite}.menus.main.items[0].link.entry`],
+    ])
+  },
+  delete_menu: async (pair) => {
+    const theirs = await theirChangeset(pair)
+    await run(
+      spec('set_menu'),
+      { changeset: theirs, name: 'main', revision: 0, items: [] },
+      pair.ports.other,
+    )
+
+    await unchangedThere(pair, async () => {
+      await expect(
+        run(
+          spec('delete_menu'),
+          { changeset: theirs, name: 'main', revision: 1 },
+          pair.ports.caller,
+        ),
+      ).rejects.toThrow(`The ChangeSet ${theirs} is not open in this site.`)
+    })
+  },
+  get_menu: async (pair) => {
+    const theirs = await theirChangeset(pair)
+    await run(
+      spec('set_menu'),
+      { changeset: theirs, name: 'main', revision: 0, items: [] },
+      pair.ports.other,
+    )
+
+    await expect(
+      run(spec('get_menu'), { name: 'main', changeset: theirs }, pair.ports.caller),
+    ).rejects.toThrow(`The ChangeSet ${theirs} is not open in this site.`)
+  },
   get_changeset: async (pair) => {
     const theirs = await theirChangeset(pair)
 

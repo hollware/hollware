@@ -711,6 +711,8 @@
       "MAX_ROW_BYTES": "value",
       "Media": "type",
       "Members": "type",
+      "MenuTargetRow": "type",
+      "MenuTargetsQuery": "type",
       "MoveWrite": "type",
       "NewEntry": "type",
       "NewRevision": "type",

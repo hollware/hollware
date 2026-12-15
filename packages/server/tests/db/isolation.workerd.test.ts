@@ -395,6 +395,26 @@ describe.each(['home', 'stranger'] as const)(
       expect(await snapshot(other.site)).toEqual(before)
     })
 
+    it('finds the pages a menu links to among its own entries, though the other site has the same translation group', async () => {
+      const { caller, mine, theirs, store } = await seedPair(callerIs)
+
+      const rows = await store.menuTargets(
+        caller.site,
+        {
+          locale: 'es',
+          links: [
+            { entry: mine.english.id, collection: 'blog' },
+            { entry: theirs.english.id, collection: 'blog' },
+          ],
+        },
+        'published',
+      )
+
+      expect(rows.map((row) => [row.entry, row.target.entry.id])).toEqual([
+        [mine.english.id, mine.spanish.id],
+      ])
+    })
+
     it('answers taken by an entry of its own site when a revision asks for a translation both sites have', async () => {
       const { caller, mine, store } = await seedPair(callerIs)
 

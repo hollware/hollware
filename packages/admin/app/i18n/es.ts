@@ -1575,6 +1575,8 @@ export const es: Messages = {
       set_content_version_alias: 'Apuntó un alias a una versión del contenido',
       delete_content_version: 'Eliminó una versión del contenido',
       restore_content_version: 'Devolvió una versión del contenido a una versión publicada',
+      set_menu: 'Cambió un menú en un ChangeSet',
+      delete_menu: 'Borró un menú en un ChangeSet',
       create_site: 'Creó un sitio',
       delete_site: 'Movió un sitio a la papelera',
       restore_site: 'Restauró un sitio de la papelera',

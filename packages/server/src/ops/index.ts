@@ -25,6 +25,7 @@ import { getEntry } from './get-entry.ts'
 import { getTranslations } from './get-translations.ts'
 import { getRevision, listRevisions, restoreRevision } from './history.ts'
 import { listEntries } from './list-entries.ts'
+import { deleteMenu, getMenu, setMenu } from './menus.ts'
 import { moveEntry } from './move.ts'
 import { getOperation, listOperations } from './operations.ts'
 import { listRedirects } from './redirects.ts'
@@ -74,6 +75,7 @@ export const handlers = defineHandlers({
   create_draft: createDraft,
   create_site: createSite,
   delete_entry: deleteEntry,
+  delete_menu: deleteMenu,
   delete_section: deleteSection,
   delete_site: deleteSite,
   describe_site: describeSite,
@@ -83,6 +85,7 @@ export const handlers = defineHandlers({
   get_changeset: getChangeset,
   update_asset: updateAsset,
   get_entry: getEntry,
+  get_menu: getMenu,
   get_operation: getOperation,
   get_review: getReview,
   get_revision: getRevision,
@@ -122,6 +125,7 @@ export const handlers = defineHandlers({
   restore_revision: restoreRevision,
   restore_site: restoreSite,
   set_collection: setCollection,
+  set_menu: setMenu,
   unpublish,
   update_site: updateSite,
   update_draft: updateDraft,

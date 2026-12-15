@@ -16,7 +16,7 @@ import type {
   StoredChangesetReview,
 } from '../ports.ts'
 import { cursorOf, parseCursor } from './assets.ts'
-import { hashedChanges, versionChanges } from './promotion.ts'
+import { hashedChanges, menuChanges, versionChanges } from './promotion.ts'
 import { planPort } from './port-plan.ts'
 import { planItem } from './rebase.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -111,6 +111,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
         }
       }),
     ),
+    menus: menuChanges(generation.definition),
     versions: versionChanges(generation.definition),
     total: items.length,
     nextCursor:

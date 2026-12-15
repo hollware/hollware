@@ -1542,6 +1542,8 @@ export const en = {
       set_content_version_alias: 'Pointed an alias at a version of the content',
       delete_content_version: 'Deleted a version of the content',
       restore_content_version: 'Restored a version of the content to a release',
+      set_menu: 'Changed a menu in a ChangeSet',
+      delete_menu: 'Deleted a menu in a ChangeSet',
       create_site: 'Created a site',
       delete_site: 'Moved a site to the trash',
       restore_site: 'Restored a site from the trash',

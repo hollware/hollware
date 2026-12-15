@@ -17,7 +17,7 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the sixty-eight operations, sorted by name, as tools/list shows them', () => {
+  it('are the seventy-one operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
@@ -33,6 +33,7 @@ describe('operation specs', () => {
       'create_site',
       'delete_content_version',
       'delete_entry',
+      'delete_menu',
       'delete_section',
       'delete_site',
       'describe_site',
@@ -42,6 +43,7 @@ describe('operation specs', () => {
       'get_asset',
       'get_changeset',
       'get_entry',
+      'get_menu',
       'get_operation',
       'get_release',
       'get_review',
@@ -79,6 +81,7 @@ describe('operation specs', () => {
       'search',
       'set_collection',
       'set_content_version_alias',
+      'set_menu',
       'unpublish',
       'update_asset',
       'update_content_version',
@@ -228,6 +231,24 @@ describe('operation specs', () => {
         errors: ['not_found'],
       },
       describe_site: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
+      delete_menu: {
+        effect: 'destructive',
+        scopes: ['content:write'],
+        outcomes: ['recorded', 'not_found', 'conflict'],
+        errors: ['not_found', 'conflict'],
+      },
+      get_menu: {
+        effect: 'read',
+        scopes: ['content:read'],
+        outcomes: ['ok', 'not_found'],
+        errors: ['not_found'],
+      },
+      set_menu: {
+        effect: 'write',
+        scopes: ['content:write'],
+        outcomes: ['recorded', 'unchanged', 'invalid', 'conflict'],
+        errors: ['invalid', 'conflict'],
+      },
       get_entry: {
         effect: 'read',
         scopes: ['content:read'],
@@ -575,7 +596,7 @@ describe('operation specs', () => {
         operation.effect !== 'read',
       ]),
     )
-    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(44)
+    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(46)
   })
 
   it('take an idempotencyKey of 1 to 128 characters', () => {

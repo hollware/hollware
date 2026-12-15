@@ -48,6 +48,8 @@ import {
   search,
 } from './reads.ts'
 import { defineOperation } from './types.ts'
+import { menuName } from '../menus.ts'
+import { MENU_LIMITS, menuItemId, menuLabel, storedMenuItem } from '../menus/stored.ts'
 
 export { describeSite, getEntry, getTranslations, listEntries, listRedirects, search }
 
@@ -1863,6 +1865,18 @@ export const getChangeset = defineOperation({
       .describe(
         'With ok: a page of the entries it changes, the latest change first; with item, that entry alone, or none when the ChangeSet does not change it.',
       ),
+    menus: z
+      .array(
+        z.object({
+          name: z.string(),
+          change: z.enum(['created', 'changed', 'deleted']),
+          revision: z.number().int().nullable().describe('The revision it holds; null deleted.'),
+          liveRevision: z.number().int().nullable().describe('The revision live; null if none.'),
+          stale: z.boolean().describe('true when the live menu moved since: set it again.'),
+        }),
+      )
+      .optional()
+      .describe('With ok: the menus it changes.'),
     versions: z
       .array(versionChange)
       .optional()
@@ -2606,6 +2620,133 @@ export const listOperations = defineOperation({
   outcomes: { ok: { isError: false } },
 })
 
+const menuRevision = z
+  .number()
+  .int()
+  .min(0)
+  .describe('The revision of the menu you read with get_menu; 0 for a new menu.')
+
+const menuChange = z.object({
+  receipt: operationReceipt,
+  outcome: z.enum(['recorded', 'unchanged', 'invalid', 'conflict']),
+  revision: z.number().int().optional().describe('The revision the ChangeSet holds now.'),
+  currentRevision: z.number().int().optional().describe('With conflict: the revision to read.'),
+  problems: z.array(problem).optional().describe('With invalid: every problem, with its fix.'),
+})
+
+export const setMenu = defineOperation({
+  name: 'set_menu',
+  title: 'Set a menu',
+  description:
+    'Sets the menu name in an open ChangeSet, to go live with it: a flat list of items, each at a depth at most one below the item before it, with a label per locale and a link to an entry, a path or a URL, or none for a heading. Keep the id of each item you read; a new item has none. Answers recorded with the revision, or conflict when the menu moved since revision.',
+  input: z.strictObject({
+    idempotencyKey,
+    changeset: changesetId,
+    name: menuName,
+    revision: menuRevision,
+    label: menuLabel.optional(),
+    items: z
+      .array(
+        z.strictObject({
+          id: menuItemId.optional(),
+          depth: z.number().int().min(0).max(MENU_LIMITS.depth),
+          label: menuLabel.optional().describe('Needed in the default locale but for an entry.'),
+          link: z
+            .union([
+              z.strictObject({
+                entry: entryId,
+                contentVersion: z.string().min(1).optional().describe('Pins a version.'),
+              }),
+              z.strictObject({ path: z.string().describe('A path of the site, such as /about/.') }),
+              z.strictObject({ url: z.string().describe('An http, https or mailto URL.') }),
+            ])
+            .nullable()
+            .default(null),
+        }),
+      )
+      .max(MENU_LIMITS.items),
+  }),
+  output: menuChange,
+  scopes: ['content:write'],
+  effect: 'write',
+  outcomes: {
+    recorded: { isError: false },
+    unchanged: { isError: false },
+    invalid: { isError: true },
+    conflict: { isError: true },
+  },
+})
+
+export const deleteMenu = defineOperation({
+  name: 'delete_menu',
+  title: 'Delete a menu',
+  description:
+    'Deletes the menu name in an open ChangeSet, to go live with it. Answers recorded, not_found, or conflict when the menu moved since revision.',
+  input: z.strictObject({
+    idempotencyKey,
+    changeset: changesetId,
+    name: menuName,
+    revision: menuRevision,
+  }),
+  output: menuChange.extend({ outcome: z.enum(['recorded', 'not_found', 'conflict']) }),
+  scopes: ['content:write'],
+  effect: 'destructive',
+  outcomes: {
+    recorded: { isError: false },
+    not_found: { isError: true },
+    conflict: { isError: true },
+  },
+})
+
+export const getMenu = defineOperation({
+  name: 'get_menu',
+  title: 'Get a menu',
+  description:
+    'Gets the menu name as stored, to change it with set_menu, and resolved for a locale (the default one when not given): each item a reader follows, with its href, and the ids of the items left out, with why. With changeset, as that ChangeSet has it.',
+  input: z.strictObject({
+    name: menuName,
+    changeset: changesetId.optional(),
+    locale: locale.optional(),
+    contentVersion,
+  }),
+  output: z.object({
+    outcome: z.enum(['ok', 'not_found']),
+    menu: z
+      .object({
+        revision: z.number().int(),
+        label: menuLabel,
+        items: z.array(storedMenuItem),
+      })
+      .optional(),
+    resolved: z
+      .array(
+        z.object({
+          id: z.string(),
+          depth: z.number().int(),
+          label: z.string(),
+          href: z.string().nullable(),
+          external: z.boolean(),
+          entry: z
+            .object({
+              id: z.string(),
+              collection: z.string(),
+              contentVersion: z.string().optional(),
+              locale: z.string(),
+              slugPath: z.string(),
+            })
+            .optional(),
+        }),
+      )
+      .optional(),
+    unresolved: z
+      .array(z.object({ id: z.string(), reason: z.enum(['missing', 'version', 'route']) }))
+      .optional(),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false }, not_found: { isError: true } },
+})
+
 /** Every operation, sorted by name: the order of `tools/list`. */
 export const OPERATIONS = [
   abandonChangeset,
@@ -2621,6 +2762,7 @@ export const OPERATIONS = [
   createSite,
   deleteContentVersion,
   deleteEntry,
+  deleteMenu,
   deleteSection,
   deleteSite,
   describeSite,
@@ -2630,6 +2772,7 @@ export const OPERATIONS = [
   getAsset,
   getChangeset,
   getEntry,
+  getMenu,
   getOperation,
   getRelease,
   getReview,
@@ -2667,6 +2810,7 @@ export const OPERATIONS = [
   search,
   setCollection,
   setContentVersionAlias,
+  setMenu,
   unpublish,
   updateAsset,
   updateContentVersion,
