@@ -229,22 +229,24 @@ describe('AC-2.2-22: a recipe a collection lays out with stays, and a value of a
       name: 'article',
       revision: 4,
     })
-    const hostile = await server.fetch(`${HOLLWARE_URL}/v1/ops/set_recipe`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${await seedOwnerToken(server)}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        changeset,
-        name: 'article',
-        revision: 4,
-        nodes: [
-          { depth: 0, kind: 'link', bind: { url: 'javascript:alert(1)' } },
-          { depth: 1, kind: 'text', bind: { text: { en: 'Go' } } },
-        ],
-      }),
-    })
+    const hostile: unknown = await (
+      await server.fetch(`${HOLLWARE_URL}/v1/ops/set_recipe`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${await seedOwnerToken(server)}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          changeset,
+          name: 'article',
+          revision: 4,
+          nodes: [
+            { depth: 0, kind: 'link', bind: { url: 'javascript:alert(1)' } },
+            { depth: 1, kind: 'text', bind: { text: { en: 'Go' } } },
+          ],
+        }),
+      })
+    ).json()
     expectOutcome(
       await recipe(changeset, 4, [
         { depth: 0, kind: 'heading', bind: { field: 'title' } },
@@ -261,7 +263,7 @@ describe('AC-2.2-22: a recipe a collection lays out with stays, and a value of a
       'blocked',
       { collections: ['blog'], entries: [] },
     ])
-    expect(field(await hostile.json(), 'code')).toBe('invalid_input')
+    expect(field(hostile, 'code')).toBe('invalid_input')
     expect(previewed).toEqual([
       200,
       {
