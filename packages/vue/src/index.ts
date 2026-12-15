@@ -22,6 +22,7 @@ export {
   type HollwareReader,
   type ImageAttributes,
   type ListEntriesOptions,
+  type MenuOptions,
   type NavigationEntry,
   type NavigationGroup,
   type NavigationOptions,
@@ -33,6 +34,9 @@ export {
   type PageSection,
   type PageSummary,
   type ReaderOptions,
+  type SiteMenu,
+  type SiteMenuEntry,
+  type SiteMenuItem,
   type Translation,
 } from '@hollware/client'
 export { HollwareContent } from './content.ts'
@@ -43,6 +47,7 @@ export {
   useHollwareContentVersions,
   useHollwareEntries,
   useHollwareEntry,
+  useHollwareMenu,
   useHollwareNavigation,
   useHollwareOutline,
   useHollwarePage,

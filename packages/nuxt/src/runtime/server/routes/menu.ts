@@ -1,0 +1,18 @@
+import { defineEventHandler, getQuery, getRouterParam } from 'h3'
+import { answer } from '../answer.ts'
+import { useHollware } from '../reader.ts'
+
+export default defineEventHandler((event) => {
+  const { site, reader } = useHollware(event)
+  const query = getQuery(event)
+  const text = (key: string) => {
+    const value = query[key]
+    return typeof value === 'string' && value !== '' ? { [key]: value } : {}
+  }
+  return answer(event, () =>
+    reader.getMenu(site, getRouterParam(event, 'name') ?? '', {
+      ...text('contentVersion'),
+      ...text('locale'),
+    }),
+  )
+})

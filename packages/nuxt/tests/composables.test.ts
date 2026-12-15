@@ -98,3 +98,17 @@ describe('a version of the content', () => {
     expect(tagsOf(page)).toEqual(['group:docs:g1:1.x', 'list:docs:en:1.x', 'list:docs:en:2.x'])
   })
 })
+
+describe('a menu', () => {
+  it('goes to its route in the locale asked, and tags the page with the tags it answered', async () => {
+    page.context = {}
+    transforms.length = 0
+    await composables.useHollwareMenu('main', { locale: 'es' })
+
+    expect(calls.splice(0).map(({ path, query }) => [path, query])).toEqual([
+      ['/_hollware/menu/main', { locale: 'es' }],
+    ])
+    transforms.splice(0)[0]?.({ outcome: 'ok', tags: ['site', 'entry:ent_1'] })
+    expect(tagsOf(page)).toEqual(['site', 'entry:ent_1'])
+  })
+})

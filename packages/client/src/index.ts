@@ -6,6 +6,7 @@ import type {
   getTranslations,
   listEntries,
   listRedirects,
+  MenuAnswer,
   Navigation,
   ResolvedPath,
   search,
@@ -21,10 +22,14 @@ export {
   type ContentVersionAlternate,
   type EntryOrder,
   type FieldFilter,
+  type MenuAnswer,
   type Navigation,
   type NavigationEntry,
   type NavigationGroup,
   type ResolvedPath,
+  type SiteMenu,
+  type SiteMenuEntry,
+  type SiteMenuItem,
   type WebhookCheck,
 } from '@hollware/core'
 export { isPreviewRefusal, isSecureRequest } from './preview.ts'
@@ -41,6 +46,7 @@ export {
   type HollwareOptions,
   type ImageAttributes,
   type ListEntriesOptions,
+  type MenuOptions,
   type NavigationOptions,
   type PageAncestor,
   type PageAnswer,
@@ -134,7 +140,7 @@ export interface EntryOptions extends ContentVersionOption {
 }
 
 /**
- * What a site reads from Hollware: the published content, through the eight read methods. A
+ * What a site reads from Hollware: the published content, through the nine read methods. A
  * service binding to a Hollware Worker already has this shape; `createClient` gives the same over
  * HTTP, so a site can move from one transport to the other without changing a call.
  */
@@ -172,6 +178,15 @@ export interface HollwareReader {
    * old place of it or of an ancestor) answers `redirect` with the path it has now.
    */
   resolvePath(site: string, path: string): Promise<ResolvedPath>
+  /**
+   * The menu `name` as a reader of a locale (the site's default when absent) follows it, nested,
+   * each link to an entry at the path the entry has now; `tags` purge it from a cache.
+   */
+  getMenu(
+    site: string,
+    name: string,
+    options?: ContentVersionOption & { readonly locale?: string },
+  ): Promise<MenuAnswer>
   describeSite(site: string): Promise<Output<typeof describeSite>>
   /** The published entries that match `query`, best first: by its words, by meaning, or both. */
   search(
@@ -238,6 +253,10 @@ const SHAPES = {
   resolvePath: {
     ok: { collection: 'string', locale: 'string', slug: 'string', path: 'string' },
     redirect: { collection: 'string', locale: 'string', slug: 'string', path: 'string' },
+    not_found: {},
+  },
+  getMenu: {
+    ok: { name: 'string', locale: 'string', items: 'array', tags: 'array' },
     not_found: {},
   },
   describeSite: { ok: { site: 'object' } },
@@ -353,6 +372,15 @@ function httpReader(
         locale: options.locale,
       }),
     resolvePath: (_site: string, path: string) => get('resolve', SHAPES.resolvePath, { path }),
+    getMenu: (
+      _site: string,
+      name: string,
+      options: ContentVersionOption & { locale?: string } = {},
+    ) =>
+      get(`site/menus/${segment(name)}`, SHAPES.getMenu, {
+        locale: options.locale,
+        contentVersion: options.contentVersion,
+      }),
     describeSite: (_site: string) => get('site', SHAPES.describeSite),
     search: (
       _site: string,
@@ -414,6 +442,7 @@ function readerOver(reader: ReturnType<typeof httpReader>): HollwareReader {
     getTranslations: async (...args) => narrow(await reader.getTranslations(...args)),
     getNavigation: async (...args) => narrow(await reader.getNavigation(...args)),
     resolvePath: async (...args) => narrow(await reader.resolvePath(...args)),
+    getMenu: async (...args) => narrow(await reader.getMenu(...args)),
     describeSite: async (...args) => narrow(await reader.describeSite(...args)),
     search: async (...args) => narrow(await reader.search(...args)),
     listRedirects: async (...args) => narrow(await reader.listRedirects(...args)),
@@ -476,6 +505,7 @@ export function createPreviewClient(options: PreviewClientOptions): HollwarePrev
     getTranslations: (scope, ...rest) => over(scope).getTranslations(scope.site, ...rest),
     getNavigation: (scope, ...rest) => over(scope).getNavigation(scope.site, ...rest),
     resolvePath: (scope, path) => over(scope).resolvePath(scope.site, path),
+    getMenu: (scope, ...rest) => over(scope).getMenu(scope.site, ...rest),
     describeSite: (scope) => over(scope).describeSite(scope.site),
     search: (scope, ...rest) => over(scope).search(scope.site, ...rest),
     listRedirects: (scope, ...rest) => over(scope).listRedirects(scope.site, ...rest),

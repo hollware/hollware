@@ -60,7 +60,13 @@ export interface ModuleOptions {
 
 export type { PageEntry, PageSection } from './runtime/types.ts'
 export type { EntryReadOptions } from './runtime/entry-options.ts'
-export type { NavigationEntry, NavigationGroup } from '@hollware/client'
+export type {
+  NavigationEntry,
+  NavigationGroup,
+  SiteMenu,
+  SiteMenuEntry,
+  SiteMenuItem,
+} from '@hollware/client'
 
 export const name = '@hollware/nuxt'
 
@@ -70,6 +76,7 @@ const ROUTES = [
   ['/_hollware/entry/:collection/:locale/:slug', 'entry'],
   ['/_hollware/translations/:collection/:group', 'translations'],
   ['/_hollware/navigation/:collection', 'navigation'],
+  ['/_hollware/menu/:name', 'menu'],
   ['/_hollware/page', 'page'],
 ] as const
 
@@ -104,6 +111,7 @@ export default defineNuxtModule<ModuleOptions>({
       [
         'useHollwareEntry',
         'useHollwareEntries',
+        'useHollwareMenu',
         'useHollwareNavigation',
         'useHollwarePage',
         'useHollwareSite',

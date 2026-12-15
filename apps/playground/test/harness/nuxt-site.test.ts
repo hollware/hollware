@@ -167,6 +167,56 @@ describe('a help center of nested entries with @hollware/nuxt', () => {
   })
 })
 
+describe('a menu on a Nuxt site with @hollware/nuxt', () => {
+  it('renders the main menu a ChangeSet sets in es, with the path of the page it links, in its preview only', async () => {
+    if (helpAgent === undefined) throw new Error('no agent')
+    const field = (value: unknown, key: string): unknown =>
+      typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined
+    const opened = await helpAgent.call('create_changeset', { title: 'Main menu' })
+    const changeset = field(opened.output['changeset'], 'id')
+    const cuenta = await helpAgent.call('get_entry', {
+      collection: 'help',
+      locale: 'es',
+      slug: 'cuenta',
+    })
+    const set = await helpAgent.call('set_menu', {
+      changeset,
+      name: 'main',
+      revision: 0,
+      items: [
+        { depth: 0, label: { es: 'Ayuda', en: 'Help' }, link: null },
+        { depth: 1, link: { entry: field(cuenta.output['entry'], 'id') } },
+        { depth: 0, label: { es: 'Blog', en: 'Blog' }, link: { path: '/en/' } },
+      ],
+    })
+    const made = await helpAgent.call('preview_changeset', {
+      id: changeset,
+      path: '/ayuda/cuenta/',
+    })
+    const link = new URL(String(made.output['url']))
+    const DEMO = 'https://demo.hollware.com'
+    const demo = server.getWorker(NUXT_WORKER)
+    const redeemed = await demo.fetch(`${DEMO}${link.pathname}${link.search}`, {
+      method: 'POST',
+      headers: { origin: DEMO },
+      redirect: 'manual',
+    })
+    const cookie = (redeemed.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+
+    const previewed = await (
+      await demo.fetch(`${DEMO}/ayuda/cuenta/`, { headers: { cookie } })
+    ).text()
+    const published = await (await nuxtFetch(server, '/ayuda/cuenta/')).text()
+
+    expect([set.output['outcome'], set.output['revision']]).toEqual(['recorded', 1])
+    const menu = previewed.match(/<nav aria-label="Menú">.*?<\/nav>/s)?.[0] ?? ''
+    expect(menu.replaceAll(/<!--.*?-->/g, '')).toBe(
+      '<nav aria-label="Menú"><ul><li><span>Ayuda</span><ul><li><a href="/ayuda/cuenta/">Cuenta</a></li></ul></li><li><a href="/en/">Blog</a></li></ul></nav>',
+    )
+    expect(published).not.toContain('aria-label="Menú"')
+  })
+})
+
 describe('the sections of a post', () => {
   sectionsSuite({
     fetch: (path) => nuxtFetch(server, path),

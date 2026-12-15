@@ -52,6 +52,41 @@ it('turns a refused navigation into an error with its code and fix', async () =>
   expect(refused).toMatchObject({ status: 422, code: 'output_too_large', fix: 'Page.' })
 })
 
+const MENU = {
+  outcome: 'ok',
+  name: 'main',
+  locale: 'es',
+  revision: 1,
+  label: null,
+  items: [
+    {
+      id: 'mni_01JAB3XQ8ZK4M6N2P5R7S9T0VA',
+      label: 'Blog',
+      href: '/blog/',
+      external: false,
+      children: [],
+    },
+  ],
+  tags: ['site'],
+}
+
+it('reads a menu over HTTP from /v1/site/menus/<name>, in a locale and a version, and not_found for none', async () => {
+  const { reader, sent } = overHttp(200, MENU)
+
+  const answer = await reader.getMenu('site', 'main', { locale: 'es', contentVersion: '2.x' })
+  const missing = await overHttp(404, { outcome: 'not_found' }).reader.getMenu('site', 'footer')
+  const unknown = await overHttp(200, { ...MENU, items: null })
+    .reader.getMenu('site', 'main')
+    .catch((error: unknown) => error)
+
+  expect([answer, missing]).toEqual([MENU, { outcome: 'not_found' }])
+  expect(sent.map((request) => request.url)).toEqual([
+    'https://cms.test/v1/site/menus/main?locale=es&contentVersion=2.x',
+  ])
+  expect(unknown).toBeInstanceOf(HollwareClientError)
+  expect(unknown).toMatchObject({ status: 200, code: 'invalid_response' })
+})
+
 const ENTRY = { outcome: 'ok', entry: { slug: 'hello', frontmatter: {} } }
 
 it('sends the options of an entry in the url', async () => {

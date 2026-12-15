@@ -22,6 +22,13 @@ class Binding {
   listRedirects(site: string) {
     return Promise.resolve({ outcome: 'ok', redirects: [{ site }], nextCursor: null })
   }
+  getMenu(_site: string, name: string) {
+    return Promise.resolve(
+      name === 'main'
+        ? { outcome: 'ok', name, items: [], tags: ['site', 'entry:ent_2', 'group:help:pagos'] }
+        : { outcome: 'not_found' },
+    )
+  }
   resolvePath(_site: string, path: string) {
     return Promise.resolve(
       path === '/nothing/'
@@ -68,5 +75,18 @@ describe('resolvePath over a service binding', () => {
 
     expect(tagsOf(found)).toEqual(['list:help:es'])
     expect(tagsOf(missing)).toEqual([])
+  })
+})
+
+describe('getMenu over a service binding', () => {
+  it('tags the page with the tags of the menu, and with the site for a menu it has not', async () => {
+    const found = eventWith(new Binding())
+    const missing = eventWith(new Binding())
+
+    await useHollware(found).reader.getMenu('blog', 'main', { locale: 'es' })
+    await useHollware(missing).reader.getMenu('blog', 'footer')
+
+    expect(tagsOf(found)).toEqual(['site', 'entry:ent_2', 'group:help:pagos'])
+    expect(tagsOf(missing)).toEqual(['site'])
   })
 })

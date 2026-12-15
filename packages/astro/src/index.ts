@@ -1,8 +1,9 @@
 import type { DataStore, LiveLoader, Loader, LoaderContext } from 'astro/loaders'
-import type { CollectionNavigation, PageSection } from '@hollware/client'
+import type { CollectionNavigation, PageSection, SiteMenu } from '@hollware/client'
 import {
   asError,
   createSource,
+  scopedReader,
   type ChangesetPreview,
   type EntryParts,
   type ListOptions,
@@ -35,6 +36,9 @@ export type {
   NavigationGroup,
   PageAncestor,
   PageSection,
+  SiteMenu,
+  SiteMenuEntry,
+  SiteMenuItem,
 } from '@hollware/client'
 export { flattenNavigation, trailOf } from '@hollware/client'
 export {
@@ -225,6 +229,28 @@ export function hollwareNavigation(
   changeset?: ChangesetPreview,
 ): Promise<CollectionNavigation> {
   return createSource(options, changeset).navigation()
+}
+
+/** What `hollwareMenu` reads a menu with: the site, the locale and the version of the content. */
+export type HollwareMenuOptions = Pick<SourceOptions, 'site' | 'locale' | 'contentVersion'> &
+  ReaderOptions &
+  PreviewOptions
+
+/**
+ * The menu `name` of the site in the locale of `options`, nested, each link to an entry at the
+ * path it has now: `undefined` when the site has no such menu (in a preview, when the ChangeSet
+ * does not set it).
+ */
+export async function hollwareMenu(
+  options: HollwareMenuOptions,
+  name: string,
+  changeset?: ChangesetPreview,
+): Promise<SiteMenu | undefined> {
+  const answer = await scopedReader(options, changeset).getMenu(options.site, name, {
+    locale: options.locale,
+    ...(options.contentVersion === undefined ? {} : { contentVersion: options.contentVersion }),
+  })
+  return answer.outcome === 'ok' ? answer : undefined
 }
 
 /**
