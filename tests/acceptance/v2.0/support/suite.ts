@@ -490,6 +490,7 @@ export function changesetSuite(): void {
       })
       const publishedRevision = field(read.output, 'entry', 'lastPublication', 'revision')
       const root = await entryNamed(author, 'help', 'es', 'facturacion')
+      const translation = await entryNamed(author, 'blog', 'en', 'edge-caching-basics')
 
       const [, opened] = await call('create_changeset', { title: 'An author’s ChangeSet' })
       const own = String(field(opened, 'changeset', 'id'))
@@ -506,6 +507,13 @@ export function changesetSuite(): void {
           await call('update_draft', {
             ...live,
             markdown: rewritten('en', 'markdown-as-source-of-truth'),
+          })
+        )[0],
+        (
+          await call('update_draft', {
+            ...translation,
+            markdown: rewritten('en', 'edge-caching-basics'),
+            translatedFrom: { locale: 'es' },
           })
         )[0],
       ]
@@ -648,6 +656,7 @@ export function changesetSuite(): void {
 
       expect([...called].toSorted()).toEqual(writes.toSorted())
       expect(outcomes).toEqual([
+        'saved',
         'saved',
         'saved',
         'saved',
