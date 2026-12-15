@@ -16,7 +16,8 @@ import { collectionOfEntry } from './collections.ts'
 import { sortKeyOf } from './draft.ts'
 import { eventFor } from './event.ts'
 import { plannedPaths } from './move-plan.ts'
-import { definitionWrite, mirrored, withDeletions } from './promotion.ts'
+import { brokenMenuLinks } from './menus.ts'
+import { definitionWrite, menuChanges, mirrored, withDeletions } from './promotion.ts'
 import { descendantsSnapshot, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -189,6 +190,11 @@ async function prepare(
   if (waiting !== undefined) {
     return { answer: { outcome: 'unresolved', changeset, failedEntry: waiting.entry.id } }
   }
+  if (menuChanges(generation.definition).some(({ stale }) => stale)) {
+    return { answer: { outcome: 'conflict', changeset } }
+  }
+  const menuLinks = await brokenMenuLinks(context, input.id, generation.definition)
+  if (menuLinks.length > 0) return { answer: { outcome: 'blocked', changeset, menuLinks } }
   const last = await context.store.lastChangesetDecision(site, input.id)
   const approval = approvalOf(last, generation)
   if (last === null || approval === null) return { answer: { outcome: 'not_approved', changeset } }

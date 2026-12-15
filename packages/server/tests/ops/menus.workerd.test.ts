@@ -41,7 +41,7 @@ const LIVE = {
 const UPDATE_SITE = OPERATIONS.find((operation) => operation.name === 'update_site')
 const GET_STRUCTURE = OPERATIONS.find((operation) => operation.name === 'get_structure')
 
-async function setUp() {
+async function setUp(definition: unknown = DEFINITION) {
   const key = `menus-${crypto.randomUUID().slice(0, 8)}`
   const seeded = await seedSite(env.DB, key)
   const define = async (definition: unknown) => {
@@ -52,7 +52,7 @@ async function setUp() {
     await registry.refresh(env.DB, { force: true })
   }
   const registry = createSiteRegistry({ now: () => NOW, log: () => undefined })
-  await define(DEFINITION)
+  await define(definition)
   const store = storeOf(env.DB, { now: () => NOW })
   const principal: Principal = {
     kind: 'token',
@@ -61,12 +61,20 @@ async function setUp() {
     site: key,
     scopes: ['schema:admin', 'content:read', 'content:write', 'content:publish'],
   }
-  const context = (): OperationContext => {
+  const person: Principal = {
+    kind: 'oauth',
+    userId: seeded.userId,
+    clientId: 'https://hollware.test/admin/oauth-client.json',
+    site: key,
+    scopes: principal.scopes,
+    person: { signIn: 'google', decideWith: null },
+  }
+  const context = (as: Principal = principal): OperationContext => {
     const site = registry.sites.get(key)
     if (site === undefined) throw new Error(`no site ${key}`)
     return {
       site,
-      principal,
+      principal: as,
       view: 'head',
       store,
       clock: { now: () => NOW },
@@ -101,7 +109,26 @@ async function setUp() {
     return entry.id
   }
   const opened = async () => (await writer().createChangeset({ title: 'Menus' })).changeset.id
-  return { key, define, context, writer, draft, published, opened }
+  const approver = () => agent(context(person))
+  const approved = async (changeset: string) => {
+    const asked = await writer().requestReview({ changeset })
+    const read = await writer().getChangeset({ id: changeset })
+    const seen = {
+      generation: read.changeset?.generation ?? -1,
+      hash: read.hash ?? '',
+      base: read.base ?? { releaseId: null, activationSeq: -1 },
+    }
+    const decided = await approver().approveReview({ id: asked.changesetReview?.id ?? '', seen })
+    if (decided.outcome !== 'approved') throw new Error(JSON.stringify([asked, decided]))
+    return seen.generation
+  }
+  const live = async (changeset: string) => {
+    const generation = await approved(changeset)
+    const activated = await approver().activateChangeset({ id: changeset, generation })
+    if (activated.release === undefined) throw new Error(JSON.stringify(activated))
+    return activated.release
+  }
+  return { key, define, context, writer, draft, published, opened, approver, approved, live }
 }
 
 describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
@@ -295,5 +322,154 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
       'Short.',
       { main: LIVE },
     ])
+  })
+})
+
+const BILINGUAL = {
+  locales: ['en', 'es'],
+  defaultLocale: 'en',
+  collections: {
+    docs: {
+      schema: {
+        type: 'object',
+        properties: { title: { type: 'string' }, group: { type: 'string' } },
+      },
+      routes: { en: '/docs/:slug/', es: '/es/docs/:slug/' },
+      translationGroupField: 'group',
+    },
+  },
+}
+
+const LINKED = 'mni_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
+
+describe('menus go live with their ChangeSet', () => {
+  it('puts a menu live with the pages it links, in each locale, and a rollback takes it back off', async () => {
+    const world = await setUp(BILINGUAL)
+    const changeset = await world.opened()
+    const page = async (locale: string, slug: string, title: string) => {
+      const created = await world.writer().createDraft({
+        collection: 'docs',
+        locale,
+        slug,
+        markdown: `---\ntitle: ${title}\ngroup: landing\n---\n\n${title}.\n`,
+        changeset,
+      })
+      if (created.entry === undefined) throw new Error(JSON.stringify(created))
+      return created.entry.id
+    }
+    const landing = await page('en', 'landing', 'Welcome')
+    const portada = await page('es', 'portada', 'Bienvenida')
+    const set = await world.writer().setMenu({
+      changeset,
+      name: 'main',
+      revision: 0,
+      items: [
+        { depth: 0, label: { en: 'Product', es: 'Producto' }, link: null },
+        { depth: 1, link: { entry: landing } },
+      ],
+    })
+    const before = await world.writer().getMenu({ name: 'main' })
+
+    const release = await world.live(changeset)
+    const en = await world.writer().getMenu({ name: 'main', locale: 'en' })
+    const es = await world.writer().getMenu({ name: 'main', locale: 'es' })
+    const { base } = await world.writer().listReleases({})
+    const rolled = await world
+      .approver()
+      .rollbackRelease({ id: release.previousId ?? '', seen: base })
+    const after = await world.writer().getMenu({ name: 'main' })
+
+    const [heading, link] = en.menu?.items.map((item) => item.id) ?? []
+    const item = (label: string, href: string | null) => ({
+      depth: 0,
+      external: false,
+      label,
+      href,
+    })
+    expect([set, before]).toEqual([{ outcome: 'recorded', revision: 1 }, { outcome: 'not_found' }])
+    expect([en.resolved, es.resolved, en.unresolved, es.unresolved]).toEqual([
+      [
+        { ...item('Product', null), id: heading },
+        {
+          ...item('Welcome', '/docs/landing/'),
+          id: link,
+          depth: 1,
+          entry: { collection: 'docs', id: landing, locale: 'en', slugPath: 'landing' },
+        },
+      ],
+      [
+        { ...item('Producto', null), id: heading },
+        {
+          ...item('Bienvenida', '/es/docs/portada/'),
+          id: link,
+          depth: 1,
+          entry: { collection: 'docs', id: portada, locale: 'es', slugPath: 'portada' },
+        },
+      ],
+      [],
+      [],
+    ])
+    expect([rolled.outcome, after]).toEqual(['rolled_back', { outcome: 'not_found' }])
+  })
+
+  it('blocks the review and the activation of a ChangeSet that unpublishes an entry a live menu links', async () => {
+    const world = await setUp()
+    const intro = await world.published('intro')
+    await world.define({
+      ...DEFINITION,
+      menus: {
+        main: {
+          revision: 1,
+          label: {},
+          items: [
+            ...LIVE.items,
+            { id: LINKED, depth: 0, label: {}, link: { entry: intro, collection: 'docs' } },
+          ],
+        },
+      },
+    })
+    const changeset = await world.opened()
+    const unpublished = await world.writer().unpublish({ id: intro, changeset })
+    const generation = (await world.writer().getChangeset({ id: changeset })).changeset?.generation
+
+    const asked = await world.writer().requestReview({ changeset })
+    const activated = await world
+      .approver()
+      .activateChangeset({ id: changeset, generation: generation ?? -1 })
+
+    const menuLinks = [{ menu: 'main', item: LINKED, entry: intro }]
+    expect(unpublished.outcome).toBe('unpublished')
+    expect(asked).toEqual({ outcome: 'blocked', menuLinks })
+    expect([activated.outcome, activated.menuLinks]).toEqual(['blocked', menuLinks])
+  })
+
+  it('answers conflict for a menu another ChangeSet changed first, at its review and its activation', async () => {
+    const world = await setUp()
+    await world.define({ ...DEFINITION, menus: { main: LIVE } })
+    const first = await world.opened()
+    const second = await world.opened()
+    for (const [changeset, path] of [
+      [first, '/blog/'],
+      [second, '/news/'],
+    ] as const) {
+      await world.writer().setMenu({
+        changeset,
+        name: 'main',
+        revision: 1,
+        items: [...LIVE.items, { depth: 0, label: { en: 'More' }, link: { path } }],
+      })
+    }
+    const generation = await world.approved(second)
+
+    await world.live(first)
+    const menus = (await world.writer().getChangeset({ id: second })).menus
+    const asked = await world.writer().requestReview({ changeset: second })
+    const activated = await world.approver().activateChangeset({ id: second, generation })
+
+    expect(menus).toEqual([
+      { name: 'main', change: 'changed', revision: 2, liveRevision: 2, stale: true },
+    ])
+    expect(asked).toEqual({ outcome: 'conflict' })
+    expect(activated.outcome).toBe('conflict')
   })
 })

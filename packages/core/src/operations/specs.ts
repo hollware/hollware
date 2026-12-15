@@ -678,11 +678,17 @@ export const approveReview = defineOperation({
   },
 })
 
+const menuLinks = z
+  .array(z.object({ menu: menuName, item: menuItemId, entry: entryId }))
+  .describe(
+    'With blocked: the items of the menus the site would have that link to an entry the ChangeSet does not publish. Set those menus again, or keep the entry published.',
+  )
+
 export const requestReview = defineOperation({
   name: 'request_review',
   title: 'Ask for a review',
   description:
-    'Asks a person who may publish to review the latest revision of an entry, after the same checks publish makes, if the entry is still at the version you read. With group and unpublish, one review holds every change, which the reviewer approves as one step. With changeset instead of id and version, it asks for the review of a ChangeSet at its generation. It never publishes, whatever your scopes: the answer is pending_review, or why not (blocked by the contracts, warnings to acknowledge, a conflict, a port of the ChangeSet that waits for resolve_item). A new revision of any of its entries cancels the request.',
+    'Asks a person who may publish to review the latest revision of an entry, after the same checks publish makes, if the entry is still at the version you read. With group and unpublish, one review holds every change, which the reviewer approves as one step. With changeset instead of id and version, it asks for the review of a ChangeSet at its generation. It never publishes, whatever your scopes: the answer is pending_review, or why not (blocked by the contracts or by a menu that would link to an entry the ChangeSet does not publish, warnings to acknowledge, a conflict, such as a menu of the ChangeSet that moved since, a port of the ChangeSet that waits for resolve_item). A new revision of any of its entries cancels the request.',
   input: z.strictObject({
     idempotencyKey,
     id: entryId.optional(),
@@ -731,6 +737,7 @@ export const requestReview = defineOperation({
       .describe(
         'The entry that kept the review from being asked: blocked, stale, missing, not published, in another pending review, with a warning to acknowledge, or with a port that waits (unresolved).',
       ),
+    menuLinks: menuLinks.optional(),
   }),
   scopes: ['content:write'],
   effect: 'write',
@@ -1948,7 +1955,7 @@ export const activateChangeset = defineOperation({
   name: 'activate_changeset',
   title: 'Activate a ChangeSet',
   description:
-    'Puts an approved ChangeSet live, whole, in one step: its entries are published, moved or taken off the site as it has them, the versions of the content it changes change with them, and the site publishes a new release. Give the generation get_changeset gave and the approval was made at. Only a person signed in to the admin activates. It answers not_approved without a valid approval, void once the ChangeSet or what the site publishes moved since the approval, blocked when a contract fails now, taken when a slug it creates is held by now, unresolved while a change port_change carried waits for resolve_item, and conflict when the site or its definition changed while it was written: nothing of it is written then.',
+    'Puts an approved ChangeSet live, whole, in one step: its entries are published, moved or taken off the site as it has them, the versions of the content it changes change with them, and the site publishes a new release. Give the generation get_changeset gave and the approval was made at. Only a person signed in to the admin activates. It answers not_approved without a valid approval, void once the ChangeSet or what the site publishes moved since the approval, blocked when a contract fails now or a menu would link to an entry it does not publish (menuLinks), taken when a slug it creates is held by now, unresolved while a change port_change carried waits for resolve_item, and conflict when a menu it sets moved since, or the site or its definition changed while it was written: nothing of it is written then.',
   input: z.strictObject({
     id: changesetId,
     generation: z
@@ -2011,6 +2018,7 @@ export const activateChangeset = defineOperation({
         'With blocked: the entry whose contracts fail; with unresolved, one with a port that waits.',
       ),
     verdict: verdict.optional().describe('With blocked: the verdict of its contracts.'),
+    menuLinks: menuLinks.optional(),
   }),
   scopes: ['content:publish'],
   effect: 'write',

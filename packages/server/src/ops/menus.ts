@@ -186,6 +186,36 @@ export const deleteMenu: OperationHandler<'delete_menu'> = async (input, context
   return { outcome: 'recorded' }
 }
 
+export interface BrokenMenuLink {
+  readonly menu: string
+  readonly item: string
+  readonly entry: string
+}
+
+export async function brokenMenuLinks(
+  context: OperationContext,
+  changeset: string,
+  held: ChangesetDefinition,
+): Promise<BrokenMenuLink[]> {
+  const menus = valueAt(applied(definitionOf(held), held.changes), ['menus'])
+  const all: unknown = menus === null ? null : JSON.parse(menus)
+  const links = Object.entries(typeof all === 'object' && all !== null ? all : {}).flatMap(
+    ([menu, raw]) =>
+      storedMenu
+        .parse(raw)
+        .items.flatMap((item) =>
+          item.link !== null && 'entry' in item.link
+            ? [{ menu, item: item.id, entry: item.link.entry }]
+            : [],
+        ),
+  )
+  if (links.length === 0) return []
+  const ids = [...new Set(links.map((link) => link.entry))]
+  const views = await context.store.findSummaries(context.site.key, ids, { changeset })
+  const published = new Set(views.map((view) => view.entry.id))
+  return links.filter((link) => !published.has(link.entry))
+}
+
 type Unresolved = { id: string; reason: 'missing' | 'version' | 'route' }
 
 function servedIn(
