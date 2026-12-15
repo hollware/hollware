@@ -53,6 +53,15 @@ import {
 import { defineOperation } from './types.ts'
 import { menuName } from '../menus.ts'
 import { MENU_LIMITS, menuItemId, menuLabel, storedMenuItem } from '../menus/stored.ts'
+import { recipeName } from '../recipes.ts'
+import {
+  RECIPE_LIMITS,
+  recipeBind,
+  recipeLabel,
+  recipeNodeId,
+  recipeNodeKind,
+  storedRecipeNode,
+} from '../recipes/stored.ts'
 
 export { describeSite, getEntry, getTranslations, listEntries, listRedirects, search }
 
@@ -1989,6 +1998,14 @@ const versionChange = z.object({
     .describe('What the site has now: the version the alias names, or null, or the field.'),
 })
 
+const definitionChange = z.object({
+  name: z.string(),
+  change: z.enum(['created', 'changed', 'deleted']),
+  revision: z.number().int().nullable().describe('The revision it holds; null deleted.'),
+  liveRevision: z.number().int().nullable().describe('The revision live; null if none.'),
+  stale: z.boolean().describe('true when the live one moved since: set it again.'),
+})
+
 export const getChangeset = defineOperation({
   name: 'get_changeset',
   title: 'Read a ChangeSet',
@@ -2182,6 +2199,11 @@ export const getChangeset = defineOperation({
       )
       .optional()
       .describe('With ok: the menus it changes.'),
+    recipes: z.array(definitionChange).optional().describe('With ok: the recipes it changes.'),
+    layouts: z
+      .array(definitionChange)
+      .optional()
+      .describe('With ok: the collections whose layout it changes.'),
     versions: z
       .array(versionChange)
       .optional()
@@ -3053,6 +3075,158 @@ export const getMenu = defineOperation({
   outcomes: { ok: { isError: false }, not_found: { isError: true } },
 })
 
+const recipeRevision = z
+  .number()
+  .int()
+  .min(0)
+  .describe('The revision of the recipe you read with get_recipe; 0 for a new recipe.')
+
+const usedBy = z
+  .object({
+    collections: z.array(z.string()).describe('The collections whose layout default it is.'),
+    entries: z
+      .array(entryId)
+      .describe(
+        'Entries the ChangeSet would publish that name it in their layout field, up to 100.',
+      ),
+  })
+  .optional()
+  .describe('With blocked: what names the recipe.')
+
+const recipeChange = z.object({
+  receipt: operationReceipt,
+  outcome: z.enum(['recorded', 'unchanged', 'invalid', 'conflict']),
+  revision: z.number().int().optional().describe('The revision the ChangeSet holds now.'),
+  currentRevision: z.number().int().optional().describe('With conflict: the revision to read.'),
+  problems: z.array(problem).optional().describe('With invalid: every problem, with its fix.'),
+})
+
+export const setRecipe = defineOperation({
+  name: 'set_recipe',
+  title: 'Set a recipe',
+  description:
+    'Sets the recipe name in an open ChangeSet, to go live with it: the layout of a page as a flat list of nodes, each at a depth at most one below the node before it. A node is a stack, grid, heading, text, image, link, button, spacer or slot; its props are tokens only (gap, align, width, tone, padding, columns, collapse, level, size, ratio, fit, variant, name), never CSS. A heading or text binds a field or literal text, an image a field, a link or button a field or a url and holds text; a slot shows the body or one section of it by its heading, or is left for the site to fill. Keep the id of each node you read; a new node has none. Answers recorded with the revision, or conflict when the recipe moved since revision.',
+  input: z.strictObject({
+    idempotencyKey,
+    changeset: changesetId,
+    name: recipeName,
+    revision: recipeRevision,
+    label: recipeLabel.optional(),
+    nodes: z
+      .array(
+        z.strictObject({
+          id: recipeNodeId.optional(),
+          depth: z.number().int().min(0).max(RECIPE_LIMITS.depth),
+          kind: recipeNodeKind,
+          props: z
+            .record(z.string(), z.union([z.string(), z.number()]))
+            .optional()
+            .describe('Its tokens: { "gap": "md", "tone": "muted" }.'),
+          bind: recipeBind.optional(),
+        }),
+      )
+      .min(1)
+      .max(RECIPE_LIMITS.nodes),
+  }),
+  output: recipeChange,
+  scopes: ['layouts:manage'],
+  effect: 'write',
+  outcomes: {
+    recorded: { isError: false },
+    unchanged: { isError: false },
+    invalid: { isError: true },
+    conflict: { isError: true },
+  },
+})
+
+export const deleteRecipe = defineOperation({
+  name: 'delete_recipe',
+  title: 'Delete a recipe',
+  description:
+    'Deletes the recipe name in an open ChangeSet, to go live with it. Answers recorded, not_found, conflict when the recipe moved since revision, or blocked while a layout default or an entry the ChangeSet would publish names it (usedBy).',
+  input: z.strictObject({
+    idempotencyKey,
+    changeset: changesetId,
+    name: recipeName,
+    revision: recipeRevision,
+  }),
+  output: recipeChange.extend({
+    outcome: z.enum(['recorded', 'not_found', 'conflict', 'blocked']),
+    usedBy,
+  }),
+  scopes: ['layouts:manage'],
+  effect: 'destructive',
+  outcomes: {
+    recorded: { isError: false },
+    not_found: { isError: true },
+    conflict: { isError: true },
+    blocked: { isError: true },
+  },
+})
+
+export const getRecipe = defineOperation({
+  name: 'get_recipe',
+  title: 'Get a recipe',
+  description:
+    'Gets the recipe name as stored, to change it with set_recipe, and the collections whose layout default it is. With changeset, as that ChangeSet has it. get_entry with layout reads it resolved for an entry.',
+  input: z.strictObject({ name: recipeName, changeset: changesetId.optional() }),
+  output: z.object({
+    outcome: z.enum(['ok', 'not_found']),
+    recipe: z
+      .object({
+        revision: z.number().int(),
+        label: recipeLabel,
+        nodes: z.array(storedRecipeNode),
+      })
+      .optional(),
+    defaultFor: z
+      .array(z.string())
+      .optional()
+      .describe('With ok: the collections whose layout default it is.'),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false }, not_found: { isError: true } },
+})
+
+export const setLayout = defineOperation({
+  name: 'set_layout',
+  title: 'Set the layout of a collection',
+  description:
+    'Sets which recipe lays out the entries of a collection, in an open ChangeSet, to go live with it: default, the recipe of an entry that names none, and field, the frontmatter field whose value names another recipe; null for none, and both null takes the layout away. describe_site gives the revision; 0 when the collection has none. Answers recorded with the revision, unchanged, invalid with the problems, or conflict when the layout moved since revision.',
+  input: z.strictObject({
+    idempotencyKey,
+    changeset: changesetId,
+    collection: z.string().min(1).describe('The collection, as describe_site names it.'),
+    revision: z
+      .number()
+      .int()
+      .min(0)
+      .describe('The revision of its layout describe_site gave; 0 for none.'),
+    default: recipeName.nullable().describe('The recipe of an entry that names none.'),
+    field: z
+      .string()
+      .min(1)
+      .nullable()
+      .describe('The frontmatter field whose value names the recipe of an entry.'),
+  }),
+  output: recipeChange.extend({
+    revision: z
+      .number()
+      .int()
+      .optional()
+      .describe('The revision of the layout the ChangeSet holds now; none once taken away.'),
+  }),
+  scopes: ['layouts:manage'],
+  effect: 'write',
+  outcomes: {
+    recorded: { isError: false },
+    unchanged: { isError: false },
+    invalid: { isError: true },
+    conflict: { isError: true },
+  },
+})
+
 export const listGrants = defineOperation({
   name: 'list_grants',
   title: 'List the grants',
@@ -3108,6 +3282,7 @@ export const OPERATIONS = [
   deleteContentVersion,
   deleteEntry,
   deleteMenu,
+  deleteRecipe,
   deleteSection,
   deleteSite,
   describeSite,
@@ -3119,6 +3294,7 @@ export const OPERATIONS = [
   getEntry,
   getMenu,
   getOperation,
+  getRecipe,
   getRelease,
   getReview,
   getRevision,
@@ -3159,7 +3335,9 @@ export const OPERATIONS = [
   search,
   setCollection,
   setContentVersionAlias,
+  setLayout,
   setMenu,
+  setRecipe,
   unpublish,
   updateAsset,
   updateContentVersion,

@@ -18,8 +18,8 @@ import type { Contract } from './types.ts'
  *   `entry-parent` (made when a nested entry cannot go under the parent it names). A
  *   write with one of them is `refused`, so no verdict is made for it: they are
  *   `REFUSAL_CONTRACT_IDS`.
- * - Always on, found by the server after the contracts run, as it knows the site's assets:
- *   `asset-exists`.
+ * - Always on, found by the server after the contracts run, as it knows the site's assets and recipes:
+ *   `asset-exists` and `layout-exists`.
  */
 export const BUILT_IN_CONTRACT_IDS = [
   'schema',
@@ -29,6 +29,7 @@ export const BUILT_IN_CONTRACT_IDS = [
   'disallowed-attribute',
   'unsafe-url',
   'asset-exists',
+  'layout-exists',
   'translation-pair',
   'internal-links-resolve',
   'images-have-alt',
@@ -79,6 +80,12 @@ const SERVER_CONTRACTS: readonly Omit<Contract<unknown>, 'check'>[] = [
     severity: 'error',
     description:
       'Every asset:ast_… reference of the frontmatter and the body names an asset of the site, as upload_asset answered it.',
+  },
+  {
+    id: 'layout-exists',
+    severity: 'error',
+    description:
+      'The recipe the layout of the entry names is a recipe of the site, or of the ChangeSet it is written in, and binds only fields of its collection.',
   },
 ]
 

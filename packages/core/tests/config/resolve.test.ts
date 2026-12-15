@@ -161,6 +161,8 @@ describe('resolveConfig', () => {
       localeFallbacks: new Map(),
       families: new Map(),
       menus: {},
+      recipes: {},
+      layouts: {},
     })
   })
 
@@ -263,6 +265,8 @@ describe('resolveConfig', () => {
       localeFallbacks: new Map(),
       families: new Map(),
       menus: {},
+      recipes: {},
+      layouts: {},
     })
   })
 

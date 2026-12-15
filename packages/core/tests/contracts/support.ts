@@ -130,6 +130,8 @@ export function siteOf(
     localeFallbacks: new Map(),
     families: new Map(),
     menus: {},
+    recipes: {},
+    layouts: {},
   }
 }
 

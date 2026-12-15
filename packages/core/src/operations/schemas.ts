@@ -531,6 +531,23 @@ export const siteDescription = z.object({
     .describe('The contracts every collection is checked against, before its own.'),
   collections: z.array(collectionDescription),
   menus: z.array(z.string()).optional().describe('The names of its menus, which get_menu reads.'),
+  recipes: z
+    .array(z.string())
+    .optional()
+    .describe('The names of its recipes, which get_recipe reads.'),
+  layouts: z
+    .record(
+      z.string(),
+      z.object({
+        revision: z.number().int(),
+        default: z.string().nullable(),
+        field: z.string().nullable(),
+      }),
+    )
+    .optional()
+    .describe(
+      'The recipe of each collection that has one: its default, the field that names another, and the revision set_layout takes.',
+    ),
 })
 
 export const frontmatterFields = z

@@ -14,6 +14,7 @@ export const SCOPES = [
   'entries:write',
   'changesets:write',
   'menus:manage',
+  'layouts:manage',
   'media:write',
   'versions:manage',
   'analytics:manage',
@@ -38,6 +39,7 @@ export const IMPLIED: Readonly<Partial<Record<Scope, readonly Scope[]>>> = {
     'entries:write',
     'changesets:write',
     'menus:manage',
+    'layouts:manage',
     'media:write',
   ],
   'schema:admin': ['versions:manage', 'analytics:manage', 'webhooks:manage'],
@@ -46,7 +48,7 @@ export const IMPLIED: Readonly<Partial<Record<Scope, readonly Scope[]>>> = {
 /**
  * The scopes with those they imply: a token made before the review scopes existed reads reviews
  * with `content:read` and comments on them with `content:write`, and one made before the fine
- * scopes writes entries, changesets, menus and media with `content:write`.
+ * scopes writes entries, changesets, menus, layouts and media with `content:write`.
  */
 export function withImplied(scopes: readonly Scope[]): Scope[] {
   const all = new Set<Scope>(scopes)
@@ -63,6 +65,7 @@ export const AGENT_SCOPE_CEILING: readonly Scope[] = [
   'entries:write',
   'changesets:write',
   'menus:manage',
+  'layouts:manage',
   'media:write',
 ]
 

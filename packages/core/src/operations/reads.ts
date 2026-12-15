@@ -18,6 +18,50 @@ import {
 } from './schemas.ts'
 import { defineOperation } from './types.ts'
 
+export const entryLayout = z
+  .object({
+    recipe: z.string(),
+    revision: z.number().int(),
+    nodes: z.array(
+      z.object({
+        id: z.string(),
+        depth: z.number().int(),
+        kind: z
+          .string()
+          .describe('stack, grid, heading, text, image, link, button, spacer or slot.'),
+        props: z.record(z.string(), z.union([z.string(), z.number()])),
+        text: z.string().optional(),
+        href: z.string().optional(),
+        external: z.boolean().optional(),
+        image: z
+          .object({
+            src: z.string(),
+            alt: z.string(),
+            width: z.number().nullable().optional(),
+            height: z.number().nullable().optional(),
+            srcset: z.string().nullable().optional(),
+          })
+          .optional(),
+        slot: z
+          .object({
+            name: z.string().nullable(),
+            section: z.string().nullable(),
+            nodes: z.tuple([z.number().int(), z.number().int()]).nullable(),
+            html: z.string().optional(),
+          })
+          .optional(),
+      }),
+    ),
+    unresolved: z.array(
+      z.object({
+        node: z.string(),
+        reason: z.enum(['missing', 'type', 'unsafe', 'long', 'section', 'ambiguous']),
+      }),
+    ),
+    tags: z.array(z.string()),
+  })
+  .nullable()
+
 export const redirect = z.object({
   collection: z.string(),
   contentVersion: servedVersion,
@@ -282,6 +326,12 @@ export const getEntry = defineOperation({
       .describe(
         'Answer the sections of the body (id, heading, level, anchor and hash) and no body. Read it first to change or read one section of a long entry.',
       ),
+    layout: z
+      .boolean()
+      .default(false)
+      .describe(
+        'Also answer layout: the recipe of the entry, as set_layout selects it, each node with what it binds; a slot names the nodes of the document it shows. null when its collection has no layout.',
+      ),
     fallback: z
       .boolean()
       .optional()
@@ -335,6 +385,11 @@ export const getEntry = defineOperation({
       .optional()
       .describe(
         'When references was asked for: for each field of a reference rule, the published entries it names; one that is not published is left out.',
+      ),
+    layout: entryLayout
+      .optional()
+      .describe(
+        'When layout was asked for: the recipe of the entry resolved for it, each node in order with its depth; the nodes whose bind finds nothing it may show are left out with their subtree, in unresolved.',
       ),
   }),
   scopes: ['content:read'],

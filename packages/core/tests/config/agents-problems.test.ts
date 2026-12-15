@@ -7,7 +7,7 @@ import { configWith, problemsOf, siteOf, siteWith } from './support.ts'
 
 const MEMBER = 'usr_01J9ZQ3X5V7K2M4N6P8R0T1W3Y'
 const SCOPE_FIX =
-  'An agent is an author: ask only for "content:read", "content:write", "review:read", "review:comment", "entries:write", "changesets:write", "menus:manage", "media:write".'
+  'An agent is an author: ask only for "content:read", "content:write", "review:read", "review:comment", "entries:write", "changesets:write", "menus:manage", "layouts:manage", "media:write".'
 
 function agentWith(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
