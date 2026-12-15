@@ -1,20 +1,16 @@
 import {
-  buildMenuTree,
   canonicalJson,
-  HollwareError,
   MENU_LIMITS,
   newId,
   storedMenu,
-  type MenuTarget,
   type ResolvedSite,
   type SiteMenuItem,
   type StoredMenu,
 } from '@hollware/core'
 import type { ChangesetDefinition, DefinitionChange, View } from '../ports.ts'
 import { notOpen, requireOpen } from './changeset-open.ts'
-import { entryPath } from './event.ts'
+import { familyHas, resolveMenu } from './menu-read.ts'
 import { applied, valueAt } from './promotion.ts'
-import { hidden } from './versions.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type Problem = { path: string; message: string; fix: string }
@@ -63,15 +59,6 @@ function localeProblems(site: ResolvedSite, at: string, label: Readonly<Record<s
       message: `names ${JSON.stringify(locale)}, which is no locale of the site`,
       fix: `Label it in the locales of the site: ${site.locales.join(', ')}.`,
     }))
-}
-
-function familyHas(site: ResolvedSite, family: string, key: string): boolean {
-  const versions = site.families.get(family)
-  if (versions === undefined) return false
-  return (
-    versions.aliases.has(key) ||
-    versions.versions.some((name) => site.collections.get(name)?.edition?.key === key)
-  )
 }
 
 function boundsProblems(held: ChangesetDefinition, name: string, value: unknown, at: string) {
@@ -216,25 +203,6 @@ export async function brokenMenuLinks(
   return links.filter((link) => !published.has(link.entry))
 }
 
-type Unresolved = { id: string; reason: 'missing' | 'version' | 'route' }
-
-function servedIn(
-  context: OperationContext,
-  collection: string,
-  pinned: string | undefined,
-  read: string | undefined,
-): string | null {
-  const site = context.site
-  const family = site.families.get(collection)
-  if (family === undefined) return site.collections.has(collection) ? collection : null
-  const key = pinned ?? (read !== undefined && familyHas(site, collection, read) ? read : 'stable')
-  const name =
-    family.aliases.get(key) ??
-    family.versions.find((one) => site.collections.get(one)?.edition?.key === key)
-  const edition = site.collections.get(name ?? '')?.edition ?? null
-  return name === undefined || edition === null || hidden(context, edition) ? null : name
-}
-
 type FlatItem = Omit<SiteMenuItem, 'children'> & { readonly depth: number }
 
 function flat(items: readonly SiteMenuItem[], depth = 0): FlatItem[] {
@@ -255,57 +223,9 @@ async function candidateMenu(context: OperationContext, name: string, changeset?
 }
 
 export const getMenu: OperationHandler<'get_menu'> = async (input, context) => {
-  const site = context.site
   const menu = await candidateMenu(context, input.name, input.changeset)
   if (menu === null) return { outcome: 'not_found' }
-  const locale = input.locale ?? site.defaultLocale
-  if (!site.locales.includes(locale)) {
-    throw new HollwareError(
-      'invalid_input',
-      `The site has no locale ${JSON.stringify(locale)}.`,
-      `Pass one of its locales: ${site.locales.join(', ')}.`,
-    )
-  }
-  const unresolved: Unresolved[] = []
-  const links: { item: string; entry: string; collection: string }[] = []
-  for (const item of menu.items) {
-    const { link } = item
-    if (link === null || !('entry' in link)) continue
-    const served = servedIn(context, link.collection, link.contentVersion, input.contentVersion)
-    const routed = served === null ? undefined : site.collections.get(served)?.routes[locale]
-    if (served === null) unresolved.push({ id: item.id, reason: 'version' })
-    else if (routed === undefined) unresolved.push({ id: item.id, reason: 'route' })
-    else links.push({ item: item.id, entry: link.entry, collection: served })
-  }
   const view: View = input.changeset === undefined ? 'published' : { changeset: input.changeset }
-  const rows = await context.store.menuTargets(site.key, { locale, links }, view)
-  const targets = new Map<string, MenuTarget | null>()
-  for (const link of links) {
-    const row = rows.find((one) => one.entry === link.entry && one.collection === link.collection)
-    const collection = site.collections.get(link.collection)
-    if (row === undefined || collection === undefined) {
-      unresolved.push({ id: link.item, reason: 'missing' })
-      continue
-    }
-    const { entry, revision } = row.target
-    const edition = collection.edition
-    const title = revision.frontmatter['title']
-    targets.set(link.item, {
-      entry: {
-        id: entry.id,
-        collection: edition?.family ?? link.collection,
-        ...(edition === null ? {} : { contentVersion: edition.key }),
-        locale,
-        slugPath: entry.slugPath,
-      },
-      path: entryPath(collection, locale, entry.slugPath),
-      title: typeof title === 'string' ? title : null,
-    })
-  }
-  return {
-    outcome: 'ok',
-    menu,
-    resolved: flat(buildMenuTree(menu.items, locale, targets)),
-    unresolved: menu.items.flatMap((item) => unresolved.filter((one) => one.id === item.id)),
-  }
+  const read = await resolveMenu(context, menu, input, view)
+  return { outcome: 'ok', menu, resolved: flat(read.items), unresolved: read.unresolved }
 }

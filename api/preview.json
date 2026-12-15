@@ -1,6 +1,7 @@
 {
   "describeSite": "describeSite(preview: PreviewScope): Promise<Output<typeof describeSite>>",
   "getEntry": "getEntry( preview: PreviewScope, collection: string, slug: string, locale: string, options?: EntryOptions): Promise<Output<typeof getEntry>>",
+  "getMenu": "getMenu( preview: PreviewScope, name: string, options?: { readonly contentVersion?: string; readonly locale?: string }): Promise<MenuAnswer>",
   "getNavigation": "getNavigation( preview: PreviewScope, collection: string, options?: { readonly contentVersion?: string; readonly locale?: string }): Promise<Navigation>",
   "getTranslations": "getTranslations( preview: PreviewScope, collection: string, translationGroup: string, options?: { readonly contentVersion?: string }): Promise<Output<typeof getTranslations>>",
   "listEntries": "listEntries( preview: PreviewScope, collection: string, options?: ListOptions): Promise<Output<typeof listEntries>>",

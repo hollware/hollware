@@ -25,6 +25,10 @@ export function createPreviewEntrypoint(deps: RpcDeps): HollwareWorker['Hollware
       return createPreviewRpc(deps, this.env).resolvePath(...args)
     }
 
+    getMenu(...args: Parameters<HollwarePreviewRpc['getMenu']>) {
+      return createPreviewRpc(deps, this.env).getMenu(...args)
+    }
+
     getTranslations(...args: Parameters<HollwarePreviewRpc['getTranslations']>) {
       return createPreviewRpc(deps, this.env).getTranslations(...args)
     }

@@ -20,6 +20,10 @@ export function createEntrypoint(deps: RpcDeps): HollwareWorker['Hollware'] {
       return createRpc(deps, this.env).resolvePath(...args)
     }
 
+    getMenu(...args: Parameters<HollwareRpc['getMenu']>) {
+      return createRpc(deps, this.env).getMenu(...args)
+    }
+
     getTranslations(...args: Parameters<HollwareRpc['getTranslations']>) {
       return createRpc(deps, this.env).getTranslations(...args)
     }

@@ -366,3 +366,62 @@ describe('the preview of a draft over the read API', () => {
     expect(await empty.json()).toMatchObject({ code: 'invalid_input' })
   })
 })
+
+describe('the menu of a ChangeSet over the read API', () => {
+  it('answers at /v1/site/menus/:name in the preview, and 404 on the published site', async () => {
+    const { worker, seeded } = await world()
+    const owner = await adminPerson(worker, 'owner')
+    const ops = async <Answer>(name: string, body: unknown) =>
+      (await call(worker, owner.token, `/v1/ops/${name}`, body)).json<Answer>()
+    const { changeset } = await ops<{ changeset: { id: string } }>('create_changeset', {
+      title: 'Menus',
+    })
+    await ops('set_menu', {
+      changeset: changeset.id,
+      name: 'main',
+      revision: 0,
+      label: { en: 'Main', es: 'Principal' },
+      items: [{ depth: 0, label: { en: 'Blog', es: 'Blog' }, link: { path: '/blog/' } }],
+    })
+    const made = await ops<{ url: string }>('preview_changeset', { id: changeset.id })
+    const opened = await worker.send('/v1/preview/redeem', {
+      method: 'POST',
+      token: seeded.token,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket: ticketOf(made.url), origin: 'https://site.example' }),
+    })
+    const { session } = await opened.json<{ session: string }>()
+    const read = (headers: Record<string, string>) =>
+      worker.send('/v1/site/menus/main?locale=es', { token: seeded.token, headers })
+
+    const previewed = await read({
+      'hollware-preview-session': session,
+      'hollware-preview-origin': 'https://site.example',
+    })
+    const published = await read({})
+
+    const body = await previewed.json<{ items: { id: string }[] }>()
+    expect([previewed.status, previewed.headers.get('cache-control')]).toEqual([
+      200,
+      'private, no-store',
+    ])
+    expect(body).toEqual({
+      outcome: 'ok',
+      name: 'main',
+      locale: 'es',
+      revision: 1,
+      label: 'Principal',
+      items: [
+        {
+          id: body.items[0]?.id,
+          label: 'Blog',
+          href: '/blog/',
+          external: false,
+          children: [],
+        },
+      ],
+      tags: ['site'],
+    })
+    expect([published.status, await published.json()]).toEqual([404, { outcome: 'not_found' }])
+  })
+})

@@ -1,6 +1,7 @@
 {
   "describeSite": "describeSite(site: string): Promise<Output<typeof describeSite>>",
   "getEntry": "getEntry( site: string, collection: string, slug: string, locale: string, options?: EntryOptions): Promise<Output<typeof getEntry>>",
+  "getMenu": "getMenu( site: string, name: string, options?: { readonly contentVersion?: string; readonly locale?: string }): Promise<MenuAnswer>",
   "getNavigation": "getNavigation( site: string, collection: string, options?: { readonly contentVersion?: string; readonly locale?: string }): Promise<Navigation>",
   "getTranslations": "getTranslations( site: string, collection: string, translationGroup: string, options?: { readonly contentVersion?: string }): Promise<Output<typeof getTranslations>>",
   "listEntries": "listEntries( site: string, collection: string, options?: ListOptions): Promise<Output<typeof listEntries>>",

@@ -5,6 +5,7 @@ import {
   HollwareError,
   listEntries as listEntriesSpec,
   listRedirects as listRedirectsSpec,
+  menuInput,
   navigationInput,
   resolvePathInput,
   search as searchSpec,
@@ -164,7 +165,9 @@ export async function run<Schema extends z.ZodType, Output>(
   let resolved: ResolvedSite
   try {
     resolved =
-      typeof view === 'object' && 'changeset' in view && served.families.size > 0
+      typeof view === 'object' &&
+      'changeset' in view &&
+      (served.families.size > 0 || method === 'getMenu')
         ? await (await import('../ops/promotion.ts')).previewSite(store, served, view.changeset)
         : served
   } catch (error) {
@@ -272,6 +275,17 @@ export function createRpc(
         resolvePathInput,
         () => ({ path }),
         (input, context) => resolvePath(input, context),
+        candidate,
+      ),
+    getMenu: (site, name, options) =>
+      run(
+        deps,
+        env,
+        'getMenu',
+        site,
+        menuInput,
+        () => ({ name, ...readOptions(options, ['contentVersion', 'locale']) }),
+        async (input, context) => (await import('../ops/menu-read.ts')).readMenu(input, context),
         candidate,
       ),
     getTranslations: (site, collection, translationGroup, options) =>
