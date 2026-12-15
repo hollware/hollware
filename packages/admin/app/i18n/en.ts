@@ -1567,7 +1567,7 @@ export const en = {
       `It shows at once in ${published} published uses, ${draft} in drafts and ${changeset} in ChangeSets.`,
     more: 'Show more',
     usedIn: 'Used in',
-    usedInOf: (name: string) => `Where ${name} is used`,
+    usedInOf: (name: string) => `Used in: ${name}`,
     counts: (published: number, draft: number, changeset: number) =>
       `${published} published, ${draft} in drafts, ${changeset} in ChangeSets`,
     unused: 'No entry uses it.',

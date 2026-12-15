@@ -1604,7 +1604,7 @@ export const es: Messages = {
       `Se muestra de inmediato en ${published} usos publicados, ${draft} en borradores y ${changeset} en ChangeSets.`,
     more: 'Ver más',
     usedIn: 'Dónde se usa',
-    usedInOf: (name: string) => `Dónde se usa ${name}`,
+    usedInOf: (name: string) => `Dónde se usa: ${name}`,
     counts: (published: number, draft: number, changeset: number) =>
       `${published} publicados, ${draft} en borradores, ${changeset} en ChangeSets`,
     unused: 'Ninguna entrada la usa.',
