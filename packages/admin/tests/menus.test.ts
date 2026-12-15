@@ -1,8 +1,28 @@
-import { expect, it } from 'vite-plus/test'
+import { describe, expect, it } from 'vite-plus/test'
 
 import { createApi, type Output } from '../app/lib/api.ts'
 import type { Auth } from '../app/lib/auth.ts'
-import { deleteMenu, editableItems, readMenu, saveMenu } from '../app/lib/menus.ts'
+import {
+  addRow,
+  deleteMenu,
+  editableItems,
+  indentRow,
+  labelMissing,
+  linkKind,
+  menuItems,
+  menuRows,
+  moveRowDown,
+  moveRowUp,
+  NEW_CHANGESET,
+  outdentRow,
+  readMenu,
+  removeRow,
+  saveMenu,
+  saveToChangeset,
+  menuNames,
+  validMenuName,
+  type MenuRow,
+} from '../app/lib/menus.ts'
 
 const CHANGESET = 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
 const ENTRY = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
@@ -95,4 +115,180 @@ it('makes a new menu at revision 0, and deletes one at the revision it read', as
     },
     { url: '/v1/ops/delete_menu', body: { changeset: CHANGESET, name: 'main', revision: 3 } },
   ])
+})
+
+const row = (key: string, depth: number): MenuRow => ({
+  key,
+  depth,
+  label: { en: key },
+  link: null,
+})
+const shape = (rows: readonly MenuRow[] | null) =>
+  rows === null ? null : rows.map(({ key, depth }) => `${'  '.repeat(depth)}${key}`)
+
+const TREE = [
+  row('docs', 0),
+  row('guides', 1),
+  row('install', 2),
+  row('deploy', 2),
+  row('api', 1),
+  row('blog', 0),
+]
+
+describe('the items of a menu, edited as a list', () => {
+  it('removes an item with the items below it, and keeps its siblings', () => {
+    expect(shape(removeRow(TREE, 1))).toEqual(['docs', '  api', 'blog'])
+    expect(shape(removeRow(TREE, 0))).toEqual(['blog'])
+  })
+
+  it('outdents an item with its children one level, after the siblings that followed it', () => {
+    expect(shape(outdentRow(TREE, 1))).toEqual([
+      'docs',
+      '  api',
+      'guides',
+      '  install',
+      '  deploy',
+      'blog',
+    ])
+    expect(shape(outdentRow(TREE, 2))).toEqual([
+      'docs',
+      '  guides',
+      '    deploy',
+      '  install',
+      '  api',
+      'blog',
+    ])
+    expect(outdentRow(TREE, 0)).toBeNull()
+  })
+
+  it('indents an item with its children under the item before it, and no deeper than three levels', () => {
+    expect(shape(indentRow(TREE, 4))).toEqual([
+      'docs',
+      '  guides',
+      '    install',
+      '    deploy',
+      '    api',
+      'blog',
+    ])
+    expect(shape(indentRow(TREE, 5))).toEqual([
+      'docs',
+      '  guides',
+      '    install',
+      '    deploy',
+      '  api',
+      '  blog',
+    ])
+    expect(indentRow(TREE, 0)).toBeNull()
+    expect(indentRow(TREE, 2)).toBeNull()
+    expect(indentRow([row('a', 0), row('b', 1), row('c', 2), row('d', 3), row('e', 3)], 4)).toBe(
+      null,
+    )
+    expect(indentRow([row('a', 0), row('b', 0), row('c', 1), row('d', 2), row('e', 3)], 1)).toBe(
+      null,
+    )
+  })
+
+  it('moves an item with its children past the sibling before or after it, never out of its parent', () => {
+    expect(shape(moveRowUp(TREE, 4))).toEqual([
+      'docs',
+      '  api',
+      '  guides',
+      '    install',
+      '    deploy',
+      'blog',
+    ])
+    expect(shape(moveRowDown(TREE, 0))).toEqual([
+      'blog',
+      'docs',
+      '  guides',
+      '    install',
+      '    deploy',
+      '  api',
+    ])
+    expect(moveRowUp(TREE, 2)).toBeNull()
+    expect(moveRowDown(TREE, 3)).toBeNull()
+    expect(moveRowDown(TREE, 4)).toBeNull()
+  })
+
+  it('adds an item at the end, at the top level', () => {
+    expect(addRow([row('docs', 0), row('api', 1)], 'new-1')).toEqual([
+      row('docs', 0),
+      row('api', 1),
+      { key: 'new-1', depth: 0, label: {}, link: null },
+    ])
+  })
+
+  it('marks an item with no label in the default locale, but an entry, which takes its title', () => {
+    const heading: MenuRow = { key: 'a', depth: 0, label: { es: 'Guías', en: ' ' }, link: null }
+    const entry: MenuRow = { key: 'b', depth: 0, label: {}, link: { entry: ENTRY } }
+    expect([labelMissing(heading, 'en'), labelMissing(heading, 'es')]).toEqual([true, false])
+    expect(labelMissing(entry, 'en')).toBe(false)
+    expect(
+      [null, { entry: ENTRY }, { path: '/about/' }, { url: 'https://example.com' }].map(linkKind),
+    ).toEqual(['none', 'entry', 'path', 'url'])
+  })
+
+  it('keeps the id of every item it read, sends none for a new one, and drops an empty label', () => {
+    const rows = addRow(menuRows(MENU), 'new-1')
+    expect(
+      menuItems([...rows.slice(0, 2), { ...rows[2]!, label: { en: 'Blog', es: '' } }]),
+    ).toEqual([
+      { id: ABOUT, depth: 0, label: { en: 'About' }, link: { path: '/about/' } },
+      { id: DOCS, depth: 1, label: {}, link: { entry: ENTRY, contentVersion: '2.x' } },
+      { depth: 0, label: { en: 'Blog' }, link: null },
+    ])
+    expect(menuRows(null)).toEqual([])
+  })
+})
+
+describe('saving a menu to a ChangeSet', () => {
+  it('opens a ChangeSet with the title given, then sets the menu in it', async () => {
+    const { api, sent } = world({
+      outcome: 'opened',
+      changeset: { id: CHANGESET },
+    })
+
+    const saved = await saveToChangeset(api, NEW_CHANGESET, 'Menu main', (changeset) =>
+      saveMenu(api, changeset, 'main', null, []),
+    )
+
+    expect(saved.changeset).toBe(CHANGESET)
+    expect(sent).toEqual([
+      { url: '/v1/ops/create_changeset', body: { title: 'Menu main' } },
+      {
+        url: '/v1/ops/set_menu',
+        body: { changeset: CHANGESET, name: 'main', revision: 0, items: [] },
+      },
+    ])
+  })
+
+  it('sets the menu in the open ChangeSet chosen, opening none', async () => {
+    const { api, sent } = world({ outcome: 'recorded', revision: 4 })
+
+    const saved = await saveToChangeset(api, CHANGESET, 'Menu main', (changeset) =>
+      deleteMenu(api, changeset, 'main', MENU),
+    )
+
+    expect(saved).toEqual({ changeset: CHANGESET, answer: { outcome: 'recorded', revision: 4 } })
+    expect(sent.map((one) => one.url)).toEqual(['/v1/ops/delete_menu'])
+  })
+})
+
+describe('the menu the page edits', () => {
+  it('names a new menu as the site names one, lowercase letters, digits and hyphens', () => {
+    expect(['main', 'footer-2', 'Main', '2nd', 'main menu', ''].map(validMenuName)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+    ])
+  })
+
+  it('offers the menus of the site, and the one a ChangeSet creates', () => {
+    expect(menuNames(['main', 'footer'], 'docs')).toEqual(['main', 'footer', 'docs'])
+    expect(menuNames(['main', 'footer'], 'main')).toEqual(['main', 'footer'])
+    expect(menuNames([], null)).toEqual([])
+  })
 })

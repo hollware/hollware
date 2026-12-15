@@ -125,6 +125,7 @@ describe('the commands of ⌘K', () => {
       ['Settings: Analytics', '/settings/site/analytics'],
       ['Settings: Backups', '/settings/site/backups'],
       ['Settings: Redirects', '/settings/site/redirects'],
+      ['Settings: Menus', '/settings/site/menus'],
       ['Settings: Danger zone', '/settings/site/danger'],
       ['Settings: People', '/settings/people'],
       ['Settings: Sign-in', '/settings/site/signin'],

@@ -53,7 +53,11 @@ export function actionsOf(read: ChangesetRead, person: Person): readonly Allowed
   } else if (approval?.status !== 'valid') {
     allowed.push({
       action: 'requestReview',
-      off: writes ?? ((total ?? 0) + (read.versions?.length ?? 0) === 0 ? 'empty' : null),
+      off:
+        writes ??
+        ((total ?? 0) + (read.versions?.length ?? 0) + (read.menus?.length ?? 0) === 0
+          ? 'empty'
+          : null),
     })
   }
   if (approval !== null && approval !== undefined) {
@@ -111,6 +115,18 @@ export function versionChangeText(change: VersionChange, text: VersionTexts): st
     shownValue(change.was),
     shownValue(change.value),
   )
+}
+
+export type MenuChange = NonNullable<ChangesetRead['menus']>[number]
+
+export interface MenuTexts {
+  readonly menuChange: Readonly<
+    Record<MenuChange['change'], (name: string, revision: number | null) => string>
+  >
+}
+
+export function menuChangeText(change: MenuChange, text: MenuTexts): string {
+  return text.menuChange[change.change](change.name, change.revision)
 }
 
 export type ItemConflict = NonNullable<ChangesetItemSummary['conflicts']>[number]
