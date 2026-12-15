@@ -41,6 +41,7 @@ export {
 } from '@hollware/client'
 export { HollwareContent } from './content.ts'
 export { HollwareImage } from './image.ts'
+export { HollwareLayout } from './layout.ts'
 export {
   createHollwarePlugin,
   provideHollware,

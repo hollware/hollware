@@ -41,6 +41,7 @@ export {
 } from '@hollware/client'
 export { HollwareContent, type HollwareContentProps } from './content.tsx'
 export { HollwareImage, type HollwareImageProps } from './image.tsx'
+export { HollwareLayout, type HollwareLayoutProps } from './layout.tsx'
 export {
   HollwareBreadcrumbs,
   HollwareOutline,

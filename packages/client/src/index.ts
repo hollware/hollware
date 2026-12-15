@@ -20,8 +20,13 @@ export {
   trailOf,
   verifyWebhook,
   type ContentVersionAlternate,
+  type EntryLayout,
   type EntryOrder,
   type FieldFilter,
+  type LayoutImage,
+  type LayoutNode,
+  type LayoutSlot,
+  type LayoutUnresolvedReason,
   type MenuAnswer,
   type Navigation,
   type NavigationEntry,
@@ -33,6 +38,7 @@ export {
   type WebhookCheck,
 } from '@hollware/core'
 export { isPreviewRefusal, isSecureRequest } from './preview.ts'
+export { layoutAttributes, layoutTag, layoutTree, type LayoutTreeNode } from './layout.ts'
 
 export {
   createHollware,
@@ -147,6 +153,8 @@ export interface EntryOptions extends ContentVersionOption {
   readonly sections?: readonly string[]
   /** The sections of the body (id, heading, level, anchor and hash) and no body. */
   readonly outline?: boolean
+  /** Also `layout`: the recipe of the entry, resolved for it; `null` when its collection has none. */
+  readonly layout?: boolean
   /**
    * When the locale has no entry of the slug, the entry of the first locale it falls back to that
    * has one, with `fallbackFor`; `false` reads the locale alone. On by default.
@@ -370,6 +378,7 @@ function httpReader(
         fields: options?.fields?.join(','),
         sections: options?.sections?.join(','),
         outline: options?.outline === true ? 'true' : undefined,
+        layout: options?.layout === true ? 'true' : undefined,
         fallback: fallbackOf(options?.fallback),
       }),
     listEntries: (_site: string, collection: string, options: ListOptions = {}) =>

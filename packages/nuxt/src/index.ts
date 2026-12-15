@@ -128,6 +128,10 @@ export default defineNuxtModule<ModuleOptions>({
       name: 'HollwareImage',
       filePath: resolve('./runtime/components/HollwareImage'),
     })
+    addComponent({
+      name: 'HollwareLayout',
+      filePath: resolve('./runtime/components/HollwareLayout'),
+    })
     if (options.generator) addPlugin(resolve('./runtime/generator'))
     addPlugin({ src: resolve('./runtime/embed'), mode: 'server' })
     addPlugin({ src: resolve('./runtime/embed-client'), mode: 'client' })
