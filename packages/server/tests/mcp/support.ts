@@ -49,6 +49,7 @@ export const SITE: ResolvedSite = {
     maxBytes: 104857600,
   },
   families: new Map(),
+  menus: {},
 }
 
 const unused = (): never => {

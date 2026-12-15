@@ -217,6 +217,7 @@ function readSite(key: string, raw: unknown, problems: Problems): ResolvedSite |
     agents,
     review,
     families: editions.families,
+    menus: isRecord(raw['menus']) ? raw['menus'] : {},
   }
 }
 

@@ -108,6 +108,8 @@ export interface SiteDefinition {
   readonly collections: Readonly<Record<string, CollectionDefinition>>
   /** The versions of the content of each family of collections, written over MCP, never in the config. */
   readonly contentVersions?: Readonly<Record<string, ContentVersionsDefinition>>
+  /** The menus of the site, by name, written over MCP, never in the config. */
+  readonly menus?: Readonly<Record<string, unknown>>
   /** Guidance for whoever writes anywhere in the site, in Markdown. */
   readonly styleGuide?: string
   /** The public origin of the site, such as `https://example.com`: entries' URLs start with it. */
@@ -388,6 +390,8 @@ export interface ResolvedSite {
   readonly review: ResolvedReview
   /** The families of collections with versions, by the name of their first collection. */
   readonly families: ReadonlyMap<string, ResolvedFamily>
+  /** The menus of the site, by name, as stored: `storedMenu` reads one. */
+  readonly menus: Readonly<Record<string, unknown>>
 }
 
 /** An event an agent may hear. */

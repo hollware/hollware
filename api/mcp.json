@@ -3378,6 +3378,15 @@
                 },
                 "type": "object"
               },
+              "menus": {
+                "additionalProperties": {},
+                "description": "The menus of the site, by name: set_menu and delete_menu change them in a ChangeSet.",
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "review": {
                 "additionalProperties": false,
                 "default": {
@@ -9354,6 +9363,15 @@
                   "keepOriginals",
                   "maxBytes"
                 ],
+                "type": "object"
+              },
+              "menus": {
+                "additionalProperties": {},
+                "description": "The menus of the site, by name: set_menu and delete_menu change them in a ChangeSet.",
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
                 "type": "object"
               },
               "review": {
@@ -21686,6 +21704,15 @@
                     "maxItems": 4,
                     "type": "array"
                   }
+                },
+                "type": "object"
+              },
+              "menus": {
+                "additionalProperties": {},
+                "description": "The menus of the site, by name: set_menu and delete_menu change them in a ChangeSet.",
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
                 },
                 "type": "object"
               },

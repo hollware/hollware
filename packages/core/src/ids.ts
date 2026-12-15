@@ -24,6 +24,7 @@ export const ID_PREFIXES = {
   indexedField: 'ixf',
   invitation: 'inv',
   member: 'mbr',
+  menuItem: 'mni',
   operation: 'opn',
   pageRelation: 'prl',
   passkey: 'pky',

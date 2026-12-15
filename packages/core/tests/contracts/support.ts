@@ -128,6 +128,7 @@ export function siteOf(
       maxBytes: 104857600,
     },
     families: new Map(),
+    menus: {},
   }
 }
 

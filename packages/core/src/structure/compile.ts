@@ -170,6 +170,7 @@ function compileSite(path: string, site: SiteDefinitionData, problems: Problems)
     })),
     review: site.review,
     contentVersions: site.contentVersions,
+    ...(site.menus === undefined ? {} : { menus: site.menus }),
   }
 }
 
