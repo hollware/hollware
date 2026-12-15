@@ -16,6 +16,7 @@ export async function semanticSearch(
     site,
     ...(query.collections === undefined ? {} : { collections: query.collections }),
     ...(query.locale === undefined ? {} : { locale: query.locale }),
+    ...(query.locales === undefined ? {} : { locales: query.locales }),
   })
   const best = new Map<string, VectorMatch>()
   for (const match of matches) {

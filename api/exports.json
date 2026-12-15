@@ -101,6 +101,7 @@
       "EntryOptions": "type",
       "EntryOrder": "type",
       "EntryPage": "type",
+      "FallbackOption": "type",
       "FieldFilter": "type",
       "Format": "type",
       "GetEntryOptions": "type",

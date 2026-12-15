@@ -7,6 +7,7 @@ export const navigationInput = z.strictObject({
   collection: collectionName,
   contentVersion,
   locale: locale.optional(),
+  fallback: z.boolean().optional(),
 })
 
 /** The most published entries a navigation arranges; a larger collection is refused. */
@@ -21,6 +22,8 @@ export interface NavigationEntry {
   readonly description: string | null
   /** Its public path by the collection's route in the locale, or `null` without one. */
   readonly path: string | null
+  /** The locale of its entry, when it is of a locale the navigation's falls back to. */
+  readonly locale?: string
   /** The value of the `orderBy` field, or `null`. */
   readonly order: number | null
   /** In a nested collection, the slug of its parent; `null` at the root and in a flat one. */
@@ -55,6 +58,8 @@ export interface NavigationSource {
   readonly position?: number | null
   /** The slugs of its ancestors and its own, joined by `/`; its slug when absent. */
   readonly slugPath?: string
+  /** The locale of its entry, when it may be another than the navigation's. */
+  readonly locale?: string
 }
 
 function textOf(value: unknown): string | null {
@@ -131,6 +136,9 @@ export function arrangeNavigation(input: {
       title: textOf(entry.frontmatter['title']) ?? entry.slug,
       description: textOf(entry.frontmatter['description']),
       path: input.pathOf(entry.slugPath ?? entry.slug),
+      ...(entry.locale === undefined || entry.locale === input.locale
+        ? {}
+        : { locale: entry.locale }),
       order: typeof order === 'number' && Number.isFinite(order) ? order : null,
       parent,
       children: [],

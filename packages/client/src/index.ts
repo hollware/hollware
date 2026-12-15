@@ -120,6 +120,16 @@ export interface ListOptions extends ContentVersionOption {
   readonly where?: Readonly<Record<string, FieldFilter>>
   /** An indexed field to order by, in place of the newest first; entries without it are left out. */
   readonly orderBy?: EntryOrder
+  /**
+   * After the entries of the locale, those of the locales it falls back to, each left out when an
+   * earlier locale has its translation, with `locales`; `false` lists the locale alone. On by default.
+   */
+  readonly fallback?: boolean
+}
+
+/** Whether a read takes in the locales the locale falls back to; on by default. */
+export interface FallbackOption {
+  readonly fallback?: boolean
 }
 
 /** What `getEntry` reads of an entry. */
@@ -184,7 +194,7 @@ export interface HollwareReader {
   getNavigation(
     site: string,
     collection: string,
-    options?: ContentVersionOption & { readonly locale?: string },
+    options?: ContentVersionOption & FallbackOption & { readonly locale?: string },
   ): Promise<Navigation>
   /**
    * The published entry a path of the site names, by the routes of its collections: its
@@ -206,16 +216,17 @@ export interface HollwareReader {
   search(
     site: string,
     query: string,
-    options?: ContentVersionOption & {
-      readonly collection?: string
-      readonly locale?: string
-      readonly limit?: number
-      readonly mode?: SearchMode
-      /** Also the section each result matched, with its heading and the URL of the entry. */
-      readonly passages?: boolean
-      /** The least score a match by meaning must reach, 0 to 1. */
-      readonly minScore?: number
-    },
+    options?: ContentVersionOption &
+      FallbackOption & {
+        readonly collection?: string
+        readonly locale?: string
+        readonly limit?: number
+        readonly mode?: SearchMode
+        /** Also the section each result matched, with its heading and the URL of the entry. */
+        readonly passages?: boolean
+        /** The least score a match by meaning must reach, 0 to 1. */
+        readonly minScore?: number
+      },
   ): Promise<Output<typeof search>>
   /** The old paths of entries that moved, and where each goes now: what a site answers with a 301. */
   listRedirects(
@@ -371,6 +382,7 @@ function httpReader(
         where: options.where === undefined ? undefined : JSON.stringify(options.where),
         orderBy: options.orderBy?.field,
         direction: options.orderBy?.direction,
+        fallback: fallbackOf(options.fallback),
       }),
     getTranslations: (
       _site: string,
@@ -384,11 +396,12 @@ function httpReader(
     getNavigation: (
       _site: string,
       collection: string,
-      options: ContentVersionOption & { locale?: string } = {},
+      options: ContentVersionOption & FallbackOption & { locale?: string } = {},
     ) =>
       get(`${segment(collection)}/navigation`, SHAPES.getNavigation, {
         contentVersion: options.contentVersion,
         locale: options.locale,
+        fallback: fallbackOf(options.fallback),
       }),
     resolvePath: (_site: string, path: string, options: ResolveOptions = {}) =>
       get('resolve', SHAPES.resolvePath, { path, fallback: fallbackOf(options.fallback) }),
@@ -405,14 +418,15 @@ function httpReader(
     search: (
       _site: string,
       query: string,
-      options: ContentVersionOption & {
-        collection?: string
-        locale?: string
-        limit?: number
-        mode?: SearchMode
-        passages?: boolean
-        minScore?: number
-      } = {},
+      options: ContentVersionOption &
+        FallbackOption & {
+          collection?: string
+          locale?: string
+          limit?: number
+          mode?: SearchMode
+          passages?: boolean
+          minScore?: number
+        } = {},
     ) =>
       get('search', SHAPES.search, {
         q: query,
@@ -423,6 +437,7 @@ function httpReader(
         mode: options.mode,
         passages: options.passages === true ? 'true' : undefined,
         minScore: options.minScore === undefined ? undefined : String(options.minScore),
+        fallback: fallbackOf(options.fallback),
       }),
     listRedirects: (
       _site: string,

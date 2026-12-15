@@ -2,11 +2,11 @@
   "describeSite": "describeSite(preview: PreviewScope): Promise<Output<typeof describeSite>>",
   "getEntry": "getEntry( preview: PreviewScope, collection: string, slug: string, locale: string, options?: EntryOptions): Promise<Output<typeof getEntry>>",
   "getMenu": "getMenu( preview: PreviewScope, name: string, options?: { readonly contentVersion?: string; readonly locale?: string }): Promise<MenuAnswer>",
-  "getNavigation": "getNavigation( preview: PreviewScope, collection: string, options?: { readonly contentVersion?: string; readonly locale?: string }): Promise<Navigation>",
+  "getNavigation": "getNavigation( preview: PreviewScope, collection: string, options?: { readonly contentVersion?: string readonly locale?: string readonly fallback?: boolean }): Promise<Navigation>",
   "getTranslations": "getTranslations( preview: PreviewScope, collection: string, translationGroup: string, options?: { readonly contentVersion?: string }): Promise<Output<typeof getTranslations>>",
   "listEntries": "listEntries( preview: PreviewScope, collection: string, options?: ListOptions): Promise<Output<typeof listEntries>>",
   "listRedirects": "listRedirects( preview: PreviewScope, options?: { readonly collection?: string readonly contentVersion?: string readonly locale?: string readonly limit?: number readonly cursor?: string }): Promise<Output<typeof listRedirects>>",
   "redeem": "redeem(site: string, ticket: string, origin: string): Promise<PreviewSession>",
   "resolvePath": "resolvePath(preview: PreviewScope, path: string, options?: ResolveOptions): Promise<ResolvedPath>",
-  "search": "search( preview: PreviewScope, query: string, options?: { readonly collection?: string readonly contentVersion?: string readonly locale?: string readonly limit?: number readonly mode?: 'fulltext' | 'semantic' | 'hybrid' readonly passages?: boolean readonly minScore?: number }): Promise<Output<typeof search>>"
+  "search": "search( preview: PreviewScope, query: string, options?: { readonly collection?: string readonly contentVersion?: string readonly locale?: string readonly limit?: number readonly mode?: 'fulltext' | 'semantic' | 'hybrid' readonly passages?: boolean readonly minScore?: number readonly fallback?: boolean }): Promise<Output<typeof search>>"
 }

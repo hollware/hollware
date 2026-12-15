@@ -94,6 +94,7 @@ export function vectorizeIndex(binding: VectorizeBinding): VectorIndex {
             ? {}
             : { collection: { $in: [...options.collections] } }),
           ...(options.locale === undefined ? {} : { locale: options.locale }),
+          ...(options.locales === undefined ? {} : { locale: { $in: [...options.locales] } }),
           ...(options.summariesOnly === true ? { piece: 0 } : {}),
         },
       })

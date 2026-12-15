@@ -1,4 +1,5 @@
 import type { ResolvedCollection, ResolvedPath } from '@hollware/core'
+import type { SearchHit } from '../ports.ts'
 import { entryPath } from './event.ts'
 import type { OperationContext } from './types.ts'
 
@@ -45,4 +46,17 @@ export async function fallbackPath(
     ...answer,
     alternates: await alternatesOf(context, collection, entry.locale, { entryId: entry.id }),
   }
+}
+
+export function firstOfEach(hits: readonly SearchHit[], chain: readonly string[]): SearchHit[] {
+  const rank = (hit: SearchHit) => chain.indexOf(hit.entry.entry.locale)
+  const kept = new Map<string, SearchHit>()
+  for (const hit of hits) {
+    const { entry } = hit.entry
+    const key = `${entry.collection}/${entry.translationGroup === null ? `p:${entry.slugPath}` : `g:${entry.translationGroup}`}`
+    const other = kept.get(key)
+    if (other === undefined) kept.set(key, hit)
+    else if (rank(hit) < rank(other)) kept.set(key, hit)
+  }
+  return [...kept.values()]
 }

@@ -291,6 +291,14 @@
             }
           },
           {
+            "in": "query",
+            "name": "fallback",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "hollware-preview-session",
             "required": false,
@@ -545,6 +553,14 @@
             }
           },
           {
+            "in": "query",
+            "name": "fallback",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "hollware-preview-session",
             "required": false,
@@ -620,6 +636,14 @@
           {
             "in": "query",
             "name": "locale",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fallback",
             "required": false,
             "schema": {
               "type": "string"

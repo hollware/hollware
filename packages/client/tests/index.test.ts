@@ -129,6 +129,22 @@ it('sends fallback in the url of an entry and of a path only when it is given', 
   ])
 })
 
+it('sends fallback in the url of a list, a navigation and a search', async () => {
+  const list = overHttp(200, { outcome: 'ok', entries: [], nextCursor: null })
+  const navigation = overHttp(200, { outcome: 'ok', collection: 'blog', locale: 'es', groups: [] })
+  const found = overHttp(200, { outcome: 'ok', mode: 'fulltext', results: [] })
+
+  await list.reader.listEntries('site', 'blog', { locale: 'es', fallback: false })
+  await navigation.reader.getNavigation('site', 'blog', { locale: 'es', fallback: false })
+  await found.reader.search('site', 'tide', { locale: 'es', fallback: true })
+
+  expect([...list.sent, ...navigation.sent, ...found.sent].map((request) => request.url)).toEqual([
+    'https://cms.test/v1/blog?locale=es&fallback=false',
+    'https://cms.test/v1/blog/navigation?locale=es&fallback=false',
+    'https://cms.test/v1/search?q=tide&locale=es&fallback=true',
+  ])
+})
+
 it('sends where as JSON and orderBy as its field and direction in the url of a list', async () => {
   const { reader, sent } = overHttp(200, { outcome: 'ok', entries: [], nextCursor: null })
 

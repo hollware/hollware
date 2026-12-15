@@ -315,6 +315,11 @@ export interface ListQuery {
   readonly where?: readonly FieldMatch[]
   /** Outside the head view, the indexed field to order by, in place of the sort key. */
   readonly orderBy?: FieldOrder
+  /**
+   * The locales listed after `locale`, in order, in one page with it: an entry of one is left out
+   * when an earlier locale has its translation, by its translation group, or else by its path.
+   */
+  readonly fallbacks?: readonly string[]
 }
 
 /** The column of the index of fields a field is kept in: its strings, or its numbers and booleans. */
@@ -351,6 +356,8 @@ export interface SearchQuery {
   /** Only these collections, before ranking; every collection when absent. */
   readonly collections?: readonly string[]
   readonly locale?: string
+  /** Any of these locales, in place of `locale`. */
+  readonly locales?: readonly string[]
   readonly limit: number
   /** The least score a match by meaning must reach (0 to 1); full text ignores it. */
   readonly minScore?: number
@@ -1728,6 +1735,8 @@ export interface VectorIndex {
       readonly site: string
       readonly collections?: readonly string[]
       readonly locale?: string
+      /** Any of these locales, in place of `locale`. */
+      readonly locales?: readonly string[]
       /** Only the summaries, one vector per entry. */
       readonly summariesOnly?: boolean
     },

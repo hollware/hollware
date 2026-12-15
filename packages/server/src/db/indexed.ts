@@ -114,11 +114,15 @@ export function indexedListQuery(
   site: string,
   query: ListQuery,
   cursor: CursorPosition | null,
+  others: readonly SQL[] = [],
 ) {
   const candidate = query.view !== 'published'
-  const conditions = (query.where ?? []).flatMap((match) =>
-    candidate ? inRevision(match) : inIndex(site, query.collection, match),
-  )
+  const conditions = [
+    ...others,
+    ...(query.where ?? []).flatMap((match) =>
+      candidate ? inRevision(match) : inIndex(site, query.collection, match),
+    ),
+  ]
   const order = query.orderBy
   if (order === undefined) return listEntriesQuery(db, site, query, cursor, { conditions })
   if (candidate) {
@@ -166,5 +170,10 @@ export async function listIndexed(
     query.cursor === undefined
       ? null
       : decodeCursor(query.cursor, query.view, tag, query.collection)
+  if ((query.fallbacks ?? []).length > 0) {
+    return (await import('./fallbacks.ts')).pageFallingBack(db, site, query, tag, (one, others) =>
+      indexedListQuery(db, site, one, cursor, others),
+    )
+  }
   return pageOf(query, await indexedListQuery(db, site, query, cursor), tag)
 }

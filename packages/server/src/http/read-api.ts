@@ -255,6 +255,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
           ...(query['mode'] === undefined ? {} : { mode: searchModeOf(query['mode']) }),
           ...(query['passages'] === 'true' ? { passages: true } : {}),
           ...(query['minScore'] === undefined ? {} : { minScore: Number(query['minScore']) }),
+          ...fallbackOf(c),
         }),
       )
     }),
@@ -289,6 +290,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
           ...(query['orderBy'] === undefined
             ? {}
             : { orderBy: { field: query['orderBy'], direction: directionOf(query['direction']) } }),
+          ...fallbackOf(c),
         }),
       )
     }),
@@ -302,6 +304,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
         await readerOf(c, options).getNavigation(c.get('site'), c.req.param('collection'), {
           ...versionOf(c),
           ...(locale === undefined ? {} : { locale }),
+          ...fallbackOf(c),
         }),
       )
     }),
@@ -521,6 +524,7 @@ export function openApiDocument(): object {
             param('mode', 'query', false),
             param('passages', 'query', false),
             param('minScore', 'query', false),
+            param('fallback', 'query', false),
             ...session,
           ],
           responses: { '200': ok('The published entries that match q, best first'), ...common },
@@ -546,6 +550,7 @@ export function openApiDocument(): object {
               description: 'An indexed field to order by; entries without it are left out',
             },
             { ...param('direction', 'query', false), schema: { enum: ['asc', 'desc'] } },
+            param('fallback', 'query', false),
             ...session,
           ],
           responses: {
@@ -565,6 +570,7 @@ export function openApiDocument(): object {
             param('collection', 'path', true),
             param('contentVersion', 'query', false),
             param('locale', 'query', false),
+            param('fallback', 'query', false),
             ...session,
           ],
           responses: {

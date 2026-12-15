@@ -8,7 +8,7 @@ import {
 } from '@hollware/core'
 import type * as z from 'zod'
 import { summaryFor } from './automatic.ts'
-import { requireCollection, requireLocale } from './collections.ts'
+import { fallbacksOf, requireCollection, requireLocale } from './collections.ts'
 import { entryPath } from './event.ts'
 import type { OperationContext } from './types.ts'
 
@@ -22,6 +22,7 @@ export async function getNavigation(
   const collection = requireCollection(context.site, input.collection)
   const locale = input.locale ?? context.site.defaultLocale
   requireLocale(context.site, locale)
+  const fallbacks = fallbacksOf(context, locale, input.fallback)
   const entries: NavigationSource[] = []
   let cursor: string | undefined
   do {
@@ -30,6 +31,7 @@ export async function getNavigation(
       locale,
       view: context.view,
       limit: PAGE,
+      ...(fallbacks.length === 0 ? {} : { fallbacks }),
       ...(cursor === undefined ? {} : { cursor }),
     })
     for (const view of page.entries) {
@@ -39,6 +41,7 @@ export async function getNavigation(
         parent: view.entry.parent,
         position: view.entry.position,
         slugPath: view.entry.slugPath,
+        locale: view.entry.locale,
       })
     }
     if (entries.length > maxEntries) {

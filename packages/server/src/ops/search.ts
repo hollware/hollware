@@ -3,7 +3,7 @@ import type { SearchHit } from '../ports.ts'
 import { withFields } from './answers.ts'
 import { summaryFor } from './automatic.ts'
 import { forReaders } from './asset-reads.ts'
-import { collectionOfEntry, requireCollection, requireLocale } from './collections.ts'
+import { collectionOfEntry, fallbacksOf, requireCollection, requireLocale } from './collections.ts'
 import { entryPath } from './event.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 import { fuse, semanticSearch, SEMANTIC_TOP_K } from './semantic-search.ts'
@@ -17,10 +17,13 @@ export const search: OperationHandler<'search'> = async (input, context) => {
       : context.site.families.size === 0 && input.contentVersion === undefined
         ? undefined
         : (await import('./versions.ts')).searchScope(context, input.contentVersion)
+  const fallbacks =
+    input.locale === undefined ? [] : fallbacksOf(context, input.locale, input.fallback)
+  const chain = input.locale === undefined ? [] : [input.locale, ...fallbacks]
   const query = {
     text: input.query,
     collections,
-    locale: input.locale,
+    ...(fallbacks.length === 0 ? { locale: input.locale } : { locales: chain }),
     limit: input.limit,
     minScore: input.minScore,
   }
@@ -41,6 +44,7 @@ export const search: OperationHandler<'search'> = async (input, context) => {
     ])
     hits = fuse([words, meaning], query.limit)
   }
+  if (fallbacks.length > 0) hits = (await import('./fallbacks.ts')).firstOfEach(hits, chain)
   const passages = input.passages
     ? await Promise.all(hits.map((hit) => passageOf(context, hit, input.query)))
     : []

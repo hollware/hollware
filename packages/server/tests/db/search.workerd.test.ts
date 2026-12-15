@@ -212,20 +212,25 @@ describe('full-text search', () => {
     expect(slugs(hits)).toEqual(['title-only', 'tags-and-text', 'tags-only', 'text-only'])
   })
 
-  it('narrows to a collection and a locale, and keeps to the limit', async () => {
+  it('narrows to a collection and a locale or several, and keeps to the limit', async () => {
     const { owner, store } = await world('search-narrow')
     await page(store, owner, { slug: 'a', title: 'Tide', text: 'One.' })
     await page(store, owner, { slug: 'b', title: 'Tide', text: 'Two.', locale: 'es' })
     await page(store, owner, { slug: 'c', title: 'Tide', text: 'Three.', collection: 'docs' })
 
     await page(store, owner, { slug: 'd', title: 'Tide', text: 'Four.', collection: 'docs@2' })
-    const search = (query: { collections?: readonly string[]; locale?: string; limit?: number }) =>
-      store.searchEntries(owner.site, { text: 'tide', limit: 10, ...query }).then(slugs)
+    const search = (query: {
+      collections?: readonly string[]
+      locale?: string
+      locales?: readonly string[]
+      limit?: number
+    }) => store.searchEntries(owner.site, { text: 'tide', limit: 10, ...query }).then(slugs)
 
     expect((await search({})).sort()).toEqual(['a', 'b', 'c', 'd'])
     expect(await search({ collections: ['docs'], limit: 1 })).toEqual(['c'])
     expect((await search({ collections: ['blog', 'docs@2'] })).sort()).toEqual(['a', 'b', 'd'])
     expect((await search({ locale: 'en' })).sort()).toEqual(['a', 'c', 'd'])
+    expect(await search({ locales: ['es', 'fr'] })).toEqual(['b'])
     expect(await search({ limit: 1 })).toHaveLength(1)
   })
 

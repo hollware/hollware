@@ -109,7 +109,7 @@ describe('the options of a call', () => {
       expect(error).toMatchObject({
         code: 'invalid_input',
         message: 'The options of the call are not an object.',
-        fix: 'Pass an object with only these options: contentVersion, locale, tag, limit, cursor, where, orderBy, or none.',
+        fix: 'Pass an object with only these options: contentVersion, locale, tag, limit, cursor, where, orderBy, fallback, or none.',
       })
       expect(seen).toEqual([])
       expect(sessions).toEqual([])
@@ -194,22 +194,41 @@ describe('the options of a call', () => {
     {
       method: 'listEntries',
       unknown: 'status',
-      allowed: 'contentVersion, locale, tag, limit, cursor, where, orderBy',
+      allowed: 'contentVersion, locale, tag, limit, cursor, where, orderBy, fallback',
       call: (rpc: HollwareRpc) =>
         rpc.listEntries(SITE_KEY, 'blog', JSON.parse('{"status":"draft"}')),
     },
     {
       method: 'listEntries',
       unknown: 'lcoale',
-      allowed: 'contentVersion, locale, tag, limit, cursor, where, orderBy',
+      allowed: 'contentVersion, locale, tag, limit, cursor, where, orderBy, fallback',
       call: (rpc: HollwareRpc) => rpc.listEntries(SITE_KEY, 'blog', JSON.parse('{"lcoale":"es"}')),
     },
     {
       method: 'listEntries',
       unknown: 'collection',
-      allowed: 'contentVersion, locale, tag, limit, cursor, where, orderBy',
+      allowed: 'contentVersion, locale, tag, limit, cursor, where, orderBy, fallback',
       call: (rpc: HollwareRpc) =>
         rpc.listEntries(SITE_KEY, 'blog', JSON.parse('{"collection":"talks"}')),
+    },
+    {
+      method: 'search',
+      unknown: 'fields',
+      allowed: 'collection, contentVersion, locale, limit, mode, passages, minScore, fallback',
+      call: (rpc: HollwareRpc) => rpc.search(SITE_KEY, 'tide', JSON.parse('{"fields":["title"]}')),
+    },
+    {
+      method: 'getNavigation',
+      unknown: 'limit',
+      allowed: 'contentVersion, locale, fallback',
+      call: (rpc: HollwareRpc) => rpc.getNavigation(SITE_KEY, 'blog', JSON.parse('{"limit":5}')),
+    },
+    {
+      method: 'resolvePath',
+      unknown: 'locale',
+      allowed: 'fallback',
+      call: (rpc: HollwareRpc) =>
+        rpc.resolvePath(SITE_KEY, '/blog/', JSON.parse('{"locale":"es"}')),
     },
     {
       method: 'getEntry',

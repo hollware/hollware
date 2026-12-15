@@ -11331,6 +11331,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "fallback": {
+            "description": "true to list, after the entries of locale, those of the locales it falls back to (localeFallbacks of describe_site), each left out when an earlier locale has its translation. Off over MCP, on for sites.",
+            "type": "boolean"
+          },
           "fields": {
             "description": "Answer only these fields of the frontmatter of each entry, to read less; every field when not given. A field an entry has not is left out.",
             "items": {
@@ -11605,6 +11609,13 @@
                 "updatedAt"
               ],
               "type": "object"
+            },
+            "type": "array"
+          },
+          "locales": {
+            "description": "The locales listed, locale first and then those it falls back to, when it falls back.",
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -18829,6 +18840,10 @@
             "description": "A version of the content: its key, or on a read an alias; stable when absent.",
             "minLength": 1,
             "type": "string"
+          },
+          "fallback": {
+            "description": "true to search, with locale, the locales it falls back to as well, keeping of an entry and its translations the one of the earliest locale. Off over MCP, on for sites.",
+            "type": "boolean"
           },
           "fields": {
             "description": "Answer only these fields of the frontmatter of each entry, to read less; every field when not given. A field an entry has not is left out.",

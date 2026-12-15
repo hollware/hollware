@@ -119,10 +119,22 @@ export const listEntries = defineOperation({
     orderBy: entryOrder
       .optional()
       .describe('Order the published entries by an indexed field, leaving out those without it.'),
+    fallback: z
+      .boolean()
+      .optional()
+      .describe(
+        'true to list, after the entries of locale, those of the locales it falls back to (localeFallbacks of describe_site), each left out when an earlier locale has its translation. Off over MCP, on for sites.',
+      ),
   }),
   output: z.object({
     outcome: z.enum(['ok']),
     contentVersion: servedVersion.describe('The version listed, when the collection has versions.'),
+    locales: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'The locales listed, locale first and then those it falls back to, when it falls back.',
+      ),
     entries: z.array(entrySummary),
     nextCursor: z.string().nullable().describe('The cursor of the next page, or null.'),
   }),
@@ -167,6 +179,12 @@ export const search = defineOperation({
         'Leave out what matches by meaning less than this (0 to 1), so a question nothing answers finds nothing. Full text matches are kept.',
       ),
     fields: frontmatterFields,
+    fallback: z
+      .boolean()
+      .optional()
+      .describe(
+        'true to search, with locale, the locales it falls back to as well, keeping of an entry and its translations the one of the earliest locale. Off over MCP, on for sites.',
+      ),
   }),
   output: z.object({
     outcome: z.enum(['ok']),
