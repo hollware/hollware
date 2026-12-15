@@ -176,7 +176,7 @@ export function escapeHtml(value: string): string {
 
 const SCOPE_WORDS: Readonly<Record<string, string>> = {
   'content:read': 'Read the content, drafts included',
-  'content:write': 'Write drafts, changesets, menus and media',
+  'content:write': 'Write drafts, changesets, menus, layouts and media',
   'content:publish': 'Publish and unpublish',
   'schema:admin': 'Change the site settings and its people, versions, analytics and webhooks',
   'site:owner': 'Delete the site, read its backups and name its owners',
@@ -185,6 +185,7 @@ const SCOPE_WORDS: Readonly<Record<string, string>> = {
   'entries:write': 'Write entries',
   'changesets:write': 'Write changesets',
   'menus:manage': 'Change the menus',
+  'layouts:manage': 'Change the recipes and layouts',
   'media:write': 'Upload and edit media',
   'versions:manage': 'Manage content versions',
   'analytics:manage': 'Connect and read analytics',

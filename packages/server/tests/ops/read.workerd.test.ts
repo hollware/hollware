@@ -51,6 +51,7 @@ describe('describe_site', () => {
       'disallowed-attribute',
       'unsafe-url',
       'asset-exists',
+      'layout-exists',
       'size-limit',
       'frontmatter-syntax',
       'comark-parse',

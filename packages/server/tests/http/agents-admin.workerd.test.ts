@@ -153,7 +153,7 @@ describe('the agents of a site, from the admin', () => {
       {
         code: 'forbidden',
         message: "An agent's token never holds content:publish.",
-        fix: 'Choose among content:read, content:write, review:read, review:comment, entries:write, changesets:write, menus:manage, media:write: an agent writes drafts and asks for review, and a person publishes.',
+        fix: 'Choose among content:read, content:write, review:read, review:comment, entries:write, changesets:write, menus:manage, layouts:manage, media:write: an agent writes drafts and asks for review, and a person publishes.',
       },
     ])
     expect([person.status, reading.status, past.status, both.status]).toEqual([404, 400, 400, 400])

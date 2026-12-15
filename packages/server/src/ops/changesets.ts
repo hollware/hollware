@@ -116,6 +116,8 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
       }),
     ),
     menus: menuChanges(generation.definition),
+    recipes: menuChanges(generation.definition, 'recipes'),
+    layouts: menuChanges(generation.definition, 'layouts'),
     versions: versionChanges(generation.definition),
     total: items.length,
     nextCursor:

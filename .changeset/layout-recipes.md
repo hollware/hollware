@@ -1,0 +1,6 @@
+---
+'@hollware/core': minor
+'@hollware/server': minor
+---
+
+Layout recipes: a recipe is a page layout as a flat list of nodes (stack, grid, heading, text, image, link, button, spacer, slot) whose props are tokens, never CSS, and whose binds read a frontmatter field, literal text, a fixed link, the body or one section of it. `set_recipe`, `delete_recipe` and `set_layout`, which take the new fine scope `layouts:manage` that `content:write` implies, change the recipes of a site and the recipe each collection lays out with only inside a ChangeSet, compiled whole, stale when another ChangeSet changed them first, and brought back by a rollback, as menus are. `get_recipe` reads one, `describe_site` names them and the layout of each collection, and `get_changeset` lists the ones a ChangeSet changes. `get_entry` with `layout` answers the recipe resolved for the entry, over MCP, RPC and HTTP (`layout=true`), in a preview too: a field that would lead a link anywhere but a path of the site or an http, https or mailto URL leaves its node out, and the contract `layout-exists` refuses an entry whose layout field names a recipe its site lacks. A recipe a layout or an entry names is blocked from deletion, and so is a ChangeSet that would leave one named.

@@ -76,6 +76,7 @@ describe('the HollwareOps class', () => {
         'entries:write',
         'changesets:write',
         'menus:manage',
+        'layouts:manage',
         'media:write',
       ],
     })

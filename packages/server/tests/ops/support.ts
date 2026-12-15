@@ -461,6 +461,7 @@ export const UNTOUCHED: ContentStore = {
   alternatesOf: () => touched('alternatesOf'),
   linkedPages: () => touched('linkedPages'),
   menuTargets: () => touched('menuTargets'),
+  layoutNames: () => touched('layoutNames'),
   assetUsages: () => touched('assetUsages'),
   findSummaries: () => touched('findSummaries'),
   referrers: () => touched('referrers'),

@@ -235,11 +235,11 @@ export async function nextRevision(context: OperationContext, path: Path): Promi
   return (await context.store.definitionCeiling(context.site.key, path)) + 1
 }
 
-export function menuChanges(held: HeldDefinition) {
+export function menuChanges(held: HeldDefinition, of = 'menus') {
   const current = parsed(held.definition)
   return held.changes.flatMap((change) => {
     const [root, name, ...rest] = change.path
-    if (root !== 'menus' || name === undefined || rest.length > 0) return []
+    if (root !== of || name === undefined || rest.length > 0) return []
     const revision = revisionOf(parsed(change.value))
     const liveRevision = revisionOf(parsed(valueAt(current, change.path)))
     if (revision === null && liveRevision === null) return []

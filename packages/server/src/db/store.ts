@@ -47,6 +47,8 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await import('./alternates.ts')).alternatesOf(database, site, query),
     menuTargets: async (site, query, view) =>
       (await import('./menus.ts')).menuTargets(database, site, query, view),
+    layoutNames: async (site, query, view) =>
+      (await import('./recipes.ts')).layoutNames(database, site, query, view),
     assetUsages: async (site, query) =>
       (await import('./asset-usages.ts')).assetUsages(database, site, query),
     linkedPages: async (site, query) =>

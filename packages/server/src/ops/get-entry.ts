@@ -82,6 +82,13 @@ export async function entryAnswer(
       'Read the outline first, then the sections it names.',
     )
   }
+  if (input.layout && (input.outline || input.sections !== undefined)) {
+    throw new HollwareError(
+      'invalid_input',
+      'layout names nodes of the whole document, and outline or sections answer part of it.',
+      'Read the layout with the whole body, without outline or sections.',
+    )
+  }
   const partial = input.fields !== undefined || input.sections !== undefined || input.outline
   const reader = context.reader === true
   const [publication, unpublishAt, outdated, units, stamp] = await Promise.all([
@@ -129,6 +136,23 @@ export async function entryAnswer(
         ? undefined
         : units?.sections
   const schemaVersion = units?.schemaVersion ?? stamp?.schemaVersion ?? null
+  const entryImages = summaryImages(context, summary.frontmatter, images, entry.locale)
+  const layout = input.layout
+    ? await (
+        await import('./layout-read.ts')
+      ).readLayout(context, {
+        collection: collectionOfEntry(context.site, entry),
+        revision: revision.id,
+        locale: entry.locale,
+        frontmatter: forReaders(context, summaryFor(context, found).frontmatter),
+        images: entryImages.images,
+        document: revision.document,
+        units,
+        html: html
+          ? (document) => renderHtml(resolveAssetReferences(document, assetUrlOf(context), imageOf))
+          : null,
+      })
+    : undefined
   return {
     outcome: 'ok',
     entry: {
@@ -136,7 +160,7 @@ export async function entryAnswer(
         ...summary,
         ...(stale === undefined ? {} : { translationOutdated: stale }),
       }),
-      ...summaryImages(context, summary.frontmatter, images, entry.locale),
+      ...entryImages,
       revision: revision.id,
       ...(Object.keys(automatic).length === 0 ? {} : { automatic }),
       unpublishAt,
@@ -182,6 +206,7 @@ export async function entryAnswer(
     ...(ancestors === null ? {} : { ancestors }),
     ...(related === undefined ? {} : { related }),
     ...(references === undefined ? {} : { references }),
+    ...(layout === undefined ? {} : { layout }),
   }
 }
 
