@@ -270,6 +270,42 @@ it('copies the last version of each entry as a draft, and nothing an open Change
   ).toEqual([{ indexed: 0 }])
 })
 
+it('records the assets each copied revision names', async () => {
+  const world = await setUp()
+  await draft(
+    world,
+    'figures',
+    '---\ntitle: Figures\n---\n\n![A chart](asset:ast_0123456789abcdef0123456789)\n',
+  )
+
+  await copy(world, 'drafts')
+  await untilDone(world)
+
+  expect(
+    await world.rows(
+      `SELECT e.collection, a.asset_id AS asset, a.json_path AS path, a.kind, a.alt
+        FROM entries e JOIN revision_assets a ON a.site_id = e.site_id AND a.revision_id = e.head_rev
+        WHERE e.site_id = ?1 ORDER BY e.collection`,
+      world.key,
+    ),
+  ).toEqual([
+    {
+      collection: 'docs',
+      asset: 'ast_0123456789abcdef0123456789',
+      path: '$.nodes[0][2][1].src',
+      kind: 'image',
+      alt: 'A chart',
+    },
+    {
+      collection: 'docs@2',
+      asset: 'ast_0123456789abcdef0123456789',
+      path: '$.nodes[0][2][1].src',
+      kind: 'image',
+      alt: 'A chart',
+    },
+  ])
+})
+
 it('keeps the version out of every read while it is preparing, and reads and searches it once it is ready', async () => {
   const world = await setUp()
   await library(world)

@@ -79,6 +79,11 @@ describe('the purge of an entry', () => {
         .bind(site, post.id, head, NOW),
       content
         .prepare(
+          "INSERT INTO revision_assets (id, site_id, revision_id, asset_id, source, json_path, node, kind, alt, created_at, updated_at) VALUES ('ras_purge', ?1, ?2, 'ast_0123456789abcdef0123456789', 'frontmatter', '$.cover', NULL, 'field', NULL, ?3, ?3)",
+        )
+        .bind(site, head, NOW),
+      content
+        .prepare(
           "INSERT INTO schedules (id, site_id, entry_id, scheduled_at, version, acknowledged, actor_kind, actor_user_id, actor_token_id, actor_meta, created_at, updated_at) VALUES ('sch_purge', ?1, ?2, ?3, 1, '[]', 'user', ?4, NULL, NULL, ?3, ?3)",
         )
         .bind(site, post.id, NOW, user),
@@ -149,6 +154,7 @@ describe('the purge of an entry', () => {
           `SELECT (SELECT count(*) FROM entries WHERE id = ?1) AS entries,
                 (SELECT count(*) FROM revision_tags WHERE revision_id IN (SELECT value FROM json_each(?2))) AS tags,
                 (SELECT count(*) FROM revision_sections WHERE revision_id IN (SELECT value FROM json_each(?2))) AS sections,
+                (SELECT count(*) FROM revision_assets WHERE revision_id IN (SELECT value FROM json_each(?2))) AS assets,
                 (SELECT count(*) FROM review_comments WHERE site_id = ?3 AND body = 'A comment to purge.') AS comments,
                 (SELECT count(*) FROM deliveries WHERE id = 'dlv_purge') AS deliveries,
                 (SELECT group_concat(id) FROM operations WHERE site_id = ?3) AS operations,
@@ -160,6 +166,7 @@ describe('the purge of an entry', () => {
       entries: 0,
       tags: 0,
       sections: 0,
+      assets: 0,
       comments: 0,
       deliveries: 0,
       operations: 'opn_01M9PRVZEPNMS2XMNAQMBC5N61',
