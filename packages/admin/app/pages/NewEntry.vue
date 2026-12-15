@@ -21,6 +21,7 @@ function queried(name: string): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined
 }
 const group = queried('group')
+const from = queried('from')
 const parent = queried('parent')
 const siteQuery = useQuery(operation('describe_site', {}))
 const site = computed(() => siteQuery.data.value?.site ?? null)
@@ -89,6 +90,9 @@ async function create() {
       slug: slug.value,
       markdown,
       ...(parent === undefined || definition?.nesting === undefined ? {} : { parent }),
+      ...(group === undefined || from === undefined || from === locale.value
+        ? {}
+        : { translatedFrom: { locale: from } }),
     })
     if (created.outcome === 'saved') {
       await router.push(`/entries/${collection.value}/${locale.value}/${slug.value}`)
