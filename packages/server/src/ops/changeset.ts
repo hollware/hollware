@@ -11,6 +11,7 @@ import {
 import { collectionOfEntry } from './collections.ts'
 import { judge, processFor, sortKeyOf } from './draft.ts'
 import { eventFor } from './event.ts'
+import { menusLinking } from './menu-read.ts'
 import { brokenReferrers, type Retiring } from './referrers.ts'
 import { treeOf } from './tree.ts'
 import type { OperationContext } from './types.ts'
@@ -106,6 +107,15 @@ export async function checkChangeset(
       (member.revision !== undefined && entry.publishedRevision !== member.revision)
     ) {
       return moved(entry, member.id)
+    }
+    const menus = menusLinking(context.site, entry.id)
+    if (menus.length > 0) {
+      return {
+        outcome: 'blocked' as const,
+        entry: entrySummary(found),
+        failedEntry: member.id,
+        menuLinks: menus.map(({ name, item }) => ({ menu: name, item, entry: entry.id })),
+      }
     }
     const children = (
       await context.store.childrenOf(

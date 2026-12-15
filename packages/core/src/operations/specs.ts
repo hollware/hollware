@@ -628,11 +628,17 @@ export const listReviews = defineOperation({
   outcomes: { ok: { isError: false } },
 })
 
+const menuLinks = z
+  .array(z.object({ menu: menuName, item: menuItemId, entry: entryId }))
+  .describe(
+    'With blocked: the items of the menus the site would have that link to an entry the ChangeSet or the review does not publish. Set those menus again, or keep the entry published.',
+  )
+
 export const approveReview = defineOperation({
   name: 'approve_review',
   title: 'Approve a review',
   description:
-    'Publishes what a review asked for, in your name, after the contracts run again as publish runs them: every entry of the review in one step, all or none, but those you exclude. The warnings the request acknowledged count as acknowledged; a new one answers needs_acknowledgement, and you approve again with it in acknowledgeWarnings. A review of a ChangeSet is approved, not published, for the generation, hash and base you saw: it answers conflict when the ChangeSet or what the site publishes moved since.',
+    'Publishes what a review asked for, in your name, after the contracts run again as publish runs them: every entry of the review in one step, all or none, but those you exclude. The warnings the request acknowledged count as acknowledged; a new one answers needs_acknowledgement, and you approve again with it in acknowledgeWarnings. An entry it unpublishes that a menu of the site links to answers blocked, with those items in menuLinks. A review of a ChangeSet is approved, not published, for the generation, hash and base you saw: it answers conflict when the ChangeSet or what the site publishes moved since.',
   input: z.strictObject({
     idempotencyKey,
     id: reviewId,
@@ -690,6 +696,7 @@ export const approveReview = defineOperation({
       .describe(
         'In a review of several entries, the entry that kept it from being approved: blocked, moved since the request, missing, or with a warning to acknowledge.',
       ),
+    menuLinks: menuLinks.optional(),
   }),
   scopes: ['content:publish'],
   effect: 'write',
@@ -705,17 +712,11 @@ export const approveReview = defineOperation({
   },
 })
 
-const menuLinks = z
-  .array(z.object({ menu: menuName, item: menuItemId, entry: entryId }))
-  .describe(
-    'With blocked: the items of the menus the site would have that link to an entry the ChangeSet does not publish. Set those menus again, or keep the entry published.',
-  )
-
 export const requestReview = defineOperation({
   name: 'request_review',
   title: 'Ask for a review',
   description:
-    'Asks a person who may publish to review the latest revision of an entry, after the same checks publish makes, if the entry is still at the version you read. With group and unpublish, one review holds every change, which the reviewer approves as one step. With changeset instead of id and version, it asks for the review of a ChangeSet at its generation. It never publishes, whatever your scopes: the answer is pending_review, or why not (blocked by the contracts or by a menu that would link to an entry the ChangeSet does not publish, warnings to acknowledge, a conflict, such as a menu of the ChangeSet that moved since, a port of the ChangeSet that waits for resolve_item). A new revision of any of its entries cancels the request.',
+    'Asks a person who may publish to review the latest revision of an entry, after the same checks publish makes, if the entry is still at the version you read. With group and unpublish, one review holds every change, which the reviewer approves as one step. With changeset instead of id and version, it asks for the review of a ChangeSet at its generation. It never publishes, whatever your scopes: the answer is pending_review, or why not (blocked by the contracts or by a menu that would link to an entry the ChangeSet or the review does not publish, warnings to acknowledge, a conflict, such as a menu of the ChangeSet that moved since, a port of the ChangeSet that waits for resolve_item). A new revision of any of its entries cancels the request.',
   input: z.strictObject({
     idempotencyKey,
     id: entryId.optional(),
