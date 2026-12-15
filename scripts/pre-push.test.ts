@@ -181,11 +181,15 @@ describe('the pre-push hook', () => {
 
     const scratch = temporary('pre-push-tmp-')
     const kept = process.env['TMPDIR']
+    const cache = process.env['NODE_DISABLE_COMPILE_CACHE']
     process.env['TMPDIR'] = scratch
+    process.env['NODE_DISABLE_COMPILE_CACHE'] = '1'
     try {
       expect(main([remote], context(['true']), pushOf(head))).toBe(0)
     } finally {
       process.env['TMPDIR'] = kept
+      if (cache === undefined) delete process.env['NODE_DISABLE_COMPILE_CACHE']
+      else process.env['NODE_DISABLE_COMPILE_CACHE'] = cache
     }
     expect(readdirSync(scratch)).toEqual([])
     expect(remoteNotes(remote)).toEqual([head])
