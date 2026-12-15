@@ -52,6 +52,11 @@ export interface RunIdentity {
   readonly claims?: readonly Claim[]
 }
 
+/** How many writes a principal may make: `false` once it made too many for now. */
+export interface WriteLimiter {
+  limit(key: string): Promise<boolean>
+}
+
 /** Whether a user is a person, not an agent, among the members of a site. */
 export interface Members {
   isPerson(site: string, userId: string): Promise<boolean>

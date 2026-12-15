@@ -61,6 +61,12 @@ export interface HollwareEnv {
    * Without it, nothing is limited.
    */
   readonly HOLLWARE_RATE_LIMIT?: RateLimiter
+  /**
+   * A Workers Rate Limiting binding for writes: with it, each token, app or agent grant of a
+   * site makes as many writes as it allows, and one more answers `rate_limited` (429).
+   * Without it, writes are not limited.
+   */
+  readonly HOLLWARE_WRITE_LIMIT?: RateLimiter
   /** The static assets of the Worker, which hold the admin at `/admin/`; without them, no admin. */
   readonly ASSETS?: Fetcher
   /** The Queue of publication events; without it, the cron trigger delivers them. */

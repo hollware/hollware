@@ -5,10 +5,10 @@ import { backupsOf } from '../backup/run.ts'
 import { connect } from '../db/d1.ts'
 import { contentStore, siteDb } from '../site/content.ts'
 import { enqueue } from '../events/run.ts'
-import type { HollwareEnv } from '../index.ts'
+import type { HollwareEnv, RateLimiter } from '../index.ts'
 import type { McpCall } from '../mcp/types.ts'
 import { mediaOfEnv } from '../media/cloudflare.ts'
-import type { Clock, Structure } from '../ports.ts'
+import type { Clock, Structure, WriteLimiter } from '../ports.ts'
 import { previewGrantsOf } from '../preview/grants.ts'
 import { semanticOfEnv } from '../semantic/cloudflare.ts'
 import { newWebhookSecret, seal } from '../structure/seal.ts'
@@ -47,6 +47,11 @@ export function structureOf(deps: OperationContextDeps, env: HollwareEnv): Struc
   }
 }
 
+function writesOf(limiter: RateLimiter | undefined): WriteLimiter | null {
+  if (limiter === undefined) return null
+  return { limit: async (key) => (await limiter.limit({ key })).success }
+}
+
 export function operationContext(
   deps: OperationContextDeps,
   env: HollwareEnv,
@@ -80,5 +85,6 @@ export function operationContext(
     previews: previewGrantsOf(env.DB, clock, env.HOLLWARE_SECRET),
     receipts: true,
     members: membersOf(env.DB),
+    writes: writesOf(env.HOLLWARE_WRITE_LIMIT),
   }
 }

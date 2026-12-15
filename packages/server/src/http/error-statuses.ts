@@ -11,6 +11,8 @@ export const ERROR_STATUSES = {
   unauthorized: 401,
   conflict: 409,
   archived: 409,
+  limit_reached: 409,
+  rate_limited: 429,
   output_too_large: 422,
   timeout: 504,
   unavailable: 503,

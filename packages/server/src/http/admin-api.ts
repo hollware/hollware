@@ -31,6 +31,7 @@ import type { AuditLogFor } from '../mcp/index.ts'
 import { connect } from '../db/d1.ts'
 import { failedDeliveries, sendAgain, type FailedDelivery } from '../db/events.ts'
 import { purgeEntry } from '../db/purge.ts'
+import { refusalOf } from '../db/refusals.ts'
 import { previewGrantsOf } from '../preview/grants.ts'
 import { pageUrlOf } from '../ops/preview-entry.ts'
 import { enqueue } from '../events/run.ts'
@@ -629,7 +630,13 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
       }
-      await connect(c.env.DB).insert(tokens).values(row)
+      try {
+        await connect(c.env.DB).insert(tokens).values(row)
+      } catch (error) {
+        const limit = refusalOf(error)
+        if (limit === null) throw error
+        return json({ code: limit.code, message: limit.message, fix: limit.fix }, 409)
+      }
       note.target = { type: 'token', id: row.id }
       note.detail = {
         kind,

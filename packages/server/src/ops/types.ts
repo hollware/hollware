@@ -14,6 +14,7 @@ import type {
   Semantic,
   Structure,
   View,
+  WriteLimiter,
 } from '../ports.ts'
 
 /** What a handler gets besides its input. Adapters build it; handlers never see a request. */
@@ -62,6 +63,8 @@ export interface OperationContext {
   readonly run?: RunDeclaration
   /** Who the members of the sites are, so a change made for a person checks that they are one. */
   readonly members?: Members
+  /** How many writes each principal of a site may make, where the Worker has a rate limit. */
+  readonly writes?: WriteLimiter | null
   /** The receipt this change runs under, where it takes one. */
   readonly receipt?: OperationStamp
 }

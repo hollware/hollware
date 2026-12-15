@@ -140,6 +140,7 @@ describe('budgets.json', () => {
       'packages/server/src/ops/translation-compare.ts',
       'packages/server/src/db/translations.ts',
       'packages/server/src/boundary.ts',
+      'packages/server/src/db/refusals.ts',
     ])
   })
 

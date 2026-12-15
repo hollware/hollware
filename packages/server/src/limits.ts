@@ -18,3 +18,13 @@ export const MAX_ROW_BYTES = 1_900_000
 export const MAX_BOUND_PARAMETERS = 90
 
 export const MCP_MAX_BODY_BYTES = 4 * 1024 * 1024
+
+export const MAX_CHANGESET_ITEMS = 1_000
+
+export const MAX_OPEN_CHANGESETS = 200
+
+export const MAX_ACTIVE_GRANTS = 100
+
+export const MAX_AGENTS = 50
+
+export const MAX_TOKENS_PER_MEMBER = 50

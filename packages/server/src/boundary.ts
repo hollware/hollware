@@ -45,6 +45,12 @@ export function refusalLine(spec: Operation, site: string): AuditLine | null {
   return operationLine(spec, null, site, { errorCode: 'insufficient_scope' })
 }
 
+function writerOf(principal: Principal): string {
+  if (principal.kind === 'oauth') return `oauth:${principal.userId}:${principal.clientId}`
+  if (principal.kind === 'binding') return 'binding'
+  return `${principal.kind}:${principal.userId}:${principal.tokenId}`
+}
+
 function checked<Spec extends Operation>(spec: Spec, value: unknown): z.output<Spec['output']> {
   const parsed = spec.output.safeParse(value)
   if (parsed.success) return parsed.data as z.output<Spec['output']>
@@ -74,6 +80,17 @@ export async function cross<Spec extends Operation>(
   if (!decision.allowed) {
     await written(audit, site, refusalLine(spec, site.key))
     throw new Refusal(decision.missing)
+  }
+  if (spec.effect !== 'read' && context.writes) {
+    const allowed = await context.writes.limit(`write:${site.key}:${writerOf(context.principal)}`)
+    if (!allowed) {
+      await written(audit, site, operationLine(spec, null, site.key, { errorCode: 'rate_limited' }))
+      throw new HollwareError(
+        'rate_limited',
+        'This token or app made too many changes to the site for now.',
+        'Wait a minute, then make the change again with the same idempotencyKey.',
+      )
+    }
   }
   const parsed = spec.input.safeParse(raw ?? {})
   if (!parsed.success) {

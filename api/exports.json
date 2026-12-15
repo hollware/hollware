@@ -827,6 +827,7 @@
       "VectorMatch": "type",
       "VectorMetadata": "type",
       "View": "type",
+      "WriteLimiter": "type",
       "WriteRefusal": "type",
       "createHollware": "value",
       "name": "value"

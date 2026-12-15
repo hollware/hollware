@@ -124,7 +124,10 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
     try {
       return { ok: true, value: await run(...(lookup === null ? args : args.slice(2))) }
     } catch (error) {
-      const refusal = error instanceof HollwareError ? error : archivedRefusal(error)
+      const refusal =
+        error instanceof HollwareError
+          ? error
+          : (archivedRefusal(error) ?? (await import('../db/refusals.ts')).refusalOf(error))
       if (refusal === null) throw error
       return {
         ok: false,

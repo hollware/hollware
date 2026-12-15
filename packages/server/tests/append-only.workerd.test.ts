@@ -136,7 +136,7 @@ async function rowCount(table: string, id: string): Promise<number | null> {
 }
 
 describe('append-only tables', () => {
-  it('have the nine triggers of migrations/0002_append_only.sql, the two of search, the three of site_changes and of audit_log, the two of assets and of entry_purges, the two that write the events of reviews, the one that closes the items of a review, the three that count the generations of a ChangeSet, the one that cancels the review of an abandoned ChangeSet, the four that journal what production shows, the one that takes the translation group of what an entry publishes from its revision, the one that indexes the fields of what an entry publishes, the six that keep that journal and the releases append-only, the three that refuse a write to an archived version, the three that count the changes of versions of a ChangeSet in its generation, the two that keep the journal of the definition append-only, and the two that record the assets each revision names', async () => {
+  it('have the nine triggers of migrations/0002_append_only.sql, the two of search, the three of site_changes and of audit_log, the two of assets and of entry_purges, the two that write the events of reviews, the one that closes the items of a review, the three that count the generations of a ChangeSet, the one that cancels the review of an abandoned ChangeSet, the four that journal what production shows, the one that takes the translation group of what an entry publishes from its revision, the one that indexes the fields of what an entry publishes, the six that keep that journal and the releases append-only, the three that refuse a write to an archived version, the three that count the changes of versions of a ChangeSet in its generation, the two that keep the journal of the definition append-only, the two that record the assets each revision names, and the four that hold the hard limits of a site', async () => {
     const triggers =
       "SELECT name, tbl_name FROM sqlite_master WHERE type = 'trigger' AND name NOT LIKE '%content_version%' AND name NOT LIKE '%activation_seq%' ORDER BY name"
     const inD1 = await env.DB.prepare(triggers).all()
@@ -146,9 +146,11 @@ describe('append-only tables', () => {
         { name: 'audit_log_immutable', tbl_name: 'audit_log' },
         { name: 'audit_log_no_delete', tbl_name: 'audit_log' },
         { name: 'audit_log_no_replace', tbl_name: 'audit_log' },
+        { name: 'members_agents_limit', tbl_name: 'members' },
         { name: 'site_changes_immutable', tbl_name: 'site_changes' },
         { name: 'site_changes_no_delete', tbl_name: 'site_changes' },
         { name: 'site_changes_no_replace', tbl_name: 'site_changes' },
+        { name: 'tokens_member_limit', tbl_name: 'tokens' },
       ],
       site: [
         { name: 'assets_immutable', tbl_name: 'assets' },
@@ -157,10 +159,12 @@ describe('append-only tables', () => {
         { name: 'changeset_items_generation_delete', tbl_name: 'changeset_items' },
         { name: 'changeset_items_generation_insert', tbl_name: 'changeset_items' },
         { name: 'changeset_items_generation_update', tbl_name: 'changeset_items' },
+        { name: 'changeset_items_limit', tbl_name: 'changeset_items' },
         { name: 'changeset_versions_generation_delete', tbl_name: 'changeset_versions' },
         { name: 'changeset_versions_generation_insert', tbl_name: 'changeset_versions' },
         { name: 'changeset_versions_generation_update', tbl_name: 'changeset_versions' },
         { name: 'changesets_abandon_reviews', tbl_name: 'changesets' },
+        { name: 'changesets_open_limit', tbl_name: 'changesets' },
         { name: 'definition_changes_immutable', tbl_name: 'definition_changes' },
         { name: 'definition_changes_no_delete', tbl_name: 'definition_changes' },
         { name: 'entries_archived_insert', tbl_name: 'entries' },

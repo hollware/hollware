@@ -15,6 +15,8 @@ describe('HollwareError', () => {
       'unauthorized',
       'conflict',
       'archived',
+      'limit_reached',
+      'rate_limited',
       'output_too_large',
       'timeout',
       'unavailable',
