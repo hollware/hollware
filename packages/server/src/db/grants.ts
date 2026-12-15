@@ -20,12 +20,16 @@ interface GrantRow {
   readonly used_revisions: number
   readonly used_bytes: number
   readonly revoked_at: string | null
+  readonly changeset_id: string | null
+  readonly review_id: string | null
+  readonly generation: number | null
+  readonly changeset_hash: string | null
   readonly created_at: string
 }
 
 const COLUMNS = `id, kind, agent_user_id, agent, issued_by, intent, scopes, collections, paths,
   expires_at, max_operations, max_revisions, max_bytes, used_operations, used_revisions, used_bytes,
-  revoked_at, created_at`
+  revoked_at, changeset_id, review_id, generation, changeset_hash, created_at`
 
 function listOf(text: string | null): string[] | null {
   return text === null ? null : JSON.parse(text)
@@ -45,6 +49,19 @@ function toGrant(row: GrantRow): StoredGrant {
     expiresAt: row.expires_at,
     budget: { operations: row.max_operations, revisions: row.max_revisions, bytes: row.max_bytes },
     issuedAt: row.created_at,
+    ...(row.changeset_id === null ||
+    row.review_id === null ||
+    row.generation === null ||
+    row.changeset_hash === null
+      ? {}
+      : {
+          target: {
+            changeset: row.changeset_id,
+            review: row.review_id,
+            generation: row.generation,
+            hash: row.changeset_hash,
+          },
+        }),
     revokedAt: row.revoked_at,
     used: {
       operations: row.used_operations,

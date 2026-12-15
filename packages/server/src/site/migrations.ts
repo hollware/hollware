@@ -133,6 +133,20 @@ const GRANT_TRIGGERS = [
   ),
 ]
 
+const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+
+const CONTRIBUTED = (name: string, when: string, changeset: string) =>
+  `CREATE TRIGGER \`${name}\`\n${when}\nBEGIN\n\tINSERT INTO \`changeset_contributors\` (\`id\`, \`site_id\`, \`changeset_id\`, \`operation_id\`, \`operation\`, \`actor_kind\`, \`actor_user_id\`, \`actor_token_id\`, \`grant_id\`, \`on_behalf_of\`, \`agent\`, \`created_at\`, \`updated_at\`)\n\tSELECT 'ctb_' || upper(hex(randomblob(13))), \`s\`.\`id\`, ${changeset}, \`o\`.\`id\`, \`o\`.\`name\`, \`o\`.\`actor_kind\`, \`o\`.\`actor_user_id\`, \`o\`.\`actor_token_id\`, \`o\`.\`grant_id\`, \`o\`.\`on_behalf_of\`, CASE WHEN \`o\`.\`agent_id\` IS \`o\`.\`actor_token_id\` THEN NULL ELSE \`o\`.\`agent_id\` END, coalesce(\`o\`.\`created_at\`, ${NOW}), coalesce(\`o\`.\`created_at\`, ${NOW})\n\tFROM \`sites\` AS \`s\` LEFT JOIN \`operations\` AS \`o\` ON \`o\`.\`id\` = \`s\`.\`operation_id\` AND \`o\`.\`site_id\` = \`s\`.\`id\`\n\tWHERE \`s\`.\`id\` = ${changeset.startsWith('NEW') ? 'NEW' : 'OLD'}.\`site_id\` AND NOT EXISTS (SELECT 1 FROM \`changeset_contributors\` AS \`c\` WHERE \`c\`.\`site_id\` = \`s\`.\`id\` AND \`c\`.\`changeset_id\` = ${changeset} AND \`c\`.\`operation_id\` IS \`o\`.\`id\`);\nEND`
+
+const ANONYMIZED = (user: string) =>
+  `EXISTS (SELECT 1 FROM \`anonymizations\` WHERE \`site_id\` = OLD.\`site_id\` AND \`user_id\` = OLD.\`${user}\`)`
+
+const FORMER_OR_KEPT = (user: string, token: string | null) =>
+  `((NEW.\`${user}\` IS OLD.\`${user}\`${token === null ? '' : ` AND NEW.\`${token}\` IS OLD.\`${token}\``}) OR (${ANONYMIZED(user)} AND NEW.\`${user}\` = 'usr_00000000000000000000000000'${token === null ? '' : ` AND NEW.\`${token}\` IS NULL`}))`
+
+const KEPT = (columns: readonly string[]) =>
+  columns.map((column) => `NEW.\`${column}\` IS OLD.\`${column}\``).join(' AND ')
+
 export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
   [
     'CREATE TABLE `entries` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`collection` text NOT NULL,\n\t`locale` text NOT NULL,\n\t`slug` text NOT NULL,\n\t`translation_group` text,\n\t`status` text NOT NULL,\n\t`version` integer NOT NULL,\n\t`head_rev` text NOT NULL,\n\t`published_rev` text,\n\t`published_at` text,\n\t`published_sort_key` text,\n\t`scheduled_at` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL, `deleted_at` text, `parent_id` text, `position` integer, `slug_path` text DEFAULT \'\' NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "entries_status" CHECK("entries"."status" IN (\'draft\', \'scheduled\', \'published\')),\n\tCONSTRAINT "entries_version" CHECK("entries"."version" >= 1),\n\tCONSTRAINT "entries_draft" CHECK("entries"."status" <> \'draft\' OR ("entries"."published_rev" IS NULL AND "entries"."published_sort_key" IS NULL AND "entries"."scheduled_at" IS NULL)),\n\tCONSTRAINT "entries_published" CHECK("entries"."status" <> \'published\' OR ("entries"."published_rev" IS NOT NULL AND "entries"."published_at" IS NOT NULL AND "entries"."published_sort_key" IS NOT NULL)),\n\tCONSTRAINT "entries_scheduled" CHECK("entries"."status" <> \'scheduled\' OR "entries"."scheduled_at" IS NOT NULL)\n)',
@@ -543,5 +557,69 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'ALTER TABLE `changeset_versions` ADD `revision` integer DEFAULT 1 NOT NULL',
     `UPDATE \`changeset_versions\` SET \`base\` = CASE WHEN ${LIVE_AT_CHANGE} IS NULL THEN '[]' ELSE '[' || ${LIVE_AT_CHANGE} || ']' END`,
     "UPDATE `changeset_versions` SET `base` = NULL WHERE json_extract(`path`, '$[0]') = 'menus' AND json_array_length(`path`) = 2 AND json_extract(`value`, '$.revision') IS NOT NULL AND coalesce(json_extract(`base`, '$[0].revision'), 0) <> json_extract(`value`, '$.revision') - 1",
+  ],
+  [
+    'CREATE TABLE `__kept_grants` AS SELECT * FROM `grants`',
+    'DROP TABLE `grants`',
+    'CREATE TABLE `grants` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`kind` text NOT NULL,\n\t`agent_user_id` text NOT NULL,\n\t`agent` text NOT NULL,\n\t`issued_by` text,\n\t`intent` text,\n\t`scopes` text NOT NULL,\n\t`collections` text,\n\t`paths` text,\n\t`expires_at` text NOT NULL,\n\t`max_operations` integer,\n\t`max_revisions` integer,\n\t`max_bytes` integer,\n\t`used_operations` integer DEFAULT 0 NOT NULL,\n\t`used_revisions` integer DEFAULT 0 NOT NULL,\n\t`used_bytes` integer DEFAULT 0 NOT NULL,\n\t`revoked_at` text,\n\t`checked_at` text,\n\t`changeset_id` text,\n\t`review_id` text,\n\t`generation` integer,\n\t`changeset_hash` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "grants_kind" CHECK("grants"."kind" IN (\'event\', \'delegation\', \'changeset_review\') AND ("grants"."kind" = \'changeset_review\') = ("grants"."changeset_id" IS NOT NULL AND "grants"."review_id" IS NOT NULL AND "grants"."generation" IS NOT NULL AND "grants"."changeset_hash" IS NOT NULL)),\n\tCONSTRAINT "grants_json" CHECK(json_valid("grants"."scopes") AND ("grants"."collections" IS NULL OR json_valid("grants"."collections")) AND ("grants"."paths" IS NULL OR json_valid("grants"."paths"))),\n\tCONSTRAINT "grants_used" CHECK("grants"."used_operations" >= 0 AND "grants"."used_revisions" >= 0 AND "grants"."used_bytes" >= 0)\n)',
+    'INSERT INTO `grants` (`id`, `site_id`, `kind`, `agent_user_id`, `agent`, `issued_by`, `intent`, `scopes`, `collections`, `paths`, `expires_at`, `max_operations`, `max_revisions`, `max_bytes`, `used_operations`, `used_revisions`, `used_bytes`, `revoked_at`, `checked_at`, `created_at`, `updated_at`) SELECT `id`, `site_id`, `kind`, `agent_user_id`, `agent`, `issued_by`, `intent`, `scopes`, `collections`, `paths`, `expires_at`, `max_operations`, `max_revisions`, `max_bytes`, `used_operations`, `used_revisions`, `used_bytes`, `revoked_at`, `checked_at`, `created_at`, `updated_at` FROM `__kept_grants`',
+    'DROP TABLE `__kept_grants`',
+    'CREATE INDEX `grants_active` ON `grants` (`site_id`,`kind`,`expires_at`)',
+    'CREATE UNIQUE INDEX `grants_id_site` ON `grants` (`id`,`site_id`)',
+    ...GRANT_TRIGGERS.slice(0, 3),
+    "CREATE TRIGGER `grants_immutable`\nBEFORE UPDATE OF `id`, `site_id`, `kind`, `agent_user_id`, `agent`, `intent`, `scopes`, `collections`, `paths`, `expires_at`, `max_operations`, `max_revisions`, `max_bytes`, `changeset_id`, `review_id`, `generation`, `changeset_hash`, `created_at` ON `grants`\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: a grant keeps what it was issued with');\nEND",
+    'CREATE TABLE `changeset_contributors` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`changeset_id` text NOT NULL,\n\t`operation_id` text,\n\t`operation` text,\n\t`actor_kind` text,\n\t`actor_user_id` text,\n\t`actor_token_id` text,\n\t`grant_id` text,\n\t`on_behalf_of` text,\n\t`agent` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`changeset_id`,`site_id`) REFERENCES `changesets`(`id`,`site_id`) ON UPDATE no action ON DELETE no action\n)',
+    'CREATE UNIQUE INDEX `changeset_contributors_id_site` ON `changeset_contributors` (`id`,`site_id`)',
+    'CREATE UNIQUE INDEX `changeset_contributors_operation` ON `changeset_contributors` (`site_id`,`changeset_id`,`operation_id`)',
+    CONTRIBUTED('changeset_contributors_open', 'AFTER INSERT ON `changesets`', 'NEW.`id`'),
+    CONTRIBUTED(
+      'changeset_contributors_item_insert',
+      'AFTER INSERT ON `changeset_items`',
+      'NEW.`changeset_id`',
+    ),
+    CONTRIBUTED(
+      'changeset_contributors_item_update',
+      'AFTER UPDATE ON `changeset_items`',
+      'NEW.`changeset_id`',
+    ),
+    CONTRIBUTED(
+      'changeset_contributors_item_delete',
+      'AFTER DELETE ON `changeset_items`',
+      'OLD.`changeset_id`',
+    ),
+    CONTRIBUTED(
+      'changeset_contributors_definition_insert',
+      'AFTER INSERT ON `changeset_versions`',
+      'NEW.`changeset_id`',
+    ),
+    CONTRIBUTED(
+      'changeset_contributors_definition_update',
+      'AFTER UPDATE ON `changeset_versions`',
+      'NEW.`changeset_id`',
+    ),
+    CONTRIBUTED(
+      'changeset_contributors_definition_delete',
+      'AFTER DELETE ON `changeset_versions`',
+      'OLD.`changeset_id`',
+    ),
+    CONTRIBUTED(
+      'changeset_contributors_review',
+      'AFTER INSERT ON `changeset_reviews`',
+      'NEW.`changeset_id`',
+    ),
+    `CREATE TRIGGER \`changeset_contributors_immutable\`\nBEFORE UPDATE ON \`changeset_contributors\`\nWHEN NOT (${KEPT(['id', 'site_id', 'changeset_id', 'operation_id', 'operation', 'actor_kind', 'grant_id', 'agent', 'created_at'])} AND ${FORMER_OR_KEPT('actor_user_id', 'actor_token_id')} AND ${FORMER_OR_KEPT('on_behalf_of', null)})\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: who changed a ChangeSet is never changed');\nEND`,
+    "CREATE TRIGGER `changeset_contributors_no_replace`\nBEFORE INSERT ON `changeset_contributors`\nWHEN EXISTS (SELECT 1 FROM `changeset_contributors` WHERE `id` = NEW.`id` OR (`site_id` = NEW.`site_id` AND `changeset_id` = NEW.`changeset_id` AND `operation_id` = NEW.`operation_id`))\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: who changed a ChangeSet is never replaced');\nEND",
+    "CREATE TRIGGER `changeset_contributors_no_delete`\nBEFORE DELETE ON `changeset_contributors`\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: who changed a ChangeSet is never deleted');\nEND",
+    'CREATE TABLE `changeset_evidence` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`changeset_id` text NOT NULL,\n\t`generation` integer NOT NULL,\n\t`hash` text NOT NULL,\n\t`activation_seq` integer NOT NULL,\n\t`definition_version` integer NOT NULL,\n\t`build` text NOT NULL,\n\t`check` text NOT NULL,\n\t`verdict` text NOT NULL,\n\t`findings` text NOT NULL,\n\t`coverage` text NOT NULL,\n\t`complete` integer NOT NULL,\n\t`tool` text,\n\t`tool_version` text,\n\t`claims` text,\n\t`operation_id` text NOT NULL,\n\t`producer_kind` text NOT NULL,\n\t`producer_user_id` text NOT NULL,\n\t`producer_token_id` text,\n\t`producer_grant_id` text,\n\t`producer_on_behalf_of` text,\n\t`producer_agent` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`changeset_id`,`site_id`) REFERENCES `changesets`(`id`,`site_id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "changeset_evidence_verdict" CHECK("changeset_evidence"."verdict" IN (\'pass\', \'fail\', \'warn\', \'error\')),\n\tCONSTRAINT "changeset_evidence_producer" CHECK("changeset_evidence"."producer_kind" IN (\'person\', \'agent\')),\n\tCONSTRAINT "changeset_evidence_json" CHECK(json_valid("changeset_evidence"."build") AND json_valid("changeset_evidence"."findings") AND json_type("changeset_evidence"."findings") = \'array\' AND json_valid("changeset_evidence"."coverage") AND json_type("changeset_evidence"."coverage") = \'array\' AND ("changeset_evidence"."claims" IS NULL OR json_valid("changeset_evidence"."claims")))\n)',
+    'CREATE INDEX `changeset_evidence_changeset` ON `changeset_evidence` (`site_id`,`changeset_id`,`id`)',
+    'CREATE UNIQUE INDEX `changeset_evidence_id_site` ON `changeset_evidence` (`id`,`site_id`)',
+    OUTSIDE_GRANT(
+      'grant_changeset_evidence_insert',
+      'BEFORE INSERT ON `changeset_evidence`',
+      `${UNDER_GRANT('NEW')} AND NOT (\`g\`.\`kind\` = 'changeset_review' AND \`g\`.\`changeset_id\` = NEW.\`changeset_id\` AND \`g\`.\`generation\` = NEW.\`generation\` AND \`g\`.\`changeset_hash\` = NEW.\`hash\`)`,
+    ),
+    `CREATE TRIGGER \`changeset_evidence_immutable\`\nBEFORE UPDATE ON \`changeset_evidence\`\nWHEN NOT (${KEPT(['id', 'site_id', 'changeset_id', 'generation', 'hash', 'activation_seq', 'definition_version', 'build', 'check', 'verdict', 'findings', 'coverage', 'complete', 'tool', 'tool_version', 'operation_id', 'producer_kind', 'producer_grant_id', 'producer_agent', 'created_at'])} AND (NEW.\`claims\` IS OLD.\`claims\` OR (${ANONYMIZED('producer_user_id')} AND NEW.\`claims\` IS NULL)) AND ${FORMER_OR_KEPT('producer_user_id', 'producer_token_id')} AND ${FORMER_OR_KEPT('producer_on_behalf_of', null)})\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: evidence is never changed');\nEND`,
+    "CREATE TRIGGER `changeset_evidence_no_replace`\nBEFORE INSERT ON `changeset_evidence`\nWHEN EXISTS (SELECT 1 FROM `changeset_evidence` WHERE `id` = NEW.`id`)\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: evidence with this id already exists');\nEND",
+    "CREATE TRIGGER `changeset_evidence_no_delete`\nBEFORE DELETE ON `changeset_evidence`\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: evidence is never deleted');\nEND",
   ],
 ]

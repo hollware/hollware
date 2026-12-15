@@ -69,13 +69,22 @@ export interface GrantBudget {
   readonly bytes: number | null
 }
 
+/** The review of one ChangeSet, at one generation and hash, that a grant is bound to. */
+export interface GrantTarget {
+  readonly changeset: string
+  readonly review: string
+  readonly generation: number
+  readonly hash: string
+}
+
 /**
  * What a grant was issued as, which never changes: an event grant is made by the delivery of an
- * event, a delegation grant by a person for one agent member.
+ * event, a delegation grant by a person for one agent member, a ChangeSet review grant by a
+ * person for one agent to record evidence on one ChangeSet.
  */
 export interface GrantRecord {
   readonly id: string
-  readonly kind: 'event' | 'delegation'
+  readonly kind: 'event' | 'delegation' | 'changeset_review'
   readonly agentUserId: string
   readonly agent: string
   readonly issuedBy: string | null
@@ -86,6 +95,8 @@ export interface GrantRecord {
   readonly expiresAt: string
   readonly budget: GrantBudget
   readonly issuedAt: string
+  /** With `changeset_review`: the review it is bound to. */
+  readonly target?: GrantTarget
 }
 
 /** A grant as its site keeps it: what it was issued as, whether it ended, and what it used. */
@@ -108,6 +119,84 @@ export interface GrantQuery {
 /** The secrets of the grants, which end when a grant is revoked. */
 export interface GrantSecrets {
   revoke(site: string, id: string, at: string): Promise<void>
+}
+
+/** What a ChangeSet and its site were when evidence was checked. */
+export interface EvidenceSnapshot {
+  readonly generation: number
+  readonly hash: string
+  readonly activationSeq: number
+  readonly definitionVersion: number
+}
+
+/** The build of Hollware that took evidence. */
+export interface EvidenceBuild {
+  readonly hollware: string
+  readonly pipeline: string
+}
+
+export interface EvidenceFinding {
+  readonly severity: 'error' | 'warning' | 'info'
+  readonly entry?: string
+  readonly section?: string
+  readonly path?: string
+  readonly message: string
+}
+
+export interface CoveredItem {
+  readonly entry: string
+  readonly revision: string | null
+}
+
+export interface EvidenceWrite {
+  readonly id: string
+  readonly changeset: string
+  readonly snapshot: EvidenceSnapshot
+  readonly check: string
+  readonly verdict: 'pass' | 'fail' | 'warn' | 'error'
+  readonly findings: readonly EvidenceFinding[]
+  readonly coverage: readonly CoveredItem[]
+  readonly complete: boolean
+  readonly tool: string | null
+  readonly toolVersion: string | null
+  readonly producerKind: 'person' | 'agent'
+}
+
+/** Evidence as its site keeps it, with who produced it as the stamp of its operation proved. */
+export interface StoredEvidence extends Omit<EvidenceWrite, 'producerKind'> {
+  /** The build of Hollware that recorded it, and whether that build still runs. */
+  readonly build: EvidenceBuild
+  readonly buildCurrent: boolean
+  readonly claims: readonly unknown[] | null
+  readonly producer: {
+    readonly kind: 'person' | 'agent'
+    readonly userId: string
+    readonly tokenId: string | null
+    readonly grantId: string | null
+    readonly onBehalfOf: string | null
+    readonly agent: string | null
+  }
+  readonly grantRevoked: boolean
+  readonly recordedAt: string
+}
+
+export interface EvidenceQuery {
+  readonly changeset: string
+  readonly cursor: string | null
+  readonly limit: number
+  /** With a snapshot, only the evidence current at it, by the build that runs. */
+  readonly current: EvidenceSnapshot | null
+}
+
+/** One operation that changed a ChangeSet, and the credential that made it. */
+export interface ChangesetContributor {
+  readonly operation: string | null
+  readonly actorKind: string | null
+  readonly userId: string | null
+  readonly tokenId: string | null
+  readonly grantId: string | null
+  readonly onBehalfOf: string | null
+  readonly agent: string | null
 }
 
 export interface OperationStamp {
@@ -1195,6 +1284,21 @@ export interface ContentStore {
   revokeGrant(site: string, id: string, at: string): Promise<StoredGrant | null>
   /** The grants of a site, newest first. */
   listGrants(site: string, query: GrantQuery): Promise<StoredGrant[]>
+  /**
+   * Records evidence under the operation that stamps the batch, its producer taken from that
+   * stamp; `null` when the ChangeSet is not open at the snapshot or the site moved from it.
+   */
+  recordEvidence(site: string, write: EvidenceWrite): Promise<StoredEvidence | null>
+  /** A page of the evidence of a ChangeSet, newest first; with `current`, the current only. */
+  listEvidence(site: string, query: EvidenceQuery): Promise<StoredEvidence[]>
+  /** How many pieces of evidence of a ChangeSet are current at a snapshot, and how many stale. */
+  evidenceTally(
+    site: string,
+    changeset: string,
+    current: EvidenceSnapshot,
+  ): Promise<{ readonly current: number; readonly stale: number }>
+  /** Everyone whose credential changed a ChangeSet, by the operation they changed it with. */
+  changesetContributors(site: string, changeset: string): Promise<ChangesetContributor[]>
   /** The entry with that collection, locale and slug, in the given view, or `null`. */
   findEntry(site: string, ref: EntryRef, view: View): Promise<EntryView | null>
   /** The entry with that id, in the given view, or `null`. */

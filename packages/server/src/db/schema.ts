@@ -329,6 +329,9 @@ export const agentGrants = sqliteTable(
     issuerMemberId: text('issuer_member_id'),
     intent: text('intent'),
     limits: text('limits'),
+    changesetId: text('changeset_id'),
+    generation: integer('generation'),
+    changesetHash: text('changeset_hash'),
     ...timestamps(),
   },
   (t) => [
@@ -336,7 +339,7 @@ export const agentGrants = sqliteTable(
     index('agent_grants_issuer').on(t.siteId, t.issuedBy),
     check(
       'agent_grants_kind',
-      sql`${t.kind} IN ('event', 'delegation') AND (${t.kind} = 'event' OR (${t.memberId} IS NOT NULL AND ${t.issuedBy} IS NOT NULL AND ${t.issuerMemberId} IS NOT NULL AND ${t.limits} IS NOT NULL AND json_valid(${t.limits})))`,
+      sql`${t.kind} IN ('event', 'delegation', 'changeset_review') AND (${t.kind} = 'event' OR (${t.memberId} IS NOT NULL AND ${t.issuedBy} IS NOT NULL AND ${t.issuerMemberId} IS NOT NULL AND ${t.limits} IS NOT NULL AND json_valid(${t.limits}))) AND (${t.kind} = 'changeset_review') = (${t.changesetId} IS NOT NULL AND ${t.reviewId} IS NOT NULL AND ${t.generation} IS NOT NULL AND ${t.changesetHash} IS NOT NULL)`,
     ),
     unique('agent_grants_hash').on(t.hash),
     index('agent_grants_expiry').on(t.expiresAt),

@@ -7,8 +7,9 @@ const READ = /^\s*select\b/i
 export function grantInsert(site: string, grant: GrantRecord, conflict: string): Statement {
   return {
     query: `INSERT INTO grants (id, site_id, kind, agent_user_id, agent, issued_by, intent, scopes,
-      collections, paths, expires_at, max_operations, max_revisions, max_bytes, created_at, updated_at)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15)${conflict}`,
+      collections, paths, expires_at, max_operations, max_revisions, max_bytes, changeset_id,
+      review_id, generation, changeset_hash, created_at, updated_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?16, ?17, ?18, ?19, ?15, ?15)${conflict}`,
     params: [
       grant.id,
       site,
@@ -25,6 +26,10 @@ export function grantInsert(site: string, grant: GrantRecord, conflict: string):
       grant.budget.revisions,
       grant.budget.bytes,
       grant.issuedAt,
+      grant.target?.changeset ?? null,
+      grant.target?.review ?? null,
+      grant.target?.generation ?? null,
+      grant.target?.hash ?? null,
     ],
   }
 }
