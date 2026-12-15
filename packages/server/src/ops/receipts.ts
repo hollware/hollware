@@ -5,7 +5,14 @@ import {
   type Operation,
   type OutcomeInfo,
 } from '@hollware/core'
-import type { OperationStamp, RunIdentity, SettledOperation, StoredOperation } from '../ports.ts'
+import type {
+  Actor,
+  Claim,
+  OperationStamp,
+  RunIdentity,
+  SettledOperation,
+  StoredOperation,
+} from '../ports.ts'
 import { actorOf } from './actor.ts'
 import type { OperationContext } from './types.ts'
 
@@ -15,12 +22,28 @@ const RUNNING_WAIT_MS = 50
 
 const RUNNING_WAITS = 60
 
-async function hashOf(name: string, input: Readonly<Record<string, unknown>>): Promise<string> {
+export const DIGEST_FORMAT = 'v1:'
+
+export async function digestOf(value: unknown): Promise<string> {
   const digest = await crypto.subtle.digest(
     'SHA-256',
-    new TextEncoder().encode(canonicalJson({ name, input })),
+    new TextEncoder().encode(canonicalJson(value)),
   )
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0'))
+  return `${DIGEST_FORMAT}${hex.join('')}`
+}
+
+export function inputDigestOf(
+  spec: Pick<Operation, 'name' | 'secrets'>,
+  input: Readonly<Record<string, unknown>>,
+): Promise<string> {
+  const secret = new Set<string>(spec.secrets ?? [])
+  const kept = Object.fromEntries(Object.entries(input).filter(([key]) => !secret.has(key)))
+  return digestOf({ name: spec.name, input: kept })
+}
+
+function authorityOf(actor: Actor): string {
+  return `${actor.userId} ${actor.tokenId ?? String(actor.meta?.['oauthClient'])}`
 }
 
 function replayed(prior: StoredOperation): Record<string, unknown> {
@@ -35,6 +58,13 @@ async function heldAnswer(
     const prior = await context.store.findOperation(context.site.key, { key: stamp.key })
     if (prior === null || prior.id === stamp.id) return null
     if (prior.state === 'refused' || prior.state === 'failed') return null
+    if (authorityOf(prior.actor) !== authorityOf(stamp.actor)) {
+      throw new HollwareError(
+        'conflict',
+        `The idempotencyKey ${stamp.key} names a change another principal made.`,
+        'Use a new idempotencyKey for your change: a key replays only the changes of the token or app that made them.',
+      )
+    }
     if (prior.argsHash !== stamp.argsHash) {
       throw new HollwareError(
         'conflict',
@@ -54,10 +84,10 @@ async function heldAnswer(
   }
 }
 
-function settlementOf(
+async function settlementOf(
   spec: Operation,
   output: unknown,
-): Omit<SettledOperation, keyof OperationStamp> | null {
+): Promise<Omit<SettledOperation, keyof OperationStamp> | null> {
   const hidden = new Set<string>(spec.shownOnce ?? [])
   const result: Record<string, unknown> = Object.fromEntries(
     Object.entries(Object(output)).filter(([key]) => !hidden.has(key)),
@@ -66,18 +96,33 @@ function settlementOf(
   const info: OutcomeInfo | undefined = Reflect.get(spec.outcomes, outcome)
   if (info?.pending === true) return null
   const asks = info?.isError === true || outcome === ASKS_AGAIN
-  return { state: asks ? 'refused' : 'succeeded', outcome, result }
+  return {
+    state: asks ? 'refused' : 'succeeded',
+    outcome,
+    result,
+    resultHash: await digestOf(result),
+  }
 }
 
-function failureOf(error: unknown): Omit<SettledOperation, keyof OperationStamp> {
-  if (error instanceof HollwareError) {
-    return {
-      state: 'failed',
-      outcome: error.code,
-      result: { code: error.code, message: error.message, fix: error.fix },
-    }
+async function failureOf(error: unknown): Promise<Omit<SettledOperation, keyof OperationStamp>> {
+  const result =
+    error instanceof HollwareError
+      ? { code: error.code, message: error.message, fix: error.fix }
+      : { code: 'internal' }
+  return {
+    state: 'failed',
+    outcome: result.code,
+    result,
+    resultHash: await digestOf(result),
   }
-  return { state: 'failed', outcome: 'internal', result: { code: 'internal' } }
+}
+
+export function issuerOf(principal: OperationContext['principal']): string | null {
+  if (principal.kind === 'token') {
+    return `${principal.agent === undefined ? 'token' : 'grant'}:${principal.tokenId}`
+  }
+  if (principal.kind === 'oauth') return `oauth:${principal.clientId}`
+  return null
 }
 
 function agentOf(context: OperationContext): string | null {
@@ -104,7 +149,11 @@ async function identityOf(context: OperationContext): Promise<RunIdentity> {
       'Declare onBehalfOf as the id of a person who is a member of the site, or none.',
     )
   }
-  return { run, parent, onBehalfOf, agent: agentOf(context) }
+  const model = context.run?.model
+  const issuer = issuerOf(context.principal)
+  const claims: Claim[] =
+    model === undefined || issuer === null ? [] : [{ type: 'model', ...model, issuer }]
+  return { run, parent, onBehalfOf, agent: agentOf(context), claims }
 }
 
 export async function withReceipt(
@@ -119,7 +168,7 @@ export async function withReceipt(
     id,
     key: typeof given === 'string' ? given : id,
     name: spec.name,
-    argsHash: await hashOf(spec.name, input),
+    argsHash: await inputDigestOf(spec, input),
     actor: actorOf(context),
     identity: await identityOf(context),
     at: context.clock.now().toISOString(),
@@ -134,10 +183,10 @@ export async function withReceipt(
   } catch (error) {
     const held = await heldAnswer(context, stamp)
     if (held !== null) return held
-    await context.store.settleOperation(site, { ...stamp, ...failureOf(error) })
+    await context.store.settleOperation(site, { ...stamp, ...(await failureOf(error)) })
     throw error
   }
-  const settled = settlementOf(spec, output)
+  const settled = await settlementOf(spec, output)
   if (settled !== null && !(await context.store.settleOperation(site, { ...stamp, ...settled }))) {
     const held = await heldAnswer(context, stamp)
     if (held !== null) return held

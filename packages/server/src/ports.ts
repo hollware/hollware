@@ -30,11 +30,26 @@ export interface RunDeclaration {
   readonly run: string | null
   readonly parent: string | null
   readonly onBehalfOf: string | null
+  /** The model the client says it runs, when it says. */
+  readonly model?: { readonly name: string; readonly version: string }
+}
+
+/** What a client asserted about a call, with the principal that asserted it: never an authority. */
+export interface Claim {
+  readonly type: 'model'
+  readonly name: string
+  readonly version: string
+  readonly issuer: string
 }
 
 /** Who ran an operation and for whom: what its client declared, and the agent its principal is. */
-export interface RunIdentity extends RunDeclaration {
+export interface RunIdentity {
+  readonly run: string | null
+  readonly parent: string | null
+  readonly onBehalfOf: string | null
   readonly agent: string | null
+  /** What its client claimed, with who asserted it; none when absent. */
+  readonly claims?: readonly Claim[]
 }
 
 /** Whether a user is a person, not an agent, among the members of a site. */
@@ -58,6 +73,8 @@ export interface SettledOperation extends OperationStamp {
   readonly state: Exclude<OperationState, 'running'>
   readonly outcome: string
   readonly result: Readonly<Record<string, unknown>>
+  /** `v1:` and the SHA-256 of the result in canonical JSON; absent, none is kept. */
+  readonly resultHash?: string
 }
 
 export interface OperationRecord {
@@ -69,12 +86,15 @@ export interface OperationRecord {
   readonly outcome: string | null
   readonly actorUserId: string
   readonly identity: RunIdentity
+  readonly resultHash: string | null
   readonly createdAt: string
   readonly updatedAt: string
 }
 
 export interface StoredOperation extends OperationRecord {
   readonly result: Readonly<Record<string, unknown>> | null
+  /** Who ran it: a replay of its key answers only the same principal. */
+  readonly actor: Actor
 }
 
 /** Who wrote a revision or a publication. */

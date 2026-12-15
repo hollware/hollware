@@ -1,5 +1,11 @@
 import { systemActor, type AuditActor, type AuditLog } from '../audit/log.ts'
-import type { ResolvedSite, Scope } from '@hollware/core'
+import {
+  publish as publishSpec,
+  unpublish as unpublishSpec,
+  type ResolvedSite,
+  type Scope,
+} from '@hollware/core'
+import { cross, Refusal } from '../boundary.ts'
 import { runScheduledActivation } from '../ops/changeset-activate.ts'
 import type { Handlers, OperationContext } from '../ops/types.ts'
 import type { Principal } from '../auth/types.ts'
@@ -26,6 +32,11 @@ function principalOf(actor: Actor, site: string, scopes: readonly Scope[]): Prin
     site,
     scopes,
   }
+}
+
+function refusedAsNull(error: unknown): null {
+  if (error instanceof Refusal) return null
+  throw error
 }
 
 export interface ScheduleRun {
@@ -74,7 +85,28 @@ export async function runDueSchedules(input: {
     const cancel = async () => {
       for (const member of members) await store.cancelSchedule(site.key, member.entryId)
     }
-    if (!scopes.includes('content:publish')) {
+    const answer = scopes.includes('content:publish')
+      ? await cross(
+          { handlers, audit: null },
+          publishSpec,
+          {
+            id: main.entryId,
+            version: main.version,
+            acknowledgeWarnings: members.flatMap((member) => member.acknowledged),
+            group: rest.map((member) => ({ id: member.entryId, version: member.version })),
+          },
+          {
+            site,
+            principal: principalOf(main.actor, site.key, scopes),
+            view: 'head',
+            store,
+            clock,
+            client: main.actor.meta,
+            requestId,
+          },
+        ).catch(refusedAsNull)
+      : null
+    if (answer === null) {
       await cancel()
       cancelled += members.length
       await audit('denied', 'insufficient_scope')
@@ -87,23 +119,6 @@ export async function runDueSchedules(input: {
       })
       continue
     }
-    const answer = await handlers.publish(
-      {
-        id: main.entryId,
-        version: main.version,
-        acknowledgeWarnings: members.flatMap((member) => member.acknowledged),
-        group: rest.map((member) => ({ id: member.entryId, version: member.version })),
-      },
-      {
-        site,
-        principal: principalOf(main.actor, site.key, scopes),
-        view: 'head',
-        store,
-        clock,
-        client: main.actor.meta,
-        requestId,
-      },
-    )
     if (answer.outcome === 'published') {
       published += members.length
     } else {
@@ -151,19 +166,20 @@ export async function runDueUnpublishes(input: {
       client: unpublication.actor.meta,
       requestId,
     }
-    const first = allowed
-      ? await handlers.unpublish({ id: unpublication.entryId, acknowledgeWarnings: [] }, context)
-      : null
+    const unpublish = (acknowledgeWarnings: readonly { contract: string; path: string }[]) =>
+      cross(
+        { handlers, audit: null },
+        unpublishSpec,
+        { id: unpublication.entryId, acknowledgeWarnings },
+        context,
+      ).catch(refusedAsNull)
+    const first = allowed ? await unpublish([]) : null
     const answer =
       first?.outcome === 'needs_acknowledgement'
-        ? await handlers.unpublish(
-            {
-              id: unpublication.entryId,
-              acknowledgeWarnings: (first.referrers ?? []).flatMap(({ verdict }) =>
-                verdict.warnings.map(({ contract, path }) => ({ contract, path })),
-              ),
-            },
-            context,
+        ? await unpublish(
+            (first.referrers ?? []).flatMap(({ verdict }) =>
+              verdict.warnings.map(({ contract, path }) => ({ contract, path })),
+            ),
           )
         : first
     const outcome = answer === null ? 'insufficient_scope' : answer.outcome

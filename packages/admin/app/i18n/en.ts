@@ -1724,6 +1724,11 @@ export const en = {
       agent: 'Agent',
       parent: 'Came from',
       answer: 'Answer',
+      model: 'Model',
+      claimed: 'claimed by its client',
+      claimedBy: (issuer: string) => `Claimed by its client, not verified: ${issuer}`,
+      inputDigest: 'Digest of the input',
+      resultDigest: 'Digest of the result',
       states: {
         running: 'running',
         succeeded: 'succeeded',

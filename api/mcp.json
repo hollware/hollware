@@ -8663,6 +8663,31 @@
                 ],
                 "description": "Its output, or the code, message and fix of its error; null while running."
               },
+              "claims": {
+                "description": "What its client claimed, such as its model, with who asserted it: recorded, never checked, never an authority.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "issuer": {
+                      "description": "Who asserted it: the token (token:tok_…), the app (oauth:<client id>) or the grant (grant:agt_…) of the call.",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "enum": ["model"],
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "name", "version", "issuer"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "createdAt": {
                 "type": "string"
               },
@@ -8670,6 +8695,10 @@
                 "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
                 "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
+              },
+              "inputDigest": {
+                "description": "v1: and the SHA-256 of its name and input in canonical JSON, its secrets left out; null on a receipt older than the digests.",
+                "type": ["string", "null"]
               },
               "key": {
                 "type": "string"
@@ -8719,6 +8748,10 @@
                 "required": ["phase", "copied", "total"],
                 "type": "object"
               },
+              "resultDigest": {
+                "description": "v1: and the SHA-256 of its answer in canonical JSON, without what it showed once; null while running.",
+                "type": ["string", "null"]
+              },
               "run": {
                 "description": "The run its client declared it part of.",
                 "type": ["string", "null"]
@@ -8743,6 +8776,9 @@
               "onBehalfOf",
               "run",
               "parent",
+              "claims",
+              "inputDigest",
+              "resultDigest",
               "createdAt",
               "updatedAt",
               "answer"
@@ -11925,6 +11961,31 @@
                   "description": "The agent of the site, token or app that ran it; null for the admin's person.",
                   "type": ["string", "null"]
                 },
+                "claims": {
+                  "description": "What its client claimed, such as its model, with who asserted it: recorded, never checked, never an authority.",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "issuer": {
+                        "description": "Who asserted it: the token (token:tok_…), the app (oauth:<client id>) or the grant (grant:agt_…) of the call.",
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": ["model"],
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["type", "name", "version", "issuer"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
                 "createdAt": {
                   "type": "string"
                 },
@@ -11932,6 +11993,10 @@
                   "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
                   "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
                   "type": "string"
+                },
+                "inputDigest": {
+                  "description": "v1: and the SHA-256 of its name and input in canonical JSON, its secrets left out; null on a receipt older than the digests.",
+                  "type": ["string", "null"]
                 },
                 "key": {
                   "type": "string"
@@ -11950,6 +12015,10 @@
                 },
                 "parent": {
                   "description": "The operation its client declared it came from.",
+                  "type": ["string", "null"]
+                },
+                "resultDigest": {
+                  "description": "v1: and the SHA-256 of its answer in canonical JSON, without what it showed once; null while running.",
                   "type": ["string", "null"]
                 },
                 "run": {
@@ -11976,6 +12045,9 @@
                 "onBehalfOf",
                 "run",
                 "parent",
+                "claims",
+                "inputDigest",
+                "resultDigest",
                 "createdAt",
                 "updatedAt"
               ],

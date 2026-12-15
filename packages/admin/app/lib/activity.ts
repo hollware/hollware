@@ -107,3 +107,22 @@ export function parseRetention(
   }
   return { ok: false, min: AUDIT_RETENTION_MIN_DAYS, max: AUDIT_RETENTION_MAX_DAYS }
 }
+
+export interface ClaimedModel {
+  readonly model: string
+  readonly issuer: string
+}
+
+export function claimedModel(
+  claims: readonly {
+    readonly type: string
+    readonly name: string
+    readonly version: string
+    readonly issuer: string
+  }[],
+): ClaimedModel | null {
+  const claim = claims.find((each) => each.type === 'model')
+  return claim === undefined
+    ? null
+    : { model: `${claim.name} ${claim.version}`, issuer: claim.issuer }
+}

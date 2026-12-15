@@ -3,6 +3,7 @@ import type { TableColumn } from '@nuxt/ui'
 import { useInfiniteQuery, useQuery } from '@pinia/colada'
 import { computed, ref } from 'vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
+import { claimedModel } from '../lib/activity.ts'
 import type { Output } from '../lib/api.ts'
 import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
@@ -21,6 +22,7 @@ const columns = computed<TableColumn<Row>[]>(() => [
   { accessorKey: 'name', header: m.value.activity.columns.action },
   { id: 'run', header: m.value.activity.operations.run },
   { id: 'onBehalfOf', header: m.value.activity.operations.onBehalfOf },
+  { id: 'model', header: m.value.activity.operations.model },
   { id: 'state', header: m.value.activity.columns.outcome },
   { id: 'detail', header: '' },
 ])
@@ -95,6 +97,12 @@ const nameOf = (id: string) => props.names.get(id) ?? id
       <template #onBehalfOf-cell="{ row }">
         {{ row.original.onBehalfOf === null ? '' : nameOf(row.original.onBehalfOf) }}
       </template>
+      <template #model-cell="{ row }">
+        <template v-if="claimedModel(row.original.claims) !== null">
+          <span class="break-all">{{ claimedModel(row.original.claims)?.model }}</span>
+          <span class="block text-xs text-muted">{{ m.activity.operations.claimed }}</span>
+        </template>
+      </template>
       <template #state-cell="{ row }">
         <UBadge
           :label="m.activity.operations.states[row.original.state]"
@@ -150,6 +158,26 @@ const nameOf = (id: string) => props.names.get(id) ?? id
             <dt class="font-semibold">{{ m.activity.operations.onBehalfOf }}</dt>
             <dd>
               {{ detail.onBehalfOf === null ? m.activity.none : nameOf(detail.onBehalfOf) }}
+            </dd>
+          </div>
+          <div>
+            <dt class="font-semibold">{{ m.activity.operations.model }}</dt>
+            <dd v-if="claimedModel(detail.claims) === null">{{ m.activity.none }}</dd>
+            <dd v-else class="break-all">
+              {{ claimedModel(detail.claims)?.model }}
+              <span class="block text-xs text-muted">
+                {{ m.activity.operations.claimedBy(claimedModel(detail.claims)?.issuer ?? '') }}
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt class="font-semibold">{{ m.activity.operations.inputDigest }}</dt>
+            <dd class="font-mono text-xs break-all">{{ detail.inputDigest ?? m.activity.none }}</dd>
+          </div>
+          <div>
+            <dt class="font-semibold">{{ m.activity.operations.resultDigest }}</dt>
+            <dd class="font-mono text-xs break-all">
+              {{ detail.resultDigest ?? m.activity.none }}
             </dd>
           </div>
           <div>

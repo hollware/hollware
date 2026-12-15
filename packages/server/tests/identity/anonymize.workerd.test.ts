@@ -38,6 +38,8 @@ const TRACES = {
   agents:
     'SELECT count(*) FROM operations WHERE site_id = ?1 AND actor_user_id = ?2 AND agent_id IS NOT NULL',
   behalf: 'SELECT count(*) FROM operations WHERE site_id = ?1 AND on_behalf_of = ?2',
+  claims:
+    'SELECT count(*) FROM operations WHERE site_id = ?1 AND actor_user_id = ?2 AND claims IS NOT NULL',
   tokens: 'SELECT count(*) FROM tokens WHERE site_id = ?1 AND user_id = ?2',
   invitations: 'SELECT count(*) FROM invitations WHERE site_id = ?1 AND user_id = ?2',
 }
@@ -240,8 +242,8 @@ describe('the anonymization of a former member', () => {
         .bind(newId('opn'), site, ana.userId, owner, NOW),
       routed(env.DB, site)
         .prepare(
-          `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind, actor_user_id, actor_token_id, agent_id, created_at, updated_at)
-          VALUES (?1, ?2, ?1, 'create_draft', 'h', 'succeeded', 'saved', '{}', 'token', ?3, 'tok_ana', 'tok_ana', ?4, ?4)`,
+          `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind, actor_user_id, actor_token_id, agent_id, claims, created_at, updated_at)
+          VALUES (?1, ?2, ?1, 'create_draft', 'h', 'succeeded', 'saved', '{}', 'token', ?3, 'tok_ana', 'tok_ana', '[{"type":"model","name":"m","version":"1","issuer":"token:tok_ana"}]', ?4, ?4)`,
         )
         .bind(newId('opn'), site, ana.userId, NOW),
       routed(env.DB, site)
@@ -311,6 +313,7 @@ describe('the anonymization of a former member', () => {
       answers: 1,
       agents: 1,
       behalf: 1,
+      claims: 1,
       tokens: 1,
       invitations: 1,
     })
@@ -330,6 +333,7 @@ describe('the anonymization of a former member', () => {
       named: 1,
       answers: 0,
       agents: 0,
+      claims: 0,
       tokens: 0,
       invitations: 0,
     })

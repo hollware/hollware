@@ -45,6 +45,8 @@ export interface OperationSpec<
   readonly outcomes: Readonly<Record<OutcomeOf<Output>, OutcomeInfo>>
   /** Fields of the output answered once: its receipt keeps them out, so neither a replay nor get_operation answers them. */
   readonly shownOnce?: readonly string[]
+  /** Fields of the input that are secrets: the input digest of its receipt leaves them out. */
+  readonly secrets?: readonly string[]
 }
 
 export function defineOperation<

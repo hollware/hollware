@@ -208,6 +208,25 @@ describe('publishAt', () => {
     expect(results).toEqual([{ outcome: 'denied', error_code: 'insufficient_scope' }])
   })
 
+  it('cancels what a token that still publishes but writes no more entries scheduled, as the boundary refuses publish', async () => {
+    const world = await newWorld(env.DB, 'schedule-unwritten')
+    const id = await scheduled(world)
+    await env.DB.prepare('UPDATE tokens SET scopes = ?1 WHERE id = ?2')
+      .bind(JSON.stringify(['content:read', 'content:publish']), world.tenant.tokenId)
+      .run()
+
+    world.time.set(LATER)
+
+    expect(await run(world, true)).toEqual({ published: 0, cancelled: 1 })
+    expect(await publicationsOf(world.db, id)).toEqual([])
+    const { results } = await env.DB.prepare(
+      'SELECT outcome, error_code FROM audit_log WHERE site_id = ?1',
+    )
+      .bind(world.tenant.key)
+      .all()
+    expect(results).toEqual([{ outcome: 'denied', error_code: 'insufficient_scope' }])
+  })
+
   it('cancels it when the token expired, the person left, or the role no longer publishes', async () => {
     const expired = await newWorld(env.DB, 'schedule-expired')
     const left = await newWorld(env.DB, 'schedule-left')

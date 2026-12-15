@@ -1,9 +1,11 @@
 import { HollwareError } from '@hollware/core'
 import type {
+  Actor,
   Clock,
   CopyProgress,
   OperationRecord,
   OperationState,
+  RunIdentity,
   SettledOperation,
   StoredOperation,
 } from '../ports.ts'
@@ -26,7 +28,7 @@ export function keyHeldBy(error: unknown, key: string): HollwareError | null {
 }
 
 const RECORD = `id, key, name, args_hash, state, outcome, actor_user_id, run, parent_operation_id,
-  on_behalf_of, agent_id, created_at, updated_at`
+  on_behalf_of, agent_id, claims, result_hash, created_at, updated_at`
 
 interface RecordRow {
   readonly id: string
@@ -40,8 +42,16 @@ interface RecordRow {
   readonly parent_operation_id: string | null
   readonly on_behalf_of: string | null
   readonly agent_id: string | null
+  readonly claims: string | null
+  readonly result_hash: string | null
   readonly created_at: string
   readonly updated_at: string
+}
+
+interface ActorRow {
+  readonly actor_kind: Actor['kind']
+  readonly actor_token_id: string | null
+  readonly actor_meta: string | null
 }
 
 function toRecord(row: RecordRow): OperationRecord {
@@ -58,10 +68,17 @@ function toRecord(row: RecordRow): OperationRecord {
       parent: row.parent_operation_id,
       onBehalfOf: row.on_behalf_of,
       agent: row.agent_id,
+      claims: row.claims === null ? [] : JSON.parse(row.claims),
     },
+    resultHash: row.result_hash,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
+}
+
+export function claimsOf(identity: RunIdentity): string | null {
+  const { claims = [] } = identity
+  return claims.length === 0 ? null : JSON.stringify(claims)
 }
 
 export async function findOperation(
@@ -71,12 +88,22 @@ export async function findOperation(
 ): Promise<StoredOperation | null> {
   const row = await db
     .prepare(
-      `SELECT ${RECORD}, result FROM operations WHERE site_id = ?1 AND ${'id' in ref ? 'id' : 'key'} = ?2`,
+      `SELECT ${RECORD}, result, actor_kind, actor_token_id, actor_meta FROM operations
+        WHERE site_id = ?1 AND ${'id' in ref ? 'id' : 'key'} = ?2`,
     )
     .bind(site, 'id' in ref ? ref.id : ref.key)
-    .first<RecordRow & { readonly result: string | null }>()
+    .first<RecordRow & ActorRow & { readonly result: string | null }>()
   if (row === null) return null
-  return { ...toRecord(row), result: row.result === null ? null : JSON.parse(row.result) }
+  return {
+    ...toRecord(row),
+    result: row.result === null ? null : JSON.parse(row.result),
+    actor: {
+      kind: row.actor_kind,
+      userId: row.actor_user_id,
+      tokenId: row.actor_token_id,
+      meta: row.actor_meta === null ? null : JSON.parse(row.actor_meta),
+    },
+  }
 }
 
 export async function listOperations(
@@ -118,10 +145,11 @@ export async function settleOperation(
       .prepare(
         `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind,
             actor_user_id, actor_token_id, actor_meta, run, parent_operation_id, on_behalf_of, agent_id,
-            created_at, updated_at)
-            SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?15, ?16, ?17, ?18, ?13, ?14
+            claims, result_hash, created_at, updated_at)
+            SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?15, ?16, ?17, ?18, ?19, ?20, ?13, ?14
             WHERE NOT EXISTS (SELECT 1 FROM operations WHERE site_id = ?2 AND key = ?3 AND id <> ?1)
-            ON CONFLICT (id) DO UPDATE SET state = ?6, outcome = ?7, result = ?8, updated_at = ?14`,
+            ON CONFLICT (id) DO UPDATE SET state = ?6, outcome = ?7, result = ?8, result_hash = ?20,
+              updated_at = ?14`,
       )
       .bind(
         settled.id,
@@ -142,6 +170,8 @@ export async function settleOperation(
         identity.parent,
         identity.onBehalfOf,
         identity.agent,
+        claimsOf(identity),
+        settled.resultHash ?? null,
       ),
   ])
   return (written?.meta.changes ?? 0) > 0

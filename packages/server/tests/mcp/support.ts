@@ -413,6 +413,8 @@ const OPERATION = {
   onBehalfOf: null,
   run: 'launch-week',
   parent: null,
+  inputDigest: null,
+  resultDigest: null,
   createdAt: '2026-12-13T10:00:00.000Z',
   updatedAt: '2026-12-13T10:00:01.000Z',
 } as const
@@ -861,12 +863,12 @@ export const CANNED: Canned = {
   get_operation: {
     ok: {
       outcome: 'ok',
-      operation: { ...OPERATION, answer: { outcome: 'activated' } },
+      operation: { ...OPERATION, claims: [], answer: { outcome: 'activated' } },
     },
     not_found: { outcome: 'not_found' },
   },
   list_operations: {
-    ok: { outcome: 'ok', operations: [OPERATION], nextCursor: null },
+    ok: { outcome: 'ok', operations: [{ ...OPERATION, claims: [] }], nextCursor: null },
   },
   get_release: {
     ok: {

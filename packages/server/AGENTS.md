@@ -23,9 +23,10 @@ serve them. Boundary rules for this package:
   `src/ops/types.ts` pairs one handler with each spec of `@hollware/core`, by type.
 - `src/ops` has one module per operation and exports `handlers`. A handler imports the ports,
   `@hollware/core` and its siblings, never `src/db`, `src/mcp` or a `cloudflare:` module
-  (`tests/ops/boundary.test.ts`). Adapters parse the input with the spec's schema, check the
-  scopes and build the context; every store call takes `context.site.key` and every read
-  `context.view` (`tests/ops/isolation.workerd.test.ts`).
+  (`tests/ops/boundary.test.ts`). Adapters build the context; every store call takes
+  `context.site.key` and every read `context.view` (`tests/ops/isolation.workerd.test.ts`).
+- Every call of an operation (MCP, HTTP, HollwareOps, cron) crosses `src/boundary.ts`: authorize,
+  parse, invoke, check the output, audit; MCP's 403 scope challenge asks its `authorize`.
 - A draft is saved whatever its contracts say. Only a file the pipeline cannot store, a slug or
   translation group another entry holds, and a row over SQLite's limit are `refused`, with
   `contractsHash: ''`. `update_draft` and `publish` check the version first; `unchanged` writes
@@ -106,13 +107,11 @@ serve them. Boundary rules for this package:
 - `src/rpc`, what other Workers of the account call over a service binding: `src/rpc/AGENTS.md`.
 - `src/mcp` is the MCP adapter: `createMcpEndpoint` returns `{ fetch(request, call) }`, which
   the gateway mounts at `/mcp` once per isolate, passing `{ principal, requestId, context }`.
-  It sets the view (`head`) and the client itself, asks for each tool's scopes before its
-  handler, answers errors as `{ code, message, fix }` without structured content (clients check
+  It sets the view (`head`) and the client itself, answers errors as `{ code, message, fix }` without structured content (clients check
   structured content against the output schema even with `isError`), and asks 2026 clients that
   declared form elicitation to acknowledge the warnings of `publish` (MRTR). Do not read or
   rewrite the body or the `Mcp-*` headers before it.
-- `src` type-checks with the Workers runtime types that `wrangler types` generates for
-  `wrangler.jsonc` (the test configuration, without Node.js), and nothing else.
+- `src` type-checks with the Workers runtime types of `wrangler.jsonc`, without Node.js, alone.
 - `*.workerd.test.ts` run in `server:workerd`, on a local D1 and SiteStores; the rest in Node.
 
 ## Decisions

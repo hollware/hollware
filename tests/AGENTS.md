@@ -1,13 +1,13 @@
 # Tests
 
-What lives in `tests/`: the guards of what the repository claims, the tests of its CI scripts, shared fixtures. A package's tests sit by its code.
+In `tests/`: the guards of what the repository claims, the tests of its CI scripts and fixtures. A package's tests sit by its code.
 
 - `tests/guards/` holds the guards. A guard is a pure function, `check...(input): Violation[]`, taking the repository's facts as arguments, with no exception list.
 - `tests/conventions/` has one test per guard of a repository fact, `tests/meta/` one per guard of the docs, tests and guards. Each runs its guard on the repository and, in `describe('self-test: ...')`, on bad fixtures, asserting the exact violation.
-- `tests/support/` holds what guards stand on: the repository's file list, readers of JSONC, Markdown, YAML, syntax trees and Vite+ tasks, fixture builders.
-- `tests/ci/` runs the shell scripts of the workflows.
-- `tests/acceptance/` holds each stage's acceptance suite, named after its criteria; how it runs and what each guarantees: `tests/acceptance/AGENTS.md`.
-- `tests/conformance/` runs the MCP conformance suite against `tests/conformance/worker`: runner, token proxy, probes, baselines and must-pass profile.
+- `tests/support/` holds what guards stand on: the file list, readers of JSONC, Markdown, YAML, syntax trees and Vite+ tasks, fixtures.
+- `tests/ci/` runs the workflows' shell scripts.
+- `tests/acceptance/`: each stage's acceptance suite, named after its criteria (`tests/acceptance/AGENTS.md`).
+- `tests/conformance/`: the MCP conformance suite against `tests/conformance/worker`: runner, token proxy, probes, baselines, profile.
 - `tests/fixtures/` holds the tests' synthetic content (`tests/fixtures/README.md`).
 
 Run the guards with `pnpm exec vp test --project repo`. Prove one can fail with `node scripts/break-line.ts`. After a build, `node scripts/check-bins.ts` runs each bin with `--version`.
@@ -48,6 +48,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/reserved-collections.test.ts`: the `/v1/` segments of routes are the reserved collection names.
 - `tests/conventions/error-statuses.test.ts`: each error code's status is in `ERROR_STATUSES` alone; 500 is `internal`'s.
 - `tests/conventions/scopes.test.ts`: pinned scopes per tool; broad scopes imply only their own fine ones.
+- `tests/conventions/dispatch.test.ts`: a write's handler is reached only through `boundary.ts`.
 - `tests/conventions/admin-parity.test.ts`: the admin calls every MCP operation, or says why not.
 - `tests/conventions/voice.test.ts`: no word Hollware never says; no price in public copy.
 - `tests/conventions/web-pages.test.ts`: hollware.com's collections: each component rendered, no free-text prop, voice words banned.
