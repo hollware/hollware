@@ -1,7 +1,6 @@
 import {
   canonicalJson,
   compileSites,
-  ConfigError,
   describeCatalog,
   HollwareError,
   siteDefinitionData,
@@ -9,6 +8,7 @@ import {
 } from '@hollware/core'
 import type { CopyJob, Structure, StructureActor } from '../ports.ts'
 import { actorOf } from './actor.ts'
+import { compileCandidate, governedKept } from './candidate.ts'
 import { internalError } from './errors.ts'
 import { siteEventFor } from './event.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -35,13 +35,8 @@ function actor(context: OperationContext): StructureActor {
 type Problems = { path: string; message: string; fix: string }[]
 
 export function problemsOf(key: string, definition: unknown): Problems {
-  try {
-    compileSites({ [key]: definition })
-    return []
-  } catch (error) {
-    if (error instanceof ConfigError) return error.problems.map((problem) => ({ ...problem }))
-    throw error
-  }
+  const made = compileCandidate(key, definition)
+  return 'problems' in made ? [...made.problems] : []
 }
 
 async function impactOf(
@@ -158,14 +153,19 @@ async function nestingProblems(
 export async function change(
   context: OperationContext,
   version: number,
-  next: SiteDefinitionData,
+  given: SiteDefinitionData,
   confirm: boolean,
   job?: CopyJob,
 ) {
   const structure = structureOf(context)
+  const current = await currentOf(context)
+  const governed = governedKept(context.site.key, current.definition, given)
+  if ('problems' in governed) {
+    return { outcome: 'invalid' as const, problems: [...governed.problems] }
+  }
+  const next = siteDefinitionData.parse(governed.next)
   const problems = problemsOf(context.site.key, next)
   if (problems.length > 0) return { outcome: 'invalid' as const, problems }
-  const current = await currentOf(context)
   if (current.version !== version) return conflict(version, current.version)
   const members = await memberProblems(structure, context.site.key, next, current.definition)
   if (members.length > 0) return { outcome: 'invalid' as const, problems: members }
@@ -250,24 +250,8 @@ export const getStructure: OperationHandler<'get_structure'> = async (_input, co
   }
 }
 
-export const updateSite: OperationHandler<'update_site'> = async (input, context) => {
-  const menus = (await currentOf(context)).definition.menus
-  const given = input.definition.menus
-  if (given !== undefined && canonicalJson(given) !== canonicalJson(menus ?? {})) {
-    return {
-      outcome: 'invalid',
-      problems: [
-        {
-          path: `sites.${context.site.key}.menus`,
-          message: 'differs from the menus of the site',
-          fix: 'Leave menus out, and change menus with set_menu in a ChangeSet.',
-        },
-      ],
-    }
-  }
-  const definition = menus === undefined ? input.definition : { ...input.definition, menus }
-  return change(context, input.version, definition, input.confirm)
-}
+export const updateSite: OperationHandler<'update_site'> = async (input, context) =>
+  change(context, input.version, input.definition, input.confirm)
 
 export const setCollection: OperationHandler<'set_collection'> = async (input, context) => {
   const current = await currentOf(context)
@@ -344,6 +328,17 @@ export const createSite: OperationHandler<'create_site'> = async (input, context
   const structure = structureOf(context)
   const problems = problemsOf(input.key, input.definition)
   if (problems.length > 0) return { outcome: 'invalid', problems }
+  const links = (await import('./menus.ts')).menuLinksOf(input.definition)
+  if (links.length > 0) {
+    return {
+      outcome: 'invalid',
+      problems: links.map((link) => ({
+        path: `sites.${input.key}.menus.${link.menu}`,
+        message: `links ${link.entry}, an entry a new site does not have`,
+        fix: 'Link to a path, and link entries with set_menu once they are published.',
+      })),
+    }
+  }
   const members = await memberProblems(structure, input.key, input.definition, null)
   if (members.length > 0) return { outcome: 'invalid', problems: members }
   const made = await structure.store.create({
