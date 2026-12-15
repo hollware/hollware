@@ -90,8 +90,8 @@ async function publish(draft: { id: string; version: number }): Promise<void> {
 
 describe('AC-2.2-7: a translation records its source, and is behind only what its source publishes', () => {
   it('tells an agent and a site what the source changed since, until the translation names what it publishes', async () => {
-    const written = await compared()
-    const behindAtFirst = await outdated()
+    const written = await site.agent.call('compare_translation', { id: translation })
+    const beforeItsSource = await outdated()
 
     const brought = await save('edge-caching-basics', 'en', (markdown) => markdown, {
       translatedFrom: { locale: 'es' },
@@ -108,8 +108,9 @@ describe('AC-2.2-7: a translation records its source, and is behind only what it
     await publish(drafted)
     const behind = [await outdated(), await compared()]
 
-    expect(written[0]).toBe(false)
-    expect(behindAtFirst).toEqual([true, true])
+    expect(field(written.output, 'source', 'locale')).toBe('es')
+    expect(field(written.output, 'source', 'from')).toBeNull()
+    expect(beforeItsSource).toEqual([false, false])
     expect(draftOnly).toEqual([false, true])
     expect(caughtUp).toEqual([
       [false, false],

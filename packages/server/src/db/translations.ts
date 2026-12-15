@@ -64,7 +64,7 @@ export async function translationStates(
           group.map((id) => sql`${id}`),
           sql`, `,
         )}))
-      select rev, locale, case when now is null or base = now then 0
+      select rev, locale, case when base is null or now is null or base = now then 0
         when ${sameUnits(site)} then 0 else 1 end as outdated
       from t`)
     for (const row of rows) {

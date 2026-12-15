@@ -107,19 +107,15 @@ describe('an outdated translation', () => {
     expect([before, whileDrafted, await read()]).toEqual([false, false, true])
   })
 
-  it('is one written before its source existed, once its source publishes', async () => {
+  it('is not one written before its source existed', async () => {
     const world = await newWorld(env.DB, 'outdated-first')
     at(world, 0)
     await createPost(world, { slug: 'source', locale: 'en', group: 'pair' })
     at(world, 1)
     const source = await createPost(world, { slug: 'origen', locale: 'es', group: 'pair' })
-    const before = await flags(world)
     at(world, 2)
     await publishPost(world, await edit(world, source.id, 'Cambiado'))
 
-    expect([before, await flags(world)]).toEqual([
-      { es: undefined, en: false },
-      { es: undefined, en: true },
-    ])
+    expect(await flags(world)).toEqual({ es: undefined, en: false })
   })
 })
