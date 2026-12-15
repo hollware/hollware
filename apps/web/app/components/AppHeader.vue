@@ -8,14 +8,7 @@ const { data } = useHollwareNavigation(
   () => ({ locale: locale.value, ...versionQuery(version.value) }),
   { lazy: true },
 )
-const { data: english } = useHollwareNavigation(
-  'docs',
-  () => ({ locale: 'en', ...versionQuery(version.value) }),
-  { lazy: true },
-)
-const pages = computed(() =>
-  docLinks(data.value, locale.value, locale.value === 'en' ? null : (english.value ?? null)),
-)
+const pages = computed(() => docLinks(data.value, locale.value))
 
 const links = computed(() =>
   settings.value.navigation.map((link) => ({

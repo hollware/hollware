@@ -1,3 +1,4 @@
+import type { HollwareRpc } from '@hollware/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 
 import {
@@ -438,6 +439,39 @@ describe('hollware.com', () => {
     expect(html).toContain('Esta página todavía no está traducida al español')
     expect(html).toContain('lang="en"')
     expect((await webFetch(server, '/es/docs/unfinished/')).status).toBe(404)
+  })
+
+  it('names no Spanish page for a page of the docs that falls back to English', async () => {
+    const page = await (await webFetch(server, '/docs/a-concept/')).text()
+    const translated = await (await webFetch(server, '/docs/first-steps/')).text()
+    const sitemap = await (await webFetch(server, '/sitemap.xml')).text()
+
+    expect(translated).toContain(
+      '<link rel="alternate" hreflang="es" href="https://hollware.com/es/docs/first-steps/">',
+    )
+    expect(page).not.toContain('rel="alternate" hreflang="es"')
+    expect(sitemap).toContain('<loc>https://hollware.com/es/docs/first-steps/</loc>')
+    expect(sitemap).not.toContain('/es/docs/a-concept/')
+    expect(sitemap).not.toContain('/es/glossary/content-contracts/')
+  })
+
+  it('resolves a Spanish path to the English entry over the binding, unless the site reads Spanish alone', async () => {
+    const { HOLLWARE } = await server.getWorker<{ HOLLWARE: HollwareRpc }>(WEB_WORKER).getEnv()
+
+    const fallen = await HOLLWARE.resolvePath('docs', '/es/docs/a-concept/')
+    const alone = await HOLLWARE.resolvePath('docs', '/es/docs/a-concept/', { fallback: false })
+
+    expect([fallen, alone.outcome]).toEqual([
+      {
+        outcome: 'ok',
+        collection: 'docs',
+        locale: 'en',
+        slug: 'a-concept',
+        path: '/docs/a-concept/',
+        fallbackFor: 'es',
+      },
+      'not_found',
+    ])
   })
 
   it('serves the Markdown of a page in Spanish', async () => {

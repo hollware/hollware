@@ -19,13 +19,7 @@ export async function useDocsVersions() {
 export async function useDocsPages(locale: Locale, version: string | undefined) {
   const route = useRoute()
   const { m } = useLocale()
-  const [own, english] = await Promise.all([
-    useHollwareNavigation('docs', { locale, ...versionQuery(version) }),
-    locale === 'en'
-      ? null
-      : useHollwareNavigation('docs', { locale: 'en', ...versionQuery(version) }),
-  ])
-  const failed = own.error.value ?? english?.error.value
-  if (failed) failRead(failed, route.fullPath, m.value.docs.empty)
-  return computed(() => docLinks(own.data.value, locale, english?.data.value ?? null))
+  const own = await useHollwareNavigation('docs', { locale, ...versionQuery(version) })
+  if (own.error.value) failRead(own.error.value, route.fullPath, m.value.docs.empty)
+  return computed(() => docLinks(own.data.value, locale))
 }

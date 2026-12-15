@@ -21,7 +21,7 @@ export async function listedPages(reader: Reader, site: string): Promise<ListedP
     collections.flatMap((collection) =>
       ['en', 'es'].map(async (locale) => {
         const answer = await reader
-          .listEntries(site, collection, { locale, limit: 100 })
+          .listEntries(site, collection, { locale, limit: 100, fallback: false })
           .catch(() => null)
         return answer?.outcome === 'ok'
           ? answer.entries.map((entry) => ({ collection, locale, entry }))

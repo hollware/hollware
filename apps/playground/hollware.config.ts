@@ -326,6 +326,7 @@ export default defineConfig({
     docs: {
       locales: ['en', 'es'],
       defaultLocale: 'en',
+      localeFallbacks: { es: ['en'] },
       url: 'https://hollware.com',
       collections: { docs, pages, glossary, home, settings },
       styleGuide:

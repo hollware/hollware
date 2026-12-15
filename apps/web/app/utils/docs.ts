@@ -55,7 +55,7 @@ function linkOf(
       section: section ?? 'guides',
       order: entry.order ?? 999,
       to: inLocale(entry.path, locale),
-      locale: navigation.locale,
+      locale: entry.locale ?? navigation.locale,
     },
   ]
 }
@@ -71,28 +71,13 @@ function linksIn(
     : group.entries.flatMap((entry) => linkOf(entry, name, navigation, locale))
 }
 
-export function docLinks(
-  own: Navigation | null | undefined,
-  locale = 'en',
-  fallback: Navigation | null = null,
-): DocLink[] {
-  const names = [...(own?.groups ?? []), ...(fallback?.groups ?? [])].map((group) => group.name)
-  const unique = [...new Set(names)]
+export function docLinks(own: Navigation | null | undefined, locale = 'en'): DocLink[] {
+  const names = (own?.groups ?? []).map((group) => group.name)
   const ordered = [
-    ...unique.filter((name) => name !== null),
-    ...unique.filter((name) => name === null),
+    ...names.filter((name) => name !== null),
+    ...names.filter((name) => name === null),
   ]
-  const translated = new Set(
-    own?.groups.flatMap((group) => group.entries.map((entry) => entry.slug)),
-  )
-  return ordered.flatMap((name) => {
-    const links = linksIn(own, name, locale)
-    if (fallback === null) return links
-    return [
-      ...links,
-      ...linksIn(fallback, name, locale).filter((link) => !translated.has(link.slug)),
-    ].sort((a, b) => a.order - b.order || a.title.localeCompare(b.title, locale))
-  })
+  return ordered.flatMap((name) => linksIn(own, name, locale))
 }
 
 export interface Heading {

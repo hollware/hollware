@@ -17,6 +17,7 @@ export default defineEventHandler(async (event) => {
       ? null
       : await reader.getEntry(site, target.collection, slug, target.locale, {
           formats: ['markdown'],
+          fallback: false,
         })
   if (found === null || found.outcome !== 'ok' || typeof found.entry?.markdown !== 'string') {
     throw createError({ statusCode: 404, statusMessage: 'No such page' })

@@ -4,22 +4,14 @@ import type { PageEntry } from '@hollware/nuxt'
 const props = defineProps<{ collection: 'glossary' }>()
 const { locale, m, to } = useLocale()
 const page = await usePage('pages', props.collection)
-const [own, english] = await Promise.all([
-  useHollwareEntries(props.collection, { locale: locale.value, limit: 100 }),
-  locale.value === 'en'
-    ? Promise.resolve(null)
-    : useHollwareEntries(props.collection, { locale: 'en', limit: 100 }),
-])
-const entries = computed<PageEntry[]>(() => {
-  const mine = own.data.value?.entries ?? []
-  const slugs = new Set(mine.map((entry) => entry.slug))
-  const rest = (english?.data.value?.entries ?? []).filter((entry) => !slugs.has(entry.slug))
-  return [...mine, ...rest].sort(
+const listed = await useHollwareEntries(props.collection, { locale: locale.value, limit: 100 })
+const entries = computed<PageEntry[]>(() =>
+  [...(listed.data.value?.entries ?? [])].sort(
     (a, b) =>
       Number(a.frontmatter['order'] ?? 99) - Number(b.frontmatter['order'] ?? 99) ||
       String(a.frontmatter['title']).localeCompare(String(b.frontmatter['title']), locale.value),
-  )
-})
+  ),
+)
 const crumbs = computed(() => [
   { name: m.value.pages.home, to: to('/') },
   { name: m.value.pages[props.collection], to: to(`/${props.collection}/`) },
