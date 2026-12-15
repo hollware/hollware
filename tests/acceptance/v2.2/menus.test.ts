@@ -183,17 +183,17 @@ describe('AC-2.2-3: a menu another ChangeSet changed first is stale, and a rollb
     })
     const after = await eventually(
       () => overRpc('es'),
-      (read) => field(read, 'revision') === 1,
+      (read) => field(read, 'revision') === 4,
     )
     expectOutcome(await site.agent.call('abandon_changeset', { id: second }), 'abandoned')
 
     expect(changed).toEqual({ revision: 2, items: ES.items.slice(0, 2) })
     expect(menus).toEqual([
-      { name: 'main', change: 'changed', revision: 2, liveRevision: 2, stale: true },
+      { name: 'main', change: 'changed', revision: 3, liveRevision: 2, stale: true },
     ])
     expect(asked.output['outcome']).toBe('conflict')
     expect(back['outcome']).toBe('rolled_back')
-    expect(after).toEqual(ES)
+    expect(after).toEqual({ ...ES, revision: 4 })
   })
 })
 
@@ -207,7 +207,7 @@ describe('AC-2.2-4: a menu follows the pages it links, and a preview shows the m
     )
 
     const changeset = await openChangeset('Novedades')
-    await setMain(changeset, 1, [
+    await setMain(changeset, 4, [
       ...MAIN(),
       { depth: 0, label: { es: 'Blog' }, link: { path: '/blog/' } },
     ])
@@ -234,9 +234,9 @@ describe('AC-2.2-4: a menu follows the pages it links, and a preview shows the m
     expectOutcome(await site.agent.call('abandon_changeset', { id: changeset }), 'abandoned')
 
     const items = [['Ayuda', null, [['Cuenta', '/ayuda/mi-cuenta/']]], ...ES.items.slice(1)]
-    expect(moved).toEqual({ revision: 1, items })
-    expect(previewed).toEqual([200, { revision: 2, items: [...items, ['Blog', '/blog/']] }])
-    expect(published).toEqual([200, { revision: 1, items }])
+    expect(moved).toEqual({ revision: 4, items })
+    expect(previewed).toEqual([200, { revision: 5, items: [...items, ['Blog', '/blog/']] }])
+    expect(published).toEqual([200, { revision: 4, items }])
   })
 })
 
@@ -256,5 +256,44 @@ describe('AC-2.2-5: an entry a live menu links stays published', () => {
       [{ name: 'main', item: Array.isArray(item) ? field(item[1], 'id') : null }],
     ])
     expect(field(still, 'entry', 'status')).toBe('published')
+  })
+})
+
+describe('AC-2.2-12: the revisions of a menu hold through its ChangeSets and their rollback', () => {
+  it('keeps fresh a menu saved twice, makes stale its deletion over a later change, and brings it back at a revision none had', async () => {
+    const twice = await openChangeset('Dos veces')
+    const deleting = await openChangeset('Sin menú')
+    const first = await setMain(twice, 4, MAIN().slice(0, 3))
+    const second = await setMain(twice, Number(first.output['revision']), MAIN().slice(0, 2))
+    expectOutcome(
+      await site.agent.call('delete_menu', { changeset: deleting, name: 'main', revision: 4 }),
+      'recorded',
+    )
+
+    const activated = await live(twice)
+    const changed = await eventually(
+      () => overRpc('es'),
+      (read) => field(read, 'revision') === 7,
+    )
+    const stale = field((await site.agent.call('get_changeset', { id: deleting })).output, 'menus')
+    const asked = await site.agent.call('request_review', { changeset: deleting })
+    const back = await site.person.call('rollback_release', {
+      id: field(activated, 'release', 'previousId'),
+      seen: (await site.agent.call('list_releases', {})).output['base'],
+    })
+    const restored = await eventually(
+      () => overRpc('es'),
+      (read) => field(read, 'revision') === 8,
+    )
+    expectOutcome(await site.agent.call('abandon_changeset', { id: deleting }), 'abandoned')
+
+    const items = [['Ayuda', null, [['Cuenta', '/ayuda/mi-cuenta/']]], ...ES.items.slice(1)]
+    expect([first.output['revision'], second.output['revision']]).toEqual([6, 7])
+    expect(changed).toEqual({ revision: 7, items: items.slice(0, 1) })
+    expect(stale).toEqual([
+      { name: 'main', change: 'deleted', revision: null, liveRevision: 7, stale: true },
+    ])
+    expect([asked.output['outcome'], back['outcome']]).toEqual(['conflict', 'rolled_back'])
+    expect(restored).toEqual({ ...ES, revision: 8 })
   })
 })
