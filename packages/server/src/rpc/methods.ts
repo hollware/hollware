@@ -168,7 +168,9 @@ export async function run<Schema extends z.ZodType, Output>(
       typeof view === 'object' &&
       'changeset' in view &&
       (served.families.size > 0 || method === 'getMenu')
-        ? await (await import('../ops/promotion.ts')).previewSite(store, served, view.changeset)
+        ? await (
+            await import('../ops/candidate.ts')
+          ).candidateSite({ site: served, store }, view.changeset)
         : served
   } catch (error) {
     throw forCaller(deps, requestId, method, error)

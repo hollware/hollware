@@ -17,7 +17,7 @@ import {
   versionNamed,
 } from './content-versions.ts'
 import { internalError } from './errors.ts'
-import { applied, compiled, definitionWrite, mirrored } from './promotion.ts'
+import { applied, definitionWrite, mirrored } from './promotion.ts'
 import { restoredEntries } from './releases.ts'
 import { resolvePath } from './resolve.ts'
 import { conflict, problemsOf } from './structure.ts'
@@ -68,7 +68,10 @@ async function targetFor(
 ) {
   const at = `${input.collection}.versions.${name}.redirectTo`
   if (input.redirectTo.startsWith('/')) {
-    const site = compiled(context.site.key, view) ?? context.site
+    const { compileCandidate, invalidCandidate } = await import('./candidate.ts')
+    const made = compileCandidate(context.site.key, view)
+    if ('problems' in made) throw invalidCandidate('The deletion', made.problems)
+    const site = made.site
     const to = await deletionTarget(context, site, name, input.redirectTo)
     if (to !== null) return { to }
     return problem(

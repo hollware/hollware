@@ -187,46 +187,61 @@ describe('getMenu over RPC', () => {
 const SECRET = 'm'.repeat(32)
 const ORIGIN = 'https://menus.example'
 
+async function previewWorld() {
+  const key = `rpc-menus-${crypto.randomUUID().slice(0, 8)}`
+  const seeded = await seedSite(env.DB, key)
+  const definition = siteDefinitionData.parse({
+    locales: ['en'],
+    defaultLocale: 'en',
+    collections: {
+      docs: {
+        schema: { type: 'object', properties: { title: { type: 'string' } } },
+        routes: { en: '/docs/:slug/' },
+      },
+    },
+  })
+  await routed(env.DB, key)
+    .prepare('UPDATE sites SET definition = ?1, version = 1 WHERE id = ?2')
+    .bind(JSON.stringify(definition), key)
+    .run()
+  const time = fixedClock(START)
+  const registry = createSiteRegistry({ now: () => time.clock.now(), log: () => undefined })
+  await registry.refresh(env.DB, { force: true })
+  const site = registry.sites.get(key)
+  if (site === undefined) throw new Error(`no site ${key}`)
+  const principal: Principal = {
+    kind: 'token',
+    userId: seeded.userId,
+    tokenId: seeded.tokenId,
+    site: key,
+    scopes: ['content:read', 'content:write', 'content:publish'],
+  }
+  const store = storeOf(env.DB, time.clock)
+  const writer = agent({
+    ...contextFor({ key, site, userId: seeded.userId, tokenId: seeded.tokenId }, store, {
+      clock: time.clock,
+      principal,
+    }),
+  })
+  const preview = async (changeset: string) => {
+    const generation = (await writer.getChangeset({ id: changeset })).changeset?.generation ?? -1
+    const { session } = await makePreviewSession({
+      secret: SECRET,
+      site: key,
+      target: { changeset, generation },
+      origin: ORIGIN,
+      now: time.clock.now(),
+    })
+    const deps = { sites: registry.sites, handlers, clock: time.clock, log: () => {} }
+    const rpcEnv = { DB: env.DB, SITES: env.SITES, HOLLWARE_SECRET: SECRET }
+    return createPreviewRpc(deps, rpcEnv).getMenu({ site: key, session, origin: ORIGIN }, 'main')
+  }
+  return { key, writer, store, preview, registry, time }
+}
+
 describe('getMenu in the preview of a ChangeSet', () => {
   it('reads the menu the ChangeSet sets, linking a page born in it, where the published site has none', async () => {
-    const key = `rpc-menus-${crypto.randomUUID().slice(0, 8)}`
-    const seeded = await seedSite(env.DB, key)
-    const definition = siteDefinitionData.parse({
-      locales: ['en'],
-      defaultLocale: 'en',
-      collections: {
-        docs: {
-          schema: { type: 'object', properties: { title: { type: 'string' } } },
-          routes: { en: '/docs/:slug/' },
-        },
-      },
-    })
-    await routed(env.DB, key)
-      .prepare('UPDATE sites SET definition = ?1, version = 1 WHERE id = ?2')
-      .bind(JSON.stringify(definition), key)
-      .run()
-    const time = fixedClock(START)
-    const registry = createSiteRegistry({ now: () => time.clock.now(), log: () => undefined })
-    await registry.refresh(env.DB, { force: true })
-    const site = registry.sites.get(key)
-    if (site === undefined) throw new Error(`no site ${key}`)
-    const principal: Principal = {
-      kind: 'token',
-      userId: seeded.userId,
-      tokenId: seeded.tokenId,
-      site: key,
-      scopes: ['content:read', 'content:write', 'content:publish'],
-    }
-    const writer = agent({
-      ...contextFor(
-        { key, site, userId: seeded.userId, tokenId: seeded.tokenId },
-        storeOf(env.DB, time.clock),
-        {
-          clock: time.clock,
-          principal,
-        },
-      ),
-    })
+    const { writer, preview, key, registry, time } = await previewWorld()
     const changeset = (await writer.createChangeset({ title: 'Menus' })).changeset.id
     const born = await writer.createDraft({
       collection: 'docs',
@@ -242,22 +257,13 @@ describe('getMenu in the preview of a ChangeSet', () => {
       label: { en: 'Main' },
       items: [{ depth: 0, link: { entry: born.entry?.id ?? '' } }],
     })
-    const generation = (await writer.getChangeset({ id: changeset })).changeset?.generation ?? -1
-    const { session } = await makePreviewSession({
-      secret: SECRET,
-      site: key,
-      target: { changeset, generation },
-      origin: ORIGIN,
-      now: time.clock.now(),
-    })
+    const inside = await preview(changeset)
     const deps = { sites: registry.sites, handlers, clock: time.clock, log: () => {} }
-    const rpcEnv = { DB: env.DB, SITES: env.SITES, HOLLWARE_SECRET: SECRET }
-
-    const inside = await createPreviewRpc(deps, rpcEnv).getMenu(
-      { site: key, session, origin: ORIGIN },
-      'main',
-    )
-    const outside = await createRpc(deps, rpcEnv).getMenu(key, 'main')
+    const outside = await createRpc(deps, {
+      DB: env.DB,
+      SITES: env.SITES,
+      HOLLWARE_SECRET: SECRET,
+    }).getMenu(key, 'main')
 
     const item = inside.outcome === 'ok' ? inside.items[0]?.id : undefined
     expect(set).toEqual({ outcome: 'recorded', revision: 1 })
@@ -280,5 +286,19 @@ describe('getMenu in the preview of a ChangeSet', () => {
       tags: ['site', `entry:${born.entry?.id}`],
     })
     expect(outside).toEqual({ outcome: 'not_found' })
+  })
+
+  it('answers conflict, and never the published site, for a ChangeSet whose definition does not hold', async () => {
+    const { writer, store, preview, key } = await previewWorld()
+    const changeset = (await writer.createChangeset({ title: 'Menus' })).changeset.id
+    await writer.setMenu({ changeset, name: 'main', revision: 0, items: [] })
+    await store.recordDefinitionChanges(key, changeset, [
+      { path: ['defaultLocale'], value: '"fr"', base: '["en"]', expected: 0 },
+    ])
+
+    await expect(preview(changeset)).rejects.toMatchObject({
+      code: 'conflict',
+      message: `The ChangeSet ${changeset} would leave a site whose definition does not hold: sites.${key}.defaultLocale is "fr", which is not one of the locales ("en").`,
+    })
   })
 })

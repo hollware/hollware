@@ -4,6 +4,7 @@ import type { AuditLine, AuditLog, AuditSite } from './audit/log.ts'
 import { operationLine } from './audit/operations.ts'
 import type { Principal } from './auth/types.ts'
 import { within } from './mcp/timeout.ts'
+import { changesetOf, inCandidate } from './ops/candidate.ts'
 import { invoke } from './ops/invoke.ts'
 import type { Handlers, OperationContext } from './ops/types.ts'
 import type { RunDeclaration } from './ports.ts'
@@ -113,7 +114,9 @@ export async function cross<Spec extends Operation>(
   }
   const work = (async () => {
     try {
-      const output = checked(spec, await invoke(crossing.handlers, spec, parsed.data, operating))
+      const named = changesetOf(spec.name, parsed.data)
+      const scoped = named === null ? operating : await inCandidate(operating, named)
+      const output = checked(spec, await invoke(crossing.handlers, spec, parsed.data, scoped))
       await settle({ output })
       return output
     } catch (error) {
