@@ -248,7 +248,7 @@
             "description": "With scheduled, the activation that waits; with cancelled, the one cancelled."
           },
           "menuLinks": {
-            "description": "With blocked: the items of the menus the site would have that link to an entry the ChangeSet does not publish. Set those menus again, or keep the entry published.",
+            "description": "With blocked: the items of the menus the site would have that link to an entry the ChangeSet or the review does not publish. Set those menus again, or keep the entry published.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -865,6 +865,32 @@
             "description": "In a review of several entries, the entry that kept it from being approved: blocked, moved since the request, missing, or with a warning to acknowledge.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
+          },
+          "menuLinks": {
+            "description": "With blocked: the items of the menus the site would have that link to an entry the ChangeSet or the review does not publish. Set those menus again, or keep the entry published.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "item": {
+                  "description": "The id of an item of a menu (mni_…), as get_menu answers it.",
+                  "pattern": "^mni_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "menu": {
+                  "description": "The name of a menu, such as main: lowercase letters, digits and hyphens.",
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
+                }
+              },
+              "required": ["menu", "item", "entry"],
+              "type": "object"
+            },
+            "type": "array"
           },
           "outcome": {
             "enum": [
@@ -16285,7 +16311,7 @@
             "type": "string"
           },
           "menuLinks": {
-            "description": "With blocked: the items of the menus the site would have that link to an entry the ChangeSet does not publish. Set those menus again, or keep the entry published.",
+            "description": "With blocked: the items of the menus the site would have that link to an entry the ChangeSet or the review does not publish. Set those menus again, or keep the entry published.",
             "items": {
               "additionalProperties": false,
               "properties": {

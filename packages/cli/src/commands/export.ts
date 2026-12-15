@@ -458,7 +458,10 @@ async function readImages(
   ].sort()
   if (ids.length === 0) return []
   const images: ExportImage[] = []
-  const manifest: Record<string, { alt: string; filename: string }> = {}
+  const manifest: Record<
+    string,
+    { alt: string; alts?: Readonly<Record<string, string>>; filename: string }
+  > = {}
   const urls = new Map<string, string>()
   for (const id of ids) {
     const answer = await session.call(getAsset, { id })
@@ -478,7 +481,11 @@ async function readImages(
       const format: AssetFormat = sniffAsset(bytes) ?? asset.originalFormat
       const name = `${id}.${EXTENSIONS[format]}`
       images.push({ path: name, bytes })
-      manifest[name] = { alt: asset.alt, filename: asset.filename }
+      manifest[name] = {
+        alt: asset.alt,
+        ...(asset.alts === undefined ? {} : { alts: asset.alts }),
+        filename: asset.filename,
+      }
     }
   }
   if (plan.assets !== undefined) {

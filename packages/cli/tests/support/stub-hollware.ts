@@ -24,6 +24,7 @@ import {
   connectAnalytics,
   disconnectAnalytics,
   getAnalytics,
+  updateAsset,
   uploadAsset,
   withImplied,
 } from '@hollware/core'
@@ -169,6 +170,7 @@ export interface StubAsset {
   served: Uint8Array
   original: Uint8Array
   alt: string
+  alts?: Record<string, string>
   filename: string
 }
 
@@ -264,6 +266,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
     originalFormat: asset.originalFormat,
     originalBytes: asset.original.length,
     alt: asset.alt,
+    ...(asset.alts === undefined ? {} : { alts: asset.alts }),
     filename: asset.filename,
     createdAt: '2026-10-13T10:00:00.000Z',
   })
@@ -685,6 +688,32 @@ export function startStub(options: StubOptions): Promise<StubServer> {
           return asset === undefined
             ? reply(getAsset.outcomes, { outcome: 'not_found' })
             : reply(getAsset.outcomes, { outcome: 'ok', asset: assetView(asset) })
+        }),
+      ),
+    )
+
+    keep(
+      updateAsset.name,
+      server.registerTool(
+        updateAsset.name,
+        {
+          ...describe(updateAsset),
+          inputSchema: updateAsset.input,
+          outputSchema: updateAsset.output,
+        },
+        guarded(updateAsset.name, (args) => {
+          const found = assets.get(args.id)
+          if (found === undefined) return reply(updateAsset.outcomes, { outcome: 'not_found' })
+          const own = args.locale === undefined || args.locale === site.locales[0]
+          const before = own ? found.alt : found.alts?.[args.locale ?? '']
+          if (before === args.alt) {
+            return reply(updateAsset.outcomes, { outcome: 'unchanged', asset: assetView(found) })
+          }
+          const updated: StubAsset = own
+            ? { ...found, alt: args.alt }
+            : { ...found, alts: { ...found.alts, [args.locale ?? '']: args.alt } }
+          assets.set(found.id, updated)
+          return reply(updateAsset.outcomes, { outcome: 'updated', asset: assetView(updated) })
         }),
       ),
     )

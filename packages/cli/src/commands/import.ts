@@ -9,6 +9,7 @@ import {
   publish,
   schemas,
   updateDraft,
+  updateAsset,
   uploadAsset,
   validate,
 } from '@hollware/core'
@@ -473,6 +474,7 @@ export interface PendingImage {
   key: string
   filename: string
   alt: string
+  alts?: Readonly<Record<string, string>>
   data: () => string
 }
 
@@ -1305,10 +1307,18 @@ function pendingOf(found: LocalImages): Images | undefined {
   }
 }
 
+export function isAlts(value: unknown): value is Record<string, string> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Object.values(value).every((alt) => typeof alt === 'string')
+  )
+}
+
 function manifestImages(root: string, directory: string): Images | undefined {
   const manifestFile = join(root, '_assets', 'assets.json')
   if (!existsSync(manifestFile)) return undefined
-  let manifest: Record<string, { alt?: unknown; filename?: unknown }>
+  let manifest: Record<string, { alt?: unknown; alts?: unknown; filename?: unknown }>
   try {
     manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
   } catch {
@@ -1317,8 +1327,12 @@ function manifestImages(root: string, directory: string): Images | undefined {
   const list = Object.keys(manifest)
     .sort()
     .map((name): PendingImage => {
-      const { alt, filename } = manifest[name] ?? {}
-      if (!/^ast_[0-9a-f]{26}\.[a-z]+$/.test(name) || typeof alt !== 'string') {
+      const { alt, alts, filename } = manifest[name] ?? {}
+      if (
+        !/^ast_[0-9a-f]{26}\.[a-z]+$/.test(name) ||
+        typeof alt !== 'string' ||
+        !(alts === undefined || isAlts(alts))
+      ) {
         throw new CliError(
           `${directory}/_assets/assets.json names ${printable(name)} without its alt, or not as an export writes it. Nothing more was sent.`,
         )
@@ -1328,6 +1342,7 @@ function manifestImages(root: string, directory: string): Images | undefined {
         key: name.slice(0, name.indexOf('.')),
         filename: typeof filename === 'string' && filename !== '' ? filename : name,
         alt,
+        ...(alts === undefined ? {} : { alts }),
         data: () => readFileSync(join(root, '_assets', name)).toString('base64'),
       }
     })
@@ -1365,6 +1380,9 @@ export async function uploadImages(
       throw new CliError(`could not upload ${printable(image.name)}: Hollware answered no asset.`)
     }
     if (answer.asset.id !== image.key) moved.set(image.key, answer.asset.id)
+    for (const [locale, alt] of Object.entries(image.alts ?? {})) {
+      await session.call(updateAsset, { id: answer.asset.id, alt, locale })
+    }
   }
   out(`Images: ${created} uploaded, ${existing} already there.`)
   return moved

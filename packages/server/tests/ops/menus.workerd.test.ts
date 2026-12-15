@@ -341,6 +341,7 @@ const BILINGUAL = {
 }
 
 const LINKED = 'mni_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
+const OTHER_LINKED = 'mni_01JAB3XQ8ZK4M6N2P5R7S9T0VY'
 
 describe('menus go live with their ChangeSet', () => {
   it('puts a menu live with the pages it links, in each locale, and a rollback takes it back off', async () => {
@@ -523,5 +524,54 @@ describe('menus go live with their ChangeSet', () => {
     ])
     expect(asked).toEqual({ outcome: 'conflict' })
     expect(activated.outcome).toBe('conflict')
+  })
+})
+
+describe('a review of a group and the menus of the site', () => {
+  it('blocks asking and approving a review that unpublishes an entry a live menu links, and names the item', async () => {
+    const world = await setUp()
+    const intro = await world.published('intro')
+    const guide = await world.published('guide')
+    const next = await world.draft('next')
+    const pending = await world.writer().requestReview({
+      id: next.id,
+      version: next.version,
+      unpublish: [{ id: intro, version: 2 }],
+    })
+    await world.define(
+      {
+        ...DEFINITION,
+        menus: {
+          main: {
+            revision: 1,
+            label: {},
+            items: [
+              { id: LINKED, depth: 0, label: {}, link: { entry: intro, collection: 'docs' } },
+              { id: OTHER_LINKED, depth: 0, label: {}, link: { entry: guide, collection: 'docs' } },
+            ],
+          },
+        },
+      },
+      2,
+    )
+
+    const approved = await world.approver().approveReview({ id: pending.review?.id ?? '' })
+    const asked = await world.writer().requestReview({
+      id: next.id,
+      version: next.version,
+      unpublish: [{ id: guide, version: 2 }],
+    })
+
+    expect(pending.outcome).toBe('pending_review')
+    expect([approved.outcome, approved.failedEntry, approved.menuLinks]).toEqual([
+      'blocked',
+      intro,
+      [{ menu: 'main', item: LINKED, entry: intro }],
+    ])
+    expect([asked.outcome, asked.failedEntry, asked.menuLinks]).toEqual([
+      'blocked',
+      guide,
+      [{ menu: 'main', item: OTHER_LINKED, entry: guide }],
+    ])
   })
 })

@@ -23,6 +23,15 @@ function runBackup(cwd: string, args: string[]) {
   return run(['backup', ...args], { cwd, readStdin: () => Promise.resolve(`${TOKEN}\n`) })
 }
 
+function restore(root: string, url: string) {
+  return run(['import', root, '--url', url], {
+    readStdin: () => Promise.resolve(`${TOKEN}\n`),
+  })
+}
+
+const callsOf = (stub: StubServer, tool: string) =>
+  stub.calls.filter((call) => call.tool === tool).map((call) => call.args)
+
 function filesOf(root: string): string[] {
   if (!existsSync(root)) return []
   return readdirSync(root, { recursive: true, encoding: 'utf8' })
@@ -238,5 +247,47 @@ describe('hollware backup', () => {
     expect(code).toBe(1)
     expect(err[0]).toContain('18-10-2026 is not a date: give it as YYYY-MM-DD')
     expect(stub.authorizations).toEqual([])
+  })
+
+  it('keeps the alt of each locale of an image, which the import gives back to the image it uploads', async () => {
+    const stub = await servingBackup({
+      ...BACKUP,
+      assets: [{ ...asset(KEPT, 'kept'), alts: { es: 'guardada', fr: 'gardée' } }],
+    })
+    const cwd = temp.make()
+    const target = await serve()
+
+    const backedUp = await runBackup(cwd, ['get', '2026-10-18', 'out', '--url', stub.url])
+    const restored = await restore(join(cwd, 'out'), target.url)
+
+    expect([backedUp.code, restored.code]).toEqual([0, 0])
+    expect(JSON.parse(readFileSync(join(cwd, 'out/_assets/assets.json'), 'utf8'))).toEqual({
+      [`${KEPT}.png`]: {
+        alt: 'kept',
+        alts: { es: 'guardada', fr: 'gardée' },
+        filename: 'kept.png',
+      },
+    })
+    const [uploaded] = [...target.assets.values()]
+    expect(callsOf(target, 'update_asset')).toEqual([
+      { id: uploaded?.id, alt: 'guardada', locale: 'es' },
+      { id: uploaded?.id, alt: 'gardée', locale: 'fr' },
+    ])
+    expect([uploaded?.alt, uploaded?.alts]).toEqual(['kept', { es: 'guardada', fr: 'gardée' }])
+  })
+
+  it('restores a backup made before alts per locale, with the one alt of each image', async () => {
+    const stub = await servingBackup(BACKUP)
+    const cwd = temp.make()
+    const target = await serve()
+
+    const backedUp = await runBackup(cwd, ['get', '2026-10-18', 'out', '--url', stub.url])
+    const restored = await restore(join(cwd, 'out'), target.url)
+
+    expect([backedUp.code, restored.code]).toEqual([0, 0])
+    expect(callsOf(target, 'upload_asset')).toEqual([
+      { filename: 'kept.png', alt: 'kept', data: PNG.toString('base64') },
+    ])
+    expect(callsOf(target, 'update_asset')).toEqual([])
   })
 })

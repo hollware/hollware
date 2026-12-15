@@ -581,6 +581,7 @@
       "uniqueSlugViolation": "value",
       "uniqueTranslationViolation": "value",
       "unpublish": "value",
+      "updateAsset": "value",
       "updateDraft": "value",
       "updateFields": "value",
       "updateSection": "value",

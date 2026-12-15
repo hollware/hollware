@@ -665,6 +665,9 @@ describe('hollware export and its images', () => {
 
   it('by default, keeps the originals in _assets, which an import into another site uploads, with the ids of that site', async () => {
     const { stub, id } = await siteWithAnImage()
+    const image = stub.assets.get(id)
+    if (image === undefined) throw new Error('no asset')
+    stub.assets.set(id, { ...image, alts: { es: 'El escenario' } })
     const base = temp.make()
 
     const exported = await runExport(base, 'backup', stub.url, ['--published'])
@@ -674,7 +677,7 @@ describe('hollware export and its images', () => {
     expect(filesOf(root)).toEqual(['_assets/assets.json', `_assets/${id}.png`, 'blog/en/talk.md'])
     expect([...readFileSync(join(root, `_assets/${id}.png`))]).toEqual([...PNG])
     expect(JSON.parse(readFileSync(join(root, '_assets/assets.json'), 'utf8'))).toEqual({
-      [`${id}.png`]: { alt: 'The stage', filename: 'stage.png' },
+      [`${id}.png`]: { alt: 'The stage', alts: { es: 'El escenario' }, filename: 'stage.png' },
     })
     expect(readFileSync(join(root, 'blog/en/talk.md'), 'utf8')).toContain(`asset:${id}`)
 
@@ -693,6 +696,7 @@ describe('hollware export and its images', () => {
     ])
     const moved = 'ast_d77cb4e3ded5aebde6b153c416'
     expect([...other.assets.keys()]).toEqual([moved])
+    expect(other.assets.get(moved)?.alts).toEqual({ es: 'El escenario' })
     expect(calls(other, 'create_draft').map((call) => call['markdown'])).toEqual([
       `---\ntitle: Talk\nimg: asset:${moved}\n---\n\n![The stage](asset:${moved})\n`,
     ])
@@ -753,6 +757,26 @@ describe('hollware export and its images', () => {
     )
     expect(calls(other, 'upload_asset')).toEqual([])
     expect(calls(other, 'create_draft')).toEqual([])
+  })
+
+  it('refuses a manifest whose alts are not an alt by locale, and uploads nothing', async () => {
+    const { root, id } = await exportedBackup()
+    const other = await serve()
+    const refusals: string[] = []
+    for (const alts of ['El escenario', null, { es: 7 }]) {
+      writeFileSync(
+        join(root, '_assets/assets.json'),
+        JSON.stringify({ [`${id}.png`]: { alt: 'The stage', alts, filename: 'stage.png' } }),
+      )
+      refusals.push((await importInto(root, other.url)).err[0] ?? '')
+    }
+
+    expect(refusals).toEqual(
+      Array(3).fill(
+        `hollware import: ${root}/_assets/assets.json names ${id}.png without its alt, or not as an export writes it. Nothing more was sent.`,
+      ),
+    )
+    expect(calls(other, 'upload_asset')).toEqual([])
   })
 
   it('stops before any entry when an image is not taken, and says why', async () => {
