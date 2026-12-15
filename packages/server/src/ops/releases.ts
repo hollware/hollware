@@ -93,13 +93,11 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
   const plan = await context.store.rollbackPlan(site, target.release)
   if (plan.base.activationSeq !== input.seen.activationSeq) return { outcome: 'conflict' }
   const at = context.clock.now().toISOString()
+  const { checkedRollback } = await import('./rollback-check.ts')
+  const changes = await checkedRollback(context, input.id, plan)
   const definition = definitionWrite(
     site,
-    {
-      version: plan.definition.version,
-      definition: plan.definition.definition,
-      changes: plan.definition.before,
-    },
+    { version: plan.definition.version, definition: plan.definition.definition, changes },
     at,
   )
   if (definition === 'broken') return { outcome: 'conflict' }
@@ -116,7 +114,7 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
     entries,
     redirects: plan.redirects,
     trees,
-    definition: restores === null ? null : { ...restores.write, promotions: [] },
+    definition: restores === null ? null : { ...restores.write, promotions: [], fresh: true },
   })
   if (written.outcome !== 'rolled_back') return { outcome: written.outcome }
   const events = entries.flatMap(({ event }) => (event === null ? [] : [event.id]))

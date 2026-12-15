@@ -310,3 +310,45 @@ it('gives each revision of a translation the revision of its source in the defau
     site.exec("UPDATE revisions SET source_revision_id = 'rev_en3' WHERE id = 'rev_es2'"),
   ).toThrow('append-only: only the derived columns of a revision change')
 })
+
+it('bases each change of the definition a ChangeSet holds on the live value at its path, and a menu set over an earlier revision on none, at version 32 of a site', () => {
+  const site = migratedSite(31)
+  site.exec('PRAGMA foreign_keys = OFF')
+  const at = '2026-12-15T00:00:00.000Z'
+  const definition = {
+    locales: ['en'],
+    menus: { main: { revision: 2, label: {}, items: [] } },
+    contentVersions: { docs: { aliases: { stable: 'v1' } } },
+  }
+  site
+    .prepare(
+      `INSERT INTO sites (id, definition, version, created_at, updated_at) VALUES ('s', ?1, 1, ?2, ?2)`,
+    )
+    .run(JSON.stringify(definition), at)
+  for (const [id, path, value] of [
+    ['csv_fresh', ['menus', 'main'], { revision: 3, label: {}, items: [] }],
+    ['csv_stale', ['menus', 'footer'], { revision: 2, label: {}, items: [] }],
+    ['csv_new', ['menus', 'side'], { revision: 1, label: {}, items: [] }],
+    ['csv_alias', ['contentVersions', 'docs', 'aliases', 'stable'], 'v2'],
+    ['csv_gone', ['contentVersions', 'docs', 'aliases', 'next'], null],
+  ] as const) {
+    site
+      .prepare(
+        `INSERT INTO changeset_versions (id, site_id, changeset_id, path, value, created_at, updated_at)
+          VALUES (?1, 's', 'chs_open', ?2, ?3, ?4, ?4)`,
+      )
+      .run(id, JSON.stringify(path), value === null ? null : JSON.stringify(value), at)
+  }
+
+  for (const statement of SITE_MIGRATIONS[31] ?? []) site.exec(statement)
+
+  expect(
+    site.prepare('SELECT id, base, revision FROM changeset_versions ORDER BY id').all(),
+  ).toEqual([
+    { id: 'csv_alias', base: '["v1"]', revision: 1 },
+    { id: 'csv_fresh', base: '[{"revision":2,"label":{},"items":[]}]', revision: 1 },
+    { id: 'csv_gone', base: '[]', revision: 1 },
+    { id: 'csv_new', base: '[]', revision: 1 },
+    { id: 'csv_stale', base: null, revision: 1 },
+  ])
+})

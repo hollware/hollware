@@ -1,11 +1,11 @@
 import { HollwareError } from '@hollware/core'
 import type { ProductionBase, StoredChangesetReview } from '../ports.ts'
 import { actorOf, personInTheLoop } from './actor.ts'
+import { inCandidate, staleGoverned } from './candidate.ts'
 import { itemsAnswer } from './changeset-items.ts'
 import { generationOf, reviewedOf } from './changesets.ts'
 import { notOpen } from './changeset-open.ts'
 import { brokenMenuLinks } from './menus.ts'
-import { menuChanges } from './promotion.ts'
 import type { OperationContext } from './types.ts'
 
 async function failingItem(
@@ -39,7 +39,7 @@ export async function requestChangesetReview(context: OperationContext, id: stri
   }
   const failing = await failingItem(context, id, generation)
   if (failing !== null) return { outcome: 'blocked' as const, ...failing }
-  if (menuChanges(generation.definition).some(({ stale }) => stale)) {
+  if (staleGoverned(generation.definition)) {
     return { outcome: 'conflict' as const }
   }
   const menuLinks = await brokenMenuLinks(context, id, generation.definition)
@@ -98,7 +98,11 @@ export async function approveChangesetReview(
   ) {
     return { outcome: 'conflict' as const, changesetReview: review }
   }
-  const failing = await failingItem(context, review.changeset, generation)
+  const failing = await failingItem(
+    await inCandidate(context, review.changeset),
+    review.changeset,
+    generation,
+  )
   if (failing !== null) {
     return { outcome: 'blocked' as const, changesetReview: review, ...failing }
   }

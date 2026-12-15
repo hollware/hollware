@@ -1,8 +1,7 @@
 import { canonicalJson, HollwareError, newId, type SiteDefinitionData } from '@hollware/core'
 import type { DefinitionChange } from '../ports.ts'
-import { notOpen } from './changeset-open.ts'
 import { internalError } from './errors.ts'
-import { applied } from './promotion.ts'
+import { applied, recordPending } from './promotion.ts'
 import { change, currentOf, problemsOf } from './structure.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -101,8 +100,12 @@ export async function recorded(
   const pending = held.changes.filter((one) => !changes.some(same(one)))
   const problems = problemsOf(site, applied(current.definition, [...pending, ...changes]))
   if (problems.length > 0) return { outcome: 'invalid' as const, problems }
-  if ((await context.store.recordDefinitionChanges(site, changeset, changes)) === 'not_open') {
-    throw notOpen(changeset)
+  if ((await recordPending(context, changeset, held, changes)) === 'conflict') {
+    throw new HollwareError(
+      'conflict',
+      `The ChangeSet ${changeset} recorded another change at the same place while this one was made.`,
+      'Read it with get_changeset, then make the change again.',
+    )
   }
   return { outcome: 'recorded' as const, version: current.version }
 }

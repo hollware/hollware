@@ -1,12 +1,13 @@
 import { newId } from '@hollware/core'
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type {
-  ChangesetDefinition,
   Clock,
   DefinitionChange,
   DefinitionWrite,
   EditionDeletion,
+  HeldDefinition,
+  RecordedDefinitionChange,
   StoredReleaseRecord,
   UnmatchedPage,
 } from '../ports.ts'
@@ -38,17 +39,70 @@ export async function changesetDefinition(
   db: Db,
   site: string,
   changeset: string | null,
-): Promise<ChangesetDefinition> {
+): Promise<HeldDefinition> {
   if (changeset === null) return { ...(await held(db, site)), changes: [] }
   const rows = await db
-    .select({ path: changesetVersions.path, value: changesetVersions.value })
+    .select({
+      path: changesetVersions.path,
+      value: changesetVersions.value,
+      base: changesetVersions.base,
+      revision: changesetVersions.revision,
+    })
     .from(changesetVersions)
     .where(and(eq(changesetVersions.siteId, site), eq(changesetVersions.changesetId, changeset)))
     .orderBy(asc(changesetVersions.path))
   return {
     ...(await held(db, site)),
-    changes: rows.map((row) => ({ path: pathOf(row.path), value: row.value })),
+    changes: rows.map((row) => ({
+      path: pathOf(row.path),
+      value: row.value,
+      base: row.base,
+      revision: row.revision,
+    })),
   }
+}
+
+function jsonPath(path: readonly string[]): string {
+  return `$${path.map((part) => `."${part}"`).join('')}`
+}
+
+function ceilingOf(site: string, path: readonly string[]): SQL {
+  const at = JSON.stringify(path)
+  return sql`(select coalesce(max("r"), 0) from (
+    select json_extract(${sites.definition}, ${`${jsonPath(path)}.revision`}) as "r" from ${sites} where ${sites.id} = ${site}
+    union all select json_extract("c"."before", '$.revision') from ${definitionChanges} as "c" where "c"."site_id" = ${site} and "c"."path" = ${at}
+    union all select json_extract("c"."after", '$.revision') from ${definitionChanges} as "c" where "c"."site_id" = ${site} and "c"."path" = ${at}
+    union all select json_extract("v"."value", '$.revision') from ${changesetVersions} as "v" where "v"."site_id" = ${site} and "v"."path" = ${at}))`
+}
+
+export async function definitionCeiling(
+  db: Db,
+  site: string,
+  path: readonly string[],
+): Promise<number> {
+  const [row] = await db.all<{ ceiling: number }>(sql`select ${ceilingOf(site, path)} as "ceiling"`)
+  return row?.ceiling ?? 0
+}
+
+function revisionOf(value: string | null): number | null {
+  if (value === null) return null
+  const parsed: unknown = JSON.parse(value)
+  if (typeof parsed !== 'object' || parsed === null) return null
+  const revision: unknown = Reflect.get(parsed, 'revision')
+  return typeof revision === 'number' ? revision : null
+}
+
+export function freshRevisions(
+  db: Db,
+  site: string,
+  changes: readonly { readonly path: readonly string[]; readonly value: string | null }[],
+): BatchItem<'sqlite'>[] {
+  return changes.flatMap(({ path, value }) => {
+    const revision = revisionOf(value)
+    return revision === null
+      ? []
+      : [guardOf(db, site, sql`${ceilingOf(site, path)} >= ${revision}`)]
+  })
 }
 
 export async function recordDefinitionChanges(
@@ -56,16 +110,22 @@ export async function recordDefinitionChanges(
   clock: Clock,
   site: string,
   changeset: string,
-  changes: readonly DefinitionChange[],
-): Promise<'recorded' | 'not_open'> {
+  changes: readonly RecordedDefinitionChange[],
+): Promise<'recorded' | 'not_open' | 'conflict'> {
   const now = clock.now().toISOString()
   const open = and(
     eq(changesets.id, changeset),
     eq(changesets.siteId, site),
     eq(changesets.status, 'open'),
   )
+  const pendingAt = (path: readonly string[]) =>
+    sql`coalesce((select ${changesetVersions.revision} from ${changesetVersions} where ${changesetVersions.siteId} = ${site} and ${changesetVersions.changesetId} = ${changeset} and ${changesetVersions.path} = ${JSON.stringify(path)}), 0)`
   const statements: BatchItem<'sqlite'>[] = [
     guardOf(db, site, sql`not exists (select 1 from ${changesets} where ${open})`),
+    ...changes.map((change) =>
+      guardOf(db, site, sql`${pendingAt(change.path)} <> ${change.expected}`),
+    ),
+    ...freshRevisions(db, site, changes),
     ...changes.map((change) =>
       db
         .insert(changesetVersions)
@@ -75,12 +135,18 @@ export async function recordDefinitionChanges(
           changesetId: changeset,
           path: JSON.stringify(change.path),
           value: change.value,
+          base: change.base,
+          revision: 1,
           createdAt: now,
           updatedAt: now,
         })
         .onConflictDoUpdate({
           target: [changesetVersions.siteId, changesetVersions.changesetId, changesetVersions.path],
-          set: { value: change.value, updatedAt: now },
+          set: {
+            value: change.value,
+            revision: sql`${changesetVersions.revision} + 1`,
+            updatedAt: now,
+          },
         }),
     ),
   ]
@@ -89,8 +155,9 @@ export async function recordDefinitionChanges(
   try {
     await db.batch([first, ...rest])
   } catch (error) {
-    if (isGuardFailure(error)) return 'not_open'
-    throw error
+    if (!isGuardFailure(error)) throw error
+    const [row] = await db.select({ id: changesets.id }).from(changesets).where(open)
+    return row === undefined ? 'not_open' : 'conflict'
   }
   return 'recorded'
 }
@@ -198,6 +265,13 @@ export function definitionStatements(
   const atSite = eq(sites.id, site)
   return [
     guardOf(db, site, sql`${sites.version} <> ${write.expected}`),
+    ...(write.fresh === true
+      ? freshRevisions(
+          db,
+          site,
+          write.changes.map(({ path, after }) => ({ path, value: after })),
+        )
+      : []),
     db
       .update(sites)
       .set({

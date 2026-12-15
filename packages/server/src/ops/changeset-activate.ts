@@ -1,5 +1,5 @@
 import { changesetReferrers } from './referrers.ts'
-import { newId, type ResolvedCollection } from '@hollware/core'
+import { HollwareError, newId, type ResolvedCollection } from '@hollware/core'
 import type {
   ActivationItem,
   ActivationWrite,
@@ -10,6 +10,7 @@ import type {
   TreeScope,
 } from '../ports.ts'
 import { actorOf, personInTheLoop } from './actor.ts'
+import { inCandidate, staleGoverned } from './candidate.ts'
 import { itemsAnswer } from './changeset-items.ts'
 import { approvalOf, generationOf } from './changesets.ts'
 import { collectionOfEntry } from './collections.ts'
@@ -17,7 +18,7 @@ import { sortKeyOf } from './draft.ts'
 import { eventFor } from './event.ts'
 import { plannedPaths } from './move-plan.ts'
 import { brokenMenuLinks } from './menus.ts'
-import { definitionWrite, menuChanges, mirrored, withDeletions } from './promotion.ts'
+import { definitionWrite, mirrored, withDeletions } from './promotion.ts'
 import { descendantsSnapshot, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -190,7 +191,7 @@ async function prepare(
   if (waiting !== undefined) {
     return { answer: { outcome: 'unresolved', changeset, failedEntry: waiting.entry.id } }
   }
-  if (menuChanges(generation.definition).some(({ stale }) => stale)) {
+  if (staleGoverned(generation.definition)) {
     return { answer: { outcome: 'conflict', changeset } }
   }
   const menuLinks = await brokenMenuLinks(context, input.id, generation.definition)
@@ -341,6 +342,18 @@ export const activateChangeset: OperationHandler<'activate_changeset'> = async (
   }
 }
 
+async function candidateOrRefusal(
+  context: OperationContext,
+  changeset: string,
+): Promise<{ readonly context: OperationContext } | { readonly refused: string }> {
+  try {
+    return { context: await inCandidate(context, changeset) }
+  } catch (error) {
+    if (error instanceof HollwareError) return { refused: error.code }
+    throw error
+  }
+}
+
 export async function runScheduledActivation(
   context: OperationContext,
   job: DueActivation,
@@ -350,21 +363,29 @@ export async function runScheduledActivation(
   readonly ran: boolean
 }> {
   const site = context.site.key
-  const prepared = await prepare(
-    context,
-    { id: job.changeset, generation: job.intention.generation },
-    context.clock.now().toISOString(),
-  )
+  const candidate = await candidateOrRefusal(context, job.changeset)
   let failure: string
-  if ('answer' in prepared) {
-    failure = prepared.answer.reason ?? prepared.answer.outcome
+  if ('refused' in candidate) {
+    failure = candidate.refused
   } else {
-    const written = await context.store.activateChangeset(site, { ...prepared.write, job: job.id })
-    if (written.outcome === 'activated') {
-      await settle(context, prepared)
-      return { release: written.release.id, failure: null, ran: true }
+    const prepared = await prepare(
+      candidate.context,
+      { id: job.changeset, generation: job.intention.generation },
+      context.clock.now().toISOString(),
+    )
+    if ('answer' in prepared) {
+      failure = prepared.answer.reason ?? prepared.answer.outcome
+    } else {
+      const written = await context.store.activateChangeset(site, {
+        ...prepared.write,
+        job: job.id,
+      })
+      if (written.outcome === 'activated') {
+        await settle(context, prepared)
+        return { release: written.release.id, failure: null, ran: true }
+      }
+      failure = written.outcome
     }
-    failure = written.outcome
   }
   return { release: null, failure, ran: await context.store.failActivation(site, job.id, failure) }
 }

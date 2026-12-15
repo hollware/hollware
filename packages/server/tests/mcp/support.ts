@@ -118,6 +118,7 @@ export const STORE: ContentStore = {
   findEntryByIdIn: unused,
   changesetItems: unused,
   changesetDefinition: unused,
+  definitionCeiling: unused,
   recordDefinitionChanges: unused,
   writeDefinition: unused,
   unmatchedPages: unused,

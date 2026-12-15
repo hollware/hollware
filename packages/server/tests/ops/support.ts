@@ -506,6 +506,7 @@ export const UNTOUCHED: ContentStore = {
   findEntryByIdIn: () => touched('findEntryByIdIn'),
   changesetItems: () => touched('changesetItems'),
   changesetDefinition: () => touched('changesetDefinition'),
+  definitionCeiling: () => touched('definitionCeiling'),
   recordDefinitionChanges: () => touched('recordDefinitionChanges'),
   writeDefinition: () => touched('writeDefinition'),
   unmatchedPages: () => touched('unmatchedPages'),

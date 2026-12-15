@@ -150,6 +150,8 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await editorial()).overlay.itemsOf(database, site, changeset),
     changesetDefinition: async (site, changeset) =>
       (await editorial()).definitions.changesetDefinition(database, site, changeset),
+    definitionCeiling: async (site, path) =>
+      (await editorial()).definitions.definitionCeiling(database, site, path),
     writeDefinition: async (site, write) =>
       (await editorial()).definitions.writeDefinition(database, clock, site, write),
     unmatchedPages: async (site, from, to) =>
