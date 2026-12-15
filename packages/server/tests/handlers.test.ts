@@ -12,6 +12,8 @@ const handlers: Handlers = {
   get_release: notYet,
   get_operation: notYet,
   list_operations: notYet,
+  list_grants: notYet,
+  revoke_grant: notYet,
   list_releases: notYet,
   rollback_release: notYet,
   approve_review: notYet,

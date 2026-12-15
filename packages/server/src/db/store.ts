@@ -22,6 +22,8 @@ const editorial = () => import('./editorial.ts')
 
 const receipts = () => import('./operations.ts')
 
+const grants = () => import('./grants.ts')
+
 const systemClock: Clock = { now: () => new Date() }
 
 export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } = {}): SiteContent {
@@ -212,6 +214,9 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     settleOperation: async (site, settled) =>
       (await receipts()).settleOperation(db, clock, site, settled),
     copyProgress: async (site, operation) => (await receipts()).copyProgress(db, site, operation),
+    recordGrant: async (site, grant) => (await grants()).recordGrant(db, site, grant),
+    revokeGrant: async (site, id, at) => (await grants()).revokeGrant(db, site, id, at),
+    listGrants: async (site, query) => (await grants()).listGrants(db, site, query),
   }
 }
 

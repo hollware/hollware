@@ -7,6 +7,7 @@ import type {
   Clock,
   ContentStore,
   Media,
+  GrantSecrets,
   Members,
   OperationStamp,
   PreviewGrants,
@@ -63,6 +64,8 @@ export interface OperationContext {
   readonly run?: RunDeclaration
   /** Who the members of the sites are, so a change made for a person checks that they are one. */
   readonly members?: Members
+  /** The secrets of the grants, which revoke_grant ends; absent where no D1 holds them. */
+  readonly grants?: GrantSecrets
   /** How many writes each principal of a site may make, where the Worker has a rate limit. */
   readonly writes?: WriteLimiter | null
   /** The receipt this change runs under, where it takes one. */

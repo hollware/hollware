@@ -59,6 +59,7 @@ describe('receipts of the operations that change a site', () => {
         run: null,
         parent: null,
         claims: [],
+        grant: null,
         inputDigest: expect.stringMatching(/^v1:[0-9a-f]{64}$/),
         resultDigest: expect.stringMatching(/^v1:[0-9a-f]{64}$/),
         createdAt: START,
@@ -105,7 +106,7 @@ describe('receipts of the operations that change a site', () => {
     ).toEqual([{ slug: 'pagos' }])
   })
 
-  it('run again a retry of a refused answer, under a new receipt of the same key', async () => {
+  it('run again a retry of a refused answer, under a new receipt of the same key, and keep the refused attempt', async () => {
     const world = await newHelp('receipt-refused')
     const entry = await world.page('pagos')
     const stale = {
@@ -127,7 +128,10 @@ describe('receipts of the operations that change a site', () => {
     ])
     expect(retried.receipt?.replayed).toBe(false)
     expect(retried.receipt?.id).not.toBe(refused.receipt?.id)
-    expect(listed.operations.map((operation) => operation.id)).toEqual([retried.receipt?.id])
+    expect(listed.operations.map((operation) => [operation.id, operation.state])).toEqual([
+      [retried.receipt?.id, 'refused'],
+      [refused.receipt?.id, 'refused'],
+    ])
   })
 
   it('record a thrown error as failed, and run a retry of it again', async () => {

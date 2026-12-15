@@ -43,6 +43,7 @@ const WRITER_TOOLS = [
   'list_assets',
   'list_changesets',
   'list_entries',
+  'list_grants',
   'list_operations',
   'list_redirects',
   'list_releases',
@@ -60,6 +61,7 @@ const WRITER_TOOLS = [
   'resolve_item',
   'restore_entry',
   'restore_revision',
+  'revoke_grant',
   'search',
   'set_menu',
   'update_asset',
@@ -168,6 +170,7 @@ const TOOLS = [
   { name: 'list_backups', title: 'List the backups of the site', annotations: READ },
   { name: 'list_changesets', title: 'List the ChangeSets', annotations: READ },
   { name: 'list_entries', title: 'List entries', annotations: READ },
+  { name: 'list_grants', title: 'List the grants', annotations: READ },
   { name: 'list_operations', title: 'List the operations', annotations: READ },
   { name: 'list_redirects', title: 'List the redirects of the site', annotations: READ },
   { name: 'list_releases', title: 'List the releases', annotations: READ },
@@ -194,6 +197,7 @@ const TOOLS = [
   { name: 'restore_entry', title: 'Bring an entry back from the trash', annotations: CHANGE },
   { name: 'restore_revision', title: 'Go back to a revision', annotations: CHANGE },
   { name: 'restore_site', title: 'Bring a site back from the trash', annotations: CHANGE },
+  { name: 'revoke_grant', title: 'Revoke a grant', annotations: CHANGE },
   { name: 'rollback_release', title: 'Roll back to a release', annotations: CHANGE },
   { name: 'schedule_unpublish', title: 'Unpublish an entry at a time', annotations: DESTROY },
   { name: 'search', title: 'Search entries', annotations: READ },
@@ -282,6 +286,7 @@ const OUTCOMES: Record<string, string[]> = {
   get_translations: ['ok', 'not_found'],
   list_entries: ['ok'],
   list_operations: ['ok'],
+  list_grants: ['ok'],
   list_reviews: ['ok'],
   make_webhook_secret: ['made', 'not_found', 'unavailable'],
   upload_asset: ['created', 'exists', 'refused', 'unavailable'],
@@ -351,6 +356,7 @@ const OUTCOMES: Record<string, string[]> = {
   port_change: ['ported', 'unchanged', 'not_found', 'not_open', 'conflict'],
   restore_entry: ['restored', 'not_trashed', 'parent_in_trash', 'not_found'],
   restore_site: ['restored', 'not_found'],
+  revoke_grant: ['revoked', 'ended', 'not_found'],
   search: ['ok'],
   set_collection: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
   unpublish: ['unpublished', 'has_children', 'blocked', 'needs_acknowledgement', 'not_found'],
@@ -515,7 +521,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(75)
+      expect(whole).toHaveLength(77)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -569,9 +575,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(150)
+    expect(converters).toHaveLength(154)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 150 }, () => 1),
+      Array.from({ length: 154 }, () => 1),
     )
   })
 })
@@ -619,6 +625,7 @@ describe('the tool table', () => {
       'list_backups',
       'list_changesets',
       'list_entries',
+      'list_grants',
       'list_operations',
       'list_redirects',
       'list_releases',
@@ -641,6 +648,7 @@ describe('the tool table', () => {
       'restore_entry',
       'restore_revision',
       'restore_site',
+      'revoke_grant',
       'rollback_release',
       'schedule_unpublish',
       'search',

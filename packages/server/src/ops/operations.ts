@@ -16,6 +16,7 @@ function summaryOf(record: OperationRecord) {
     run: record.identity.run,
     parent: record.identity.parent,
     claims: [...(record.identity.claims ?? [])],
+    grant: record.grant,
     inputDigest: record.argsHash.startsWith(DIGEST_FORMAT) ? record.argsHash : null,
     resultDigest: record.resultHash,
     createdAt: record.createdAt,

@@ -30,7 +30,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/starter-template.test.ts`: create-hollware's template comes from `templates/starter` via `scripts/sync-starter.ts` on build or pack, never committed: its files, the catalog's exact versions, `HOLLWARE_VERSION`, a standalone tsconfig.
 - `tests/conventions/install-tag.test.ts`: READMEs, hollware.com and the starter install with the tag of changesets' pre mode, none after.
 - `tests/conventions/catalog-deps.test.ts`: every dependency is `catalog:` or `workspace:*`, but a caret-range peer also a catalog dev dependency.
-- `tests/conventions/single-copies.test.ts`: each of `SINGLE_COPY_PACKAGES` resolves to one version.
+- `tests/conventions/single-copies.test.ts`: each of `SINGLE_COPY_PACKAGES` has one version.
 - `tests/conventions/changesets.test.ts`: `fixed` is one group, the published packages; public access.
 - `tests/conventions/pnpm-policy.test.ts`: release age, trust policy, reasoned builds, excludes, ignored advisories, exact catalog.
 - `tests/conventions/wrangler-dates.test.ts`: no `compatibility_date` newer than the bundled workerd.
@@ -54,7 +54,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/web-pages.test.ts`: hollware.com's collections: each component rendered, no free-text prop, voice words banned.
 - `tests/conventions/issue-forms.test.ts`: the issue forms are valid for GitHub and ask what `CONTRIBUTING.md` says.
 - `tests/conventions/advisory-url.test.ts`: one private vulnerability reporting address in the docs.
-- `tests/conventions/principles.test.ts`: the README principles are the feature request dropdown options; no MCP tool manages people or tokens.
+- `tests/conventions/principles.test.ts`: the feature request dropdown lists the README principles; MCP manages no people or tokens, issues no grant.
 - `tests/conventions/code-of-conduct.test.ts`: no placeholder, the issues as contact.
 - `tests/conventions/personal-email.test.ts`: no personal email address.
 - `tests/conventions/invisible-characters.test.ts`: no text file but `INVISIBLE_CHARACTER_FILES` holds an invisible or bidirectional character.

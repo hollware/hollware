@@ -589,6 +589,48 @@ export const claim = z.object({
     ),
 })
 
+export const grantId = z
+  .string()
+  .regex(/^agt_[0-9A-HJKMNP-TV-Z]{26}$/)
+  .describe('The id of a grant (agt_…), as list_grants gives it.')
+
+const grantCount = (unit: string) =>
+  z.object({
+    used: z.number().int().min(0).describe(`The ${unit} it used.`),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .nullable()
+      .describe(`The ${unit} it may use; null for no limit.`),
+  })
+
+export const grantSummary = z.object({
+  id: grantId,
+  kind: z
+    .enum(['delegation', 'event'])
+    .describe('delegation: a person issued it; event: the delivery of an event made it.'),
+  agent: z.string().describe('The name of the agent member it is for.'),
+  agentId: z.string().describe('The user id of that agent member.'),
+  issuedBy: z.string().nullable().describe('The person who issued it; null for an event grant.'),
+  intent: z.string().nullable().describe('What the person issued it for.'),
+  scopes: z.array(z.string()).describe('The scopes it held when it was issued.'),
+  collections: z.array(z.string()).nullable().describe('The collections it writes; null for any.'),
+  paths: z
+    .array(z.string())
+    .nullable()
+    .describe('The path prefixes it writes, a whole segment at a time; null for any.'),
+  expiresAt: z.string(),
+  revokedAt: z.string().nullable(),
+  state: z.enum(['active', 'expired', 'revoked']),
+  usage: z.object({
+    operations: grantCount('changes'),
+    revisions: grantCount('revisions'),
+    bytes: grantCount('UTF-8 bytes of Markdown'),
+  }),
+  createdAt: z.string(),
+})
+
 export const operationSummary = z.object({
   id: operationId,
   key: z.string(),
@@ -607,7 +649,14 @@ export const operationSummary = z.object({
     .string()
     .nullable()
     .describe("The agent of the site, token or app that ran it; null for the admin's person."),
-  onBehalfOf: z.string().nullable().describe('The person it was run for, as its client declared.'),
+  onBehalfOf: z
+    .string()
+    .nullable()
+    .describe('The person it was run for, as its client declared; the issuer of its grant.'),
+  grant: z
+    .string()
+    .nullable()
+    .describe('The grant (agt_…) it ran under, from a person or an event; null for none.'),
   run: z.string().nullable().describe('The run its client declared it part of.'),
   parent: z.string().nullable().describe('The operation its client declared it came from.'),
   claims: z

@@ -58,13 +58,14 @@ describe('principles', () => {
     ])
   })
 
-  it('leaves who may sign in and what a token may do out of MCP, as principle 2 says', () => {
+  it('leaves who may sign in, what a token may do and the issuing of grants out of MCP, as principle 2 says', () => {
     const names = OPERATIONS.map(({ name }) => name)
 
     expect(names).toContain('approve_review')
     expect(
       names.filter((name) => /token|invit|member|role|people|person|passkey|session/.test(name)),
     ).toEqual([])
+    expect(names.filter((name) => /grant/.test(name))).toEqual(['list_grants', 'revoke_grant'])
   })
 
   describe('self-test: the guard fails on a bad fixture', () => {

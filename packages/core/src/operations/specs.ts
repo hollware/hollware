@@ -18,6 +18,8 @@ import {
   entrySummary,
   referrers,
   idempotencyKey,
+  grantId,
+  grantSummary,
   operationReceipt,
   operationSummary,
   operationId,
@@ -3051,6 +3053,43 @@ export const getMenu = defineOperation({
   outcomes: { ok: { isError: false }, not_found: { isError: true } },
 })
 
+export const listGrants = defineOperation({
+  name: 'list_grants',
+  title: 'List the grants',
+  description:
+    'Lists the grants of the site with what each used: an owner reads every grant, a person the grants they issued, and a grant itself. A person issues a grant in the admin, never over MCP.',
+  input: z.strictObject({
+    state: z
+      .enum(['active', 'all'])
+      .default('active')
+      .describe('active: the grants that still write; all: the expired and revoked ones too.'),
+  }),
+  output: z.object({ outcome: z.enum(['ok']), grants: z.array(grantSummary) }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false } },
+})
+
+export const revokeGrant = defineOperation({
+  name: 'revoke_grant',
+  title: 'Revoke a grant',
+  description:
+    'Ends a grant now: no change it makes is written after this answers, one that was waiting included. An owner revokes any grant, a person the grants they issued. A grant already revoked or expired answers ended.',
+  input: z.strictObject({ id: grantId, idempotencyKey }),
+  output: z.object({
+    receipt: operationReceipt,
+    outcome: z.enum(['revoked', 'ended', 'not_found']),
+    grant: grantSummary.optional(),
+  }),
+  scopes: ['content:read'],
+  effect: 'edit',
+  outcomes: {
+    revoked: { isError: false },
+    ended: { isError: false },
+    not_found: { isError: true },
+  },
+})
+
 /** Every operation, sorted by name: the order of `tools/list`. */
 export const OPERATIONS = [
   abandonChangeset,
@@ -3091,6 +3130,7 @@ export const OPERATIONS = [
   listBackups,
   listChangesets,
   listEntries,
+  listGrants,
   listOperations,
   listRedirects,
   listReleases,
@@ -3113,6 +3153,7 @@ export const OPERATIONS = [
   restoreEntry,
   restoreRevision,
   restoreSite,
+  revokeGrant,
   rollbackRelease,
   scheduleUnpublish,
   search,

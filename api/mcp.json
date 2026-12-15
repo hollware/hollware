@@ -8691,6 +8691,10 @@
               "createdAt": {
                 "type": "string"
               },
+              "grant": {
+                "description": "The grant (agt_…) it ran under, from a person or an event; null for none.",
+                "type": ["string", "null"]
+              },
               "id": {
                 "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
                 "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -8708,7 +8712,7 @@
                 "type": "string"
               },
               "onBehalfOf": {
-                "description": "The person it was run for, as its client declared.",
+                "description": "The person it was run for, as its client declared; the issuer of its grant.",
                 "type": ["string", "null"]
               },
               "outcome": {
@@ -8774,6 +8778,7 @@
               "actor",
               "agent",
               "onBehalfOf",
+              "grant",
               "run",
               "parent",
               "claims",
@@ -11917,6 +11922,221 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "state": {
+            "default": "active",
+            "description": "active: the grants that still write; all: the expired and revoked ones too.",
+            "enum": ["active", "all"],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_grants",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "grants": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "agent": {
+                  "description": "The name of the agent member it is for.",
+                  "type": "string"
+                },
+                "agentId": {
+                  "description": "The user id of that agent member.",
+                  "type": "string"
+                },
+                "collections": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The collections it writes; null for any."
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "expiresAt": {
+                  "type": "string"
+                },
+                "id": {
+                  "description": "The id of a grant (agt_…), as list_grants gives it.",
+                  "pattern": "^agt_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "intent": {
+                  "description": "What the person issued it for.",
+                  "type": ["string", "null"]
+                },
+                "issuedBy": {
+                  "description": "The person who issued it; null for an event grant.",
+                  "type": ["string", "null"]
+                },
+                "kind": {
+                  "description": "delegation: a person issued it; event: the delivery of an event made it.",
+                  "enum": ["delegation", "event"],
+                  "type": "string"
+                },
+                "paths": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The path prefixes it writes, a whole segment at a time; null for any."
+                },
+                "revokedAt": {
+                  "type": ["string", "null"]
+                },
+                "scopes": {
+                  "description": "The scopes it held when it was issued.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "state": {
+                  "enum": ["active", "expired", "revoked"],
+                  "type": "string"
+                },
+                "usage": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "bytes": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "limit": {
+                          "anyOf": [
+                            {
+                              "maximum": 9007199254740991,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The UTF-8 bytes of Markdown it may use; null for no limit."
+                        },
+                        "used": {
+                          "description": "The UTF-8 bytes of Markdown it used.",
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["used", "limit"],
+                      "type": "object"
+                    },
+                    "operations": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "limit": {
+                          "anyOf": [
+                            {
+                              "maximum": 9007199254740991,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The changes it may use; null for no limit."
+                        },
+                        "used": {
+                          "description": "The changes it used.",
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["used", "limit"],
+                      "type": "object"
+                    },
+                    "revisions": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "limit": {
+                          "anyOf": [
+                            {
+                              "maximum": 9007199254740991,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The revisions it may use; null for no limit."
+                        },
+                        "used": {
+                          "description": "The revisions it used.",
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["used", "limit"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["operations", "revisions", "bytes"],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "agent",
+                "agentId",
+                "issuedBy",
+                "intent",
+                "scopes",
+                "collections",
+                "paths",
+                "expiresAt",
+                "revokedAt",
+                "state",
+                "usage",
+                "createdAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "enum": ["ok"],
+            "type": "string"
+          }
+        },
+        "required": ["outcome", "grants"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "List the grants"
+    },
+    {
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
           "cursor": {
             "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
             "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -11989,6 +12209,10 @@
                 "createdAt": {
                   "type": "string"
                 },
+                "grant": {
+                  "description": "The grant (agt_…) it ran under, from a person or an event; null for none.",
+                  "type": ["string", "null"]
+                },
                 "id": {
                   "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
                   "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -12006,7 +12230,7 @@
                   "type": "string"
                 },
                 "onBehalfOf": {
-                  "description": "The person it was run for, as its client declared.",
+                  "description": "The person it was run for, as its client declared; the issuer of its grant.",
                   "type": ["string", "null"]
                 },
                 "outcome": {
@@ -12043,6 +12267,7 @@
                 "actor",
                 "agent",
                 "onBehalfOf",
+                "grant",
                 "run",
                 "parent",
                 "claims",
@@ -18236,6 +18461,245 @@
       },
       "scopes": ["site:owner"],
       "title": "Bring a site back from the trash"
+    },
+    {
+      "effect": "edit",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The id of a grant (agt_…), as list_grants gives it.",
+            "pattern": "^agt_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      },
+      "name": "revoke_grant",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "grant": {
+            "additionalProperties": false,
+            "properties": {
+              "agent": {
+                "description": "The name of the agent member it is for.",
+                "type": "string"
+              },
+              "agentId": {
+                "description": "The user id of that agent member.",
+                "type": "string"
+              },
+              "collections": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The collections it writes; null for any."
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "expiresAt": {
+                "type": "string"
+              },
+              "id": {
+                "description": "The id of a grant (agt_…), as list_grants gives it.",
+                "pattern": "^agt_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "intent": {
+                "description": "What the person issued it for.",
+                "type": ["string", "null"]
+              },
+              "issuedBy": {
+                "description": "The person who issued it; null for an event grant.",
+                "type": ["string", "null"]
+              },
+              "kind": {
+                "description": "delegation: a person issued it; event: the delivery of an event made it.",
+                "enum": ["delegation", "event"],
+                "type": "string"
+              },
+              "paths": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The path prefixes it writes, a whole segment at a time; null for any."
+              },
+              "revokedAt": {
+                "type": ["string", "null"]
+              },
+              "scopes": {
+                "description": "The scopes it held when it was issued.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "state": {
+                "enum": ["active", "expired", "revoked"],
+                "type": "string"
+              },
+              "usage": {
+                "additionalProperties": false,
+                "properties": {
+                  "bytes": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "limit": {
+                        "anyOf": [
+                          {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The UTF-8 bytes of Markdown it may use; null for no limit."
+                      },
+                      "used": {
+                        "description": "The UTF-8 bytes of Markdown it used.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": ["used", "limit"],
+                    "type": "object"
+                  },
+                  "operations": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "limit": {
+                        "anyOf": [
+                          {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The changes it may use; null for no limit."
+                      },
+                      "used": {
+                        "description": "The changes it used.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": ["used", "limit"],
+                    "type": "object"
+                  },
+                  "revisions": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "limit": {
+                        "anyOf": [
+                          {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The revisions it may use; null for no limit."
+                      },
+                      "used": {
+                        "description": "The revisions it used.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": ["used", "limit"],
+                    "type": "object"
+                  }
+                },
+                "required": ["operations", "revisions", "bytes"],
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "agent",
+              "agentId",
+              "issuedBy",
+              "intent",
+              "scopes",
+              "collections",
+              "paths",
+              "expiresAt",
+              "revokedAt",
+              "state",
+              "usage",
+              "createdAt"
+            ],
+            "type": "object"
+          },
+          "outcome": {
+            "enum": ["revoked", "ended", "not_found"],
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "Revoke a grant"
     },
     {
       "effect": "write",

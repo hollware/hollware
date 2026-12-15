@@ -69,6 +69,7 @@ import type { OAuth, Proceed } from '../oauth/server.ts'
 import type { Clock } from '../ports.ts'
 import type { GatewayEnv, GatewayLogEntry } from './types.ts'
 import * as agentsApi from './agents-api.ts'
+import * as delegations from './grants-api.ts'
 import { isNewer, latestRelease } from './release.ts'
 import manifest from '../../package.json' with { type: 'json' }
 import type { GrantSummary, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
@@ -1091,6 +1092,23 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         { site: person.site, id: c.req.param('id') ?? '', now: options.clock.now().toISOString() },
         note,
       ),
+    ),
+  )
+
+  const delegation = (c: Context<GatewayEnv>, site: string): delegations.GrantsDeps => ({
+    db: c.env.DB,
+    store: contentStore(c.env, { clock: options.clock }),
+    site: options.site(site),
+    now: options.clock.now(),
+  })
+
+  app.post(
+    '/v1/admin/grants',
+    admin(
+      'grant.issue',
+      async (c, person, note) =>
+        delegations.issueGrant(delegation(c, person.site), person, await body(c), note),
+      { anyone: true },
     ),
   )
 

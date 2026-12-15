@@ -10,6 +10,7 @@ export const ERROR_CODES = [
   'conflict',
   'archived',
   'limit_reached',
+  'over_budget',
   'rate_limited',
   'output_too_large',
   'timeout',

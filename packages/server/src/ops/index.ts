@@ -31,6 +31,7 @@ import { listEntries } from './list-entries.ts'
 import { deleteMenu, getMenu, setMenu } from './menus.ts'
 import { moveEntry } from './move.ts'
 import { getOperation, listOperations } from './operations.ts'
+import { listGrants, revokeGrant } from './grants.ts'
 import { listRedirects } from './redirects.ts'
 import { scheduleUnpublish } from './schedule-unpublish.ts'
 import { search } from './search.ts'
@@ -109,6 +110,8 @@ export const handlers = defineHandlers({
   list_changesets: listChangesets,
   list_entries: listEntries,
   list_operations: listOperations,
+  list_grants: listGrants,
+  revoke_grant: revokeGrant,
   list_redirects: listRedirects,
   schedule_unpublish: scheduleUnpublish,
   search,

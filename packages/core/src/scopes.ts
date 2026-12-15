@@ -66,6 +66,17 @@ export const AGENT_SCOPE_CEILING: readonly Scope[] = [
   'media:write',
 ]
 
+/**
+ * What a delegation grant may hold: it writes entries, in ChangeSets or not, and reads what it
+ * writes. It never publishes, uploads, sets a menu or changes the definition of the site.
+ */
+export const GRANT_SCOPES: readonly Scope[] = [
+  'content:read',
+  'review:read',
+  'entries:write',
+  'changesets:write',
+]
+
 /** What an agent's subscription gets when it names no scopes: it reads and comments, nothing more. */
 export const AGENT_DEFAULT_SCOPES: readonly Scope[] = [
   'content:read',

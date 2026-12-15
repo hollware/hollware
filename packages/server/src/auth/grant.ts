@@ -1,13 +1,19 @@
-import { hashPersonalToken } from '@hollware/core'
-import { effectiveScopes } from './roles.ts'
+import { AGENT_SCOPE_CEILING, GRANT_SCOPES, hashPersonalToken, withImplied } from '@hollware/core'
+import type { GrantBudget, GrantRecord } from '../ports.ts'
+import { effectiveScopes, isRole, ROLE_SCOPES } from './roles.ts'
 import { hasExpired, parseTokenScopes, type TokenCheck, type TokenCheckOptions } from './token.ts'
 
 const LOOKUP = `SELECT g.id AS grant_id, g.site_id AS site_id, g.user_id AS user_id, g.agent AS agent,
     g.review_id AS review_id, g.scopes AS scopes, g.expires_at AS expires_at,
-    g.revoked_at AS revoked_at, m.role AS role, u.kind AS user_kind
+    g.revoked_at AS revoked_at, g.kind AS kind, g.issued_by AS issued_by, g.intent AS intent,
+    g.limits AS limits, g.created_at AS created_at, m.role AS role, u.kind AS user_kind,
+    i.role AS issuer_role
   FROM agent_grants AS g
-  JOIN members AS m ON m.user_id = g.user_id AND m.site_id = g.site_id
+  JOIN members AS m ON m.site_id = g.site_id AND m.user_id = g.user_id
+    AND (g.member_id IS NULL OR m.id = g.member_id)
   JOIN users AS u ON u.id = g.user_id
+  LEFT JOIN members AS i ON i.site_id = g.site_id AND i.id = g.issuer_member_id
+    AND i.user_id = g.issued_by
   WHERE g.hash = ?1`
 
 interface GrantRow {
@@ -19,8 +25,58 @@ interface GrantRow {
   readonly scopes: string
   readonly expires_at: string
   readonly revoked_at: string | null
+  readonly kind: GrantRecord['kind']
+  readonly issued_by: string | null
+  readonly intent: string | null
+  readonly limits: string | null
+  readonly created_at: string
   readonly role: string
   readonly user_kind: string
+  readonly issuer_role: string | null
+}
+
+interface GrantLimits {
+  readonly collections: readonly string[] | null
+  readonly paths: readonly string[] | null
+  readonly budget: GrantBudget
+}
+
+const NO_LIMITS: GrantLimits = {
+  collections: null,
+  paths: null,
+  budget: { operations: null, revisions: null, bytes: null },
+}
+
+function recordOf(row: GrantRow): GrantRecord {
+  const limits: GrantLimits = row.limits === null ? NO_LIMITS : JSON.parse(row.limits)
+  return {
+    id: row.grant_id,
+    kind: row.kind,
+    agentUserId: row.user_id,
+    agent: row.agent,
+    issuedBy: row.issued_by,
+    intent: row.intent,
+    scopes: parseTokenScopes(row.scopes),
+    collections: limits.collections,
+    paths: limits.paths,
+    expiresAt: row.expires_at,
+    budget: limits.budget,
+    issuedAt: row.created_at,
+  }
+}
+
+function scopesOf(row: GrantRow) {
+  const held = effectiveScopes(row.role, parseTokenScopes(row.scopes))
+  if (row.kind === 'event') return held
+  const issuer = row.issuer_role !== null && isRole(row.issuer_role) ? row.issuer_role : null
+  if (issuer === null) return []
+  const ceiling = withImplied(AGENT_SCOPE_CEILING)
+  return held.filter(
+    (scope) =>
+      ROLE_SCOPES[issuer].includes(scope) &&
+      ceiling.includes(scope) &&
+      GRANT_SCOPES.includes(scope),
+  )
 }
 
 export async function checkAgentGrant(
@@ -36,6 +92,7 @@ export async function checkAgentGrant(
     return { ok: false, reason: 'unknown' }
   }
   if (row.revoked_at !== null) return { ok: false, reason: 'revoked' }
+  if (row.kind === 'delegation' && row.issuer_role === null) return { ok: false, reason: 'revoked' }
   if (row.review_id !== null) {
     const status = await options
       .contentOf(row.site_id)
@@ -52,8 +109,8 @@ export async function checkAgentGrant(
       userId: row.user_id,
       tokenId: row.grant_id,
       site: row.site_id,
-      scopes: effectiveScopes(row.role, parseTokenScopes(row.scopes)),
-      agent: { name: row.agent, review: row.review_id },
+      scopes: scopesOf(row),
+      agent: { name: row.agent, review: row.review_id, grant: recordOf(row) },
     },
     touch: null,
   }

@@ -28,7 +28,7 @@ export function keyHeldBy(error: unknown, key: string): HollwareError | null {
 }
 
 const RECORD = `id, key, name, args_hash, state, outcome, actor_user_id, run, parent_operation_id,
-  on_behalf_of, agent_id, claims, result_hash, created_at, updated_at`
+  on_behalf_of, agent_id, claims, grant_id, result_hash, created_at, updated_at`
 
 interface RecordRow {
   readonly id: string
@@ -43,6 +43,7 @@ interface RecordRow {
   readonly on_behalf_of: string | null
   readonly agent_id: string | null
   readonly claims: string | null
+  readonly grant_id: string | null
   readonly result_hash: string | null
   readonly created_at: string
   readonly updated_at: string
@@ -70,6 +71,7 @@ function toRecord(row: RecordRow): OperationRecord {
       agent: row.agent_id,
       claims: row.claims === null ? [] : JSON.parse(row.claims),
     },
+    grant: row.grant_id,
     resultHash: row.result_hash,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -89,7 +91,7 @@ export async function findOperation(
   const row = await db
     .prepare(
       `SELECT ${RECORD}, result, actor_kind, actor_token_id, actor_meta FROM operations
-        WHERE site_id = ?1 AND ${'id' in ref ? 'id' : 'key'} = ?2`,
+        WHERE site_id = ?1 AND ${'id' in ref ? 'id = ?2' : 'key = ?2 AND retired_at IS NULL'}`,
     )
     .bind(site, 'id' in ref ? ref.id : ref.key)
     .first<RecordRow & ActorRow & { readonly result: string | null }>()
@@ -138,16 +140,18 @@ export async function settleOperation(
   const [, written] = await db.batch([
     db
       .prepare(
-        "DELETE FROM operations WHERE site_id = ?1 AND key = ?2 AND id <> ?3 AND state IN ('refused', 'failed')",
+        `UPDATE operations SET retired_at = ?4 WHERE site_id = ?1 AND key = ?2 AND id <> ?3
+          AND state IN ('refused', 'failed') AND retired_at IS NULL`,
       )
-      .bind(site, settled.key, settled.id),
+      .bind(site, settled.key, settled.id, now),
     db
       .prepare(
         `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind,
             actor_user_id, actor_token_id, actor_meta, run, parent_operation_id, on_behalf_of, agent_id,
-            claims, result_hash, created_at, updated_at)
-            SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?15, ?16, ?17, ?18, ?19, ?20, ?13, ?14
-            WHERE NOT EXISTS (SELECT 1 FROM operations WHERE site_id = ?2 AND key = ?3 AND id <> ?1)
+            claims, grant_id, result_hash, created_at, updated_at)
+            SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?15, ?16, ?17, ?18, ?19, ?21, ?20, ?13, ?14
+            WHERE NOT EXISTS (SELECT 1 FROM operations WHERE site_id = ?2 AND key = ?3 AND id <> ?1
+              AND retired_at IS NULL)
             ON CONFLICT (id) DO UPDATE SET state = ?6, outcome = ?7, result = ?8, result_hash = ?20,
               updated_at = ?14`,
       )
@@ -172,6 +176,7 @@ export async function settleOperation(
         identity.agent,
         claimsOf(identity),
         settled.resultHash ?? null,
+        settled.grant?.id ?? null,
       ),
   ])
   return (written?.meta.changes ?? 0) > 0
@@ -179,10 +184,15 @@ export async function settleOperation(
 
 export async function dropOperations(db: D1Like, site: string, now: Date): Promise<void> {
   const before = new Date(now.getTime() - OPERATION_RETENTION_DAYS * 86_400_000).toISOString()
-  await db
-    .prepare('DELETE FROM operations WHERE site_id = ?1 AND created_at < ?2')
-    .bind(site, before)
-    .run()
+  await db.batch([
+    db.prepare('DELETE FROM operations WHERE site_id = ?1 AND created_at < ?2').bind(site, before),
+    db
+      .prepare(
+        `DELETE FROM grants WHERE site_id = ?1 AND expires_at < ?2
+          AND NOT EXISTS (SELECT 1 FROM operations WHERE site_id = ?1 AND grant_id = grants.id)`,
+      )
+      .bind(site, now.toISOString()),
+  ])
 }
 
 export async function copyProgress(

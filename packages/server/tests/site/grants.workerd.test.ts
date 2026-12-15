@@ -1,0 +1,363 @@
+import { runInDurableObject } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
+import { describe, expect, it } from 'vitest'
+
+import { refusalOf } from '../../src/db/refusals.ts'
+import type { GrantRecord, OperationStamp } from '../../src/ports.ts'
+import type { SiteStore } from '../../src/site/object.ts'
+import { stamped } from '../../src/site/stamp.ts'
+import { d1Over, executeIn } from '../../src/site/sql.ts'
+
+const AT = '2026-12-13T10:00:00.000Z'
+
+const LATER = '2026-12-14T10:00:00.000Z'
+
+const AGENT = 'usr_agent'
+
+const GRANT: GrantRecord = {
+  id: 'agt_01M9PRVZEPNMS2XMNAQMBC5N60',
+  kind: 'delegation',
+  agentUserId: AGENT,
+  agent: 'translator',
+  issuedBy: 'usr_owner',
+  intent: 'Translate the docs of the guides',
+  scopes: ['entries:write', 'changesets:write'],
+  collections: ['guides'],
+  paths: ['docs'],
+  expiresAt: LATER,
+  budget: { operations: null, revisions: null, bytes: null },
+  issuedAt: AT,
+}
+
+let made = 0
+
+function opId(): string {
+  made += 1
+  return `opn_01M9PRVZEPNMS2XMNAQMB${String(made).padStart(3, '0')}`
+}
+
+function under(grant: GrantRecord | undefined, id = opId()): OperationStamp {
+  return {
+    id,
+    key: id,
+    name: 'update_draft',
+    argsHash: 'hash',
+    actor: {
+      kind: 'token',
+      userId: grant === undefined ? 'usr_owner' : AGENT,
+      tokenId: grant?.id ?? 'tok_owner',
+      meta: null,
+    },
+    identity: { run: null, parent: null, onBehalfOf: null, agent: null },
+    at: AT,
+    ...(grant === undefined ? {} : { grant }),
+  }
+}
+
+const SEED = [
+  `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version, head_rev, created_at, updated_at) VALUES
+    ('ent_in', ?1, 'guides', 'en', 'a', 'docs/a', 'draft', 1, 'rev_in', ?2, ?2),
+    ('ent_next', ?1, 'guides', 'en', 'b', 'docsx/b', 'draft', 1, 'rev_next', ?2, ?2),
+    ('ent_blog', ?1, 'blog', 'en', 'c', 'docs/c', 'draft', 1, 'rev_blog', ?2, ?2),
+    ('ent_v2', ?1, 'guides@v2', 'es', 'd', 'docs/d', 'draft', 1, 'rev_v2', ?2, ?2),
+    ('ent_e', ?1, 'guides', 'en', 'e', 'docs/e', 'draft', 1, 'rev_e', ?2, ?2),
+    ('ent_f', ?1, 'guides', 'en', 'f', 'docs/f', 'draft', 1, 'rev_f', ?2, ?2),
+    ('ent_z', ?1, 'guides', 'en', 'z', 'docs/z', 'draft', 1, 'rev_z', ?2, ?2)`,
+  `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document, comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id, created_at, updated_at) VALUES
+    ('rev_in', ?1, 'ent_in', '# A', '{}', '{}', '0.7.0', '1', 1, '{}', 'user', 'usr_owner', ?2, ?2),
+    ('rev_blog', ?1, 'ent_blog', '# C', '{}', '{}', '0.7.0', '1', 1, '{}', 'user', 'usr_owner', ?2, ?2)`,
+  `INSERT INTO changesets (id, site_id, title, status, actor_kind, actor_user_id, created_at, updated_at) VALUES
+    ('chs_mine', ?1, 'Mine', 'open', 'token', 'usr_agent', ?2, ?2),
+    ('chs_theirs', ?1, 'Theirs', 'open', 'user', 'usr_owner', ?2, ?2),
+    ('chs_empty', ?1, 'Empty', 'open', 'user', 'usr_owner', ?2, ?2)`,
+  `INSERT INTO changeset_items (id, site_id, changeset_id, entry_id, version, slug, slug_path, created_at, updated_at) VALUES
+    ('chi_mine', ?1, 'chs_mine', 'ent_in', 1, 'a', 'docs/a', ?2, ?2),
+    ('chi_away', ?1, 'chs_mine', 'ent_z', 1, 'z', 'other/z', ?2, ?2),
+    ('chi_theirs', ?1, 'chs_theirs', 'ent_in', 1, NULL, NULL, ?2, ?2)`,
+  `INSERT INTO reviews (id, site_id, entry_id, revision_id, status, acknowledged, requested_by, created_at, updated_at) VALUES
+    ('rvw_a', ?1, 'ent_blog', 'rev_blog', 'cancelled', '[]', 'usr_owner', ?2, ?2)`,
+]
+
+async function inStore<Result>(
+  name: string,
+  run: (storage: DurableObjectStorage) => Promise<Result>,
+): Promise<Result> {
+  const stub = env.SITES.get(env.SITES.idFromName(name))
+  return runInDurableObject(stub, async (_: SiteStore, state) => {
+    state.storage.sql.exec(
+      "INSERT INTO sites (id, definition, version, created_at, updated_at) VALUES (?1, '{}', 1, ?2, ?2)",
+      name,
+      AT,
+    )
+    for (const statement of SEED) state.storage.sql.exec(statement, name, AT)
+    return run(state.storage)
+  })
+}
+
+function writer(storage: DurableObjectStorage, site: string) {
+  return async (query: string, grant: GrantRecord | null = GRANT, now = AT, id = opId()) => {
+    const db = d1Over(
+      stamped(
+        async (statements) => executeIn(storage, statements),
+        site,
+        under(grant ?? undefined, id),
+        now,
+      ),
+    )
+    try {
+      await db.prepare(query.replaceAll('?site', `'${site}'`)).run()
+      return 'ok'
+    } catch (error) {
+      return /hollware: [\w ]+/.exec(String(error))?.[0] ?? String(error)
+    }
+  }
+}
+
+const ITEM = `INSERT INTO changeset_items (id, site_id, changeset_id, entry_id, version, slug, slug_path, created_at, updated_at)
+  VALUES`
+
+const ENTRY = `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version, head_rev, created_at, updated_at)
+  VALUES`
+
+const REVISION = (id: string, entry: string, markdown: string) =>
+  `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document, comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id, created_at, updated_at)
+  VALUES ('${id}', ?site, '${entry}', '${markdown}', '{}', '{}', '0.7.0', '1', 1, '{}', 'token', 'usr_agent', '${AT}', '${AT}')`
+
+describe('the grant a change runs under, checked by its site store as the change commits', () => {
+  it('lets a grant write only entries of its collections, in any of their versions, under its paths a whole segment at a time', async () => {
+    const seen = await inStore('grant-entries', async (storage) => {
+      const write = writer(storage, 'grant-entries')
+      return {
+        inside: await write(
+          `${ENTRY} ('ent_1', ?site, 'guides', 'en', 'n', 'docs/n', 'draft', 1, 'rev_1', '${AT}', '${AT}')`,
+        ),
+        root: await write(
+          `${ENTRY} ('ent_2', ?site, 'guides', 'en', 'docs', 'docs', 'draft', 1, 'rev_2', '${AT}', '${AT}')`,
+        ),
+        version: await write(
+          `${ENTRY} ('ent_3', ?site, 'guides@v2', 'es', 'n', 'docs/n', 'draft', 1, 'rev_3', '${AT}', '${AT}')`,
+        ),
+        prefix: await write(
+          `${ENTRY} ('ent_4', ?site, 'guides', 'en', 'n', 'docsx/n', 'draft', 1, 'rev_4', '${AT}', '${AT}')`,
+        ),
+        collection: await write(
+          `${ENTRY} ('ent_5', ?site, 'blog', 'en', 'n', 'docs/n', 'draft', 1, 'rev_5', '${AT}', '${AT}')`,
+        ),
+        person: await write(
+          `${ENTRY} ('ent_6', ?site, 'blog', 'en', 'p', 'p', 'draft', 1, 'rev_6', '${AT}', '${AT}')`,
+          null,
+        ),
+        unbounded: await write(
+          `${ENTRY} ('ent_7', ?site, 'blog', 'en', 'q', 'q', 'draft', 1, 'rev_7', '${AT}', '${AT}')`,
+          { ...GRANT, id: 'agt_01M9PRVZEPNMS2XMNAQMBC5N61', collections: null, paths: null },
+        ),
+      }
+    })
+
+    expect(seen).toEqual({
+      inside: 'ok',
+      root: 'ok',
+      version: 'ok',
+      prefix: 'hollware: outside_grant',
+      collection: 'hollware: outside_grant',
+      person: 'ok',
+      unbounded: 'ok',
+    })
+  })
+
+  it('checks both ends of a move, the entry a revision is of and the restore of an entry from the trash', async () => {
+    const seen = await inStore('grant-moves', async (storage) => {
+      const write = writer(storage, 'grant-moves')
+      return {
+        within: await write(
+          "UPDATE entries SET slug = 'a2', slug_path = 'docs/a2' WHERE id = 'ent_in'",
+        ),
+        out: await write("UPDATE entries SET slug_path = 'other/a' WHERE id = 'ent_in'"),
+        into: await write("UPDATE entries SET slug_path = 'docs/b' WHERE id = 'ent_next'"),
+        restore: await write("UPDATE entries SET deleted_at = NULL WHERE id = 'ent_blog'"),
+        revision: await write(REVISION('rev_a', 'ent_in', '# A again')),
+        theirs: await write(REVISION('rev_c', 'ent_blog', '# C again')),
+        slugs: storage.sql
+          .exec("SELECT slug_path FROM entries WHERE id IN ('ent_in', 'ent_next') ORDER BY id")
+          .toArray(),
+      }
+    })
+
+    expect(seen).toEqual({
+      within: 'ok',
+      out: 'hollware: outside_grant',
+      into: 'hollware: outside_grant',
+      restore: 'hollware: outside_grant',
+      revision: 'ok',
+      theirs: 'hollware: outside_grant',
+      slugs: [{ slug_path: 'docs/a2' }, { slug_path: 'docsx/b' }],
+    })
+  })
+
+  it("keeps a grant to the items of its agent's ChangeSets, at both ends of a move, and away from the ChangeSets of others", async () => {
+    const seen = await inStore('grant-items', async (storage) => {
+      const write = writer(storage, 'grant-items')
+      return {
+        item: await write(
+          `${ITEM} ('chi_1', ?site, 'chs_mine', 'ent_e', 1, NULL, NULL, '${AT}', '${AT}')`,
+        ),
+        theirs: await write(
+          `${ITEM} ('chi_2', ?site, 'chs_theirs', 'ent_e', 1, NULL, NULL, '${AT}', '${AT}')`,
+        ),
+        movedOut: await write(
+          `${ITEM} ('chi_3', ?site, 'chs_mine', 'ent_f', 1, 'f', 'other/f', '${AT}', '${AT}')`,
+        ),
+        notTheirs: await write(
+          `${ITEM} ('chi_4', ?site, 'chs_mine', 'ent_blog', 1, NULL, NULL, '${AT}', '${AT}')`,
+        ),
+        moveWithin: await write(
+          "UPDATE changeset_items SET slug = 'a3', slug_path = 'docs/a3' WHERE id = 'chi_mine'",
+        ),
+        moveOut: await write(
+          "UPDATE changeset_items SET slug = 'x', slug_path = 'other/x' WHERE id = 'chi_mine'",
+        ),
+        moveBack: await write(
+          "UPDATE changeset_items SET slug = 'z', slug_path = 'docs/z' WHERE id = 'chi_away'",
+        ),
+        editTheirs: await write("UPDATE changeset_items SET version = 2 WHERE id = 'chi_theirs'"),
+        dropTheirs: await write("DELETE FROM changeset_items WHERE id = 'chi_theirs'"),
+        dropMine: await write("DELETE FROM changeset_items WHERE id = 'chi_mine'"),
+        abandonTheirs: await write(
+          `UPDATE changesets SET status = 'abandoned', abandoned_at = '${AT}' WHERE id = 'chs_empty'`,
+        ),
+        deleteTheirs: await write("DELETE FROM changesets WHERE id = 'chs_empty'"),
+        abandonMine: await write(
+          `UPDATE changesets SET status = 'abandoned', abandoned_at = '${AT}' WHERE id = 'chs_mine'`,
+        ),
+        review: await write(
+          `INSERT INTO review_items (id, site_id, review_id, entry_id, revision_id, action, active, created_at, updated_at)
+            VALUES ('rvi_1', ?site, 'rvw_a', 'ent_blog', 'rev_blog', 'publish', 0, '${AT}', '${AT}')`,
+        ),
+        reviewOwn: await write(
+          `INSERT INTO review_items (id, site_id, review_id, entry_id, revision_id, action, active, created_at, updated_at)
+            VALUES ('rvi_2', ?site, 'rvw_a', 'ent_in', 'rev_in', 'publish', 0, '${AT}', '${AT}')`,
+        ),
+      }
+    })
+
+    expect(seen).toEqual({
+      item: 'ok',
+      theirs: 'hollware: outside_grant',
+      movedOut: 'hollware: outside_grant',
+      notTheirs: 'hollware: outside_grant',
+      moveWithin: 'ok',
+      moveOut: 'hollware: outside_grant',
+      moveBack: 'hollware: outside_grant',
+      editTheirs: 'hollware: outside_grant',
+      dropTheirs: 'hollware: outside_grant',
+      dropMine: 'ok',
+      abandonTheirs: 'hollware: outside_grant',
+      deleteTheirs: 'hollware: outside_grant',
+      abandonMine: 'ok',
+      review: 'hollware: outside_grant',
+      reviewOwn: 'ok',
+    })
+  })
+
+  it('refuses every commit after a revocation or past the expiry, one of an operation that already wrote included', async () => {
+    const seen = await inStore('grant-fence', async (storage) => {
+      const write = writer(storage, 'grant-fence')
+      const running = opId()
+      const first = await write(REVISION('rev_1', 'ent_in', '# 1'), GRANT, AT, running)
+      storage.sql.exec(`UPDATE grants SET revoked_at = '${AT}' WHERE id = ?1`, GRANT.id)
+      const late = await write(REVISION('rev_2', 'ent_in', '# 2'), GRANT, AT, running)
+      const fresh = await write(REVISION('rev_3', 'ent_in', '# 3'))
+      const other = { ...GRANT, id: 'agt_01M9PRVZEPNMS2XMNAQMBC5N62' }
+      const before = await write(
+        REVISION('rev_4', 'ent_in', '# 4'),
+        other,
+        '2026-12-14T09:59:59.999Z',
+      )
+      const at = await write(REVISION('rev_5', 'ent_in', '# 5'), other, LATER)
+      return {
+        first,
+        late,
+        fresh,
+        before,
+        at,
+        revisions: storage.sql
+          .exec("SELECT id FROM revisions WHERE entry_id = 'ent_in' ORDER BY id")
+          .toArray(),
+      }
+    })
+
+    expect(seen).toEqual({
+      first: 'ok',
+      late: 'hollware: grant_revoked',
+      fresh: 'hollware: grant_revoked',
+      before: 'ok',
+      at: 'hollware: grant_expired',
+      revisions: [{ id: 'rev_1' }, { id: 'rev_4' }, { id: 'rev_in' }],
+    })
+  })
+
+  it('charges an operation once however many batches it writes, and each revision with the UTF-8 bytes of its Markdown', async () => {
+    const budget = { ...GRANT, budget: { operations: 2, revisions: 3, bytes: 12 } }
+    const seen = await inStore('grant-budget', async (storage) => {
+      const write = writer(storage, 'grant-budget')
+      const used = () =>
+        storage.sql
+          .exec(
+            'SELECT used_operations, used_revisions, used_bytes FROM grants WHERE id = ?1',
+            GRANT.id,
+          )
+          .one()
+      const once = opId()
+      const steps = [
+        await write(REVISION('rev_1', 'ent_in', 'ñandú'), budget, AT, once),
+        await write(REVISION('rev_2', 'ent_in', 'ab'), budget, AT, once),
+      ]
+      const afterOne = used()
+      const bytes = await write(REVISION('rev_3', 'ent_in', 'abcde'), budget)
+      const afterBytes = used()
+      const second = await write(REVISION('rev_4', 'ent_in', 'abc'), budget)
+      const third = await write("UPDATE entries SET version = 2 WHERE id = 'ent_in'", budget)
+      return { steps, afterOne, bytes, afterBytes, second, third, last: used() }
+    })
+
+    expect(seen).toEqual({
+      steps: ['ok', 'ok'],
+      afterOne: { used_operations: 1, used_revisions: 2, used_bytes: 9 },
+      bytes: 'hollware: over_budget bytes',
+      afterBytes: { used_operations: 1, used_revisions: 2, used_bytes: 9 },
+      second: 'ok',
+      third: 'hollware: over_budget operations',
+      last: { used_operations: 2, used_revisions: 3, used_bytes: 12 },
+    })
+  })
+})
+
+describe('the refusal a grant answers', () => {
+  it('names what the grant used, its limit and what is left', () => {
+    const refusal = refusalOf(
+      new Error('D1_ERROR: hollware: over_budget revisions'),
+      GRANT,
+      () => ({
+        used_operations: 4,
+        used_revisions: 8,
+        used_bytes: 100,
+        max_operations: null,
+        max_revisions: 10,
+        max_bytes: null,
+      }),
+    )
+
+    expect([refusal?.code, refusal?.message]).toEqual([
+      'over_budget',
+      'The grant agt_01M9PRVZEPNMS2XMNAQMBC5N60 used 8 of its 10 revisions: 2 left, and this change needs more.',
+    ])
+  })
+
+  it('answers a write outside the grant as insufficient_scope, and an ended grant as unauthorized', () => {
+    expect(
+      ['outside_grant', 'grant_revoked', 'grant_expired'].map(
+        (raised) => refusalOf(new Error(`hollware: ${raised}`))?.code,
+      ),
+    ).toEqual(['insufficient_scope', 'unauthorized', 'unauthorized'])
+  })
+})

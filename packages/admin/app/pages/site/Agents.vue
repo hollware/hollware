@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Page from '../../components/Page.vue'
+import AgentGrants from '../../components/AgentGrants.vue'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
 import { useClipboard } from '@vueuse/core'
@@ -502,6 +503,8 @@ function deliveryLine(delivery: AgentDeliveryRow): string {
           </div>
         </form>
       </section>
+
+      <AgentGrants :members="members" />
 
       <section class="space-y-2" aria-labelledby="agent-deliveries">
         <h2 id="agent-deliveries" class="text-sm font-semibold text-highlighted">

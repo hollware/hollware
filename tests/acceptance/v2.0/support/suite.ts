@@ -647,6 +647,12 @@ export function changesetSuite(): void {
           })
         )[0],
         (await call('delete_menu', { changeset: own, name: 'author', revision: 1 }))[0],
+        (
+          await call('revoke_grant', {
+            id: 'agt_01JZ0000000000000000000000',
+            idempotencyKey: 'an-author-revokes',
+          })
+        )[0],
         (await call('abandon_changeset', { id: own }))[0],
       )
       const granted: readonly string[] = withImplied(scopes)
@@ -684,6 +690,7 @@ export function changesetSuite(): void {
         'not_found',
         'recorded',
         'recorded',
+        'not_found',
         'abandoned',
       ])
       expect(await site.published({ bookkeeping: false })).toBe(before)

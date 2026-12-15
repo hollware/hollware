@@ -12,6 +12,7 @@ export const ERROR_STATUSES = {
   conflict: 409,
   archived: 409,
   limit_reached: 409,
+  over_budget: 403,
   rate_limited: 429,
   output_too_large: 422,
   timeout: 504,

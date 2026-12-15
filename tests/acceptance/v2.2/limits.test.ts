@@ -43,13 +43,13 @@ describe('AC-2.2-10: each hard limit answers limit_reached, and a site over one 
     await inSiteStore(server, SITE_KEY, [
       {
         query: `${COUNT(199)} INSERT INTO changesets (id, site_id, title, status, actor_kind, actor_user_id, created_at, updated_at)
-          SELECT 'chs_LIMIT' || i, ?1, 'Open', 'open', 'token', ?2, ?3, ?3 FROM n`,
+          SELECT printf('chs_01M9XGG2NCAWAR4TAY1ZC3%04d', i), ?1, 'Open', 'open', 'token', ?2, ?3, ?3 FROM n`,
         params: [SITE_KEY, actor[0]?.[0]?.['id'], AT],
       },
     ])
 
     const refused = await agent.call('create_changeset', { title: 'One too many' })
-    const closed = await agent.call('abandon_changeset', { id: 'chs_LIMIT1' })
+    const closed = await agent.call('abandon_changeset', { id: 'chs_01M9XGG2NCAWAR4TAY1ZC30001' })
     const made = await agent.call('create_changeset', { title: 'With room' })
 
     expect(refused).toMatchObject({
@@ -65,6 +65,13 @@ describe('AC-2.2-10: each hard limit answers limit_reached, and a site over one 
 
   it('keeps a ChangeSet at 1,000 entries', async () => {
     const agent = agentWith(server, owner)
+    await inSiteStore(server, SITE_KEY, [
+      {
+        query: `UPDATE changesets SET status = 'abandoned', abandoned_at = ?1
+          WHERE id LIKE 'chs_01M9XGG2NCAWAR4TAY1ZC3%' AND status = 'open'`,
+        params: [AT],
+      },
+    ])
     const opened = await agent.call('create_changeset', { title: 'Large' })
     const changeset = String(field(opened.output, 'changeset', 'id'))
     await inSiteStore(server, SITE_KEY, [
@@ -124,5 +131,31 @@ describe('AC-2.2-10: each hard limit answers limit_reached, and a site over one 
     })
     expect(tokens.slice(0, 50).map((answer) => answer.status)).toEqual(Array(50).fill(201))
     expect(tokens[50]).toMatchObject({ status: 409, body: { code: 'limit_reached' } })
+  })
+
+  it('keeps 100 grants active in a site, through the admin', async () => {
+    const admin = await signInToAdmin(server, 'owner')
+    const agents = field(await (await admin.call('/v1/admin/agents')).json(), 'agents')
+    const agent = field(Array.isArray(agents) ? agents[0] : null, 'id')
+    await inSiteStore(server, SITE_KEY, [
+      {
+        query: `${COUNT(99)} INSERT INTO grants (id, site_id, kind, agent_user_id, agent, scopes, expires_at, created_at, updated_at)
+          SELECT 'agt_LIMIT' || i, ?1, 'delegation', ?2, 'limit-agent', '[]', '2099-01-01T00:00:00.000Z', ?3, ?3 FROM n`,
+        params: [SITE_KEY, agent, new Date().toISOString()],
+      },
+    ])
+    const issue = async () => {
+      const response = await admin.call('/v1/admin/grants', { agent, intent: 'One more page' })
+      return { status: response.status, body: await response.json() }
+    }
+
+    const last = await issue()
+    const more = await issue()
+
+    expect(last.status).toBe(201)
+    expect(more).toMatchObject({
+      status: 409,
+      body: { code: 'limit_reached', message: 'A site holds at most 100 active grants.' },
+    })
   })
 })

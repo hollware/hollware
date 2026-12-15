@@ -97,6 +97,7 @@ describe('D1 schema and SiteStore schema', () => {
       'entry_embeddings',
       'entry_purges',
       'field_index',
+      'grants',
       'identities',
       'indexed_fields',
       'invitations',

@@ -35,6 +35,51 @@ async function siteWithStore() {
 }
 
 describe('the hard limits of a site, in the database that holds the rows', () => {
+  it('keeps 100 delegation grants active, past which none is issued, while expired, revoked and event grants are not counted', async () => {
+    const { owner, store, sql } = await siteWithStore()
+    const grant = (id: string, kind: 'event' | 'delegation' = 'delegation') => ({
+      id,
+      kind,
+      agentUserId: 'usr_agent',
+      agent: 'translator',
+      issuedBy: kind === 'event' ? null : owner.actor.userId,
+      intent: null,
+      scopes: ['entries:write'],
+      collections: null,
+      paths: null,
+      expiresAt: '2026-12-15T10:00:00.000Z',
+      budget: { operations: null, revisions: null, bytes: null },
+      issuedAt: AT,
+    })
+    await sql
+      .prepare(
+        `${COUNT(101)} INSERT INTO grants (id, site_id, kind, agent_user_id, agent, scopes, expires_at, revoked_at, created_at, updated_at)
+          SELECT 'agt_' || i, ?1, 'delegation', 'usr_agent', 'translator', '[]',
+            CASE WHEN i = 100 THEN ?2 ELSE '2026-12-15T10:00:00.000Z' END,
+            CASE WHEN i = 101 THEN ?2 ELSE NULL END, ?2, ?2 FROM n`,
+      )
+      .bind(owner.site, AT)
+      .run()
+
+    await store.recordGrant(owner.site, grant('agt_last'))
+    const more = await refusal(store.recordGrant(owner.site, grant('agt_more')))
+    await store.recordGrant(owner.site, grant('agt_event', 'event'))
+
+    expect(more).toEqual({
+      code: 'limit_reached',
+      message: 'A site holds at most 100 active grants.',
+      fix: 'Revoke a grant the site no longer needs, or wait for one to expire.',
+    })
+    expect(
+      await sql
+        .prepare(
+          "SELECT count(*) AS n FROM grants WHERE site_id = ?1 AND id IN ('agt_last', 'agt_more', 'agt_event')",
+        )
+        .bind(owner.site)
+        .first('n'),
+    ).toBe(2)
+  })
+
   it('keeps a ChangeSet at 1,000 entries, while an entry it holds is still written', async () => {
     const { owner, store, sql } = await siteWithStore()
     const changeset = await store.createChangeset(owner.site, { title: 'Big', actor: owner.actor })
