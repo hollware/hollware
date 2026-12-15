@@ -7,10 +7,12 @@ import {
   type Hollware,
   type HollwareOptions,
   type ListEntriesOptions,
+  type MenuOptions,
   type NavigationOptions,
   type PageAnswer,
   type PageEntry,
   type PageSection,
+  type SiteMenu,
 } from '@hollware/client'
 import {
   inject,
@@ -149,6 +151,17 @@ export function useHollwareNavigation(
   options: MaybeRefOrGetter<NavigationOptions> = {},
 ): HollwareState<CollectionNavigation> {
   return useRead((hollware) => hollware.getNavigation(toValue(collection), toValue(options)))
+}
+
+/**
+ * The menu `name` as a reader of the locale follows it, nested, each link to an entry at the path
+ * it has now. `data` is `undefined` for a menu the site has not.
+ */
+export function useHollwareMenu(
+  name: MaybeRefOrGetter<string>,
+  options: MaybeRefOrGetter<MenuOptions> = {},
+): HollwareState<SiteMenu> {
+  return useRead((hollware) => hollware.getMenu(toValue(name), toValue(options)))
 }
 
 /**

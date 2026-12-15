@@ -4,6 +4,8 @@ import { actorOf, personInTheLoop } from './actor.ts'
 import { itemsAnswer } from './changeset-items.ts'
 import { generationOf, reviewedOf } from './changesets.ts'
 import { notOpen } from './changeset-open.ts'
+import { brokenMenuLinks } from './menus.ts'
+import { menuChanges } from './promotion.ts'
 import type { OperationContext } from './types.ts'
 
 async function failingItem(
@@ -28,7 +30,7 @@ export async function requestChangesetReview(context: OperationContext, id: stri
     throw new HollwareError(
       'invalid_input',
       `The ChangeSet ${id} changes nothing yet, so there is nothing to review.`,
-      'Write in it with create_draft, update_draft, move_entry, unpublish, update_content_version or set_content_version_alias and its changeset, then ask again.',
+      'Write in it with create_draft, update_draft, move_entry, unpublish, update_content_version, set_content_version_alias or set_menu and its changeset, then ask again.',
     )
   }
   const waiting = generation.items.find((item) => item.port !== null)
@@ -37,6 +39,11 @@ export async function requestChangesetReview(context: OperationContext, id: stri
   }
   const failing = await failingItem(context, id, generation)
   if (failing !== null) return { outcome: 'blocked' as const, ...failing }
+  if (menuChanges(generation.definition).some(({ stale }) => stale)) {
+    return { outcome: 'conflict' as const }
+  }
+  const menuLinks = await brokenMenuLinks(context, id, generation.definition)
+  if (menuLinks.length > 0) return { outcome: 'blocked' as const, menuLinks }
   const asked = await context.store.requestChangesetReview(context.site.key, {
     changeset: id,
     generation: generation.changeset.generation,

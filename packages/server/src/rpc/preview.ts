@@ -145,6 +145,10 @@ export function createPreviewRpc(deps: RpcDeps, env: RpcEnv): HollwarePreviewRpc
       const { site, rpc } = reader(preview)
       return rpc.resolvePath(site, path)
     },
+    getMenu: async (preview, ...rest) => {
+      const { site, rpc } = reader(preview)
+      return rpc.getMenu(site, ...rest)
+    },
     describeSite: async (preview) => {
       const { site, rpc } = reader(preview)
       return rpc.describeSite(site)

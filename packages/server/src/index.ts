@@ -12,6 +12,7 @@ import type {
   OperationName,
   search,
   listRedirects,
+  MenuAnswer,
 } from '@hollware/core'
 import type { WorkerEntrypoint } from 'cloudflare:workers'
 import type * as z from 'zod'
@@ -173,6 +174,17 @@ export interface HollwareRpc {
    * the old place of it or of an ancestor) answers `redirect` with the path it has now.
    */
   resolvePath(site: string, path: string): Promise<ResolvedPath>
+  /**
+   * The menu `name` of the site as a reader of a locale (the site's default when absent) follows
+   * it, nested: an item whose page cannot be served there is left out, with the items below it.
+   * A link to an entry answers the path the entry has now, in the version it is pinned to, else in
+   * `contentVersion` when its collection has it, else in the stable one. `tags` purge it from a cache.
+   */
+  getMenu(
+    site: string,
+    name: string,
+    options?: { readonly contentVersion?: string; readonly locale?: string },
+  ): Promise<MenuAnswer>
   describeSite(site: string): Promise<Output<typeof describeSite>>
   /** The published entries that match `query`, best first: by its words, by meaning, or both. */
   search(
@@ -261,6 +273,11 @@ export interface HollwarePreviewRpc {
     options?: { readonly contentVersion?: string; readonly locale?: string },
   ): Promise<Navigation>
   resolvePath(preview: PreviewScope, path: string): Promise<ResolvedPath>
+  getMenu(
+    preview: PreviewScope,
+    name: string,
+    options?: { readonly contentVersion?: string; readonly locale?: string },
+  ): Promise<MenuAnswer>
   describeSite(preview: PreviewScope): Promise<Output<typeof describeSite>>
   search(
     preview: PreviewScope,

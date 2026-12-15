@@ -49,6 +49,7 @@ export const SITE: ResolvedSite = {
     maxBytes: 104857600,
   },
   families: new Map(),
+  menus: {},
 }
 
 const unused = (): never => {
@@ -68,6 +69,7 @@ export const STORE: ContentStore = {
   searchEntries: unused,
   alternatesOf: unused,
   linkedPages: unused,
+  menuTargets: unused,
   findSummaries: unused,
   referrers: unused,
   relatedOf: unused,
@@ -468,6 +470,7 @@ export const CANNED: Canned = {
         styleGuide: null,
         contracts: [],
         collections: [],
+        menus: [],
       },
     },
   },
@@ -1071,6 +1074,26 @@ export const CANNED: Canned = {
     conflict: { outcome: 'conflict' },
     taken: { outcome: 'taken' },
   },
+  set_menu: {
+    recorded: { outcome: 'recorded', revision: 1 },
+    unchanged: { outcome: 'unchanged', revision: 1 },
+    invalid: { outcome: 'invalid', problems: [] },
+    conflict: { outcome: 'conflict', currentRevision: 2 },
+  },
+  delete_menu: {
+    recorded: { outcome: 'recorded' },
+    not_found: { outcome: 'not_found' },
+    conflict: { outcome: 'conflict', currentRevision: 2 },
+  },
+  get_menu: {
+    ok: {
+      outcome: 'ok',
+      menu: { revision: 1, label: {}, items: [] },
+      resolved: [],
+      unresolved: [],
+    },
+    not_found: { outcome: 'not_found' },
+  },
 }
 
 export function cannedOutput(tool: OperationName, outcome: string): unknown {
@@ -1136,6 +1159,9 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     list_backups: {},
     create_changeset: { title: 'Summer campaign' },
     get_changeset: { id: CHANGESET_ID },
+    set_menu: { changeset: CHANGESET_ID, name: 'main', revision: 0, items: [] },
+    delete_menu: { changeset: CHANGESET_ID, name: 'main', revision: 1 },
+    get_menu: { name: 'main' },
     list_changesets: {},
     abandon_changeset: { id: CHANGESET_ID },
     rebase_changeset: { id: CHANGESET_ID },
@@ -1537,6 +1563,19 @@ export function fakeHandlers(
       overrides.restore_content_version ??
         (async () =>
           pick(CANNED.restore_content_version, outcomes.restore_content_version ?? 'restored')),
+    ),
+    set_menu: record(
+      'set_menu',
+      overrides.set_menu ?? (async () => pick(CANNED.set_menu, outcomes.set_menu ?? 'recorded')),
+    ),
+    delete_menu: record(
+      'delete_menu',
+      overrides.delete_menu ??
+        (async () => pick(CANNED.delete_menu, outcomes.delete_menu ?? 'recorded')),
+    ),
+    get_menu: record(
+      'get_menu',
+      overrides.get_menu ?? (async () => pick(CANNED.get_menu, outcomes.get_menu ?? 'ok')),
     ),
   }
   return { handlers, seen }

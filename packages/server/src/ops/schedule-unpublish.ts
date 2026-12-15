@@ -1,5 +1,6 @@
 import { actorOf } from './actor.ts'
 import { entrySummary } from './answers.ts'
+import { menusLinking } from './menu-read.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 import { blockingReferrers, unpublish } from './unpublish.ts'
 
@@ -40,10 +41,15 @@ export const scheduleUnpublish: OperationHandler<'schedule_unpublish'> = async (
           outcome: 'blocked',
           ...(now.entry === undefined ? {} : { entry: now.entry }),
           referrers: now.referrers ?? [],
+          ...(now.menus === undefined ? {} : { menus: now.menus }),
         }
       case 'not_found':
         return { outcome: 'not_found' }
     }
+  }
+  const menus = menusLinking(context.site, input.id)
+  if (menus.length > 0) {
+    return { outcome: 'blocked', entry: entrySummary(found), referrers: [], menus }
   }
   const referrers = await blockingReferrers(context, found.entry)
   if (referrers.length > 0) return { outcome: 'blocked', entry: entrySummary(found), referrers }

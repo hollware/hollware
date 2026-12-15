@@ -50,6 +50,7 @@ function fakes(redeem: () => Promise<unknown> = async () => ({})) {
     getTranslations: unused,
     getNavigation: unused,
     resolvePath: unused,
+    getMenu: unused,
     describeSite: unused,
     search: unused,
     listRedirects: unused,
@@ -64,6 +65,7 @@ function fakes(redeem: () => Promise<unknown> = async () => ({})) {
     getTranslations: unused,
     getNavigation: unused,
     resolvePath: unused,
+    getMenu: answer('getMenu'),
     describeSite: unused,
     search: unused,
     listRedirects: unused,
@@ -125,6 +127,19 @@ describe('forRequest', () => {
     const published = await hollware.forRequest(visitor(`${SITE}/`)).getEntry('blog', 'en', 'a')
 
     expect([previewed?.preview, published?.preview]).toEqual([true, false])
+  })
+
+  it('reads the menu of the candidate for a visitor whose cookie holds a session', async () => {
+    const { calls, reader, preview } = fakes()
+    const hollware = createHollware({ site: 's', reader, preview })
+
+    await hollware
+      .forRequest(visitor(`${SITE}/`, `__Host-hollware-changeset=${SESSION}`))
+      .getMenu('main', { locale: 'en' })
+
+    expect(calls).toEqual([
+      ['getMenu', { site: 's', session: SESSION, origin: SITE }, 'main', { locale: 'en' }],
+    ])
   })
 
   it('ignores a cookie that holds no session', async () => {
@@ -417,13 +432,17 @@ describe('createPreviewClient', () => {
         { code: 'invalid_preview', message: 'This preview is not valid.', fix: 'Ask again.' },
         { status: 400 },
       )
-    const { client } = over([refused(), refused()])
+    const { client } = over([refused(), refused(), refused()])
 
     const redeeming = await client.redeem('s', TICKET, SITE).catch((error: unknown) => error)
     const reading = await client
       .listEntries({ site: 's', session: SESSION, origin: SITE }, 'blog')
       .catch((error: unknown) => error)
 
-    expect([isPreviewRefusal(redeeming), isPreviewRefusal(reading)]).toEqual([true, true])
+    const menu = await client
+      .getMenu({ site: 's', session: SESSION, origin: SITE }, 'main')
+      .catch((error: unknown) => error)
+
+    expect([redeeming, reading, menu].map(isPreviewRefusal)).toEqual([true, true, true])
   })
 })

@@ -8,6 +8,7 @@ import {
   useHollwareContentVersions,
   useHollwareEntries,
   useHollwareEntry,
+  useHollwareMenu,
   useHollwareNavigation,
   useHollwareOutline,
   useHollwarePage,
@@ -119,6 +120,29 @@ function fakeReader(options: { missing?: string[]; failing?: string[] } = {}) {
             ],
           },
         ],
+      }
+    },
+    async getMenu(...args) {
+      calls.push(['menu', ...args])
+      const locale = args[2]?.locale ?? 'en'
+      await gate(`${args[1]}:${locale}`)
+      if (args[1] !== 'main') return { outcome: 'not_found' }
+      return {
+        outcome: 'ok',
+        name: args[1],
+        locale,
+        revision: 1,
+        label: null,
+        items: [
+          {
+            id: 'mni_01JAB3XQ8ZK4M6N2P5R7S9T0VA',
+            label: `Blog ${locale}`,
+            href: '/blog/',
+            external: false,
+            children: [],
+          },
+        ],
+        tags: ['site'],
       }
     },
     async describeSite() {
@@ -283,6 +307,28 @@ describe('useHollwareEntries', () => {
     await nextTick()
     await fake.release('list:docs')
     expect(state.data.value?.entries.map((item) => item.slug)).toEqual(['in-docs'])
+  })
+})
+
+describe('useHollwareMenu', () => {
+  it('reads a menu in the locale, again when it changes, and undefined for a menu the site has not', async () => {
+    const fake = fakeReader()
+    const options = ref({ locale: 'en' })
+    const state = inApp(appWith(fake.reader), () => useHollwareMenu('main', options))
+    const missing = inApp(appWith(fake.reader), () => useHollwareMenu('footer'))
+    await fake.release('main:en')
+    await fake.release('footer:en')
+
+    expect(fake.calls).toEqual([
+      ['menu', 'my-site', 'main', { locale: 'en' }],
+      ['menu', 'my-site', 'footer', {}],
+    ])
+    expect([state.data.value?.items[0]?.label, missing.data.value]).toEqual(['Blog en', undefined])
+
+    options.value = { locale: 'es' }
+    await nextTick()
+    await fake.release('main:es')
+    expect(state.data.value?.items[0]?.label).toBe('Blog es')
   })
 })
 

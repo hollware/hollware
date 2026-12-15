@@ -380,6 +380,84 @@
         }
       }
     },
+    "/v1/site/menus/{name}": {
+      "get": {
+        "operationId": "get_menu",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "locale",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "contentVersion",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "hollware-preview-session",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "hollware-preview-origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The menu as a reader of the locale follows it, nested, with the path of each page it links",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: the ETag of If-None-Match is current."
+          },
+          "401": {
+            "description": "No token, or one that is unknown, expired or revoked. The challenge names the protected resource metadata."
+          },
+          "403": {
+            "description": "The token lacks content:read."
+          },
+          "404": {
+            "description": "The site has no such menu"
+          }
+        }
+      }
+    },
     "/v1/{collection}": {
       "get": {
         "operationId": "list_entries",

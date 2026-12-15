@@ -23,11 +23,13 @@ const WRITER_TOOLS = [
   'create_changeset',
   'create_draft',
   'delete_entry',
+  'delete_menu',
   'delete_section',
   'describe_site',
   'get_asset',
   'get_changeset',
   'get_entry',
+  'get_menu',
   'get_operation',
   'get_release',
   'get_review',
@@ -55,6 +57,7 @@ const WRITER_TOOLS = [
   'restore_entry',
   'restore_revision',
   'search',
+  'set_menu',
   'update_asset',
   'update_draft',
   'update_fields',
@@ -124,6 +127,7 @@ const TOOLS = [
     annotations: DESTROY,
   },
   { name: 'delete_entry', title: 'Move an entry to the trash', annotations: DESTROY },
+  { name: 'delete_menu', title: 'Delete a menu', annotations: DESTROY },
   { name: 'delete_section', title: 'Delete a section', annotations: CHANGE },
   { name: 'delete_site', title: 'Put a site in the trash', annotations: DESTROY },
   { name: 'describe_site', title: 'Describe the site', annotations: READ },
@@ -141,6 +145,7 @@ const TOOLS = [
   { name: 'get_asset', title: 'Get an image', annotations: READ },
   { name: 'get_changeset', title: 'Read a ChangeSet', annotations: READ },
   { name: 'get_entry', title: 'Get an entry', annotations: READ },
+  { name: 'get_menu', title: 'Get a menu', annotations: READ },
   { name: 'get_operation', title: 'Read an operation', annotations: READ },
   { name: 'get_release', title: 'Read a release', annotations: READ },
   { name: 'get_review', title: 'Read a review', annotations: READ },
@@ -186,6 +191,7 @@ const TOOLS = [
     title: 'Point an alias at a version of the content',
     annotations: DESTROY,
   },
+  { name: 'set_menu', title: 'Set a menu', annotations: CHANGE },
   { name: 'unpublish', title: 'Unpublish an entry', annotations: DESTROY },
   { name: 'update_asset', title: 'Change the alt of an image', annotations: CHANGE },
   { name: 'update_content_version', title: 'Change a version of the content', annotations: CHANGE },
@@ -247,6 +253,9 @@ const OUTCOMES: Record<string, string[]> = {
     'recorded',
   ],
   restore_content_version: ['restored', 'unchanged', 'not_found', 'conflict', 'taken'],
+  set_menu: ['recorded', 'unchanged', 'invalid', 'conflict'],
+  delete_menu: ['recorded', 'not_found', 'conflict'],
+  get_menu: ['ok', 'not_found'],
   get_analytics: ['connected', 'not_connected'],
   create_draft: ['saved', 'refused', 'in_trash'],
   create_site: ['created', 'taken', 'invalid'],
@@ -421,6 +430,7 @@ describe('tools/list', () => {
       'entry',
       'children',
       'referrers',
+      'menus',
     ])
     const publishTool = tools.find((tool) => tool.name === 'publish')
     expect(publishTool?.inputSchema.required).toEqual(['id', 'version'])
@@ -489,7 +499,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(68)
+      expect(whole).toHaveLength(71)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -543,9 +553,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(136)
+    expect(converters).toHaveLength(142)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 136 }, () => 1),
+      Array.from({ length: 142 }, () => 1),
     )
   })
 })
@@ -568,6 +578,7 @@ describe('the tool table', () => {
       'create_site',
       'delete_content_version',
       'delete_entry',
+      'delete_menu',
       'delete_section',
       'delete_site',
       'describe_site',
@@ -577,6 +588,7 @@ describe('the tool table', () => {
       'get_asset',
       'get_changeset',
       'get_entry',
+      'get_menu',
       'get_operation',
       'get_release',
       'get_review',
@@ -614,6 +626,7 @@ describe('the tool table', () => {
       'search',
       'set_collection',
       'set_content_version_alias',
+      'set_menu',
       'unpublish',
       'update_asset',
       'update_content_version',

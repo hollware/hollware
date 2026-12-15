@@ -62,6 +62,7 @@ export function changesetPreviewOf(event: H3Event): HollwareReader | undefined {
     getTranslations: (...args) => reader.getTranslations(...args).catch(refused),
     getNavigation: (...args) => reader.getNavigation(...args).catch(refused),
     resolvePath: (...args) => reader.resolvePath(...args).catch(refused),
+    getMenu: (...args) => reader.getMenu(...args).catch(refused),
     describeSite: (...args) => reader.describeSite(...args).catch(refused),
     search: (...args) => reader.search(...args).catch(refused),
     listRedirects: (...args) => reader.listRedirects(...args).catch(refused),

@@ -135,6 +135,9 @@ const OUTPUT_TOO_LARGE_FIX = {
     'The operation ran and the version may have gone back: read its entries before you repeat it, or repeat it with the same idempotencyKey.',
   set_content_version_alias:
     'Too many problems for one answer: fix the first ones and point the alias again.',
+  set_menu: 'Too many problems for one answer: fix the first ones and set the menu again.',
+  delete_menu: 'Nothing to ask for less of: the answer is an outcome. Try again.',
+  get_menu: 'The menu does not fit in one answer: read it in another locale, or keep fewer items.',
   set_collection:
     'Too many problems for one answer: fix the first ones and send the collection again.',
   update_site:

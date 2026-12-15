@@ -113,6 +113,7 @@ describe('contentVersion over HTTP', () => {
     )
 
     expect(taking).toEqual([
+      'get_menu',
       'list_redirects',
       'search',
       'list_entries',

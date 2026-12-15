@@ -71,6 +71,7 @@ function readerOf(c: Context<GatewayEnv>, options: ReadApiOptions): HollwareRpc 
     getTranslations: (site, ...rest) => preview.getTranslations(scope(site), ...rest),
     getNavigation: (site, ...rest) => preview.getNavigation(scope(site), ...rest),
     resolvePath: (site, path) => preview.resolvePath(scope(site), path),
+    getMenu: (site, ...rest) => preview.getMenu(scope(site), ...rest),
     describeSite: (site) => preview.describeSite(scope(site)),
     search: (site, ...rest) => preview.search(scope(site), ...rest),
     listRedirects: (site, ...rest) => preview.listRedirects(scope(site), ...rest),
@@ -247,6 +248,19 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
     }),
   )
   app.get(
+    '/v1/site/menus/:name',
+    readRoute<'/v1/site/menus/:name'>(async (c) => {
+      const locale = c.req.query('locale')
+      return answer(
+        c,
+        await readerOf(c, options).getMenu(c.get('site'), c.req.param('name'), {
+          ...versionOf(c),
+          ...(locale === undefined ? {} : { locale }),
+        }),
+      )
+    }),
+  )
+  app.get(
     '/v1/:collection',
     readRoute<'/v1/:collection'>(async (c) => {
       const query = c.req.query()
@@ -400,6 +414,24 @@ export function openApiDocument(): object {
           operationId: 'describe_site',
           parameters: session,
           responses: { '200': ok('The site'), ...common },
+        },
+      },
+      '/v1/site/menus/{name}': {
+        get: {
+          operationId: 'get_menu',
+          parameters: [
+            param('name', 'path', true),
+            param('locale', 'query', false),
+            param('contentVersion', 'query', false),
+            ...session,
+          ],
+          responses: {
+            '200': ok(
+              'The menu as a reader of the locale follows it, nested, with the path of each page it links',
+            ),
+            '404': { description: 'The site has no such menu' },
+            ...common,
+          },
         },
       },
       '/v1/preview/redeem': {

@@ -96,6 +96,7 @@ export function describeResolvedSite(
       collections: [...site.collections.values()].map((collection) =>
         describeCollection(collection),
       ),
+      menus: Object.keys(site.menus),
     })
     bySite.set(builtIn, description)
   }

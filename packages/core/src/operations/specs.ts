@@ -48,6 +48,8 @@ import {
   search,
 } from './reads.ts'
 import { defineOperation } from './types.ts'
+import { menuName } from '../menus.ts'
+import { MENU_LIMITS, menuItemId, menuLabel, storedMenuItem } from '../menus/stored.ts'
 
 export { describeSite, getEntry, getTranslations, listEntries, listRedirects, search }
 
@@ -303,11 +305,18 @@ export const publish = defineOperation({
   },
 })
 
+const linkingMenus = z
+  .array(z.object({ name: menuName, item: menuItemId }))
+  .optional()
+  .describe(
+    'With blocked: the items of the menus the site has that link to the entry. Set those menus without the link with set_menu in a ChangeSet, and put it live, first.',
+  )
+
 export const unpublish = defineOperation({
   name: 'unpublish',
   title: 'Unpublish an entry',
   description:
-    'Takes an entry off the public site and keeps it, with its revisions, as a draft. An entry that is not published stays as it is. When published entries link to it or name it in a reference, their contracts run again as if it were gone: an error answers blocked and a warning needs_acknowledgement, with them in referrers; unpublish again with the warnings in acknowledgeWarnings.',
+    'Takes an entry off the public site and keeps it, with its revisions, as a draft. An entry that is not published stays as it is. When published entries link to it or name it in a reference, their contracts run again as if it were gone: an error answers blocked and a warning needs_acknowledgement, with them in referrers; unpublish again with the warnings in acknowledgeWarnings. An entry a menu of the site links to stays published: blocked, with those items in menus.',
   input: z.strictObject({
     idempotencyKey,
     id: entryId,
@@ -336,6 +345,7 @@ export const unpublish = defineOperation({
       .optional()
       .describe('With has_children, its published children: unpublish them first.'),
     referrers: referrers.optional(),
+    menus: linkingMenus,
   }),
   scopes: ['content:publish'],
   effect: 'destructive',
@@ -436,7 +446,7 @@ export const scheduleUnpublish = defineOperation({
   name: 'schedule_unpublish',
   title: 'Unpublish an entry at a time',
   description:
-    'Takes a published entry off the site at a time, as an ISO 8601 date and time: for an offer, an event or a notice that ends. It stays published until then, and the cron unpublishes it within a minute of the time, in your name, if you may still publish. A time that has passed unpublishes it now; an entry with published children answers has_children and stays published. When published entries link to it or name it in a reference, their contracts run again as if it were gone, now and at its time: an error answers blocked, with them in referrers, and keeps it published; a warning is accepted. Scheduling again moves the time; unpublishAt null cancels it. get_entry says when, as unpublishAt.',
+    'Takes a published entry off the site at a time, as an ISO 8601 date and time: for an offer, an event or a notice that ends. It stays published until then, and the cron unpublishes it within a minute of the time, in your name, if you may still publish. A time that has passed unpublishes it now; an entry with published children answers has_children and stays published. When published entries link to it or name it in a reference, their contracts run again as if it were gone, now and at its time: an error answers blocked, with them in referrers, and keeps it published; a warning is accepted. An entry a menu of the site links to answers blocked too, with those items in menus. Scheduling again moves the time; unpublishAt null cancels it. get_entry says when, as unpublishAt.',
   input: z.strictObject({
     idempotencyKey,
     id: entryId,
@@ -462,6 +472,7 @@ export const scheduleUnpublish = defineOperation({
       .optional()
       .describe('With has_children, its published children: unpublish them first.'),
     referrers: referrers.optional(),
+    menus: linkingMenus,
     unpublishAt: z.string().nullable().optional().describe('With scheduled: the time, in UTC.'),
   }),
   scopes: ['content:publish'],
@@ -676,11 +687,17 @@ export const approveReview = defineOperation({
   },
 })
 
+const menuLinks = z
+  .array(z.object({ menu: menuName, item: menuItemId, entry: entryId }))
+  .describe(
+    'With blocked: the items of the menus the site would have that link to an entry the ChangeSet does not publish. Set those menus again, or keep the entry published.',
+  )
+
 export const requestReview = defineOperation({
   name: 'request_review',
   title: 'Ask for a review',
   description:
-    'Asks a person who may publish to review the latest revision of an entry, after the same checks publish makes, if the entry is still at the version you read. With group and unpublish, one review holds every change, which the reviewer approves as one step. With changeset instead of id and version, it asks for the review of a ChangeSet at its generation. It never publishes, whatever your scopes: the answer is pending_review, or why not (blocked by the contracts, warnings to acknowledge, a conflict, a port of the ChangeSet that waits for resolve_item). A new revision of any of its entries cancels the request.',
+    'Asks a person who may publish to review the latest revision of an entry, after the same checks publish makes, if the entry is still at the version you read. With group and unpublish, one review holds every change, which the reviewer approves as one step. With changeset instead of id and version, it asks for the review of a ChangeSet at its generation. It never publishes, whatever your scopes: the answer is pending_review, or why not (blocked by the contracts or by a menu that would link to an entry the ChangeSet does not publish, warnings to acknowledge, a conflict, such as a menu of the ChangeSet that moved since, a port of the ChangeSet that waits for resolve_item). A new revision of any of its entries cancels the request.',
   input: z.strictObject({
     idempotencyKey,
     id: entryId.optional(),
@@ -729,6 +746,7 @@ export const requestReview = defineOperation({
       .describe(
         'The entry that kept the review from being asked: blocked, stale, missing, not published, in another pending review, with a warning to acknowledge, or with a port that waits (unresolved).',
       ),
+    menuLinks: menuLinks.optional(),
   }),
   scopes: ['content:write'],
   effect: 'write',
@@ -1863,6 +1881,18 @@ export const getChangeset = defineOperation({
       .describe(
         'With ok: a page of the entries it changes, the latest change first; with item, that entry alone, or none when the ChangeSet does not change it.',
       ),
+    menus: z
+      .array(
+        z.object({
+          name: z.string(),
+          change: z.enum(['created', 'changed', 'deleted']),
+          revision: z.number().int().nullable().describe('The revision it holds; null deleted.'),
+          liveRevision: z.number().int().nullable().describe('The revision live; null if none.'),
+          stale: z.boolean().describe('true when the live menu moved since: set it again.'),
+        }),
+      )
+      .optional()
+      .describe('With ok: the menus it changes.'),
     versions: z
       .array(versionChange)
       .optional()
@@ -1934,7 +1964,7 @@ export const activateChangeset = defineOperation({
   name: 'activate_changeset',
   title: 'Activate a ChangeSet',
   description:
-    'Puts an approved ChangeSet live, whole, in one step: its entries are published, moved or taken off the site as it has them, the versions of the content it changes change with them, and the site publishes a new release. Give the generation get_changeset gave and the approval was made at. Only a person signed in to the admin activates. It answers not_approved without a valid approval, void once the ChangeSet or what the site publishes moved since the approval, blocked when a contract fails now, taken when a slug it creates is held by now, unresolved while a change port_change carried waits for resolve_item, and conflict when the site or its definition changed while it was written: nothing of it is written then.',
+    'Puts an approved ChangeSet live, whole, in one step: its entries are published, moved or taken off the site as it has them, the versions of the content it changes change with them, and the site publishes a new release. Give the generation get_changeset gave and the approval was made at. Only a person signed in to the admin activates. It answers not_approved without a valid approval, void once the ChangeSet or what the site publishes moved since the approval, blocked when a contract fails now or a menu would link to an entry it does not publish (menuLinks), taken when a slug it creates is held by now, unresolved while a change port_change carried waits for resolve_item, and conflict when a menu it sets moved since, or the site or its definition changed while it was written: nothing of it is written then.',
   input: z.strictObject({
     id: changesetId,
     generation: z
@@ -1997,6 +2027,7 @@ export const activateChangeset = defineOperation({
         'With blocked: the entry whose contracts fail; with unresolved, one with a port that waits.',
       ),
     verdict: verdict.optional().describe('With blocked: the verdict of its contracts.'),
+    menuLinks: menuLinks.optional(),
   }),
   scopes: ['content:publish'],
   effect: 'write',
@@ -2606,6 +2637,133 @@ export const listOperations = defineOperation({
   outcomes: { ok: { isError: false } },
 })
 
+const menuRevision = z
+  .number()
+  .int()
+  .min(0)
+  .describe('The revision of the menu you read with get_menu; 0 for a new menu.')
+
+const menuChange = z.object({
+  receipt: operationReceipt,
+  outcome: z.enum(['recorded', 'unchanged', 'invalid', 'conflict']),
+  revision: z.number().int().optional().describe('The revision the ChangeSet holds now.'),
+  currentRevision: z.number().int().optional().describe('With conflict: the revision to read.'),
+  problems: z.array(problem).optional().describe('With invalid: every problem, with its fix.'),
+})
+
+export const setMenu = defineOperation({
+  name: 'set_menu',
+  title: 'Set a menu',
+  description:
+    'Sets the menu name in an open ChangeSet, to go live with it: a flat list of items, each at a depth at most one below the item before it, with a label per locale and a link to an entry, a path or a URL, or none for a heading. Keep the id of each item you read; a new item has none. Answers recorded with the revision, or conflict when the menu moved since revision.',
+  input: z.strictObject({
+    idempotencyKey,
+    changeset: changesetId,
+    name: menuName,
+    revision: menuRevision,
+    label: menuLabel.optional(),
+    items: z
+      .array(
+        z.strictObject({
+          id: menuItemId.optional(),
+          depth: z.number().int().min(0).max(MENU_LIMITS.depth),
+          label: menuLabel.optional().describe('Needed in the default locale but for an entry.'),
+          link: z
+            .union([
+              z.strictObject({
+                entry: entryId,
+                contentVersion: z.string().min(1).optional().describe('Pins a version.'),
+              }),
+              z.strictObject({ path: z.string().describe('A path of the site, such as /about/.') }),
+              z.strictObject({ url: z.string().describe('An http, https or mailto URL.') }),
+            ])
+            .nullable()
+            .default(null),
+        }),
+      )
+      .max(MENU_LIMITS.items),
+  }),
+  output: menuChange,
+  scopes: ['content:write'],
+  effect: 'write',
+  outcomes: {
+    recorded: { isError: false },
+    unchanged: { isError: false },
+    invalid: { isError: true },
+    conflict: { isError: true },
+  },
+})
+
+export const deleteMenu = defineOperation({
+  name: 'delete_menu',
+  title: 'Delete a menu',
+  description:
+    'Deletes the menu name in an open ChangeSet, to go live with it. Answers recorded, not_found, or conflict when the menu moved since revision.',
+  input: z.strictObject({
+    idempotencyKey,
+    changeset: changesetId,
+    name: menuName,
+    revision: menuRevision,
+  }),
+  output: menuChange.extend({ outcome: z.enum(['recorded', 'not_found', 'conflict']) }),
+  scopes: ['content:write'],
+  effect: 'destructive',
+  outcomes: {
+    recorded: { isError: false },
+    not_found: { isError: true },
+    conflict: { isError: true },
+  },
+})
+
+export const getMenu = defineOperation({
+  name: 'get_menu',
+  title: 'Get a menu',
+  description:
+    'Gets the menu name as stored, to change it with set_menu, and resolved for a locale (the default one when not given): each item a reader follows, with its href, and the ids of the items left out, with why. With changeset, as that ChangeSet has it.',
+  input: z.strictObject({
+    name: menuName,
+    changeset: changesetId.optional(),
+    locale: locale.optional(),
+    contentVersion,
+  }),
+  output: z.object({
+    outcome: z.enum(['ok', 'not_found']),
+    menu: z
+      .object({
+        revision: z.number().int(),
+        label: menuLabel,
+        items: z.array(storedMenuItem),
+      })
+      .optional(),
+    resolved: z
+      .array(
+        z.object({
+          id: z.string(),
+          depth: z.number().int(),
+          label: z.string(),
+          href: z.string().nullable(),
+          external: z.boolean(),
+          entry: z
+            .object({
+              id: z.string(),
+              collection: z.string(),
+              contentVersion: z.string().optional(),
+              locale: z.string(),
+              slugPath: z.string(),
+            })
+            .optional(),
+        }),
+      )
+      .optional(),
+    unresolved: z
+      .array(z.object({ id: z.string(), reason: z.enum(['missing', 'version', 'route']) }))
+      .optional(),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false }, not_found: { isError: true } },
+})
+
 /** Every operation, sorted by name: the order of `tools/list`. */
 export const OPERATIONS = [
   abandonChangeset,
@@ -2621,6 +2779,7 @@ export const OPERATIONS = [
   createSite,
   deleteContentVersion,
   deleteEntry,
+  deleteMenu,
   deleteSection,
   deleteSite,
   describeSite,
@@ -2630,6 +2789,7 @@ export const OPERATIONS = [
   getAsset,
   getChangeset,
   getEntry,
+  getMenu,
   getOperation,
   getRelease,
   getReview,
@@ -2667,6 +2827,7 @@ export const OPERATIONS = [
   search,
   setCollection,
   setContentVersionAlias,
+  setMenu,
   unpublish,
   updateAsset,
   updateContentVersion,

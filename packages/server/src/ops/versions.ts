@@ -26,6 +26,7 @@ const OPAQUE: ReadonlySet<string> = new Set([
   'schema',
   'definition',
   'params',
+  'menu',
 ])
 
 function isRecord(value: unknown): value is Record<string, unknown> {

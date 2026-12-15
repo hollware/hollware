@@ -1388,6 +1388,66 @@ test('the owner reviews a ChangeSet an agent wrote, approves it with their passk
   }
 })
 
+test('the owner nests a menu in a new ChangeSet, and finds it in the ChangeSet', async () => {
+  await owner.goto('/admin/settings/site/menus')
+  await expect(owner.getByRole('heading', { name: 'Menus', level: 1 })).toBeVisible()
+  await expect(owner.getByText('The site has no menu yet: name one to create it.')).toBeVisible()
+  await owner.getByRole('textbox', { name: 'Name of a new menu' }).fill('footer')
+  await owner.getByRole('button', { name: 'New menu' }).click()
+  const editor = owner.getByRole('region', { name: 'The menu footer' })
+  await expect(editor.getByText('It has no item yet.')).toBeVisible()
+
+  await editor.getByRole('button', { name: 'Add an item' }).click()
+  const first = editor.getByRole('listitem', { name: /^Item 1:/ })
+  await expect(first.getByText('Give it a label in es, the default locale.')).toBeVisible()
+  await first.getByRole('textbox', { name: 'Label in es' }).fill('Ayuda')
+  await first.getByRole('textbox', { name: 'Label in en' }).fill('Help')
+  await expect(first.getByText('Give it a label in es, the default locale.')).toHaveCount(0)
+
+  await editor.getByRole('button', { name: 'Add an item' }).click()
+  const second = editor.getByRole('listitem', { name: /^Item 2:/ })
+  await second.getByRole('textbox', { name: 'Label in es' }).fill('Acerca')
+  await second.getByRole('combobox', { name: 'Link' }).click()
+  await owner.getByRole('option', { name: 'A path' }).click()
+  await second.getByRole('textbox', { name: 'Path' }).fill('/acerca/')
+  await expect(
+    second.getByRole('button', { name: 'Outdent, with the items below it' }),
+  ).toBeDisabled()
+  await second.getByRole('button', { name: 'Indent, with the items below it' }).focus()
+  await owner.keyboard.press('Enter')
+  await expect(
+    second.getByRole('button', { name: 'Outdent, with the items below it' }),
+  ).toBeEnabled()
+  await expectAccessible(owner)
+  await shot(owner, 'menus')
+
+  await expect(editor.getByRole('combobox', { name: 'ChangeSet' })).toHaveText('A new ChangeSet')
+  await editor.getByRole('button', { name: 'Save to ChangeSet' }).click()
+  await expect(
+    owner.getByText('Saved to the ChangeSet. It goes live with it.').first(),
+  ).toBeVisible()
+  await expect(owner).toHaveURL(/changeset=chs_/)
+  const id = new URL(owner.url()).searchParams.get('changeset') ?? ''
+  await expect(editor.getByRole('combobox', { name: 'ChangeSet' })).toHaveText('The menu footer')
+  await expect(editor.getByRole('listitem', { name: 'Item 2: Acerca' })).toHaveAttribute(
+    'style',
+    /margin-inline-start: 1\.5rem/,
+  )
+
+  await owner.goto(`/admin/changesets?id=${id}`)
+  const changeset = owner.getByRole('article', { name: 'The ChangeSet' })
+  await expect(changeset.getByRole('heading', { name: 'The menu footer', level: 2 })).toBeVisible()
+  const menus = changeset.getByRole('region', { name: 'Menus' })
+  await expect(menus.getByText('The menu footer: new, at revision 1')).toBeVisible()
+  await expectAccessible(owner)
+  await menus.getByRole('link', { name: 'Edit the menu footer' }).click()
+  await expect(owner.getByRole('listitem', { name: 'Item 1: Ayuda' })).toBeVisible()
+  await expect(owner.getByRole('listitem', { name: 'Item 2: Acerca' })).toBeVisible()
+  await owner.goto(`/admin/changesets?id=${id}`)
+  await changeset.getByRole('button', { name: 'Abandon' }).click()
+  await expect(owner.getByText('Abandoned: nothing of it reaches the site').first()).toBeVisible()
+})
+
 test('the owner settles a ChangeSet behind the site part by part, reviews what changed since the approval and puts it live', async () => {
   const words = (about: string, said: string) =>
     post('Behind the site', 'behind-the-site')

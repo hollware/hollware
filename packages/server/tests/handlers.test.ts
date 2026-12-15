@@ -64,6 +64,9 @@ const handlers: Handlers = {
   set_content_version_alias: notYet,
   delete_content_version: notYet,
   restore_content_version: notYet,
+  set_menu: notYet,
+  delete_menu: notYet,
+  get_menu: notYet,
   unpublish: notYet,
   update_draft: notYet,
   update_section: notYet,
@@ -99,6 +102,7 @@ describe('the handler table', () => {
           styleGuide: context.site.styleGuide,
           contracts: [],
           collections: [],
+          menus: [],
         },
       }
     }

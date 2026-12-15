@@ -14,6 +14,7 @@ const { tagsOf } = await import('../src/runtime/tags.ts')
 const routes = {
   entry: (await import('../src/runtime/server/routes/entry.ts')).default,
   entries: (await import('../src/runtime/server/routes/entries.ts')).default,
+  menu: (await import('../src/runtime/server/routes/menu.ts')).default,
   navigation: (await import('../src/runtime/server/routes/navigation.ts')).default,
   page: (await import('../src/runtime/server/routes/page.ts')).default,
   translations: (await import('../src/runtime/server/routes/translations.ts')).default,
@@ -68,6 +69,19 @@ class Binding {
       contentVersion: '2.x',
       locale: 'en',
       groups: [],
+    })
+  }
+
+  getMenu(...args: unknown[]) {
+    this.calls.push(['menu', ...args])
+    return Promise.resolve({
+      outcome: 'ok',
+      name: 'main',
+      locale: 'es',
+      revision: 1,
+      label: null,
+      items: [],
+      tags: ['site', 'entry:ent_1'],
     })
   }
 
@@ -131,6 +145,21 @@ describe('a version of the content', () => {
       ['group:docs:g1:1.x'],
       ['list:docs:en:2.x'],
     ])
+  })
+
+  it('is read by the route of a menu, in the locale asked, which tags the page with its answer', async () => {
+    const binding = new Binding()
+    const event = eventAt('/_hollware/menu/main?contentVersion=2.x&locale=es', binding, {
+      name: 'main',
+    })
+
+    const read = await routes.menu(event)
+
+    expect(binding.calls).toEqual([
+      ['menu', 'site', 'main', { contentVersion: '2.x', locale: 'es' }],
+    ])
+    expect(read).toMatchObject({ outcome: 'ok', name: 'main', locale: 'es' })
+    expect(tagsOf(event)).toEqual(['site', 'entry:ent_1'])
   })
 
   it('reaches a page with the entry, its version, the other versions and its indexing', async () => {

@@ -76,6 +76,14 @@ export function groupTags(
   return [groupTag(collection, group, servedVersion(entries, contentVersion)), ...idsOf(entries)]
 }
 
+export function menuTags(
+  answer:
+    | { readonly outcome: 'ok'; readonly tags: readonly string[] }
+    | { readonly outcome: string },
+): string[] {
+  return 'tags' in answer ? [...answer.tags] : [SITE_TAG]
+}
+
 export function siteTags(): string[] {
   return [SITE_TAG]
 }

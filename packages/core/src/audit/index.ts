@@ -36,6 +36,8 @@ export const OPERATION_AUDIT_ACTIONS = [
   'set_content_version_alias',
   'delete_content_version',
   'restore_content_version',
+  'set_menu',
+  'delete_menu',
   'create_site',
   'delete_site',
   'restore_site',

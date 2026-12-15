@@ -4,6 +4,7 @@ import {
   type ContentVersionOption,
   type HollwareReader,
   type NavigationGroup,
+  type SiteMenu,
 } from './index.ts'
 import {
   candidateReader,
@@ -292,6 +293,11 @@ export interface CollectionNavigation {
   readonly groups: readonly NavigationGroup[]
 }
 
+/** What a menu is read in: the locale, the site's default when not set, and the version of the content. */
+export interface MenuOptions extends ContentVersionOption {
+  readonly locale?: string
+}
+
 /** What `describeSite` answers: the site's locales, collections and their rules. */
 export type SiteDescription = Awaited<ReturnType<HollwareReader['describeSite']>>['site']
 
@@ -333,6 +339,12 @@ export interface Hollware {
    * group field, then the order field, then the title. At most 1,000 of them.
    */
   getNavigation(collection: string, options?: NavigationOptions): Promise<CollectionNavigation>
+  /**
+   * The menu `name` as a reader of the locale follows it, nested, each link to an entry at the
+   * path the entry has now; `undefined` when the site has no such menu (in a preview, when the
+   * ChangeSet does not set it). Its `tags` purge it from a cache.
+   */
+  getMenu(name: string, options?: MenuOptions): Promise<SiteMenu | undefined>
   /** The published entries that match a query, best first: full text, by meaning, or both. */
   search(query: string, options?: SearchOptions): Promise<SearchPage>
   /** The site: its locales, its collections, their routes and their schemas. */
@@ -527,6 +539,10 @@ function hollwareOf(options: HollwareOptions, candidate: boolean): Hollware {
         locale: answer.locale,
         groups: answer.groups,
       }
+    },
+    async getMenu(name, menuOptions = {}) {
+      const answer = await readerOf(options).getMenu(site, name, menuOptions)
+      return answer.outcome === 'ok' ? answer : undefined
     },
     async search(query, searchOptions = {}) {
       const answer = await readerOf(options).search(site, query, searchOptions)

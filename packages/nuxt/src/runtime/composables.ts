@@ -1,7 +1,15 @@
-import type { ContentVersionAlternate, HollwareReader } from '@hollware/client'
+import type { ContentVersionAlternate, HollwareReader, SiteMenu } from '@hollware/client'
 import { appendResponseHeader, getResponseHeader, type H3Event } from 'h3'
 import { useFetch, useRequestEvent } from 'nuxt/app'
-import { entryTags, groupTags, listTags, navigationTags, recordTags, siteTags } from './tags.ts'
+import {
+  entryTags,
+  groupTags,
+  listTags,
+  menuTags,
+  navigationTags,
+  recordTags,
+  siteTags,
+} from './tags.ts'
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { entryQuery, type EntryReadOptions } from './entry-options.ts'
 import type { PageEntry, PageSection } from './types.ts'
@@ -145,6 +153,23 @@ export function useHollwareNavigation(
     ...fetching,
     transform: (answer) => {
       recordTags(event, navigationTags(toValue(collection), answer.locale, answer.contentVersion))
+      return answer
+    },
+  })
+}
+
+export function useHollwareMenu(
+  name: MaybeRefOrGetter<string>,
+  options: MaybeRefOrGetter<{ contentVersion?: string; locale?: string }> = {},
+  fetching: HollwareFetching = {},
+) {
+  const path = computed(() => `/_hollware/menu/${encodeURIComponent(toValue(name))}`)
+  const event = pageRequest()
+  return useFetch<SiteMenu>(path, {
+    query: computed(() => toValue(options)),
+    ...fetching,
+    transform: (answer) => {
+      recordTags(event, menuTags(answer))
       return answer
     },
   })

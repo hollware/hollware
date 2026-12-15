@@ -102,6 +102,19 @@ function fakeReader(missing: readonly string[] = []) {
       if (args[1] === '/help/hello/') return { outcome: 'redirect', ...where }
       return { outcome: 'not_found' }
     },
+    async getMenu(...args) {
+      calls.push(['menu', ...args])
+      if (args[1] !== 'main') return { outcome: 'not_found' }
+      return {
+        outcome: 'ok',
+        name: 'main',
+        locale: args[2]?.locale ?? 'en',
+        revision: 2,
+        label: 'Main',
+        items: [],
+        tags: ['site'],
+      }
+    },
     async describeSite(...args) {
       calls.push(['describe', ...args])
       return { outcome: 'ok', site: SITE }
@@ -343,6 +356,31 @@ describe('createHollware', () => {
         },
       ],
     })
+  })
+
+  it('reads a menu in a locale, and undefined for a menu the site has not', async () => {
+    const { reader, calls } = fakeReader()
+    const hollware = createHollware({ site: 's', reader })
+
+    const menu = await hollware.getMenu('main', { locale: 'es' })
+    const none = await hollware.getMenu('footer')
+
+    expect([menu, none]).toEqual([
+      {
+        outcome: 'ok',
+        name: 'main',
+        locale: 'es',
+        revision: 2,
+        label: 'Main',
+        items: [],
+        tags: ['site'],
+      },
+      undefined,
+    ])
+    expect(calls).toEqual([
+      ['menu', 's', 'main', { locale: 'es' }],
+      ['menu', 's', 'footer', {}],
+    ])
   })
 
   it('resolves a reader given as a function on each read, not when it is made', async () => {

@@ -4,6 +4,7 @@ import { collectionOfEntry } from './collections.ts'
 import { entrySummary } from './answers.ts'
 import { lookupFor, warningKey } from './changeset.ts'
 import { liveIn } from './changesets.ts'
+import { menusLinking } from './menu-read.ts'
 import { notOpen } from './changeset-open.ts'
 import { brokenReferrers, type Retiring } from './referrers.ts'
 import { unexpectedAnswer } from './errors.ts'
@@ -32,6 +33,8 @@ export const unpublish: OperationHandler<'unpublish'> = async (input, context) =
   if (found === null) return { outcome: 'not_found' }
   const { entry } = found
   if (entry.status === 'published') {
+    const menus = menusLinking(context.site, entry.id)
+    if (menus.length > 0) return { outcome: 'blocked', entry: entrySummary(found), menus }
     const referrers = await referrersOf(context, entry)
     const acknowledged = new Set(input.acknowledgeWarnings.map(warningKey))
     if (referrers.some(({ verdict }) => !verdict.ok)) {

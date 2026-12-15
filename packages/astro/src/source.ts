@@ -130,8 +130,8 @@ function readerOf(options: ReaderOptions): HollwareReader {
   return createClient({ url: options.url, token: options.token, fetch: options.fetch })
 }
 
-function scopedReader(
-  options: SourceOptions & ReaderOptions & PreviewOptions,
+export function scopedReader(
+  options: Pick<SourceOptions, 'site'> & ReaderOptions & PreviewOptions,
   changeset: ChangesetPreview | undefined,
 ): HollwareReader {
   const { preview } = options

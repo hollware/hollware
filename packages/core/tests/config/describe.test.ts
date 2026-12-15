@@ -16,6 +16,16 @@ import {
 } from './support.ts'
 
 const check = () => []
+
+const notes = {
+  locales: ['en'],
+  defaultLocale: 'en',
+  collections: {
+    posts: { schema: z.object({ title: z.string() }), routes: { en: '/posts/:slug/' } },
+  },
+}
+
+const MENUS = { main: { revision: 1, items: [] }, footer: { revision: 2, items: [] } }
 const DRAFT = 'https://json-schema.org/draft/2020-12/schema'
 
 const own = [
@@ -149,6 +159,7 @@ describe('describeResolvedSite', () => {
           styleGuide: 'Short sections.',
         },
       ],
+      menus: [],
     })
   })
 
@@ -196,7 +207,14 @@ describe('describeResolvedSite', () => {
           styleGuide: null,
         },
       ],
+      menus: [],
     })
+  })
+
+  it('lists the names of the menus of the site', () => {
+    const site = siteOf(resolveConfig({ sites: { notes: { ...notes, menus: MENUS } } }), 'notes')
+
+    expect(describeResolvedSite(site).menus).toEqual(['main', 'footer'])
   })
 
   it('names the fields of a collection: the translation group, the tags and the sorting field', () => {

@@ -2,7 +2,15 @@ import { createClient, type HollwareReader } from '@hollware/client'
 import { createError, type H3Event } from 'h3'
 import { useRuntimeConfig } from 'nitropack/runtime'
 import { changesetPreviewOf } from './changeset.ts'
-import { entryTags, groupTags, listTags, navigationTags, recordTags, siteTags } from '../tags.ts'
+import {
+  entryTags,
+  groupTags,
+  listTags,
+  menuTags,
+  navigationTags,
+  recordTags,
+  siteTags,
+} from '../tags.ts'
 
 interface HollwareConfig {
   readonly site: string
@@ -64,6 +72,11 @@ function tagging(event: H3Event, reader: HollwareReader): HollwareReader {
       if (answer.outcome !== 'not_found') {
         recordTags(event, navigationTags(answer.collection, answer.locale, answer.contentVersion))
       }
+      return answer
+    },
+    getMenu: async (...args) => {
+      const answer = await reader.getMenu(...args)
+      recordTags(event, menuTags(answer))
       return answer
     },
     describeSite: async (...args) => {

@@ -35,6 +35,7 @@ export const READS: ReadonlySet<OperationName> = new Set<OperationName>([
   'get_changeset',
   'get_release',
   'get_entry',
+  'get_menu',
   'get_operation',
   'get_review',
   'get_revision',

@@ -1,6 +1,7 @@
 import { AUTOMATIC_KINDS } from '../config/automatic.ts'
 import { AGENT_EVENT_KINDS } from '../config/agents.ts'
 import { contentVersionsData } from '../config/versions.ts'
+import { NAME } from '../config/constants.ts'
 import { SCOPES } from '../scopes.ts'
 import * as z from 'zod'
 import { AUDIT_RETENTION_MAX_DAYS, AUDIT_RETENTION_MIN_DAYS } from '../config/audit.ts'
@@ -306,6 +307,12 @@ export const siteDefinitionData = z.strictObject({
   contentVersions: contentVersionsData
     .default({})
     .describe('The versions of each family of collections, by the name of its first collection.'),
+  menus: z
+    .record(z.string().regex(NAME), z.unknown())
+    .optional()
+    .describe(
+      'The menus of the site, by name: set_menu and delete_menu change them in a ChangeSet.',
+    ),
 })
 
 export type RuleDefinition = z.output<typeof ruleDefinition>

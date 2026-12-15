@@ -366,6 +366,19 @@ export interface AlternatesQuery {
     | { readonly slug: string }
 }
 
+/** The entries the items of a menu link to, each to find in the collection it is served from. */
+export interface MenuTargetsQuery {
+  readonly locale: string
+  readonly links: readonly { readonly entry: string; readonly collection: string }[]
+}
+
+/** The page of `collection` in the locale that serves a link to `entry`. */
+export interface MenuTargetRow {
+  readonly entry: string
+  readonly collection: string
+  readonly target: EntrySummaryView
+}
+
 /** Pages of other versions, by where a link puts them, to find in one version. */
 export interface LinkedPagesQuery {
   readonly collection: string
@@ -1051,6 +1064,11 @@ export interface ContentStore {
    * published entries of `collections` at that path or slug: the same page in other versions.
    */
   alternatesOf(site: string, query: AlternatesQuery): Promise<readonly PlacedPage[]>
+  /**
+   * For each link, the entry of its collection in the locale that the view has: the same page key
+   * in the linked entry's locale, the same translation group in another.
+   */
+  menuTargets(site: string, query: MenuTargetsQuery, view: View): Promise<readonly MenuTargetRow[]>
   /** The published pages of `pages` that `collection` has too, by page key and locale, with its path. */
   linkedPages(site: string, query: LinkedPagesQuery): Promise<readonly LinkedPage[]>
   /** The entries closest to one by meaning, closest first; `[]` when it has no vectors. */

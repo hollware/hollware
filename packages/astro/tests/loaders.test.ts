@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   hollwareBinding,
   hollwareLiveLoader,
+  hollwareMenu,
   hollwareNavigation,
   hollwareOutline,
   hollwareTranslations,
@@ -137,6 +138,28 @@ function fakeReader(published: readonly Published[]) {
         ],
       }
     },
+    async getMenu(site, name, options) {
+      calls.push(`menu ${site} ${name} ${options?.locale}`)
+      return name === 'main'
+        ? {
+            outcome: 'ok',
+            name,
+            locale: options?.locale ?? 'en',
+            revision: 1,
+            label: null,
+            items: [
+              {
+                id: 'mni_01JAB3XQ8ZK4M6N2P5R7S9T0VA',
+                label: 'Hello',
+                href: '/hello/',
+                external: false,
+                children: [],
+              },
+            ],
+            tags: ['site'],
+          }
+        : { outcome: 'not_found' }
+    },
     async describeSite() {
       throw new Error('not read')
     },
@@ -187,6 +210,7 @@ describe('hollwareLiveLoader', () => {
       getTranslations: unread,
       getNavigation: unread,
       resolvePath: unread,
+      getMenu: unread,
       describeSite: unread,
       search: unread,
       listRedirects: unread,
@@ -462,6 +486,53 @@ describe('hollwareNavigation', () => {
   })
 })
 
+describe('hollwareMenu', () => {
+  it('reads a menu in the locale of the options, and undefined for one the site has not', async () => {
+    const { reader, calls } = fakeReader(POSTS)
+
+    const menu = await hollwareMenu({ site: 'playground', locale: 'es', reader }, 'main')
+    const none = await hollwareMenu({ site: 'playground', locale: 'es', reader }, 'footer')
+
+    expect([menu?.items.map((item) => item.href), none]).toEqual([['/hello/'], undefined])
+    expect(calls).toEqual(['menu playground main es', 'menu playground footer es'])
+  })
+
+  it('reads the menu the preview of a ChangeSet shows', async () => {
+    const { reader } = fakeReader(POSTS)
+    const scopes: unknown[] = []
+    const unread = () => Promise.reject(new Error('not read'))
+    const preview: HollwarePreviewReader = {
+      redeem: unread,
+      getEntry: unread,
+      listEntries: unread,
+      getTranslations: unread,
+      getNavigation: unread,
+      resolvePath: unread,
+      getMenu: (scope, ...rest) => {
+        scopes.push(scope)
+        return reader.getMenu(scope.site, ...rest)
+      },
+      describeSite: unread,
+      search: unread,
+      listRedirects: unread,
+    }
+    const published = () => {
+      throw new Error('read the published menu')
+    }
+
+    const menu = await hollwareMenu(
+      { site: 'playground', locale: 'en', reader: published, preview },
+      'main',
+      { session: 'hw_pvs_a.b', origin: 'https://blog.example' },
+    )
+
+    expect([menu?.name, scopes]).toEqual([
+      'main',
+      [{ site: 'playground', session: 'hw_pvs_a.b', origin: 'https://blog.example' }],
+    ])
+  })
+})
+
 describe('a part of an entry', () => {
   it('reads the sections and fields of the filter, so rendered.html holds them alone', async () => {
     const { reader, calls } = fakeReader(POSTS)
@@ -521,6 +592,7 @@ describe('a part of an entry', () => {
       getTranslations: unread,
       getNavigation: unread,
       resolvePath: unread,
+      getMenu: unread,
       describeSite: unread,
       search: unread,
       listRedirects: unread,

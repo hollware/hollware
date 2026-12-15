@@ -6,6 +6,7 @@ import ChangesetItem from './ChangesetItem.vue'
 import { ApiError } from '../lib/api.ts'
 import {
   actionsOf,
+  menuChangeText,
   scheduledInstant,
   versionChangeText,
   type ChangesetAction,
@@ -356,6 +357,41 @@ async function preview() {
     </section>
 
     <section
+      v-if="(read.menus?.length ?? 0) > 0"
+      class="space-y-2"
+      :aria-label="m.changesets.menuChanges"
+    >
+      <h3 class="font-semibold">{{ m.changesets.menuChanges }}</h3>
+      <ul class="space-y-1 text-sm">
+        <li
+          v-for="change in read.menus"
+          :key="change.name"
+          class="flex flex-wrap items-center gap-2"
+        >
+          <UIcon name="i-lucide-list-tree" class="align-middle" />
+          <span>{{ menuChangeText(change, m.changesets) }}</span>
+          <UBadge
+            v-if="change.stale"
+            :label="m.changesets.menuStale"
+            color="warning"
+            variant="subtle"
+            size="sm"
+          />
+          <ULink
+            v-if="read.changeset.status === 'open'"
+            :to="{
+              path: '/settings/site/menus',
+              query: { menu: change.name, changeset: read.changeset.id },
+            }"
+            class="text-primary underline"
+          >
+            {{ m.changesets.editMenu(change.name) }}
+          </ULink>
+        </li>
+      </ul>
+    </section>
+
+    <section
       v-if="(read.versions?.length ?? 0) > 0"
       class="space-y-2"
       :aria-label="m.changesets.versionChanges"
@@ -374,7 +410,14 @@ async function preview() {
 
     <section class="space-y-4" :aria-label="m.changesets.items">
       <h3 class="font-semibold">{{ m.changesets.items }}</h3>
-      <p v-if="items.length === 0 && (read.versions?.length ?? 0) === 0" class="text-sm text-muted">
+      <p
+        v-if="
+          items.length === 0 &&
+          (read.versions?.length ?? 0) === 0 &&
+          (read.menus?.length ?? 0) === 0
+        "
+        class="text-sm text-muted"
+      >
         {{ m.changesets.noItems }}
       </p>
       <ChangesetItem

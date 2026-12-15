@@ -4,6 +4,7 @@ import { es } from '../app/i18n/es.ts'
 import {
   actionsOf,
   changeText,
+  menuChangeText,
   scheduledInstant,
   undoneBy,
   versionChangeText,
@@ -117,6 +118,21 @@ describe('what a person may do with a ChangeSet', () => {
           items: [],
           total: 0,
           versions: [{ collection: 'docs', contentVersion: '2.x', alias: 'stable', was: '1.x' }],
+        }),
+        AUTHOR,
+      ),
+    ).toEqual([
+      { action: 'requestReview', off: null },
+      { action: 'abandon', off: null },
+    ])
+    expect(
+      actionsOf(
+        read({
+          items: [],
+          total: 0,
+          menus: [
+            { name: 'main', change: 'created', revision: 1, liveRevision: null, stale: false },
+          ],
         }),
         AUTHOR,
       ),
@@ -290,5 +306,46 @@ describe('the changes of the versions of the content a ChangeSet holds', () => {
         en.changesets,
       ),
     ).toBe('docs 1.x: indexing from noindex to —')
+  })
+})
+
+describe('the menus a ChangeSet changes', () => {
+  const created = {
+    name: 'main',
+    change: 'created' as const,
+    revision: 1,
+    liveRevision: null,
+    stale: false,
+  }
+  const changed = {
+    name: 'footer',
+    change: 'changed' as const,
+    revision: 4,
+    liveRevision: 3,
+    stale: false,
+  }
+  const deleted = {
+    name: 'docs',
+    change: 'deleted' as const,
+    revision: null,
+    liveRevision: 2,
+    stale: true,
+  }
+
+  it('says which menu it creates, changes or deletes, at the revision it holds, in each language', () => {
+    expect(
+      [created, changed, deleted].map((change) => menuChangeText(change, en.changesets)),
+    ).toEqual([
+      'The menu main: new, at revision 1',
+      'The menu footer: changed, at revision 4',
+      'The menu docs: deleted',
+    ])
+    expect(
+      [created, changed, deleted].map((change) => menuChangeText(change, es.changesets)),
+    ).toEqual([
+      'El menú main: nuevo, en la revisión 1',
+      'El menú footer: cambia, en la revisión 4',
+      'El menú docs: se elimina',
+    ])
   })
 })

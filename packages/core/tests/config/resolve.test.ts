@@ -159,6 +159,7 @@ describe('resolveConfig', () => {
         ],
       ]),
       families: new Map(),
+      menus: {},
     })
   })
 
@@ -259,6 +260,7 @@ describe('resolveConfig', () => {
         ],
       ]),
       families: new Map(),
+      menus: {},
     })
   })
 
