@@ -11,6 +11,2793 @@
     ],
     "schema:admin": ["versions:manage", "analytics:manage", "webhooks:manage"]
   },
+  "profiles": {
+    "/mcp/editorial": {
+      "patches": {
+        "create": {
+          "operation": "create_draft",
+          "scopes": ["entries:write"]
+        },
+        "delete_section": {
+          "operation": "delete_section",
+          "scopes": ["entries:write"]
+        },
+        "draft": {
+          "operation": "update_draft",
+          "scopes": ["entries:write"]
+        },
+        "fields": {
+          "operation": "update_fields",
+          "scopes": ["entries:write"]
+        },
+        "insert_section": {
+          "operation": "insert_section",
+          "scopes": ["entries:write"]
+        },
+        "menu": {
+          "operation": "set_menu",
+          "scopes": ["menus:manage"]
+        },
+        "move": {
+          "operation": "move_entry",
+          "scopes": ["entries:write"]
+        },
+        "move_section": {
+          "operation": "move_section",
+          "scopes": ["entries:write"]
+        },
+        "port": {
+          "operation": "port_change",
+          "scopes": ["changesets:write", "entries:write"]
+        },
+        "rebase": {
+          "operation": "rebase_changeset",
+          "scopes": ["changesets:write"]
+        },
+        "resolve": {
+          "operation": "resolve_item",
+          "scopes": ["changesets:write", "entries:write"]
+        },
+        "section": {
+          "operation": "update_section",
+          "scopes": ["entries:write"]
+        }
+      },
+      "reads": {
+        "asset": "get_asset",
+        "asset_usages": "list_asset_usages",
+        "assets": "list_assets",
+        "changes": "list_changesets",
+        "entries": "list_entries",
+        "entry": "get_entry",
+        "menu": "get_menu",
+        "operation": "get_operation",
+        "redirects": "list_redirects",
+        "releases": "list_releases",
+        "revisions": "list_revisions",
+        "translation_diff": "compare_translation",
+        "translations": "get_translations"
+      },
+      "tools": [
+        {
+          "input": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "change": {
+                "description": "The ChangeSet (chs_…) that open_change opened: every patch is written in it and nowhere else.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "description": "Names this batch. A retry with the same key and the same patches runs only what did not go through and answers the rest replayed; other patches under the key answer conflict.",
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "patches": {
+                "description": "The changes, in order, each a kind and the input of its operation.",
+                "items": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Create a draft: create_draft in the ChangeSet.",
+                      "properties": {
+                        "collection": {
+                          "description": "A collection of the site, as describe_site lists it.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "contentVersion": {
+                          "description": "A version of the content: its key, or on a read an alias; stable when absent.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "create",
+                          "type": "string"
+                        },
+                        "locale": {
+                          "description": "A locale of the site, as describe_site lists it.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "markdown": {
+                          "description": "The whole Markdown file: the YAML frontmatter between two --- lines, then the body. The collection schema in describe_site says what the frontmatter needs.",
+                          "type": "string"
+                        },
+                        "parent": {
+                          "description": "In a nested collection, the slug of the entry of the same collection and locale to create it under, as its last child. Refused when that entry does not exist or the new one would be deeper than nesting.maxDepth.",
+                          "maxLength": 200,
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                          "type": "string"
+                        },
+                        "slug": {
+                          "description": "The entry's path segment: lowercase letters and digits joined by hyphens, such as edge-caching-guide.",
+                          "maxLength": 200,
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                          "type": "string"
+                        },
+                        "translatedFrom": {
+                          "additionalProperties": false,
+                          "description": "For a translation: the entry of its translation group it translates, by locale, and the revision of it. When left out, a translation translates the latest revision of the entry in the site's default locale. compare_translation and translationOutdated tell what changed in that entry since.",
+                          "properties": {
+                            "locale": {
+                              "description": "The locale of the entry of its translation group it translates.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "description": "The revision of that entry it translates, as get_entry gives it; its latest revision when left out.",
+                              "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": ["locale"],
+                          "type": "object"
+                        }
+                      },
+                      "required": ["collection", "locale", "slug", "markdown", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Update a draft: update_draft in the ChangeSet.",
+                      "properties": {
+                        "id": {
+                          "description": "The id of an entry (ent_…), as the other operations return it.",
+                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "draft",
+                          "type": "string"
+                        },
+                        "markdown": {
+                          "description": "The whole Markdown file: the YAML frontmatter between two --- lines, then the body. The collection schema in describe_site says what the frontmatter needs.",
+                          "type": "string"
+                        },
+                        "strictSections": {
+                          "description": "Save nothing when a section is about as like two of the sections before as either: the answer is ambiguous, with them in sections.",
+                          "type": "boolean"
+                        },
+                        "translatedFrom": {
+                          "additionalProperties": false,
+                          "description": "For a translation: the revision of the entry of its translation group it now translates, such as the one compare_translation compared against once the changes are carried over. A file the same as the latest revision is saved again when translatedFrom names another revision. When left out, the new revision translates what the one before did.",
+                          "properties": {
+                            "locale": {
+                              "description": "The locale of the entry of its translation group it translates.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "description": "The revision of that entry it translates, as get_entry gives it; its latest revision when left out.",
+                              "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": ["locale"],
+                          "type": "object"
+                        },
+                        "version": {
+                          "description": "The version of the entry you read. A change against an older version answers conflict.",
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["id", "version", "markdown", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Update a section: update_section in the ChangeSet.",
+                      "properties": {
+                        "hash": {
+                          "description": "The SHA-256 of a section or a field, in hex, as get_entry gave it.",
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        "id": {
+                          "description": "The id of an entry (ent_…), as the other operations return it.",
+                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "section",
+                          "type": "string"
+                        },
+                        "markdown": {
+                          "description": "The Markdown of one section: its heading line first, at a level that starts a section, then its text, with no other heading at that level or above.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "section": {
+                          "description": "The id of a section of the body, such as sec_….",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "section", "hash", "markdown", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Insert a section: insert_section in the ChangeSet.",
+                      "properties": {
+                        "after": {
+                          "anyOf": [
+                            {
+                              "description": "The id of a section of the body, such as sec_….",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The id of the section to put it after, or null to put it first, after any text above the first heading."
+                        },
+                        "id": {
+                          "description": "The id of an entry (ent_…), as the other operations return it.",
+                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "insert_section",
+                          "type": "string"
+                        },
+                        "markdown": {
+                          "description": "The Markdown of one section: its heading line first, at a level that starts a section, then its text, with no other heading at that level or above.",
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "after", "markdown", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Move a section: move_section in the ChangeSet.",
+                      "properties": {
+                        "after": {
+                          "anyOf": [
+                            {
+                              "description": "The id of a section of the body, such as sec_….",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The id of the section to put it after, or null to put it first, after any text above the first heading."
+                        },
+                        "hash": {
+                          "description": "The SHA-256 of a section or a field, in hex, as get_entry gave it.",
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        "id": {
+                          "description": "The id of an entry (ent_…), as the other operations return it.",
+                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "move_section",
+                          "type": "string"
+                        },
+                        "section": {
+                          "description": "The id of a section of the body, such as sec_….",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "section", "hash", "after", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Delete a section: delete_section in the ChangeSet.",
+                      "properties": {
+                        "hash": {
+                          "description": "The SHA-256 of a section or a field, in hex, as get_entry gave it.",
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        "id": {
+                          "description": "The id of an entry (ent_…), as the other operations return it.",
+                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "delete_section",
+                          "type": "string"
+                        },
+                        "section": {
+                          "description": "The id of a section of the body, such as sec_….",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "section", "hash", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Update fields: update_fields in the ChangeSet.",
+                      "properties": {
+                        "fields": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "hash": {
+                                "anyOf": [
+                                  {
+                                    "description": "The SHA-256 of a section or a field, in hex, as get_entry gave it.",
+                                    "pattern": "^[0-9a-f]{64}$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Its hash in fieldHashes, or null when the entry does not have the field."
+                              },
+                              "value": {
+                                "description": "Its new value, as JSON; leave it out to take the field away."
+                              }
+                            },
+                            "required": ["hash"],
+                            "type": "object"
+                          },
+                          "description": "The fields to change, by name.",
+                          "propertyNames": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "id": {
+                          "description": "The id of an entry (ent_…), as the other operations return it.",
+                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "fields",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "fields", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Move an entry: move_entry in the ChangeSet.",
+                      "properties": {
+                        "id": {
+                          "description": "The id of an entry (ent_…), as the other operations return it.",
+                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "index": {
+                          "description": "In a nested collection, its place among the children of its parent, from 0; past the end, it goes last. Without it, an entry that changes parent goes last.",
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "const": "move",
+                          "type": "string"
+                        },
+                        "parent": {
+                          "anyOf": [
+                            {
+                              "description": "The entry's path segment: lowercase letters and digits joined by hyphens, such as edge-caching-guide.",
+                              "maxLength": 200,
+                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "In a nested collection, the slug of its new parent, of the same collection and locale; null moves it to the root."
+                        },
+                        "slug": {
+                          "description": "The new slug.",
+                          "maxLength": 200,
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "The version of the entry you read. A change against an older version answers conflict.",
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["id", "version", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Set a menu: set_menu in the ChangeSet.",
+                      "properties": {
+                        "items": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "depth": {
+                                "maximum": 3,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "id": {
+                                "description": "The id of an item of a menu (mni_…), as get_menu answers it.",
+                                "pattern": "^mni_[0-9A-HJKMNP-TV-Z]{26}$",
+                                "type": "string"
+                              },
+                              "label": {
+                                "additionalProperties": {
+                                  "maxLength": 120,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "description": "Needed in the default locale but for an entry.",
+                                "propertyNames": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "link": {
+                                "anyOf": [
+                                  {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "contentVersion": {
+                                            "description": "Pins a version.",
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "entry": {
+                                            "description": "The id of an entry (ent_…), as the other operations return it.",
+                                            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["entry"],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "path": {
+                                            "description": "A path of the site, such as /about/.",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["path"],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "url": {
+                                            "description": "An http, https or mailto URL.",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["url"],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null
+                              }
+                            },
+                            "required": ["depth"],
+                            "type": "object"
+                          },
+                          "maxItems": 300,
+                          "type": "array"
+                        },
+                        "kind": {
+                          "const": "menu",
+                          "type": "string"
+                        },
+                        "label": {
+                          "additionalProperties": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "description": "The label in each locale: { \"en\": \"Docs\", \"es\": \"Documentación\" }.",
+                          "propertyNames": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "description": "The name of a menu, such as main: lowercase letters, digits and hyphens.",
+                          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                          "type": "string"
+                        },
+                        "revision": {
+                          "description": "The revision of the menu you read with get_menu; 0 for a new menu.",
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["name", "revision", "items", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Rebase a ChangeSet: rebase_changeset in the ChangeSet.",
+                      "properties": {
+                        "kind": {
+                          "const": "rebase",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Resolve an entry of a ChangeSet: resolve_item in the ChangeSet.",
+                      "properties": {
+                        "generation": {
+                          "description": "The generation of the ChangeSet you read the conflicts at.",
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "item": {
+                          "description": "The entry of the ChangeSet to settle.",
+                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "resolve",
+                          "type": "string"
+                        },
+                        "resolutions": {
+                          "default": [],
+                          "items": {
+                            "additionalProperties": false,
+                            "description": "How one unit is settled.",
+                            "properties": {
+                              "field": {
+                                "description": "With field: its name.",
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "id": {
+                                "description": "With section or dependency: its id.",
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "description": "The kind of the unit, as the conflict names it.",
+                                "enum": ["field", "section", "order", "place", "dependency"],
+                                "type": "string"
+                              },
+                              "markdown": {
+                                "description": "With section and no take: its Markdown, its heading line first, or null to delete it.",
+                                "type": ["string", "null"]
+                              },
+                              "take": {
+                                "description": "ours keeps what the ChangeSet has, theirs takes what the site publishes now, or for a port the change carried. A dependency takes ours only: the link or reference stays as it is.",
+                                "enum": ["ours", "theirs"],
+                                "type": "string"
+                              },
+                              "value": {
+                                "description": "With field and no take: its value, as JSON; leave both out to take the field away."
+                              }
+                            },
+                            "required": ["kind"],
+                            "type": "object"
+                          },
+                          "maxItems": 500,
+                          "type": "array"
+                        }
+                      },
+                      "required": ["item", "generation", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Port a change to other versions: port_change in the ChangeSet.",
+                      "properties": {
+                        "kind": {
+                          "const": "port",
+                          "type": "string"
+                        },
+                        "revision": {
+                          "description": "The revision whose change is carried, as list_revisions or get_entry gives it.",
+                          "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "to": {
+                          "description": "The keys of the versions to carry it to, as describe_site lists them.",
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 20,
+                          "minItems": 1,
+                          "type": "array"
+                        }
+                      },
+                      "required": ["revision", "to", "kind"],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "maxItems": 25,
+                "minItems": 1,
+                "type": "array"
+              },
+              "stopOnError": {
+                "default": true,
+                "description": "Skip the patches after the first that fails.",
+                "type": "boolean"
+              }
+            },
+            "required": ["change", "idempotencyKey", "patches"],
+            "type": "object"
+          },
+          "name": "apply_change",
+          "output": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "change": {
+                "additionalProperties": false,
+                "properties": {
+                  "generation": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "status", "generation"],
+                "type": "object"
+              },
+              "outcome": {
+                "enum": ["applied", "partial", "refused", "not_found"],
+                "type": "string"
+              },
+              "receipt": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "replayed": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["id", "key", "replayed"],
+                "type": "object"
+              },
+              "results": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "conflicts": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "entry": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "collection": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "locale": {
+                          "type": "string"
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["id", "collection", "locale", "slug", "version"],
+                      "type": "object"
+                    },
+                    "error": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "fix": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "message", "fix"],
+                      "type": "object"
+                    },
+                    "index": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "isError": {
+                      "type": "boolean"
+                    },
+                    "kind": {
+                      "enum": [
+                        "create",
+                        "draft",
+                        "section",
+                        "insert_section",
+                        "move_section",
+                        "delete_section",
+                        "fields",
+                        "move",
+                        "menu",
+                        "rebase",
+                        "resolve",
+                        "port"
+                      ],
+                      "type": "string"
+                    },
+                    "outcome": {
+                      "description": "The outcome of its operation; or skipped (not started), in_flight (another call runs it), committed (written, its answer lost) or error.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "With skipped: an earlier patch failed, the time ran out, or one is still running.",
+                      "enum": ["stop", "time", "in_flight"],
+                      "type": "string"
+                    },
+                    "receipt": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["id", "key", "replayed"],
+                      "type": "object"
+                    },
+                    "verdict": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "errors": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "first": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "contract": {
+                                "type": "string"
+                              },
+                              "fix": {
+                                "type": "string"
+                              },
+                              "line": {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              },
+                              "severity": {
+                                "enum": ["error", "warning"],
+                                "type": "string"
+                              }
+                            },
+                            "required": ["severity", "contract", "path", "message", "fix"],
+                            "type": "object"
+                          },
+                          "maxItems": 5,
+                          "type": "array"
+                        },
+                        "warnings": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["errors", "warnings", "first"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["index", "kind", "outcome", "isError"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["outcome", "results"],
+            "type": "object"
+          },
+          "scopes": [
+            ["changesets:write"],
+            ["changesets:write", "entries:write"],
+            ["entries:write"],
+            ["menus:manage"]
+          ],
+          "title": "Apply changes to a ChangeSet"
+        },
+        {
+          "input": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "change": {
+                "description": "The ChangeSet (chs_…) that open_change opened: every patch is written in it and nowhere else.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              }
+            },
+            "required": ["change"],
+            "type": "object"
+          },
+          "name": "check_change",
+          "output": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "blocking": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "count": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "entry": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "not_open",
+                        "errors",
+                        "stale",
+                        "port",
+                        "broken_link",
+                        "definition_stale",
+                        "warnings",
+                        "translation_behind",
+                        "incomplete"
+                      ],
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["kind"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "change": {
+                "additionalProperties": false,
+                "properties": {
+                  "generation": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "status", "generation"],
+                "type": "object"
+              },
+              "complete": {
+                "description": "false when the whole ChangeSet could not be read in one answer: never ready then.",
+                "type": "boolean"
+              },
+              "entries": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "outcome": {
+                "enum": ["ok", "not_found"],
+                "type": "string"
+              },
+              "ready": {
+                "type": "boolean"
+              },
+              "warnings": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "count": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "entry": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "not_open",
+                        "errors",
+                        "stale",
+                        "port",
+                        "broken_link",
+                        "definition_stale",
+                        "warnings",
+                        "translation_behind",
+                        "incomplete"
+                      ],
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["kind"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["outcome"],
+            "type": "object"
+          },
+          "scopes": [["content:read"]],
+          "title": "Check a ChangeSet"
+        },
+        {
+          "input": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "acknowledgeWarnings": {
+                "default": [],
+                "description": "The warnings check_change or an earlier answer listed, to hand it on with them.",
+                "items": {
+                  "properties": {
+                    "contract": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["contract", "path"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "change": {
+                "description": "The ChangeSet (chs_…) that open_change opened: every patch is written in it and nowhere else.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["change"],
+            "type": "object"
+          },
+          "name": "commit_change",
+          "output": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "failedEntry": {
+                "description": "The entry that keeps it from a review.",
+                "type": "string"
+              },
+              "isError": {
+                "type": "boolean"
+              },
+              "outcome": {
+                "description": "The outcome of request_review for the ChangeSet.",
+                "type": "string"
+              },
+              "receipt": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "replayed": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["id", "key", "replayed"],
+                "type": "object"
+              },
+              "review": {
+                "description": "With pending_review: the review a person decides.",
+                "type": "string"
+              },
+              "verdict": {
+                "additionalProperties": false,
+                "properties": {
+                  "errors": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "first": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "contract": {
+                          "type": "string"
+                        },
+                        "fix": {
+                          "type": "string"
+                        },
+                        "line": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "severity": {
+                          "enum": ["error", "warning"],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["severity", "contract", "path", "message", "fix"],
+                      "type": "object"
+                    },
+                    "maxItems": 5,
+                    "type": "array"
+                  },
+                  "warnings": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": ["errors", "warnings", "first"],
+                "type": "object"
+              }
+            },
+            "required": ["outcome", "isError"],
+            "type": "object"
+          },
+          "scopes": [["entries:write"]],
+          "title": "Hand a ChangeSet to a person"
+        },
+        {
+          "input": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "Describe this collection only, instead of every collection of the site.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "contentVersion": {
+                "description": "A version of the content: its key, or on a read an alias; stable when absent.",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "name": "describe_site",
+          "output": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "outcome": {
+                "enum": ["ok"],
+                "type": "string"
+              },
+              "site": {
+                "additionalProperties": false,
+                "properties": {
+                  "collections": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "automaticFields": {
+                          "additionalProperties": {
+                            "enum": ["firstPublished", "lastModified", "readingTime", "wordCount"],
+                            "type": "string"
+                          },
+                          "description": "The fields Hollware fills itself, by name, and how: firstPublished, lastModified, readingTime or wordCount. Do not write them: a site reads them filled.",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "components": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "description": {
+                                "type": ["string", "null"]
+                              },
+                              "example": {
+                                "type": ["string", "null"]
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "props": {
+                                "additionalProperties": {},
+                                "description": "The JSON Schema of the props.",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "required": ["name", "description", "example", "props"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "contentVersions": {
+                          "additionalProperties": false,
+                          "description": "Its versions and aliases, when it has them.",
+                          "properties": {
+                            "aliases": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "urlStrategy": {
+                              "type": "string"
+                            },
+                            "versions": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "copiedFrom": {
+                                    "type": ["string", "null"]
+                                  },
+                                  "indexing": {
+                                    "type": "string"
+                                  },
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    },
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "maintenance": {
+                                    "type": "string"
+                                  },
+                                  "order": {
+                                    "type": "number"
+                                  },
+                                  "state": {
+                                    "type": "string"
+                                  },
+                                  "visibility": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "label",
+                                  "order",
+                                  "copiedFrom",
+                                  "maintenance",
+                                  "visibility",
+                                  "indexing",
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": ["urlStrategy", "versions", "aliases"],
+                          "type": "object"
+                        },
+                        "contracts": {
+                          "description": "The collection's own contracts, checked besides the contracts of the site that every collection has.",
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "description": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "phases": {
+                                "items": {
+                                  "enum": ["write", "publish"],
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "severity": {
+                                "enum": ["error", "warning"],
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "severity", "phases", "description"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "maxMarkdownBytes": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "navigation": {
+                          "additionalProperties": false,
+                          "description": "How getNavigation arranges the published entries: the field that groups them, the groups in their order, and the number field that orders each group before the title. Absent when they are listed by title.",
+                          "properties": {
+                            "groupBy": {
+                              "type": ["string", "null"]
+                            },
+                            "groups": {
+                              "anyOf": [
+                                {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "orderBy": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["groupBy", "groups", "orderBy"],
+                          "type": "object"
+                        },
+                        "nesting": {
+                          "additionalProperties": false,
+                          "description": "Nested entries: create_draft takes a parent's slug, move_entry moves an entry under another or among its siblings, and an entry's path holds the slugs of its ancestors, at most maxDepth levels. Slugs stay unique in a collection and locale. Absent when entries are flat.",
+                          "properties": {
+                            "maxDepth": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["maxDepth"],
+                          "type": "object"
+                        },
+                        "routes": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "description": "The public path of an entry, per locale: with :slug, or a fixed path for a singleton, which may have none.",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "schema": {
+                          "additionalProperties": {},
+                          "description": "The JSON Schema of the frontmatter.",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "singleton": {
+                          "description": "Whether the collection holds one entry per locale at most (a home page, the settings of the site). Create it once per locale, then change it with update_draft.",
+                          "type": "boolean"
+                        },
+                        "sortByField": {
+                          "description": "The frontmatter field, a date, that orders published listings, newest first; null when they follow the date of first publication.",
+                          "type": ["string", "null"]
+                        },
+                        "styleGuide": {
+                          "type": ["string", "null"]
+                        },
+                        "tagsField": {
+                          "description": "The frontmatter field with the tags, or null.",
+                          "type": ["string", "null"]
+                        },
+                        "translationGroupField": {
+                          "description": "The frontmatter field that the translations of an entry share, or null.",
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schema",
+                        "routes",
+                        "translationGroupField",
+                        "tagsField",
+                        "sortByField",
+                        "components",
+                        "contracts",
+                        "maxMarkdownBytes",
+                        "styleGuide"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "contracts": {
+                    "description": "The contracts every collection is checked against, before its own.",
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "description": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "phases": {
+                          "items": {
+                            "enum": ["write", "publish"],
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "severity": {
+                          "enum": ["error", "warning"],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "severity", "phases", "description"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "defaultLocale": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "layouts": {
+                    "additionalProperties": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "default": {
+                          "type": ["string", "null"]
+                        },
+                        "field": {
+                          "type": ["string", "null"]
+                        },
+                        "revision": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["revision", "default", "field"],
+                      "type": "object"
+                    },
+                    "description": "The recipe of each collection that has one: its default, the field that names another, and the revision set_layout takes.",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "localeFallbacks": {
+                    "additionalProperties": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "description": "For a locale, the locales a reader of it gets an entry of when it has none, first one first.",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "locales": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "menus": {
+                    "description": "The names of its menus, which get_menu reads.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "recipes": {
+                    "description": "The names of its recipes, which get_recipe reads.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "styleGuide": {
+                    "type": ["string", "null"]
+                  },
+                  "url": {
+                    "description": "The public origin of the site, which starts the URL of each entry, or null.",
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": [
+                  "key",
+                  "locales",
+                  "defaultLocale",
+                  "url",
+                  "styleGuide",
+                  "contracts",
+                  "collections"
+                ],
+                "type": "object"
+              }
+            },
+            "required": ["outcome", "site"],
+            "type": "object"
+          },
+          "scopes": [["content:read"]],
+          "title": "Describe the site"
+        },
+        {
+          "input": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "change": {
+                "description": "The ChangeSet (chs_…) that open_change opened: every patch is written in it and nowhere else.",
+                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "conflicts": {
+                "default": false,
+                "description": "Also the conflicts of each stale entry of the page: what rebase_changeset would find with what the site publishes now.",
+                "type": "boolean"
+              },
+              "cursor": {
+                "description": "The nextCursor of an answer: the next page of the same generation. Once the ChangeSet changed, the answer is conflict: read it again from the first page.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "item": {
+                "description": "Only this entry, whole: its published and proposed Markdown, the diff and the verdict.",
+                "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "limit": {
+                "default": 50,
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": ["change"],
+            "type": "object"
+          },
+          "name": "get_change",
+          "output": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "outcome": {
+                "type": "string"
+              },
+              "result": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            },
+            "required": ["outcome", "result"],
+            "type": "object"
+          },
+          "scopes": [["content:read"]],
+          "title": "Read a ChangeSet"
+        },
+        {
+          "input": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "idempotencyKey": {
+                "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": {
+                "description": "What the ChangeSet is for.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["title"],
+            "type": "object"
+          },
+          "name": "open_change",
+          "output": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "change": {
+                "additionalProperties": false,
+                "properties": {
+                  "generation": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "status", "generation"],
+                "type": "object"
+              },
+              "outcome": {
+                "enum": ["created"],
+                "type": "string"
+              },
+              "receipt": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "replayed": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["id", "key", "replayed"],
+                "type": "object"
+              }
+            },
+            "required": ["outcome", "change"],
+            "type": "object"
+          },
+          "scopes": [["changesets:write"]],
+          "title": "Open a ChangeSet"
+        },
+        {
+          "input": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "reads": {
+                "description": "What to read, each a kind and the input of its operation.",
+                "items": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Get an entry: get_entry.",
+                      "properties": {
+                        "changeset": {
+                          "description": "Read the entry as an open ChangeSet has it: its revision there and its version there, or an entry born in it. Without it, the site as it is.",
+                          "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "collection": {
+                          "description": "A collection of the site, as describe_site lists it.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "contentVersion": {
+                          "description": "A version of the content: its key, or on a read an alias; stable when absent.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "fallback": {
+                          "description": "true to read, when locale has no entry of slug, the entry of slug in the first of the locales it falls back to (localeFallbacks of describe_site) that has one, in the same collection. Off over MCP, on for sites.",
+                          "type": "boolean"
+                        },
+                        "fields": {
+                          "description": "Answer only these fields of the frontmatter, and of fieldHashes; markdown is then the body alone. Every field when not given.",
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 50,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "formats": {
+                          "default": ["markdown"],
+                          "description": "What to return of the revision: markdown, the Comark document, or html.",
+                          "items": {
+                            "enum": ["markdown", "document", "html"],
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "kind": {
+                          "const": "entry",
+                          "type": "string"
+                        },
+                        "layout": {
+                          "default": false,
+                          "description": "Also answer layout: the recipe of the entry, as set_layout selects it, each node with what it binds; a slot names the nodes of the document it shows. null when its collection has no layout.",
+                          "type": "boolean"
+                        },
+                        "locale": {
+                          "description": "A locale of the site, as describe_site lists it.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "outline": {
+                          "default": false,
+                          "description": "Answer the sections of the body (id, heading, level, anchor and hash) and no body. Read it first to change or read one section of a long entry.",
+                          "type": "boolean"
+                        },
+                        "published": {
+                          "default": false,
+                          "description": "Read the revision that is live instead of the latest one: not_found when the entry is not published.",
+                          "type": "boolean"
+                        },
+                        "references": {
+                          "default": false,
+                          "description": "Also return the published entries that the fields of a reference rule name (an author, a series, an event), by field, in the order the field names them.",
+                          "type": "boolean"
+                        },
+                        "related": {
+                          "default": false,
+                          "description": "Also return the published entries closest to this one by meaning, in its collection and locale, closest first. Needs the semantic search of the deployment; empty without it.",
+                          "type": "boolean"
+                        },
+                        "sections": {
+                          "description": "Answer only these sections of the body, by the ids that outline gave: markdown, the document and html hold them alone, in the order of the body, and markdown has no frontmatter. An id the revision does not have answers unknown_section with the ids it has.",
+                          "items": {
+                            "description": "The id of a section of the body, such as sec_….",
+                            "type": "string"
+                          },
+                          "maxItems": 50,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "slug": {
+                          "description": "The entry's path segment: lowercase letters and digits joined by hyphens, such as edge-caching-guide.",
+                          "maxLength": 200,
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["collection", "locale", "slug", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "List entries: list_entries.",
+                      "properties": {
+                        "changedSince": {
+                          "description": "Only the entries changed at or after this time, as an ISO 8601 date and time: a new revision, a publication, an unpublication, a move or the trash each change an entry. Give the latest updatedAt you read to list what changed since, in the same order.",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                          "type": "string"
+                        },
+                        "collection": {
+                          "description": "A collection of the site, as describe_site lists it.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "contentVersion": {
+                          "description": "A version of the content: its key, or on a read an alias; stable when absent.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "cursor": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "fallback": {
+                          "description": "true to list, after the entries of locale, those of the locales it falls back to (localeFallbacks of describe_site), each left out when an earlier locale has its translation. Off over MCP, on for sites.",
+                          "type": "boolean"
+                        },
+                        "fields": {
+                          "description": "Answer only these fields of the frontmatter of each entry, to read less; every field when not given. A field an entry has not is left out.",
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 50,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "kind": {
+                          "const": "entries",
+                          "type": "string"
+                        },
+                        "limit": {
+                          "default": 20,
+                          "maximum": 100,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "locale": {
+                          "description": "A locale of the site, as describe_site lists it.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "orderBy": {
+                          "additionalProperties": false,
+                          "description": "Order the published entries by an indexed field, leaving out those without it.",
+                          "properties": {
+                            "direction": {
+                              "default": "asc",
+                              "enum": ["asc", "desc"],
+                              "type": "string"
+                            },
+                            "field": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": ["field"],
+                          "type": "object"
+                        },
+                        "published": {
+                          "description": "true to list what the site publishes, each entry as it is live, instead of the drafts.",
+                          "type": "boolean"
+                        },
+                        "status": {
+                          "enum": ["draft", "scheduled", "published"],
+                          "type": "string"
+                        },
+                        "tag": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "trashed": {
+                          "description": "true to list the entries in the trash, last trashed first, instead of the others.",
+                          "type": "boolean"
+                        },
+                        "where": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "contains": {
+                                "description": "An array of strings that holds this one.",
+                                "type": "string"
+                              },
+                              "eq": {
+                                "type": ["string", "number", "boolean"]
+                              },
+                              "exists": {
+                                "type": "boolean"
+                              },
+                              "gt": {
+                                "type": ["string", "number"]
+                              },
+                              "gte": {
+                                "type": ["string", "number"]
+                              },
+                              "in": {
+                                "items": {
+                                  "type": ["string", "number", "boolean"]
+                                },
+                                "maxItems": 100,
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "lt": {
+                                "type": ["string", "number"]
+                              },
+                              "lte": {
+                                "type": ["string", "number"]
+                              },
+                              "ne": {
+                                "type": ["string", "number", "boolean"]
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "description": "Only the published entries whose indexed fields match, every condition at once: { \"price\": { \"gte\": 10 }, \"tags\": { \"contains\": \"edge\" } }. describe_site marks the indexed fields with x-hollware index.",
+                          "propertyNames": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": ["collection", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Get the translations of an entry: get_translations.",
+                      "properties": {
+                        "collection": {
+                          "description": "A collection of the site, as describe_site lists it.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "contentVersion": {
+                          "description": "A version of the content: its key, or on a read an alias; stable when absent.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "translations",
+                          "type": "string"
+                        },
+                        "translationGroup": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["collection", "translationGroup", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Compare a translation with its source: compare_translation.",
+                      "properties": {
+                        "against": {
+                          "default": "published",
+                          "description": "published: what the source publishes, or will publish once scheduled, which is what translationOutdated compares; head: its latest revision, published or not.",
+                          "enum": ["published", "head"],
+                          "type": "string"
+                        },
+                        "changeset": {
+                          "description": "Read the translation and its source as this open ChangeSet has them.",
+                          "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "id": {
+                          "description": "The translation.",
+                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "translation_diff",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Get a menu: get_menu.",
+                      "properties": {
+                        "changeset": {
+                          "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                          "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "contentVersion": {
+                          "description": "A version of the content: its key, or on a read an alias; stable when absent.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "menu",
+                          "type": "string"
+                        },
+                        "locale": {
+                          "description": "A locale of the site, as describe_site lists it.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "The name of a menu, such as main: lowercase letters, digits and hyphens.",
+                          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "List the images, videos and PDFs of the site: list_assets.",
+                      "properties": {
+                        "cursor": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "assets",
+                          "type": "string"
+                        },
+                        "limit": {
+                          "default": 20,
+                          "maximum": 100,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Get an image: get_asset.",
+                      "properties": {
+                        "id": {
+                          "description": "The id of an asset, such as ast_3f1c… (26 hexadecimal characters).",
+                          "pattern": "^ast_[0-9a-f]{26}$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "asset",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "List where an image is used: list_asset_usages.",
+                      "properties": {
+                        "cursor": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "id": {
+                          "description": "The id of an asset, such as ast_3f1c… (26 hexadecimal characters).",
+                          "pattern": "^ast_[0-9a-f]{26}$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "asset_usages",
+                          "type": "string"
+                        },
+                        "limit": {
+                          "default": 20,
+                          "maximum": 100,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "locale": {
+                          "description": "Only the uses in entries of this locale.",
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "List the redirects of the site: list_redirects.",
+                      "properties": {
+                        "changeset": {
+                          "description": "List the redirects this open ChangeSet adds when it goes live: one for each entry ever published that it moves.",
+                          "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "collection": {
+                          "description": "A collection of the site, as describe_site lists it.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "contentVersion": {
+                          "description": "A version of the content: its key, or on a read an alias; stable when absent.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "cursor": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "redirects",
+                          "type": "string"
+                        },
+                        "limit": {
+                          "default": 100,
+                          "maximum": 500,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "locale": {
+                          "description": "A locale of the site, as describe_site lists it.",
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "List the revisions of an entry: list_revisions.",
+                      "properties": {
+                        "cursor": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "id": {
+                          "description": "The id of an entry (ent_…), as the other operations return it.",
+                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "revisions",
+                          "type": "string"
+                        },
+                        "limit": {
+                          "default": 20,
+                          "maximum": 100,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["id", "kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "List the ChangeSets: list_changesets.",
+                      "properties": {
+                        "cursor": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "changes",
+                          "type": "string"
+                        },
+                        "limit": {
+                          "default": 50,
+                          "maximum": 100,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "default": "open",
+                          "enum": ["open", "abandoned", "activated"],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "List the releases: list_releases.",
+                      "properties": {
+                        "cursor": {
+                          "pattern": "^\\d+$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "releases",
+                          "type": "string"
+                        },
+                        "limit": {
+                          "default": 50,
+                          "maximum": 100,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["kind"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Read an operation: get_operation.",
+                      "properties": {
+                        "id": {
+                          "description": "The id of the operation, as its receipt gave it.",
+                          "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "key": {
+                          "description": "The idempotencyKey it ran under; give id or key.",
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "operation",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["kind"],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "maxItems": 10,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": ["reads"],
+            "type": "object"
+          },
+          "name": "read_site",
+          "output": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "outcome": {
+                "enum": ["ok", "partial", "failed"],
+                "type": "string"
+              },
+              "results": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "fix": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "message", "fix"],
+                      "type": "object"
+                    },
+                    "isError": {
+                      "type": "boolean"
+                    },
+                    "kind": {
+                      "enum": [
+                        "entry",
+                        "entries",
+                        "translations",
+                        "translation_diff",
+                        "menu",
+                        "assets",
+                        "asset",
+                        "asset_usages",
+                        "redirects",
+                        "revisions",
+                        "changes",
+                        "releases",
+                        "operation"
+                      ],
+                      "type": "string"
+                    },
+                    "outcome": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": ["kind", "outcome", "isError"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["outcome", "results"],
+            "type": "object"
+          },
+          "scopes": [["content:read"]],
+          "title": "Read the site"
+        },
+        {
+          "input": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "A collection of the site, as describe_site lists it.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "contentVersion": {
+                "description": "A version of the content: its key, or on a read an alias; stable when absent.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "fallback": {
+                "description": "true to search, with locale, the locales it falls back to as well, keeping of an entry and its translations the one of the earliest locale. Off over MCP, on for sites.",
+                "type": "boolean"
+              },
+              "fields": {
+                "description": "Answer only these fields of the frontmatter of each entry, to read less; every field when not given. A field an entry has not is left out.",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "minItems": 1,
+                "type": "array"
+              },
+              "limit": {
+                "default": 10,
+                "maximum": 50,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "locale": {
+                "description": "A locale of the site, as describe_site lists it.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "minScore": {
+                "description": "Leave out what matches by meaning less than this (0 to 1), so a question nothing answers finds nothing. Full text matches are kept.",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "mode": {
+                "description": "fulltext, semantic or hybrid; hybrid when not given. Semantic and hybrid need the semantic search of the deployment: without it the search is full text, and mode in the answer says so.",
+                "enum": ["fulltext", "semantic", "hybrid"],
+                "type": "string"
+              },
+              "passages": {
+                "default": false,
+                "description": "Also answer, for each result, the passage that matched: the whole section of the entry, with its heading, and the URL of the entry. What a model reads to answer with the content and cite it (retrieval-augmented generation).",
+                "type": "boolean"
+              },
+              "query": {
+                "description": "The words to find, or a question; punctuation is ignored by full text.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["query"],
+            "type": "object"
+          },
+          "name": "search",
+          "output": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "description": "How the search was made.",
+                "enum": ["fulltext", "semantic", "hybrid"],
+                "type": "string"
+              },
+              "outcome": {
+                "enum": ["ok"],
+                "type": "string"
+              },
+              "results": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "entry": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "collection": {
+                          "type": "string"
+                        },
+                        "contentVersion": {
+                          "type": "string"
+                        },
+                        "deletedAt": {
+                          "description": "When the entry went to the trash, or null for one that is not in the trash.",
+                          "type": ["string", "null"]
+                        },
+                        "frontmatter": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "hasUnpublishedChanges": {
+                          "description": "Whether the latest revision differs from the published one.",
+                          "type": "boolean"
+                        },
+                        "id": {
+                          "description": "The id of an entry (ent_…), as the other operations return it.",
+                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "images": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "alt": {
+                                "description": "What the image shows, as it was uploaded; absent from a Hollware before 1.0.0-rc.5.",
+                                "type": "string"
+                              },
+                              "height": {
+                                "anyOf": [
+                                  {
+                                    "maximum": 9007199254740991,
+                                    "minimum": -9007199254740991,
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "srcset": {
+                                "type": ["string", "null"]
+                              },
+                              "width": {
+                                "anyOf": [
+                                  {
+                                    "maximum": 9007199254740991,
+                                    "minimum": -9007199254740991,
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": ["width", "height", "srcset"],
+                            "type": "object"
+                          },
+                          "description": "Where asset: references are read as URLs (a site over RPC or the read API, or the published view): the images its frontmatter names, by URL, with their size and srcset, to lay out a cover. Absent when it names none.",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "locale": {
+                          "type": "string"
+                        },
+                        "parent": {
+                          "description": "In a nested collection, the slug of its parent; null for an entry at the root.",
+                          "type": ["string", "null"]
+                        },
+                        "path": {
+                          "description": "Where reads give it: its public path by the collection's route in its locale (the slugs of its ancestors and its own in place of :slug, or the fixed path of a singleton), for a sitemap or hreflang links; null when the collection has no route for its locale.",
+                          "type": ["string", "null"]
+                        },
+                        "position": {
+                          "anyOf": [
+                            {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "In a nested collection, its place among its siblings, from 0; null in a flat one."
+                        },
+                        "publishedAt": {
+                          "description": "When the entry was first published, or null.",
+                          "type": ["string", "null"]
+                        },
+                        "scheduledAt": {
+                          "description": "When a scheduled entry will be published, or null for one that is not scheduled.",
+                          "type": ["string", "null"]
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "slugPath": {
+                          "description": "The slugs of its ancestors and its own, joined by /: what takes the place of :slug in the collection's route. Its slug alone in a flat collection.",
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": ["draft", "scheduled", "published"],
+                          "type": "string"
+                        },
+                        "tags": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "translationGroup": {
+                          "type": ["string", "null"]
+                        },
+                        "translationOutdated": {
+                          "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
+                          "type": "boolean"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "collection",
+                        "locale",
+                        "slug",
+                        "parent",
+                        "slugPath",
+                        "position",
+                        "translationGroup",
+                        "status",
+                        "version",
+                        "frontmatter",
+                        "tags",
+                        "hasUnpublishedChanges",
+                        "publishedAt",
+                        "scheduledAt",
+                        "deletedAt",
+                        "updatedAt"
+                      ],
+                      "type": "object"
+                    },
+                    "passage": {
+                      "additionalProperties": false,
+                      "description": "With passages: the section of the entry that matched.",
+                      "properties": {
+                        "heading": {
+                          "description": "The heading of the section, or null for the opening of the entry.",
+                          "type": ["string", "null"]
+                        },
+                        "text": {
+                          "description": "The text of the section, as a reader reads it.",
+                          "type": "string"
+                        },
+                        "url": {
+                          "description": "The URL of the entry on the site, when the site has a url; null otherwise.",
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["heading", "text", "url"],
+                      "type": "object"
+                    },
+                    "score": {
+                      "description": "How well it matches: higher is better.",
+                      "type": "number"
+                    },
+                    "snippet": {
+                      "description": "The words around the match, the words found between [ and ]; for a match by meaning, the start of the closest part.",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["entry", "snippet", "score"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["outcome", "mode", "results"],
+            "type": "object"
+          },
+          "scopes": [["content:read"]],
+          "title": "Search entries"
+        },
+        {
+          "input": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "alt": {
+                "description": "What the image shows, for whoever cannot see it, or what the video or the PDF holds: required.",
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              "data": {
+                "description": "The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes up with request_upload. Send data or url, not both.",
+                "maxLength": 13981016,
+                "minLength": 1,
+                "type": "string"
+              },
+              "filename": {
+                "description": "Its name, such as continuum.png.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "url": {
+                "description": "A public https URL of the file, which Hollware downloads. Send data or url, not both.",
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["filename", "alt"],
+            "type": "object"
+          },
+          "name": "upload_asset",
+          "output": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "asset": {
+                "additionalProperties": false,
+                "properties": {
+                  "alt": {
+                    "description": "What it shows, for whoever cannot see it: in the default locale of the site, and in every locale alts does not name.",
+                    "type": "string"
+                  },
+                  "alts": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Its alt in other locales of the site, by locale: an entry of such a locale reads it where the image has no alt of its own. update_asset with locale sets one.",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "bytes": {
+                    "description": "The size of the file served.",
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "createdAt": {
+                    "type": "string"
+                  },
+                  "filename": {
+                    "description": "The name it was sent with.",
+                    "type": "string"
+                  },
+                  "format": {
+                    "description": "What it is served as.",
+                    "enum": [
+                      "image/jpeg",
+                      "image/png",
+                      "image/webp",
+                      "image/avif",
+                      "image/gif",
+                      "image/svg+xml",
+                      "video/mp4",
+                      "video/webm",
+                      "application/pdf"
+                    ],
+                    "type": "string"
+                  },
+                  "height": {
+                    "anyOf": [
+                      {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "id": {
+                    "description": "The id of an asset, such as ast_3f1c… (26 hexadecimal characters).",
+                    "pattern": "^ast_[0-9a-f]{26}$",
+                    "type": "string"
+                  },
+                  "originalBytes": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "originalFormat": {
+                    "description": "What it was sent as.",
+                    "enum": [
+                      "image/jpeg",
+                      "image/png",
+                      "image/webp",
+                      "image/avif",
+                      "image/gif",
+                      "image/svg+xml",
+                      "video/mp4",
+                      "video/webm",
+                      "application/pdf"
+                    ],
+                    "type": "string"
+                  },
+                  "reference": {
+                    "description": "What content writes to name it: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, [text](asset:ast_…) for a link to a video or a PDF.",
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "description": "The SHA-256 of the file as it was uploaded, in hexadecimal.",
+                    "type": "string"
+                  },
+                  "srcset": {
+                    "description": "Its copies and itself as the srcset of an img, such as \"<url>/640 640w, <url> 1600w\"; null when it has no copy.",
+                    "type": ["string", "null"]
+                  },
+                  "url": {
+                    "description": "Where the Worker serves it, to anyone, cached for a year.",
+                    "type": "string"
+                  },
+                  "width": {
+                    "anyOf": [
+                      {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "In pixels; null for an SVG, a video or a PDF."
+                  },
+                  "widths": {
+                    "description": "The widths of its narrower copies, smallest first, each served at <url>/<width>: the media widths of the site narrower than the image, made when it was uploaded. Absent from a Hollware before 1.0.0-rc.3.",
+                    "items": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "id",
+                  "reference",
+                  "url",
+                  "format",
+                  "width",
+                  "height",
+                  "bytes",
+                  "originalFormat",
+                  "originalBytes",
+                  "alt",
+                  "filename",
+                  "createdAt"
+                ],
+                "type": "object"
+              },
+              "outcome": {
+                "enum": ["created", "exists", "refused", "unavailable"],
+                "type": "string"
+              },
+              "problem": {
+                "additionalProperties": false,
+                "description": "With refused or unavailable: what is wrong, and what to do.",
+                "properties": {
+                  "fix": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": ["message", "fix"],
+                "type": "object"
+              },
+              "receipt": {
+                "additionalProperties": false,
+                "description": "The receipt the site keeps of this change, which get_operation reads.",
+                "properties": {
+                  "id": {
+                    "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                    "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "The idempotencyKey it ran under, given or made.",
+                    "type": "string"
+                  },
+                  "replayed": {
+                    "description": "true when the key had run it already: this is the answer it gave then.",
+                    "type": "boolean"
+                  }
+                },
+                "required": ["id", "key", "replayed"],
+                "type": "object"
+              }
+            },
+            "required": ["outcome"],
+            "type": "object"
+          },
+          "scopes": [["media:write"]],
+          "title": "Upload an image, a video or a PDF"
+        }
+      ]
+    }
+  },
   "tools": [
     {
       "effect": "edit",

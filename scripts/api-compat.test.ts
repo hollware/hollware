@@ -179,6 +179,83 @@ describe('breakingChanges', () => {
     })
   })
 
+  describe('a profile of MCP at its own path', () => {
+    const profile = (
+      scopes: string[][],
+      patches: Record<string, string[]>,
+      reads: string[],
+      input = object({ change: { type: 'string' } }, ['change']),
+    ) => ({
+      'mcp.json': {
+        tools: [],
+        implies: { 'content:write': ['entries:write'] },
+        profiles: {
+          '/mcp/editorial': {
+            tools: [{ name: 'apply_change', scopes, input, output: object({}) }],
+            patches: Object.fromEntries(
+              Object.entries(patches).map(([kind, needs]) => [
+                kind,
+                { operation: kind, scopes: needs },
+              ]),
+            ),
+            reads: Object.fromEntries(reads.map((kind) => [kind, kind])),
+          },
+        },
+      },
+    })
+    const today = profile(
+      [['entries:write'], ['menus:manage']],
+      { section: ['entries:write'], menu: ['menus:manage'] },
+      ['entry', 'menu'],
+    )
+
+    it('takes a new patch, read or alternative, and a scope the old one implies, as no break', () => {
+      expect(
+        breakingChanges(
+          today,
+          profile(
+            [['content:write'], ['entries:write'], ['menus:manage']],
+            { section: ['entries:write'], menu: ['menus:manage'], move: ['entries:write'] },
+            ['entry', 'menu', 'assets'],
+          ),
+        ),
+      ).toEqual([])
+      expect(
+        breakingChanges(profile([['content:write']], {}, []), profile([['entries:write']], {}, [])),
+      ).toEqual([])
+    })
+
+    it('reports the profile, a tool, a patch or a read that goes, and a scope it now asks for', () => {
+      expect(
+        breakingChanges(today, {
+          'mcp.json': { tools: [], implies: { 'content:write': ['entries:write'] } },
+        }),
+      ).toEqual(['mcp /mcp/editorial: the profile is gone'])
+      expect(
+        breakingChanges(
+          today,
+          profile(
+            [['entries:write']],
+            { section: ['entries:write', 'changesets:write'] },
+            ['entry'],
+            object({ change: { type: 'string' }, key: { type: 'string' } }, ['change', 'key']),
+          ),
+        ),
+      ).toEqual([
+        'mcp /mcp/editorial apply_change: no longer lets menus:manage in',
+        'mcp /mcp/editorial apply_change input.key: is now required',
+        'mcp /mcp/editorial patch section: now asks for changesets:write',
+        'mcp /mcp/editorial patch menu: is gone',
+        'mcp /mcp/editorial read menu: is gone',
+      ])
+      const gone = profile([], {}, [])
+      gone['mcp.json'].profiles['/mcp/editorial'].tools = []
+      expect(breakingChanges(today, gone)).toContain(
+        'mcp /mcp/editorial apply_change: the tool is gone',
+      )
+    })
+  })
+
   it('reports an input that gets stricter, and an answer that loses what it sent', () => {
     const before = tool(
       object({ slug: { type: 'string' }, view: { type: 'string', enum: ['head', 'published'] } }, [

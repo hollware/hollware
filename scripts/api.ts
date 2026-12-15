@@ -233,8 +233,43 @@ export async function surfaceOf(root: string): Promise<Record<string, Surface>> 
       input: z.toJSONSchema(operation.input, { io: 'input' }),
       output: z.toJSONSchema(operation.output, { io: 'output' }),
     }))
+  const editorial = await import(
+    pathToFileURL(join(root, 'packages/server/src/mcp/compact/tools.ts')).href
+  )
+  const compact = await import(
+    pathToFileURL(join(root, 'packages/server/src/mcp/compact/specs.ts')).href
+  )
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
+  const sortedScopes = (scopes: readonly string[]) => [...scopes].sort((a, b) => a.localeCompare(b))
+  const profiles = {
+    '/mcp/editorial': {
+      tools: [...editorial.COMPACT_TOOLS].sort(byName).map((tool) => ({
+        name: tool.name,
+        title: tool.title,
+        scopes: [
+          ...new Map<string, string[]>(
+            tool.alternatives
+              .map(sortedScopes)
+              .map((scopes: string[]): [string, string[]] => [scopes.join(' '), scopes]),
+          ).values(),
+        ].sort((a, b) => a.join(' ').localeCompare(b.join(' '))),
+        input: z.toJSONSchema(tool.input, { io: 'input' }),
+        output: z.toJSONSchema(tool.output, { io: 'output' }),
+      })),
+      patches: Object.fromEntries(
+        compact.PATCH_KINDS.map((kind: string) => [
+          kind,
+          {
+            operation: compact.PATCHES[kind].operation,
+            scopes: sortedScopes(compact.patchScopes(kind)),
+          },
+        ]),
+      ),
+      reads: compact.READS,
+    },
+  }
   const parts: Record<string, Surface> = {
-    'mcp.json': { tools, implies: core.IMPLIED },
+    'mcp.json': { tools, implies: core.IMPLIED, profiles },
     'http.json': readApi.openApiDocument(),
     'rpc.json': rpcSurface(root, 'HollwareRpc'),
     'ops.json': rpcSurface(root, 'HollwareOpsRpc'),
