@@ -54,14 +54,17 @@ export function changesetPreviewSuite(site: PreviewSite): void {
     const { link, url } = await previewLink('Changed in a ChangeSet')
 
     const shown = await onDemo(link, MANUAL)
+    const shownText = await shown.text()
     const opened = await onDemo(link, opening(DEMO))
     const again = await onDemo(link, opening(DEMO))
     const [, session = '', maxAge = '0'] =
       SESSION.exec(opened.headers.get('set-cookie') ?? '') ?? []
     const visitor = { headers: { cookie: `__Host-hollware-changeset=${session}` } }
     const previewed = await onDemo(POST, visitor)
+    const previewedText = await previewed.text()
     const listed = await onDemo('/', visitor)
     const visit = await onDemo(POST)
+    const visitText = await visit.text()
     const carried = await server.getWorker(worker).fetch(`${SITE_URL}${POST}`, {
       headers: { cookie: `__Host-hollware-changeset=${session}; hollware-changeset=${session}` },
     })
@@ -72,7 +75,7 @@ export function changesetPreviewSuite(site: PreviewSite): void {
       shown.headers.get('cache-control'),
       shown.headers.get('set-cookie'),
     ]).toEqual([200, 'private, no-store', null])
-    expect(await shown.text()).toContain('<form method="post">')
+    expect(shownText).toContain('<form method="post">')
     expect(opened.status).toBe(303)
     expect(opened.headers.get('location')?.replace(/[A-Za-z0-9_-]{12}$/, '<nonce>')).toBe(
       `${POST}?hollware-view=<nonce>`,
@@ -83,10 +86,10 @@ export function changesetPreviewSuite(site: PreviewSite): void {
       200,
       'private, no-store',
     ])
-    expect(await previewed.text()).toMatch(/<h1[^>]*>Changed in a ChangeSet<\/h1>/)
+    expect(previewedText).toMatch(/<h1[^>]*>Changed in a ChangeSet<\/h1>/)
     expect(listed.headers.get('cache-control')).toBe('private, no-store')
     expect(visit.headers.get('cache-control') ?? '').not.toContain('private')
-    expect(await visit.text()).not.toContain('Changed in a ChangeSet')
+    expect(visitText).not.toContain('Changed in a ChangeSet')
     expect(carried.status).toBe(404)
   })
 
