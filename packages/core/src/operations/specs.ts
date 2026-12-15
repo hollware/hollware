@@ -1535,7 +1535,7 @@ export const uploadAsset = defineOperation({
   name: 'upload_asset',
   title: 'Upload an image, a video or a PDF',
   description:
-    "Uploads a file to the site: an image (JPEG, PNG, WebP, AVIF, GIF or SVG, at most 10 MB), or a video (MP4, WebM) or a PDF, up to the site's media maxBytes (100 MB by default). Send it in base64 as data, at most about 3 MB over MCP, whose request carries 4 MiB at most, or name a public https url that Hollware downloads and streams to R2. A larger file from a computer goes to PUT /v1/assets, which streams the request body, or, past what one request carries, up in parts of 50 MiB: POST /v1/uploads, PUT /v1/uploads/<id>/parts/<n>, POST /v1/uploads/<id>/complete. What it is comes from its bytes, never from its name. The site's media setting converts an image once (to WebP at 85 by default; PNG lossless; GIF with its frames; nothing wider than its maxWidth) and makes the narrower copies of its widths for srcset (640 and 1280 pixels by default), and an SVG is kept as it is when nothing in it can run, or refused with what to remove. A video or a PDF is kept as it came. The same file uploaded again answers exists with the same asset. Write its reference in content: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, or [text](asset:ast_…) for a link to a video or a PDF.",
+    "Uploads a file to the site: an image (JPEG, PNG, WebP, AVIF, GIF or SVG, at most 10 MB), or a video (MP4, WebM) or a PDF, up to the site's media maxBytes (100 MB by default). Send it in base64 as data, at most about 3 MB over MCP, whose request carries 4 MiB at most, or name a public https url that Hollware downloads and streams to R2. A larger file goes up with request_upload, which answers a URL to PUT each part to, and complete_upload; from a computer with a personal token, PUT /v1/assets streams the request body, and POST /v1/uploads takes parts of 50 MiB. What it is comes from its bytes, never from its name. The site's media setting converts an image once (to WebP at 85 by default; PNG lossless; GIF with its frames; nothing wider than its maxWidth) and makes the narrower copies of its widths for srcset (640 and 1280 pixels by default), and an SVG is kept as it is when nothing in it can run, or refused with what to remove. A video or a PDF is kept as it came. The same file uploaded again answers exists with the same asset. Write its reference in content: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, or [text](asset:ast_…) for a link to a video or a PDF.",
   input: z.strictObject({
     idempotencyKey,
     filename: z.string().min(1).max(200).describe('Its name, such as continuum.png.'),
@@ -1552,7 +1552,7 @@ export const uploadAsset = defineOperation({
       .max(MAX_BASE64)
       .optional()
       .describe(
-        'The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes to PUT /v1/assets or POST /v1/uploads. Send data or url, not both.',
+        'The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes up with request_upload. Send data or url, not both.',
       ),
     url: z
       .string()
@@ -1580,6 +1580,98 @@ export const uploadAsset = defineOperation({
     refused: { isError: true },
     unavailable: { isError: true },
   },
+})
+
+const uploadOutcomes = {
+  created: { isError: false },
+  exists: { isError: false },
+  refused: { isError: true },
+  unavailable: { isError: true },
+} as const
+
+const uploadProblem = z
+  .object({ message: z.string(), fix: z.string() })
+  .optional()
+  .describe('With refused or unavailable: what is wrong, and what to do.')
+
+const uploadId = z
+  .string()
+  .regex(/^upl_[0-9A-HJKMNP-TV-Z]{26}$/)
+  .describe('The id of an upload (upl_…), as request_upload answers it.')
+
+const sha256 = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/)
+  .describe('The SHA-256 of the whole file, in lowercase hexadecimal.')
+
+export const requestUpload = defineOperation({
+  name: 'request_upload',
+  title: 'Ask for the URLs to upload a file to',
+  description:
+    'Starts the upload of a file larger than a tool call carries, up to the media maxBytes of the site: answers ready with one URL per part, valid for 60 minutes and shown this once. PUT each part of the file, of the bytes its part names and in order of the file, to its URL, with no Authorization header: the URL is the permission. Then call complete_upload with the id. With sha256, a file the site has already answers exists with its asset, and complete_upload checks the bytes against it. A person has at most 10 uploads open in a site.',
+  input: z.strictObject({
+    idempotencyKey,
+    filename: z.string().min(1).max(200).describe('Its name, such as launch.mp4.'),
+    alt: z
+      .string()
+      .min(1)
+      .max(500)
+      .describe(
+        'What the image shows, for whoever cannot see it, or what the video or the PDF holds: required.',
+      ),
+    bytes: z.number().int().positive().safe().describe('The size of the whole file, in bytes.'),
+    sha256: sha256.optional(),
+  }),
+  output: z.object({
+    receipt: operationReceipt,
+    outcome: z.enum(['ready', 'exists', 'refused', 'unavailable']),
+    upload: z
+      .object({
+        id: uploadId.describe('What complete_upload takes.'),
+        parts: z
+          .array(z.object({ part: z.number().int(), bytes: z.number().int() }))
+          .describe('Each part of the file, in order: the bytes to PUT to the URL of its part.'),
+        expiresAt: z.string().describe('When its URLs stop taking parts.'),
+      })
+      .optional(),
+    urls: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'With ready: the URL of each part, in order, shown this once: a repeat with the same idempotencyKey and get_operation answer without them.',
+      ),
+    asset: asset.optional().describe('With exists: the asset of the same bytes.'),
+    problem: uploadProblem,
+  }),
+  scopes: ['content:write'],
+  effect: 'write',
+  outcomes: {
+    ready: { isError: false },
+    exists: { isError: false },
+    refused: { isError: true },
+    unavailable: { isError: true },
+  },
+  shownOnce: ['urls'],
+})
+
+export const completeUpload = defineOperation({
+  name: 'complete_upload',
+  title: 'Complete the upload of a file',
+  description:
+    'Completes an upload that request_upload started, once every part was PUT to its URL: the file becomes an asset of the site, as upload_asset makes one, or answers exists with the asset of the same bytes. Refused while a part is missing, which it names, past expiresAt, for an upload another person started, and when the file is not the sha256 request_upload was given, which keeps nothing.',
+  input: z.strictObject({
+    idempotencyKey,
+    id: uploadId.describe('The id of the upload, as request_upload answered it.'),
+  }),
+  output: z.object({
+    receipt: operationReceipt,
+    outcome: z.enum(['created', 'exists', 'refused', 'unavailable']),
+    asset: asset.optional(),
+    problem: uploadProblem,
+  }),
+  scopes: ['content:write'],
+  effect: 'write',
+  outcomes: uploadOutcomes,
 })
 
 export const listAssets = defineOperation({
@@ -2865,6 +2957,7 @@ export const OPERATIONS = [
   approveReview,
   commentReview,
   compareContentVersions,
+  completeUpload,
   connectAnalytics,
   contentStats,
   createChangeset,
@@ -2912,6 +3005,7 @@ export const OPERATIONS = [
   rejectReview,
   requestChanges,
   requestReview,
+  requestUpload,
   resolveItem,
   restoreContentVersion,
   restoreEntry,

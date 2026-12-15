@@ -407,4 +407,9 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'CREATE TRIGGER `asset_alts_activation_seq_insert`\nAFTER INSERT ON `asset_alts`\nBEGIN\n\tUPDATE `sites` SET `activation_seq` = `activation_seq` + 1 WHERE `id` = NEW.`site_id`;\nEND',
     'CREATE TRIGGER `asset_alts_activation_seq_update`\nAFTER UPDATE ON `asset_alts`\nBEGIN\n\tUPDATE `sites` SET `activation_seq` = `activation_seq` + 1 WHERE `id` = NEW.`site_id`;\nEND',
   ],
+  [
+    'ALTER TABLE `uploads` ADD `token_hash` text',
+    'ALTER TABLE `uploads` ADD `sha256` text',
+    "ALTER TABLE `uploads` ADD `etags` text DEFAULT '{}' NOT NULL",
+  ],
 ]

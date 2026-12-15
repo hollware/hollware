@@ -45,6 +45,8 @@ export const OPERATION_AUDIT_ACTIONS = [
   'connect_analytics',
   'disconnect_analytics',
   'upload_asset',
+  'request_upload',
+  'complete_upload',
   'update_asset',
 ] as const
 

@@ -1948,11 +1948,19 @@ export interface UploadRow {
   readonly expiresAt: string
   readonly claimedAt: string | null
   readonly createdAt: string
+  /** The SHA-256 of the token of its URLs, for an upload request_upload started. */
+  readonly tokenHash: string | null
+  /** The SHA-256 the file must have, when request_upload was given one. */
+  readonly sha256: string | null
+  /** The etag of each part its URLs took, by part number. */
+  readonly etags: Readonly<Record<string, string>>
 }
 
 export interface UploadCatalog {
   insert(row: UploadRow, most: number): Promise<boolean>
   byId(site: string, id: string): Promise<UploadRow | null>
+  /** Records the etag of a part, while the upload is not being completed: false otherwise. */
+  recordEtag(site: string, id: string, part: number, etag: string): Promise<boolean>
   claim(site: string, id: string, at: string): Promise<boolean>
   release(site: string, id: string): Promise<void>
   delete(site: string, id: string): Promise<void>

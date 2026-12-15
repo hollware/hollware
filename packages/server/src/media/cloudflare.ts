@@ -166,7 +166,7 @@ interface Row {
 const SELECT_ASSETS = `SELECT a.*, (SELECT json_group_object(l.locale, l.alt) FROM asset_alts AS l
     WHERE l.site_id = a.site_id AND l.asset_id = a.id) AS alts FROM assets AS a`
 
-function altsOf(text: string | undefined): Record<string, string> {
+function stringsOf(text: string | undefined): Record<string, string> {
   const parsed: unknown = JSON.parse(text ?? '{}')
   if (typeof parsed !== 'object' || parsed === null) return {}
   return Object.fromEntries(
@@ -197,7 +197,7 @@ const rowOf = (row: Row): AssetRow => ({
   originalFormat: row.original_format,
   originalBytes: row.original_bytes,
   alt: row.alt,
-  alts: altsOf(row.alts),
+  alts: stringsOf(row.alts),
   filename: row.filename,
   createdBy: row.created_by,
   createdAt: row.created_at,
@@ -321,6 +321,9 @@ interface UploadRecord {
   readonly expires_at: string
   readonly claimed_at: string | null
   readonly created_at: string
+  readonly token_hash: string | null
+  readonly sha256: string | null
+  readonly etags: string
 }
 
 const uploadOf = (row: UploadRecord): UploadRow => ({
@@ -336,6 +339,9 @@ const uploadOf = (row: UploadRecord): UploadRow => ({
   expiresAt: row.expires_at,
   claimedAt: row.claimed_at,
   createdAt: row.created_at,
+  tokenHash: row.token_hash,
+  sha256: row.sha256,
+  etags: stringsOf(row.etags),
 })
 
 export function d1Uploads(db: D1Like): UploadCatalog {
@@ -344,8 +350,8 @@ export function d1Uploads(db: D1Like): UploadCatalog {
       const result = await db
         .prepare(
           `INSERT INTO uploads (id, site_id, key, multipart_id, filename, alt, bytes, part_bytes,
-             created_by, expires_at, created_at, updated_at)
-           SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11
+             created_by, expires_at, created_at, updated_at, token_hash, sha256)
+           SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?13, ?14
             WHERE (SELECT count(*) FROM uploads
                     WHERE site_id = ?2 AND created_by = ?9 AND expires_at > ?11) < ?12`,
         )
@@ -362,7 +368,19 @@ export function d1Uploads(db: D1Like): UploadCatalog {
           upload.expiresAt,
           upload.createdAt,
           most,
+          upload.tokenHash,
+          upload.sha256,
         )
+        .run()
+      return result.meta.changes === 1
+    },
+    async recordEtag(site, id, part, etag) {
+      const result = await db
+        .prepare(
+          `UPDATE uploads SET etags = json_set(etags, '$."' || ?3 || '"', ?4), updated_at = ?5
+            WHERE site_id = ?1 AND id = ?2 AND claimed_at IS NULL`,
+        )
+        .bind(site, id, String(part), etag, new Date().toISOString())
         .run()
       return result.meta.changes === 1
     },

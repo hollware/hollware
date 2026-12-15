@@ -53,12 +53,12 @@ export function assetView(row: AssetRow, media: Media) {
   }
 }
 
-const STATUS_OF_PROBLEM = new WeakMap<object, 400 | 404 | 409 | 413 | 415 | 429>()
+const STATUS_OF_PROBLEM = new WeakMap<object, 400 | 404 | 409 | 410 | 413 | 415 | 429>()
 
 export const refused = (
   message: string,
   fix: string,
-  status?: 400 | 404 | 409 | 413 | 415 | 429,
+  status?: 400 | 404 | 409 | 410 | 413 | 415 | 429,
 ) => {
   const problem = { message, fix }
   if (status !== undefined) STATUS_OF_PROBLEM.set(problem, status)

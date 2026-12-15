@@ -770,6 +770,26 @@ export const CANNED: Canned = {
     refused: { outcome: 'refused', problem: { message: 'Not an image.', fix: 'Send one.' } },
     unavailable: { outcome: 'unavailable', problem: { message: 'No bucket.', fix: 'Bind one.' } },
   },
+  request_upload: {
+    ready: {
+      outcome: 'ready',
+      upload: {
+        id: 'upl_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+        parts: [{ part: 1, bytes: 1024 }],
+        expiresAt: '2026-10-13T13:00:00.000Z',
+      },
+      urls: ['https://hollware.test/uploads/blog/upl_01JAB3XQ8ZK4M6N2P5R7S9T0VW/1?token=t'],
+    },
+    exists: { outcome: 'exists', asset: ASSET },
+    refused: { outcome: 'refused', problem: { message: 'Too large.', fix: 'Send less.' } },
+    unavailable: { outcome: 'unavailable', problem: { message: 'No bucket.', fix: 'Bind one.' } },
+  },
+  complete_upload: {
+    created: { outcome: 'created', asset: ASSET },
+    exists: { outcome: 'exists', asset: ASSET },
+    refused: { outcome: 'refused', problem: { message: 'Part 2 is missing.', fix: 'PUT it.' } },
+    unavailable: { outcome: 'unavailable', problem: { message: 'No bucket.', fix: 'Bind one.' } },
+  },
   list_assets: { ok: { outcome: 'ok', assets: [ASSET], nextCursor: null } },
   list_asset_usages: {
     ok: {
@@ -1188,6 +1208,8 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
       alt: 'A diagram of the pipeline',
       data: 'iVBORw0KGgo=',
     },
+    request_upload: { filename: 'launch.mp4', alt: 'The launch', bytes: 1024 },
+    complete_upload: { id: 'upl_01JAB3XQ8ZK4M6N2P5R7S9T0VW' },
     list_assets: {},
     get_asset: { id: 'ast_0123456789abcdef0123456789' },
     list_asset_usages: { id: 'ast_0123456789abcdef0123456789' },
@@ -1433,6 +1455,16 @@ export function fakeHandlers(
     get_asset: record(
       'get_asset',
       overrides.get_asset ?? (async () => pick(CANNED.get_asset, outcomes.get_asset ?? 'ok')),
+    ),
+    request_upload: record(
+      'request_upload',
+      overrides.request_upload ??
+        (async () => pick(CANNED.request_upload, outcomes.request_upload ?? 'ready')),
+    ),
+    complete_upload: record(
+      'complete_upload',
+      overrides.complete_upload ??
+        (async () => pick(CANNED.complete_upload, outcomes.complete_upload ?? 'created')),
     ),
     update_asset: record(
       'update_asset',

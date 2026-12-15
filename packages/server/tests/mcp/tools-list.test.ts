@@ -19,6 +19,7 @@ const WRITER_TOOLS = [
   'abandon_changeset',
   'comment_review',
   'compare_content_versions',
+  'complete_upload',
   'content_stats',
   'create_changeset',
   'create_draft',
@@ -54,6 +55,7 @@ const WRITER_TOOLS = [
   'publish',
   'rebase_changeset',
   'request_review',
+  'request_upload',
   'resolve_item',
   'restore_entry',
   'restore_revision',
@@ -108,6 +110,7 @@ const TOOLS = [
     title: 'Compare two versions of the content',
     annotations: READ,
   },
+  { name: 'complete_upload', title: 'Complete the upload of a file', annotations: CHANGE },
   {
     name: 'connect_analytics',
     title: 'Connect the analytics of the site',
@@ -175,6 +178,7 @@ const TOOLS = [
   { name: 'reject_review', title: 'Reject a review', annotations: CHANGE },
   { name: 'request_changes', title: 'Ask for changes', annotations: CHANGE },
   { name: 'request_review', title: 'Ask for a review', annotations: CHANGE },
+  { name: 'request_upload', title: 'Ask for the URLs to upload a file to', annotations: CHANGE },
   { name: 'resolve_item', title: 'Resolve an entry of a ChangeSet', annotations: CHANGE },
   {
     name: 'restore_content_version',
@@ -274,6 +278,8 @@ const OUTCOMES: Record<string, string[]> = {
   list_reviews: ['ok'],
   make_webhook_secret: ['made', 'not_found', 'unavailable'],
   upload_asset: ['created', 'exists', 'refused', 'unavailable'],
+  request_upload: ['ready', 'exists', 'refused', 'unavailable'],
+  complete_upload: ['created', 'exists', 'refused', 'unavailable'],
   list_asset_usages: ['ok', 'not_found'],
   list_assets: ['ok'],
   list_backups: ['ok', 'unavailable'],
@@ -502,7 +508,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(72)
+      expect(whole).toHaveLength(74)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -556,9 +562,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(144)
+    expect(converters).toHaveLength(148)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 144 }, () => 1),
+      Array.from({ length: 148 }, () => 1),
     )
   })
 })
@@ -573,6 +579,7 @@ describe('the tool table', () => {
       'approve_review',
       'comment_review',
       'compare_content_versions',
+      'complete_upload',
       'connect_analytics',
       'content_stats',
       'create_changeset',
@@ -620,6 +627,7 @@ describe('the tool table', () => {
       'reject_review',
       'request_changes',
       'request_review',
+      'request_upload',
       'resolve_item',
       'restore_content_version',
       'restore_entry',

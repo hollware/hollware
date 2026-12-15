@@ -1630,6 +1630,8 @@ export const en = {
       connect_analytics: 'Connected analytics',
       disconnect_analytics: 'Disconnected analytics',
       upload_asset: 'Uploaded a file',
+      request_upload: 'Started the upload of a file',
+      complete_upload: 'Completed the upload of a file',
       update_asset: 'Changed the alt of an image',
       'token.create': 'Made a token',
       'preview.create': 'Made a preview link',

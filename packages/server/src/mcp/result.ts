@@ -86,6 +86,10 @@ const OUTPUT_TOO_LARGE_FIX = {
     'The operation ran and its change may have been applied: read the entry with get_entry before you repeat it.',
   upload_asset:
     'The operation ran and the image may have been kept: list the images with list_assets before you upload it again.',
+  request_upload:
+    'The operation ran and the upload may have started: repeat it with the same idempotencyKey, or request another.',
+  complete_upload:
+    'The operation ran and the file may have been kept: list the images with list_assets before you complete it again.',
   publish:
     'The operation ran and its change may have been applied: read the entry with get_entry before you repeat it.',
   request_changes:

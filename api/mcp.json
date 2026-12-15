@@ -1534,6 +1534,215 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "id": {
+            "description": "The id of the upload, as request_upload answered it.",
+            "pattern": "^upl_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      },
+      "name": "complete_upload",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "additionalProperties": false,
+            "properties": {
+              "alt": {
+                "description": "What it shows, for whoever cannot see it: in the default locale of the site, and in every locale alts does not name.",
+                "type": "string"
+              },
+              "alts": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Its alt in other locales of the site, by locale: an entry of such a locale reads it where the image has no alt of its own. update_asset with locale sets one.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "bytes": {
+                "description": "The size of the file served.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "filename": {
+                "description": "The name it was sent with.",
+                "type": "string"
+              },
+              "format": {
+                "description": "What it is served as.",
+                "enum": [
+                  "image/jpeg",
+                  "image/png",
+                  "image/webp",
+                  "image/avif",
+                  "image/gif",
+                  "image/svg+xml",
+                  "video/mp4",
+                  "video/webm",
+                  "application/pdf"
+                ],
+                "type": "string"
+              },
+              "height": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "description": "The id of an asset, such as ast_3f1c… (26 hexadecimal characters).",
+                "pattern": "^ast_[0-9a-f]{26}$",
+                "type": "string"
+              },
+              "originalBytes": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "originalFormat": {
+                "description": "What it was sent as.",
+                "enum": [
+                  "image/jpeg",
+                  "image/png",
+                  "image/webp",
+                  "image/avif",
+                  "image/gif",
+                  "image/svg+xml",
+                  "video/mp4",
+                  "video/webm",
+                  "application/pdf"
+                ],
+                "type": "string"
+              },
+              "reference": {
+                "description": "What content writes to name it: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, [text](asset:ast_…) for a link to a video or a PDF.",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "The SHA-256 of the file as it was uploaded, in hexadecimal.",
+                "type": "string"
+              },
+              "srcset": {
+                "description": "Its copies and itself as the srcset of an img, such as \"<url>/640 640w, <url> 1600w\"; null when it has no copy.",
+                "type": ["string", "null"]
+              },
+              "url": {
+                "description": "Where the Worker serves it, to anyone, cached for a year.",
+                "type": "string"
+              },
+              "width": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "In pixels; null for an SVG, a video or a PDF."
+              },
+              "widths": {
+                "description": "The widths of its narrower copies, smallest first, each served at <url>/<width>: the media widths of the site narrower than the image, made when it was uploaded. Absent from a Hollware before 1.0.0-rc.3.",
+                "items": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "reference",
+              "url",
+              "format",
+              "width",
+              "height",
+              "bytes",
+              "originalFormat",
+              "originalBytes",
+              "alt",
+              "filename",
+              "createdAt"
+            ],
+            "type": "object"
+          },
+          "outcome": {
+            "enum": ["created", "exists", "refused", "unavailable"],
+            "type": "string"
+          },
+          "problem": {
+            "additionalProperties": false,
+            "description": "With refused or unavailable: what is wrong, and what to do.",
+            "properties": {
+              "fix": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": ["message", "fix"],
+            "type": "object"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:write"],
+      "title": "Complete the upload of a file"
+    },
+    {
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
           "credential": {
             "description": "A read-only credential: cloudflare, an API token with Account Analytics Read; posthog, a personal API key with Query read; plausible, a Stats API key; ga4, the JSON key of a service account that can view the property.",
             "maxLength": 16384,
@@ -16065,6 +16274,278 @@
       "title": "Ask for a review"
     },
     {
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "alt": {
+            "description": "What the image shows, for whoever cannot see it, or what the video or the PDF holds: required.",
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "bytes": {
+            "description": "The size of the whole file, in bytes.",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "filename": {
+            "description": "Its name, such as launch.mp4.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The SHA-256 of the whole file, in lowercase hexadecimal.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": ["filename", "alt", "bytes"],
+        "type": "object"
+      },
+      "name": "request_upload",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "additionalProperties": false,
+            "description": "With exists: the asset of the same bytes.",
+            "properties": {
+              "alt": {
+                "description": "What it shows, for whoever cannot see it: in the default locale of the site, and in every locale alts does not name.",
+                "type": "string"
+              },
+              "alts": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Its alt in other locales of the site, by locale: an entry of such a locale reads it where the image has no alt of its own. update_asset with locale sets one.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "bytes": {
+                "description": "The size of the file served.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "filename": {
+                "description": "The name it was sent with.",
+                "type": "string"
+              },
+              "format": {
+                "description": "What it is served as.",
+                "enum": [
+                  "image/jpeg",
+                  "image/png",
+                  "image/webp",
+                  "image/avif",
+                  "image/gif",
+                  "image/svg+xml",
+                  "video/mp4",
+                  "video/webm",
+                  "application/pdf"
+                ],
+                "type": "string"
+              },
+              "height": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "description": "The id of an asset, such as ast_3f1c… (26 hexadecimal characters).",
+                "pattern": "^ast_[0-9a-f]{26}$",
+                "type": "string"
+              },
+              "originalBytes": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "originalFormat": {
+                "description": "What it was sent as.",
+                "enum": [
+                  "image/jpeg",
+                  "image/png",
+                  "image/webp",
+                  "image/avif",
+                  "image/gif",
+                  "image/svg+xml",
+                  "video/mp4",
+                  "video/webm",
+                  "application/pdf"
+                ],
+                "type": "string"
+              },
+              "reference": {
+                "description": "What content writes to name it: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, [text](asset:ast_…) for a link to a video or a PDF.",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "The SHA-256 of the file as it was uploaded, in hexadecimal.",
+                "type": "string"
+              },
+              "srcset": {
+                "description": "Its copies and itself as the srcset of an img, such as \"<url>/640 640w, <url> 1600w\"; null when it has no copy.",
+                "type": ["string", "null"]
+              },
+              "url": {
+                "description": "Where the Worker serves it, to anyone, cached for a year.",
+                "type": "string"
+              },
+              "width": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "In pixels; null for an SVG, a video or a PDF."
+              },
+              "widths": {
+                "description": "The widths of its narrower copies, smallest first, each served at <url>/<width>: the media widths of the site narrower than the image, made when it was uploaded. Absent from a Hollware before 1.0.0-rc.3.",
+                "items": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "reference",
+              "url",
+              "format",
+              "width",
+              "height",
+              "bytes",
+              "originalFormat",
+              "originalBytes",
+              "alt",
+              "filename",
+              "createdAt"
+            ],
+            "type": "object"
+          },
+          "outcome": {
+            "enum": ["ready", "exists", "refused", "unavailable"],
+            "type": "string"
+          },
+          "problem": {
+            "additionalProperties": false,
+            "description": "With refused or unavailable: what is wrong, and what to do.",
+            "properties": {
+              "fix": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": ["message", "fix"],
+            "type": "object"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "upload": {
+            "additionalProperties": false,
+            "properties": {
+              "expiresAt": {
+                "description": "When its URLs stop taking parts.",
+                "type": "string"
+              },
+              "id": {
+                "description": "What complete_upload takes.",
+                "pattern": "^upl_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "parts": {
+                "description": "Each part of the file, in order: the bytes to PUT to the URL of its part.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "bytes": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "part": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["part", "bytes"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["id", "parts", "expiresAt"],
+            "type": "object"
+          },
+          "urls": {
+            "description": "With ready: the URL of each part, in order, shown this once: a repeat with the same idempotencyKey and get_operation answer without them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:write"],
+      "title": "Ask for the URLs to upload a file to"
+    },
+    {
       "effect": "edit",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -22876,7 +23357,7 @@
             "type": "string"
           },
           "data": {
-            "description": "The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes to PUT /v1/assets or POST /v1/uploads. Send data or url, not both.",
+            "description": "The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes up with request_upload. Send data or url, not both.",
             "maxLength": 13981016,
             "minLength": 1,
             "type": "string"

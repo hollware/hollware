@@ -116,6 +116,8 @@ describe('MCP hints', () => {
       move_section: 'changes',
       update_site: 'destructive',
       upload_asset: 'changes',
+      request_upload: 'changes',
+      complete_upload: 'changes',
       validate: 'read-only',
     })
   })

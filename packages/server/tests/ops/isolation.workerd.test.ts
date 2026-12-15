@@ -1026,6 +1026,39 @@ const STRANGER: {
       await rowsOf('assets', pair.otherSite),
     ]).toEqual([1, 1])
   },
+  request_upload: async (pair) => {
+    const theirs = await theirAsset(pair)
+    const sha256 =
+      (await run(spec('get_asset'), { id: theirs }, pair.ports.other)).asset?.sha256 ?? ''
+
+    const answer = await run(
+      spec('request_upload'),
+      { filename: 'square.svg', alt: 'A square of my own', bytes: SVG.length, sha256 },
+      pair.ports.caller,
+    )
+
+    expect([answer.outcome, answer.asset]).toEqual(['ready', undefined])
+    expect([
+      await rowsOf('uploads', pair.callerSite),
+      await rowsOf('uploads', pair.otherSite),
+    ]).toEqual([1, 0])
+  },
+  complete_upload: async (pair) => {
+    const theirs = await run(
+      spec('request_upload'),
+      { filename: 'square.svg', alt: 'A black square', bytes: SVG.length },
+      pair.ports.other,
+    )
+
+    const answer = await run(
+      spec('complete_upload'),
+      { id: theirs.upload?.id ?? '' },
+      pair.ports.caller,
+    )
+
+    expect(answer.outcome).toBe('refused')
+    expect(await rowsOf('uploads', pair.otherSite)).toBe(1)
+  },
   get_asset: async (pair) => {
     const theirs = await theirAsset(pair)
 

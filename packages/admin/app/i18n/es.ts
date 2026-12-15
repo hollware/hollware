@@ -1668,6 +1668,8 @@ export const es: Messages = {
       connect_analytics: 'Conectó analíticas',
       disconnect_analytics: 'Desconectó analíticas',
       upload_asset: 'Subió un archivo',
+      request_upload: 'Empezó a subir un archivo',
+      complete_upload: 'Terminó de subir un archivo',
       update_asset: 'Cambió el texto alternativo de una imagen',
       'token.create': 'Creó un token',
       'preview.create': 'Creó un enlace de vista previa',

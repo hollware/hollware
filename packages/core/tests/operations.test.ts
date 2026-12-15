@@ -17,7 +17,7 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the seventy-two operations, sorted by name, as tools/list shows them', () => {
+  it('are the seventy-four operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
@@ -25,6 +25,7 @@ describe('operation specs', () => {
       'approve_review',
       'comment_review',
       'compare_content_versions',
+      'complete_upload',
       'connect_analytics',
       'content_stats',
       'create_changeset',
@@ -72,6 +73,7 @@ describe('operation specs', () => {
       'reject_review',
       'request_changes',
       'request_review',
+      'request_upload',
       'resolve_item',
       'restore_content_version',
       'restore_entry',
@@ -285,6 +287,18 @@ describe('operation specs', () => {
       list_operations: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
       list_reviews: { effect: 'read', scopes: ['review:read'], outcomes: ['ok'], errors: [] },
       upload_asset: {
+        effect: 'write',
+        scopes: ['content:write'],
+        outcomes: ['created', 'exists', 'refused', 'unavailable'],
+        errors: ['refused', 'unavailable'],
+      },
+      request_upload: {
+        effect: 'write',
+        scopes: ['content:write'],
+        outcomes: ['ready', 'exists', 'refused', 'unavailable'],
+        errors: ['refused', 'unavailable'],
+      },
+      complete_upload: {
         effect: 'write',
         scopes: ['content:write'],
         outcomes: ['created', 'exists', 'refused', 'unavailable'],
@@ -603,7 +617,7 @@ describe('operation specs', () => {
         operation.effect !== 'read',
       ]),
     )
-    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(46)
+    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(48)
   })
 
   it('take an idempotencyKey of 1 to 128 characters', () => {

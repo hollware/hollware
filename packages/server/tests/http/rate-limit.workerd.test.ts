@@ -79,8 +79,22 @@ describe('the rate limit of the routes without a token', () => {
           ['GET', '/auth/federate/google/callback'],
           ['GET', '/auth/federate/google'],
           ['GET', '/authorize'],
+          ['PUT', '/uploads/gateway-tests/upl_01J00000000000000000000000/1'],
         ].map(([method, path]) => limitedRoute(method ?? '', path ?? '')),
-      ).toEqual(['auth', 'oauth', 'oauth', null, null, null, null, null, 'auth', 'auth', null])
+      ).toEqual([
+        'auth',
+        'oauth',
+        'oauth',
+        null,
+        null,
+        null,
+        null,
+        null,
+        'auth',
+        'auth',
+        null,
+        null,
+      ])
     },
   )
 })

@@ -85,6 +85,8 @@ describe('the instructions of the server', () => {
       'pending_review',
       'needs_acknowledgement',
       'upload_asset',
+      'request_upload',
+      'complete_upload',
       'list_entries',
     ])
   })
