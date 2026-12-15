@@ -1,5 +1,12 @@
 # @hollware/agents
 
+## 2.1.0
+
+### Patch Changes
+
+- Updated dependencies [[`f31ae1f`](https://github.com/hollware/hollware/commit/f31ae1f165e7b81b9a4e04c087f53832f3b753b2), [`b25620a`](https://github.com/hollware/hollware/commit/b25620ac4e12ef3e80ec77488dfa9cff6e850de2), [`b6fd59d`](https://github.com/hollware/hollware/commit/b6fd59d318758c68819551342439e550a8351d7b), [`7313856`](https://github.com/hollware/hollware/commit/7313856e3bba0395dd3570d62efa51c4251af897), [`23fd9d6`](https://github.com/hollware/hollware/commit/23fd9d6c98822822f2fe2835a4cd6e1678069d66), [`a9def53`](https://github.com/hollware/hollware/commit/a9def53ff6405427ac630886b661100fbbec50ff), [`d90dd38`](https://github.com/hollware/hollware/commit/d90dd38faef8adbdacdfd71ecea440754016b92b), [`8ad3026`](https://github.com/hollware/hollware/commit/8ad3026332f5690accd188941114da4c810e89e9), [`7cd952a`](https://github.com/hollware/hollware/commit/7cd952a0ff8012a58b54d3b1329036f0aea4c0e4), [`5c78cc0`](https://github.com/hollware/hollware/commit/5c78cc0e604a0c4e2b1f6b263bfff64619ac50a3)]:
+  - @hollware/core@2.1.0
+
 ## 2.0.0
 
 ### Patch Changes
