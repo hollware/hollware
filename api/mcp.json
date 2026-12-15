@@ -17707,6 +17707,27 @@
             ],
             "type": "object"
           },
+          "menus": {
+            "description": "With blocked: the items of the menus the site has that link to the entry. Set those menus without the link with set_menu in a ChangeSet, and put it live, first.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "item": {
+                  "description": "The id of an item of a menu (mni_…), as get_menu answers it.",
+                  "pattern": "^mni_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "The name of a menu, such as main: lowercase letters, digits and hyphens.",
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
+                }
+              },
+              "required": ["name", "item"],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "outcome": {
             "enum": [
               "scheduled",
@@ -19527,6 +19548,27 @@
               "updatedAt"
             ],
             "type": "object"
+          },
+          "menus": {
+            "description": "With blocked: the items of the menus the site has that link to the entry. Set those menus without the link with set_menu in a ChangeSet, and put it live, first.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "item": {
+                  "description": "The id of an item of a menu (mni_…), as get_menu answers it.",
+                  "pattern": "^mni_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "The name of a menu, such as main: lowercase letters, digits and hyphens.",
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
+                }
+              },
+              "required": ["name", "item"],
+              "type": "object"
+            },
+            "type": "array"
           },
           "outcome": {
             "enum": [

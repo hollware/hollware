@@ -868,7 +868,10 @@ async function unpublish() {
     if (answer.outcome === 'blocked') {
       toast.add({
         title: m.value.entry.notUnpublished,
-        description: m.value.entry.linkedFrom(linking),
+        description:
+          (answer.menus?.length ?? 0) > 0
+            ? m.value.entry.inMenus([...new Set(answer.menus?.map(({ name }) => name))].join(', '))
+            : m.value.entry.linkedFrom(linking),
         color: 'error',
       })
       return

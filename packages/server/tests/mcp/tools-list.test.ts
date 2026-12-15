@@ -430,6 +430,7 @@ describe('tools/list', () => {
       'entry',
       'children',
       'referrers',
+      'menus',
     ])
     const publishTool = tools.find((tool) => tool.name === 'publish')
     expect(publishTool?.inputSchema.required).toEqual(['id', 'version'])

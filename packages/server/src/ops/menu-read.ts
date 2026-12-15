@@ -136,6 +136,21 @@ function menuIn(site: ResolvedSite, name: string): StoredMenu | null {
   return menu
 }
 
+export interface MenuLinking {
+  readonly name: string
+  readonly item: string
+}
+
+export function menusLinking(site: ResolvedSite, entry: string): MenuLinking[] {
+  return Object.keys(site.menus).flatMap((name) =>
+    (menuIn(site, name)?.items ?? []).flatMap((item) =>
+      item.link !== null && 'entry' in item.link && item.link.entry === entry
+        ? [{ name, item: item.id }]
+        : [],
+    ),
+  )
+}
+
 export async function readMenu(
   input: z.output<typeof menuInput>,
   context: OperationContext,

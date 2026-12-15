@@ -305,11 +305,18 @@ export const publish = defineOperation({
   },
 })
 
+const linkingMenus = z
+  .array(z.object({ name: menuName, item: menuItemId }))
+  .optional()
+  .describe(
+    'With blocked: the items of the menus the site has that link to the entry. Set those menus without the link with set_menu in a ChangeSet, and put it live, first.',
+  )
+
 export const unpublish = defineOperation({
   name: 'unpublish',
   title: 'Unpublish an entry',
   description:
-    'Takes an entry off the public site and keeps it, with its revisions, as a draft. An entry that is not published stays as it is. When published entries link to it or name it in a reference, their contracts run again as if it were gone: an error answers blocked and a warning needs_acknowledgement, with them in referrers; unpublish again with the warnings in acknowledgeWarnings.',
+    'Takes an entry off the public site and keeps it, with its revisions, as a draft. An entry that is not published stays as it is. When published entries link to it or name it in a reference, their contracts run again as if it were gone: an error answers blocked and a warning needs_acknowledgement, with them in referrers; unpublish again with the warnings in acknowledgeWarnings. An entry a menu of the site links to stays published: blocked, with those items in menus.',
   input: z.strictObject({
     idempotencyKey,
     id: entryId,
@@ -338,6 +345,7 @@ export const unpublish = defineOperation({
       .optional()
       .describe('With has_children, its published children: unpublish them first.'),
     referrers: referrers.optional(),
+    menus: linkingMenus,
   }),
   scopes: ['content:publish'],
   effect: 'destructive',
@@ -438,7 +446,7 @@ export const scheduleUnpublish = defineOperation({
   name: 'schedule_unpublish',
   title: 'Unpublish an entry at a time',
   description:
-    'Takes a published entry off the site at a time, as an ISO 8601 date and time: for an offer, an event or a notice that ends. It stays published until then, and the cron unpublishes it within a minute of the time, in your name, if you may still publish. A time that has passed unpublishes it now; an entry with published children answers has_children and stays published. When published entries link to it or name it in a reference, their contracts run again as if it were gone, now and at its time: an error answers blocked, with them in referrers, and keeps it published; a warning is accepted. Scheduling again moves the time; unpublishAt null cancels it. get_entry says when, as unpublishAt.',
+    'Takes a published entry off the site at a time, as an ISO 8601 date and time: for an offer, an event or a notice that ends. It stays published until then, and the cron unpublishes it within a minute of the time, in your name, if you may still publish. A time that has passed unpublishes it now; an entry with published children answers has_children and stays published. When published entries link to it or name it in a reference, their contracts run again as if it were gone, now and at its time: an error answers blocked, with them in referrers, and keeps it published; a warning is accepted. An entry a menu of the site links to answers blocked too, with those items in menus. Scheduling again moves the time; unpublishAt null cancels it. get_entry says when, as unpublishAt.',
   input: z.strictObject({
     idempotencyKey,
     id: entryId,
@@ -464,6 +472,7 @@ export const scheduleUnpublish = defineOperation({
       .optional()
       .describe('With has_children, its published children: unpublish them first.'),
     referrers: referrers.optional(),
+    menus: linkingMenus,
     unpublishAt: z.string().nullable().optional().describe('With scheduled: the time, in UTC.'),
   }),
   scopes: ['content:publish'],

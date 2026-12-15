@@ -44,10 +44,10 @@ const GET_STRUCTURE = OPERATIONS.find((operation) => operation.name === 'get_str
 async function setUp(definition: unknown = DEFINITION) {
   const key = `menus-${crypto.randomUUID().slice(0, 8)}`
   const seeded = await seedSite(env.DB, key)
-  const define = async (definition: unknown) => {
+  const define = async (definition: unknown, version = 1) => {
     await routed(env.DB, key)
-      .prepare('UPDATE sites SET definition = ?1, version = 1 WHERE id = ?2')
-      .bind(JSON.stringify(siteDefinitionData.parse(definition)), key)
+      .prepare('UPDATE sites SET definition = ?1, version = ?2 WHERE id = ?3')
+      .bind(JSON.stringify(siteDefinitionData.parse(definition)), version, key)
       .run()
     await registry.refresh(env.DB, { force: true })
   }
@@ -441,6 +441,58 @@ describe('menus go live with their ChangeSet', () => {
     expect(unpublished.outcome).toBe('unpublished')
     expect(asked).toEqual({ outcome: 'blocked', menuLinks })
     expect([activated.outcome, activated.menuLinks]).toEqual(['blocked', menuLinks])
+  })
+
+  it('AC-2.2-5: keeps published an entry a live menu links, unpublished now or at a time, and names the item', async () => {
+    const world = await setUp()
+    const intro = await world.published('intro')
+    const other = await world.published('other')
+    await world.define(
+      {
+        ...DEFINITION,
+        menus: {
+          main: {
+            revision: 1,
+            label: {},
+            items: [
+              ...LIVE.items,
+              { id: LINKED, depth: 0, label: {}, link: { entry: intro, collection: 'docs' } },
+            ],
+          },
+        },
+      },
+      2,
+    )
+
+    const unpublished = await world.writer().unpublish({ id: intro })
+    const scheduled = await world
+      .writer()
+      .scheduleUnpublish({ id: intro, unpublishAt: '2026-12-16T12:00:00.000Z' })
+    const now = await world
+      .writer()
+      .scheduleUnpublish({ id: intro, unpublishAt: '2026-12-14T12:00:00.000Z' })
+    const still = await world
+      .writer()
+      .getEntry({ collection: 'docs', locale: 'en', slug: 'intro', published: true })
+    const unlinked = await world.writer().unpublish({ id: other })
+
+    const menus = [{ name: 'main', item: LINKED }]
+    expect([unpublished.outcome, unpublished.entry?.id, unpublished.menus]).toEqual([
+      'blocked',
+      intro,
+      menus,
+    ])
+    expect([scheduled.outcome, scheduled.menus, now.outcome, now.menus]).toEqual([
+      'blocked',
+      menus,
+      'blocked',
+      menus,
+    ])
+    expect([still.outcome, still.entry?.status, unlinked.outcome]).toEqual([
+      'ok',
+      'published',
+      'unpublished',
+    ])
   })
 
   it('answers conflict for a menu another ChangeSet changed first, at its review and its activation', async () => {
