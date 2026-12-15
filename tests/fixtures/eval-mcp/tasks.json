@@ -1,0 +1,52 @@
+{
+  "tasks": [
+    {
+      "id": "one-post",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, write a blog post in English with the slug `field-notes-{suffix}`, the title \"Field notes\" and one paragraph that says \"We tested the new trail today.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "field-notes-{suffix}",
+          "contains": ["Field notes", "We tested the new trail today."]
+        }
+      ]
+    },
+    {
+      "id": "two-posts",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, write two blog posts in English: the slug `spring-menu-{suffix}` titled \"Spring menu\" that says \"Asparagus is back.\", and the slug `summer-hours-{suffix}` titled \"Summer hours\" that says \"We open at eight.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "spring-menu-{suffix}",
+          "contains": ["Spring menu", "Asparagus is back."]
+        },
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "summer-hours-{suffix}",
+          "contains": ["Summer hours", "We open at eight."]
+        }
+      ]
+    },
+    {
+      "id": "translated-post",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, write a blog post in English with the slug `rain-day-{suffix}`, the title \"Rain day\" and the sentence \"The market moves indoors.\", and its Spanish translation with the slug `dia-de-lluvia-{suffix}`, the title \"Día de lluvia\" and the sentence \"El mercado se muda adentro.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "rain-day-{suffix}",
+          "contains": ["Rain day", "The market moves indoors."]
+        },
+        {
+          "collection": "blog",
+          "locale": "es",
+          "slug": "dia-de-lluvia-{suffix}",
+          "contains": ["Día de lluvia", "El mercado se muda adentro."]
+        }
+      ]
+    }
+  ]
+}

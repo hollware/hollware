@@ -20,3 +20,4 @@ Menus run on the site of 2.0 (`tests/acceptance/v2.2/menus.test.ts`): a menu is 
 - AC-2.2-22: deleting a recipe a layout names is blocked, a script as a link is refused, and a preview leaves out a link whose field is unsafe.
 - AC-2.2-23: a token of `layouts:manage` alone sets a recipe and is refused every write but those of recipes and layouts.
 - AC-2.2-30..34 (`tests/acceptance/v2.2/editorial.test.ts`): the editorial profile at `/mcp/editorial` lists nine tools in under 64 KiB beside an unchanged `/mcp`; a batch writes only its ChangeSet, which a person puts live; a retry runs what did not go through and other patches under its key conflict; each patch is checked as its operation; `check_change` reads past the first page.
+- AC-2.2-35 (`tests/acceptance/v2.2/eval-mcp.test.ts`): `scripts/eval-mcp.ts` scores both profiles offline with a scripted model, by what each ChangeSet holds, its review and what reached the site.

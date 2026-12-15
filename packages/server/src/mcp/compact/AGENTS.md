@@ -19,3 +19,5 @@ The editorial profile of MCP: nine tools at `/mcp/editorial`, its own OAuth reso
   ChangeSet that changes while read, or has more, is `complete: false` and never ready.
 - No `unpublish` patch and no preview: the profile takes nothing off the site, and a preview
   makes a credential. `commit_change` asks a person and never activates.
+- A tool lists its input with `lean` (`specs.ts`): the fields inside a patch or a read kind lose
+  their descriptions, which `/mcp` keeps, so the definitions stay small (`vp run eval:mcp`).
