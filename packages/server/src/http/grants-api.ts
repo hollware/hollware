@@ -1,5 +1,6 @@
 import {
   AGENT_SCOPE_CEILING,
+  CHANGESET_REVIEW_SCOPES,
   generateAgentGrant,
   GRANT_SCOPES,
   hashPersonalToken,
@@ -221,28 +222,58 @@ export async function issueGrant(
     }
     throw error
   }
-  const token = generateAgentGrant()
+  const token = await insertGrant(
+    deps,
+    site,
+    record,
+    { member: agent.id, issuer: issuer.id },
+    JSON.stringify({ collections: record.collections, paths: record.paths, budget }),
+  )
   const at = now.toISOString()
+  note.target = { type: 'grant', id: record.id }
+  note.detail = { agent: agentId, scopes, expiresAt }
+  const summary = grantSummary(
+    { ...record, revokedAt: null, used: { operations: 0, revisions: 0, bytes: 0 } },
+    at,
+  )
+  return json({ grant: summary, token }, 201)
+}
+
+async function insertGrant(
+  deps: GrantsDeps,
+  site: string,
+  record: GrantRecord,
+  ids: { readonly member: string; readonly issuer: string },
+  limits: string,
+): Promise<string> {
+  const token = generateAgentGrant()
+  const at = deps.now.toISOString()
   try {
-    await db
+    await deps.db
       .prepare(
         `INSERT INTO agent_grants (id, site_id, user_id, agent, review_id, hash, scopes, expires_at,
-          kind, member_id, issued_by, issuer_member_id, intent, limits, created_at, updated_at)
-          VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7, 'delegation', ?8, ?9, ?10, ?11, ?12, ?13, ?13)`,
+          kind, member_id, issued_by, issuer_member_id, intent, limits, changeset_id, generation,
+          changeset_hash, created_at, updated_at)
+          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?18)`,
       )
       .bind(
         record.id,
         site,
-        agentId,
+        record.agentUserId,
         record.agent,
+        record.target?.review ?? null,
         await hashPersonalToken(token),
-        JSON.stringify(scopes),
-        expiresAt,
-        agent.id,
-        person.userId,
-        issuer.id,
-        intent,
-        JSON.stringify({ collections: record.collections, paths: record.paths, budget }),
+        JSON.stringify(record.scopes),
+        record.expiresAt,
+        record.kind,
+        ids.member,
+        record.issuedBy,
+        ids.issuer,
+        record.intent,
+        limits,
+        record.target?.changeset ?? null,
+        record.target?.generation ?? null,
+        record.target?.hash ?? null,
         at,
       )
       .run()
@@ -250,11 +281,114 @@ export async function issueGrant(
     await deps.store.revokeGrant(site, record.id, at)
     throw error
   }
+  return token
+}
+
+export async function issueReviewGrant(
+  deps: GrantsDeps,
+  person: Person,
+  changesetId: string,
+  body: Readonly<Record<string, unknown>>,
+  note: GrantsNote,
+): Promise<Response> {
+  const { db, now } = deps
+  const site = person.site
+  const decider = person.person
+  if (
+    decider === undefined ||
+    (decider.decideWith !== null && !decider.decideWith.includes(decider.signIn))
+  ) {
+    return refused(
+      'insufficient_scope',
+      'Only a person signed in to the admin as auth.decideWith asks may ask an agent to review a ChangeSet.',
+      'Sign in to the admin as auth.decideWith asks, then ask again.',
+      403,
+    )
+  }
+  const agentId = body['agent']
+  const agent = typeof agentId === 'string' ? await memberOf(db, site, agentId) : null
+  if (agent === null || agent.kind !== 'agent' || typeof agentId !== 'string') {
+    return refused(
+      'not_found',
+      'That is no agent member of this site.',
+      'Pick an agent from the list of agents.',
+      404,
+    )
+  }
+  const issuer = await memberOf(db, site, person.userId)
+  if (issuer === null || issuer.kind !== 'person') {
+    return refused('forbidden', 'Only a person of the site issues a grant.', 'Sign in as one.', 403)
+  }
+  const changeset = await deps.store.findChangeset(site, changesetId)
+  const review =
+    changeset === null ? null : await deps.store.pendingChangesetReview(site, changesetId)
+  if (
+    changeset === null ||
+    changeset.status !== 'open' ||
+    review === null ||
+    review.generation !== changeset.generation
+  ) {
+    return refused(
+      'not_found',
+      `The ChangeSet ${changesetId} has no review pending at its generation.`,
+      'Ask for the review of the ChangeSet first, then ask an agent to review it.',
+      404,
+    )
+  }
+  const role = isRole(agent.role) ? ROLE_SCOPES[agent.role] : []
+  const ceiling = withImplied(AGENT_SCOPE_CEILING)
+  const scopes = CHANGESET_REVIEW_SCOPES.filter(
+    (scope) => person.scopes.includes(scope) && role.includes(scope) && ceiling.includes(scope),
+  )
+  if (!scopes.includes('review:comment')) {
+    return refused(
+      'insufficient_scope',
+      'Neither you nor the agent may comment on reviews here, so the agent could record no evidence.',
+      'Ask an owner for a role that comments on reviews, for you or for the agent.',
+      403,
+    )
+  }
+  const expiresAt = expiryOf(body['expiresAt'], now)
+  if (expiresAt === null) {
+    return invalid(
+      `A grant expires after it is issued, at most ${GRANT_MAX_DAYS} days later.`,
+      `Send expiresAt as an ISO time within ${GRANT_MAX_DAYS} days, or leave it out for ${GRANT_DEFAULT_HOURS} hours.`,
+    )
+  }
+  const budget = { operations: null, revisions: null, bytes: null }
+  const record: GrantRecord = {
+    id: newId('agt'),
+    kind: 'changeset_review',
+    agentUserId: agentId,
+    agent: agent.name ?? agentId,
+    issuedBy: person.userId,
+    intent: `Review the ChangeSet ${changesetId}`,
+    scopes,
+    collections: null,
+    paths: null,
+    expiresAt,
+    budget,
+    issuedAt: now.toISOString(),
+    target: {
+      changeset: changesetId,
+      review: review.id,
+      generation: review.generation,
+      hash: review.hash,
+    },
+  }
+  await deps.store.recordGrant(site, record)
+  const token = await insertGrant(
+    deps,
+    site,
+    record,
+    { member: agent.id, issuer: issuer.id },
+    JSON.stringify({ collections: null, paths: null, budget }),
+  )
   note.target = { type: 'grant', id: record.id }
-  note.detail = { agent: agentId, scopes, expiresAt }
+  note.detail = { agent: agentId, changeset: changesetId, generation: review.generation }
   const summary = grantSummary(
     { ...record, revokedAt: null, used: { operations: 0, revisions: 0, bytes: 0 } },
-    at,
+    now.toISOString(),
   )
   return json({ grant: summary, token }, 201)
 }

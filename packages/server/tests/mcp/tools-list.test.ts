@@ -45,6 +45,7 @@ const WRITER_TOOLS = [
   'list_assets',
   'list_changesets',
   'list_entries',
+  'list_evidence',
   'list_grants',
   'list_operations',
   'list_redirects',
@@ -58,6 +59,7 @@ const WRITER_TOOLS = [
   'preview_entry',
   'publish',
   'rebase_changeset',
+  'record_evidence',
   'request_review',
   'request_upload',
   'resolve_item',
@@ -176,6 +178,7 @@ const TOOLS = [
   { name: 'list_backups', title: 'List the backups of the site', annotations: READ },
   { name: 'list_changesets', title: 'List the ChangeSets', annotations: READ },
   { name: 'list_entries', title: 'List entries', annotations: READ },
+  { name: 'list_evidence', title: 'List the evidence of a ChangeSet', annotations: READ },
   { name: 'list_grants', title: 'List the grants', annotations: READ },
   { name: 'list_operations', title: 'List the operations', annotations: READ },
   { name: 'list_redirects', title: 'List the redirects of the site', annotations: READ },
@@ -190,6 +193,7 @@ const TOOLS = [
   { name: 'preview_entry', title: 'Preview the draft of an entry', annotations: CHANGE },
   { name: 'publish', title: 'Publish an entry', annotations: CHANGE },
   { name: 'rebase_changeset', title: 'Rebase a ChangeSet', annotations: CHANGE },
+  { name: 'record_evidence', title: 'Record evidence on a ChangeSet', annotations: CHANGE },
   { name: 'reject_review', title: 'Reject a review', annotations: CHANGE },
   { name: 'request_changes', title: 'Ask for changes', annotations: CHANGE },
   { name: 'request_review', title: 'Ask for a review', annotations: CHANGE },
@@ -297,6 +301,7 @@ const OUTCOMES: Record<string, string[]> = {
   get_structure: ['ok'],
   get_translations: ['ok', 'not_found'],
   list_entries: ['ok'],
+  list_evidence: ['ok', 'not_found'],
   list_operations: ['ok'],
   list_grants: ['ok'],
   list_reviews: ['ok'],
@@ -314,6 +319,7 @@ const OUTCOMES: Record<string, string[]> = {
   get_release: ['ok', 'not_found'],
   rollback_release: ['rolled_back', 'unchanged', 'not_found', 'conflict', 'taken'],
   abandon_changeset: ['abandoned', 'not_open', 'not_found'],
+  record_evidence: ['recorded', 'stale', 'not_found', 'not_open', 'not_covered'],
   rebase_changeset: ['rebased', 'unchanged', 'conflicts', 'not_found', 'not_open', 'conflict'],
   resolve_item: ['resolved', 'unresolved', 'unchanged', 'conflict', 'not_found', 'not_open'],
   activate_changeset: [
@@ -533,7 +539,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(81)
+      expect(whole).toHaveLength(83)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -587,9 +593,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(162)
+    expect(converters).toHaveLength(166)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 162 }, () => 1),
+      Array.from({ length: 166 }, () => 1),
     )
   })
 })
@@ -639,6 +645,7 @@ describe('the tool table', () => {
       'list_backups',
       'list_changesets',
       'list_entries',
+      'list_evidence',
       'list_grants',
       'list_operations',
       'list_redirects',
@@ -653,6 +660,7 @@ describe('the tool table', () => {
       'preview_entry',
       'publish',
       'rebase_changeset',
+      'record_evidence',
       'reject_review',
       'request_changes',
       'request_review',

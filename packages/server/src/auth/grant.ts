@@ -1,4 +1,10 @@
-import { AGENT_SCOPE_CEILING, GRANT_SCOPES, hashPersonalToken, withImplied } from '@hollware/core'
+import {
+  AGENT_SCOPE_CEILING,
+  CHANGESET_REVIEW_SCOPES,
+  GRANT_SCOPES,
+  hashPersonalToken,
+  withImplied,
+} from '@hollware/core'
 import type { GrantBudget, GrantRecord } from '../ports.ts'
 import { effectiveScopes, isRole, ROLE_SCOPES } from './roles.ts'
 import { hasExpired, parseTokenScopes, type TokenCheck, type TokenCheckOptions } from './token.ts'
@@ -6,7 +12,8 @@ import { hasExpired, parseTokenScopes, type TokenCheck, type TokenCheckOptions }
 const LOOKUP = `SELECT g.id AS grant_id, g.site_id AS site_id, g.user_id AS user_id, g.agent AS agent,
     g.review_id AS review_id, g.scopes AS scopes, g.expires_at AS expires_at,
     g.revoked_at AS revoked_at, g.kind AS kind, g.issued_by AS issued_by, g.intent AS intent,
-    g.limits AS limits, g.created_at AS created_at, m.role AS role, u.kind AS user_kind,
+    g.limits AS limits, g.changeset_id AS changeset_id, g.generation AS generation,
+    g.changeset_hash AS changeset_hash, g.created_at AS created_at, m.role AS role, u.kind AS user_kind,
     i.role AS issuer_role
   FROM agent_grants AS g
   JOIN members AS m ON m.site_id = g.site_id AND m.user_id = g.user_id
@@ -29,6 +36,9 @@ interface GrantRow {
   readonly issued_by: string | null
   readonly intent: string | null
   readonly limits: string | null
+  readonly changeset_id: string | null
+  readonly generation: number | null
+  readonly changeset_hash: string | null
   readonly created_at: string
   readonly role: string
   readonly user_kind: string
@@ -62,6 +72,20 @@ function recordOf(row: GrantRow): GrantRecord {
     expiresAt: row.expires_at,
     budget: limits.budget,
     issuedAt: row.created_at,
+    ...(row.kind !== 'changeset_review' ||
+    row.changeset_id === null ||
+    row.review_id === null ||
+    row.generation === null ||
+    row.changeset_hash === null
+      ? {}
+      : {
+          target: {
+            changeset: row.changeset_id,
+            review: row.review_id,
+            generation: row.generation,
+            hash: row.changeset_hash,
+          },
+        }),
   }
 }
 
@@ -71,11 +95,10 @@ function scopesOf(row: GrantRow) {
   const issuer = row.issuer_role !== null && isRole(row.issuer_role) ? row.issuer_role : null
   if (issuer === null) return []
   const ceiling = withImplied(AGENT_SCOPE_CEILING)
+  const allowed = row.kind === 'changeset_review' ? CHANGESET_REVIEW_SCOPES : GRANT_SCOPES
   return held.filter(
     (scope) =>
-      ROLE_SCOPES[issuer].includes(scope) &&
-      ceiling.includes(scope) &&
-      GRANT_SCOPES.includes(scope),
+      ROLE_SCOPES[issuer].includes(scope) && ceiling.includes(scope) && allowed.includes(scope),
   )
 }
 
@@ -92,8 +115,20 @@ export async function checkAgentGrant(
     return { ok: false, reason: 'unknown' }
   }
   if (row.revoked_at !== null) return { ok: false, reason: 'revoked' }
-  if (row.kind === 'delegation' && row.issuer_role === null) return { ok: false, reason: 'revoked' }
-  if (row.review_id !== null) {
+  if (row.kind !== 'event' && row.issuer_role === null) return { ok: false, reason: 'revoked' }
+  if (row.kind === 'changeset_review') {
+    const bound = await options
+      .contentOf(row.site_id)
+      .prepare(
+        `SELECT 1 AS bound FROM changeset_reviews AS r
+          JOIN changesets AS c ON c.id = r.changeset_id AND c.site_id = r.site_id
+          WHERE r.site_id = ?1 AND r.id = ?2 AND r.changeset_id = ?3 AND r.status = 'pending'
+            AND r.generation = ?4 AND r.hash = ?5 AND c.status = 'open' AND c.generation = ?4`,
+      )
+      .bind(row.site_id, row.review_id, row.changeset_id, row.generation, row.changeset_hash)
+      .first<number>('bound')
+    if (bound !== 1) return { ok: false, reason: 'revoked' }
+  } else if (row.review_id !== null) {
     const status = await options
       .contentOf(row.site_id)
       .prepare('SELECT status FROM reviews WHERE site_id = ?1 AND id = ?2')
@@ -110,7 +145,11 @@ export async function checkAgentGrant(
       tokenId: row.grant_id,
       site: row.site_id,
       scopes: scopesOf(row),
-      agent: { name: row.agent, review: row.review_id, grant: recordOf(row) },
+      agent: {
+        name: row.agent,
+        review: row.kind === 'changeset_review' ? null : row.review_id,
+        grant: recordOf(row),
+      },
     },
     touch: null,
   }

@@ -28,7 +28,10 @@
                     "type": "string"
                   }
                 },
-                "required": ["ticket", "origin"],
+                "required": [
+                  "ticket",
+                  "origin"
+                ],
                 "type": "object"
               }
             }
@@ -549,7 +552,10 @@
             "name": "direction",
             "required": false,
             "schema": {
-              "enum": ["asc", "desc"]
+              "enum": [
+                "asc",
+                "desc"
+              ]
             }
           },
           {

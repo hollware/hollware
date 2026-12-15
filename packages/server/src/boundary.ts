@@ -42,6 +42,19 @@ export function authorize(
   return missing.length === 0 ? { allowed: true } : { allowed: false, missing }
 }
 
+const REVIEWED = new Set(['get_changeset', 'list_evidence', 'record_evidence'])
+
+export function confinedTo(principal: Principal): string | null {
+  const grant = principal.kind === 'token' ? principal.agent?.grant : undefined
+  return grant?.kind === 'changeset_review' ? (grant.target?.changeset ?? '') : null
+}
+
+export function withinConfinement(principal: Principal, name: string, input: unknown): boolean {
+  const changeset = confinedTo(principal)
+  if (changeset === null) return true
+  return REVIEWED.has(name) && (input === undefined || changesetOf(name, input) === changeset)
+}
+
 export function refusalLine(spec: Operation, site: string): AuditLine | null {
   return operationLine(spec, null, site, { errorCode: 'insufficient_scope' })
 }
@@ -81,6 +94,14 @@ export async function cross<Spec extends Operation>(
   if (!decision.allowed) {
     await written(audit, site, refusalLine(spec, site.key))
     throw new Refusal(decision.missing)
+  }
+  if (!withinConfinement(context.principal, spec.name, raw ?? {})) {
+    await written(audit, site, refusalLine(spec, site.key))
+    throw new HollwareError(
+      'insufficient_scope',
+      `This grant reviews the ChangeSet ${confinedTo(context.principal)} only: it reads that ChangeSet and its evidence and records evidence on it, and nothing else.`,
+      'Call get_changeset, list_evidence or record_evidence with that ChangeSet.',
+    )
   }
   if (spec.effect !== 'read' && context.writes) {
     const allowed = await context.writes.limit(`write:${site.key}:${writerOf(context.principal)}`)

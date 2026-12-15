@@ -73,6 +73,9 @@ const OUTPUT_TOO_LARGE_FIX = {
   list_grants:
     'Ask for the active grants only, with state active, or revoke the grants no one uses.',
   revoke_grant: 'The grant is revoked: read it with list_grants.',
+  record_evidence:
+    'The evidence may have been recorded: read it with list_evidence before you repeat it, or repeat it with the same idempotencyKey.',
+  list_evidence: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   rollback_release:
     'The operation ran and the site may have gone back: read list_releases before you repeat it, or repeat it with the same idempotencyKey.',
   rebase_changeset:

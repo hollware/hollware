@@ -119,6 +119,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
     recipes: menuChanges(generation.definition, 'recipes'),
     layouts: menuChanges(generation.definition, 'layouts'),
     versions: versionChanges(generation.definition),
+    evidence: await (await import('./evidence.ts')).evidenceSummary(context, generation),
     total: items.length,
     nextCursor:
       input.item === undefined && next < items.length
