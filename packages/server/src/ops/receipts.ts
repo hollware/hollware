@@ -8,6 +8,7 @@ import {
 import type {
   Actor,
   Claim,
+  GrantRecord,
   OperationStamp,
   RunIdentity,
   SettledOperation,
@@ -17,6 +18,8 @@ import { actorOf } from './actor.ts'
 import type { OperationContext } from './types.ts'
 
 const ASKS_AGAIN = 'needs_acknowledgement'
+
+const REFUSALS = new Set(['over_budget', 'insufficient_scope', 'unauthorized'])
 
 const RUNNING_WAIT_MS = 50
 
@@ -110,7 +113,7 @@ async function failureOf(error: unknown): Promise<Omit<SettledOperation, keyof O
       ? { code: error.code, message: error.message, fix: error.fix }
       : { code: 'internal' }
   return {
-    state: 'failed',
+    state: REFUSALS.has(result.code) ? 'refused' : 'failed',
     outcome: result.code,
     result,
     resultHash: await digestOf(result),
@@ -132,8 +135,23 @@ function agentOf(context: OperationContext): string | null {
   return null
 }
 
+function grantOf(context: OperationContext): GrantRecord | undefined {
+  const { principal } = context
+  return principal.kind === 'token' ? principal.agent?.grant : undefined
+}
+
 async function identityOf(context: OperationContext): Promise<RunIdentity> {
-  const { run = null, parent = null, onBehalfOf = null } = context.run ?? {}
+  const { run = null, parent = null } = context.run ?? {}
+  const issuer = grantOf(context)?.issuedBy ?? null
+  const declared = context.run?.onBehalfOf ?? null
+  if (issuer !== null && declared !== null && declared !== issuer) {
+    throw new HollwareError(
+      'invalid_input',
+      `A change under a grant is made on behalf of the person who issued it, not of ${declared}.`,
+      'Leave onBehalfOf out, or declare the person who issued the grant.',
+    )
+  }
+  const onBehalfOf = issuer ?? declared
   const site = context.site.key
   if (parent !== null && (await context.store.findOperation(site, { id: parent })) === null) {
     throw new HollwareError(
@@ -142,7 +160,11 @@ async function identityOf(context: OperationContext): Promise<RunIdentity> {
       'Declare as parent the id of an operation of this site, as its receipt gave it, or none.',
     )
   }
-  if (onBehalfOf !== null && (await context.members?.isPerson(site, onBehalfOf)) !== true) {
+  if (
+    issuer === null &&
+    onBehalfOf !== null &&
+    (await context.members?.isPerson(site, onBehalfOf)) !== true
+  ) {
     throw new HollwareError(
       'invalid_input',
       `${onBehalfOf} is no person among the members of this site: a change is made on behalf of one.`,
@@ -150,9 +172,9 @@ async function identityOf(context: OperationContext): Promise<RunIdentity> {
     )
   }
   const model = context.run?.model
-  const issuer = issuerOf(context.principal)
+  const asserted = issuerOf(context.principal)
   const claims: Claim[] =
-    model === undefined || issuer === null ? [] : [{ type: 'model', ...model, issuer }]
+    model === undefined || asserted === null ? [] : [{ type: 'model', ...model, issuer: asserted }]
   return { run, parent, onBehalfOf, agent: agentOf(context), claims }
 }
 
@@ -164,6 +186,7 @@ export async function withReceipt(
 ): Promise<unknown> {
   const id = newId('opn')
   const given = input['idempotencyKey']
+  const grant = grantOf(context)
   const stamp: OperationStamp = {
     id,
     key: typeof given === 'string' ? given : id,
@@ -172,6 +195,7 @@ export async function withReceipt(
     actor: actorOf(context),
     identity: await identityOf(context),
     at: context.clock.now().toISOString(),
+    ...(grant === undefined ? {} : { grant }),
   }
   const site = context.site.key
   const prior = await heldAnswer(context, stamp)

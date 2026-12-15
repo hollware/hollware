@@ -1,5 +1,13 @@
 import { sql } from 'drizzle-orm'
-import { check, foreignKey, index, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core'
+import {
+  check,
+  foreignKey,
+  index,
+  sqliteTable,
+  text,
+  unique,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core'
 import { id, siteId, timestamps } from './columns.ts'
 import { sites } from './site-schema.ts'
 
@@ -25,12 +33,17 @@ export const operations = sqliteTable(
     agentId: text('agent_id'),
     claims: text('claims'),
     resultHash: text('result_hash'),
+    grantId: text('grant_id'),
+    retiredAt: text('retired_at'),
   },
   (t) => [
     unique('operations_id_site').on(t.id, t.siteId),
-    unique('operations_key').on(t.siteId, t.key),
+    uniqueIndex('operations_key')
+      .on(t.siteId, t.key)
+      .where(sql`${t.retiredAt} IS NULL`),
     index('operations_created').on(t.siteId, t.createdAt),
     index('operations_run').on(t.siteId, t.run, t.id),
+    index('operations_grant').on(t.siteId, t.grantId),
     foreignKey({ name: 'operations_site', columns: [t.siteId], foreignColumns: [sites.id] }),
     check('operations_state', sql`${t.state} IN ('running', 'succeeded', 'refused', 'failed')`),
     check(

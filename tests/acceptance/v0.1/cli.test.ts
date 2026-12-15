@@ -88,9 +88,11 @@ describe('AC-0.1-10: migrations', () => {
         'audit_log_immutable',
         'audit_log_no_delete',
         'audit_log_no_replace',
+        'members_agents_limit',
         'site_changes_immutable',
         'site_changes_no_delete',
         'site_changes_no_replace',
+        'tokens_member_limit',
       ],
       [],
     ])

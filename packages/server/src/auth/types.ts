@@ -1,4 +1,5 @@
 import type { Scope } from '@hollware/core'
+import type { GrantRecord } from '../ports.ts'
 
 /**
  * Who calls an operation. The gateway turns each request into a principal before any handler
@@ -18,7 +19,12 @@ export type Principal =
        * Set for an agent's grant (`hw_agt_`): the agent as the site declares it, and the review
        * the grant is for, which is the only one it reads or comments on.
        */
-      readonly agent?: { readonly name: string; readonly review: string | null }
+      readonly agent?: {
+        readonly name: string
+        readonly review: string | null
+        /** The grant as it was issued, which the store checks every write against. */
+        readonly grant?: GrantRecord
+      }
     }
   | {
       /** An access token of the OAuth server: a person, through a client they allowed. */

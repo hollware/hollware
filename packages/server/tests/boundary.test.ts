@@ -148,4 +148,31 @@ describe('the boundary every operation crosses', () => {
 
     expect(lines.map((line) => [line.outcome, line.errorCode])).toEqual([['failed', 'timeout']])
   })
+
+  it('asks the rate limit of writes for the site and the principal, and refuses a write over it', async () => {
+    const { crossing, lines, calls } = crossingWith(() => Promise.resolve({ outcome: 'recorded' }))
+    const keys: string[] = []
+    const limited = (allowed: boolean): OperationContext => ({
+      ...contextWith(['menus:manage', 'content:read']),
+      writes: {
+        limit: async (key) => {
+          keys.push(key)
+          return allowed
+        },
+      },
+    })
+    const listChangesets = OPERATIONS.find((operation) => operation.name === 'list_changesets')!
+
+    const over = cross(crossing, deleteMenu, INPUT, limited(false))
+    await expect(over).rejects.toMatchObject({ code: 'rate_limited' })
+    await cross(crossing, listChangesets, {}, limited(false)).catch(() => null)
+    await cross(crossing, deleteMenu, INPUT, limited(true))
+
+    expect(keys).toEqual([
+      'write:playground:token:usr_01JAB3XQ8ZK4M6N2P5R7S9T0VA:tok_01JAB3XQ8ZK4M6N2P5R7S9T0VB',
+      'write:playground:token:usr_01JAB3XQ8ZK4M6N2P5R7S9T0VA:tok_01JAB3XQ8ZK4M6N2P5R7S9T0VB',
+    ])
+    expect(calls).toHaveLength(1)
+    expect(lines[0]).toMatchObject({ outcome: 'failed', errorCode: 'rate_limited' })
+  })
 })

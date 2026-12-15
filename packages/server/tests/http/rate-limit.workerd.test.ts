@@ -1,7 +1,11 @@
+import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
+import { seedToken } from '../auth/support.ts'
+import { INPUTS } from '../mcp/support.ts'
+
 import { limitedRoute } from '../../src/http/gateway.ts'
-import { boot, wire } from './support.ts'
+import { boot, SITE_KEY, wire } from './support.ts'
 
 function limiter(allowed: number) {
   const counts = new Map<string, number>()
@@ -97,4 +101,55 @@ describe('the rate limit of the routes without a token', () => {
       ])
     },
   )
+})
+
+describe('the rate limit of the writes of a principal', () => {
+  it(
+    'answers 429 to a token past its writes in the site, apart from another token',
+    { timeout: 30_000 },
+    async () => {
+      const limit = limiter(1)
+      const worker = boot({ bindings: { HOLLWARE_WRITE_LIMIT: limit.binding } })
+      const first = await seedToken(env.DB, SITE_KEY)
+      const second = await seedToken(env.DB, SITE_KEY)
+      const write = (token: string) =>
+        worker.send('/v1/ops/create_draft', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(INPUTS.create_draft),
+          token,
+        })
+
+      const allowed = await write(first.token)
+      const refused = await wire(await write(first.token))
+      const other = await write(second.token)
+
+      expect(allowed.status).toBe(200)
+      expect(refused).toMatchObject({ status: 429, body: { code: 'rate_limited' } })
+      expect(other.status).toBe(200)
+      expect([...limit.keys.keys()].sort()).toEqual(
+        [
+          `write:${SITE_KEY}:token:${first.userId}:${first.tokenId}`,
+          `write:${SITE_KEY}:token:${second.userId}:${second.tokenId}`,
+        ].sort(),
+      )
+    },
+  )
+
+  it('leaves writes alone with only the binding of the routes without a token', async () => {
+    const limit = limiter(1)
+    const worker = boot({ bindings: { HOLLWARE_RATE_LIMIT: limit.binding } })
+    const { token } = await seedToken(env.DB, SITE_KEY)
+    const write = () =>
+      worker.send('/v1/ops/create_draft', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(INPUTS.create_draft),
+        token,
+      })
+
+    const statuses = [(await write()).status, (await write()).status]
+
+    expect([statuses, limit.keys.size]).toEqual([[200, 200], 0])
+  })
 })

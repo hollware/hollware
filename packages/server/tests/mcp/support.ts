@@ -96,6 +96,9 @@ export const STORE: ContentStore = {
   listOperations: unused,
   settleOperation: unused,
   copyProgress: unused,
+  recordGrant: unused,
+  revokeGrant: unused,
+  listGrants: unused,
   listReleases: unused,
   findRelease: unused,
   rollbackPlan: unused,
@@ -413,11 +416,33 @@ const OPERATION = {
   onBehalfOf: null,
   run: 'launch-week',
   parent: null,
+  grant: null,
   inputDigest: null,
   resultDigest: null,
   createdAt: '2026-12-13T10:00:00.000Z',
   updatedAt: '2026-12-13T10:00:01.000Z',
 } as const
+
+const GRANT = {
+  id: 'agt_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+  kind: 'delegation' as const,
+  agent: 'translator',
+  agentId: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+  issuedBy: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+  intent: 'Translate the guides into Spanish',
+  scopes: ['entries:write'],
+  collections: ['guides'],
+  paths: ['guides'],
+  expiresAt: '2026-12-14T10:00:00.000Z',
+  revokedAt: null,
+  state: 'active' as const,
+  usage: {
+    operations: { used: 2, limit: 10 },
+    revisions: { used: 3, limit: null },
+    bytes: { used: 120, limit: null },
+  },
+  createdAt: '2026-12-13T10:00:00.000Z',
+}
 
 export const CANNED: Canned = {
   approve_review: {
@@ -870,6 +895,15 @@ export const CANNED: Canned = {
   list_operations: {
     ok: { outcome: 'ok', operations: [{ ...OPERATION, claims: [] }], nextCursor: null },
   },
+  list_grants: { ok: { outcome: 'ok', grants: [GRANT] } },
+  revoke_grant: {
+    revoked: {
+      outcome: 'revoked',
+      grant: { ...GRANT, state: 'revoked' as const, revokedAt: '2026-12-13T11:00:00.000Z' },
+    },
+    ended: { outcome: 'ended', grant: GRANT },
+    not_found: { outcome: 'not_found' },
+  },
   get_release: {
     ok: {
       outcome: 'ok',
@@ -1245,6 +1279,8 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     get_release: { id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX' },
     get_operation: { key: 'launch' },
     list_operations: {},
+    list_grants: {},
+    revoke_grant: { id: 'agt_01JAB3XQ8ZK4M6N2P5R7S9T0VW', idempotencyKey: 'revoke-translator' },
     rollback_release: {
       id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
       seen: { releaseId: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX', activationSeq: 4 },
@@ -1517,6 +1553,15 @@ export function fakeHandlers(
       'list_operations',
       overrides.list_operations ??
         (async () => pick(CANNED.list_operations, outcomes.list_operations ?? 'ok')),
+    ),
+    list_grants: record(
+      'list_grants',
+      overrides.list_grants ?? (async () => pick(CANNED.list_grants, outcomes.list_grants ?? 'ok')),
+    ),
+    revoke_grant: record(
+      'revoke_grant',
+      overrides.revoke_grant ??
+        (async () => pick(CANNED.revoke_grant, outcomes.revoke_grant ?? 'revoked')),
     ),
     get_release: record(
       'get_release',

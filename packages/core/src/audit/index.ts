@@ -48,6 +48,7 @@ export const OPERATION_AUDIT_ACTIONS = [
   'request_upload',
   'complete_upload',
   'update_asset',
+  'revoke_grant',
 ] as const
 
 export const IDENTITY_AUDIT_ACTIONS = [
@@ -79,6 +80,7 @@ export const IDENTITY_AUDIT_ACTIONS = [
   'schedule.activate',
   'agent.create',
   'agent.remove',
+  'grant.issue',
 ] as const
 
 export const AUDIT_ACTIONS = [...OPERATION_AUDIT_ACTIONS, ...IDENTITY_AUDIT_ACTIONS] as const

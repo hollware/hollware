@@ -46,6 +46,7 @@ export const READS: ReadonlySet<OperationName> = new Set<OperationName>([
   'list_assets',
   'list_backups',
   'list_changesets',
+  'list_grants',
   'list_releases',
   'list_entries',
   'list_operations',

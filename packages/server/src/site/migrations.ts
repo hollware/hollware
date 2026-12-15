@@ -48,6 +48,86 @@ const SOURCE_AT_REVISION = [
   'ORDER BY `r`.`created_at` DESC, `r`.`rowid` DESC LIMIT 1',
 ].join('\n')
 
+const BASE_COLLECTION = (collection: string) =>
+  `CASE WHEN instr(${collection}, '@') > 0 THEN substr(${collection}, 1, instr(${collection}, '@') - 1) ELSE ${collection} END`
+
+const IN_GRANT_PATHS = (path: string) =>
+  `(\`g\`.\`paths\` IS NULL OR EXISTS (SELECT 1 FROM json_each(\`g\`.\`paths\`) AS \`gp\` WHERE ${path} = \`gp\`.\`value\` OR substr(${path}, 1, length(\`gp\`.\`value\`) + 1) = \`gp\`.\`value\` || '/'))`
+
+const IN_GRANT = (collection: string, path: string) =>
+  `(\`g\`.\`collections\` IS NULL OR EXISTS (SELECT 1 FROM json_each(\`g\`.\`collections\`) AS \`gc\` WHERE \`gc\`.\`value\` = ${BASE_COLLECTION(collection)})) AND ${IN_GRANT_PATHS(path)}`
+
+const UNDER_GRANT = (row: 'NEW' | 'OLD', joins = '') =>
+  `SELECT 1 FROM \`sites\` AS \`s\` JOIN \`operations\` AS \`o\` ON \`o\`.\`id\` = \`s\`.\`operation_id\` AND \`o\`.\`site_id\` = \`s\`.\`id\` JOIN \`grants\` AS \`g\` ON \`g\`.\`id\` = \`o\`.\`grant_id\` AND \`g\`.\`site_id\` = \`o\`.\`site_id\`${joins} WHERE \`s\`.\`id\` = ${row}.\`site_id\``
+
+const ENTRY_OF = (row: 'NEW' | 'OLD') =>
+  ` JOIN \`entries\` AS \`e\` ON \`e\`.\`id\` = ${row}.\`entry_id\` AND \`e\`.\`site_id\` = ${row}.\`site_id\``
+
+const NOT_ITS_CHANGESET = (row: 'NEW' | 'OLD', changeset: string) =>
+  `(SELECT \`c\`.\`actor_user_id\` FROM \`changesets\` AS \`c\` WHERE \`c\`.\`id\` = ${changeset} AND \`c\`.\`site_id\` = ${row}.\`site_id\`) IS NOT \`o\`.\`actor_user_id\``
+
+const OUTSIDE_GRANT = (name: string, when: string, condition: string) =>
+  `CREATE TRIGGER \`${name}\`\n${when}\nWHEN EXISTS (${condition})\nBEGIN\n\tSELECT RAISE(ABORT, 'hollware: outside_grant');\nEND`
+
+const ITEM_OUTSIDE = (row: 'NEW' | 'OLD', also = '') =>
+  `${UNDER_GRANT(row, ENTRY_OF(row))} AND (NOT (${IN_GRANT('`e`.`collection`', '`e`.`slug_path`')}) OR (${row}.\`slug_path\` IS NOT NULL AND NOT ${IN_GRANT_PATHS(`${row}.\`slug_path\``)}) OR ${NOT_ITS_CHANGESET(row, `${row}.\`changeset_id\``)}${also})`
+
+const GRANT_TRIGGERS = [
+  "CREATE TRIGGER `grants_active_limit`\nBEFORE INSERT ON `grants`\nWHEN NEW.`kind` = 'delegation' AND NOT EXISTS (SELECT 1 FROM `grants` WHERE `id` = NEW.`id`) AND (SELECT count(*) FROM `grants` WHERE `site_id` = NEW.`site_id` AND `kind` = 'delegation' AND `revoked_at` IS NULL AND `expires_at` > NEW.`created_at`) >= 100\nBEGIN\n\tSELECT RAISE(ABORT, 'hollware: limit_reached grants');\nEND",
+  "CREATE TRIGGER `grants_fence`\nBEFORE UPDATE OF `checked_at` ON `grants`\nWHEN OLD.`revoked_at` IS NOT NULL OR NEW.`checked_at` >= OLD.`expires_at`\nBEGIN\n\tSELECT CASE WHEN OLD.`revoked_at` IS NOT NULL THEN RAISE(ABORT, 'hollware: grant_revoked') ELSE RAISE(ABORT, 'hollware: grant_expired') END;\nEND",
+  "CREATE TRIGGER `grants_budget`\nBEFORE UPDATE OF `used_operations`, `used_revisions`, `used_bytes` ON `grants`\nWHEN NEW.`used_operations` > NEW.`max_operations` OR NEW.`used_revisions` > NEW.`max_revisions` OR NEW.`used_bytes` > NEW.`max_bytes`\nBEGIN\n\tSELECT CASE WHEN NEW.`used_operations` > NEW.`max_operations` THEN RAISE(ABORT, 'hollware: over_budget operations') WHEN NEW.`used_revisions` > NEW.`max_revisions` THEN RAISE(ABORT, 'hollware: over_budget revisions') ELSE RAISE(ABORT, 'hollware: over_budget bytes') END;\nEND",
+  "CREATE TRIGGER `grants_immutable`\nBEFORE UPDATE OF `id`, `site_id`, `kind`, `agent_user_id`, `agent`, `intent`, `scopes`, `collections`, `paths`, `expires_at`, `max_operations`, `max_revisions`, `max_bytes`, `created_at` ON `grants`\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: a grant keeps what it was issued with');\nEND",
+  `CREATE TRIGGER \`grants_charge_revision\`\nAFTER INSERT ON \`revisions\`\nWHEN EXISTS (${UNDER_GRANT('NEW')})\nBEGIN\n\tUPDATE \`grants\` SET \`used_revisions\` = \`used_revisions\` + 1, \`used_bytes\` = \`used_bytes\` + length(CAST(NEW.\`markdown\` AS BLOB)) WHERE \`site_id\` = NEW.\`site_id\` AND \`id\` = (SELECT \`o\`.\`grant_id\` FROM \`sites\` AS \`s\` JOIN \`operations\` AS \`o\` ON \`o\`.\`id\` = \`s\`.\`operation_id\` AND \`o\`.\`site_id\` = \`s\`.\`id\` WHERE \`s\`.\`id\` = NEW.\`site_id\`);\nEND`,
+  OUTSIDE_GRANT(
+    'grant_entries_insert',
+    'BEFORE INSERT ON `entries`',
+    `${UNDER_GRANT('NEW')} AND NOT (${IN_GRANT('NEW.`collection`', 'NEW.`slug_path`')})`,
+  ),
+  OUTSIDE_GRANT(
+    'grant_entries_update',
+    'BEFORE UPDATE ON `entries`',
+    `${UNDER_GRANT('NEW')} AND NOT (${IN_GRANT('OLD.`collection`', 'OLD.`slug_path`')} AND ${IN_GRANT('NEW.`collection`', 'NEW.`slug_path`')})`,
+  ),
+  OUTSIDE_GRANT(
+    'grant_revisions_insert',
+    'BEFORE INSERT ON `revisions`',
+    `${UNDER_GRANT('NEW', ENTRY_OF('NEW'))} AND NOT (${IN_GRANT('`e`.`collection`', '`e`.`slug_path`')})`,
+  ),
+  OUTSIDE_GRANT(
+    'grant_changeset_items_insert',
+    'BEFORE INSERT ON `changeset_items`',
+    ITEM_OUTSIDE('NEW'),
+  ),
+  OUTSIDE_GRANT(
+    'grant_changeset_items_update',
+    'BEFORE UPDATE ON `changeset_items`',
+    ITEM_OUTSIDE(
+      'NEW',
+      ` OR (OLD.\`slug_path\` IS NOT NULL AND NOT ${IN_GRANT_PATHS('OLD.`slug_path`')})`,
+    ),
+  ),
+  OUTSIDE_GRANT(
+    'grant_changeset_items_delete',
+    'BEFORE DELETE ON `changeset_items`',
+    ITEM_OUTSIDE('OLD'),
+  ),
+  OUTSIDE_GRANT(
+    'grant_changesets_update',
+    'BEFORE UPDATE ON `changesets`',
+    `${UNDER_GRANT('NEW')} AND OLD.\`actor_user_id\` IS NOT \`o\`.\`actor_user_id\``,
+  ),
+  OUTSIDE_GRANT(
+    'grant_changesets_delete',
+    'BEFORE DELETE ON `changesets`',
+    `${UNDER_GRANT('OLD')} AND OLD.\`actor_user_id\` IS NOT \`o\`.\`actor_user_id\``,
+  ),
+  OUTSIDE_GRANT(
+    'grant_review_items_insert',
+    'BEFORE INSERT ON `review_items`',
+    `${UNDER_GRANT('NEW', ENTRY_OF('NEW'))} AND NOT (${IN_GRANT('`e`.`collection`', '`e`.`slug_path`')})`,
+  ),
+]
+
 export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
   [
     'CREATE TABLE `entries` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`collection` text NOT NULL,\n\t`locale` text NOT NULL,\n\t`slug` text NOT NULL,\n\t`translation_group` text,\n\t`status` text NOT NULL,\n\t`version` integer NOT NULL,\n\t`head_rev` text NOT NULL,\n\t`published_rev` text,\n\t`published_at` text,\n\t`published_sort_key` text,\n\t`scheduled_at` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL, `deleted_at` text, `parent_id` text, `position` integer, `slug_path` text DEFAULT \'\' NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "entries_status" CHECK("entries"."status" IN (\'draft\', \'scheduled\', \'published\')),\n\tCONSTRAINT "entries_version" CHECK("entries"."version" >= 1),\n\tCONSTRAINT "entries_draft" CHECK("entries"."status" <> \'draft\' OR ("entries"."published_rev" IS NULL AND "entries"."published_sort_key" IS NULL AND "entries"."scheduled_at" IS NULL)),\n\tCONSTRAINT "entries_published" CHECK("entries"."status" <> \'published\' OR ("entries"."published_rev" IS NOT NULL AND "entries"."published_at" IS NOT NULL AND "entries"."published_sort_key" IS NOT NULL)),\n\tCONSTRAINT "entries_scheduled" CHECK("entries"."status" <> \'scheduled\' OR "entries"."scheduled_at" IS NOT NULL)\n)',
@@ -437,4 +517,20 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     "CREATE TRIGGER `revisions_immutable`\nBEFORE UPDATE OF `id`, `site_id`, `entry_id`, `markdown`, `verdict`, `actor_kind`, `actor_user_id`, `actor_token_id`, `actor_meta`, `changeset_id`, `source_locale`, `source_revision_id`, `created_at` ON `revisions`\nWHEN NOT (\n\tEXISTS (SELECT 1 FROM `anonymizations` WHERE `site_id` = OLD.`site_id` AND `user_id` = OLD.`actor_user_id`)\n\tAND NEW.`actor_user_id` = 'usr_00000000000000000000000000' AND NEW.`actor_token_id` IS NULL AND NEW.`actor_meta` IS NULL\n\tAND NEW.`id` IS OLD.`id` AND NEW.`site_id` IS OLD.`site_id` AND NEW.`entry_id` IS OLD.`entry_id` AND NEW.`markdown` IS OLD.`markdown` AND NEW.`verdict` IS OLD.`verdict` AND NEW.`actor_kind` IS OLD.`actor_kind` AND NEW.`changeset_id` IS OLD.`changeset_id` AND NEW.`source_locale` IS OLD.`source_locale` AND NEW.`source_revision_id` IS OLD.`source_revision_id` AND NEW.`created_at` IS OLD.`created_at`\n)\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: only the derived columns of a revision change');\nEND",
   ],
   ['ALTER TABLE `operations` ADD `claims` text', 'ALTER TABLE `operations` ADD `result_hash` text'],
+  [
+    "CREATE TRIGGER `changesets_open_limit`\nBEFORE INSERT ON `changesets`\nWHEN NEW.`status` = 'open' AND (SELECT count(*) FROM `changesets` WHERE `site_id` = NEW.`site_id` AND `status` = 'open') >= 200\nBEGIN\n\tSELECT RAISE(ABORT, 'hollware: limit_reached changesets');\nEND",
+    "CREATE TRIGGER `changeset_items_limit`\nBEFORE INSERT ON `changeset_items`\nWHEN NOT EXISTS (SELECT 1 FROM `changeset_items` WHERE `site_id` = NEW.`site_id` AND `changeset_id` = NEW.`changeset_id` AND `entry_id` = NEW.`entry_id`) AND (SELECT count(*) FROM `changeset_items` WHERE `site_id` = NEW.`site_id` AND `changeset_id` = NEW.`changeset_id`) >= 1000\nBEGIN\n\tSELECT RAISE(ABORT, 'hollware: limit_reached changeset_items');\nEND",
+  ],
+  [
+    'ALTER TABLE `operations` ADD `grant_id` text',
+    'ALTER TABLE `operations` ADD `retired_at` text',
+    "UPDATE `operations` SET `grant_id` = `actor_token_id` WHERE `actor_token_id` LIKE 'agt_%'",
+    'DROP INDEX `operations_key`',
+    'CREATE UNIQUE INDEX `operations_key` ON `operations` (`site_id`,`key`) WHERE "operations"."retired_at" IS NULL',
+    'CREATE INDEX `operations_grant` ON `operations` (`site_id`,`grant_id`)',
+    'CREATE TABLE `grants` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`kind` text NOT NULL,\n\t`agent_user_id` text NOT NULL,\n\t`agent` text NOT NULL,\n\t`issued_by` text,\n\t`intent` text,\n\t`scopes` text NOT NULL,\n\t`collections` text,\n\t`paths` text,\n\t`expires_at` text NOT NULL,\n\t`max_operations` integer,\n\t`max_revisions` integer,\n\t`max_bytes` integer,\n\t`used_operations` integer DEFAULT 0 NOT NULL,\n\t`used_revisions` integer DEFAULT 0 NOT NULL,\n\t`used_bytes` integer DEFAULT 0 NOT NULL,\n\t`revoked_at` text,\n\t`checked_at` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "grants_kind" CHECK("grants"."kind" IN (\'event\', \'delegation\')),\n\tCONSTRAINT "grants_json" CHECK(json_valid("grants"."scopes") AND ("grants"."collections" IS NULL OR json_valid("grants"."collections")) AND ("grants"."paths" IS NULL OR json_valid("grants"."paths"))),\n\tCONSTRAINT "grants_used" CHECK("grants"."used_operations" >= 0 AND "grants"."used_revisions" >= 0 AND "grants"."used_bytes" >= 0)\n)',
+    'CREATE INDEX `grants_active` ON `grants` (`site_id`,`kind`,`expires_at`)',
+    'CREATE UNIQUE INDEX `grants_id_site` ON `grants` (`id`,`site_id`)',
+    ...GRANT_TRIGGERS,
+  ],
 ]

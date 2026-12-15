@@ -17,7 +17,7 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the seventy-four operations, sorted by name, as tools/list shows them', () => {
+  it('are the seventy-six operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
@@ -58,6 +58,7 @@ describe('operation specs', () => {
       'list_backups',
       'list_changesets',
       'list_entries',
+      'list_grants',
       'list_operations',
       'list_redirects',
       'list_releases',
@@ -80,6 +81,7 @@ describe('operation specs', () => {
       'restore_entry',
       'restore_revision',
       'restore_site',
+      'revoke_grant',
       'rollback_release',
       'schedule_unpublish',
       'search',
@@ -285,6 +287,7 @@ describe('operation specs', () => {
         errors: ['not_found'],
       },
       list_entries: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
+      list_grants: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
       get_operation: {
         effect: 'read',
         scopes: ['content:read'],
@@ -523,6 +526,12 @@ describe('operation specs', () => {
         outcomes: ['restored', 'not_found'],
         errors: ['not_found'],
       },
+      revoke_grant: {
+        effect: 'edit',
+        scopes: ['content:read'],
+        outcomes: ['revoked', 'ended', 'not_found'],
+        errors: ['not_found'],
+      },
       search: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
       set_collection: {
         effect: 'destructive',
@@ -624,7 +633,7 @@ describe('operation specs', () => {
         operation.effect !== 'read',
       ]),
     )
-    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(48)
+    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(49)
   })
 
   it('take an idempotencyKey of 1 to 128 characters', () => {

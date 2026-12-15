@@ -31,6 +31,7 @@ import type { AuditLogFor } from '../mcp/index.ts'
 import { connect } from '../db/d1.ts'
 import { failedDeliveries, sendAgain, type FailedDelivery } from '../db/events.ts'
 import { purgeEntry } from '../db/purge.ts'
+import { refusalOf } from '../db/refusals.ts'
 import { previewGrantsOf } from '../preview/grants.ts'
 import { pageUrlOf } from '../ops/preview-entry.ts'
 import { enqueue } from '../events/run.ts'
@@ -68,6 +69,7 @@ import type { OAuth, Proceed } from '../oauth/server.ts'
 import type { Clock } from '../ports.ts'
 import type { GatewayEnv, GatewayLogEntry } from './types.ts'
 import * as agentsApi from './agents-api.ts'
+import * as delegations from './grants-api.ts'
 import { isNewer, latestRelease } from './release.ts'
 import manifest from '../../package.json' with { type: 'json' }
 import type { GrantSummary, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
@@ -629,7 +631,13 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
       }
-      await connect(c.env.DB).insert(tokens).values(row)
+      try {
+        await connect(c.env.DB).insert(tokens).values(row)
+      } catch (error) {
+        const limit = refusalOf(error)
+        if (limit === null) throw error
+        return json({ code: limit.code, message: limit.message, fix: limit.fix }, 409)
+      }
       note.target = { type: 'token', id: row.id }
       note.detail = {
         kind,
@@ -1084,6 +1092,23 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         { site: person.site, id: c.req.param('id') ?? '', now: options.clock.now().toISOString() },
         note,
       ),
+    ),
+  )
+
+  const delegation = (c: Context<GatewayEnv>, site: string): delegations.GrantsDeps => ({
+    db: c.env.DB,
+    store: contentStore(c.env, { clock: options.clock }),
+    site: options.site(site),
+    now: options.clock.now(),
+  })
+
+  app.post(
+    '/v1/admin/grants',
+    admin(
+      'grant.issue',
+      async (c, person, note) =>
+        delegations.issueGrant(delegation(c, person.site), person, await body(c), note),
+      { anyone: true },
     ),
   )
 

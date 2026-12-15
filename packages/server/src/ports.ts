@@ -52,9 +52,62 @@ export interface RunIdentity {
   readonly claims?: readonly Claim[]
 }
 
+/** How many writes a principal may make: `false` once it made too many for now. */
+export interface WriteLimiter {
+  limit(key: string): Promise<boolean>
+}
+
 /** Whether a user is a person, not an agent, among the members of a site. */
 export interface Members {
   isPerson(site: string, userId: string): Promise<boolean>
+}
+
+/** How much a grant may write: `null` for no limit. */
+export interface GrantBudget {
+  readonly operations: number | null
+  readonly revisions: number | null
+  readonly bytes: number | null
+}
+
+/**
+ * What a grant was issued as, which never changes: an event grant is made by the delivery of an
+ * event, a delegation grant by a person for one agent member.
+ */
+export interface GrantRecord {
+  readonly id: string
+  readonly kind: 'event' | 'delegation'
+  readonly agentUserId: string
+  readonly agent: string
+  readonly issuedBy: string | null
+  readonly intent: string | null
+  readonly scopes: readonly string[]
+  readonly collections: readonly string[] | null
+  readonly paths: readonly string[] | null
+  readonly expiresAt: string
+  readonly budget: GrantBudget
+  readonly issuedAt: string
+}
+
+/** A grant as its site keeps it: what it was issued as, whether it ended, and what it used. */
+export interface StoredGrant extends GrantRecord {
+  readonly revokedAt: string | null
+  readonly used: {
+    readonly operations: number
+    readonly revisions: number
+    readonly bytes: number
+  }
+}
+
+/** Which grants of a site to read: `null` for any. */
+export interface GrantQuery {
+  readonly id: string | null
+  readonly issuedBy: string | null
+  readonly activeAt: string | null
+}
+
+/** The secrets of the grants, which end when a grant is revoked. */
+export interface GrantSecrets {
+  revoke(site: string, id: string, at: string): Promise<void>
 }
 
 export interface OperationStamp {
@@ -65,6 +118,8 @@ export interface OperationStamp {
   readonly actor: Actor
   readonly identity: RunIdentity
   readonly at: string
+  /** The grant its principal holds: every write is checked against it, and charged to it. */
+  readonly grant?: GrantRecord
 }
 
 export type OperationState = 'running' | 'succeeded' | 'refused' | 'failed'
@@ -86,6 +141,8 @@ export interface OperationRecord {
   readonly outcome: string | null
   readonly actorUserId: string
   readonly identity: RunIdentity
+  /** The grant it ran under, or `null`. */
+  readonly grant: string | null
   readonly resultHash: string | null
   readonly createdAt: string
   readonly updatedAt: string
@@ -1097,6 +1154,12 @@ export interface ContentStore {
   settleOperation(site: string, settled: SettledOperation): Promise<boolean>
   /** How far the copy of a content version an operation started went, or `null` when it started none. */
   copyProgress(site: string, operation: string): Promise<CopyProgress | null>
+  /** Records a grant as it was issued; refused with `limit_reached` past the grants of a site. */
+  recordGrant(site: string, grant: GrantRecord): Promise<void>
+  /** Ends a grant from `at`, and answers it as it was before, or `null` when the site has none. */
+  revokeGrant(site: string, id: string, at: string): Promise<StoredGrant | null>
+  /** The grants of a site, newest first. */
+  listGrants(site: string, query: GrantQuery): Promise<StoredGrant[]>
   /** The entry with that collection, locale and slug, in the given view, or `null`. */
   findEntry(site: string, ref: EntryRef, view: View): Promise<EntryView | null>
   /** The entry with that id, in the given view, or `null`. */

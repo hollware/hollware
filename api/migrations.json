@@ -63,5 +63,7 @@
   "0061_trash_generation.sql": "64107b55eb113b78e354c364eccf957336ae8a2d3c8c960f5ace08c17c44b6b7",
   "0062_published_translation_group.sql": "b2b65e15320fca484f025c47319d187920e80bc7ce7beeda601b1d22f67c0254",
   "0063_changeset_items_delete.sql": "33e138492b5380ee193113ae935ffb7ff6663602be102e08abafc1237db00fa2",
-  "0064_d1_without_content.sql": "f9bc44f293c4b32d594f6f4a24d7a4ee4e97d3b1c095ef6441ab7f461bd64e71"
+  "0064_d1_without_content.sql": "f9bc44f293c4b32d594f6f4a24d7a4ee4e97d3b1c095ef6441ab7f461bd64e71",
+  "0065_hard_limits.sql": "e6db4cd7bd478b103e730ca345d1305568929f7519c992921940c2e6ced291fe",
+  "0066_delegation_grants.sql": "ef1e7c078c57009ac6c857791762c82a44ef5c1696725d81d4596f3093f98a4b"
 }

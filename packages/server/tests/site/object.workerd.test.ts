@@ -115,7 +115,7 @@ it('builds the schema of a site once, however often it starts', async () => {
     return state.storage.sql.exec('SELECT version FROM site_schema').toArray()
   })
   expect(versions).toEqual(SITE_MIGRATIONS.map((_, index) => ({ version: index + 1 })))
-  expect(versions).toHaveLength(29)
+  expect(versions).toHaveLength(31)
 })
 
 it('hands a refusal of its store to the caller as the HollwareError it was', async () => {

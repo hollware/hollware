@@ -40,6 +40,8 @@ const TRACES = {
   behalf: 'SELECT count(*) FROM operations WHERE site_id = ?1 AND on_behalf_of = ?2',
   claims:
     'SELECT count(*) FROM operations WHERE site_id = ?1 AND actor_user_id = ?2 AND claims IS NOT NULL',
+  issued: 'SELECT count(*) FROM grants WHERE site_id = ?1 AND issued_by = ?2',
+  delegated: 'SELECT count(*) FROM agent_grants WHERE site_id = ?1 AND issued_by = ?2',
   tokens: 'SELECT count(*) FROM tokens WHERE site_id = ?1 AND user_id = ?2',
   invitations: 'SELECT count(*) FROM invitations WHERE site_id = ?1 AND user_id = ?2',
 }
@@ -252,6 +254,18 @@ describe('the anonymization of a former member', () => {
           VALUES (?1, ?2, ?1, 'update_draft', 'h', 'succeeded', 'saved', '{}', 'token', ?3, 'tok_owner', 'translator', ?4, ?5, ?5)`,
         )
         .bind(newId('opn'), site, owner, ana.userId, NOW),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO grants (id, site_id, kind, agent_user_id, agent, issued_by, intent, scopes, expires_at, created_at, updated_at)
+          VALUES (?1, ?2, 'delegation', ?3, 'Translator', ?4, 'Translate the blog', '["entries:write"]', ?5, ?5, ?5)`,
+        )
+        .bind(newId('agt'), site, owner, ana.userId, NOW),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO agent_grants (id, site_id, user_id, agent, hash, scopes, expires_at, kind, issued_by, created_at, updated_at)
+          VALUES (?1, ?2, ?3, 'Translator', ?4, '["entries:write"]', ?5, 'event', ?6, ?5, ?5)`,
+        )
+        .bind(newId('agt'), site, owner, crypto.randomUUID(), NOW, ana.userId),
     ])
     const markdown = () =>
       routed(env.DB, site)
@@ -314,6 +328,8 @@ describe('the anonymization of a former member', () => {
       agents: 1,
       behalf: 1,
       claims: 1,
+      issued: 1,
+      delegated: 1,
       tokens: 1,
       invitations: 1,
     })
@@ -334,6 +350,7 @@ describe('the anonymization of a former member', () => {
       answers: 0,
       agents: 0,
       claims: 0,
+      delegated: 0,
       tokens: 0,
       invitations: 0,
     })

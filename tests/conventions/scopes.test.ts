@@ -62,6 +62,8 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
   list_changesets: ['content:read'],
   list_entries: ['content:read'],
   list_operations: ['content:read'],
+  list_grants: ['content:read'],
+  revoke_grant: ['content:read'],
   list_redirects: ['content:read'],
   list_releases: ['content:read'],
   list_reviews: ['review:read'],

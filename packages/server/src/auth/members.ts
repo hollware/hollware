@@ -1,4 +1,4 @@
-import type { Members } from '../ports.ts'
+import type { GrantSecrets, Members } from '../ports.ts'
 
 export function membersOf(db: D1Database): Members {
   return {
@@ -11,6 +11,20 @@ export function membersOf(db: D1Database): Members {
         .bind(site, userId)
         .first<number>('found')
       return found === 1
+    },
+  }
+}
+
+export function grantSecretsOf(db: D1Database): GrantSecrets {
+  return {
+    async revoke(site, id, at) {
+      await db
+        .prepare(
+          `UPDATE agent_grants SET revoked_at = coalesce(revoked_at, ?3), updated_at = ?3
+            WHERE site_id = ?1 AND id = ?2`,
+        )
+        .bind(site, id, at)
+        .run()
     },
   }
 }

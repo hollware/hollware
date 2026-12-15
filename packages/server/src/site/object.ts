@@ -4,6 +4,7 @@ import { DurableObject } from 'cloudflare:workers'
 import type { D1Like } from '../db/d1.ts'
 import { archivedRefusal } from '../db/errors.ts'
 import { createSiteStore, type SiteContent } from '../db/store.ts'
+import type { GrantUsage } from '../db/refusals.ts'
 import type { OperationStamp } from '../ports.ts'
 import { migrateSite } from './migrate.ts'
 import { d1Over, executeIn, sqlStorageD1, type Executed, type Statement } from './sql.ts'
@@ -108,6 +109,7 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
               async (statements) => executeIn(this.ctx.storage, statements),
               site,
               operation,
+              now,
             ),
           )
     const store = createSiteStore(db, { clock: { now: () => new Date(now) } })
@@ -124,7 +126,19 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
     try {
       return { ok: true, value: await run(...(lookup === null ? args : args.slice(2))) }
     } catch (error) {
-      const refusal = error instanceof HollwareError ? error : archivedRefusal(error)
+      const refusal =
+        error instanceof HollwareError
+          ? error
+          : (archivedRefusal(error) ??
+            (await import('../db/refusals.ts')).refusalOf(error, operation?.grant, (id) =>
+              this.ctx.storage.sql
+                .exec<GrantUsage>(
+                  'SELECT used_operations, used_revisions, used_bytes, max_operations, max_revisions, max_bytes FROM grants WHERE id = ?1',
+                  id,
+                )
+                .toArray()
+                .at(0),
+            ))
       if (refusal === null) throw error
       return {
         ok: false,

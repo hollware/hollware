@@ -42,6 +42,7 @@ const IN_CONTENT = [
   `UPDATE review_comments SET author_id = ${FORMER}, author_meta = NULL WHERE site_id = ?1 AND author_id = ?2`,
   `UPDATE assets SET created_by = ${FORMER} WHERE site_id = ?1 AND created_by = ?2`,
   `UPDATE entry_purges SET purged_by = ${FORMER} WHERE site_id = ?1 AND purged_by = ?2`,
+  `UPDATE grants SET issued_by = ${FORMER} WHERE site_id = ?1 AND issued_by = ?2`,
 ]
 
 const JOBS_CANCEL = `UPDATE activation_jobs SET state = 'cancelled', updated_at = ?3
@@ -58,13 +59,13 @@ const IN_D1 = [
   `UPDATE audit_log SET target_id = ${FORMER} WHERE site_id = ?1 AND target_type = 'user' AND target_id = ?2 AND ${OPEN}`,
   `DELETE FROM invitations WHERE site_id = ?1 AND user_id = ?2 AND ${OPEN}`,
   `DELETE FROM tokens WHERE site_id = ?1 AND user_id = ?2 AND ${OPEN}`,
-  `DELETE FROM agent_grants WHERE site_id = ?1 AND user_id = ?2 AND ${OPEN}`,
+  `DELETE FROM agent_grants WHERE site_id = ?1 AND (user_id = ?2 OR issued_by = ?2) AND ${OPEN}`,
 ]
 
 const GONE = [
   'members WHERE user_id = ?1',
   'tokens WHERE user_id = ?1',
-  'agent_grants WHERE user_id = ?1',
+  'agent_grants WHERE user_id = ?1 OR issued_by = ?1',
   'invitations WHERE user_id = ?1',
   'site_changes WHERE actor_user_id = ?1',
   'audit_log WHERE actor_user_id = ?1',

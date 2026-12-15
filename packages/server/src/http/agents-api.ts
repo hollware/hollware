@@ -1,4 +1,5 @@
 import { newId } from '@hollware/core'
+import { refusalOf } from '../db/refusals.ts'
 import { removeMember } from '../identity/people.ts'
 import type { D1Like } from '../db/d1.ts'
 
@@ -62,7 +63,7 @@ export async function createAgent(
     )
   }
   const id = newId('usr')
-  await db.batch([
+  const made = db.batch([
     db
       .prepare(
         `INSERT INTO users (id, name, role, kind, created_at, updated_at)
@@ -76,6 +77,13 @@ export async function createAgent(
       )
       .bind(newId('mbr'), input.site, id, input.now),
   ])
+  try {
+    await made
+  } catch (error) {
+    const limit = refusalOf(error)
+    if (limit === null) throw error
+    return refused(limit.code, limit.message, limit.fix, 409)
+  }
   note.target = { type: 'user', id }
   note.detail = { name }
   return json({ id, name }, 201)

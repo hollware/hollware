@@ -41,7 +41,7 @@ async function inStore<Result>(
 const rowsOf = (storage: DurableObjectStorage, query: string) => storage.sql.exec(query).toArray()
 
 const stampedDb = (storage: DurableObjectStorage, site: string, operation: OperationStamp) =>
-  d1Over(stamped(async (statements) => executeIn(storage, statements), site, operation))
+  d1Over(stamped(async (statements) => executeIn(storage, statements), site, operation, AT))
 
 describe('the stamp of an operation on the batches of a site store', () => {
   it('writes the running receipt in the batch of the write, which sees it as the current operation', async () => {
@@ -124,7 +124,7 @@ describe('the stamp of an operation on the batches of a site store', () => {
     expect(seen).toEqual({ read: [{ version: 1 }], receipts: [] })
   })
 
-  it('takes the key of a refused operation, and refuses one another operation holds, writing nothing', async () => {
+  it('takes the key of a refused operation, which it retires, and refuses one another operation holds, writing nothing', async () => {
     const seen = await inStore('stamp-held', async (storage) => {
       storage.sql.exec(
         `INSERT INTO operations (id, site_id, key, name, args_hash, state, outcome, result, actor_kind, actor_user_id, created_at, updated_at)
@@ -147,7 +147,7 @@ describe('the stamp of an operation on the batches of a site store', () => {
       return {
         refused,
         version: rowsOf(storage, 'SELECT version FROM sites'),
-        receipts: rowsOf(storage, 'SELECT id, key, state FROM operations ORDER BY id'),
+        receipts: rowsOf(storage, 'SELECT id, key, state, retired_at FROM operations ORDER BY id'),
       }
     })
 
@@ -159,8 +159,9 @@ describe('the stamp of an operation on the batches of a site store', () => {
     expect([seen.version, seen.receipts]).toEqual([
       [{ version: 2 }],
       [
-        { id: FIRST, key: 'otra', state: 'running' },
-        { id: 'opn_01M9PRVZEPNMS2XMNAQMBC5N63', key: 'tomada', state: 'running' },
+        { id: FIRST, key: 'otra', state: 'running', retired_at: null },
+        { id: 'opn_01M9PRVZEPNMS2XMNAQMBC5N62', key: 'otra', state: 'refused', retired_at: AT },
+        { id: 'opn_01M9PRVZEPNMS2XMNAQMBC5N63', key: 'tomada', state: 'running', retired_at: null },
       ],
     ])
   })

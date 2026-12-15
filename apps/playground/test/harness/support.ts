@@ -217,3 +217,116 @@ export async function changesetPreviewOf(
   if (typeof url !== 'string') throw new Error(`no preview link: ${JSON.stringify(link.output)}`)
   return { changeset: id, url: new URL(url) }
 }
+
+export interface AdminSession {
+  readonly access: string
+  readonly userId: string
+  call(path: string, body?: unknown, method?: string): ReturnType<TestHarness['fetch']>
+}
+
+function base64url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function textOf(value: unknown, ...path: string[]): string {
+  let current = value
+  for (const key of path) current = isRecord(current) ? current[key] : undefined
+  return typeof current === 'string' ? current : ''
+}
+
+export async function signInToAdmin(
+  server: TestHarness,
+  role: 'owner' | 'admin' | 'editor' | 'author',
+  site: string = SITE_KEY,
+): Promise<AdminSession> {
+  const { softAuthenticator } =
+    await import('../../../../packages/server/tests/support/authenticator.ts')
+  const env = await server.getWorker<{ DB: Database }>(HOLLWARE_WORKER).getEnv()
+  const invitation = `hw_inv_${base64url(crypto.getRandomValues(new Uint8Array(32)))}`
+  const now = new Date().toISOString()
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO invitations (id, site_id, hash, role, user_id, email, expires_at, used_at, created_at, updated_at)
+        VALUES (?1, ?2, ?3, ?4, NULL, ?5, '2099-01-01T00:00:00.000Z', NULL, ?6, ?6)`,
+    ).bind(
+      newId('inv'),
+      site,
+      await sha256Hex(invitation),
+      role,
+      `${crypto.randomUUID()}@example.org`,
+      now,
+    ),
+  ])
+  const post = (path: string, body: object) =>
+    server.fetch(`${HOLLWARE_URL}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: HOLLWARE_URL },
+      body: JSON.stringify(body),
+    })
+  const authenticator = await softAuthenticator(HOLLWARE_URL)
+  const asked: unknown = await (await post('/auth/register/options', { invitation })).json()
+  const registered = await post('/auth/register/verify', {
+    challengeId: textOf(asked, 'challengeId'),
+    response: await authenticator.register({
+      challenge: textOf(asked, 'options', 'challenge'),
+      user: { id: textOf(asked, 'options', 'user', 'id') },
+    }),
+    name: `A ${role}`,
+    label: 'Harness',
+  })
+  const cookie = (registered.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+  const admin: unknown = await (await server.fetch(`${HOLLWARE_URL}/admin/config.json`)).json()
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
+  const challenge = base64url(
+    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))),
+  )
+  const query = new URLSearchParams({
+    response_type: 'code',
+    client_id: textOf(admin, 'clientId'),
+    redirect_uri: textOf(admin, 'redirectUri'),
+    scope: textOf(admin, 'scope'),
+    state: 's',
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    resource: textOf(admin, 'resource'),
+  })
+  const redirect = await server.fetch(`${HOLLWARE_URL}/authorize?${query.toString()}`, {
+    headers: { cookie },
+    redirect: 'manual',
+  })
+  const code = new URL(redirect.headers.get('location') ?? '').searchParams.get('code') ?? ''
+  const tokens: unknown = await (
+    await server.fetch(`${HOLLWARE_URL}/oauth/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: textOf(admin, 'redirectUri'),
+        client_id: textOf(admin, 'clientId'),
+        code_verifier: verifier,
+        resource: textOf(admin, 'resource'),
+      }).toString(),
+    })
+  ).json()
+  const access = textOf(tokens, 'access_token')
+  const call = (path: string, body?: unknown, method?: string) =>
+    server.fetch(`${HOLLWARE_URL}${path}`, {
+      method: method ?? (body === undefined ? 'GET' : 'POST'),
+      headers: {
+        authorization: `Bearer ${access}`,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+  const me: unknown = await (await call('/v1/admin/me')).json()
+  return { access, userId: textOf(me, 'user', 'id'), call }
+}

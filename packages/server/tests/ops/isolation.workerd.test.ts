@@ -336,6 +336,25 @@ async function theirRelease(pair: Pair): Promise<string> {
   return activated.release.id
 }
 
+async function theirGrant(pair: Pair): Promise<string> {
+  const id = 'agt_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
+  await pair.ports.other.store.recordGrant(pair.otherSite, {
+    id,
+    kind: 'delegation',
+    agentUserId: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+    agent: 'translator',
+    issuedBy: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+    intent: 'Translate the guides',
+    scopes: ['entries:write'],
+    collections: null,
+    paths: null,
+    expiresAt: '2099-01-01T00:00:00.000Z',
+    budget: { operations: null, revisions: null, bytes: null },
+    issuedAt: '2026-01-01T00:00:00.000Z',
+  })
+  return id
+}
+
 async function unchangedThere(pair: Pair, write: () => Promise<unknown>) {
   const before = await snapshotOf(routed(env.DB, pair.otherSite), pair.otherSite)
   await write()
@@ -962,6 +981,23 @@ const STRANGER: {
       outcome: 'ok',
       operations: [],
       nextCursor: null,
+    })
+  },
+  list_grants: async (pair) => {
+    await theirGrant(pair)
+
+    expect(await run(spec('list_grants'), { state: 'all' }, pair.ports.caller)).toEqual({
+      outcome: 'ok',
+      grants: [],
+    })
+  },
+  revoke_grant: async (pair) => {
+    const theirs = await theirGrant(pair)
+
+    await unchangedThere(pair, async () => {
+      expect(
+        await run(spec('revoke_grant'), { id: theirs }, { ...pair.ports.caller, receipts: true }),
+      ).toMatchObject({ outcome: 'not_found' })
     })
   },
   get_release: async (pair) => {
