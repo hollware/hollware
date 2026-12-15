@@ -1586,6 +1586,7 @@ export function endpointWith(
   options: {
     timeoutMs?: number
     openWorldTimeoutMs?: number
+    maxBodyBytes?: number
     log?: (entry: McpLogEntry) => void
     outcomes?: { readonly [Name in OperationName]?: string }
   } = {},
@@ -1600,6 +1601,7 @@ export function endpointWith(
     ...(options.openWorldTimeoutMs === undefined
       ? {}
       : { openWorldTimeoutMs: options.openWorldTimeoutMs }),
+    ...(options.maxBodyBytes === undefined ? {} : { maxBodyBytes: options.maxBodyBytes }),
   })
   return { endpoint, seen, logs }
 }

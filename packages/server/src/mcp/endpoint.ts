@@ -9,7 +9,7 @@ import {
   type ServerContext,
 } from '@modelcontextprotocol/server'
 import type { Principal } from '../auth/types.ts'
-import { OPEN_WORLD_TIMEOUT_MS, OPERATION_TIMEOUT_MS } from '../limits.ts'
+import { MCP_MAX_BODY_BYTES, OPEN_WORLD_TIMEOUT_MS, OPERATION_TIMEOUT_MS } from '../limits.ts'
 import type { OperationContext } from '../ops/types.ts'
 import { annotationsOf, OPEN_WORLD } from './annotations.ts'
 import { askToAcknowledge, replyTo, warningsOf, withAcknowledged } from './acknowledge.ts'
@@ -232,6 +232,7 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
   }
 
   const handler = createMcpHandler(buildServer, {
+    maxRequestBodySize: options.maxBodyBytes ?? MCP_MAX_BODY_BYTES,
     onerror: (error) => emit({ kind: 'protocol_error', message: error.message }),
   })
 

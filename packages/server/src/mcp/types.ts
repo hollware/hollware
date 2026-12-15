@@ -41,6 +41,7 @@ export interface McpEndpointOptions {
   readonly log?: (entry: McpLogEntry) => void
   readonly timeoutMs?: number
   readonly openWorldTimeoutMs?: number
+  readonly maxBodyBytes?: number
 }
 
 export interface McpEndpoint {

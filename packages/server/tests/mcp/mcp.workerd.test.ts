@@ -213,6 +213,40 @@ describe('the MCP endpoint in workerd', () => {
     expect(call.result.isError).toBe(false)
   })
 
+  it.each(['modern', 'legacy'] as const)(
+    'answers 413 to a tools/call over 4 MiB, and the handler does not run (%s)',
+    async (era) => {
+      const { endpoint, seen } = endpointWith()
+      const upload = (length: number) =>
+        callRaw(endpoint, era, 'upload_asset', { ...INPUTS.upload_asset, data: 'A'.repeat(length) })
+
+      const over = await upload(4 * 1024 * 1024)
+      const under = await upload(4 * 1024 * 1024 - 1024)
+
+      expect([over.status, over.message.error]).toEqual([
+        413,
+        {
+          code: -32000,
+          message: 'Payload Too Large: Request body must not exceed 4194304 bytes',
+        },
+      ])
+      expect([under.status, under.result.isError]).toEqual([200, false])
+      expect(seen.map((call) => call.tool)).toEqual(['upload_asset'])
+    },
+  )
+
+  it('takes the limit of a body it is given', async () => {
+    const { endpoint, seen } = endpointWith({}, { maxBodyBytes: 1024 })
+
+    const over = await callRaw(endpoint, 'modern', 'upload_asset', {
+      ...INPUTS.upload_asset,
+      data: 'A'.repeat(1024),
+    })
+
+    expect(over.status).toBe(413)
+    expect(seen).toEqual([])
+  })
+
   it('has the SDK choose the Cloudflare Worker JSON Schema validator, which needs no code generation', () => {
     const schema = {
       type: 'object',

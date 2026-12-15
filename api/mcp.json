@@ -22611,7 +22611,7 @@
             "type": "string"
           },
           "data": {
-            "description": "The file, in base64, at most 10 MB. Send data or url, not both.",
+            "description": "The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes to PUT /v1/assets or POST /v1/uploads. Send data or url, not both.",
             "maxLength": 13981016,
             "minLength": 1,
             "type": "string"
