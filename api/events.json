@@ -35,19 +35,10 @@
               "type": "string"
             },
             "translationGroup": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": ["string", "null"]
             }
           },
-          "required": [
-            "id",
-            "collection",
-            "locale",
-            "slug",
-            "translationGroup"
-          ],
+          "required": ["id", "collection", "locale", "slug", "translationGroup"],
           "type": "object"
         },
         "id": {
@@ -55,18 +46,12 @@
           "type": "string"
         },
         "kind": {
-          "enum": [
-            "entry.published",
-            "entry.unpublished"
-          ],
+          "enum": ["entry.published", "entry.unpublished"],
           "type": "string"
         },
         "path": {
           "description": "The path of the entry on the site, from the route of its collection and locale.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "site": {
           "description": "The key of the site it happened in.",
@@ -74,22 +59,10 @@
         },
         "url": {
           "description": "The URL of the entry, when the site has a url.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
-      "required": [
-        "id",
-        "site",
-        "at",
-        "cacheTags",
-        "kind",
-        "entry",
-        "path",
-        "url"
-      ],
+      "required": ["id", "site", "at", "cacheTags", "kind", "entry", "path", "url"],
       "type": "object"
     },
     {
@@ -119,13 +92,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "id",
-        "site",
-        "at",
-        "cacheTags",
-        "kind"
-      ],
+      "required": ["id", "site", "at", "cacheTags", "kind"],
       "type": "object"
     },
     {
@@ -163,19 +130,10 @@
               "type": "string"
             },
             "translationGroup": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": ["string", "null"]
             }
           },
-          "required": [
-            "id",
-            "collection",
-            "locale",
-            "slug",
-            "translationGroup"
-          ],
+          "required": ["id", "collection", "locale", "slug", "translationGroup"],
           "type": "object"
         },
         "id": {
@@ -188,29 +146,20 @@
             "additionalProperties": false,
             "properties": {
               "action": {
-                "enum": [
-                  "publish",
-                  "unpublish"
-                ],
+                "enum": ["publish", "unpublish"],
                 "type": "string"
               },
               "entryId": {
                 "type": "string"
               }
             },
-            "required": [
-              "entryId",
-              "action"
-            ],
+            "required": ["entryId", "action"],
             "type": "object"
           },
           "type": "array"
         },
         "kind": {
-          "enum": [
-            "review.requested",
-            "review.decided"
-          ],
+          "enum": ["review.requested", "review.decided"],
           "type": "string"
         },
         "review": {
@@ -221,34 +170,17 @@
               "type": "string"
             },
             "note": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": ["string", "null"]
             },
             "requestedBy": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": ["string", "null"]
             },
             "status": {
-              "enum": [
-                "pending",
-                "approved",
-                "changes_requested",
-                "rejected",
-                "cancelled"
-              ],
+              "enum": ["pending", "approved", "changes_requested", "rejected", "cancelled"],
               "type": "string"
             }
           },
-          "required": [
-            "id",
-            "status",
-            "requestedBy",
-            "note"
-          ],
+          "required": ["id", "status", "requestedBy", "note"],
           "type": "object"
         },
         "site": {
@@ -256,16 +188,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "id",
-        "site",
-        "at",
-        "cacheTags",
-        "kind",
-        "review",
-        "entry",
-        "adminPath"
-      ],
+      "required": ["id", "site", "at", "cacheTags", "kind", "review", "entry", "adminPath"],
       "type": "object"
     }
   ]
