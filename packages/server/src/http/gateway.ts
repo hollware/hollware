@@ -243,15 +243,16 @@ export function createGateway(options: GatewayOptions): Gateway {
     Response.json({ ok: true }, { headers: { 'cache-control': 'no-store' } }),
   )
 
-  app.all('/mcp', async (c) =>
-    protectWrites(c, 'mcp', async (principal) => {
+  const serveMcp = (c: Context<GatewayEnv>, resource: 'mcp' | 'editorial') =>
+    protectWrites(c, resource, async (principal) => {
       const requestId = c.get('requestId')
       const site = sites.get(principal.site)
       if (site === undefined) throw new Error(`No site ${principal.site} for a checked token`)
       return await mcp.fetch(c.req.raw, {
         principal,
         requestId,
-        resourceMetadataUrl: oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls.mcp,
+        resourceMetadataUrl: oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls[resource],
+        ...(resource === 'editorial' ? { profile: 'editorial' as const } : {}),
         context: contextOf(c, site, requestId),
         ...(principal.kind === 'read'
           ? {}
@@ -264,11 +265,16 @@ export function createGateway(options: GatewayOptions): Gateway {
               },
             }),
       })
-    }),
-  )
+    })
+  app.all('/mcp', (c) => serveMcp(c, 'mcp'))
+  app.all('/mcp/editorial', (c) => serveMcp(c, 'editorial'))
 
-  for (const resource of ['mcp', 'v1'] as const) {
-    app.all(`/.well-known/oauth-protected-resource/${resource}`, async (c) =>
+  for (const [resource, path] of [
+    ['mcp', 'mcp'],
+    ['editorial', 'mcp/editorial'],
+    ['v1', 'v1'],
+  ] as const) {
+    app.all(`/.well-known/oauth-protected-resource/${path}`, async (c) =>
       oauth(c.env.HOLLWARE_PUBLIC_URL).protect(resource, c.req.raw, c.env, workerContext(c), {
         proceed: () => Promise.resolve(new Response(null, { status: 404 })),
         refused: () => undefined,

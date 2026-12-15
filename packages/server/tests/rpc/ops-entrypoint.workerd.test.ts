@@ -36,13 +36,14 @@ async function opsOf(worker: Booted) {
   return new worker.worker.HollwareOps(worker.ctx, worker.env)
 }
 
-function mcpOver(worker: Booted, token?: string) {
+function mcpOver(worker: Booted, token?: string, path = '/mcp') {
   return {
     fetch: async (request: Request) => {
       const headers = new Headers(request.headers)
       headers.set('host', 'hollware.internal')
       if (token !== undefined) headers.set('authorization', `Bearer ${token}`)
-      return (await opsOf(worker)).fetch(new Request(request, { headers }))
+      const url = new URL(path, request.url)
+      return (await opsOf(worker)).fetch(new Request(url, new Request(request, { headers })))
     },
   }
 }
@@ -174,6 +175,30 @@ describe('the HollwareOps class', () => {
     })
     expect(anonymous.status).toBe(401)
     expect(anonymous.headers.get('www-authenticate')).toBe('Bearer realm="hollware"')
+  })
+
+  it('serves the editorial profile at /mcp/editorial, and every operation at any other path', async () => {
+    const seeded = await seedToken(env.DB, SITE_KEY, { role: 'author', expiresAt: LATER })
+    const worker = boot()
+
+    const [editorial, full, other] = await Promise.all(
+      ['/mcp/editorial', '/mcp', '/elsewhere'].map(async (path) =>
+        toolNames((await rpc(mcpOver(worker, seeded.token, path), 'modern', 'tools/list')).result),
+      ),
+    )
+
+    expect(editorial).toEqual([
+      'apply_change',
+      'check_change',
+      'commit_change',
+      'describe_site',
+      'get_change',
+      'open_change',
+      'read_site',
+      'search',
+      'upload_asset',
+    ])
+    expect([full, other]).toEqual([expect.arrayContaining(['create_draft']), full])
   })
 
   it('carries the run, parent and person of its options to the operation, and refuses them when not valid', async () => {

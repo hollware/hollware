@@ -12,3 +12,5 @@ user's Worker under its own name:
   operation (`ops`) or MCP (`fetch`), with no Host guard, always as a personal token checked on the
   primary. The site, the scopes and the actor come from the token; the context is the gateway's,
   from `packages/server/src/http/operation-context.ts`.
+  `fetch` serves the editorial profile of MCP at the path `/mcp/editorial`, every operation at
+  any other path.

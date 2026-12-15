@@ -26,6 +26,7 @@ afterEach(() => {
 })
 
 const MCP = `${PUBLIC_URL}/mcp`
+const EDITORIAL = `${PUBLIC_URL}/mcp/editorial`
 const REDIRECT = 'https://agent.example.com/callback'
 const ALL = 'content:read content:write content:publish'
 
@@ -182,6 +183,7 @@ async function tokenFor(
   role: 'owner' | 'editor' | 'author',
   site = SITE_KEY,
   scope = ALL,
+  resource = MCP,
 ) {
   const person = await signedIn(role, site)
   const clientId = await register(worker)
@@ -192,6 +194,7 @@ async function tokenFor(
     challenge,
     person.cookie,
     scope,
+    resource,
   )
   const redirect = await allow(
     worker,
@@ -201,7 +204,7 @@ async function tokenFor(
     site,
   )
   const code = new URL(redirect.headers.get('location') ?? '').searchParams.get('code') ?? ''
-  const tokens = await exchange(worker, clientId, code, verifier)
+  const tokens = await exchange(worker, clientId, code, verifier, resource)
   return { ...person, clientId, offered, tokens }
 }
 
@@ -239,7 +242,7 @@ describe('the metadata of the OAuth server', () => {
       ],
       code_challenge_methods_supported: ['S256'],
       client_id_metadata_document_supported: true,
-      protected_resources: [MCP, `${PUBLIC_URL}/v1`],
+      protected_resources: [MCP, EDITORIAL, `${PUBLIC_URL}/v1`],
     })
     expect(metadata).not.toHaveProperty('registration_endpoint')
     expect(registration.status).toBe(404)
@@ -249,6 +252,9 @@ describe('the metadata of the OAuth server', () => {
     const worker = boot()
 
     const mcp = await (await worker.send('/.well-known/oauth-protected-resource/mcp')).json()
+    const editorial = await (
+      await worker.send('/.well-known/oauth-protected-resource/mcp/editorial')
+    ).json()
 
     expect(mcp).toEqual({
       resource: MCP,
@@ -256,6 +262,13 @@ describe('the metadata of the OAuth server', () => {
       scopes_supported: ['content:read'],
       bearer_methods_supported: ['header'],
       resource_name: 'Hollware MCP',
+    })
+    expect(editorial).toEqual({
+      resource: EDITORIAL,
+      authorization_servers: [PUBLIC_URL],
+      scopes_supported: ['content:read'],
+      bearer_methods_supported: ['header'],
+      resource_name: 'Hollware MCP, editorial profile',
     })
   })
 })
@@ -470,6 +483,7 @@ describe('an access token', () => {
     clientId: string,
     refresh: string,
     type = 'application/x-www-form-urlencoded',
+    resource = MCP,
   ) =>
     worker.send('/oauth/token', {
       method: 'POST',
@@ -478,7 +492,7 @@ describe('an access token', () => {
         grant_type: 'refresh_token',
         refresh_token: refresh,
         client_id: clientId,
-        resource: MCP,
+        resource,
       }).toString(),
     })
 
@@ -667,6 +681,58 @@ describe('an access token', () => {
 
     expect(response.status).toBe(401)
     expect(logs.entries()).toContainEqual(expect.objectContaining({ reason: 'other_site' }))
+  })
+
+  const listAt = (worker: Booted, path: string, token: string) =>
+    worker.send(path, {
+      method: 'POST',
+      token,
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'mcp-protocol-version': '2025-11-25',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    })
+
+  it('reaches only the resource it was issued for: /mcp, its editorial profile or /v1', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
+    const full = await tokenFor(worker, 'owner')
+    const editorial = await tokenFor(worker, 'owner', SITE_KEY, ALL, EDITORIAL)
+
+    const statuses = await Promise.all(
+      [
+        listAt(worker, '/mcp', full.tokens.access_token),
+        listAt(worker, '/mcp/editorial', full.tokens.access_token),
+        listAt(worker, '/mcp/editorial', editorial.tokens.access_token),
+        listAt(worker, '/mcp', editorial.tokens.access_token),
+        worker.send('/v1/site', { token: editorial.tokens.access_token }),
+      ].map(async (response) => (await response).status),
+    )
+
+    expect(statuses).toEqual([200, 401, 200, 401, 401])
+  })
+
+  it('refreshes for the resource it was issued for, and no other', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
+    const { clientId, tokens } = await tokenFor(worker, 'editor')
+
+    const other = await refreshWith(worker, clientId, tokens.refresh_token, undefined, EDITORIAL)
+    const own = await refreshWith(worker, clientId, tokens.refresh_token)
+
+    expect([other.status, own.status]).toEqual([400, 200])
+  })
+
+  it('reaches both profiles as a personal token', async () => {
+    const worker = boot()
+    const { token } = await seedToken(env.DB, SITE_KEY, { role: 'owner' })
+
+    const statuses = [
+      (await listAt(worker, '/mcp', token)).status,
+      (await listAt(worker, '/mcp/editorial', token)).status,
+    ]
+
+    expect(statuses).toEqual([200, 200])
   })
 
   it('is refused at /v1: it was issued for /mcp', async () => {

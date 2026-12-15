@@ -6,5 +6,6 @@ export type {
   McpEndpoint,
   McpEndpointOptions,
   McpLogEntry,
+  McpProfile,
   McpProtocolErrorLog,
 } from './types.ts'

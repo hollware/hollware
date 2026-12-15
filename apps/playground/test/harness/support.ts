@@ -55,14 +55,14 @@ export interface ToolAnswer {
   readonly output: Record<string, unknown>
 }
 
-export function agentWith(server: TestHarness, token: string) {
+export function agentWith(server: TestHarness, token: string, path = '/mcp') {
   return {
     async call(
       tool: string,
       args: Record<string, unknown>,
       meta: Record<string, unknown> = {},
     ): Promise<ToolAnswer> {
-      const response = await server.fetch(`${HOLLWARE_URL}/mcp`, {
+      const response = await server.fetch(`${HOLLWARE_URL}${path}`, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${token}`,

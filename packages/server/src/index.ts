@@ -373,7 +373,7 @@ export interface HollwareOpsRpc {
     input: z.input<OperationByName<Name>['input']>,
     options: OpsOptions,
   ): Promise<z.output<OperationByName<Name>['output']>>
-  /** MCP, as the token of `Authorization: Bearer`, with no check of Host or Origin. */
+  /** MCP, as the token of `Authorization: Bearer`, with no check of Host or Origin: the editorial profile at the path `/mcp/editorial`, every operation at any other. */
   fetch(request: Request): Promise<Response>
 }
 
@@ -382,7 +382,7 @@ export interface HollwareOpsRpc {
  * `export default { fetch }` and `export class Hollware extends hollware.Hollware {}`.
  */
 export interface HollwareWorker {
-  /** MCP at `/mcp`, and the other routes of the gateway. */
+  /** MCP at `/mcp`, its editorial profile at `/mcp/editorial`, and the other routes of the gateway. */
   readonly fetch: (request: Request, env: HollwareEnv, ctx: ExecutionContext) => Promise<Response>
   /**
    * The consumer of the events Queue and of its dead-letter queue (`queues.consumers` in
