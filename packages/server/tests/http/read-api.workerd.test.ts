@@ -74,6 +74,22 @@ describe('GET /v1/:collection', () => {
   })
 })
 
+describe('GET /v1/:collection/:locale/:slug', () => {
+  it('passes fallback=false as false and fallback=true as true, and none when it is not given', async () => {
+    const worker = boot()
+    const { token } = await seedToken(env.DB, SITE_KEY, { read: true })
+
+    const fallbacks = []
+    for (const query of ['?fallback=false', '?fallback=true', '']) {
+      worker.seen.length = 0
+      await worker.send(`/v1/blog/es/hello-world${query}`, { token })
+      fallbacks.push(Reflect.get(Object(onlyCall(worker.seen).input), 'fallback'))
+    }
+
+    expect(fallbacks).toEqual([false, true, undefined])
+  })
+})
+
 describe('contentVersion over HTTP', () => {
   const PATHS = [
     '/v1/blog?contentVersion=2.x',

@@ -228,6 +228,7 @@ export function createRpc(
             'fields',
             'sections',
             'outline',
+            'fallback',
           ]),
         }),
         deps.handlers.get_entry,
@@ -266,14 +267,14 @@ export function createRpc(
         (input, context) => getNavigation(input, context),
         candidate,
       ),
-    resolvePath: (site, path) =>
+    resolvePath: (site, path, options) =>
       run(
         deps,
         env,
         'resolvePath',
         site,
         resolvePathInput,
-        () => ({ path }),
+        () => ({ path, ...readOptions(options, ['fallback']) }),
         (input, context) => resolvePath(input, context),
         candidate,
       ),

@@ -264,10 +264,22 @@ export const getEntry = defineOperation({
       .describe(
         'Answer the sections of the body (id, heading, level, anchor and hash) and no body. Read it first to change or read one section of a long entry.',
       ),
+    fallback: z
+      .boolean()
+      .optional()
+      .describe(
+        'true to read, when locale has no entry of slug, the entry of slug in the first of the locales it falls back to (localeFallbacks of describe_site) that has one, in the same collection. Off over MCP, on for sites.',
+      ),
   }),
   output: z.object({
     outcome: z.enum(['ok', 'not_found']),
     entry: entry.optional(),
+    fallbackFor: z
+      .string()
+      .optional()
+      .describe(
+        'The locale asked for, when it has no such entry and entry is of a locale it falls back to.',
+      ),
     indexing: z.enum(['index', 'noindex']).optional(),
     alternates: z
       .array(

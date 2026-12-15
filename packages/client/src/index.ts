@@ -137,6 +137,20 @@ export interface EntryOptions extends ContentVersionOption {
   readonly sections?: readonly string[]
   /** The sections of the body (id, heading, level, anchor and hash) and no body. */
   readonly outline?: boolean
+  /**
+   * When the locale has no entry of the slug, the entry of the first locale it falls back to that
+   * has one, with `fallbackFor`; `false` reads the locale alone. On by default.
+   */
+  readonly fallback?: boolean
+}
+
+/** How `resolvePath` reads a path. */
+export interface ResolveOptions {
+  /**
+   * When the locale of the path has no entry there, the entry of the first locale it falls back
+   * to that has one, with `fallbackFor`; a redirect of the locale comes first. On by default.
+   */
+  readonly fallback?: boolean
 }
 
 /**
@@ -177,7 +191,7 @@ export interface HollwareReader {
    * collection, locale and slug, to read with `getEntry`. A path the entry had (an old slug, or the
    * old place of it or of an ancestor) answers `redirect` with the path it has now.
    */
-  resolvePath(site: string, path: string): Promise<ResolvedPath>
+  resolvePath(site: string, path: string, options?: ResolveOptions): Promise<ResolvedPath>
   /**
    * The menu `name` as a reader of a locale (the site's default when absent) follows it, nested,
    * each link to an entry at the path the entry has now; `tags` purge it from a cache.
@@ -277,6 +291,10 @@ function fits(body: Record<string, unknown>, shape: Shape): boolean {
   })
 }
 
+function fallbackOf(fallback: boolean | undefined): string | undefined {
+  return fallback === undefined ? undefined : String(fallback)
+}
+
 function httpReader(
   url: string,
   token: string,
@@ -341,6 +359,7 @@ function httpReader(
         fields: options?.fields?.join(','),
         sections: options?.sections?.join(','),
         outline: options?.outline === true ? 'true' : undefined,
+        fallback: fallbackOf(options?.fallback),
       }),
     listEntries: (_site: string, collection: string, options: ListOptions = {}) =>
       get(segment(collection), SHAPES.listEntries, {
@@ -371,7 +390,8 @@ function httpReader(
         contentVersion: options.contentVersion,
         locale: options.locale,
       }),
-    resolvePath: (_site: string, path: string) => get('resolve', SHAPES.resolvePath, { path }),
+    resolvePath: (_site: string, path: string, options: ResolveOptions = {}) =>
+      get('resolve', SHAPES.resolvePath, { path, fallback: fallbackOf(options.fallback) }),
     getMenu: (
       _site: string,
       name: string,
@@ -504,7 +524,7 @@ export function createPreviewClient(options: PreviewClientOptions): HollwarePrev
     listEntries: (scope, ...rest) => over(scope).listEntries(scope.site, ...rest),
     getTranslations: (scope, ...rest) => over(scope).getTranslations(scope.site, ...rest),
     getNavigation: (scope, ...rest) => over(scope).getNavigation(scope.site, ...rest),
-    resolvePath: (scope, path) => over(scope).resolvePath(scope.site, path),
+    resolvePath: (scope, ...rest) => over(scope).resolvePath(scope.site, ...rest),
     getMenu: (scope, ...rest) => over(scope).getMenu(scope.site, ...rest),
     describeSite: (scope) => over(scope).describeSite(scope.site),
     search: (scope, ...rest) => over(scope).search(scope.site, ...rest),

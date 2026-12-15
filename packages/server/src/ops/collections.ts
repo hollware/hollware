@@ -33,6 +33,14 @@ export function requireLocale(site: ResolvedSite, locale: string): void {
   )
 }
 
+export function fallbacksOf(
+  context: { readonly site: ResolvedSite; readonly reader?: boolean },
+  locale: string,
+  asked: boolean | undefined,
+): readonly string[] {
+  return (asked ?? context.reader === true) ? (context.site.localeFallbacks.get(locale) ?? []) : []
+}
+
 export function collectionOfEntry(site: ResolvedSite, entry: StoredEntry): ResolvedCollection {
   const collection = site.collections.get(entry.collection)
   if (collection !== undefined) return collection

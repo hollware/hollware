@@ -112,6 +112,23 @@ it('sends the fields, the sections and the outline of an entry in the url', asyn
   ])
 })
 
+it('sends fallback in the url of an entry and of a path only when it is given', async () => {
+  const { reader, sent } = overHttp(200, ENTRY)
+  const resolved = overHttp(404, { outcome: 'not_found' })
+
+  await reader.getEntry('site', 'blog', 'hello', 'es', { fallback: false })
+  await reader.getEntry('site', 'blog', 'hello', 'es', {})
+  await resolved.reader.resolvePath('site', '/es/blog/hello/', { fallback: true })
+  await resolved.reader.resolvePath('site', '/es/blog/hello/')
+
+  expect([...sent, ...resolved.sent].map((request) => request.url)).toEqual([
+    'https://cms.test/v1/blog/es/hello?fallback=false',
+    'https://cms.test/v1/blog/es/hello',
+    'https://cms.test/v1/resolve?path=%2Fes%2Fblog%2Fhello%2F&fallback=true',
+    'https://cms.test/v1/resolve?path=%2Fes%2Fblog%2Fhello%2F',
+  ])
+})
+
 it('sends where as JSON and orderBy as its field and direction in the url of a list', async () => {
   const { reader, sent } = overHttp(200, { outcome: 'ok', entries: [], nextCursor: null })
 

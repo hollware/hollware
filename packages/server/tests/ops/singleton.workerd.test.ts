@@ -120,6 +120,29 @@ describe('a singleton collection', () => {
     expect(english).toEqual({ outcome: 'not_found' })
   })
 
+  it('is found at the path of a locale without it, in the locale that locale falls back to', async () => {
+    const world = await newSingletons('singleton-fallback')
+    const home = await world.create('home', 'es', 'inicio')
+    await world.writer.publish({ id: home.id, version: home.version })
+    const reader = {
+      ...world.reader,
+      site: { ...world.reader.site, localeFallbacks: new Map([['en', ['es']]]) },
+      reader: true,
+    }
+
+    expect(await resolvePath({ path: '/en/' }, reader)).toEqual({
+      outcome: 'ok',
+      collection: 'home',
+      locale: 'es',
+      slug: 'inicio',
+      path: '/',
+      fallbackFor: 'en',
+    })
+    expect(await resolvePath({ path: '/en/', fallback: false }, reader)).toEqual({
+      outcome: 'not_found',
+    })
+  })
+
   it('reads with its path: the fixed one, the route with the slug, or null without a route', async () => {
     const world = await newSingletons('singleton-read')
     await world.create('home', 'en', 'home')

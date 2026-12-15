@@ -1,8 +1,9 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { blogPost, warmUpComark } from './support.ts'
-import { createPost, newWorld, publicationsOf, publishPost } from './world.ts'
+import { resolvePath } from '../../src/ops/resolve.ts'
+import { agent, BINDING, blogPost, warmUpComark } from './support.ts'
+import { createPost, newWorld, publicationsOf, publishPost, type World } from './world.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -482,5 +483,75 @@ describe('get_translations', () => {
     expect(
       await world.agent.getTranslations({ collection: 'blog', translationGroup: 'agents' }),
     ).toEqual({ outcome: 'not_found' })
+  })
+})
+
+function fallingBack(world: World) {
+  const site = { ...world.tenant.site, localeFallbacks: new Map([['en', ['es']]]) }
+  const reader = { ...world.context({ view: 'published', principal: BINDING }), site, reader: true }
+  return { reader, writer: { ...world.context(), site } }
+}
+
+async function spanishOnly(world: World) {
+  await createPost(world, { slug: 'hi', locale: 'en', group: 'hola' })
+  return publishPost(world, await createPost(world, { slug: 'hola', locale: 'es', group: 'hola' }))
+}
+
+describe('the fallbacks of a locale', () => {
+  const hola = { collection: 'blog', locale: 'en', slug: 'hola' }
+
+  it('give a site the entry of the locale an entry falls back to, with fallbackFor, and an agent only when it asks', async () => {
+    const world = await newWorld(env.DB, 'fallback')
+    await spanishOnly(world)
+    const { reader, writer } = fallingBack(world)
+
+    const read = await agent(reader).getEntry(hola)
+    const alone = await agent(reader).getEntry({ ...hola, fallback: false })
+    const own = await agent(reader).getEntry({ ...hola, locale: 'es' })
+    const asAgent = await agent(writer).getEntry(hola)
+    const asked = await agent(writer).getEntry({ ...hola, fallback: true })
+
+    expect([read.outcome, read.entry?.locale, read.entry?.slug, read.fallbackFor]).toEqual([
+      'ok',
+      'es',
+      'hola',
+      'en',
+    ])
+    expect(alone).toEqual({ outcome: 'not_found' })
+    expect([own.entry?.locale, 'fallbackFor' in own]).toEqual(['es', false])
+    expect(asAgent).toEqual({ outcome: 'not_found' })
+    expect([asked.entry?.locale, asked.fallbackFor]).toEqual(['es', 'en'])
+  })
+
+  it('resolve a path of the locale to the entry it falls back to, after a redirect of the locale', async () => {
+    const world = await newWorld(env.DB, 'fallback')
+    await spanishOnly(world)
+    const english = await createPost(world, { slug: 'hello', locale: 'en', group: 'hello' })
+    await publishPost(
+      world,
+      await createPost(world, { slug: 'hello', locale: 'es', group: 'hello' }),
+    )
+    const live = await publishPost(world, english)
+    await world.agent.moveEntry({ id: live.id, version: live.version, slug: 'hello-again' })
+    const { reader } = fallingBack(world)
+
+    expect(await resolvePath({ path: '/en/blog/hola/' }, reader)).toEqual({
+      outcome: 'ok',
+      collection: 'blog',
+      locale: 'es',
+      slug: 'hola',
+      path: '/blog/hola/',
+      fallbackFor: 'en',
+    })
+    expect(await resolvePath({ path: '/en/blog/hola/', fallback: false }, reader)).toEqual({
+      outcome: 'not_found',
+    })
+    expect(await resolvePath({ path: '/en/blog/hello/' }, reader)).toEqual({
+      outcome: 'redirect',
+      collection: 'blog',
+      locale: 'en',
+      slug: 'hello-again',
+      path: '/en/blog/hello-again/',
+    })
   })
 })

@@ -7,6 +7,6 @@
   "listEntries": "listEntries( preview: PreviewScope, collection: string, options?: ListOptions): Promise<Output<typeof listEntries>>",
   "listRedirects": "listRedirects( preview: PreviewScope, options?: { readonly collection?: string readonly contentVersion?: string readonly locale?: string readonly limit?: number readonly cursor?: string }): Promise<Output<typeof listRedirects>>",
   "redeem": "redeem(site: string, ticket: string, origin: string): Promise<PreviewSession>",
-  "resolvePath": "resolvePath(preview: PreviewScope, path: string): Promise<ResolvedPath>",
+  "resolvePath": "resolvePath(preview: PreviewScope, path: string, options?: ResolveOptions): Promise<ResolvedPath>",
   "search": "search( preview: PreviewScope, query: string, options?: { readonly collection?: string readonly contentVersion?: string readonly locale?: string readonly limit?: number readonly mode?: 'fulltext' | 'semantic' | 'hybrid' readonly passages?: boolean readonly minScore?: number }): Promise<Output<typeof search>>"
 }

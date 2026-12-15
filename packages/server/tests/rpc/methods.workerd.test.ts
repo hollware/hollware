@@ -116,7 +116,7 @@ describe('the options of a call', () => {
     },
   )
 
-  it('reach getEntry as the formats, fields, sections and outline it asks for, and the default applies when it asks for none', async () => {
+  it('reach getEntry as the formats, fields, sections, outline and fallback it asks for, and the default applies when it asks for none', async () => {
     const { rpc, seen } = rpcOver()
 
     await rpc.getEntry(SITE_KEY, 'blog', 'hello-world', 'es', { formats: ['html', 'document'] })
@@ -126,6 +126,7 @@ describe('the options of a call', () => {
       fields: ['title'],
       sections: ['sec_0000000000000001'],
       outline: true,
+      fallback: false,
     })
 
     expect(seen.map((one) => one.input)).toStrictEqual([
@@ -170,6 +171,7 @@ describe('the options of a call', () => {
         fields: ['title'],
         sections: ['sec_0000000000000001'],
         outline: true,
+        fallback: false,
       },
     ])
   })
@@ -212,7 +214,7 @@ describe('the options of a call', () => {
     {
       method: 'getEntry',
       unknown: 'format',
-      allowed: 'contentVersion, formats, related, references, fields, sections, outline',
+      allowed: 'contentVersion, formats, related, references, fields, sections, outline, fallback',
       call: (rpc: HollwareRpc) =>
         rpc.getEntry(SITE_KEY, 'blog', 'hello-world', 'en', JSON.parse('{"format":["html"]}')),
     },

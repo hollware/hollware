@@ -70,7 +70,7 @@ function readerOf(c: Context<GatewayEnv>, options: ReadApiOptions): HollwareRpc 
     listEntries: (site, ...rest) => preview.listEntries(scope(site), ...rest),
     getTranslations: (site, ...rest) => preview.getTranslations(scope(site), ...rest),
     getNavigation: (site, ...rest) => preview.getNavigation(scope(site), ...rest),
-    resolvePath: (site, path) => preview.resolvePath(scope(site), path),
+    resolvePath: (site, ...rest) => preview.resolvePath(scope(site), ...rest),
     getMenu: (site, ...rest) => preview.getMenu(scope(site), ...rest),
     describeSite: (site) => preview.describeSite(scope(site)),
     search: (site, ...rest) => preview.search(scope(site), ...rest),
@@ -81,6 +81,11 @@ function readerOf(c: Context<GatewayEnv>, options: ReadApiOptions): HollwareRpc 
 function versionOf(c: Context<GatewayEnv>): { readonly contentVersion?: string } {
   const contentVersion = c.req.query('contentVersion')
   return contentVersion === undefined ? {} : { contentVersion }
+}
+
+function fallbackOf(c: Context<GatewayEnv>): { readonly fallback?: boolean } {
+  const fallback = c.req.query('fallback')
+  return fallback === undefined ? {} : { fallback: fallback !== 'false' }
 }
 
 async function etagOf(body: string): Promise<string> {
@@ -225,7 +230,14 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
   app.get(
     '/v1/resolve',
     readRoute(async (c) =>
-      answer(c, await readerOf(c, options).resolvePath(c.get('site'), c.req.query('path') ?? '')),
+      answer(
+        c,
+        await readerOf(c, options).resolvePath(
+          c.get('site'),
+          c.req.query('path') ?? '',
+          fallbackOf(c),
+        ),
+      ),
     ),
   )
   app.get(
@@ -316,6 +328,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
       const sections = c.req.query('sections')
       const base = {
         ...versionOf(c),
+        ...fallbackOf(c),
         ...(c.req.query('related') === 'true' ? { related: true } : {}),
         ...(c.req.query('references') === 'true' ? { references: true } : {}),
         ...(c.req.query('outline') === 'true' ? { outline: true } : {}),
@@ -483,7 +496,7 @@ export function openApiDocument(): object {
       '/v1/resolve': {
         get: {
           operationId: 'resolve_path',
-          parameters: [param('path', 'query', true), ...session],
+          parameters: [param('path', 'query', true), param('fallback', 'query', false), ...session],
           responses: {
             '200': ok(
               'The entry a path of the site names, or where it is now when it moved (redirect)',
@@ -595,6 +608,7 @@ export function openApiDocument(): object {
             param('fields', 'query', false),
             param('sections', 'query', false),
             param('outline', 'query', false),
+            param('fallback', 'query', false),
             ...session,
           ],
           responses: {

@@ -7144,6 +7144,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "fallback": {
+            "description": "true to read, when locale has no entry of slug, the entry of slug in the first of the locales it falls back to (localeFallbacks of describe_site) that has one, in the same collection. Off over MCP, on for sites.",
+            "type": "boolean"
+          },
           "fields": {
             "description": "Answer only these fields of the frontmatter, and of fieldHashes; markdown is then the body alone. Every field when not given.",
             "items": {
@@ -7791,6 +7795,10 @@
               "lastPublication"
             ],
             "type": "object"
+          },
+          "fallbackFor": {
+            "description": "The locale asked for, when it has no such entry and entry is of a locale it falls back to.",
+            "type": "string"
           },
           "indexing": {
             "enum": ["index", "noindex"],

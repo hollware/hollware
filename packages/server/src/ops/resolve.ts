@@ -7,6 +7,7 @@ import {
   type ResolvedSite,
 } from '@hollware/core'
 import type * as z from 'zod'
+import { fallbacksOf } from './collections.ts'
 import { entryPath } from './event.ts'
 import type { EntryView } from '../ports.ts'
 import type { OperationContext } from './types.ts'
@@ -58,8 +59,17 @@ export async function resolvePath(
   if (!gone && (await hiddenFrom(context, collection))) return { outcome: 'not_found' }
   const visible = <V extends Pick<EntryView, 'entry'>>(view: V | null | undefined) =>
     view !== null && view !== undefined && view.entry.status === 'published' ? view : null
+  const fallbacks = gone ? [] : fallbacksOf(context, matched.locale, input.fallback)
   if (matched.slug === '') {
-    const single = visible(await singletonOf(context, matched.collection, matched.locale))
+    const own = visible(await singletonOf(context, matched.collection, matched.locale))
+    const single =
+      own !== null || fallbacks.length === 0
+        ? own
+        : await (
+            await import('./fallbacks.ts')
+          ).firstOf(fallbacks, async (locale) =>
+            visible(await singletonOf(context, matched.collection, locale)),
+          )
     return single === null
       ? { outcome: 'not_found' }
       : {
@@ -68,6 +78,7 @@ export async function resolvePath(
           locale: single.entry.locale,
           slug: single.entry.slug,
           path: entryPath(collection, single.entry.locale, single.entry.slugPath) ?? input.path,
+          ...(own === null ? { fallbackFor: matched.locale } : {}),
         }
   }
   const ref = { collection: matched.collection, locale: matched.locale, slug: matched.slug }
@@ -90,6 +101,12 @@ export async function resolvePath(
       ? null
       : entryPath(owner, target.entry.locale, target.entry.slugPath)
   if (target === null || owner === undefined || path === null) {
+    if (fallbacks.length > 0) {
+      const fallen = await (
+        await import('./fallbacks.ts')
+      ).fallbackPath(context, collection, matched, fallbacks)
+      if (fallen !== null) return fallen
+    }
     if (edition === null || gone) return { outcome: 'not_found' }
     const { alternatesOf } = await import('./alternates.ts')
     return {
