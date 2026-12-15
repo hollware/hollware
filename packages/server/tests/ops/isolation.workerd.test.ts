@@ -1047,6 +1047,26 @@ const STRANGER: {
       'A black square',
     )
   },
+  list_asset_usages: async (pair) => {
+    const theirs = await theirAsset(pair)
+    await run(
+      spec('create_draft'),
+      {
+        collection: 'blog',
+        locale: 'es',
+        slug: 'con-un-cuadrado',
+        markdown: `---\ntitle: Con un cuadrado\n---\n\n![Un cuadrado](asset:${theirs})\n`,
+      },
+      pair.ports.other,
+    )
+
+    expect(await run(spec('list_asset_usages'), { id: theirs }, pair.ports.caller)).toEqual({
+      outcome: 'not_found',
+    })
+    expect((await run(spec('list_asset_usages'), { id: theirs }, pair.ports.other)).counts).toEqual(
+      { published: 0, draft: 1, changeset: 0 },
+    )
+  },
   list_assets: async (pair) => {
     await theirAsset(pair)
 

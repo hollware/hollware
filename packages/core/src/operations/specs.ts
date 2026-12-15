@@ -14,6 +14,7 @@ import {
   servedVersion,
   unitHash,
   entryId,
+  entryStatus,
   entrySummary,
   referrers,
   idempotencyKey,
@@ -1601,6 +1602,73 @@ export const getAsset = defineOperation({
   outcomes: { ok: { isError: false }, not_found: { isError: true } },
 })
 
+const usageCounts = z.object({
+  published: z.number().int().describe('Uses in what entries publish.'),
+  draft: z.number().int().describe('Uses in drafts not yet published.'),
+  changeset: z.number().int().describe('Uses in the items of open ChangeSets.'),
+})
+
+const assetUsage = z.object({
+  entry: z.object({
+    id: entryId,
+    collection: z.string(),
+    contentVersion: servedVersion,
+    locale: z.string(),
+    slug: z.string(),
+    slugPath: z.string(),
+    status: entryStatus,
+    path: z
+      .string()
+      .nullable()
+      .describe("Its public path by the collection's route; null when it has none."),
+  }),
+  state: z
+    .enum(['published', 'draft', 'changeset'])
+    .describe(
+      'published: the revision the entry publishes; draft: a later one not yet published; changeset: the revision of an item of an open ChangeSet.',
+    ),
+  revision: revisionId,
+  changeset: changesetId.nullable().describe('With changeset: the ChangeSet; null otherwise.'),
+  path: z
+    .string()
+    .describe(
+      'Where the reference sits, as a JSON pointer into what get_entry answers: /frontmatter/... or /document/nodes/...',
+    ),
+  kind: z
+    .enum(['image', 'link', 'field'])
+    .describe(
+      'image: the src of an image of the body; link: the href of a link of the body; field: any other value, such as a frontmatter field.',
+    ),
+  section: z
+    .object({ id: sectionId, heading: z.string().nullable() })
+    .nullable()
+    .describe('The section of the body that holds it; null in the frontmatter.'),
+  ownAlt: z.string().nullable().describe('The alt the use gives itself; null when it gives none.'),
+  alt: z.string().describe('The alt readers get: its own, or the alt of the asset.'),
+})
+
+export const listAssetUsages = defineOperation({
+  name: 'list_asset_usages',
+  title: 'List where an image is used',
+  description:
+    'Lists every use of an asset: each reference to it in what an entry publishes, in its later draft, and in the items of open ChangeSets, with the entry, where the reference sits, its section and the alt readers get. counts gives the uses by state. An entry in the trash and an abandoned or activated ChangeSet are left out. Pass the nextCursor of an answer as cursor to get the next page.',
+  input: z.strictObject({
+    id: assetId,
+    locale: locale.optional().describe('Only the uses in entries of this locale.'),
+    limit: z.number().int().min(1).max(100).default(20),
+    cursor: z.string().min(1).optional(),
+  }),
+  output: z.object({
+    outcome: z.enum(['ok', 'not_found']),
+    usages: z.array(assetUsage).optional(),
+    counts: usageCounts.optional(),
+    nextCursor: z.string().nullable().optional().describe('The cursor of the next page, or null.'),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false }, not_found: { isError: true } },
+})
+
 export const updateAsset = defineOperation({
   name: 'update_asset',
   title: 'Change the alt of an image',
@@ -1620,6 +1688,11 @@ export const updateAsset = defineOperation({
     receipt: operationReceipt,
     outcome: z.enum(['updated', 'unchanged', 'not_found']),
     asset: asset.optional(),
+    usages: usageCounts
+      .optional()
+      .describe(
+        'With updated or unchanged: the uses that show its alt, having none of their own, by state: what the change reaches at once. list_asset_usages lists them.',
+      ),
   }),
   scopes: ['content:write'],
   effect: 'edit',
@@ -2799,6 +2872,7 @@ export const OPERATIONS = [
   getStructure,
   getTranslations,
   insertSection,
+  listAssetUsages,
   listAssets,
   listBackups,
   listChangesets,

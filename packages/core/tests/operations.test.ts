@@ -17,7 +17,7 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the seventy-one operations, sorted by name, as tools/list shows them', () => {
+  it('are the seventy-two operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
@@ -51,6 +51,7 @@ describe('operation specs', () => {
       'get_structure',
       'get_translations',
       'insert_section',
+      'list_asset_usages',
       'list_assets',
       'list_backups',
       'list_changesets',
@@ -236,6 +237,12 @@ describe('operation specs', () => {
         scopes: ['content:write'],
         outcomes: ['recorded', 'not_found', 'conflict'],
         errors: ['not_found', 'conflict'],
+      },
+      list_asset_usages: {
+        effect: 'read',
+        scopes: ['content:read'],
+        outcomes: ['ok', 'not_found'],
+        errors: ['not_found'],
       },
       get_menu: {
         effect: 'read',

@@ -572,7 +572,7 @@ describe('list_assets and get_asset', () => {
 })
 
 describe('update_asset', () => {
-  it('changes the alt of an image of the site, which a reader gets where the Markdown gives none', async () => {
+  it('changes the alt of an image of the site, which a reader gets where the Markdown gives none, and counts the uses it reaches', async () => {
     const world = await newWorld(env.DB, 'alt-edit')
     const other = await newWorld(env.DB, 'alt-other')
     const media = mediaWith(null)
@@ -612,6 +612,10 @@ describe('update_asset', () => {
     )
     expect([updated.outcome, updated.asset?.alt]).toEqual(['updated', 'The new alt'])
     expect([unchanged.outcome, theirs.outcome]).toEqual(['unchanged', 'not_found'])
+    expect([updated.usages, unchanged.usages]).toEqual([
+      { published: 0, draft: 1, changeset: 0 },
+      { published: 0, draft: 1, changeset: 0 },
+    ])
     expect(
       await d1Catalog(siteDb(env, other.tenant.key)).updateAlt(other.tenant.key, id, 'Stolen'),
     ).toBe(null)

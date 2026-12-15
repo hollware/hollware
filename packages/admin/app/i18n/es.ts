@@ -1597,7 +1597,21 @@ export const es: Messages = {
     altSaved: 'Guardado: cada entrada que la muestra sin un alt propio lo lee',
     altNotSaved: 'No se guardó el texto alternativo',
     copied: 'Copiado: pégalo en una entrada',
+    altReaches: (published: number, draft: number, changeset: number) =>
+      `Se muestra de inmediato en ${published} usos publicados, ${draft} en borradores y ${changeset} en ChangeSets.`,
     more: 'Ver más',
+    usedIn: 'Dónde se usa',
+    usedInOf: (name: string) => `Dónde se usa ${name}`,
+    counts: (published: number, draft: number, changeset: number) =>
+      `${published} publicados, ${draft} en borradores, ${changeset} en ChangeSets`,
+    unused: 'Ninguna entrada la usa.',
+    states: { published: 'Publicada', draft: 'Borrador', changeset: 'ChangeSet' },
+    inSection: (heading: string) => `En ${heading}`,
+    inFrontmatter: 'En el frontmatter',
+    inBody: 'En el cuerpo',
+    ownAlt: (alt: string) => `Su propio alt: ${alt}`,
+    sharedAlt: 'Muestra el alt de la imagen',
+    moreUses: 'Solo se listan los primeros 100 usos.',
   },
   activity: {
     title: 'Actividad',

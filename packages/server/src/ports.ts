@@ -372,6 +372,52 @@ export interface MenuTargetsQuery {
   readonly links: readonly { readonly entry: string; readonly collection: string }[]
 }
 
+/** The uses of an asset to list: in one locale or all, a page after `after`. */
+export interface AssetUsagesQuery {
+  readonly assetId: string
+  readonly locale: string | null
+  readonly limit: number
+  readonly after: AssetUsagePosition | null
+  /** Only the uses that show the asset's alt: an image or a field with no alt of its own. */
+  readonly withoutOwnAlt: boolean
+}
+
+/** Where a use sits in the order of a listing: published, draft, then ChangeSet uses. */
+export interface AssetUsagePosition {
+  readonly rank: number
+  readonly id: string
+}
+
+export type AssetUsageState = 'published' | 'draft' | 'changeset'
+
+/** A reference to an asset in a revision an entry publishes, drafts or proposes in a ChangeSet. */
+export interface AssetUsageRow {
+  readonly position: AssetUsagePosition
+  readonly state: AssetUsageState
+  readonly entry: {
+    readonly id: string
+    readonly collection: string
+    readonly locale: string
+    readonly slug: string
+    readonly slugPath: string
+    readonly status: 'draft' | 'scheduled' | 'published'
+  }
+  readonly revisionId: string
+  readonly changesetId: string | null
+  readonly source: 'frontmatter' | 'body'
+  readonly jsonPath: string
+  readonly kind: 'image' | 'link' | 'field'
+  readonly section: { readonly id: string; readonly heading: string | null } | null
+  readonly ownAlt: string | null
+}
+
+/** The alt of an asset, a page of its uses and how many there are by state. */
+export interface AssetUsages {
+  readonly alt: string
+  readonly usages: readonly AssetUsageRow[]
+  readonly counts: Readonly<Record<AssetUsageState, number>>
+}
+
 /** The page of `collection` in the locale that serves a link to `entry`. */
 export interface MenuTargetRow {
   readonly entry: string
@@ -1069,6 +1115,8 @@ export interface ContentStore {
    * in the linked entry's locale, the same translation group in another.
    */
   menuTargets(site: string, query: MenuTargetsQuery, view: View): Promise<readonly MenuTargetRow[]>
+  /** The uses of an asset of the site, or `null` when the site has no such asset. */
+  assetUsages(site: string, query: AssetUsagesQuery): Promise<AssetUsages | null>
   /** The published pages of `pages` that `collection` has too, by page key and locale, with its path. */
   linkedPages(site: string, query: LinkedPagesQuery): Promise<readonly LinkedPage[]>
   /** The entries closest to one by meaning, closest first; `[]` when it has no vectors. */

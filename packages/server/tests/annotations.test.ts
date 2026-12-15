@@ -74,6 +74,7 @@ describe('MCP hints', () => {
       get_revision: 'read-only',
       get_structure: 'read-only',
       get_translations: 'read-only',
+      list_asset_usages: 'read-only',
       list_assets: 'read-only',
       list_backups: 'read-only',
       list_changesets: 'read-only',

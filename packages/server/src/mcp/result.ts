@@ -137,6 +137,8 @@ const OUTPUT_TOO_LARGE_FIX = {
     'Too many problems for one answer: fix the first ones and point the alias again.',
   set_menu: 'Too many problems for one answer: fix the first ones and set the menu again.',
   delete_menu: 'Nothing to ask for less of: the answer is an outcome. Try again.',
+  list_asset_usages:
+    'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   get_menu: 'The menu does not fit in one answer: read it in another locale, or keep fewer items.',
   set_collection:
     'Too many problems for one answer: fix the first ones and send the collection again.',

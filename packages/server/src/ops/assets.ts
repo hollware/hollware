@@ -510,7 +510,15 @@ export const updateAsset: OperationHandler<'update_asset'> = async (input, conte
   const row = media === null ? null : await media.catalog.byId(context.site.key, input.id)
   if (media === null || row === null) return { outcome: 'not_found' }
   const alt = input.alt.trim()
-  if (row.alt === alt) return { outcome: 'unchanged', asset: assetView(row, media) }
+  const found = await context.store.assetUsages(context.site.key, {
+    assetId: input.id,
+    locale: null,
+    limit: 0,
+    after: null,
+    withoutOwnAlt: true,
+  })
+  const usages = found?.counts ?? { published: 0, draft: 0, changeset: 0 }
+  if (row.alt === alt) return { outcome: 'unchanged', asset: assetView(row, media), usages }
   const granted: readonly Scope[] = context.principal.scopes
   if (!granted.includes('content:publish')) {
     throw new HollwareError(
@@ -522,7 +530,7 @@ export const updateAsset: OperationHandler<'update_asset'> = async (input, conte
   const updated = await media.catalog.updateAlt(context.site.key, input.id, alt)
   return updated === null
     ? { outcome: 'not_found' }
-    : { outcome: 'updated', asset: assetView(updated, media) }
+    : { outcome: 'updated', asset: assetView(updated, media), usages }
 }
 
 export function assetUrlOf(

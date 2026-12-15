@@ -37,6 +37,7 @@ const WRITER_TOOLS = [
   'get_structure',
   'get_translations',
   'insert_section',
+  'list_asset_usages',
   'list_assets',
   'list_changesets',
   'list_entries',
@@ -153,6 +154,7 @@ const TOOLS = [
   { name: 'get_structure', title: 'Get the structure of the site', annotations: READ },
   { name: 'get_translations', title: 'Get the translations of an entry', annotations: READ },
   { name: 'insert_section', title: 'Insert a section', annotations: CHANGE },
+  { name: 'list_asset_usages', title: 'List where an image is used', annotations: READ },
   { name: 'list_assets', title: 'List the images, videos and PDFs of the site', annotations: READ },
   { name: 'list_backups', title: 'List the backups of the site', annotations: READ },
   { name: 'list_changesets', title: 'List the ChangeSets', annotations: READ },
@@ -272,6 +274,7 @@ const OUTCOMES: Record<string, string[]> = {
   list_reviews: ['ok'],
   make_webhook_secret: ['made', 'not_found', 'unavailable'],
   upload_asset: ['created', 'exists', 'refused', 'unavailable'],
+  list_asset_usages: ['ok', 'not_found'],
   list_assets: ['ok'],
   list_backups: ['ok', 'unavailable'],
   create_changeset: ['created'],
@@ -499,7 +502,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(71)
+      expect(whole).toHaveLength(72)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -553,9 +556,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(142)
+    expect(converters).toHaveLength(144)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 142 }, () => 1),
+      Array.from({ length: 144 }, () => 1),
     )
   })
 })
@@ -596,6 +599,7 @@ describe('the tool table', () => {
       'get_structure',
       'get_translations',
       'insert_section',
+      'list_asset_usages',
       'list_assets',
       'list_backups',
       'list_changesets',

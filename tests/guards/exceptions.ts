@@ -159,14 +159,8 @@ export const WEB_TEXT_LITERALS: ExceptionList = {
 }
 
 export const OPERATIONS_WITHOUT_ADMIN: ExceptionList = {
-  max: 1,
-  entries: [
-    {
-      value: 'get_asset',
-      reason:
-        'The Images page lists each image whole with list_assets; one more read adds nothing.',
-    },
-  ],
+  max: 0,
+  entries: [],
 }
 
 export const WORKERS_WITHOUT_EVENTS: ExceptionList = {

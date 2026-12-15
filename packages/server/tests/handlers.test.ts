@@ -37,6 +37,7 @@ const handlers: Handlers = {
   list_reviews: notYet,
   make_webhook_secret: notYet,
   upload_asset: notYet,
+  list_asset_usages: notYet,
   list_assets: notYet,
   get_asset: notYet,
   update_asset: notYet,

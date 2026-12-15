@@ -70,6 +70,7 @@ export const STORE: ContentStore = {
   alternatesOf: unused,
   linkedPages: unused,
   menuTargets: unused,
+  assetUsages: unused,
   findSummaries: unused,
   referrers: unused,
   relatedOf: unused,
@@ -770,10 +771,47 @@ export const CANNED: Canned = {
     unavailable: { outcome: 'unavailable', problem: { message: 'No bucket.', fix: 'Bind one.' } },
   },
   list_assets: { ok: { outcome: 'ok', assets: [ASSET], nextCursor: null } },
+  list_asset_usages: {
+    ok: {
+      outcome: 'ok',
+      usages: [
+        {
+          entry: {
+            id: ENTRY_ID,
+            collection: 'blog',
+            locale: 'en',
+            slug: 'pipeline',
+            slugPath: 'pipeline',
+            status: 'published',
+            path: '/blog/pipeline/',
+          },
+          state: 'published',
+          revision: 'rev_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+          changeset: null,
+          path: '/document/nodes/1/2/1/src',
+          kind: 'image',
+          section: null,
+          ownAlt: null,
+          alt: 'A diagram of the pipeline',
+        },
+      ],
+      counts: { published: 1, draft: 0, changeset: 0 },
+      nextCursor: null,
+    },
+    not_found: { outcome: 'not_found' },
+  },
   get_asset: { ok: { outcome: 'ok', asset: ASSET }, not_found: { outcome: 'not_found' } },
   update_asset: {
-    updated: { outcome: 'updated', asset: ASSET },
-    unchanged: { outcome: 'unchanged', asset: ASSET },
+    updated: {
+      outcome: 'updated',
+      asset: ASSET,
+      usages: { published: 1, draft: 0, changeset: 0 },
+    },
+    unchanged: {
+      outcome: 'unchanged',
+      asset: ASSET,
+      usages: { published: 1, draft: 0, changeset: 0 },
+    },
     not_found: { outcome: 'not_found' },
   },
   create_changeset: { created: { outcome: 'created', changeset: CHANGESET } },
@@ -1152,6 +1190,7 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     },
     list_assets: {},
     get_asset: { id: 'ast_0123456789abcdef0123456789' },
+    list_asset_usages: { id: 'ast_0123456789abcdef0123456789' },
     update_asset: { id: 'ast_0123456789abcdef0123456789', alt: 'A diagram' },
     list_revisions: { id: ENTRY_ID },
     schedule_unpublish: { id: ENTRY_ID, unpublishAt: '2026-11-01T00:00:00.000Z' },
@@ -1385,6 +1424,11 @@ export function fakeHandlers(
     list_assets: record(
       'list_assets',
       overrides.list_assets ?? (async () => pick(CANNED.list_assets, outcomes.list_assets ?? 'ok')),
+    ),
+    list_asset_usages: record(
+      'list_asset_usages',
+      overrides.list_asset_usages ??
+        (async () => pick(CANNED.list_asset_usages, outcomes.list_asset_usages ?? 'ok')),
     ),
     get_asset: record(
       'get_asset',

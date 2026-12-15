@@ -50,3 +50,22 @@ export function markdownOf(asset: {
     ? `![${shown}](${asset.reference})`
     : `[${shown}](${asset.reference})`
 }
+
+export interface UsageTarget {
+  readonly entry: {
+    readonly collection: string
+    readonly contentVersion?: string | undefined
+    readonly locale: string
+    readonly slug: string
+  }
+  readonly changeset: string | null
+}
+
+export function usageLink(usage: UsageTarget): string {
+  if (usage.changeset !== null) return `/changesets?id=${encodeURIComponent(usage.changeset)}`
+  const { collection, contentVersion, locale, slug } = usage.entry
+  const path = `/entries/${collection}/${locale}/${slug}`
+  return contentVersion === undefined
+    ? path
+    : `${path}?contentVersion=${encodeURIComponent(contentVersion)}`
+}

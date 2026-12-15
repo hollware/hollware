@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { ASSET_FORMATS } from '@hollware/core'
-import { ACCEPTED_FILES, kindOf, markdownOf, needsAssets } from '../app/lib/images.ts'
+import { ACCEPTED_FILES, kindOf, markdownOf, needsAssets, usageLink } from '../app/lib/images.ts'
 
 const red = 'asset:ast_0123456789abcdef0123456789'
 const blue = 'asset:ast_fedcba9876543210fedcba9876'
@@ -41,5 +41,23 @@ describe('what the library shows of a file, and how an entry names it', () => {
 
   it('lets the file field pick each format the server takes', () => {
     expect(ACCEPTED_FILES.split(',')).toEqual([...ASSET_FORMATS])
+  })
+})
+
+describe('where the library links a use of an image', () => {
+  const entry = { collection: 'docs', locale: 'es', slug: 'guia' }
+
+  it('opens the entry, in its content version, or the ChangeSet that holds the use', () => {
+    expect(
+      [
+        { entry, changeset: null },
+        { entry: { ...entry, contentVersion: '2.x' }, changeset: null },
+        { entry, changeset: 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW' },
+      ].map(usageLink),
+    ).toEqual([
+      '/entries/docs/es/guia',
+      '/entries/docs/es/guia?contentVersion=2.x',
+      '/changesets?id=chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+    ])
   })
 })

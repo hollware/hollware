@@ -43,6 +43,7 @@ const TOOLS = [
   'get_structure',
   'get_translations',
   'insert_section',
+  'list_asset_usages',
   'list_assets',
   'list_backups',
   'list_changesets',

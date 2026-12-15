@@ -41,6 +41,7 @@ export const READS: ReadonlySet<OperationName> = new Set<OperationName>([
   'get_revision',
   'get_structure',
   'get_translations',
+  'list_asset_usages',
   'list_assets',
   'list_backups',
   'list_changesets',

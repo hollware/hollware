@@ -10518,6 +10518,198 @@
             "minLength": 1,
             "type": "string"
           },
+          "id": {
+            "description": "The id of an asset, such as ast_3f1c… (26 hexadecimal characters).",
+            "pattern": "^ast_[0-9a-f]{26}$",
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "locale": {
+            "description": "Only the uses in entries of this locale.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      },
+      "name": "list_asset_usages",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "additionalProperties": false,
+            "properties": {
+              "changeset": {
+                "description": "Uses in the items of open ChangeSets.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "draft": {
+                "description": "Uses in drafts not yet published.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "published": {
+                "description": "Uses in what entries publish.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": ["published", "draft", "changeset"],
+            "type": "object"
+          },
+          "nextCursor": {
+            "description": "The cursor of the next page, or null.",
+            "type": ["string", "null"]
+          },
+          "outcome": {
+            "enum": ["ok", "not_found"],
+            "type": "string"
+          },
+          "usages": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "alt": {
+                  "description": "The alt readers get: its own, or the alt of the asset.",
+                  "type": "string"
+                },
+                "changeset": {
+                  "anyOf": [
+                    {
+                      "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                      "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "With changeset: the ChangeSet; null otherwise."
+                },
+                "entry": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "contentVersion": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "locale": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "description": "Its public path by the collection's route; null when it has none.",
+                      "type": ["string", "null"]
+                    },
+                    "slug": {
+                      "type": "string"
+                    },
+                    "slugPath": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": ["draft", "scheduled", "published"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "collection", "locale", "slug", "slugPath", "status", "path"],
+                  "type": "object"
+                },
+                "kind": {
+                  "description": "image: the src of an image of the body; link: the href of a link of the body; field: any other value, such as a frontmatter field.",
+                  "enum": ["image", "link", "field"],
+                  "type": "string"
+                },
+                "ownAlt": {
+                  "description": "The alt the use gives itself; null when it gives none.",
+                  "type": ["string", "null"]
+                },
+                "path": {
+                  "description": "Where the reference sits, as a JSON pointer into what get_entry answers: /frontmatter/... or /document/nodes/...",
+                  "type": "string"
+                },
+                "revision": {
+                  "description": "The id of a revision (rev_…).",
+                  "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "section": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "heading": {
+                          "type": ["string", "null"]
+                        },
+                        "id": {
+                          "description": "The id of a section of the body, such as sec_….",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "heading"],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The section of the body that holds it; null in the frontmatter."
+                },
+                "state": {
+                  "description": "published: the revision the entry publishes; draft: a later one not yet published; changeset: the revision of an item of an open ChangeSet.",
+                  "enum": ["published", "draft", "changeset"],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "entry",
+                "state",
+                "revision",
+                "changeset",
+                "path",
+                "kind",
+                "section",
+                "ownAlt",
+                "alt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "List where an image is used"
+    },
+    {
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "minLength": 1,
+            "type": "string"
+          },
           "limit": {
             "default": 20,
             "maximum": 100,
@@ -20072,6 +20264,32 @@
               }
             },
             "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "usages": {
+            "additionalProperties": false,
+            "description": "With updated or unchanged: the uses that show its alt, having none of their own, by state: what the change reaches at once. list_asset_usages lists them.",
+            "properties": {
+              "changeset": {
+                "description": "Uses in the items of open ChangeSets.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "draft": {
+                "description": "Uses in drafts not yet published.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "published": {
+                "description": "Uses in what entries publish.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": ["published", "draft", "changeset"],
             "type": "object"
           }
         },
