@@ -615,6 +615,15 @@ export function changesetSuite(): void {
             generation: field(opened, 'changeset', 'generation'),
           })
         )[0],
+        (
+          await call('set_menu', {
+            changeset: own,
+            name: 'author',
+            revision: 0,
+            items: [{ depth: 0, label: { en: 'Docs', es: 'Docs' }, link: { path: '/docs/' } }],
+          })
+        )[0],
+        (await call('delete_menu', { changeset: own, name: 'author', revision: 1 }))[0],
         (await call('abandon_changeset', { id: own }))[0],
       )
       const writes = OPERATIONS.filter(
@@ -646,6 +655,8 @@ export function changesetSuite(): void {
         'insufficient_scope',
         'unchanged',
         'not_found',
+        'recorded',
+        'recorded',
         'abandoned',
       ])
       expect(await site.published({ bookkeeping: false })).toBe(before)
