@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import type { Principal } from '../../src/auth/types.ts'
 import { editorialTools } from '../../src/mcp/compact/server.ts'
+import { lean } from '../../src/mcp/compact/specs.ts'
 import type { McpCall } from '../../src/mcp/index.ts'
 import { createToolTable, listedTool } from '../../src/mcp/tools.ts'
 import type { ContentStore, SettledOperation, StoredOperation } from '../../src/ports.ts'
@@ -592,5 +593,61 @@ describe('read_site', () => {
         ],
       },
     ])
+  })
+})
+
+describe('the input an editorial tool lists', () => {
+  it('keeps the description of a tool, of its fields and of each kind, and drops those inside a kind', () => {
+    const listed = lean({
+      description: 'A batch.',
+      properties: {
+        patches: {
+          description: 'The patches.',
+          items: {
+            anyOf: [
+              {
+                description: 'Update fields: update_fields in the ChangeSet.',
+                properties: {
+                  id: { description: 'The id of an entry.', type: 'string' },
+                  fields: {
+                    additionalProperties: { description: 'One field.', type: 'object' },
+                  },
+                },
+              },
+              { description: 'Nothing.', type: 'null' },
+            ],
+          },
+        },
+      },
+    })
+
+    expect(listed).toEqual({
+      description: 'A batch.',
+      properties: {
+        patches: {
+          description: 'The patches.',
+          items: {
+            anyOf: [
+              {
+                description: 'Update fields: update_fields in the ChangeSet.',
+                properties: {
+                  id: { type: 'string' },
+                  fields: { additionalProperties: { type: 'object' } },
+                },
+              },
+              { description: 'Nothing.', type: 'null' },
+            ],
+          },
+        },
+      },
+    })
+  })
+
+  it('lists apply_change without the descriptions of the fields of its patches', () => {
+    const apply = editorialTools().find((tool) => tool.name === 'apply_change')
+    const text = JSON.stringify(apply?.inputSchema)
+
+    expect(text).toContain('Update fields: update_fields in the ChangeSet.')
+    expect(text).not.toContain('The id of an entry (ent_…), as the other operations return it.')
   })
 })

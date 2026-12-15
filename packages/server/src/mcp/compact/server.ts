@@ -7,6 +7,7 @@ import {
   type McpRequestContext,
   type ScopeChallengeHandler,
   type ServerContext,
+  type StandardSchemaWithJSON,
   type Tool as ListedTool,
 } from '@modelcontextprotocol/server'
 import { authorize, cross, refusalLine, withinConfinement } from '../../boundary.ts'
@@ -20,7 +21,7 @@ import { errorResult } from '../result.ts'
 import { memoizeJsonSchema } from '../tools.ts'
 import type { McpCall, McpLogEntry } from '../types.ts'
 import { EDITORIAL_INSTRUCTIONS } from './instructions.ts'
-import { operation } from './specs.ts'
+import { lean, operation } from './specs.ts'
 import { COMPACT_TOOLS, type CompactTool, type Runtime } from './tools.ts'
 
 const PUBLIC_LIST = { ttlMs: 300_000, cacheScope: 'public' } as const
@@ -46,9 +47,25 @@ export function allowedTool(tool: CompactTool, scopes: readonly Scope[]): boolea
 
 const encoder = new TextEncoder()
 
+function leanInput(schema: StandardSchemaWithJSON): StandardSchemaWithJSON {
+  const standard = schema['~standard']
+  return {
+    '~standard': {
+      version: standard.version,
+      vendor: standard.vendor,
+      types: standard.types,
+      validate: (value, options) => standard.validate(value, options),
+      jsonSchema: {
+        input: (options) => lean(standard.jsonSchema.input(options)),
+        output: (options) => standard.jsonSchema.output(options),
+      },
+    },
+  }
+}
+
 const prepared = COMPACT_TOOLS.map((tool) => ({
   tool,
-  input: memoizeJsonSchema(tool.input as never),
+  input: memoizeJsonSchema(leanInput(tool.input as never)),
   output: memoizeJsonSchema(tool.output as never),
 }))
 

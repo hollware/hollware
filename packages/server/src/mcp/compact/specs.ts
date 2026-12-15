@@ -79,6 +79,36 @@ export const read = z.discriminatedUnion(
   READ_KINDS.map(readOf) as unknown as [z.ZodObject, ...z.ZodObject[]],
 )
 
+function leaned(value: unknown, strip: boolean): unknown {
+  if (Array.isArray(value)) return value.map((item) => leaned(item, strip))
+  if (typeof value !== 'object' || value === null) return value
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, child]) => {
+      if (strip && key === 'description') return []
+      if ((key === 'anyOf' || key === 'oneOf') && Array.isArray(child)) {
+        return [[key, child.map((variant) => variantOf(variant, strip))]]
+      }
+      return [[key, leaned(child, strip)]]
+    }),
+  )
+}
+
+function variantOf(variant: unknown, strip: boolean): unknown {
+  if (typeof variant !== 'object' || variant === null || Array.isArray(variant)) {
+    return leaned(variant, strip)
+  }
+  return Object.fromEntries(
+    Object.entries(variant).flatMap(([key, child]) => {
+      if (strip && key === 'description') return []
+      return [[key, leaned(child, key === 'properties' || strip)]]
+    }),
+  )
+}
+
+export function lean(json: Record<string, unknown>): Record<string, unknown> {
+  return Object(leaned(json, false))
+}
+
 export const patchScopes = (kind: PatchKind): readonly Scope[] =>
   operation(PATCHES[kind].operation).scopes
 

@@ -104,12 +104,10 @@
                       "description": "Create a draft: create_draft in the ChangeSet.",
                       "properties": {
                         "collection": {
-                          "description": "A collection of the site, as describe_site lists it.",
                           "minLength": 1,
                           "type": "string"
                         },
                         "contentVersion": {
-                          "description": "A version of the content: its key, or on a read an alias; stable when absent.",
                           "minLength": 1,
                           "type": "string"
                         },
@@ -118,37 +116,30 @@
                           "type": "string"
                         },
                         "locale": {
-                          "description": "A locale of the site, as describe_site lists it.",
                           "minLength": 1,
                           "type": "string"
                         },
                         "markdown": {
-                          "description": "The whole Markdown file: the YAML frontmatter between two --- lines, then the body. The collection schema in describe_site says what the frontmatter needs.",
                           "type": "string"
                         },
                         "parent": {
-                          "description": "In a nested collection, the slug of the entry of the same collection and locale to create it under, as its last child. Refused when that entry does not exist or the new one would be deeper than nesting.maxDepth.",
                           "maxLength": 200,
                           "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
                           "type": "string"
                         },
                         "slug": {
-                          "description": "The entry's path segment: lowercase letters and digits joined by hyphens, such as edge-caching-guide.",
                           "maxLength": 200,
                           "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
                           "type": "string"
                         },
                         "translatedFrom": {
                           "additionalProperties": false,
-                          "description": "For a translation: the entry of its translation group it translates, by locale, and the revision of it. When left out, a translation translates the latest revision of the entry in the site's default locale. compare_translation and translationOutdated tell what changed in that entry since.",
                           "properties": {
                             "locale": {
-                              "description": "The locale of the entry of its translation group it translates.",
                               "minLength": 1,
                               "type": "string"
                             },
                             "revision": {
-                              "description": "The revision of that entry it translates, as get_entry gives it; its latest revision when left out.",
                               "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
                               "type": "string"
                             }
@@ -165,7 +156,6 @@
                       "description": "Update a draft: update_draft in the ChangeSet.",
                       "properties": {
                         "id": {
-                          "description": "The id of an entry (ent_…), as the other operations return it.",
                           "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
@@ -174,24 +164,19 @@
                           "type": "string"
                         },
                         "markdown": {
-                          "description": "The whole Markdown file: the YAML frontmatter between two --- lines, then the body. The collection schema in describe_site says what the frontmatter needs.",
                           "type": "string"
                         },
                         "strictSections": {
-                          "description": "Save nothing when a section is about as like two of the sections before as either: the answer is ambiguous, with them in sections.",
                           "type": "boolean"
                         },
                         "translatedFrom": {
                           "additionalProperties": false,
-                          "description": "For a translation: the revision of the entry of its translation group it now translates, such as the one compare_translation compared against once the changes are carried over. A file the same as the latest revision is saved again when translatedFrom names another revision. When left out, the new revision translates what the one before did.",
                           "properties": {
                             "locale": {
-                              "description": "The locale of the entry of its translation group it translates.",
                               "minLength": 1,
                               "type": "string"
                             },
                             "revision": {
-                              "description": "The revision of that entry it translates, as get_entry gives it; its latest revision when left out.",
                               "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
                               "type": "string"
                             }
@@ -200,7 +185,6 @@
                           "type": "object"
                         },
                         "version": {
-                          "description": "The version of the entry you read. A change against an older version answers conflict.",
                           "maximum": 9007199254740991,
                           "minimum": 1,
                           "type": "integer"
@@ -214,12 +198,10 @@
                       "description": "Update a section: update_section in the ChangeSet.",
                       "properties": {
                         "hash": {
-                          "description": "The SHA-256 of a section or a field, in hex, as get_entry gave it.",
                           "pattern": "^[0-9a-f]{64}$",
                           "type": "string"
                         },
                         "id": {
-                          "description": "The id of an entry (ent_…), as the other operations return it.",
                           "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
@@ -228,12 +210,10 @@
                           "type": "string"
                         },
                         "markdown": {
-                          "description": "The Markdown of one section: its heading line first, at a level that starts a section, then its text, with no other heading at that level or above.",
                           "minLength": 1,
                           "type": "string"
                         },
                         "section": {
-                          "description": "The id of a section of the body, such as sec_….",
                           "type": "string"
                         }
                       },
@@ -247,17 +227,14 @@
                         "after": {
                           "anyOf": [
                             {
-                              "description": "The id of a section of the body, such as sec_….",
                               "type": "string"
                             },
                             {
                               "type": "null"
                             }
-                          ],
-                          "description": "The id of the section to put it after, or null to put it first, after any text above the first heading."
+                          ]
                         },
                         "id": {
-                          "description": "The id of an entry (ent_…), as the other operations return it.",
                           "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
@@ -266,7 +243,6 @@
                           "type": "string"
                         },
                         "markdown": {
-                          "description": "The Markdown of one section: its heading line first, at a level that starts a section, then its text, with no other heading at that level or above.",
                           "minLength": 1,
                           "type": "string"
                         }
@@ -281,22 +257,18 @@
                         "after": {
                           "anyOf": [
                             {
-                              "description": "The id of a section of the body, such as sec_….",
                               "type": "string"
                             },
                             {
                               "type": "null"
                             }
-                          ],
-                          "description": "The id of the section to put it after, or null to put it first, after any text above the first heading."
+                          ]
                         },
                         "hash": {
-                          "description": "The SHA-256 of a section or a field, in hex, as get_entry gave it.",
                           "pattern": "^[0-9a-f]{64}$",
                           "type": "string"
                         },
                         "id": {
-                          "description": "The id of an entry (ent_…), as the other operations return it.",
                           "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
@@ -305,7 +277,6 @@
                           "type": "string"
                         },
                         "section": {
-                          "description": "The id of a section of the body, such as sec_….",
                           "type": "string"
                         }
                       },
@@ -317,12 +288,10 @@
                       "description": "Delete a section: delete_section in the ChangeSet.",
                       "properties": {
                         "hash": {
-                          "description": "The SHA-256 of a section or a field, in hex, as get_entry gave it.",
                           "pattern": "^[0-9a-f]{64}$",
                           "type": "string"
                         },
                         "id": {
-                          "description": "The id of an entry (ent_…), as the other operations return it.",
                           "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
@@ -331,7 +300,6 @@
                           "type": "string"
                         },
                         "section": {
-                          "description": "The id of a section of the body, such as sec_….",
                           "type": "string"
                         }
                       },
@@ -349,24 +317,19 @@
                               "hash": {
                                 "anyOf": [
                                   {
-                                    "description": "The SHA-256 of a section or a field, in hex, as get_entry gave it.",
                                     "pattern": "^[0-9a-f]{64}$",
                                     "type": "string"
                                   },
                                   {
                                     "type": "null"
                                   }
-                                ],
-                                "description": "Its hash in fieldHashes, or null when the entry does not have the field."
+                                ]
                               },
-                              "value": {
-                                "description": "Its new value, as JSON; leave it out to take the field away."
-                              }
+                              "value": {}
                             },
                             "required": ["hash"],
                             "type": "object"
                           },
-                          "description": "The fields to change, by name.",
                           "propertyNames": {
                             "minLength": 1,
                             "type": "string"
@@ -374,7 +337,6 @@
                           "type": "object"
                         },
                         "id": {
-                          "description": "The id of an entry (ent_…), as the other operations return it.",
                           "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
@@ -391,12 +353,10 @@
                       "description": "Move an entry: move_entry in the ChangeSet.",
                       "properties": {
                         "id": {
-                          "description": "The id of an entry (ent_…), as the other operations return it.",
                           "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
                         "index": {
-                          "description": "In a nested collection, its place among the children of its parent, from 0; past the end, it goes last. Without it, an entry that changes parent goes last.",
                           "maximum": 9007199254740991,
                           "minimum": 0,
                           "type": "integer"
@@ -408,7 +368,6 @@
                         "parent": {
                           "anyOf": [
                             {
-                              "description": "The entry's path segment: lowercase letters and digits joined by hyphens, such as edge-caching-guide.",
                               "maxLength": 200,
                               "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
                               "type": "string"
@@ -416,17 +375,14 @@
                             {
                               "type": "null"
                             }
-                          ],
-                          "description": "In a nested collection, the slug of its new parent, of the same collection and locale; null moves it to the root."
+                          ]
                         },
                         "slug": {
-                          "description": "The new slug.",
                           "maxLength": 200,
                           "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
                           "type": "string"
                         },
                         "version": {
-                          "description": "The version of the entry you read. A change against an older version answers conflict.",
                           "maximum": 9007199254740991,
                           "minimum": 1,
                           "type": "integer"
@@ -449,7 +405,6 @@
                                 "type": "integer"
                               },
                               "id": {
-                                "description": "The id of an item of a menu (mni_…), as get_menu answers it.",
                                 "pattern": "^mni_[0-9A-HJKMNP-TV-Z]{26}$",
                                 "type": "string"
                               },
@@ -459,7 +414,6 @@
                                   "minLength": 1,
                                   "type": "string"
                                 },
-                                "description": "Needed in the default locale but for an entry.",
                                 "propertyNames": {
                                   "minLength": 1,
                                   "type": "string"
@@ -474,12 +428,10 @@
                                         "additionalProperties": false,
                                         "properties": {
                                           "contentVersion": {
-                                            "description": "Pins a version.",
                                             "minLength": 1,
                                             "type": "string"
                                           },
                                           "entry": {
-                                            "description": "The id of an entry (ent_…), as the other operations return it.",
                                             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
                                             "type": "string"
                                           }
@@ -491,7 +443,6 @@
                                         "additionalProperties": false,
                                         "properties": {
                                           "path": {
-                                            "description": "A path of the site, such as /about/.",
                                             "type": "string"
                                           }
                                         },
@@ -502,7 +453,6 @@
                                         "additionalProperties": false,
                                         "properties": {
                                           "url": {
-                                            "description": "An http, https or mailto URL.",
                                             "type": "string"
                                           }
                                         },
@@ -534,7 +484,6 @@
                             "minLength": 1,
                             "type": "string"
                           },
-                          "description": "The label in each locale: { \"en\": \"Docs\", \"es\": \"Documentación\" }.",
                           "propertyNames": {
                             "minLength": 1,
                             "type": "string"
@@ -542,12 +491,10 @@
                           "type": "object"
                         },
                         "name": {
-                          "description": "The name of a menu, such as main: lowercase letters, digits and hyphens.",
                           "pattern": "^[a-z][a-z0-9-]{0,62}$",
                           "type": "string"
                         },
                         "revision": {
-                          "description": "The revision of the menu you read with get_menu; 0 for a new menu.",
                           "maximum": 9007199254740991,
                           "minimum": 0,
                           "type": "integer"
@@ -573,13 +520,11 @@
                       "description": "Resolve an entry of a ChangeSet: resolve_item in the ChangeSet.",
                       "properties": {
                         "generation": {
-                          "description": "The generation of the ChangeSet you read the conflicts at.",
                           "maximum": 9007199254740991,
                           "minimum": 0,
                           "type": "integer"
                         },
                         "item": {
-                          "description": "The entry of the ChangeSet to settle.",
                           "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
@@ -591,35 +536,27 @@
                           "default": [],
                           "items": {
                             "additionalProperties": false,
-                            "description": "How one unit is settled.",
                             "properties": {
                               "field": {
-                                "description": "With field: its name.",
                                 "minLength": 1,
                                 "type": "string"
                               },
                               "id": {
-                                "description": "With section or dependency: its id.",
                                 "minLength": 1,
                                 "type": "string"
                               },
                               "kind": {
-                                "description": "The kind of the unit, as the conflict names it.",
                                 "enum": ["field", "section", "order", "place", "dependency"],
                                 "type": "string"
                               },
                               "markdown": {
-                                "description": "With section and no take: its Markdown, its heading line first, or null to delete it.",
                                 "type": ["string", "null"]
                               },
                               "take": {
-                                "description": "ours keeps what the ChangeSet has, theirs takes what the site publishes now, or for a port the change carried. A dependency takes ours only: the link or reference stays as it is.",
                                 "enum": ["ours", "theirs"],
                                 "type": "string"
                               },
-                              "value": {
-                                "description": "With field and no take: its value, as JSON; leave both out to take the field away."
-                              }
+                              "value": {}
                             },
                             "required": ["kind"],
                             "type": "object"
@@ -640,12 +577,10 @@
                           "type": "string"
                         },
                         "revision": {
-                          "description": "The revision whose change is carried, as list_revisions or get_entry gives it.",
                           "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
                         "to": {
-                          "description": "The keys of the versions to carry it to, as describe_site lists them.",
                           "items": {
                             "minLength": 1,
                             "type": "string"
@@ -1673,26 +1608,21 @@
                       "description": "Get an entry: get_entry.",
                       "properties": {
                         "changeset": {
-                          "description": "Read the entry as an open ChangeSet has it: its revision there and its version there, or an entry born in it. Without it, the site as it is.",
                           "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
                         "collection": {
-                          "description": "A collection of the site, as describe_site lists it.",
                           "minLength": 1,
                           "type": "string"
                         },
                         "contentVersion": {
-                          "description": "A version of the content: its key, or on a read an alias; stable when absent.",
                           "minLength": 1,
                           "type": "string"
                         },
                         "fallback": {
-                          "description": "true to read, when locale has no entry of slug, the entry of slug in the first of the locales it falls back to (localeFallbacks of describe_site) that has one, in the same collection. Off over MCP, on for sites.",
                           "type": "boolean"
                         },
                         "fields": {
-                          "description": "Answer only these fields of the frontmatter, and of fieldHashes; markdown is then the body alone. Every field when not given.",
                           "items": {
                             "minLength": 1,
                             "type": "string"
@@ -1703,7 +1633,6 @@
                         },
                         "formats": {
                           "default": ["markdown"],
-                          "description": "What to return of the revision: markdown, the Comark document, or html.",
                           "items": {
                             "enum": ["markdown", "document", "html"],
                             "type": "string"
@@ -1717,38 +1646,30 @@
                         },
                         "layout": {
                           "default": false,
-                          "description": "Also answer layout: the recipe of the entry, as set_layout selects it, each node with what it binds; a slot names the nodes of the document it shows. null when its collection has no layout.",
                           "type": "boolean"
                         },
                         "locale": {
-                          "description": "A locale of the site, as describe_site lists it.",
                           "minLength": 1,
                           "type": "string"
                         },
                         "outline": {
                           "default": false,
-                          "description": "Answer the sections of the body (id, heading, level, anchor and hash) and no body. Read it first to change or read one section of a long entry.",
                           "type": "boolean"
                         },
                         "published": {
                           "default": false,
-                          "description": "Read the revision that is live instead of the latest one: not_found when the entry is not published.",
                           "type": "boolean"
                         },
                         "references": {
                           "default": false,
-                          "description": "Also return the published entries that the fields of a reference rule name (an author, a series, an event), by field, in the order the field names them.",
                           "type": "boolean"
                         },
                         "related": {
                           "default": false,
-                          "description": "Also return the published entries closest to this one by meaning, in its collection and locale, closest first. Needs the semantic search of the deployment; empty without it.",
                           "type": "boolean"
                         },
                         "sections": {
-                          "description": "Answer only these sections of the body, by the ids that outline gave: markdown, the document and html hold them alone, in the order of the body, and markdown has no frontmatter. An id the revision does not have answers unknown_section with the ids it has.",
                           "items": {
-                            "description": "The id of a section of the body, such as sec_….",
                             "type": "string"
                           },
                           "maxItems": 50,
@@ -1756,7 +1677,6 @@
                           "type": "array"
                         },
                         "slug": {
-                          "description": "The entry's path segment: lowercase letters and digits joined by hyphens, such as edge-caching-guide.",
                           "maxLength": 200,
                           "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
                           "type": "string"
@@ -1770,18 +1690,15 @@
                       "description": "List entries: list_entries.",
                       "properties": {
                         "changedSince": {
-                          "description": "Only the entries changed at or after this time, as an ISO 8601 date and time: a new revision, a publication, an unpublication, a move or the trash each change an entry. Give the latest updatedAt you read to list what changed since, in the same order.",
                           "format": "date-time",
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
                           "type": "string"
                         },
                         "collection": {
-                          "description": "A collection of the site, as describe_site lists it.",
                           "minLength": 1,
                           "type": "string"
                         },
                         "contentVersion": {
-                          "description": "A version of the content: its key, or on a read an alias; stable when absent.",
                           "minLength": 1,
                           "type": "string"
                         },
@@ -1790,11 +1707,9 @@
                           "type": "string"
                         },
                         "fallback": {
-                          "description": "true to list, after the entries of locale, those of the locales it falls back to (localeFallbacks of describe_site), each left out when an earlier locale has its translation. Off over MCP, on for sites.",
                           "type": "boolean"
                         },
                         "fields": {
-                          "description": "Answer only these fields of the frontmatter of each entry, to read less; every field when not given. A field an entry has not is left out.",
                           "items": {
                             "minLength": 1,
                             "type": "string"
@@ -1814,13 +1729,11 @@
                           "type": "integer"
                         },
                         "locale": {
-                          "description": "A locale of the site, as describe_site lists it.",
                           "minLength": 1,
                           "type": "string"
                         },
                         "orderBy": {
                           "additionalProperties": false,
-                          "description": "Order the published entries by an indexed field, leaving out those without it.",
                           "properties": {
                             "direction": {
                               "default": "asc",
@@ -1836,7 +1749,6 @@
                           "type": "object"
                         },
                         "published": {
-                          "description": "true to list what the site publishes, each entry as it is live, instead of the drafts.",
                           "type": "boolean"
                         },
                         "status": {
@@ -1848,7 +1760,6 @@
                           "type": "string"
                         },
                         "trashed": {
-                          "description": "true to list the entries in the trash, last trashed first, instead of the others.",
                           "type": "boolean"
                         },
                         "where": {
@@ -1856,7 +1767,6 @@
                             "additionalProperties": false,
                             "properties": {
                               "contains": {
-                                "description": "An array of strings that holds this one.",
                                 "type": "string"
                               },
                               "eq": {
@@ -1891,7 +1801,6 @@
                             },
                             "type": "object"
                           },
-                          "description": "Only the published entries whose indexed fields match, every condition at once: { \"price\": { \"gte\": 10 }, \"tags\": { \"contains\": \"edge\" } }. describe_site marks the indexed fields with x-hollware index.",
                           "propertyNames": {
                             "minLength": 1,
                             "type": "string"
@@ -1907,12 +1816,10 @@
                       "description": "Get the translations of an entry: get_translations.",
                       "properties": {
                         "collection": {
-                          "description": "A collection of the site, as describe_site lists it.",
                           "minLength": 1,
                           "type": "string"
                         },
                         "contentVersion": {
-                          "description": "A version of the content: its key, or on a read an alias; stable when absent.",
                           "minLength": 1,
                           "type": "string"
                         },
@@ -1934,17 +1841,14 @@
                       "properties": {
                         "against": {
                           "default": "published",
-                          "description": "published: what the source publishes, or will publish once scheduled, which is what translationOutdated compares; head: its latest revision, published or not.",
                           "enum": ["published", "head"],
                           "type": "string"
                         },
                         "changeset": {
-                          "description": "Read the translation and its source as this open ChangeSet has them.",
                           "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
                         "id": {
-                          "description": "The translation.",
                           "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
@@ -1961,12 +1865,10 @@
                       "description": "Get a menu: get_menu.",
                       "properties": {
                         "changeset": {
-                          "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
                           "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
                         "contentVersion": {
-                          "description": "A version of the content: its key, or on a read an alias; stable when absent.",
                           "minLength": 1,
                           "type": "string"
                         },
@@ -1975,12 +1877,10 @@
                           "type": "string"
                         },
                         "locale": {
-                          "description": "A locale of the site, as describe_site lists it.",
                           "minLength": 1,
                           "type": "string"
                         },
                         "name": {
-                          "description": "The name of a menu, such as main: lowercase letters, digits and hyphens.",
                           "pattern": "^[a-z][a-z0-9-]{0,62}$",
                           "type": "string"
                         }
@@ -2015,7 +1915,6 @@
                       "description": "Get an image: get_asset.",
                       "properties": {
                         "id": {
-                          "description": "The id of an asset, such as ast_3f1c… (26 hexadecimal characters).",
                           "pattern": "^ast_[0-9a-f]{26}$",
                           "type": "string"
                         },
@@ -2036,7 +1935,6 @@
                           "type": "string"
                         },
                         "id": {
-                          "description": "The id of an asset, such as ast_3f1c… (26 hexadecimal characters).",
                           "pattern": "^ast_[0-9a-f]{26}$",
                           "type": "string"
                         },
@@ -2051,7 +1949,6 @@
                           "type": "integer"
                         },
                         "locale": {
-                          "description": "Only the uses in entries of this locale.",
                           "minLength": 1,
                           "type": "string"
                         }
@@ -2064,17 +1961,14 @@
                       "description": "List the redirects of the site: list_redirects.",
                       "properties": {
                         "changeset": {
-                          "description": "List the redirects this open ChangeSet adds when it goes live: one for each entry ever published that it moves.",
                           "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
                         "collection": {
-                          "description": "A collection of the site, as describe_site lists it.",
                           "minLength": 1,
                           "type": "string"
                         },
                         "contentVersion": {
-                          "description": "A version of the content: its key, or on a read an alias; stable when absent.",
                           "minLength": 1,
                           "type": "string"
                         },
@@ -2093,7 +1987,6 @@
                           "type": "integer"
                         },
                         "locale": {
-                          "description": "A locale of the site, as describe_site lists it.",
                           "minLength": 1,
                           "type": "string"
                         }
@@ -2110,7 +2003,6 @@
                           "type": "string"
                         },
                         "id": {
-                          "description": "The id of an entry (ent_…), as the other operations return it.",
                           "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
@@ -2182,12 +2074,10 @@
                       "description": "Read an operation: get_operation.",
                       "properties": {
                         "id": {
-                          "description": "The id of the operation, as its receipt gave it.",
                           "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
                         },
                         "key": {
-                          "description": "The idempotencyKey it ran under; give id or key.",
                           "maxLength": 128,
                           "minLength": 1,
                           "type": "string"

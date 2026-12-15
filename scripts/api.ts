@@ -253,7 +253,7 @@ export async function surfaceOf(root: string): Promise<Record<string, Surface>> 
               .map((scopes: string[]): [string, string[]] => [scopes.join(' '), scopes]),
           ).values(),
         ].sort((a, b) => a.join(' ').localeCompare(b.join(' '))),
-        input: z.toJSONSchema(tool.input, { io: 'input' }),
+        input: compact.lean(z.toJSONSchema(tool.input, { io: 'input' })),
         output: z.toJSONSchema(tool.output, { io: 'output' }),
       })),
       patches: Object.fromEntries(
