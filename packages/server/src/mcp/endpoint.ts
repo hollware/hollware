@@ -19,7 +19,7 @@ import { describeError, internalError, timeoutError } from './errors.ts'
 import { answerOf, answerResult, errorResult, readAnswer, type Answer } from './result.ts'
 import { scopeChallenge } from './scopes.ts'
 import { createToolTable, listedTool, toolsFor } from './tools.ts'
-import { cross, refusalLine } from '../boundary.ts'
+import { cross, refusalLine, withinConfinement } from '../boundary.ts'
 import type { McpCall, McpEndpoint, McpEndpointOptions, McpLogEntry } from './types.ts'
 import { REFRESH_CONTENT, refreshContentText } from './prompts.ts'
 import { declaredRun, RUN_META } from '../ops/declared-run.ts'
@@ -198,7 +198,9 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
       )
     }
     if (personal) {
-      const listed = toolsFor(tools, call.principal.scopes).map(listedTool)
+      const listed = toolsFor(tools, call.principal.scopes)
+        .filter((tool) => withinConfinement(call.principal, tool.spec.name, undefined))
+        .map(listedTool)
       server.server.setRequestHandler('tools/list', () => ({ tools: listed }))
     }
     server.registerPrompt(

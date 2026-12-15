@@ -6439,6 +6439,29 @@
             ],
             "type": "object"
           },
+          "evidence": {
+            "additionalProperties": false,
+            "description": "With ok: the snapshot to record evidence against, and how many pieces of evidence are current or stale. Evidence informs the person who decides; it never approves or activates anything.",
+            "properties": {
+              "current": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "snapshot": {
+                "description": "The evidence.snapshot get_changeset gave: the ChangeSet and the site you checked.",
+                "pattern": "^v1\\.\\d+\\.[0-9a-f]{64}\\.\\d+\\.\\d+$",
+                "type": "string"
+              },
+              "stale": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": ["snapshot", "current", "stale"],
+            "type": "object"
+          },
           "hash": {
             "description": "With ok: the SHA-256 of what the ChangeSet does at its generation. The same changes give the same hash, and any other change gives another.",
             "pattern": "^[0-9a-f]{64}$",
@@ -12548,6 +12571,336 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "changeset": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "cursor": {
+            "description": "The nextCursor of an answer.",
+            "pattern": "^evd_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "includeStale": {
+            "default": false,
+            "description": "Also the stale evidence.",
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": ["changeset"],
+        "type": "object"
+      },
+      "name": "list_evidence",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "contributors": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "agent": {
+                  "type": ["string", "null"]
+                },
+                "credential": {
+                  "description": "The token or grant it used, or null.",
+                  "type": ["string", "null"]
+                },
+                "grant": {
+                  "anyOf": [
+                    {
+                      "description": "The id of a grant (agt_…), as list_grants gives it.",
+                      "pattern": "^agt_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "onBehalfOf": {
+                  "type": ["string", "null"]
+                },
+                "operations": {
+                  "description": "The operations it changed the ChangeSet with.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "user": {
+                  "description": "The user whose credential made a change, or null when no credential is known.",
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["user", "credential", "grant", "agent", "onBehalfOf", "operations"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "build": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "hollware": {
+                      "type": "string"
+                    },
+                    "pipeline": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["hollware", "pipeline"],
+                  "type": "object"
+                },
+                "check": {
+                  "type": "string"
+                },
+                "coverage": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "complete": {
+                      "description": "true when it covers every entry at its revision.",
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "entry": {
+                            "description": "The id of an entry (ent_…), as the other operations return it.",
+                            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                            "type": "string"
+                          },
+                          "revision": {
+                            "anyOf": [
+                              {
+                                "description": "The id of a revision (rev_…).",
+                                "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The revision of the entry in the ChangeSet you checked; null for one it keeps."
+                          }
+                        },
+                        "required": ["entry", "revision"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["items", "complete"],
+                  "type": "object"
+                },
+                "findings": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "entry": {
+                        "description": "The id of an entry (ent_…), as the other operations return it.",
+                        "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                        "type": "string"
+                      },
+                      "message": {
+                        "maxLength": 1000,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "path": {
+                        "maxLength": 500,
+                        "type": "string"
+                      },
+                      "section": {
+                        "maxLength": 200,
+                        "type": "string"
+                      },
+                      "severity": {
+                        "enum": ["error", "warning", "info"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["severity", "message"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "generation": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "id": {
+                  "description": "The id of a piece of evidence (evd_…).",
+                  "pattern": "^evd_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "model": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "issuer": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name", "version", "issuer"],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The model its client claimed, never verified, and who claimed it."
+                },
+                "producer": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "agent": {
+                      "description": "The agent it named, or null.",
+                      "type": ["string", "null"]
+                    },
+                    "grant": {
+                      "anyOf": [
+                        {
+                          "description": "The id of a grant (agt_…), as list_grants gives it.",
+                          "pattern": "^agt_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The grant it was recorded under, or null."
+                    },
+                    "independent": {
+                      "description": "true when neither the producer nor the person it acted for wrote, ported, rebased or asked for the review of the ChangeSet.",
+                      "type": "boolean"
+                    },
+                    "kind": {
+                      "enum": ["person", "agent"],
+                      "type": "string"
+                    },
+                    "onBehalfOf": {
+                      "description": "The person it acted for, or null.",
+                      "type": ["string", "null"]
+                    },
+                    "user": {
+                      "description": "The user who recorded it, as its credential proved.",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["kind", "user", "agent", "grant", "onBehalfOf", "independent"],
+                  "type": "object"
+                },
+                "recordedAt": {
+                  "type": "string"
+                },
+                "staleBecause": {
+                  "anyOf": [
+                    {
+                      "description": "changed: the ChangeSet changed; production_moved: the site published something; definition_changed: the definition of the site changed; build_changed: another build of Hollware runs; trust_revoked: the grant it was recorded under was revoked.",
+                      "enum": [
+                        "changed",
+                        "production_moved",
+                        "definition_changed",
+                        "build_changed",
+                        "trust_revoked"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "enum": ["current", "stale"],
+                  "type": "string"
+                },
+                "tool": {
+                  "description": "The tool its producer claimed.",
+                  "type": ["string", "null"]
+                },
+                "toolVersion": {
+                  "type": ["string", "null"]
+                },
+                "verdict": {
+                  "description": "pass, fail, warn, or error when the check could not run.",
+                  "enum": ["pass", "fail", "warn", "error"],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "check",
+                "verdict",
+                "findings",
+                "coverage",
+                "producer",
+                "model",
+                "tool",
+                "toolVersion",
+                "build",
+                "generation",
+                "state",
+                "staleBecause",
+                "recordedAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "description": "The id of a piece of evidence (evd_…).",
+                "pattern": "^evd_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "enum": ["ok", "not_found"],
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "The evidence.snapshot get_changeset gave: the ChangeSet and the site you checked.",
+            "pattern": "^v1\\.\\d+\\.[0-9a-f]{64}\\.\\d+\\.\\d+$",
+            "type": "string"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["review:read"],
+      "title": "List the evidence of a ChangeSet"
+    },
+    {
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
           "state": {
             "default": "active",
             "description": "active: the grants that still write; all: the expired and revoked ones too.",
@@ -12572,6 +12925,10 @@
                 },
                 "agentId": {
                   "description": "The user id of that agent member.",
+                  "type": "string"
+                },
+                "changeset": {
+                  "description": "With changeset_review: the ChangeSet it records evidence on.",
                   "type": "string"
                 },
                 "collections": {
@@ -12608,8 +12965,8 @@
                   "type": ["string", "null"]
                 },
                 "kind": {
-                  "description": "delegation: a person issued it; event: the delivery of an event made it.",
-                  "enum": ["delegation", "event"],
+                  "description": "delegation: a person issued it; event: the delivery of an event made it; changeset_review: a person issued it to record evidence on one ChangeSet.",
+                  "enum": ["delegation", "event", "changeset_review"],
                   "type": "string"
                 },
                 "paths": {
@@ -16443,6 +16800,409 @@
       "title": "Rebase a ChangeSet"
     },
     {
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "check": {
+            "description": "What was checked, such as reviewer, a11y or links.",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9][a-z0-9._/-]*$",
+            "type": "string"
+          },
+          "coverage": {
+            "description": "The entries you checked.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "revision": {
+                  "anyOf": [
+                    {
+                      "description": "The id of a revision (rev_…).",
+                      "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The revision of the entry in the ChangeSet you checked; null for one it keeps."
+                }
+              },
+              "required": ["entry", "revision"],
+              "type": "object"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "findings": {
+            "default": [],
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "message": {
+                  "maxLength": 1000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "path": {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                "section": {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                "severity": {
+                  "enum": ["error", "warning", "info"],
+                  "type": "string"
+                }
+              },
+              "required": ["severity", "message"],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "The evidence.snapshot get_changeset gave: the ChangeSet and the site you checked.",
+            "pattern": "^v1\\.\\d+\\.[0-9a-f]{64}\\.\\d+\\.\\d+$",
+            "type": "string"
+          },
+          "tool": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "toolVersion": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "verdict": {
+            "description": "pass, fail, warn, or error when the check could not run.",
+            "enum": ["pass", "fail", "warn", "error"],
+            "type": "string"
+          }
+        },
+        "required": ["changeset", "snapshot", "check", "verdict", "coverage"],
+        "type": "object"
+      },
+      "name": "record_evidence",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "additionalProperties": false,
+            "properties": {
+              "build": {
+                "additionalProperties": false,
+                "properties": {
+                  "hollware": {
+                    "type": "string"
+                  },
+                  "pipeline": {
+                    "type": "string"
+                  }
+                },
+                "required": ["hollware", "pipeline"],
+                "type": "object"
+              },
+              "check": {
+                "type": "string"
+              },
+              "coverage": {
+                "additionalProperties": false,
+                "properties": {
+                  "complete": {
+                    "description": "true when it covers every entry at its revision.",
+                    "type": "boolean"
+                  },
+                  "items": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "entry": {
+                          "description": "The id of an entry (ent_…), as the other operations return it.",
+                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "revision": {
+                          "anyOf": [
+                            {
+                              "description": "The id of a revision (rev_…).",
+                              "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The revision of the entry in the ChangeSet you checked; null for one it keeps."
+                        }
+                      },
+                      "required": ["entry", "revision"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": ["items", "complete"],
+                "type": "object"
+              },
+              "findings": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "entry": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "message": {
+                      "maxLength": 1000,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "path": {
+                      "maxLength": 500,
+                      "type": "string"
+                    },
+                    "section": {
+                      "maxLength": 200,
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning", "info"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["severity", "message"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "generation": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "id": {
+                "description": "The id of a piece of evidence (evd_…).",
+                "pattern": "^evd_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "model": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "issuer": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["name", "version", "issuer"],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The model its client claimed, never verified, and who claimed it."
+              },
+              "producer": {
+                "additionalProperties": false,
+                "properties": {
+                  "agent": {
+                    "description": "The agent it named, or null.",
+                    "type": ["string", "null"]
+                  },
+                  "grant": {
+                    "anyOf": [
+                      {
+                        "description": "The id of a grant (agt_…), as list_grants gives it.",
+                        "pattern": "^agt_[0-9A-HJKMNP-TV-Z]{26}$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The grant it was recorded under, or null."
+                  },
+                  "independent": {
+                    "description": "true when neither the producer nor the person it acted for wrote, ported, rebased or asked for the review of the ChangeSet.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "enum": ["person", "agent"],
+                    "type": "string"
+                  },
+                  "onBehalfOf": {
+                    "description": "The person it acted for, or null.",
+                    "type": ["string", "null"]
+                  },
+                  "user": {
+                    "description": "The user who recorded it, as its credential proved.",
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "user", "agent", "grant", "onBehalfOf", "independent"],
+                "type": "object"
+              },
+              "recordedAt": {
+                "type": "string"
+              },
+              "staleBecause": {
+                "anyOf": [
+                  {
+                    "description": "changed: the ChangeSet changed; production_moved: the site published something; definition_changed: the definition of the site changed; build_changed: another build of Hollware runs; trust_revoked: the grant it was recorded under was revoked.",
+                    "enum": [
+                      "changed",
+                      "production_moved",
+                      "definition_changed",
+                      "build_changed",
+                      "trust_revoked"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "state": {
+                "enum": ["current", "stale"],
+                "type": "string"
+              },
+              "tool": {
+                "description": "The tool its producer claimed.",
+                "type": ["string", "null"]
+              },
+              "toolVersion": {
+                "type": ["string", "null"]
+              },
+              "verdict": {
+                "description": "pass, fail, warn, or error when the check could not run.",
+                "enum": ["pass", "fail", "warn", "error"],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "check",
+              "verdict",
+              "findings",
+              "coverage",
+              "producer",
+              "model",
+              "tool",
+              "toolVersion",
+              "build",
+              "generation",
+              "state",
+              "staleBecause",
+              "recordedAt"
+            ],
+            "type": "object"
+          },
+          "outcome": {
+            "enum": ["recorded", "stale", "not_found", "not_open", "not_covered"],
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "snapshot": {
+            "description": "With stale: the snapshot to check again.",
+            "pattern": "^v1\\.\\d+\\.[0-9a-f]{64}\\.\\d+\\.\\d+$",
+            "type": "string"
+          },
+          "uncovered": {
+            "description": "With not_covered: the entries of the coverage the ChangeSet does not hold so.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "revision": {
+                  "anyOf": [
+                    {
+                      "description": "The id of a revision (rev_…).",
+                      "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The revision of the entry in the ChangeSet you checked; null for one it keeps."
+                }
+              },
+              "required": ["entry", "revision"],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["review:comment"],
+      "title": "Record evidence on a ChangeSet"
+    },
+    {
       "effect": "edit",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -19125,6 +19885,10 @@
                 "description": "The user id of that agent member.",
                 "type": "string"
               },
+              "changeset": {
+                "description": "With changeset_review: the ChangeSet it records evidence on.",
+                "type": "string"
+              },
               "collections": {
                 "anyOf": [
                   {
@@ -19159,8 +19923,8 @@
                 "type": ["string", "null"]
               },
               "kind": {
-                "description": "delegation: a person issued it; event: the delivery of an event made it.",
-                "enum": ["delegation", "event"],
+                "description": "delegation: a person issued it; event: the delivery of an event made it; changeset_review: a person issued it to record evidence on one ChangeSet.",
+                "enum": ["delegation", "event", "changeset_review"],
                 "type": "string"
               },
               "paths": {

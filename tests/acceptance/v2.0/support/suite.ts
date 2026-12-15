@@ -671,6 +671,16 @@ export function changesetSuite(): void {
             idempotencyKey: 'an-author-revokes',
           })
         )[0],
+        (
+          await call('record_evidence', {
+            idempotencyKey: 'an-author-checks',
+            changeset: own,
+            snapshot: `v1.0.${'0'.repeat(64)}.0.0`,
+            check: 'links',
+            verdict: 'pass',
+            coverage: [{ entry: live.id, revision: null }],
+          })
+        )[0],
         (await call('abandon_changeset', { id: own }))[0],
       )
       const granted: readonly string[] = withImplied(scopes)
@@ -712,6 +722,7 @@ export function changesetSuite(): void {
         'recorded',
         'blocked',
         'not_found',
+        'stale',
         'abandoned',
       ])
       expect(await site.published({ bookkeeping: false })).toBe(before)

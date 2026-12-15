@@ -86,6 +86,8 @@ describe('D1 schema and SiteStore schema', () => {
       'assets',
       'audit_log',
       'auth_challenges',
+      'changeset_contributors',
+      'changeset_evidence',
       'changeset_items',
       'changeset_reviews',
       'changeset_versions',

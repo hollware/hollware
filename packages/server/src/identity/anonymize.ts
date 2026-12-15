@@ -43,6 +43,10 @@ const IN_CONTENT = [
   `UPDATE assets SET created_by = ${FORMER} WHERE site_id = ?1 AND created_by = ?2`,
   `UPDATE entry_purges SET purged_by = ${FORMER} WHERE site_id = ?1 AND purged_by = ?2`,
   `UPDATE grants SET issued_by = ${FORMER} WHERE site_id = ?1 AND issued_by = ?2`,
+  `UPDATE changeset_contributors SET actor_user_id = ${FORMER}, actor_token_id = NULL WHERE site_id = ?1 AND actor_user_id = ?2`,
+  `UPDATE changeset_contributors SET on_behalf_of = ${FORMER} WHERE site_id = ?1 AND on_behalf_of = ?2`,
+  `UPDATE changeset_evidence SET producer_user_id = ${FORMER}, producer_token_id = NULL, claims = NULL WHERE site_id = ?1 AND producer_user_id = ?2`,
+  `UPDATE changeset_evidence SET producer_on_behalf_of = ${FORMER} WHERE site_id = ?1 AND producer_on_behalf_of = ?2`,
 ]
 
 const JOBS_CANCEL = `UPDATE activation_jobs SET state = 'cancelled', updated_at = ?3

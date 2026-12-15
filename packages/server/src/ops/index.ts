@@ -32,6 +32,7 @@ import { deleteMenu, getMenu, setMenu } from './menus.ts'
 import { moveEntry } from './move.ts'
 import { deleteRecipe, getRecipe, setLayout, setRecipe } from './recipes.ts'
 import { getOperation, listOperations } from './operations.ts'
+import { listEvidence, recordEvidence } from './evidence.ts'
 import { listGrants, revokeGrant } from './grants.ts'
 import { listRedirects } from './redirects.ts'
 import { scheduleUnpublish } from './schedule-unpublish.ts'
@@ -67,6 +68,8 @@ import { deleteSection, insertSection, moveSection, updateFields, updateSection 
 import { defineHandlers } from './types.ts'
 
 export const handlers = defineHandlers({
+  list_evidence: listEvidence,
+  record_evidence: recordEvidence,
   rollback_release: rollbackRelease,
   list_releases: listReleases,
   get_release: getRelease,

@@ -296,6 +296,10 @@ const restoreContentVersionSpec = specNamed('restore_content_version')
 
 const portChangeSpec = specNamed('port_change')
 
+const recordEvidenceSpec = specNamed('record_evidence')
+
+const listEvidenceSpec = specNamed('list_evidence')
+
 export function agent(context: OperationContext) {
   return {
     approveReview: (input: z.input<typeof approveReviewSpec.input>) =>
@@ -343,6 +347,10 @@ export function agent(context: OperationContext) {
       call(createChangesetSpec, handlers.create_changeset, input, context),
     getChangeset: (input: z.input<typeof getChangesetSpec.input>) =>
       call(getChangesetSpec, handlers.get_changeset, input, context),
+    recordEvidence: (input: z.input<typeof recordEvidenceSpec.input>) =>
+      call(recordEvidenceSpec, handlers.record_evidence, input, context),
+    listEvidence: (input: z.input<typeof listEvidenceSpec.input>) =>
+      call(listEvidenceSpec, handlers.list_evidence, input, context),
     listChangesets: (input: z.input<typeof listChangesetsSpec.input> = {}) =>
       call(listChangesetsSpec, handlers.list_changesets, input, context),
     previewChangeset: (input: z.input<typeof previewChangesetSpec.input>) =>
@@ -476,6 +484,10 @@ export const UNTOUCHED: ContentStore = {
   moveEntry: () => touched('moveEntry'),
   listRedirects: () => touched('listRedirects'),
   createChangeset: () => touched('createChangeset'),
+  recordEvidence: () => touched('recordEvidence'),
+  listEvidence: () => touched('listEvidence'),
+  evidenceTally: () => touched('evidenceTally'),
+  changesetContributors: () => touched('changesetContributors'),
   findChangeset: () => touched('findChangeset'),
   listChangesets: () => touched('listChangesets'),
   productionBase: () => touched('productionBase'),

@@ -707,6 +707,50 @@ export const en = {
             .filter((part) => part !== null)
             .join(', '),
     review: 'Review',
+    evidence: {
+      title: 'Evidence',
+      note: 'What checks found on this ChangeSet as it is now. It informs your decision: it approves, activates and publishes nothing.',
+      none: 'No check recorded evidence on it as it is now.',
+      verdict: { pass: 'Pass', warn: 'Warning', fail: 'Fail', error: 'Could not run' },
+      verdictLabel: 'Verdict',
+      independent: 'Independent',
+      notIndependent: 'Not independent of its authors',
+      by: (who: string, agent: string | null, at: string) =>
+        agent === null ? `By ${who}, ${at}` : `By ${who} (${agent}), ${at}`,
+      onBehalfOf: (who: string) => `for ${who}`,
+      model: (model: string, issuer: string) =>
+        `Model claimed: ${model}, by ${issuer}, never verified`,
+      complete: 'Covers every entry at its revision.',
+      partial: (count: number) =>
+        count === 1 ? 'Covers 1 entry, not all.' : `Covers ${String(count)} entries, not all.`,
+      staleCount: (count: number) =>
+        count === 1 ? '1 piece of stale evidence' : `${String(count)} pieces of stale evidence`,
+      stale: {
+        changed: 'the ChangeSet changed',
+        production_moved: 'the site published something',
+        definition_changed: 'the definition of the site changed',
+        build_changed: 'another build of Hollware runs',
+        trust_revoked: 'its grant was revoked',
+      },
+      contributors: 'Who changed it',
+      unknown: 'Someone with no known credential',
+      add: 'Record a check',
+      check: 'Check',
+      noteLabel: 'What you found',
+      save: 'Record',
+      recorded: 'Evidence recorded',
+      notRecorded: 'No evidence was recorded',
+      outcome: {
+        stale: 'The ChangeSet or the site moved: read it again.',
+        not_found: 'The ChangeSet is gone.',
+        not_open: 'The ChangeSet is no longer open.',
+        not_covered: 'The ChangeSet changed what it holds: read it again.',
+      },
+      askAgent: 'Ask an agent to check it',
+      ask: 'Issue a review grant',
+      notAsked: 'No grant was issued',
+      shownOnce: 'The grant, shown once: give it to the agent',
+    },
     noReview: 'Nobody asked for a review yet.',
     pending: (who: string, at: string) => `Waits for review, asked by ${who}, ${at}.`,
     approved: (who: string, at: string, generation: number) =>
@@ -1703,6 +1747,7 @@ export const en = {
       comment_review: 'Commented on a review',
       request_changes: 'Asked for changes',
       reject_review: 'Rejected a review',
+      record_evidence: 'Recorded evidence on a ChangeSet',
       update_site: "Changed the site's structure",
       set_collection: 'Changed a collection',
       enable_content_versions: 'Gave a collection versions of its content',

@@ -262,6 +262,7 @@ export {
   listChangesets,
   listReleases,
   listEntries,
+  listEvidence,
   listOperations,
   listRedirects,
   listReviews,
@@ -274,6 +275,7 @@ export {
   OPERATIONS,
   publish,
   rebaseChangeset,
+  recordEvidence,
   rejectReview,
   requestChanges,
   requestReview,
@@ -306,6 +308,7 @@ export {
 export {
   AGENT_DEFAULT_SCOPES,
   AGENT_SCOPE_CEILING,
+  CHANGESET_REVIEW_SCOPES,
   GRANT_SCOPES,
   IMPLIED,
   isScope,

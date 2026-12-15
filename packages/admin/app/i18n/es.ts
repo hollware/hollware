@@ -718,6 +718,50 @@ export const es: Messages = {
             .filter((part) => part !== null)
             .join(', '),
     review: 'Revisión',
+    evidence: {
+      title: 'Evidencia',
+      note: 'Lo que encontraron las revisiones en este ChangeSet tal como está. Informa tu decisión: no aprueba, no activa ni publica nada.',
+      none: 'Ninguna revisión registró evidencia sobre él tal como está.',
+      verdict: { pass: 'Pasa', warn: 'Advertencia', fail: 'Falla', error: 'No pudo ejecutarse' },
+      verdictLabel: 'Veredicto',
+      independent: 'Independiente',
+      notIndependent: 'No es independiente de sus autores',
+      by: (who: string, agent: string | null, at: string) =>
+        agent === null ? `Por ${who}, el ${at}` : `Por ${who} (${agent}), el ${at}`,
+      onBehalfOf: (who: string) => `por cuenta de ${who}`,
+      model: (model: string, issuer: string) =>
+        `Modelo declarado: ${model}, por ${issuer}, nunca verificado`,
+      complete: 'Cubre cada entrada en su revisión.',
+      partial: (count: number) =>
+        count === 1 ? 'Cubre 1 entrada, no todas.' : `Cubre ${String(count)} entradas, no todas.`,
+      staleCount: (count: number) =>
+        count === 1 ? '1 evidencia vencida' : `${String(count)} evidencias vencidas`,
+      stale: {
+        changed: 'el ChangeSet cambió',
+        production_moved: 'el sitio publicó algo',
+        definition_changed: 'la definición del sitio cambió',
+        build_changed: 'corre otra versión de Hollware',
+        trust_revoked: 'su permiso fue revocado',
+      },
+      contributors: 'Quién lo cambió',
+      unknown: 'Alguien sin credencial conocida',
+      add: 'Registrar una revisión',
+      check: 'Revisión',
+      noteLabel: 'Lo que encontraste',
+      save: 'Registrar',
+      recorded: 'Evidencia registrada',
+      notRecorded: 'No se registró evidencia',
+      outcome: {
+        stale: 'El ChangeSet o el sitio cambiaron: léelo de nuevo.',
+        not_found: 'El ChangeSet ya no existe.',
+        not_open: 'El ChangeSet ya no está abierto.',
+        not_covered: 'El ChangeSet cambió lo que contiene: léelo de nuevo.',
+      },
+      askAgent: 'Pedir a un agente que lo revise',
+      ask: 'Emitir un permiso de revisión',
+      notAsked: 'No se emitió el permiso',
+      shownOnce: 'El permiso, mostrado una sola vez: dáselo al agente',
+    },
     noReview: 'Nadie pidió una revisión todavía.',
     pending: (who: string, at: string) => `Espera revisión, pedida por ${who}, el ${at}.`,
     approved: (who: string, at: string, generation: number) =>
@@ -1741,6 +1785,7 @@ export const es: Messages = {
       comment_review: 'Comentó una revisión',
       request_changes: 'Pidió cambios',
       reject_review: 'Rechazó una revisión',
+      record_evidence: 'Registró evidencia en un ChangeSet',
       update_site: 'Cambió la estructura del sitio',
       set_collection: 'Cambió una colección',
       enable_content_versions: 'Dio versiones del contenido a una colección',

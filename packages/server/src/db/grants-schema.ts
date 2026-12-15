@@ -33,13 +33,20 @@ export const grants = sqliteTable(
     usedBytes: integer('used_bytes').notNull().default(0),
     revokedAt: text('revoked_at'),
     checkedAt: text('checked_at'),
+    changesetId: text('changeset_id'),
+    reviewId: text('review_id'),
+    generation: integer('generation'),
+    changesetHash: text('changeset_hash'),
     ...timestamps(),
   },
   (t) => [
     unique('grants_id_site').on(t.id, t.siteId),
     index('grants_active').on(t.siteId, t.kind, t.expiresAt),
     foreignKey({ name: 'grants_site', columns: [t.siteId], foreignColumns: [sites.id] }),
-    check('grants_kind', sql`${t.kind} IN ('event', 'delegation')`),
+    check(
+      'grants_kind',
+      sql`${t.kind} IN ('event', 'delegation', 'changeset_review') AND (${t.kind} = 'changeset_review') = (${t.changesetId} IS NOT NULL AND ${t.reviewId} IS NOT NULL AND ${t.generation} IS NOT NULL AND ${t.changesetHash} IS NOT NULL)`,
+    ),
     check(
       'grants_json',
       sql`json_valid(${t.scopes}) AND (${t.collections} IS NULL OR json_valid(${t.collections})) AND (${t.paths} IS NULL OR json_valid(${t.paths}))`,

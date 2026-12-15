@@ -917,6 +917,33 @@ const STRANGER: {
       outcome: 'not_found',
     })
   },
+  list_evidence: async (pair) => {
+    const theirs = await theirChangeset(pair)
+
+    expect(await run(spec('list_evidence'), { changeset: theirs }, pair.ports.caller)).toEqual({
+      outcome: 'not_found',
+    })
+  },
+  record_evidence: async (pair) => {
+    const theirs = await theirChangeset(pair)
+    const seen = await run(spec('get_changeset'), { id: theirs }, pair.ports.other)
+
+    await unchangedThere(pair, async () => {
+      expect(
+        await run(
+          spec('record_evidence'),
+          {
+            changeset: theirs,
+            snapshot: seen.evidence?.snapshot ?? '',
+            check: 'reviewer',
+            verdict: 'pass',
+            coverage: [{ entry: pair.theirs.draft.id, revision: null }],
+          },
+          { ...pair.ports.caller, receipts: true },
+        ),
+      ).toMatchObject({ outcome: 'not_found' })
+    })
+  },
   list_changesets: async (pair) => {
     await theirChangeset(pair)
 

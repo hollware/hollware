@@ -42,6 +42,17 @@ const TRACES = {
     'SELECT count(*) FROM operations WHERE site_id = ?1 AND actor_user_id = ?2 AND claims IS NOT NULL',
   issued: 'SELECT count(*) FROM grants WHERE site_id = ?1 AND issued_by = ?2',
   delegated: 'SELECT count(*) FROM agent_grants WHERE site_id = ?1 AND issued_by = ?2',
+  contributed:
+    'SELECT count(*) FROM changeset_contributors WHERE site_id = ?1 AND actor_user_id = ?2',
+  contributedWith:
+    'SELECT count(*) FROM changeset_contributors WHERE site_id = ?1 AND actor_user_id = ?2 AND actor_token_id IS NOT NULL',
+  contributedFor:
+    'SELECT count(*) FROM changeset_contributors WHERE site_id = ?1 AND on_behalf_of = ?2',
+  produced: 'SELECT count(*) FROM changeset_evidence WHERE site_id = ?1 AND producer_user_id = ?2',
+  producedWith:
+    'SELECT count(*) FROM changeset_evidence WHERE site_id = ?1 AND producer_user_id = ?2 AND (producer_token_id IS NOT NULL OR claims IS NOT NULL)',
+  producedFor:
+    'SELECT count(*) FROM changeset_evidence WHERE site_id = ?1 AND producer_on_behalf_of = ?2',
   tokens: 'SELECT count(*) FROM tokens WHERE site_id = ?1 AND user_id = ?2',
   invitations: 'SELECT count(*) FROM invitations WHERE site_id = ?1 AND user_id = ?2',
 }
@@ -266,6 +277,20 @@ describe('the anonymization of a former member', () => {
           VALUES (?1, ?2, ?3, 'Translator', ?4, '["entries:write"]', ?5, 'event', ?6, ?5, ?5)`,
         )
         .bind(newId('agt'), site, owner, crypto.randomUUID(), NOW, ana.userId),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO changeset_contributors (id, site_id, changeset_id, operation_id, operation, actor_kind, actor_user_id, actor_token_id, on_behalf_of, created_at, updated_at)
+          VALUES (?1, ?2, ?3, 'opn_ana', 'update_draft', 'token', ?4, 'tok_ana', NULL, ?6, ?6),
+            (?7, ?2, ?3, 'opn_for_ana', 'update_draft', 'token', ?5, 'tok_owner', ?4, ?6, ?6)`,
+        )
+        .bind(newId('ctb'), site, plan, ana.userId, owner, NOW, newId('ctb')),
+      routed(env.DB, site)
+        .prepare(
+          `INSERT INTO changeset_evidence (id, site_id, changeset_id, generation, hash, activation_seq, definition_version, build, "check", verdict, findings, coverage, complete, claims, operation_id, producer_kind, producer_user_id, producer_token_id, producer_on_behalf_of, created_at, updated_at)
+          VALUES (?1, ?2, ?3, 0, 'h', 0, 0, '{}', 'links', 'pass', '[]', '[]', 1, '[{"type":"model","name":"m","version":"1","issuer":"token:tok_ana"}]', 'opn_ana', 'agent', ?4, 'tok_ana', NULL, ?6, ?6),
+            (?7, ?2, ?3, 0, 'h', 0, 0, '{}', 'links', 'pass', '[]', '[]', 1, NULL, 'opn_for_ana', 'agent', ?5, 'tok_owner', ?4, ?6, ?6)`,
+        )
+        .bind(newId('evd'), site, plan, ana.userId, owner, NOW, newId('evd')),
     ])
     const markdown = () =>
       routed(env.DB, site)
@@ -330,6 +355,12 @@ describe('the anonymization of a former member', () => {
       claims: 1,
       issued: 1,
       delegated: 1,
+      contributed: 1,
+      contributedWith: 1,
+      contributedFor: 1,
+      produced: 1,
+      producedWith: 1,
+      producedFor: 1,
       tokens: 1,
       invitations: 1,
     })
@@ -351,6 +382,8 @@ describe('the anonymization of a former member', () => {
       agents: 0,
       claims: 0,
       delegated: 0,
+      contributedWith: 0,
+      producedWith: 0,
       tokens: 0,
       invitations: 0,
     })

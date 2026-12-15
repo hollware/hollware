@@ -2,6 +2,7 @@
 import { useQuery } from '@pinia/colada'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref, watch } from 'vue'
+import ChangesetEvidence from './ChangesetEvidence.vue'
 import ChangesetItem from './ChangesetItem.vue'
 import { ApiError } from '../lib/api.ts'
 import {
@@ -305,6 +306,16 @@ async function preview() {
         {{ m.changesets.goesLive(formatDateTime(read.scheduled.runAt)) }}
       </p>
     </section>
+
+    <ChangesetEvidence
+      v-if="read.evidence !== undefined"
+      :changeset="read.changeset.id"
+      :snapshot="read.evidence.snapshot"
+      :open="read.changeset.status === 'open'"
+      :pending="read.review !== null && read.review !== undefined"
+      :items="items"
+      :name-of="nameOf"
+    />
 
     <section v-if="allowed.length > 0" class="space-y-2" :aria-label="m.changesets.actions">
       <h3 class="font-semibold">{{ m.changesets.actions }}</h3>

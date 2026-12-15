@@ -80,6 +80,16 @@ export const GRANT_SCOPES: readonly Scope[] = [
   'changesets:write',
 ]
 
+/**
+ * What a grant for the review of one ChangeSet may hold: it reads that ChangeSet and records
+ * evidence on it, and writes, approves or publishes nothing.
+ */
+export const CHANGESET_REVIEW_SCOPES: readonly Scope[] = [
+  'content:read',
+  'review:read',
+  'review:comment',
+]
+
 /** What an agent's subscription gets when it names no scopes: it reads and comments, nothing more. */
 export const AGENT_DEFAULT_SCOPES: readonly Scope[] = [
   'content:read',

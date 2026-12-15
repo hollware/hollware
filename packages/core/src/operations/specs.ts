@@ -50,6 +50,7 @@ import {
   redirect,
   search,
 } from './reads.ts'
+import { changesetEvidence, listEvidence, recordEvidence } from './evidence.ts'
 import { defineOperation } from './types.ts'
 import { menuName } from '../menus.ts'
 import { MENU_LIMITS, menuItemId, menuLabel, storedMenuItem } from '../menus/stored.ts'
@@ -64,6 +65,7 @@ import {
 } from '../recipes/stored.ts'
 
 export { describeSite, getEntry, getTranslations, listEntries, listRedirects, search }
+export { listEvidence, recordEvidence }
 
 const translatedFrom = z
   .strictObject({
@@ -2210,6 +2212,7 @@ export const getChangeset = defineOperation({
       .describe(
         'With ok: what it changes in the versions of the content, which goes live with its entries.',
       ),
+    evidence: changesetEvidence.optional(),
     total: z
       .number()
       .int()
@@ -3306,6 +3309,7 @@ export const OPERATIONS = [
   listBackups,
   listChangesets,
   listEntries,
+  listEvidence,
   listGrants,
   listOperations,
   listRedirects,
@@ -3320,6 +3324,7 @@ export const OPERATIONS = [
   previewEntry,
   publish,
   rebaseChangeset,
+  recordEvidence,
   rejectReview,
   requestChanges,
   requestReview,

@@ -1113,6 +1113,22 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
     ),
   )
 
+  app.post(
+    '/v1/admin/changesets/:id/review-grants',
+    admin(
+      'grant.issue',
+      async (c, person, note) =>
+        delegations.issueReviewGrant(
+          delegation(c, person.site),
+          person,
+          c.req.param('id') ?? '',
+          await body(c),
+          note,
+        ),
+      { anyone: true, owner: true },
+    ),
+  )
+
   app.get(
     '/v1/admin/agents/deliveries',
     admin(null, async (c, person) =>

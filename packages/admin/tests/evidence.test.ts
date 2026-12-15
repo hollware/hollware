@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vite-plus/test'
+
+import { coverageOf, evidenceRequest, splitEvidence } from '../app/lib/evidence.ts'
+
+const item = (id: string, changes: string[]) => ({
+  entry: { id },
+  revision: `rev_${id}`,
+  changes,
+})
+
+const row = (id: string, state: 'current' | 'stale') => ({ id, state })
+
+describe('the evidence of a ChangeSet in the admin', () => {
+  it('covers the revision of an entry the ChangeSet creates or edits, and none of one it only moves or takes off', () => {
+    expect(
+      coverageOf([
+        item('ent_a', ['created']),
+        item('ent_b', ['edited', 'moved']),
+        item('ent_c', ['moved']),
+        item('ent_d', ['unpublished']),
+      ]),
+    ).toEqual([
+      { entry: 'ent_a', revision: 'rev_ent_a' },
+      { entry: 'ent_b', revision: 'rev_ent_b' },
+      { entry: 'ent_c', revision: null },
+      { entry: 'ent_d', revision: null },
+    ])
+  })
+
+  it('shows current evidence apart from stale evidence', () => {
+    expect(splitEvidence([row('evd_1', 'stale'), row('evd_2', 'current')])).toEqual({
+      current: [row('evd_2', 'current')],
+      stale: [row('evd_1', 'stale')],
+    })
+  })
+
+  it('records what a person found as one finding, and none for no note', () => {
+    const items = [item('ent_a', ['edited'])]
+
+    expect(
+      evidenceRequest(
+        { check: ' links ', verdict: 'fail', note: ' A broken link. ' },
+        'chs_1',
+        'v1.1.abc.2.0',
+        items,
+        'key-1',
+      ),
+    ).toEqual({
+      idempotencyKey: 'key-1',
+      changeset: 'chs_1',
+      snapshot: 'v1.1.abc.2.0',
+      check: 'links',
+      verdict: 'fail',
+      findings: [{ severity: 'info', message: 'A broken link.' }],
+      coverage: [{ entry: 'ent_a', revision: 'rev_ent_a' }],
+    })
+    expect(
+      evidenceRequest({ check: 'links', verdict: 'pass', note: '  ' }, 'chs_1', 's', items, 'k')
+        .findings,
+    ).toEqual([])
+  })
+})

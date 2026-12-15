@@ -121,6 +121,10 @@ export const STORE: ContentStore = {
   findEntryByIdIn: unused,
   changesetItems: unused,
   changesetDefinition: unused,
+  recordEvidence: unused,
+  listEvidence: unused,
+  evidenceTally: unused,
+  changesetContributors: unused,
   definitionCeiling: unused,
   recordDefinitionChanges: unused,
   writeDefinition: unused,
@@ -446,6 +450,32 @@ const GRANT = {
     bytes: { used: 120, limit: null },
   },
   createdAt: '2026-12-13T10:00:00.000Z',
+}
+
+const SNAPSHOT = `v1.1.${'a'.repeat(64)}.4.0`
+
+const EVIDENCE = {
+  id: 'evd_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+  check: 'links',
+  verdict: 'pass' as const,
+  findings: [],
+  coverage: { items: [{ entry: ENTRY_ID, revision: REVISION_ID }], complete: true },
+  producer: {
+    kind: 'agent' as const,
+    user: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+    agent: 'reviewer',
+    grant: 'agt_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+    onBehalfOf: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+    independent: true,
+  },
+  model: null,
+  tool: null,
+  toolVersion: null,
+  build: { hollware: '2.2.0', pipeline: '1' },
+  generation: 1,
+  state: 'current' as const,
+  staleBecause: null,
+  recordedAt: '2026-12-13T10:00:00.000Z',
 }
 
 export const CANNED: Canned = {
@@ -881,6 +911,32 @@ export const CANNED: Canned = {
     conflict: { outcome: 'conflict' },
   },
   list_changesets: { ok: { outcome: 'ok', changesets: [CHANGESET], nextCursor: null } },
+  record_evidence: {
+    recorded: { outcome: 'recorded', evidence: EVIDENCE },
+    stale: { outcome: 'stale', snapshot: SNAPSHOT },
+    not_found: { outcome: 'not_found' },
+    not_open: { outcome: 'not_open' },
+    not_covered: { outcome: 'not_covered', uncovered: [{ entry: ENTRY_ID, revision: null }] },
+  },
+  list_evidence: {
+    ok: {
+      outcome: 'ok',
+      snapshot: SNAPSHOT,
+      evidence: [EVIDENCE],
+      contributors: [
+        {
+          user: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+          credential: null,
+          grant: null,
+          agent: null,
+          onBehalfOf: null,
+          operations: ['create_changeset'],
+        },
+      ],
+      nextCursor: null,
+    },
+    not_found: { outcome: 'not_found' },
+  },
   list_releases: {
     ok: {
       outcome: 'ok',
@@ -1300,6 +1356,15 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     list_backups: {},
     create_changeset: { title: 'Summer campaign' },
     get_changeset: { id: CHANGESET_ID },
+    record_evidence: {
+      idempotencyKey: 'links-1',
+      changeset: CHANGESET_ID,
+      snapshot: SNAPSHOT,
+      check: 'links',
+      verdict: 'pass',
+      coverage: [{ entry: ENTRY_ID, revision: REVISION_ID }],
+    },
+    list_evidence: { changeset: CHANGESET_ID },
     set_menu: { changeset: CHANGESET_ID, name: 'main', revision: 0, items: [] },
     delete_menu: { changeset: CHANGESET_ID, name: 'main', revision: 1 },
     get_menu: { name: 'main' },
@@ -1582,6 +1647,16 @@ export function fakeHandlers(
       'get_changeset',
       overrides.get_changeset ??
         (async () => pick(CANNED.get_changeset, outcomes.get_changeset ?? 'ok')),
+    ),
+    record_evidence: record(
+      'record_evidence',
+      overrides.record_evidence ??
+        (async () => pick(CANNED.record_evidence, outcomes.record_evidence ?? 'recorded')),
+    ),
+    list_evidence: record(
+      'list_evidence',
+      overrides.list_evidence ??
+        (async () => pick(CANNED.list_evidence, outcomes.list_evidence ?? 'ok')),
     ),
     list_changesets: record(
       'list_changesets',

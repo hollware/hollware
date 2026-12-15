@@ -10,6 +10,7 @@ export function grantSummary(grant: StoredGrant, now: string) {
   return {
     id: grant.id,
     kind: grant.kind,
+    ...(grant.target === undefined ? {} : { changeset: grant.target.changeset }),
     agent: grant.agent,
     agentId: grant.agentUserId,
     issuedBy: grant.issuedBy,
