@@ -117,6 +117,37 @@ describe('breakingChanges', () => {
     ])
   })
 
+  it('reads what a scope implies in the snapshot before, and takes an implication it drops as a break', () => {
+    const snapshot = (scopes: string[], implies: Record<string, string[]>) => ({
+      'mcp.json': {
+        tools: [{ name: 'set_menu', scopes, input: object({}), output: object({}) }],
+        implies,
+      },
+    })
+    const writes = { 'content:write': ['review:comment', 'menus:manage'] }
+
+    expect(
+      breakingChanges(
+        snapshot(['content:write'], writes),
+        snapshot(['menus:manage'], {
+          'content:write': ['review:comment', 'menus:manage', 'media:write'],
+        }),
+      ),
+    ).toEqual([])
+    expect(
+      breakingChanges(
+        snapshot(['content:write'], { 'content:write': ['review:comment'] }),
+        snapshot(['menus:manage'], writes),
+      ),
+    ).toEqual(['mcp set_menu: now asks for menus:manage'])
+    expect(
+      breakingChanges(
+        snapshot(['menus:manage'], writes),
+        snapshot(['menus:manage'], { 'content:write': ['review:comment'] }),
+      ),
+    ).toEqual(['mcp implies: content:write no longer implies menus:manage'])
+  })
+
   it('reports an input that gets stricter, and an answer that loses what it sent', () => {
     const before = tool(
       object({ slug: { type: 'string' }, view: { type: 'string', enum: ['head', 'published'] } }, [

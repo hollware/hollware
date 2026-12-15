@@ -14,7 +14,7 @@ import { runAll, countOutcomes } from '../lib/bulk.ts'
 import { useBulkReport } from '../lib/bulk-report.ts'
 import { admin } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
-import { scopesFor, tokenRequest } from '../lib/tokens.ts'
+import { scopeGroups, scopesFor, tokenRequest } from '../lib/tokens.ts'
 import type { AgentMember } from '../lib/agents.ts'
 import { PERSONAL_TOKEN_TTL_DAYS } from '@hollware/core'
 
@@ -65,7 +65,7 @@ const owners = computed(() => [
   { label: m.value.tokens.forMe, value: '' },
   ...agents.value.map((agent) => ({ label: m.value.tokens.forAgent(agent.name), value: agent.id })),
 ])
-const scopes = computed(() => scopesFor(member.value))
+const scopes = computed(() => scopeGroups(member.value))
 
 watch(member, (chosenMember) => {
   if (chosenMember !== '') read.value = false
@@ -188,12 +188,24 @@ const day = (value: string | null) => (value === null ? '—' : formatDate(value
           <fieldset v-if="!read" class="flex flex-wrap gap-3">
             <legend class="sr-only">{{ m.tokens.scopes }}</legend>
             <UCheckbox
-              v-for="scope in scopes"
+              v-for="scope in scopes.broad"
               :key="scope"
               :label="scope"
               :model-value="chosen.includes(scope)"
               @update:model-value="(on) => toggle(scope, on === true)"
             />
+            <details class="w-full text-sm">
+              <summary class="cursor-pointer text-muted">{{ m.tokens.fineScopes }}</summary>
+              <div class="mt-2 flex flex-wrap gap-3">
+                <UCheckbox
+                  v-for="scope in scopes.fine"
+                  :key="scope"
+                  :label="scope"
+                  :model-value="chosen.includes(scope)"
+                  @update:model-value="(on) => toggle(scope, on === true)"
+                />
+              </div>
+            </details>
           </fieldset>
           <p v-if="member !== ''" class="w-full text-sm text-muted">{{ m.tokens.agentNote }}</p>
           <p

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 
-import { OPERATIONS } from '../../../../packages/core/src/index.ts'
+import { OPERATIONS, withImplied } from '../../../../packages/core/src/index.ts'
 import { contentFixture } from '../../../fixtures/content.ts'
 import {
   agentWith,
@@ -473,7 +473,7 @@ export function changesetSuite(): void {
 
   describe(`AC-2.0-9: an agent without content:publish alters nothing the site publishes, whatever it writes`, () => {
     it('leaves every read of the site as it was through each operation that writes', async () => {
-      const scopes = ['content:read', 'content:write', 'review:read', 'review:comment']
+      const scopes = ['content:read', 'content:write', 'review:read', 'review:comment'] as const
       const author = agentWith(server, await seedToken(server, { scopes }))
       const before = await site.published({ bookkeeping: false })
       const called = new Set<string>()
@@ -649,9 +649,10 @@ export function changesetSuite(): void {
         (await call('delete_menu', { changeset: own, name: 'author', revision: 1 }))[0],
         (await call('abandon_changeset', { id: own }))[0],
       )
+      const granted: readonly string[] = withImplied(scopes)
       const writes = OPERATIONS.filter(
         (operation) =>
-          operation.effect !== 'read' && operation.scopes.every((scope) => scopes.includes(scope)),
+          operation.effect !== 'read' && operation.scopes.every((scope) => granted.includes(scope)),
       ).map((operation) => operation.name)
 
       expect([...called].toSorted()).toEqual(writes.toSorted())

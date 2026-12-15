@@ -253,7 +253,7 @@ export async function probeClaims(options: ClaimsOptions): Promise<ProbeResult[]
       expectHeader(
         answer,
         'www-authenticate',
-        `Bearer error="insufficient_scope", error_description="create_draft requires: content:write", scope="content:write", resource_metadata="${metadataOf(publicUrl)}"`,
+        `Bearer error="insufficient_scope", error_description="create_draft requires: entries:write", scope="entries:write", resource_metadata="${metadataOf(publicUrl)}"`,
         problems,
       )
     },

@@ -697,7 +697,7 @@ describe('hollware import stops with what to do', () => {
       'Validated 1 file: none would be refused.',
     ])
     expect(err).toEqual([
-      'hollware import: the token lacks a scope this call needs (403 insufficient_scope: content:write). "hollware token create --scopes <list>" makes one that has it.',
+      'hollware import: the token lacks a scope this call needs (403 insufficient_scope: entries:write). "hollware token create --scopes <list>" makes one that has it.',
     ])
     expect(tools(stub.calls)).toEqual(['describe_site', 'get_entry', 'validate'])
   })

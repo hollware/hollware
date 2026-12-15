@@ -234,7 +234,7 @@ export async function surfaceOf(root: string): Promise<Record<string, Surface>> 
       output: z.toJSONSchema(operation.output, { io: 'output' }),
     }))
   const parts: Record<string, Surface> = {
-    'mcp.json': { tools },
+    'mcp.json': { tools, implies: core.IMPLIED },
     'http.json': readApi.openApiDocument(),
     'rpc.json': rpcSurface(root, 'HollwareRpc'),
     'ops.json': rpcSurface(root, 'HollwareOpsRpc'),

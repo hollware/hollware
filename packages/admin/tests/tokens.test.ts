@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { scopesFor, tokenRequest } from '../app/lib/tokens.ts'
+import { scopeGroups, scopesFor, tokenRequest } from '../app/lib/tokens.ts'
 
 const PERSONAL = {
   label: 'Agent',
@@ -65,10 +65,48 @@ describe('a token for an agent member', () => {
     })
   })
 
-  it('offers an agent the four scopes of an author, and a person all seven', () => {
+  it('offers an agent the scopes of an author, and a person all fourteen', () => {
     expect([scopesFor('usr_01M66Q4Y3VA9JW082W47YN3MM0'), scopesFor(null).length]).toEqual([
-      ['content:read', 'content:write', 'review:read', 'review:comment'],
-      7,
+      [
+        'content:read',
+        'content:write',
+        'review:read',
+        'review:comment',
+        'entries:write',
+        'changesets:write',
+        'menus:manage',
+        'media:write',
+      ],
+      14,
+    ])
+  })
+
+  it('shows the broad scopes first and the fine scopes of one primitive apart', () => {
+    expect(scopeGroups(null)).toEqual({
+      broad: [
+        'content:read',
+        'content:write',
+        'content:publish',
+        'schema:admin',
+        'site:owner',
+        'review:read',
+        'review:comment',
+      ],
+      fine: [
+        'entries:write',
+        'changesets:write',
+        'menus:manage',
+        'media:write',
+        'versions:manage',
+        'analytics:manage',
+        'webhooks:manage',
+      ],
+    })
+    expect(scopeGroups('usr_01M66Q4Y3VA9JW082W47YN3MM0').fine).toEqual([
+      'entries:write',
+      'changesets:write',
+      'menus:manage',
+      'media:write',
     ])
   })
 })

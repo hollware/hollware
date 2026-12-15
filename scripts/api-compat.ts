@@ -134,7 +134,22 @@ function toolsOf(mcp: Json): Tool[] {
   return Array.isArray(tools) ? (tools.filter(isObject) as unknown as Tool[]) : []
 }
 
+function grantsOf(mcp: Json): (scopes: readonly string[]) => readonly string[] {
+  const implies = mcp['implies']
+  if (!isObject(implies)) return (scopes) => withImplied(scopes.filter(isScope))
+  return (scopes) => [...scopes, ...scopes.flatMap((scope) => stringsAt(implies, scope))]
+}
+
 function compareMcp(before: Json, after: Json, breaks: string[]): void {
+  const impliesAfter = objectAt(after, 'implies')
+  for (const [scope, implied] of Object.entries(objectAt(before, 'implies'))) {
+    const now = stringsAt(impliesAfter, scope)
+    for (const fine of Array.isArray(implied) ? implied : []) {
+      if (!now.includes(String(fine)))
+        breaks.push(`mcp implies: ${scope} no longer implies ${String(fine)}`)
+    }
+  }
+  const grants = grantsOf(before)
   const next = new Map(toolsOf(after).map((tool) => [tool.name, tool]))
   for (const tool of toolsOf(before)) {
     const match = next.get(tool.name)
@@ -142,7 +157,7 @@ function compareMcp(before: Json, after: Json, breaks: string[]): void {
       breaks.push(`mcp ${tool.name}: the tool is gone`)
       continue
     }
-    const granted: readonly string[] = withImplied(tool.scopes.filter(isScope))
+    const granted = grants(tool.scopes)
     for (const scope of match.scopes) {
       if (!granted.includes(scope)) breaks.push(`mcp ${tool.name}: now asks for ${scope}`)
     }

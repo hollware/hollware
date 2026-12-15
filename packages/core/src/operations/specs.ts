@@ -109,7 +109,7 @@ export const createDraft = defineOperation({
     verdict: verdict.optional(),
     sections: sectionChanges.optional().describe('With saved, the ids of its sections.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'write',
   outcomes: { saved: { isError: false }, refused: { isError: true }, in_trash: { isError: true } },
 })
@@ -154,7 +154,7 @@ export const updateDraft = defineOperation({
       .optional()
       .describe('With saved, the ids of its sections; with ambiguous, only what was ambiguous.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: {
     saved: { isError: false },
@@ -220,7 +220,7 @@ export const restoreRevision = defineOperation({
     conflict: conflict.optional(),
     sections: sectionChanges.optional().describe('With saved, the ids of its sections.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: {
     saved: { isError: false },
@@ -310,7 +310,7 @@ export const publish = defineOperation({
         'In a group, the entry that kept the group from being published: blocked, stale, missing, or with a warning to acknowledge.',
       ),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'write',
   outcomes: {
     published: { isError: false },
@@ -428,7 +428,7 @@ export const moveEntry = defineOperation({
       ),
     conflict: conflict.optional(),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: {
     moved: { isError: false },
@@ -519,7 +519,7 @@ export const deleteEntry = defineOperation({
     children: z.array(entrySummary).optional().describe('With has_children, the children it has.'),
     conflict: conflict.optional(),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'destructive',
   outcomes: {
     trashed: { isError: false },
@@ -541,7 +541,7 @@ export const restoreEntry = defineOperation({
     outcome: z.enum(['restored', 'not_trashed', 'parent_in_trash', 'not_found']),
     entry: entrySummary.optional(),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'write',
   outcomes: {
     restored: { isError: false },
@@ -767,7 +767,7 @@ export const requestReview = defineOperation({
       ),
     menuLinks: menuLinks.optional(),
   }),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'write',
   outcomes: {
     pending_review: { isError: false },
@@ -945,7 +945,7 @@ export const getAnalytics = defineOperation({
       .optional()
       .describe('When the provider last answered with views, in ISO 8601.'),
   }),
-  scopes: ['schema:admin'],
+  scopes: ['analytics:manage'],
   effect: 'read',
   outcomes: { connected: { isError: false }, not_connected: { isError: false } },
 })
@@ -978,7 +978,7 @@ export const connectAnalytics = defineOperation({
     message: z.string().optional().describe('Without connected: what the provider said.'),
     fix: z.string().optional().describe('Without connected: what to do next.'),
   }),
-  scopes: ['schema:admin'],
+  scopes: ['analytics:manage'],
   effect: 'write',
   outcomes: {
     connected: { isError: false },
@@ -999,7 +999,7 @@ export const disconnectAnalytics = defineOperation({
     outcome: z.enum(['disconnected', 'not_connected']),
     receipt: operationReceipt,
   }),
-  scopes: ['schema:admin'],
+  scopes: ['analytics:manage'],
   effect: 'write',
   outcomes: { disconnected: { isError: false }, not_connected: { isError: true } },
 })
@@ -1198,7 +1198,7 @@ export const enableContentVersions = defineOperation({
       .describe('prefixed puts the key in the paths of the default version too.'),
   }),
   output: structureChange.describe('What became of the definition.'),
-  scopes: ['schema:admin'],
+  scopes: ['versions:manage'],
   effect: 'write',
   outcomes: STRUCTURE_OUTCOMES,
 })
@@ -1245,7 +1245,7 @@ export const createContentVersion = defineOperation({
       ]),
     })
     .describe('What became of the definition.'),
-  scopes: ['schema:admin'],
+  scopes: ['versions:manage'],
   effect: 'write',
   outcomes: { ...STRUCTURE_OUTCOMES, preparing: { isError: false, pending: true } },
 })
@@ -1297,7 +1297,7 @@ export const updateContentVersion = defineOperation({
       .describe('null lets the default version and a supported one be indexed, and no other.'),
   }),
   output: recordedChange(),
-  scopes: ['schema:admin'],
+  scopes: ['versions:manage'],
   effect: 'write',
   outcomes: RECORDED_OUTCOMES,
 })
@@ -1317,7 +1317,7 @@ export const setContentVersionAlias = defineOperation({
       .describe('The key of the version it names, or null to remove it.'),
   }),
   output: recordedChange(),
-  scopes: ['schema:admin'],
+  scopes: ['versions:manage'],
   effect: 'destructive',
   outcomes: RECORDED_OUTCOMES,
 })
@@ -1464,7 +1464,7 @@ export const deleteContentVersion = defineOperation({
       ),
   }),
   output: recordedChange(),
-  scopes: ['schema:admin'],
+  scopes: ['versions:manage'],
   effect: 'destructive',
   outcomes: RECORDED_OUTCOMES,
 })
@@ -1550,7 +1550,7 @@ export const makeWebhookSecret = defineOperation({
         'With made: the secret, shown this once: a repeat with the same idempotencyKey and get_operation answer without it.',
       ),
   }),
-  scopes: ['schema:admin'],
+  scopes: ['webhooks:manage'],
   effect: 'write',
   outcomes: {
     made: { isError: false },
@@ -1654,7 +1654,7 @@ export const uploadAsset = defineOperation({
       .optional()
       .describe('With refused or unavailable: what is wrong, and what to do.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['media:write'],
   effect: 'write',
   outcomes: {
     created: { isError: false },
@@ -1725,7 +1725,7 @@ export const requestUpload = defineOperation({
     asset: asset.optional().describe('With exists: the asset of the same bytes.'),
     problem: uploadProblem,
   }),
-  scopes: ['content:write'],
+  scopes: ['media:write'],
   effect: 'write',
   outcomes: {
     ready: { isError: false },
@@ -1751,7 +1751,7 @@ export const completeUpload = defineOperation({
     asset: asset.optional(),
     problem: uploadProblem,
   }),
-  scopes: ['content:write'],
+  scopes: ['media:write'],
   effect: 'write',
   outcomes: uploadOutcomes,
 })
@@ -1887,7 +1887,7 @@ export const updateAsset = defineOperation({
         'With updated or unchanged: the uses that show its alt, having none of their own, by state: what the change reaches at once. list_asset_usages lists them.',
       ),
   }),
-  scopes: ['content:write'],
+  scopes: ['media:write'],
   effect: 'edit',
   outcomes: {
     updated: { isError: false },
@@ -1910,7 +1910,7 @@ export const createChangeset = defineOperation({
     changeset,
     receipt: operationReceipt,
   }),
-  scopes: ['content:write'],
+  scopes: ['changesets:write'],
   effect: 'write',
   outcomes: { created: { isError: false } },
 })
@@ -2235,7 +2235,7 @@ export const abandonChangeset = defineOperation({
     outcome: z.enum(['abandoned', 'not_open', 'not_found']),
     changeset: changeset.optional(),
   }),
-  scopes: ['content:write'],
+  scopes: ['changesets:write'],
   effect: 'edit',
   outcomes: {
     abandoned: { isError: false },
@@ -2619,7 +2619,7 @@ export const updateSection = defineOperation({
     changeset: unitChangeset,
   }),
   output: unitOutput(),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: UNIT_OUTCOMES,
 })
@@ -2636,7 +2636,7 @@ export const insertSection = defineOperation({
     changeset: unitChangeset,
   }),
   output: unitOutput(),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: UNIT_OUTCOMES,
 })
@@ -2654,7 +2654,7 @@ export const moveSection = defineOperation({
     changeset: unitChangeset,
   }),
   output: unitOutput(),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: UNIT_OUTCOMES,
 })
@@ -2671,7 +2671,7 @@ export const deleteSection = defineOperation({
     changeset: unitChangeset,
   }),
   output: unitOutput(),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: UNIT_OUTCOMES,
 })
@@ -2700,7 +2700,7 @@ export const updateFields = defineOperation({
     changeset: unitChangeset,
   }),
   output: unitOutput(),
-  scopes: ['content:write'],
+  scopes: ['entries:write'],
   effect: 'edit',
   outcomes: UNIT_OUTCOMES,
 })
@@ -2724,7 +2724,7 @@ export const rebaseChangeset = defineOperation({
       .optional()
       .describe('With conflicts: the entries that do not merge, each with its units.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['changesets:write'],
   effect: 'edit',
   outcomes: {
     rebased: { isError: false },
@@ -2794,7 +2794,7 @@ export const resolveItem = defineOperation({
       .optional()
       .describe('With unresolved: the units no resolution settles.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['changesets:write'],
   effect: 'edit',
   outcomes: {
     resolved: { isError: false },
@@ -2845,7 +2845,7 @@ export const portChange = defineOperation({
       .optional()
       .describe('The archived versions, by key: they take no change.'),
   }),
-  scopes: ['content:write'],
+  scopes: ['changesets:write'],
   effect: 'edit',
   outcomes: {
     ported: { isError: false },
@@ -2968,7 +2968,7 @@ export const setMenu = defineOperation({
       .max(MENU_LIMITS.items),
   }),
   output: menuChange,
-  scopes: ['content:write'],
+  scopes: ['menus:manage'],
   effect: 'write',
   outcomes: {
     recorded: { isError: false },
@@ -2990,7 +2990,7 @@ export const deleteMenu = defineOperation({
     revision: menuRevision,
   }),
   output: menuChange.extend({ outcome: z.enum(['recorded', 'not_found', 'conflict']) }),
-  scopes: ['content:write'],
+  scopes: ['menus:manage'],
   effect: 'destructive',
   outcomes: {
     recorded: { isError: false },

@@ -229,7 +229,14 @@
               "schema:admin",
               "site:owner",
               "review:read",
-              "review:comment"
+              "review:comment",
+              "entries:write",
+              "changesets:write",
+              "menus:manage",
+              "media:write",
+              "versions:manage",
+              "analytics:manage",
+              "webhooks:manage"
             ],
             "type": "string"
           },

@@ -216,6 +216,13 @@ describe('the metadata of the OAuth server', () => {
         'site:owner',
         'review:read',
         'review:comment',
+        'entries:write',
+        'changesets:write',
+        'menus:manage',
+        'media:write',
+        'versions:manage',
+        'analytics:manage',
+        'webhooks:manage',
       ],
       code_challenge_methods_supported: ['S256'],
       client_id_metadata_document_supported: true,
@@ -400,7 +407,16 @@ describe('an access token', () => {
       userId,
       clientId,
       site: SITE_KEY,
-      scopes: ['content:read', 'content:write', 'review:read', 'review:comment'],
+      scopes: [
+        'content:read',
+        'content:write',
+        'review:read',
+        'review:comment',
+        'entries:write',
+        'changesets:write',
+        'menus:manage',
+        'media:write',
+      ],
     })
   })
 
@@ -418,7 +434,16 @@ describe('an access token', () => {
 
     expect(tokens.scope).toBe(ALL)
     expect(onlyCall(worker.seen).context.principal).toMatchObject({
-      scopes: ['content:read', 'content:write', 'review:read', 'review:comment'],
+      scopes: [
+        'content:read',
+        'content:write',
+        'review:read',
+        'review:comment',
+        'entries:write',
+        'changesets:write',
+        'menus:manage',
+        'media:write',
+      ],
     })
   })
 

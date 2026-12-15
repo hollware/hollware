@@ -14,22 +14,26 @@ import {
 } from './support.ts'
 
 const REQUIRED = [
-  ['approve_review', 'content:publish'],
-  ['create_draft', 'content:write'],
-  ['describe_site', 'content:read'],
-  ['get_entry', 'content:read'],
-  ['get_review', 'review:read'],
-  ['get_translations', 'content:read'],
-  ['list_entries', 'content:read'],
-  ['list_reviews', 'review:read'],
-  ['publish', 'content:write'],
-  ['request_changes', 'content:publish'],
-  ['unpublish', 'content:publish'],
-  ['update_draft', 'content:write'],
-  ['update_fields', 'content:write'],
-  ['update_section', 'content:write'],
-  ['validate', 'content:read'],
+  ['approve_review', 'content:publish', null],
+  ['create_draft', 'entries:write', 'content:write'],
+  ['describe_site', 'content:read', null],
+  ['get_entry', 'content:read', null],
+  ['get_review', 'review:read', 'content:read'],
+  ['get_translations', 'content:read', null],
+  ['list_entries', 'content:read', null],
+  ['list_reviews', 'review:read', 'content:read'],
+  ['publish', 'entries:write', 'content:write'],
+  ['request_changes', 'content:publish', null],
+  ['unpublish', 'content:publish', null],
+  ['update_draft', 'entries:write', 'content:write'],
+  ['update_fields', 'entries:write', 'content:write'],
+  ['update_section', 'entries:write', 'content:write'],
+  ['validate', 'content:read', null],
 ] as const
+
+const BROAD = REQUIRED.flatMap(([tool, , broad]) =>
+  broad === null ? [] : [[tool, broad] as const],
+)
 
 const ERAS = ['modern', 'legacy'] as const
 
@@ -37,9 +41,11 @@ describe('the scopes of a tool', () => {
   for (const era of ERAS) {
     it.each(REQUIRED)(
       `refuse %s to a principal without %s with 403 and the challenge (${era})`,
-      async (tool, scope) => {
+      async (tool, scope, broad) => {
         const { endpoint, seen } = endpointWith()
-        const principal = tokenPrincipal(ALL_SCOPES.filter((granted) => granted !== scope))
+        const principal = tokenPrincipal(
+          ALL_SCOPES.filter((granted) => granted !== scope && granted !== broad),
+        )
 
         const answer = await callRaw(endpoint, era, tool, INPUTS[tool], {
           call: makeCall({ principal }),
@@ -72,10 +78,24 @@ describe('the scopes of a tool', () => {
         expect(seen.map((call) => call.tool)).toEqual([tool])
       },
     )
+
+    it.each(BROAD)(
+      `serve %s to a principal of a token made before its fine scope, with %s alone (${era})`,
+      async (tool, broad) => {
+        const { endpoint, seen } = endpointWith()
+
+        const answer = await callRaw(endpoint, era, tool, INPUTS[tool], {
+          call: makeCall({ principal: tokenPrincipal([broad]) }),
+        })
+
+        expect(answer.status).toBe(200)
+        expect(seen.map((call) => call.tool)).toEqual([tool])
+      },
+    )
   }
 
   it.each(ERAS)(
-    'refuse create_draft to a content:read principal with 403 naming content:write, and no handler runs (%s)',
+    'refuse create_draft to a content:read principal with 403 naming entries:write, and no handler runs (%s)',
     async (era) => {
       const { endpoint, seen, logs } = endpointWith()
       const principal = tokenPrincipal(['content:read'])
@@ -86,7 +106,7 @@ describe('the scopes of a tool', () => {
 
       expect(answer.status).toBe(403)
       expect(answer.headers.get('www-authenticate')).toBe(
-        'Bearer error="insufficient_scope", error_description="create_draft requires: content:write", scope="content:write"',
+        'Bearer error="insufficient_scope", error_description="create_draft requires: entries:write", scope="entries:write"',
       )
       expect(seen).toEqual([])
       expect(logs).toHaveLength(1)
@@ -113,7 +133,7 @@ describe('the scopes of a tool', () => {
 
     await expect(
       client.callTool({ name: 'create_draft', arguments: INPUTS.create_draft }),
-    ).rejects.toThrow('Insufficient scope: required "content:write"')
+    ).rejects.toThrow('Insufficient scope: required "entries:write"')
     expect(seen).toEqual([])
     await client.close()
   })

@@ -306,6 +306,7 @@ export {
 export {
   AGENT_DEFAULT_SCOPES,
   AGENT_SCOPE_CEILING,
+  IMPLIED,
   isScope,
   SCOPES,
   withImplied,

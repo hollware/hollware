@@ -108,7 +108,7 @@ describe('AC-0.1-6: who may reach the MCP endpoint', () => {
 
     expect([write.status, write.headers.get('www-authenticate')]).toEqual([
       403,
-      `Bearer error="insufficient_scope", error_description="create_draft requires: content:write", scope="content:write", resource_metadata="${HOLLWARE_URL}/.well-known/oauth-protected-resource/mcp"`,
+      `Bearer error="insufficient_scope", error_description="create_draft requires: entries:write", scope="entries:write", resource_metadata="${HOLLWARE_URL}/.well-known/oauth-protected-resource/mcp"`,
     ])
     expect(read.status).toBe(200)
   })

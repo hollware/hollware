@@ -174,12 +174,19 @@ export function escapeHtml(value: string): string {
 
 const SCOPE_WORDS: Readonly<Record<string, string>> = {
   'content:read': 'Read the content, drafts included',
-  'content:write': 'Write drafts',
+  'content:write': 'Write drafts, changesets, menus and media',
   'content:publish': 'Publish and unpublish',
   'schema:admin': 'Change the site settings and its people',
   'site:owner': 'Delete the site, read its backups and name its owners',
   'review:read': 'Read the reviews',
   'review:comment': 'Comment on reviews',
+  'entries:write': 'Write entries',
+  'changesets:write': 'Write changesets',
+  'menus:manage': 'Change the menus',
+  'media:write': 'Upload and edit media',
+  'versions:manage': 'Manage content versions',
+  'analytics:manage': 'Connect and read analytics',
+  'webhooks:manage': 'Make webhook secrets',
 }
 
 export interface ConsentView {
