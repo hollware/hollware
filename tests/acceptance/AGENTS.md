@@ -63,3 +63,7 @@ Menus run on the site of 2.0 (`tests/acceptance/v2.2/menus.test.ts`): a menu is 
 - AC-2.2-10: a ChangeSet holds at most 1,000 entries, a site keeps 200 ChangeSets open, 50 agents and 100 active grants, and a member 50 personal tokens; one more answers `limit_reached`, while a site over a limit keeps changing what it has (`tests/acceptance/v2.2/limits.test.ts`).
 - AC-2.2-11: a person issues a grant to an agent in the admin, never over MCP; it writes only the entries of its collections and paths, in ChangeSets of its agent, as `insufficient_scope` otherwise, within a budget it answers `over_budget` past, until it expires or is revoked; each receipt names it, on behalf of that person (`tests/acceptance/v2.2/grants.test.ts`).
 - AC-2.2-12: a menu a ChangeSet saves twice stays fresh and goes live, a ChangeSet that deletes it over that change is stale and answers conflict at its review, and a rollback brings the menu back at a revision it never had.
+- AC-2.2-20: a recipe and a collection's layout set in a ChangeSet lay out no entry until it goes live, then each entry over RPC and HTTP (`tests/acceptance/v2.2/recipes.test.ts`).
+- AC-2.2-21: a recipe changed first by another ChangeSet is stale, its review answers conflict, and a rollback lays out with the recipe as it was.
+- AC-2.2-22: deleting a recipe a layout names is blocked, a script as a link is refused, and a preview leaves out a link whose field is unsafe.
+- AC-2.2-23: a token of `layouts:manage` alone sets a recipe and is refused every write but those of recipes and layouts.

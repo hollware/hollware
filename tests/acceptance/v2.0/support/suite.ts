@@ -648,6 +648,24 @@ export function changesetSuite(): void {
         )[0],
         (await call('delete_menu', { changeset: own, name: 'author', revision: 1 }))[0],
         (
+          await call('set_recipe', {
+            changeset: own,
+            name: 'author',
+            revision: 0,
+            nodes: [{ depth: 0, kind: 'stack' }],
+          })
+        )[0],
+        (
+          await call('set_layout', {
+            changeset: own,
+            collection: 'blog',
+            revision: 0,
+            default: 'author',
+            field: null,
+          })
+        )[0],
+        (await call('delete_recipe', { changeset: own, name: 'author', revision: 1 }))[0],
+        (
           await call('revoke_grant', {
             id: 'agt_01JZ0000000000000000000000',
             idempotencyKey: 'an-author-revokes',
@@ -690,6 +708,9 @@ export function changesetSuite(): void {
         'not_found',
         'recorded',
         'recorded',
+        'recorded',
+        'recorded',
+        'blocked',
         'not_found',
         'abandoned',
       ])
