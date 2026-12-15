@@ -93,11 +93,11 @@ describe('AC-2.2-7: a translation records its source, and is behind only what it
     const written = await site.agent.call('compare_translation', { id: translation })
     const beforeItsSource = await outdated()
 
-    const brought = await save('edge-caching-basics', 'en', (markdown) => markdown, {
-      translatedFrom: { locale: 'es' },
-    })
-    const draftOnly = await outdated()
-    await publish(brought)
+    await publish(
+      await save('edge-caching-basics', 'en', (markdown) => markdown, {
+        translatedFrom: { locale: 'es' },
+      }),
+    )
     const caughtUp = [await outdated(), await compared()]
 
     const drafted = await save('cache-en-el-borde', 'es', (markdown) =>
@@ -108,10 +108,18 @@ describe('AC-2.2-7: a translation records its source, and is behind only what it
     await publish(drafted)
     const behind = [await outdated(), await compared()]
 
+    const refreshed = await save(
+      'edge-caching-basics',
+      'en',
+      (markdown) => markdown.replace('## How it works', '## How it works today'),
+      { translatedFrom: { locale: 'es' } },
+    )
+    const refreshedInDraft = await outdated()
+    await publish(refreshed)
+
     expect(field(written.output, 'source', 'locale')).toBe('es')
     expect(field(written.output, 'source', 'from')).toBeNull()
     expect(beforeItsSource).toEqual([false, false])
-    expect(draftOnly).toEqual([false, true])
     expect(caughtUp).toEqual([
       [false, false],
       [true, [], []],
@@ -125,6 +133,8 @@ describe('AC-2.2-7: a translation records its source, and is behind only what it
       [true, true],
       [false, ['changed Cómo funciona hoy'], []],
     ])
+    expect(refreshedInDraft).toEqual([false, true])
+    expect(await outdated()).toEqual([false, false])
   })
 
   it('lists with each entry of a ChangeSet the translations it would leave behind, until the ChangeSet brings them up to date', async () => {
@@ -164,6 +174,6 @@ describe('AC-2.2-7: a translation records its source, and is behind only what it
       [source]: [{ entryId: translation, locale: 'en', outdated: false }],
       [translation]: [],
     })
-    expect(await outdated()).toEqual([true, true])
+    expect(await outdated()).toEqual([false, false])
   })
 })
