@@ -774,6 +774,78 @@ describe('update_asset', () => {
   })
 })
 
+describe('images-have-alt in a locale other than the default', () => {
+  it('asks to acknowledge an image with no alt of its own and none in the locale, and not once it has one', async () => {
+    const world = await newWorld(env.DB, 'alt-in-locale')
+    const media = mediaWith(null)
+    const id =
+      (
+        await uploadAsset(
+          { filename: 'a.png', alt: 'Un cuadrado', data: base64(new Uint8Array([...PNG, 64])) },
+          withMedia(world.context(), media),
+        )
+      ).asset?.id ?? ''
+    const writer = agent(withMedia(world.context(), media))
+    const write = async (
+      locale: string,
+      slug: string,
+      group: string,
+      body: string,
+      hero: string | null,
+    ) => {
+      const created = await writer.createDraft({
+        collection: 'blog',
+        locale,
+        slug,
+        markdown: blogPost(
+          { title: slug, date: '2026-10-01', tags: '[a]', translationGroup: group, hero },
+          body,
+        ),
+      })
+      if (created.entry === undefined) throw new Error(JSON.stringify(created))
+      return created.entry
+    }
+    const pairOf = async (en: string, body: string, hero: string | null = null) => ({
+      english: await write('en', en, en, body, hero),
+      spanish: await write('es', `${en}-es`, en, body, hero),
+    })
+    const bare = await pairOf('square', `\n![](asset:${id})\n`)
+    const owned = await pairOf(
+      'own-alt',
+      `\n![A square](asset:${id})\n`,
+      `\n  src: asset:${id}\n  alt: A square`,
+    )
+
+    const spanish = await writer.publish({ id: bare.spanish.id, version: bare.spanish.version })
+    const asked = await writer.publish({ id: bare.english.id, version: bare.english.version })
+    const own = await writer.publish({
+      id: owned.english.id,
+      version: owned.english.version,
+      group: [{ id: owned.spanish.id, version: owned.spanish.version }],
+    })
+    await updateAsset({ id, locale: 'en', alt: 'A square' }, withMedia(world.context(), media))
+    const localized = await writer.publish({ id: bare.english.id, version: bare.english.version })
+
+    expect(spanish.outcome).toBe('published')
+    expect(asked.outcome).toBe('needs_acknowledgement')
+    expect(
+      asked.verdict?.warnings.filter((warning) => warning.contract === 'images-have-alt'),
+    ).toEqual([
+      {
+        contract: 'images-have-alt',
+        severity: 'warning',
+        path: '/body',
+        line: 10,
+        message: `The image ${id} has no alt of its own here, and none in en: readers in en get the alt of another locale.`,
+        fix: 'Give the image its own alt here, or set the alt in en with update_asset { id, locale, alt }.',
+        code: 'images-have-alt.locale',
+        params: { asset: id, locale: 'en' },
+      },
+    ])
+    expect([own.outcome, localized.outcome]).toEqual(['published', 'published'])
+  })
+})
+
 describe('asset references in reads', () => {
   it('a read of the published site sees URLs; an agent over MCP sees what it wrote', async () => {
     const world = await newWorld(env.DB, 'pictures')

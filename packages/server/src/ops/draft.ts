@@ -1,4 +1,5 @@
 import {
+  assetAltViolations,
   assetReferencesOf,
   collectionSchemaVersion,
   fieldHashes,
@@ -18,7 +19,7 @@ import {
   type Verdict,
   type Violation,
 } from '@hollware/core'
-import type { Actor, NewRevision, StoredSection } from '../ports.ts'
+import type { Actor, AssetRow, NewRevision, StoredSection } from '../ports.ts'
 import type { OperationContext } from './types.ts'
 
 function optionsFor(site: ResolvedSite, collection: ResolvedCollection): ProcessMarkdownOptions {
@@ -90,8 +91,22 @@ export async function judge(
     entries,
   })
   const parent = phase === 'publish' ? await unpublishedAncestor(collection, target, entries) : null
+  const assets = await assetsNamed(context, markdown)
+  const imagesHaveAlt = collection.contracts.find(
+    (contract) => contract.rule?.name === 'images-have-alt',
+  )
+  const unlocalized =
+    imagesHaveAlt === undefined || !(imagesHaveAlt.phases ?? ['write', 'publish']).includes(phase)
+      ? []
+      : assetAltViolations({
+          markdown,
+          locale: target.locale,
+          defaultLocale: context.site.defaultLocale,
+          contract: imagesHaveAlt.id,
+          assets: assets.rows,
+        })
   const found = [
-    ...(await missingAssets(context, markdown)),
+    ...assets.missing,
     ...(parent === null
       ? []
       : [
@@ -101,25 +116,36 @@ export async function judge(
           }),
         ]),
   ]
-  if (found.length === 0) return verdict
-  return { ...verdict, ok: false, errors: [...verdict.errors, ...found] }
+  if (found.length === 0 && unlocalized.length === 0) return verdict
+  return {
+    ...verdict,
+    ok: verdict.ok && found.length === 0,
+    errors: [...verdict.errors, ...found],
+    warnings: [...verdict.warnings, ...unlocalized],
+  }
 }
 
-async function missingAssets(
+async function assetsNamed(
   context: OperationContext,
   markdown: ProcessedMarkdown,
-): Promise<Violation[]> {
+): Promise<{ readonly missing: Violation[]; readonly rows: ReadonlyMap<string, AssetRow> }> {
   const media = context.media ?? null
   const references = media === null ? [] : assetReferencesOf(markdown)
-  if (media === null || references.length === 0) return []
-  const rows = await media.catalog.byIds(
-    context.site.key,
-    references.map((reference) => reference.id),
+  if (media === null || references.length === 0) return { missing: [], rows: new Map() }
+  const rows = new Map(
+    (
+      await media.catalog.byIds(
+        context.site.key,
+        references.map((reference) => reference.id),
+      )
+    ).map((row) => [row.id, row]),
   )
-  const known = new Set(rows.map((row) => row.id))
-  return references
-    .filter((reference) => !known.has(reference.id))
-    .map((reference) => missingAssetViolation(reference))
+  return {
+    missing: references
+      .filter((reference) => !rows.has(reference.id))
+      .map((reference) => missingAssetViolation(reference)),
+    rows,
+  }
 }
 
 type Frontmatter = Readonly<Record<string, unknown>>

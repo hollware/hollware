@@ -4,7 +4,14 @@ export {
   REFUSAL_CONTRACT_IDS,
   type BuiltInContractId,
 } from './builtin.ts'
-export { assetReferencesOf, missingAssetViolation, type AssetReference } from './assets.ts'
+export {
+  assetAltViolations,
+  assetReferencesOf,
+  missingAssetViolation,
+  type AssetAltCheck,
+  type AssetAlts,
+  type AssetReference,
+} from './assets.ts'
 export { CATALOG, catalogRule, describeCatalog, type CatalogRule } from './catalog.ts'
 export { describeContract, type ContractDescription } from './description.ts'
 export { canonicalJson } from './hash.ts'
