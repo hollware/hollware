@@ -16,14 +16,12 @@ import { askToAcknowledge, replyTo, warningsOf, withAcknowledged } from './ackno
 import { INSTRUCTIONS } from './instructions.ts'
 import { canElicitForm, declaredClient } from './envelope.ts'
 import { describeError, internalError, timeoutError } from './errors.ts'
-import { answerResult, errorResult, readAnswer, type Answer } from './result.ts'
+import { answerOf, answerResult, errorResult, readAnswer, type Answer } from './result.ts'
 import { scopeChallenge } from './scopes.ts'
-import { within } from './timeout.ts'
 import { createToolTable, listedTool, toolsFor } from './tools.ts'
-import { operationLine } from '../audit/operations.ts'
+import { cross, refusalLine } from '../boundary.ts'
 import type { McpCall, McpEndpoint, McpEndpointOptions, McpLogEntry } from './types.ts'
 import { REFRESH_CONTENT, refreshContentText } from './prompts.ts'
-import { invoke } from '../ops/invoke.ts'
 import { declaredRun, RUN_META } from '../ops/declared-run.ts'
 
 const TOOLS_LIST_CACHE_HINT = { ttlMs: 300_000, cacheScope: 'public' } as const
@@ -87,7 +85,6 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
       client: declaredClient(envelope),
     }
     let outcome: string | null = null
-    let answered: unknown = null
     let isError = false
     let failure: HollwareError | null = null
     let result: CallToolResult | InputRequiredResult
@@ -95,22 +92,29 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
     const record = (answer: Answer): Answer => {
       outcome = answer.outcome
       isError = answer.isError
-      answered = answer.output
       return answer
     }
 
     const perform = async (operationInput: unknown): Promise<Answer> => {
       const limit = OPEN_WORLD.has(spec.name) ? openWorldTimeoutMs : timeoutMs
       const meta: unknown = mcp.mcpReq._meta
-      const run = declaredRun('_meta', (field) =>
-        typeof meta === 'object' && meta !== null ? Reflect.get(meta, RUN_META[field]) : undefined,
+      const value = await cross(
+        {
+          handlers: options.handlers,
+          audit: call.audit === undefined ? null : call.audit.log(context.client),
+          declared: () =>
+            declaredRun('_meta', (field) =>
+              typeof meta === 'object' && meta !== null
+                ? Reflect.get(meta, RUN_META[field])
+                : undefined,
+            ),
+          deadline: { ms: limit, error: () => timeoutError(spec, limit) },
+        },
+        spec,
+        operationInput,
+        context,
       )
-      const value = await within(
-        invoke(options.handlers, spec, operationInput, { ...context, run }),
-        limit,
-        () => timeoutError(spec, limit),
-      )
-      return record(readAnswer(spec, value))
+      return record(answerOf(spec, value))
     }
 
     const performPublish = async (): Promise<CallToolResult | InputRequiredResult> => {
@@ -138,16 +142,6 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
       failure = error instanceof HollwareError ? error : internalError(call.requestId, error)
       isError = true
       result = errorResult(failure)
-    }
-
-    const line = operationLine(
-      spec,
-      input,
-      context.site.key,
-      failure === null ? { output: answered } : { errorCode: failure.code },
-    )
-    if (line !== null && call.audit !== undefined) {
-      await call.audit.log(context.client).write(context.site, line)
     }
 
     emit({
@@ -194,9 +188,7 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
               durationMs: 0,
               detail: null,
             })
-            const line = operationLine(tool.spec, null, call.context.site.key, {
-              errorCode: 'insufficient_scope',
-            })
+            const line = refusalLine(tool.spec, call.context.site.key)
             if (line !== null && call.audit !== undefined) {
               call.audit.defer(call.audit.log(null).write(call.context.site, line))
             }

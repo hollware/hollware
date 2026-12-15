@@ -8,6 +8,14 @@ export interface Answer {
   readonly isError: boolean
 }
 
+export function answerOf(spec: Operation, output: Record<string, unknown>): Answer {
+  const outcome = String(output['outcome'])
+  const isError = Object.entries(spec.outcomes).some(
+    ([name, info]) => name === outcome && info.isError,
+  )
+  return { output, outcome, isError }
+}
+
 export function readAnswer(spec: Operation, value: unknown): Answer {
   const parsed = spec.output.safeParse(value)
   if (!parsed.success) {
@@ -16,11 +24,7 @@ export function readAnswer(spec: Operation, value: unknown): Answer {
       `${spec.name} answered something that is not an output of its spec: ${issues.join('; ')}`,
     )
   }
-  const { outcome } = parsed.data
-  const isError = Object.entries(spec.outcomes).some(
-    ([name, info]) => name === outcome && info.isError,
-  )
-  return { output: parsed.data, outcome, isError }
+  return answerOf(spec, parsed.data)
 }
 
 const encoder = new TextEncoder()

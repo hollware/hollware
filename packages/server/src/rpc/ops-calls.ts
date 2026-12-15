@@ -4,19 +4,16 @@ import {
   isPersonalToken,
   OPERATIONS,
   type ResolvedSite,
-  type Scope,
 } from '@hollware/core'
 import { actorOf, createAuditLog, type AuditLogEntry } from '../audit/log.ts'
-import { operationLine } from '../audit/operations.ts'
 import { readBearerToken, unauthorized } from '../auth/index.ts'
-import { missingScopes } from '../auth/scopes.ts'
 import { checkPersonalToken, type TokenPrincipal } from '../auth/token.ts'
 import { operationContext, type OperationContextDeps } from '../http/operation-context.ts'
 import type { AuthRefusedLog, EnqueueFailedLog } from '../http/types.ts'
 import type { HollwareEnv } from '../index.ts'
 import { describeError } from '../mcp/errors.ts'
 import type { AuditLogFor, McpEndpoint } from '../mcp/types.ts'
-import { invoke } from '../ops/invoke.ts'
+import { cross } from '../boundary.ts'
 import { declaredRun } from '../ops/declared-run.ts'
 import type { Handlers, OperationContext } from '../ops/types.ts'
 import { forCaller, type RpcLogEntry } from './methods.ts'
@@ -131,49 +128,30 @@ export function opsCalls(deps: OpsDeps): OpsCalls {
     }
     const site = siteOf(principal)
     const audit = auditOf(env, principal, requestId)(CLIENT)
-    const scopes: readonly Scope[] = spec.scopes
-    const missing = missingScopes(principal, scopes)
-    if (missing.length > 0) {
-      const line = operationLine(spec, null, site.key, { errorCode: 'insufficient_scope' })
-      if (line !== null) await audit.write(site, line)
-      throw new HollwareError(
-        'insufficient_scope',
-        `The token lacks a scope this operation requires. Missing: ${missing.join(', ')}.`,
-        "Pass a token that carries every missing scope: create one with `hollware token create`. A token only gets the scopes its user's role allows.",
-      )
-    }
-    const parsed = spec.input.safeParse(input ?? {})
-    if (!parsed.success) {
-      const issues = parsed.error.issues.map(
-        (issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`,
-      )
-      throw new HollwareError(
-        'invalid_input',
-        `The input of ${spec.name} is not valid: ${issues.join('; ')}`,
-        'Send the input of the operation as its input schema describes it.',
-      )
-    }
-    const run = declaredRun('the options', (field) =>
-      typeof options === 'object' && options !== null ? Reflect.get(options, field) : undefined,
-    )
     const context: OperationContext = {
       ...operationContext(deps, env, ctx, site, requestId),
       principal,
       view: 'head',
       client: CLIENT,
       requestId,
-      ...(run === undefined ? {} : { run }),
-    }
-    const audited = async (result: { output: unknown } | { errorCode: string }) => {
-      const line = operationLine(spec, parsed.data, site.key, result)
-      if (line !== null) await audit.write(site, line)
     }
     try {
-      const output = spec.output.parse(await invoke(deps.handlers, spec, parsed.data, context))
-      await audited({ output })
-      return output
+      return await cross(
+        {
+          handlers: deps.handlers,
+          audit,
+          declared: () =>
+            declaredRun('the options', (field) =>
+              typeof options === 'object' && options !== null
+                ? Reflect.get(options, field)
+                : undefined,
+            ),
+        },
+        spec,
+        input,
+        context,
+      )
     } catch (error) {
-      await audited({ errorCode: error instanceof HollwareError ? error.code : 'internal' })
       throw forCaller(deps, requestId, method, error)
     }
   }
