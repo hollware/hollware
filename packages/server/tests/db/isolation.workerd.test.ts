@@ -1,3 +1,4 @@
+import { newId } from '@hollware/core'
 import { describe, expect, it } from 'vitest'
 
 import type { Actor } from '../../src/ports.ts'
@@ -413,6 +414,37 @@ describe.each(['home', 'stranger'] as const)(
       expect(rows.map((row) => [row.entry, row.target.entry.id])).toEqual([
         [mine.english.id, mine.spanish.id],
       ])
+    })
+
+    it('lists the uses of an asset of its own site among its own revisions, and no asset of the other site', async () => {
+      const { caller, other, mine, theirs, store } = await seedPair(callerIs)
+      const asset = `ast_${crypto.randomUUID().replaceAll('-', '').slice(0, 26)}`
+      const use = (site: string, revision: string) =>
+        content
+          .prepare(
+            `INSERT INTO revision_assets (id, site_id, revision_id, asset_id, source, json_path, node,
+              kind, alt, created_at, updated_at)
+              VALUES (?1, ?2, ?3, ?4, 'frontmatter', '$.cover', NULL, 'field', NULL, ?5, ?5)`,
+          )
+          .bind(newId('ras'), site, revision, asset, NOW)
+      await content.batch([
+        content
+          .prepare(
+            `INSERT INTO assets (id, site_id, sha256, format, bytes, original_format, original_bytes,
+              alt, filename, created_by, created_at, updated_at)
+              VALUES (?1, ?2, ?5, 'image/webp', 1, 'image/png', 1, 'A cover', 'cover.png', ?3, ?4, ?4)`,
+          )
+          .bind(asset, caller.site, caller.userId, NOW, '0'.repeat(64)),
+        use(caller.site, mine.english.revisionId),
+        use(other.site, theirs.english.revisionId),
+      ])
+      const query = { assetId: asset, locale: null, limit: 10, after: null, withoutOwnAlt: false }
+
+      const found = await store.assetUsages(caller.site, query)
+
+      expect(found?.usages.map((usage) => usage.entry.id)).toEqual([mine.english.id])
+      expect(found?.counts).toEqual({ published: 1, draft: 0, changeset: 0 })
+      expect(await store.assetUsages(other.site, query)).toBeNull()
     })
 
     it('answers taken by an entry of its own site when a revision asks for a translation both sites have', async () => {

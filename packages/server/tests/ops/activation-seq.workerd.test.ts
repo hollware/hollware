@@ -119,7 +119,7 @@ describe('the activation of what a site publishes', () => {
 })
 
 describe('the activation of the assets and translations a site publishes', () => {
-  it('rises when an asset is uploaded or its alt changes, and when an entry publishes another translation group, not when its draft names it', async () => {
+  it('rises when an asset is uploaded or its alt changes, in any locale, and when an entry publishes another translation group, not when its draft names it', async () => {
     const world = await newWorld(env.DB, 'activation-seq-blog')
     const media: Media = {
       files: r2Files(env.MEDIA),
@@ -152,6 +152,11 @@ describe('the activation of the assets and translations a site publishes', () =>
       },
     )
     const afterAlt = await seq()
+    await updateAsset(
+      { id: uploaded.asset?.id ?? '', locale: 'en', alt: 'The policy, in English' },
+      { ...world.context(), media },
+    )
+    const afterLocaleAlt = await seq()
     const saved = await world.agent.updateDraft({
       id: post.id,
       version: post.version,
@@ -171,6 +176,8 @@ describe('the activation of the assets and translations a site publishes', () =>
     })
     const republished = await seq()
 
-    expect([published, afterUpload, afterAlt, regrouped, republished]).toEqual([2, 3, 4, 4, 6])
+    expect([published, afterUpload, afterAlt, afterLocaleAlt, regrouped, republished]).toEqual([
+      2, 3, 4, 5, 5, 7,
+    ])
   })
 })

@@ -607,6 +607,21 @@ export function changesetSuite(): void {
       outcomes.push(
         uploaded,
         (await call('update_asset', { id: field(asset, 'asset', 'id'), alt: 'Other notes' }))[0],
+      )
+      const [requested, ready] = await call('request_upload', {
+        idempotencyKey: 'an-author-requests',
+        filename: 'later.pdf',
+        alt: 'Later',
+        bytes: 64,
+      })
+      outcomes.push(
+        requested,
+        (
+          await call('complete_upload', {
+            idempotencyKey: 'an-author-completes',
+            id: field(ready, 'upload', 'id'),
+          })
+        )[0],
         (await call('rebase_changeset', { id: own }))[0],
         (
           await call('resolve_item', {
@@ -653,6 +668,8 @@ export function changesetSuite(): void {
         'invalid_input',
         'created',
         'insufficient_scope',
+        'ready',
+        'refused',
         'unchanged',
         'not_found',
         'recorded',

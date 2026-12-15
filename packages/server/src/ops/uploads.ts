@@ -3,6 +3,7 @@ import type { Media, UploadRow } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import {
   adoptUpload,
+  assetView,
   CUT_SHORT,
   isCutShort,
   NO_BUCKET,
@@ -13,7 +14,7 @@ import {
   type Streamed,
   type UploadOutput,
 } from './assets.ts'
-import type { OperationContext } from './types.ts'
+import type { OperationContext, OperationHandler } from './types.ts'
 
 export interface StartedUpload {
   readonly outcome: 'started'
@@ -74,9 +75,24 @@ async function ownUpload(
   return upload.expiresAt > context.clock.now().toISOString() ? upload : null
 }
 
+interface UploadTerms {
+  readonly partBytes: number
+  readonly minutes: number
+  readonly tokenHash: string | null
+  readonly sha256: string | null
+}
+
+const IN_PARTS: UploadTerms = {
+  partBytes: MULTIPART_PART_BYTES,
+  minutes: UPLOAD_HOURS * 60,
+  tokenHash: null,
+  sha256: null,
+}
+
 export async function startUpload(
   input: Described & { readonly bytes: number },
   context: OperationContext,
+  terms: UploadTerms = IN_PARTS,
 ): Promise<StartedUpload | Refused | Unavailable> {
   const media = context.media ?? null
   if (media === null) return { outcome: 'unavailable', problem: NO_BUCKET }
@@ -94,11 +110,14 @@ export async function startUpload(
     filename: input.filename,
     alt: input.alt,
     bytes: input.bytes,
-    partBytes: MULTIPART_PART_BYTES,
+    partBytes: terms.partBytes,
     createdBy: actorOf(context).userId,
-    expiresAt: new Date(now.getTime() + UPLOAD_HOURS * 3_600_000).toISOString(),
+    expiresAt: new Date(now.getTime() + terms.minutes * 60_000).toISOString(),
     claimedAt: null,
     createdAt: now.toISOString(),
+    tokenHash: terms.tokenHash,
+    sha256: terms.sha256,
+    etags: {},
   }
   if (!(await media.uploads.insert(upload, MAX_OPEN_UPLOADS))) {
     await media.files.abortParts(key, multipartId)
@@ -182,6 +201,15 @@ export async function finishUpload(
       400,
     )
   }
+  return completeParts(media, context, upload, parts)
+}
+
+async function completeParts(
+  media: Media,
+  context: OperationContext,
+  upload: UploadRow,
+  parts: readonly { readonly part: number; readonly etag: string }[],
+): Promise<UploadOutput | Refused> {
   if (!(await media.uploads.claim(upload.site, upload.id, context.clock.now().toISOString()))) {
     return BUSY
   }
@@ -192,11 +220,164 @@ export async function finishUpload(
     throw error
   }
   try {
+    if (upload.sha256 !== null && (await media.files.sha256(upload.key)) !== upload.sha256) {
+      return refused(
+        `The file is not the one request_upload was given: its SHA-256 is not ${upload.sha256}. Nothing was kept.`,
+        'Upload the file again with request_upload, with the sha256 of the file you send.',
+        400,
+      )
+    }
     return await adoptUpload(media, context, upload, upload.key, upload.bytes)
   } finally {
     await media.files.delete(upload.key)
     await media.uploads.delete(upload.site, upload.id)
   }
+}
+
+export const URL_PART_BYTES = 10 * 1024 * 1024
+
+export const URL_MINUTES = 60
+
+const hex = (bytes: ArrayBuffer | Uint8Array) =>
+  Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('')
+
+const sha256Hex = async (text: string) =>
+  hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+
+const tokenOf = () =>
+  btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '')
+
+async function tokenMatches(token: string, tokenHash: string): Promise<boolean> {
+  const given = new TextEncoder().encode(await sha256Hex(token))
+  const kept = new TextEncoder().encode(tokenHash)
+  return given.length === kept.length && crypto.subtle.timingSafeEqual(given, kept)
+}
+
+const isPast = (upload: UploadRow, now: Date) => now.toISOString() > upload.expiresAt
+
+const EXPIRED = refused(
+  `The upload expired: its URLs take parts for ${URL_MINUTES} minutes.`,
+  'Start it again with request_upload.',
+  410,
+)
+
+const partsListOf = (upload: UploadRow) =>
+  Array.from({ length: partsOf(upload.bytes, upload.partBytes) }, (_, index) => ({
+    part: index + 1,
+    bytes: lengthOfPart(upload, index + 1),
+  }))
+
+export const requestUpload: OperationHandler<'request_upload'> = async (input, context) => {
+  const media = context.media ?? null
+  if (media === null) return { outcome: 'unavailable', problem: NO_BUCKET }
+  if (input.sha256 !== undefined) {
+    const existing = await media.catalog.bySha256(context.site.key, input.sha256)
+    if (existing !== null) return { outcome: 'exists', asset: assetView(existing, media) }
+  }
+  const token = tokenOf()
+  const started = await startUpload(input, context, {
+    partBytes: URL_PART_BYTES,
+    minutes: URL_MINUTES,
+    tokenHash: await sha256Hex(token),
+    sha256: input.sha256 ?? null,
+  })
+  if (started.outcome !== 'started') return started
+  const upload = await media.uploads.byId(context.site.key, started.upload.id)
+  if (upload === null) throw new Error(`No upload ${started.upload.id} after it was started`)
+  const base = new URL(`../uploads/${context.site.key}/${upload.id}/`, media.baseUrl)
+  const parts = partsListOf(upload)
+  return {
+    outcome: 'ready',
+    upload: { id: upload.id, parts, expiresAt: upload.expiresAt },
+    urls: parts.map(({ part }) => `${base.href}${part}?token=${token}`),
+  }
+}
+
+export async function putPartByToken(
+  media: Media,
+  now: Date,
+  address: { readonly site: string; readonly id: string; readonly part: number },
+  token: string,
+  streamed: Streamed,
+): Promise<UploadedPart | Refused> {
+  const upload = await media.uploads.byId(address.site, address.id)
+  if (
+    upload === null ||
+    upload.tokenHash === null ||
+    !(await tokenMatches(token, upload.tokenHash))
+  ) {
+    await streamed.body.cancel()
+    return NO_UPLOAD
+  }
+  const refusal = isPast(upload, now)
+    ? EXPIRED
+    : upload.claimedAt !== null
+      ? BUSY
+      : wrongPart(upload, address.part, streamed.length)
+  if (refusal !== null) {
+    await streamed.body.cancel()
+    return refusal
+  }
+  try {
+    const etag = await media.files.putPart(
+      upload.key,
+      upload.multipartId,
+      address.part,
+      streamed.body,
+      streamed.length,
+    )
+    if (!(await media.uploads.recordEtag(upload.site, upload.id, address.part, etag))) return BUSY
+    return { outcome: 'uploaded', part: address.part, etag }
+  } catch (error) {
+    if (isCutShort(error)) return CUT_SHORT
+    throw error
+  }
+}
+
+function wrongPart(upload: UploadRow, part: number, length: number): Refused | null {
+  const parts = partsOf(upload.bytes, upload.partBytes)
+  if (!Number.isSafeInteger(part) || part < 1 || part > parts) {
+    return refused(
+      `Part ${part} is not one of this upload: it has parts 1 to ${parts}.`,
+      'PUT each part to the URL request_upload gave it.',
+      400,
+    )
+  }
+  const expected = lengthOfPart(upload, part)
+  if (length !== expected) {
+    return refused(
+      `Part ${part} is ${length} bytes, and this upload expects ${expected}.`,
+      'PUT each part with the bytes request_upload gave it, in order of the file.',
+      400,
+    )
+  }
+  return null
+}
+
+export const completeUpload: OperationHandler<'complete_upload'> = async (input, context) => {
+  const media = context.media ?? null
+  if (media === null) return { outcome: 'unavailable', problem: NO_BUCKET }
+  const upload = await media.uploads.byId(context.site.key, input.id)
+  if (upload === null || upload.tokenHash === null) return NO_UPLOAD
+  if (upload.createdBy !== actorOf(context).userId) return NO_UPLOAD
+  if (isPast(upload, context.clock.now())) return EXPIRED
+  if (upload.claimedAt !== null) return BUSY
+  const parts = partsListOf(upload).map(({ part }) => ({
+    part,
+    etag: Object.hasOwn(upload.etags, String(part)) ? (upload.etags[String(part)] ?? '') : '',
+  }))
+  const missing = parts.filter(({ etag }) => etag === '').map(({ part }) => part)
+  if (missing.length > 0) {
+    return refused(
+      `The upload is missing ${missing.length === 1 ? 'part' : 'parts'} ${missing.join(', ')} of ${parts.length}.`,
+      'PUT each missing part to its URL, then complete the upload again.',
+      400,
+    )
+  }
+  return completeParts(media, context, upload, parts)
 }
 
 export async function abortUpload(

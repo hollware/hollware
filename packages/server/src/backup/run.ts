@@ -60,6 +60,7 @@ export interface BackupAsset {
   readonly originalFormat: string
   readonly originalBytes: number
   readonly alt: string
+  readonly alts: Readonly<Record<string, string>>
   readonly filename: string
   readonly createdAt: string
 }
@@ -190,13 +191,22 @@ async function redirectsOf(
 async function assetsOf(db: D1Like, site: string): Promise<BackupAsset[]> {
   const { results } = await db
     .prepare(
-      `SELECT id, sha256, format, width, height, bytes, widths, original_format AS originalFormat,
-              original_bytes AS originalBytes, alt, filename, created_at AS createdAt
-         FROM assets WHERE site_id = ?1 ORDER BY created_at, id`,
+      `SELECT a.id, a.sha256, a.format, a.width, a.height, a.bytes, a.widths,
+              a.original_format AS originalFormat, a.original_bytes AS originalBytes, a.alt,
+              (SELECT json_group_object(l.locale, l.alt) FROM asset_alts AS l
+                WHERE l.site_id = a.site_id AND l.asset_id = a.id) AS alts,
+              a.filename, a.created_at AS createdAt
+         FROM assets AS a WHERE a.site_id = ?1 ORDER BY a.created_at, a.id`,
     )
     .bind(site)
-    .all<Omit<BackupAsset, 'widths'> & { readonly widths: string }>()
-  return results.map((asset) => ({ ...asset, widths: widthsOf(asset.widths) }))
+    .all<
+      Omit<BackupAsset, 'widths' | 'alts'> & { readonly widths: string; readonly alts: string }
+    >()
+  return results.map((asset) => ({
+    ...asset,
+    widths: widthsOf(asset.widths),
+    alts: JSON.parse(asset.alts) as Record<string, string>,
+  }))
 }
 
 async function changesetsOf(db: D1Like, site: string): Promise<BackupChangeset[]> {

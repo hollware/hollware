@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { seedSite } from './support/sites.ts'
 import { routed, siteSql } from './support/store.ts'
 
-const WATCHED = ['assets', 'entries', 'entry_embeddings', 'redirects']
+const WATCHED = ['asset_alts', 'assets', 'entries', 'entry_embeddings', 'redirects']
 
 async function contentVersion(site: string): Promise<number | null> {
   return routed(env.DB, site)
@@ -27,7 +27,7 @@ describe('the content version of a site', () => {
 
     expect(results).toEqual(
       WATCHED.flatMap((table) =>
-        (table === 'assets' ? ['insert', 'update'] : ['delete', 'insert', 'update']).map(
+        (table.startsWith('asset') ? ['insert', 'update'] : ['delete', 'insert', 'update']).map(
           (event) => ({ name: `${table}_content_version_${event}`, tbl_name: table }),
         ),
       ),
@@ -77,6 +77,14 @@ describe('the content version of a site', () => {
           .bind(site, userId, now, 'a'.repeat(64)),
         db.prepare("UPDATE assets SET updated_at = 'later' WHERE site_id = ?1").bind(site),
       ],
+      asset_alts: [
+        db
+          .prepare(
+            "INSERT INTO asset_alts (id, site_id, asset_id, locale, alt, created_at, updated_at) VALUES ('aal', ?1, 'ast', 'es', 'texto', ?2, ?2)",
+          )
+          .bind(site, now),
+        db.prepare("UPDATE asset_alts SET alt = 'otro' WHERE site_id = ?1").bind(site),
+      ],
       'entries ': [db.prepare('DELETE FROM entries WHERE id = ?1').bind(entry)],
     }
     const steps: string[] = []
@@ -100,6 +108,8 @@ describe('the content version of a site', () => {
       'entry_embeddings +1',
       'assets +1',
       'assets +1',
+      'asset_alts +1',
+      'asset_alts +1',
       'entries +1',
     ])
   })

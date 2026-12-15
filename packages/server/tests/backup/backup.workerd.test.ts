@@ -219,6 +219,13 @@ describe('a site rebuilt from its backup', () => {
         '2026-10-02T00:00:00.000Z',
       )
       .run()
+    await world.db
+      .prepare(
+        `INSERT INTO asset_alts (id, site_id, asset_id, locale, alt, created_at, updated_at)
+       VALUES ('aal_01JAB3XQ8ZK4M6N2P5R7S9T0VW', ?1, ?2, 'es', 'Un diagrama', ?3, ?3)`,
+      )
+      .bind(world.tenant.key, asset, '2026-10-03T00:00:00.000Z')
+      .run()
 
     const definition = { locales: ['en', 'es'], defaultLocale: 'en', collections: {} }
     await world.db
@@ -295,6 +302,7 @@ describe('a site rebuilt from its backup', () => {
         originalFormat: 'image/png',
         originalBytes: 2345,
         alt: 'A diagram',
+        alts: { es: 'Un diagrama' },
         filename: 'diagram.png',
         createdAt: '2026-10-02T00:00:00.000Z',
       },

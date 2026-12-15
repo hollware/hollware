@@ -1026,6 +1026,39 @@ const STRANGER: {
       await rowsOf('assets', pair.otherSite),
     ]).toEqual([1, 1])
   },
+  request_upload: async (pair) => {
+    const theirs = await theirAsset(pair)
+    const sha256 =
+      (await run(spec('get_asset'), { id: theirs }, pair.ports.other)).asset?.sha256 ?? ''
+
+    const answer = await run(
+      spec('request_upload'),
+      { filename: 'square.svg', alt: 'A square of my own', bytes: SVG.length, sha256 },
+      pair.ports.caller,
+    )
+
+    expect([answer.outcome, answer.asset]).toEqual(['ready', undefined])
+    expect([
+      await rowsOf('uploads', pair.callerSite),
+      await rowsOf('uploads', pair.otherSite),
+    ]).toEqual([1, 0])
+  },
+  complete_upload: async (pair) => {
+    const theirs = await run(
+      spec('request_upload'),
+      { filename: 'square.svg', alt: 'A black square', bytes: SVG.length },
+      pair.ports.other,
+    )
+
+    const answer = await run(
+      spec('complete_upload'),
+      { id: theirs.upload?.id ?? '' },
+      pair.ports.caller,
+    )
+
+    expect(answer.outcome).toBe('refused')
+    expect(await rowsOf('uploads', pair.otherSite)).toBe(1)
+  },
   get_asset: async (pair) => {
     const theirs = await theirAsset(pair)
 
@@ -1045,6 +1078,26 @@ const STRANGER: {
     expect(answer).toEqual({ outcome: 'not_found' })
     expect((await run(spec('get_asset'), { id: theirs }, pair.ports.other)).asset?.alt).toBe(
       'A black square',
+    )
+  },
+  list_asset_usages: async (pair) => {
+    const theirs = await theirAsset(pair)
+    await run(
+      spec('create_draft'),
+      {
+        collection: 'blog',
+        locale: 'es',
+        slug: 'con-un-cuadrado',
+        markdown: `---\ntitle: Con un cuadrado\n---\n\n![Un cuadrado](asset:${theirs})\n`,
+      },
+      pair.ports.other,
+    )
+
+    expect(await run(spec('list_asset_usages'), { id: theirs }, pair.ports.caller)).toEqual({
+      outcome: 'not_found',
+    })
+    expect((await run(spec('list_asset_usages'), { id: theirs }, pair.ports.other)).counts).toEqual(
+      { published: 0, draft: 1, changeset: 0 },
     )
   },
   list_assets: async (pair) => {

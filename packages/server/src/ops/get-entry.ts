@@ -1,4 +1,5 @@
 import {
+  altIn,
   HollwareError,
   referencedSlugs,
   renderHtml,
@@ -6,7 +7,7 @@ import {
   type EntryDocument,
 } from '@hollware/core'
 import type { EntryView, StoredSection, View } from '../ports.ts'
-import { assetUrlOf, forReaders, imagesNamed, readsUrls, summaryImages } from './assets.ts'
+import { assetUrlOf, forReaders, imagesNamed, readsUrls, summaryImages } from './asset-reads.ts'
 import { automaticValues, summaryFor } from './automatic.ts'
 import { translationOutdated } from './translations.ts'
 import {
@@ -98,7 +99,10 @@ export async function entryAnswer(
           html || (urls && input.formats.includes('document')) ? (body?.document ?? null) : null,
         ])
       : new Map()
-  const imageOf = (id: string) => images.get(id)
+  const imageOf = (id: string) => {
+    const row = images.get(id)
+    return row === undefined ? undefined : { ...row, alt: altIn(row, entry.locale) }
+  }
   const ancestors = await ancestorsOf(
     context,
     found,
@@ -120,7 +124,7 @@ export async function entryAnswer(
         ...summary,
         ...(stale === undefined ? {} : { translationOutdated: stale }),
       }),
-      ...summaryImages(context, summary.frontmatter, images),
+      ...summaryImages(context, summary.frontmatter, images, entry.locale),
       revision: revision.id,
       ...(Object.keys(automatic).length === 0 ? {} : { automatic }),
       unpublishAt,

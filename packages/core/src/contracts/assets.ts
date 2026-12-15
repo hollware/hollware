@@ -45,3 +45,90 @@ export function missingAssetViolation(reference: AssetReference): Violation {
     ...(reference.line === undefined ? {} : { line: reference.line }),
   }
 }
+
+/** What an alt check needs of an asset the site has: its format and its alts by locale. */
+export interface AssetAlts {
+  readonly format: string
+  readonly alts: Readonly<Record<string, string>>
+}
+
+export interface AssetAltCheck {
+  readonly markdown: ProcessedMarkdown
+  readonly locale: string
+  readonly defaultLocale: string
+  /** The id of the collection's images-have-alt contract. */
+  readonly contract: string
+  readonly assets: ReadonlyMap<string, AssetAlts>
+}
+
+interface AssetUse {
+  readonly id: string
+  readonly path: string
+  readonly line?: number
+}
+
+const hasText = (value: unknown) => typeof value === 'string' && value.trim() !== ''
+
+function frontmatterUses(value: unknown, segments: readonly string[], depth = 0): AssetUse[] {
+  if (depth > 200) return []
+  if (typeof value === 'string') {
+    const id = assetIdIn(value)
+    return id === null ? [] : [{ id, path: `/frontmatter${pointer(segments)}` }]
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((child, index) =>
+      frontmatterUses(child, [...segments, String(index)], depth + 1),
+    )
+  }
+  if (typeof value !== 'object' || value === null) return []
+  const src: unknown = Reflect.get(value, 'src')
+  const id = typeof src === 'string' ? assetIdIn(src) : null
+  if (id !== null) {
+    return hasText(Reflect.get(value, 'alt'))
+      ? []
+      : [{ id, path: `/frontmatter${pointer(segments)}` }]
+  }
+  return Object.entries(value).flatMap(([key, child]) =>
+    frontmatterUses(child, [...segments, key], depth + 1),
+  )
+}
+
+/**
+ * The uses of an image in an entry of a locale other than the site's default that give no alt of
+ * their own, of an image with no alt in that locale: readers there get the alt of another locale.
+ */
+export function assetAltViolations(check: AssetAltCheck): Violation[] {
+  if (check.locale === check.defaultLocale) return []
+  const uses: AssetUse[] = [
+    ...frontmatterUses(check.markdown.frontmatter, []),
+    ...check.markdown.extracted.images.flatMap((image): AssetUse[] => {
+      const id = assetIdIn(image.src)
+      if (id === null || hasText(image.alt)) return []
+      return [
+        image.line === undefined ? { id, path: '/body' } : { id, path: '/body', line: image.line },
+      ]
+    }),
+  ]
+  return uses.flatMap((use) => {
+    const asset = check.assets.get(use.id)
+    if (
+      asset === undefined ||
+      !asset.format.startsWith('image/') ||
+      Object.hasOwn(asset.alts, check.locale)
+    ) {
+      return []
+    }
+    return [
+      {
+        contract: check.contract,
+        severity: 'warning',
+        path: use.path,
+        message: `The image ${use.id} has no alt of its own here, and none in ${check.locale}: readers in ${check.locale} get the alt of another locale.`,
+        fix: `Give the image its own alt here, or set the alt in ${check.locale} with update_asset { id, locale, alt }.`,
+        code: 'images-have-alt.locale',
+        params: { asset: use.id, locale: check.locale },
+        ...(use.line === undefined ? {} : { line: use.line }),
+      },
+    ]
+  })
+}

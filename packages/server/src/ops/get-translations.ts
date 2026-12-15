@@ -1,6 +1,6 @@
 import { HollwareError } from '@hollware/core'
 import { summaryFor } from './automatic.ts'
-import { forReaders } from './assets.ts'
+import { forReaders } from './asset-reads.ts'
 import { requireCollection } from './collections.ts'
 import { translationOutdated } from './translations.ts'
 import type { OperationHandler } from './types.ts'

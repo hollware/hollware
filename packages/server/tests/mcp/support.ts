@@ -70,6 +70,7 @@ export const STORE: ContentStore = {
   alternatesOf: unused,
   linkedPages: unused,
   menuTargets: unused,
+  assetUsages: unused,
   findSummaries: unused,
   referrers: unused,
   relatedOf: unused,
@@ -769,11 +770,68 @@ export const CANNED: Canned = {
     refused: { outcome: 'refused', problem: { message: 'Not an image.', fix: 'Send one.' } },
     unavailable: { outcome: 'unavailable', problem: { message: 'No bucket.', fix: 'Bind one.' } },
   },
+  request_upload: {
+    ready: {
+      outcome: 'ready',
+      upload: {
+        id: 'upl_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+        parts: [{ part: 1, bytes: 1024 }],
+        expiresAt: '2026-10-13T13:00:00.000Z',
+      },
+      urls: ['https://hollware.test/uploads/blog/upl_01JAB3XQ8ZK4M6N2P5R7S9T0VW/1?token=t'],
+    },
+    exists: { outcome: 'exists', asset: ASSET },
+    refused: { outcome: 'refused', problem: { message: 'Too large.', fix: 'Send less.' } },
+    unavailable: { outcome: 'unavailable', problem: { message: 'No bucket.', fix: 'Bind one.' } },
+  },
+  complete_upload: {
+    created: { outcome: 'created', asset: ASSET },
+    exists: { outcome: 'exists', asset: ASSET },
+    refused: { outcome: 'refused', problem: { message: 'Part 2 is missing.', fix: 'PUT it.' } },
+    unavailable: { outcome: 'unavailable', problem: { message: 'No bucket.', fix: 'Bind one.' } },
+  },
   list_assets: { ok: { outcome: 'ok', assets: [ASSET], nextCursor: null } },
+  list_asset_usages: {
+    ok: {
+      outcome: 'ok',
+      usages: [
+        {
+          entry: {
+            id: ENTRY_ID,
+            collection: 'blog',
+            locale: 'en',
+            slug: 'pipeline',
+            slugPath: 'pipeline',
+            status: 'published',
+            path: '/blog/pipeline/',
+          },
+          state: 'published',
+          revision: 'rev_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+          changeset: null,
+          path: '/document/nodes/1/2/1/src',
+          kind: 'image',
+          section: null,
+          ownAlt: null,
+          alt: 'A diagram of the pipeline',
+        },
+      ],
+      counts: { published: 1, draft: 0, changeset: 0 },
+      nextCursor: null,
+    },
+    not_found: { outcome: 'not_found' },
+  },
   get_asset: { ok: { outcome: 'ok', asset: ASSET }, not_found: { outcome: 'not_found' } },
   update_asset: {
-    updated: { outcome: 'updated', asset: ASSET },
-    unchanged: { outcome: 'unchanged', asset: ASSET },
+    updated: {
+      outcome: 'updated',
+      asset: ASSET,
+      usages: { published: 1, draft: 0, changeset: 0 },
+    },
+    unchanged: {
+      outcome: 'unchanged',
+      asset: ASSET,
+      usages: { published: 1, draft: 0, changeset: 0 },
+    },
     not_found: { outcome: 'not_found' },
   },
   create_changeset: { created: { outcome: 'created', changeset: CHANGESET } },
@@ -1150,8 +1208,11 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
       alt: 'A diagram of the pipeline',
       data: 'iVBORw0KGgo=',
     },
+    request_upload: { filename: 'launch.mp4', alt: 'The launch', bytes: 1024 },
+    complete_upload: { id: 'upl_01JAB3XQ8ZK4M6N2P5R7S9T0VW' },
     list_assets: {},
     get_asset: { id: 'ast_0123456789abcdef0123456789' },
+    list_asset_usages: { id: 'ast_0123456789abcdef0123456789' },
     update_asset: { id: 'ast_0123456789abcdef0123456789', alt: 'A diagram' },
     list_revisions: { id: ENTRY_ID },
     schedule_unpublish: { id: ENTRY_ID, unpublishAt: '2026-11-01T00:00:00.000Z' },
@@ -1386,9 +1447,24 @@ export function fakeHandlers(
       'list_assets',
       overrides.list_assets ?? (async () => pick(CANNED.list_assets, outcomes.list_assets ?? 'ok')),
     ),
+    list_asset_usages: record(
+      'list_asset_usages',
+      overrides.list_asset_usages ??
+        (async () => pick(CANNED.list_asset_usages, outcomes.list_asset_usages ?? 'ok')),
+    ),
     get_asset: record(
       'get_asset',
       overrides.get_asset ?? (async () => pick(CANNED.get_asset, outcomes.get_asset ?? 'ok')),
+    ),
+    request_upload: record(
+      'request_upload',
+      overrides.request_upload ??
+        (async () => pick(CANNED.request_upload, outcomes.request_upload ?? 'ready')),
+    ),
+    complete_upload: record(
+      'complete_upload',
+      overrides.complete_upload ??
+        (async () => pick(CANNED.complete_upload, outcomes.complete_upload ?? 'created')),
     ),
     update_asset: record(
       'update_asset',
@@ -1586,6 +1662,7 @@ export function endpointWith(
   options: {
     timeoutMs?: number
     openWorldTimeoutMs?: number
+    maxBodyBytes?: number
     log?: (entry: McpLogEntry) => void
     outcomes?: { readonly [Name in OperationName]?: string }
   } = {},
@@ -1600,6 +1677,7 @@ export function endpointWith(
     ...(options.openWorldTimeoutMs === undefined
       ? {}
       : { openWorldTimeoutMs: options.openWorldTimeoutMs }),
+    ...(options.maxBodyBytes === undefined ? {} : { maxBodyBytes: options.maxBodyBytes }),
   })
   return { endpoint, seen, logs }
 }

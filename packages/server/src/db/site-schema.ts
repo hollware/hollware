@@ -836,6 +836,9 @@ export const uploads = sqliteTable(
     createdBy: text('created_by').notNull(),
     expiresAt: text('expires_at').notNull(),
     claimedAt: text('claimed_at'),
+    tokenHash: text('token_hash'),
+    sha256: text('sha256'),
+    etags: text('etags').notNull().default('{}'),
     ...timestamps(),
   },
   (t) => [

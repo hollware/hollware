@@ -14,6 +14,7 @@ import {
   servedVersion,
   unitHash,
   entryId,
+  entryStatus,
   entrySummary,
   referrers,
   idempotencyKey,
@@ -1509,7 +1510,21 @@ const asset = z.object({
     ),
   originalFormat: z.enum(ASSET_FORMATS).describe('What it was sent as.'),
   originalBytes: z.number().int(),
-  alt: z.string().describe('What it shows, for whoever cannot see it.'),
+  alt: z
+    .string()
+    .describe(
+      'What it shows, for whoever cannot see it: in the default locale of the site, and in every locale alts does not name.',
+    ),
+  alts: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe(
+      'Its alt in other locales of the site, by locale: an entry of such a locale reads it where the image has no alt of its own. update_asset with locale sets one.',
+    ),
+  sha256: z
+    .string()
+    .optional()
+    .describe('The SHA-256 of the file as it was uploaded, in hexadecimal.'),
   filename: z.string().describe('The name it was sent with.'),
   createdAt: z.string(),
 })
@@ -1520,7 +1535,7 @@ export const uploadAsset = defineOperation({
   name: 'upload_asset',
   title: 'Upload an image, a video or a PDF',
   description:
-    "Uploads a file to the site: an image (JPEG, PNG, WebP, AVIF, GIF or SVG, at most 10 MB), or a video (MP4, WebM) or a PDF, up to the site's media maxBytes (100 MB by default). Send it in base64 as data (at most 10 MB), or name a public https url that Hollware downloads and streams to R2. A larger file from a computer goes to PUT /v1/assets, which streams the request body, or, past what one request carries, up in parts of 50 MiB: POST /v1/uploads, PUT /v1/uploads/<id>/parts/<n>, POST /v1/uploads/<id>/complete. What it is comes from its bytes, never from its name. The site's media setting converts an image once (to WebP at 85 by default; PNG lossless; GIF with its frames; nothing wider than its maxWidth) and makes the narrower copies of its widths for srcset (640 and 1280 pixels by default), and an SVG is kept as it is when nothing in it can run, or refused with what to remove. A video or a PDF is kept as it came. The same file uploaded again answers exists with the same asset. Write its reference in content: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, or [text](asset:ast_…) for a link to a video or a PDF.",
+    "Uploads a file to the site: an image (JPEG, PNG, WebP, AVIF, GIF or SVG, at most 10 MB), or a video (MP4, WebM) or a PDF, up to the site's media maxBytes (100 MB by default). Send it in base64 as data, at most about 3 MB over MCP, whose request carries 4 MiB at most, or name a public https url that Hollware downloads and streams to R2. A larger file goes up with request_upload, which answers a URL to PUT each part to, and complete_upload; from a computer with a personal token, PUT /v1/assets streams the request body, and POST /v1/uploads takes parts of 50 MiB. What it is comes from its bytes, never from its name. The site's media setting converts an image once (to WebP at 85 by default; PNG lossless; GIF with its frames; nothing wider than its maxWidth) and makes the narrower copies of its widths for srcset (640 and 1280 pixels by default), and an SVG is kept as it is when nothing in it can run, or refused with what to remove. A video or a PDF is kept as it came. The same file uploaded again answers exists with the same asset. Write its reference in content: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, or [text](asset:ast_…) for a link to a video or a PDF.",
   input: z.strictObject({
     idempotencyKey,
     filename: z.string().min(1).max(200).describe('Its name, such as continuum.png.'),
@@ -1536,7 +1551,9 @@ export const uploadAsset = defineOperation({
       .min(1)
       .max(MAX_BASE64)
       .optional()
-      .describe('The file, in base64, at most 10 MB. Send data or url, not both.'),
+      .describe(
+        'The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes up with request_upload. Send data or url, not both.',
+      ),
     url: z
       .string()
       .min(1)
@@ -1563,6 +1580,98 @@ export const uploadAsset = defineOperation({
     refused: { isError: true },
     unavailable: { isError: true },
   },
+})
+
+const uploadOutcomes = {
+  created: { isError: false },
+  exists: { isError: false },
+  refused: { isError: true },
+  unavailable: { isError: true },
+} as const
+
+const uploadProblem = z
+  .object({ message: z.string(), fix: z.string() })
+  .optional()
+  .describe('With refused or unavailable: what is wrong, and what to do.')
+
+const uploadId = z
+  .string()
+  .regex(/^upl_[0-9A-HJKMNP-TV-Z]{26}$/)
+  .describe('The id of an upload (upl_…), as request_upload answers it.')
+
+const sha256 = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/)
+  .describe('The SHA-256 of the whole file, in lowercase hexadecimal.')
+
+export const requestUpload = defineOperation({
+  name: 'request_upload',
+  title: 'Ask for the URLs to upload a file to',
+  description:
+    'Starts the upload of a file larger than a tool call carries, up to the media maxBytes of the site: answers ready with one URL per part, valid for 60 minutes and shown this once. PUT each part of the file, of the bytes its part names and in order of the file, to its URL, with no Authorization header: the URL is the permission. Then call complete_upload with the id. With sha256, a file the site has already answers exists with its asset, and complete_upload checks the bytes against it. A person has at most 10 uploads open in a site.',
+  input: z.strictObject({
+    idempotencyKey,
+    filename: z.string().min(1).max(200).describe('Its name, such as launch.mp4.'),
+    alt: z
+      .string()
+      .min(1)
+      .max(500)
+      .describe(
+        'What the image shows, for whoever cannot see it, or what the video or the PDF holds: required.',
+      ),
+    bytes: z.number().int().positive().safe().describe('The size of the whole file, in bytes.'),
+    sha256: sha256.optional(),
+  }),
+  output: z.object({
+    receipt: operationReceipt,
+    outcome: z.enum(['ready', 'exists', 'refused', 'unavailable']),
+    upload: z
+      .object({
+        id: uploadId.describe('What complete_upload takes.'),
+        parts: z
+          .array(z.object({ part: z.number().int(), bytes: z.number().int() }))
+          .describe('Each part of the file, in order: the bytes to PUT to the URL of its part.'),
+        expiresAt: z.string().describe('When its URLs stop taking parts.'),
+      })
+      .optional(),
+    urls: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'With ready: the URL of each part, in order, shown this once: a repeat with the same idempotencyKey and get_operation answer without them.',
+      ),
+    asset: asset.optional().describe('With exists: the asset of the same bytes.'),
+    problem: uploadProblem,
+  }),
+  scopes: ['content:write'],
+  effect: 'write',
+  outcomes: {
+    ready: { isError: false },
+    exists: { isError: false },
+    refused: { isError: true },
+    unavailable: { isError: true },
+  },
+  shownOnce: ['urls'],
+})
+
+export const completeUpload = defineOperation({
+  name: 'complete_upload',
+  title: 'Complete the upload of a file',
+  description:
+    'Completes an upload that request_upload started, once every part was PUT to its URL: the file becomes an asset of the site, as upload_asset makes one, or answers exists with the asset of the same bytes. Refused while a part is missing, which it names, past expiresAt, for an upload another person started, and when the file is not the sha256 request_upload was given, which keeps nothing.',
+  input: z.strictObject({
+    idempotencyKey,
+    id: uploadId.describe('The id of the upload, as request_upload answered it.'),
+  }),
+  output: z.object({
+    receipt: operationReceipt,
+    outcome: z.enum(['created', 'exists', 'refused', 'unavailable']),
+    asset: asset.optional(),
+    problem: uploadProblem,
+  }),
+  scopes: ['content:write'],
+  effect: 'write',
+  outcomes: uploadOutcomes,
 })
 
 export const listAssets = defineOperation({
@@ -1599,11 +1708,78 @@ export const getAsset = defineOperation({
   outcomes: { ok: { isError: false }, not_found: { isError: true } },
 })
 
+const usageCounts = z.object({
+  published: z.number().int().describe('Uses in what entries publish.'),
+  draft: z.number().int().describe('Uses in drafts not yet published.'),
+  changeset: z.number().int().describe('Uses in the items of open ChangeSets.'),
+})
+
+const assetUsage = z.object({
+  entry: z.object({
+    id: entryId,
+    collection: z.string(),
+    contentVersion: servedVersion,
+    locale: z.string(),
+    slug: z.string(),
+    slugPath: z.string(),
+    status: entryStatus,
+    path: z
+      .string()
+      .nullable()
+      .describe("Its public path by the collection's route; null when it has none."),
+  }),
+  state: z
+    .enum(['published', 'draft', 'changeset'])
+    .describe(
+      'published: the revision the entry publishes; draft: a later one not yet published; changeset: the revision of an item of an open ChangeSet.',
+    ),
+  revision: revisionId,
+  changeset: changesetId.nullable().describe('With changeset: the ChangeSet; null otherwise.'),
+  path: z
+    .string()
+    .describe(
+      'Where the reference sits, as a JSON pointer into what get_entry answers: /frontmatter/... or /document/nodes/...',
+    ),
+  kind: z
+    .enum(['image', 'link', 'field'])
+    .describe(
+      'image: the src of an image of the body; link: the href of a link of the body; field: any other value, such as a frontmatter field.',
+    ),
+  section: z
+    .object({ id: sectionId, heading: z.string().nullable() })
+    .nullable()
+    .describe('The section of the body that holds it; null in the frontmatter.'),
+  ownAlt: z.string().nullable().describe('The alt the use gives itself; null when it gives none.'),
+  alt: z.string().describe('The alt readers get: its own, or the alt of the asset.'),
+})
+
+export const listAssetUsages = defineOperation({
+  name: 'list_asset_usages',
+  title: 'List where an image is used',
+  description:
+    'Lists every use of an asset: each reference to it in what an entry publishes, in its later draft, and in the items of open ChangeSets, with the entry, where the reference sits, its section and the alt readers get. counts gives the uses by state. An entry in the trash and an abandoned or activated ChangeSet are left out. Pass the nextCursor of an answer as cursor to get the next page.',
+  input: z.strictObject({
+    id: assetId,
+    locale: locale.optional().describe('Only the uses in entries of this locale.'),
+    limit: z.number().int().min(1).max(100).default(20),
+    cursor: z.string().min(1).optional(),
+  }),
+  output: z.object({
+    outcome: z.enum(['ok', 'not_found']),
+    usages: z.array(assetUsage).optional(),
+    counts: usageCounts.optional(),
+    nextCursor: z.string().nullable().optional().describe('The cursor of the next page, or null.'),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false }, not_found: { isError: true } },
+})
+
 export const updateAsset = defineOperation({
   name: 'update_asset',
   title: 'Change the alt of an image',
   description:
-    'Changes what an image shows for whoever cannot see it, its alt: every entry that shows it with no alt of its own reads the new one, at once, so it takes content:publish. The file never changes: a new picture is a new upload.',
+    'Changes what an image shows for whoever cannot see it, its alt: every entry that shows it with no alt of its own reads the new one, at once, so it takes content:publish. With locale, the alt of that locale of the site: the entries of that locale read it, and the others keep theirs; the default locale is the alt itself. The file never changes: a new picture is a new upload.',
   input: z.strictObject({
     idempotencyKey,
     id: assetId,
@@ -1613,11 +1789,21 @@ export const updateAsset = defineOperation({
       .min(1)
       .max(500)
       .describe('What the image shows, for whoever cannot see it.'),
+    locale: locale
+      .optional()
+      .describe(
+        'A locale of the site, for the alt its entries read. Leave it out, or name the default locale, for the alt itself.',
+      ),
   }),
   output: z.object({
     receipt: operationReceipt,
     outcome: z.enum(['updated', 'unchanged', 'not_found']),
     asset: asset.optional(),
+    usages: usageCounts
+      .optional()
+      .describe(
+        'With updated or unchanged: the uses that show its alt, having none of their own, by state: what the change reaches at once. list_asset_usages lists them.',
+      ),
   }),
   scopes: ['content:write'],
   effect: 'edit',
@@ -2771,6 +2957,7 @@ export const OPERATIONS = [
   approveReview,
   commentReview,
   compareContentVersions,
+  completeUpload,
   connectAnalytics,
   contentStats,
   createChangeset,
@@ -2797,6 +2984,7 @@ export const OPERATIONS = [
   getStructure,
   getTranslations,
   insertSection,
+  listAssetUsages,
   listAssets,
   listBackups,
   listChangesets,
@@ -2817,6 +3005,7 @@ export const OPERATIONS = [
   rejectReview,
   requestChanges,
   requestReview,
+  requestUpload,
   resolveItem,
   restoreContentVersion,
   restoreEntry,

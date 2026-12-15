@@ -86,6 +86,10 @@ const OUTPUT_TOO_LARGE_FIX = {
     'The operation ran and its change may have been applied: read the entry with get_entry before you repeat it.',
   upload_asset:
     'The operation ran and the image may have been kept: list the images with list_assets before you upload it again.',
+  request_upload:
+    'The operation ran and the upload may have started: repeat it with the same idempotencyKey, or request another.',
+  complete_upload:
+    'The operation ran and the file may have been kept: list the images with list_assets before you complete it again.',
   publish:
     'The operation ran and its change may have been applied: read the entry with get_entry before you repeat it.',
   request_changes:
@@ -137,6 +141,8 @@ const OUTPUT_TOO_LARGE_FIX = {
     'Too many problems for one answer: fix the first ones and point the alias again.',
   set_menu: 'Too many problems for one answer: fix the first ones and set the menu again.',
   delete_menu: 'Nothing to ask for less of: the answer is an outcome. Try again.',
+  list_asset_usages:
+    'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   get_menu: 'The menu does not fit in one answer: read it in another locale, or keep fewer items.',
   set_collection:
     'Too many problems for one answer: fix the first ones and send the collection again.',

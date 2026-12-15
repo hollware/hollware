@@ -1,6 +1,6 @@
 import { expect, it } from 'vite-plus/test'
 
-import { MULTIPART_PART_BYTES, OPERATIONS } from '@hollware/core'
+import { OPERATIONS } from '@hollware/core'
 import { ApiError, createApi, READS } from '../app/lib/api.ts'
 import type { Auth } from '../app/lib/auth.ts'
 
@@ -112,113 +112,81 @@ it('answers an error in words as an ApiError, with its code and its fix', async 
   await expect(w.api.admin('tokens')).rejects.toMatchObject({ code: 'forbidden', fix: 'Sign in.' })
 })
 
-it('streams a file to PUT /v1/assets, named in the query, and tells of the write', async () => {
-  const w = world(() => Response.json({ outcome: 'created' }, { status: 201 }))
+const READY = {
+  outcome: 'ready',
+  upload: {
+    id: 'upl_1',
+    parts: [
+      { part: 1, bytes: 10 },
+      { part: 2, bytes: 3 },
+    ],
+    expiresAt: '2026-10-13T13:00:00.000Z',
+  },
+  urls: [
+    'https://hollware.test/uploads/blog/upl_1/1?token=t',
+    'https://hollware.test/uploads/blog/upl_1/2?token=t',
+  ],
+}
 
-  const answer = await w.api.upload(new Blob(['%PDF-1.7 abc']), {
-    filename: 'the policy.pdf',
-    alt: 'Policy & terms',
-  })
-
-  expect(answer).toEqual({ outcome: 'created' })
-  expect(w.sent).toEqual([
-    {
-      url: '/v1/assets?filename=the+policy.pdf&alt=Policy+%26+terms',
-      method: 'PUT',
-      authorization: 'Bearer access-1',
-      body: 'a file of 12 bytes',
-    },
-  ])
-  expect(w.writes()).toBe(1)
-})
-
-it('sends a file past one part in parts, each of the size the server gave, then completes it', async () => {
+it('asks for the URLs of an upload, PUTs each part to its URL with no token, then completes it', async () => {
   const w = world((url, method) => {
-    if (url === '/v1/uploads') {
-      return Response.json(
-        { outcome: 'started', upload: { id: 'upl_1', partBytes: MULTIPART_PART_BYTES, parts: 2 } },
-        { status: 201 },
-      )
-    }
-    if (method === 'PUT') return Response.json({ outcome: 'uploaded', etag: `etag-${url.at(-1)}` })
-    return Response.json({ outcome: 'created' }, { status: 201 })
+    if (url === '/v1/ops/request_upload') return Response.json(READY)
+    if (method === 'PUT') return Response.json({ outcome: 'uploaded', part: 1, etag: 'e' })
+    return Response.json({ outcome: 'created' })
   })
 
-  const answer = await w.api.upload(new Blob([new Uint8Array(MULTIPART_PART_BYTES + 3)]), {
+  const answer = await w.api.upload(new Blob([new Uint8Array(13)]), {
     filename: 'launch.mp4',
     alt: 'The launch',
   })
 
   expect(answer).toEqual({ outcome: 'created' })
-  expect(w.sent.map(({ url, method, body }) => [method, url, body])).toEqual([
+  expect(
+    w.sent.map(({ url, method, authorization, body }) => [method, url, authorization, body]),
+  ).toEqual([
     [
       'POST',
-      '/v1/uploads',
-      `{"filename":"launch.mp4","alt":"The launch","bytes":${MULTIPART_PART_BYTES + 3}}`,
+      '/v1/ops/request_upload',
+      'Bearer access-1',
+      '{"filename":"launch.mp4","alt":"The launch","bytes":13}',
     ],
-    ['PUT', '/v1/uploads/upl_1/parts/1', `a file of ${MULTIPART_PART_BYTES} bytes`],
-    ['PUT', '/v1/uploads/upl_1/parts/2', 'a file of 3 bytes'],
-    [
-      'POST',
-      '/v1/uploads/upl_1/complete',
-      '{"parts":[{"part":1,"etag":"etag-1"},{"part":2,"etag":"etag-2"}]}',
-    ],
+    ['PUT', 'https://hollware.test/uploads/blog/upl_1/1?token=t', null, 'a file of 10 bytes'],
+    ['PUT', 'https://hollware.test/uploads/blog/upl_1/2?token=t', null, 'a file of 3 bytes'],
+    ['POST', '/v1/ops/complete_upload', 'Bearer access-1', '{"id":"upl_1"}'],
   ])
   expect(w.writes()).toBe(1)
 })
 
-it('aborts an upload in parts when a part fails, and answers why', async () => {
+it('answers the asset a request for an upload finds, and sends no part', async () => {
+  const w = world(() => Response.json({ outcome: 'exists', asset: { id: 'ast_1' } }))
+
+  const answer = await w.api.upload(new Blob(['%PDF-1.7 abc']), { filename: 'a.pdf', alt: 'A' })
+
+  expect(answer).toEqual({ outcome: 'exists', asset: { id: 'ast_1' } })
+  expect(w.sent.map(({ url }) => url)).toEqual(['/v1/ops/request_upload'])
+})
+
+it('aborts an upload when a part fails, and answers why', async () => {
   const w = world((url, method) => {
-    if (url === '/v1/uploads') {
-      return Response.json({
-        outcome: 'started',
-        upload: { id: 'upl_1', partBytes: MULTIPART_PART_BYTES, parts: 2 },
-      })
-    }
+    if (url === '/v1/ops/request_upload') return Response.json(READY)
     if (method === 'PUT') {
       return Response.json(
-        { code: 'internal', message: 'The part failed.', fix: 'Try again.' },
-        { status: 500 },
+        { outcome: 'refused', problem: { message: 'The part failed.', fix: 'Try again.' } },
+        { status: 400 },
       )
     }
     return Response.json({ outcome: 'aborted' })
   })
 
   await expect(
-    w.api.upload(new Blob([new Uint8Array(MULTIPART_PART_BYTES + 3)]), {
-      filename: 'a.mp4',
-      alt: 'A',
-    }),
+    w.api.upload(new Blob([new Uint8Array(13)]), { filename: 'a.mp4', alt: 'A' }),
   ).rejects.toEqual(new ApiError('internal', 'The part failed.', 'Try again.'))
   expect(w.sent.map(({ url, method }) => [method, url])).toEqual([
-    ['POST', '/v1/uploads'],
-    ['PUT', '/v1/uploads/upl_1/parts/1'],
+    ['POST', '/v1/ops/request_upload'],
+    ['PUT', 'https://hollware.test/uploads/blog/upl_1/1?token=t'],
     ['DELETE', '/v1/uploads/upl_1'],
   ])
   expect(w.writes()).toBe(0)
-})
-
-it('answers a refused upload with the problem the server gives', async () => {
-  const w = world(() =>
-    Response.json(
-      {
-        outcome: 'refused',
-        problem: {
-          message: 'The file is 300 bytes, more than the 200 the site takes.',
-          fix: 'Make it smaller.',
-        },
-      },
-      { status: 413 },
-    ),
-  )
-
-  await expect(w.api.upload(new Blob(['x']), { filename: 'a.mp4', alt: 'A' })).rejects.toEqual(
-    new ApiError(
-      'internal',
-      'The file is 300 bytes, more than the 200 the site takes.',
-      'Make it smaller.',
-    ),
-  )
 })
 
 it('tells of every write once it is done, and of no read, so what the admin shows is read again', async () => {

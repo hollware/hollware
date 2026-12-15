@@ -1,7 +1,7 @@
 import { withAutomaticFields } from '@hollware/core'
 import type { EntrySummaryView } from '../ports.ts'
 import { entrySummary, type EntrySummary } from './answers.ts'
-import { readsUrls } from './assets.ts'
+import { readsUrls } from './asset-reads.ts'
 import { entryPath } from './event.ts'
 import type { OperationContext } from './types.ts'
 

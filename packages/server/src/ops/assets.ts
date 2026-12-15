@@ -1,7 +1,5 @@
 import {
   assetIdOf,
-  assetIdsIn,
-  resolveAssetReferences,
   checkSvg,
   conversionOf,
   HollwareError,
@@ -18,6 +16,8 @@ import {
 } from '@hollware/core'
 import type { AssetRow, Media } from '../ports.ts'
 import { actorOf } from './actor.ts'
+import { cursorOf, parseCursor } from './asset-reads.ts'
+import { requireLocale } from './collections.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 export const NO_BUCKET = {
@@ -46,17 +46,19 @@ export function assetView(row: AssetRow, media: Media) {
     originalFormat: row.originalFormat as AssetFormat,
     originalBytes: row.originalBytes,
     alt: row.alt,
+    alts: { ...row.alts },
+    sha256: row.sha256,
     filename: row.filename,
     createdAt: row.createdAt,
   }
 }
 
-const STATUS_OF_PROBLEM = new WeakMap<object, 400 | 404 | 409 | 413 | 415 | 429>()
+const STATUS_OF_PROBLEM = new WeakMap<object, 400 | 404 | 409 | 410 | 413 | 415 | 429>()
 
 export const refused = (
   message: string,
   fix: string,
-  status?: 400 | 404 | 409 | 413 | 415 | 429,
+  status?: 400 | 404 | 409 | 410 | 413 | 415 | 429,
 ) => {
   const problem = { message, fix }
   if (status !== undefined) STATUS_OF_PROBLEM.set(problem, status)
@@ -467,20 +469,6 @@ async function variantsOf(
   return made
 }
 
-export const cursorOf = (row: { readonly createdAt: string; readonly id: string }) =>
-  btoa(`${row.createdAt}|${row.id}`).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-
-export function parseCursor(cursor: string | undefined) {
-  if (cursor === undefined) return null
-  try {
-    const padded = cursor.replace(/-/g, '+').replace(/_/g, '/')
-    const [createdAt, id] = atob(padded + '='.repeat((4 - (padded.length % 4)) % 4)).split('|')
-    return createdAt !== undefined && id !== undefined ? { createdAt, id } : null
-  } catch {
-    return null
-  }
-}
-
 export const listAssets: OperationHandler<'list_assets'> = async (input, context) => {
   const media = context.media ?? null
   if (media === null) return { outcome: 'ok', assets: [], nextCursor: null }
@@ -510,7 +498,20 @@ export const updateAsset: OperationHandler<'update_asset'> = async (input, conte
   const row = media === null ? null : await media.catalog.byId(context.site.key, input.id)
   if (media === null || row === null) return { outcome: 'not_found' }
   const alt = input.alt.trim()
-  if (row.alt === alt) return { outcome: 'unchanged', asset: assetView(row, media) }
+  if (input.locale !== undefined) requireLocale(context.site, input.locale)
+  const locale =
+    input.locale === undefined || input.locale === context.site.defaultLocale ? null : input.locale
+  const found = await context.store.assetUsages(context.site.key, {
+    assetId: input.id,
+    locale,
+    limit: 0,
+    after: null,
+    withoutOwnAlt: true,
+  })
+  const usages = found?.counts ?? { published: 0, draft: 0, changeset: 0 }
+  if ((locale === null ? row.alt : row.alts[locale]) === alt) {
+    return { outcome: 'unchanged', asset: assetView(row, media), usages }
+  }
   const granted: readonly Scope[] = context.principal.scopes
   if (!granted.includes('content:publish')) {
     throw new HollwareError(
@@ -519,57 +520,8 @@ export const updateAsset: OperationHandler<'update_asset'> = async (input, conte
       'Ask someone who may publish to change it.',
     )
   }
-  const updated = await media.catalog.updateAlt(context.site.key, input.id, alt)
+  const updated = await media.catalog.updateAlt(context.site.key, input.id, alt, locale)
   return updated === null
     ? { outcome: 'not_found' }
-    : { outcome: 'updated', asset: assetView(updated, media) }
-}
-
-export function assetUrlOf(
-  context: Pick<OperationContext, 'media' | 'site'>,
-): (id: string) => string {
-  const base = context.media?.baseUrl
-  return (id) => (base === undefined ? `asset:${id}` : `${base}${context.site.key}/${id}`)
-}
-
-export function forReaders<T>(
-  context: Pick<OperationContext, 'media' | 'site' | 'view' | 'reader'>,
-  value: T,
-): T {
-  return readsUrls(context) ? resolveAssetReferences(value, assetUrlOf(context)) : value
-}
-
-export const readsUrls = (context: Pick<OperationContext, 'view' | 'reader'>) =>
-  context.reader === true || context.view === 'published'
-
-export async function imagesNamed(
-  context: Pick<OperationContext, 'media' | 'site'>,
-  values: readonly unknown[],
-): Promise<ReadonlyMap<string, AssetRow>> {
-  const media = context.media ?? null
-  const ids = assetIdsIn(values)
-  if (media === null || ids.length === 0) return new Map()
-  const rows = await media.catalog.byIds(context.site.key, ids)
-  return new Map(rows.map((row) => [row.id, row]))
-}
-
-export function summaryImages(
-  context: Pick<OperationContext, 'media' | 'site' | 'view' | 'reader'>,
-  frontmatter: unknown,
-  images: ReadonlyMap<string, AssetRow>,
-) {
-  if (!readsUrls(context)) return {}
-  const urlOf = assetUrlOf(context)
-  const named = assetIdsIn(frontmatter).flatMap((id) => {
-    const row = images.get(id)
-    if (row === undefined) return []
-    const url = urlOf(id)
-    return [
-      [
-        url,
-        { width: row.width, height: row.height, srcset: srcsetOf(url, row), alt: row.alt },
-      ] as const,
-    ]
-  })
-  return named.length === 0 ? {} : { images: Object.fromEntries(named) }
+    : { outcome: 'updated', asset: assetView(updated, media), usages }
 }

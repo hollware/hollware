@@ -12,7 +12,7 @@ import {
   uploadStream,
 } from '../../src/ops/assets.ts'
 import { handlers } from '../../src/ops/index.ts'
-import { createRpc } from '../../src/rpc/index.ts'
+import { createReadCache, createRpc } from '../../src/rpc/index.ts'
 import type { ImageConverter, ImageInfo, Media } from '../../src/ports.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { siteDb } from '../../src/site/content.ts'
@@ -142,6 +142,8 @@ describe('upload_asset', () => {
       originalFormat: 'image/jpeg',
       originalBytes: JPEG.length,
       alt: 'The stage',
+      alts: {},
+      sha256: '6d316c30fae3e56198814c16549ee41380f23bd9a59f164aedc06d0cd1956c6b',
       filename: 'talk.jpg',
       createdAt: '2026-10-13T10:00:00.000Z',
     })
@@ -572,7 +574,7 @@ describe('list_assets and get_asset', () => {
 })
 
 describe('update_asset', () => {
-  it('changes the alt of an image of the site, which a reader gets where the Markdown gives none', async () => {
+  it('changes the alt of an image of the site, which a reader gets where the Markdown gives none, and counts the uses it reaches', async () => {
     const world = await newWorld(env.DB, 'alt-edit')
     const other = await newWorld(env.DB, 'alt-other')
     const media = mediaWith(null)
@@ -612,14 +614,134 @@ describe('update_asset', () => {
     )
     expect([updated.outcome, updated.asset?.alt]).toEqual(['updated', 'The new alt'])
     expect([unchanged.outcome, theirs.outcome]).toEqual(['unchanged', 'not_found'])
+    expect([updated.usages, unchanged.usages]).toEqual([
+      { published: 0, draft: 1, changeset: 0 },
+      { published: 0, draft: 1, changeset: 0 },
+    ])
     expect(
-      await d1Catalog(siteDb(env, other.tenant.key)).updateAlt(other.tenant.key, id, 'Stolen'),
+      await d1Catalog(siteDb(env, other.tenant.key)).updateAlt(
+        other.tenant.key,
+        id,
+        'Stolen',
+        null,
+      ),
+    ).toBe(null)
+    expect(
+      await d1Catalog(siteDb(env, other.tenant.key)).updateAlt(
+        other.tenant.key,
+        id,
+        'Robado',
+        'en',
+      ),
     ).toBe(null)
     expect((await d1Catalog(siteDb(env, world.tenant.key)).byId(world.tenant.key, id))?.alt).toBe(
       'The new alt',
     )
     expect(read.entry?.html).toContain('alt="The new alt"')
     expect(read.entry?.html).toContain('alt="Its own"')
+  })
+
+  it('gives an image an alt per locale, which a read over RPC of a page in that locale gets at once, and the default locale keeps the alt itself', async () => {
+    const world = await newWorld(env.DB, 'alt-locale')
+    const media = mediaWith(null)
+    const uploaded = await uploadAsset(
+      { filename: 'a.png', alt: 'Un cuadrado rojo', data: base64(new Uint8Array([...PNG, 63])) },
+      withMedia(world.context(), media),
+    )
+    const id = uploaded.asset?.id ?? ''
+    const url = `https://cms.example.com/assets/${world.tenant.key}/${id}`
+    const drafts = []
+    for (const [locale, slug] of [
+      ['en', 'red-square'],
+      ['es', 'cuadrado-rojo'],
+    ] as const) {
+      const created = await world.agent.createDraft({
+        collection: 'blog',
+        locale,
+        slug,
+        markdown: blogPost(
+          {
+            title: slug,
+            date: '2026-10-01',
+            tags: '[a]',
+            translationGroup: 'red-square',
+            cover: `asset:${id}`,
+          },
+          `\n# ${slug}\n\n![](asset:${id})\n`,
+        ),
+      })
+      if (created.entry === undefined) throw new Error(JSON.stringify(created))
+      drafts.push(created.entry)
+    }
+    for (const draft of drafts) await publishPost(world, draft)
+    const rpc = createRpc(
+      {
+        sites: new Map([[world.tenant.key, world.tenant.site]]),
+        handlers,
+        clock: world.time.clock,
+        log: () => {},
+        reads: {
+          cache: createReadCache(),
+          tag: async (_db, content, site) =>
+            String(
+              await content
+                .prepare('SELECT content_version FROM sites WHERE id = ?1')
+                .bind(site)
+                .first<number>('content_version'),
+            ),
+        },
+      },
+      {
+        DB: env.DB,
+        SITES: env.SITES,
+        MEDIA: env.MEDIA,
+        HOLLWARE_PUBLIC_URL: 'https://cms.example.com',
+      },
+    )
+    const read = async (locale: string, slug: string) => {
+      const answer = await rpc.getEntry(world.tenant.key, 'blog', slug, locale, {
+        formats: ['html'],
+      })
+      return [/alt="[^"]*"/.exec(answer.entry?.html ?? '')?.[0], answer.entry?.images?.[url]?.alt]
+    }
+    const before = await read('en', 'red-square')
+
+    const updated = await updateAsset(
+      { id, locale: 'en', alt: 'A red square' },
+      withMedia(world.context(), media),
+    )
+    const after = await read('en', 'red-square')
+    const own = await updateAsset(
+      { id, locale: 'es', alt: 'Un cuadrado de rojo' },
+      withMedia(world.context(), media),
+    )
+    const rows = await siteDb(env, world.tenant.key)
+      .prepare('SELECT locale, alt FROM asset_alts WHERE site_id = ?1 AND asset_id = ?2')
+      .bind(world.tenant.key, id)
+      .all()
+
+    expect(before).toEqual(['alt="Un cuadrado rojo"', 'Un cuadrado rojo'])
+    expect([updated.outcome, updated.asset?.alt, updated.asset?.alts]).toEqual([
+      'updated',
+      'Un cuadrado rojo',
+      { en: 'A red square' },
+    ])
+    expect(updated.usages).toEqual({ published: 2, draft: 0, changeset: 0 })
+    expect([own.outcome, own.asset?.alt, own.asset?.alts]).toEqual([
+      'updated',
+      'Un cuadrado de rojo',
+      { en: 'A red square' },
+    ])
+    expect(rows.results).toEqual([{ locale: 'en', alt: 'A red square' }])
+    expect(after).toEqual(['alt="A red square"', 'A red square'])
+    expect(await read('en', 'red-square')).toEqual(['alt="A red square"', 'A red square'])
+    expect(await read('es', 'cuadrado-rojo')).toEqual([
+      'alt="Un cuadrado de rojo"',
+      'Un cuadrado de rojo',
+    ])
+    await expect(
+      updateAsset({ id, locale: 'fr', alt: 'Un carré rouge' }, withMedia(world.context(), media)),
+    ).rejects.toMatchObject({ code: 'unknown_locale', fix: 'Use one of its locales: es, en.' })
   })
 
   it('takes content:publish, as the alt shows at once on the pages of the site', async () => {
@@ -649,6 +771,78 @@ describe('update_asset', () => {
     expect((await d1Catalog(siteDb(env, world.tenant.key)).byId(world.tenant.key, id))?.alt).toBe(
       'A first alt',
     )
+  })
+})
+
+describe('images-have-alt in a locale other than the default', () => {
+  it('asks to acknowledge an image with no alt of its own and none in the locale, and not once it has one', async () => {
+    const world = await newWorld(env.DB, 'alt-in-locale')
+    const media = mediaWith(null)
+    const id =
+      (
+        await uploadAsset(
+          { filename: 'a.png', alt: 'Un cuadrado', data: base64(new Uint8Array([...PNG, 64])) },
+          withMedia(world.context(), media),
+        )
+      ).asset?.id ?? ''
+    const writer = agent(withMedia(world.context(), media))
+    const write = async (
+      locale: string,
+      slug: string,
+      group: string,
+      body: string,
+      hero: string | null,
+    ) => {
+      const created = await writer.createDraft({
+        collection: 'blog',
+        locale,
+        slug,
+        markdown: blogPost(
+          { title: slug, date: '2026-10-01', tags: '[a]', translationGroup: group, hero },
+          body,
+        ),
+      })
+      if (created.entry === undefined) throw new Error(JSON.stringify(created))
+      return created.entry
+    }
+    const pairOf = async (en: string, body: string, hero: string | null = null) => ({
+      english: await write('en', en, en, body, hero),
+      spanish: await write('es', `${en}-es`, en, body, hero),
+    })
+    const bare = await pairOf('square', `\n![](asset:${id})\n`)
+    const owned = await pairOf(
+      'own-alt',
+      `\n![A square](asset:${id})\n`,
+      `\n  src: asset:${id}\n  alt: A square`,
+    )
+
+    const spanish = await writer.publish({ id: bare.spanish.id, version: bare.spanish.version })
+    const asked = await writer.publish({ id: bare.english.id, version: bare.english.version })
+    const own = await writer.publish({
+      id: owned.english.id,
+      version: owned.english.version,
+      group: [{ id: owned.spanish.id, version: owned.spanish.version }],
+    })
+    await updateAsset({ id, locale: 'en', alt: 'A square' }, withMedia(world.context(), media))
+    const localized = await writer.publish({ id: bare.english.id, version: bare.english.version })
+
+    expect(spanish.outcome).toBe('published')
+    expect(asked.outcome).toBe('needs_acknowledgement')
+    expect(
+      asked.verdict?.warnings.filter((warning) => warning.contract === 'images-have-alt'),
+    ).toEqual([
+      {
+        contract: 'images-have-alt',
+        severity: 'warning',
+        path: '/body',
+        line: 10,
+        message: `The image ${id} has no alt of its own here, and none in en: readers in en get the alt of another locale.`,
+        fix: 'Give the image its own alt here, or set the alt in en with update_asset { id, locale, alt }.',
+        code: 'images-have-alt.locale',
+        params: { asset: id, locale: 'en' },
+      },
+    ])
+    expect([own.outcome, localized.outcome]).toEqual(['published', 'published'])
   })
 })
 

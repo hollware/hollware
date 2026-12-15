@@ -132,9 +132,9 @@ describe('the activation of a ChangeSet', () => {
     expect([await countOf(site, 'publications'), await countOf(site, 'operations')]).toEqual([4, 1])
   })
 
-  it('bases each item on what the site published, and copies the sections and field hashes of its revision live', async () => {
+  it('bases each item on what the site published, and copies the sections, field hashes and assets of its revision live', async () => {
     const { world, pagos, id, edit, create, approve } = await approved('activate-sections')
-    await edit('pagos', 'Con tarjeta.')
+    await edit('pagos', 'Con tarjeta.\n\n![Una tarjeta](asset:ast_0123456789abcdef0123456789)')
     const nueva = await create('nueva')
     const site = world.tenant.key
     const db = routed(env.DB, site)
@@ -151,7 +151,9 @@ describe('the activation of a ChangeSet', () => {
         .prepare(
           `SELECT r.schema_version, r.field_hashes, (SELECT json_group_array(json_array(s.position,
             s.section_id, s.heading, s.level, s.hash, s.md_start, s.md_end, s.node_start, s.node_end))
-            FROM revision_sections AS s WHERE s.revision_id = r.id) AS sections
+            FROM revision_sections AS s WHERE s.revision_id = r.id) AS sections,
+            (SELECT json_group_array(json_array(a.asset_id, a.source, a.json_path, a.node, a.kind,
+            a.alt)) FROM revision_assets AS a WHERE a.revision_id = r.id) AS assets
             FROM revisions AS r WHERE r.site_id = ?1 AND r.id = ?2`,
         )
         .bind(site, revision)
@@ -180,6 +182,9 @@ describe('the activation of a ChangeSet', () => {
     expect(
       JSON.parse(String(Reflect.get(Object(await metadata(live ?? '')), 'sections'))),
     ).toHaveLength(1)
+    expect(JSON.parse(String(Reflect.get(Object(await metadata(live ?? '')), 'assets')))).toEqual([
+      ['ast_0123456789abcdef0123456789', 'body', '$.nodes[1][2][1].src', 1, 'image', 'Una tarjeta'],
+    ])
   })
 
   it('lets one of twenty concurrent activations win, and the others write nothing', async () => {

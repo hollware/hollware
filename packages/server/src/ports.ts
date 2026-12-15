@@ -372,6 +372,52 @@ export interface MenuTargetsQuery {
   readonly links: readonly { readonly entry: string; readonly collection: string }[]
 }
 
+/** The uses of an asset to list: in one locale or all, a page after `after`. */
+export interface AssetUsagesQuery {
+  readonly assetId: string
+  readonly locale: string | null
+  readonly limit: number
+  readonly after: AssetUsagePosition | null
+  /** Only the uses that show the asset's alt: an image or a field with no alt of its own. */
+  readonly withoutOwnAlt: boolean
+}
+
+/** Where a use sits in the order of a listing: published, draft, then ChangeSet uses. */
+export interface AssetUsagePosition {
+  readonly rank: number
+  readonly id: string
+}
+
+export type AssetUsageState = 'published' | 'draft' | 'changeset'
+
+/** A reference to an asset in a revision an entry publishes, drafts or proposes in a ChangeSet. */
+export interface AssetUsageRow {
+  readonly position: AssetUsagePosition
+  readonly state: AssetUsageState
+  readonly entry: {
+    readonly id: string
+    readonly collection: string
+    readonly locale: string
+    readonly slug: string
+    readonly slugPath: string
+    readonly status: 'draft' | 'scheduled' | 'published'
+  }
+  readonly revisionId: string
+  readonly changesetId: string | null
+  readonly source: 'frontmatter' | 'body'
+  readonly jsonPath: string
+  readonly kind: 'image' | 'link' | 'field'
+  readonly section: { readonly id: string; readonly heading: string | null } | null
+  readonly ownAlt: string | null
+}
+
+/** The alt of an asset, a page of its uses and how many there are by state. */
+export interface AssetUsages {
+  readonly alt: string
+  readonly usages: readonly AssetUsageRow[]
+  readonly counts: Readonly<Record<AssetUsageState, number>>
+}
+
 /** The page of `collection` in the locale that serves a link to `entry`. */
 export interface MenuTargetRow {
   readonly entry: string
@@ -1069,6 +1115,8 @@ export interface ContentStore {
    * in the linked entry's locale, the same translation group in another.
    */
   menuTargets(site: string, query: MenuTargetsQuery, view: View): Promise<readonly MenuTargetRow[]>
+  /** The uses of an asset of the site, or `null` when the site has no such asset. */
+  assetUsages(site: string, query: AssetUsagesQuery): Promise<AssetUsages | null>
   /** The published pages of `pages` that `collection` has too, by page key and locale, with its path. */
   linkedPages(site: string, query: LinkedPagesQuery): Promise<readonly LinkedPage[]>
   /** The entries closest to one by meaning, closest first; `[]` when it has no vectors. */
@@ -1900,11 +1948,19 @@ export interface UploadRow {
   readonly expiresAt: string
   readonly claimedAt: string | null
   readonly createdAt: string
+  /** The SHA-256 of the token of its URLs, for an upload request_upload started. */
+  readonly tokenHash: string | null
+  /** The SHA-256 the file must have, when request_upload was given one. */
+  readonly sha256: string | null
+  /** The etag of each part its URLs took, by part number. */
+  readonly etags: Readonly<Record<string, string>>
 }
 
 export interface UploadCatalog {
   insert(row: UploadRow, most: number): Promise<boolean>
   byId(site: string, id: string): Promise<UploadRow | null>
+  /** Records the etag of a part, while the upload is not being completed: false otherwise. */
+  recordEtag(site: string, id: string, part: number, etag: string): Promise<boolean>
   claim(site: string, id: string, at: string): Promise<boolean>
   release(site: string, id: string): Promise<void>
   delete(site: string, id: string): Promise<void>
@@ -1939,6 +1995,8 @@ export interface AssetRow {
   readonly originalFormat: string
   readonly originalBytes: number
   readonly alt: string
+  /** Its alt in the other locales of the site, by locale: rows of `asset_alts`. */
+  readonly alts: Readonly<Record<string, string>>
   readonly filename: string
   readonly createdBy: string
   readonly createdAt: string
@@ -1949,12 +2007,17 @@ export interface AssetCatalog {
   byId(site: string, id: string): Promise<AssetRow | null>
   /** The assets of the site with these ids, in no order; an id it does not have is left out. */
   byIds(site: string, ids: readonly string[]): Promise<readonly AssetRow[]>
-  /** Changes the alt of an asset of the site: `null` when it has no such asset. */
-  updateAlt(site: string, id: string, alt: string): Promise<AssetRow | null>
+  /**
+   * Changes the alt of an asset of the site, its own with `locale` null, else the one of that
+   * locale: `null` when it has no such asset.
+   */
+  updateAlt(site: string, id: string, alt: string, locale: string | null): Promise<AssetRow | null>
   /** The asset of the site with these bytes, by their SHA-256. */
   bySha256(site: string, sha256: string): Promise<AssetRow | null>
   /** Writes the row, or answers the one of the same bytes that is there already. */
-  insert(row: AssetRow): Promise<{ readonly row: AssetRow; readonly created: boolean }>
+  insert(
+    row: Omit<AssetRow, 'alts'>,
+  ): Promise<{ readonly row: AssetRow; readonly created: boolean }>
   /** Newest first; the cursor is the `createdAt` and id of the last row of the page before. */
   list(
     site: string,

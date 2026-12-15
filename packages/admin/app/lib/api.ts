@@ -1,4 +1,4 @@
-import { MULTIPART_PART_BYTES, type OperationByName, type OperationName } from '@hollware/core'
+import type { OperationByName, OperationName } from '@hollware/core'
 import type * as z from 'zod'
 import { en, type Messages } from '../i18n/en.ts'
 import type { Auth } from './auth.ts'
@@ -41,6 +41,7 @@ export const READS: ReadonlySet<OperationName> = new Set<OperationName>([
   'get_revision',
   'get_structure',
   'get_translations',
+  'list_asset_usages',
   'list_assets',
   'list_backups',
   'list_changesets',
@@ -53,10 +54,6 @@ export const READS: ReadonlySet<OperationName> = new Set<OperationName>([
   'search',
   'validate',
 ])
-
-interface StartedUpload {
-  readonly upload: { readonly id: string; readonly partBytes: number; readonly parts: number }
-}
 
 interface Problem {
   readonly code?: string
@@ -100,6 +97,18 @@ export function createApi(deps: ApiDeps) {
   }
   const send = (path: string, init: RequestInit): Promise<unknown> =>
     sendFor(path, init, (response) => response.json() as Promise<unknown>)
+  function operation<Name extends OperationName>(
+    name: Name,
+    input: Input<Name>,
+    signal?: AbortSignal,
+  ): Promise<Output<Name>> {
+    return send(`/v1/ops/${name}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+      ...(signal === undefined ? {} : { signal }),
+    }) as Promise<Output<Name>>
+  }
   async function write<Answer>(answer: Promise<Answer>): Promise<Answer> {
     const done = await answer
     deps.written?.()
@@ -112,51 +121,43 @@ export function createApi(deps: ApiDeps) {
       input: Input<Name>,
       signal?: AbortSignal,
     ): Promise<Output<Name>> {
-      const answer = send(`/v1/ops/${name}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(input),
-        ...(signal === undefined ? {} : { signal }),
-      }) as Promise<Output<Name>>
+      const answer = operation(name, input, signal)
       return READS.has(name) ? answer : write(answer)
     },
 
     async upload(
       file: Blob,
       described: { readonly filename: string; readonly alt: string },
-    ): Promise<Output<'upload_asset'>> {
-      if (file.size <= MULTIPART_PART_BYTES) {
-        const query = new URLSearchParams({ filename: described.filename, alt: described.alt })
-        return write(
-          send(`/v1/assets?${query.toString()}`, { method: 'PUT', body: file }) as Promise<
-            Output<'upload_asset'>
-          >,
-        )
+    ): Promise<Output<'complete_upload'>> {
+      const asked = await operation('request_upload', { ...described, bytes: file.size })
+      const { upload, urls } = asked
+      if (asked.outcome !== 'ready') return { ...asked, outcome: asked.outcome }
+      if (upload === undefined || urls === undefined) {
+        throw new ApiError('internal', text().answered(200), text().tryAgain)
       }
-      const { upload } = (await send('/v1/uploads', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...described, bytes: file.size }),
-      })) as StartedUpload
-      const at = `/v1/uploads/${encodeURIComponent(upload.id)}`
       try {
-        const parts: { part: number; etag: string }[] = []
-        for (let part = 1; part <= upload.parts; part++) {
-          const body = file.slice((part - 1) * upload.partBytes, part * upload.partBytes)
-          const sent = (await send(`${at}/parts/${part}`, { method: 'PUT', body })) as {
-            etag: string
+        let offset = 0
+        for (const [index, { bytes }] of upload.parts.entries()) {
+          const response = await deps.fetch(urls[index] ?? '', {
+            method: 'PUT',
+            body: file.slice(offset, offset + bytes),
+          })
+          if (!response.ok) {
+            const body = (await response.json()) as Problem & { problem?: Problem }
+            const error = body.problem ?? body
+            throw new ApiError(
+              error.code ?? 'internal',
+              error.message ?? text().answered(response.status),
+              error.fix ?? text().tryAgain,
+            )
           }
-          parts.push({ part, etag: sent.etag })
+          offset += bytes
         }
-        return await write(
-          send(`${at}/complete`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ parts }),
-          }) as Promise<Output<'upload_asset'>>,
-        )
+        return await write(operation('complete_upload', { id: upload.id }))
       } catch (error) {
-        await send(at, { method: 'DELETE' }).catch(() => undefined)
+        await send(`/v1/uploads/${encodeURIComponent(upload.id)}`, { method: 'DELETE' }).catch(
+          () => undefined,
+        )
         throw error
       }
     },

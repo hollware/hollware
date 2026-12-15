@@ -152,9 +152,12 @@ export {
   parentViolation,
   childrenViolation,
   uniqueTranslationViolation,
+  assetAltViolations,
   assetReferencesOf,
   missingAssetViolation,
   type AcknowledgedWarning,
+  type AssetAltCheck,
+  type AssetAlts,
   type AssetReference,
   type BuiltInContractId,
   type BuiltInOptions,
@@ -332,6 +335,7 @@ export {
 } from './webhooks.ts'
 export {
   ASSET_FORMATS,
+  altIn,
   assetIdOf,
   assetIdsIn,
   checkSvg,

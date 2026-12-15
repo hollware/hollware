@@ -1,6 +1,8 @@
 import { previewEntry } from './preview-entry.ts'
 import { connectAnalytics, disconnectAnalytics, getAnalytics } from './analytics.ts'
+import { listAssetUsages } from './asset-usages.ts'
 import { getAsset, listAssets, updateAsset, uploadAsset } from './assets.ts'
+import { completeUpload, requestUpload } from './uploads.ts'
 import { listBackups } from './backups.ts'
 import { activateChangeset } from './changeset-activate.ts'
 import { getRelease, listReleases, rollbackRelease } from './releases.ts'
@@ -99,6 +101,7 @@ export const handlers = defineHandlers({
   restore_content_version: restoreContentVersion,
   get_translations: getTranslations,
   insert_section: insertSection,
+  list_asset_usages: listAssetUsages,
   list_assets: listAssets,
   list_backups: listBackups,
   list_changesets: listChangesets,
@@ -132,5 +135,7 @@ export const handlers = defineHandlers({
   update_fields: updateFields,
   update_section: updateSection,
   upload_asset: uploadAsset,
+  request_upload: requestUpload,
+  complete_upload: completeUpload,
   validate,
 })

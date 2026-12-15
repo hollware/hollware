@@ -1,3 +1,36 @@
+const SPACES =
+  'char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)'
+
+const trimmed = (value: string) => `trim(${value}, ${SPACES})`
+
+const referenceIn = (value: string) =>
+  `length(${trimmed(value)}) = 36 AND substr(${trimmed(value)}, 1, 10) = 'asset:ast_' AND substr(${trimmed(value)}, 11) NOT GLOB '*[^0-9a-f]*'`
+
+const assetIdIn = (value: string) => `substr(${trimmed(value)}, 7)`
+
+const tagOf = "json_extract(r.`document`, substr(n.`path`, 1, length(n.`path`) - 3) || '[0]')"
+
+const propOf = (key: string, tag: string) =>
+  `n.\`key\` = '${key}' AND n.\`path\` LIKE '%[1]' AND ${tagOf} = '${tag}'`
+
+const ownAlt = "json_extract(r.`document`, n.`path` || '.alt')"
+
+const REVISION_ASSET_USES = [
+  'CREATE VIEW `revision_asset_uses` AS',
+  `SELECT r.\`site_id\` AS \`site_id\`, r.\`id\` AS \`revision_id\`, ${assetIdIn('t.`value`')} AS \`asset_id\`, 'frontmatter' AS \`source\`, t.\`fullkey\` AS \`json_path\`, NULL AS \`node\`, 'field' AS \`kind\`, NULL AS \`alt\``,
+  'FROM `revisions` AS r, json_tree(r.`frontmatter`) AS t',
+  `WHERE t.\`type\` = 'text' AND ${referenceIn('t.`value`')}`,
+  'UNION ALL',
+  `SELECT r.\`site_id\`, r.\`id\`, ${assetIdIn('n.`value`')}, 'body', n.\`fullkey\`, CAST(substr(n.\`fullkey\`, 9) AS INTEGER),`,
+  `CASE WHEN ${propOf('src', 'img')} THEN 'image' WHEN ${propOf('href', 'a')} THEN 'link' ELSE 'field' END,`,
+  `CASE WHEN ${propOf('src', 'img')} AND typeof(${ownAlt}) = 'text' AND trim(${ownAlt}, ${SPACES}) <> '' THEN ${ownAlt} END`,
+  "FROM `revisions` AS r, json_tree(r.`document`, '$.nodes') AS n",
+  `WHERE n.\`type\` = 'text' AND ${referenceIn('n.`value`')}`,
+].join('\n')
+
+const REVISION_ASSETS_OF = (revision: string) =>
+  `INSERT INTO \`revision_assets\` (\`id\`, \`site_id\`, \`revision_id\`, \`asset_id\`, \`source\`, \`json_path\`, \`node\`, \`kind\`, \`alt\`, \`created_at\`, \`updated_at\`)\n\tSELECT 'ras_' || upper(hex(randomblob(13))), u.\`site_id\`, u.\`revision_id\`, u.\`asset_id\`, u.\`source\`, u.\`json_path\`, u.\`node\`, u.\`kind\`, u.\`alt\`, ${revision}.\`updated_at\`, ${revision}.\`updated_at\`\n\tFROM \`revision_asset_uses\` AS u`
+
 export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
   [
     'CREATE TABLE `entries` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`collection` text NOT NULL,\n\t`locale` text NOT NULL,\n\t`slug` text NOT NULL,\n\t`translation_group` text,\n\t`status` text NOT NULL,\n\t`version` integer NOT NULL,\n\t`head_rev` text NOT NULL,\n\t`published_rev` text,\n\t`published_at` text,\n\t`published_sort_key` text,\n\t`scheduled_at` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL, `deleted_at` text, `parent_id` text, `position` integer, `slug_path` text DEFAULT \'\' NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "entries_status" CHECK("entries"."status" IN (\'draft\', \'scheduled\', \'published\')),\n\tCONSTRAINT "entries_version" CHECK("entries"."version" >= 1),\n\tCONSTRAINT "entries_draft" CHECK("entries"."status" <> \'draft\' OR ("entries"."published_rev" IS NULL AND "entries"."published_sort_key" IS NULL AND "entries"."scheduled_at" IS NULL)),\n\tCONSTRAINT "entries_published" CHECK("entries"."status" <> \'published\' OR ("entries"."published_rev" IS NOT NULL AND "entries"."published_at" IS NOT NULL AND "entries"."published_sort_key" IS NOT NULL)),\n\tCONSTRAINT "entries_scheduled" CHECK("entries"."status" <> \'scheduled\' OR "entries"."scheduled_at" IS NOT NULL)\n)',
@@ -354,5 +387,29 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'CREATE TRIGGER `changeset_versions_generation_delete`\nAFTER DELETE ON `changeset_versions`\nBEGIN\n\tUPDATE `changesets` SET `generation` = `generation` + 1 WHERE `id` = OLD.`changeset_id` AND `site_id` = OLD.`site_id`;\nEND',
     "CREATE TRIGGER `definition_changes_immutable`\nBEFORE UPDATE ON `definition_changes`\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: a change of the definition is never changed');\nEND",
     "CREATE TRIGGER `definition_changes_no_delete`\nBEFORE DELETE ON `definition_changes`\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: a change of the definition is never deleted');\nEND",
+  ],
+  [
+    'CREATE TABLE `revision_assets` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`revision_id` text NOT NULL,\n\t`asset_id` text NOT NULL,\n\t`source` text NOT NULL,\n\t`json_path` text NOT NULL,\n\t`node` integer,\n\t`kind` text NOT NULL,\n\t`alt` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`revision_id`,`site_id`) REFERENCES `revisions`(`id`,`site_id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "revision_assets_source" CHECK("revision_assets"."source" IN (\'frontmatter\', \'body\')),\n\tCONSTRAINT "revision_assets_kind" CHECK("revision_assets"."kind" IN (\'image\', \'link\', \'field\')),\n\tCONSTRAINT "revision_assets_node" CHECK(("revision_assets"."source" = \'body\') = ("revision_assets"."node" IS NOT NULL))\n)',
+    'CREATE INDEX `revision_assets_asset` ON `revision_assets` (`site_id`,`asset_id`,`revision_id`)',
+    'CREATE INDEX `revision_assets_revision` ON `revision_assets` (`site_id`,`revision_id`)',
+    'CREATE UNIQUE INDEX `revision_assets_id_site` ON `revision_assets` (`id`,`site_id`)',
+    REVISION_ASSET_USES,
+    `CREATE TRIGGER \`revision_assets_insert\`\nAFTER INSERT ON \`revisions\`\nBEGIN\n\t${REVISION_ASSETS_OF('NEW')}\n\tWHERE u.\`site_id\` = NEW.\`site_id\` AND u.\`revision_id\` = NEW.\`id\`;\nEND`,
+    `CREATE TRIGGER \`revision_assets_update\`\nAFTER UPDATE OF \`document\`, \`frontmatter\` ON \`revisions\`\nBEGIN\n\tDELETE FROM \`revision_assets\` WHERE \`site_id\` = NEW.\`site_id\` AND \`revision_id\` = NEW.\`id\`;\n\t${REVISION_ASSETS_OF('NEW')}\n\tWHERE u.\`site_id\` = NEW.\`site_id\` AND u.\`revision_id\` = NEW.\`id\`;\nEND`,
+    `${REVISION_ASSETS_OF('x')}\n\tJOIN \`revisions\` AS x ON x.\`id\` = u.\`revision_id\` AND x.\`site_id\` = u.\`site_id\`\n\tWHERE (u.\`site_id\`, u.\`revision_id\`) IN (SELECT \`site_id\`, \`head_rev\` FROM \`entries\` UNION SELECT \`site_id\`, \`published_rev\` FROM \`entries\` WHERE \`published_rev\` IS NOT NULL UNION SELECT \`site_id\`, \`revision_id\` FROM \`changeset_items\` WHERE \`revision_id\` IS NOT NULL)`,
+  ],
+  [
+    'CREATE TABLE `asset_alts` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`asset_id` text NOT NULL,\n\t`locale` text NOT NULL,\n\t`alt` text NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`asset_id`,`site_id`) REFERENCES `assets`(`id`,`site_id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "asset_alts_alt" CHECK(length("asset_alts"."alt") BETWEEN 1 AND 500)\n)',
+    'CREATE UNIQUE INDEX `asset_alts_id_site` ON `asset_alts` (`id`,`site_id`)',
+    'CREATE UNIQUE INDEX `asset_alts_locale` ON `asset_alts` (`site_id`,`asset_id`,`locale`)',
+    'CREATE TRIGGER `asset_alts_content_version_insert`\nAFTER INSERT ON `asset_alts`\nBEGIN\n\tUPDATE `sites` SET `content_version` = `content_version` + 1 WHERE `id` = NEW.`site_id`;\nEND',
+    'CREATE TRIGGER `asset_alts_content_version_update`\nAFTER UPDATE ON `asset_alts`\nBEGIN\n\tUPDATE `sites` SET `content_version` = `content_version` + 1 WHERE `id` = NEW.`site_id`;\nEND',
+    'CREATE TRIGGER `asset_alts_activation_seq_insert`\nAFTER INSERT ON `asset_alts`\nBEGIN\n\tUPDATE `sites` SET `activation_seq` = `activation_seq` + 1 WHERE `id` = NEW.`site_id`;\nEND',
+    'CREATE TRIGGER `asset_alts_activation_seq_update`\nAFTER UPDATE ON `asset_alts`\nBEGIN\n\tUPDATE `sites` SET `activation_seq` = `activation_seq` + 1 WHERE `id` = NEW.`site_id`;\nEND',
+  ],
+  [
+    'ALTER TABLE `uploads` ADD `token_hash` text',
+    'ALTER TABLE `uploads` ADD `sha256` text',
+    "ALTER TABLE `uploads` ADD `etags` text DEFAULT '{}' NOT NULL",
   ],
 ]

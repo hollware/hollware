@@ -21,6 +21,7 @@ import { installAdmin } from './admin.ts'
 import { installAdminApi } from './admin-api.ts'
 import { installOpsApi } from './ops-api.ts'
 import { installAssetUpload } from './asset-upload.ts'
+import { installUploadUrls } from './upload-urls.ts'
 import { siteDb } from '../site/content.ts'
 import { operationContext, type OperationContextDeps } from './operation-context.ts'
 import { installReadApi } from './read-api.ts'
@@ -370,6 +371,11 @@ export function createGateway(options: GatewayOptions): Gateway {
     }
     installOpsApi(app, { ...writes, handlers: options.handlers })
     installAssetUpload(app, writes)
+    installUploadUrls(app, {
+      sites,
+      context: contextOf,
+      ...(options.refresh === undefined ? {} : { refresh: options.refresh }),
+    })
   }
 
   const serveAsset = async (
