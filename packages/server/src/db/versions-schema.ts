@@ -78,6 +78,8 @@ export const changesetVersions = sqliteTable(
     changesetId: text('changeset_id').notNull(),
     path: text('path').notNull(),
     value: text('value'),
+    base: text('base'),
+    revision: integer('revision').notNull().default(1),
     ...timestamps(),
   },
   (t) => [

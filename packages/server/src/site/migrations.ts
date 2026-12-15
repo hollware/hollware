@@ -72,6 +72,11 @@ const OUTSIDE_GRANT = (name: string, when: string, condition: string) =>
 const ITEM_OUTSIDE = (row: 'NEW' | 'OLD', also = '') =>
   `${UNDER_GRANT(row, ENTRY_OF(row))} AND (NOT (${IN_GRANT('`e`.`collection`', '`e`.`slug_path`')}) OR (${row}.\`slug_path\` IS NOT NULL AND NOT ${IN_GRANT_PATHS(`${row}.\`slug_path\``)}) OR ${NOT_ITS_CHANGESET(row, `${row}.\`changeset_id\``)}${also})`
 
+const PATH_OF_CHANGE =
+  "(SELECT '$' || group_concat('.\"' || j.`value` || '\"', '') FROM json_each(`changeset_versions`.`path`) AS j)"
+
+const LIVE_AT_CHANGE = `(SELECT s.\`definition\` -> ${PATH_OF_CHANGE} FROM \`sites\` AS s WHERE s.\`id\` = \`changeset_versions\`.\`site_id\`)`
+
 const GRANT_TRIGGERS = [
   "CREATE TRIGGER `grants_active_limit`\nBEFORE INSERT ON `grants`\nWHEN NEW.`kind` = 'delegation' AND NOT EXISTS (SELECT 1 FROM `grants` WHERE `id` = NEW.`id`) AND (SELECT count(*) FROM `grants` WHERE `site_id` = NEW.`site_id` AND `kind` = 'delegation' AND `revoked_at` IS NULL AND `expires_at` > NEW.`created_at`) >= 100\nBEGIN\n\tSELECT RAISE(ABORT, 'hollware: limit_reached grants');\nEND",
   "CREATE TRIGGER `grants_fence`\nBEFORE UPDATE OF `checked_at` ON `grants`\nWHEN OLD.`revoked_at` IS NOT NULL OR NEW.`checked_at` >= OLD.`expires_at`\nBEGIN\n\tSELECT CASE WHEN OLD.`revoked_at` IS NOT NULL THEN RAISE(ABORT, 'hollware: grant_revoked') ELSE RAISE(ABORT, 'hollware: grant_expired') END;\nEND",
@@ -532,5 +537,11 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'CREATE INDEX `grants_active` ON `grants` (`site_id`,`kind`,`expires_at`)',
     'CREATE UNIQUE INDEX `grants_id_site` ON `grants` (`id`,`site_id`)',
     ...GRANT_TRIGGERS,
+  ],
+  [
+    'ALTER TABLE `changeset_versions` ADD `base` text',
+    'ALTER TABLE `changeset_versions` ADD `revision` integer DEFAULT 1 NOT NULL',
+    `UPDATE \`changeset_versions\` SET \`base\` = CASE WHEN ${LIVE_AT_CHANGE} IS NULL THEN '[]' ELSE '[' || ${LIVE_AT_CHANGE} || ']' END`,
+    "UPDATE `changeset_versions` SET `base` = NULL WHERE json_extract(`path`, '$[0]') = 'menus' AND json_array_length(`path`) = 2 AND json_extract(`value`, '$.revision') IS NOT NULL AND coalesce(json_extract(`base`, '$[0].revision'), 0) <> json_extract(`value`, '$.revision') - 1",
   ],
 ]

@@ -7,10 +7,11 @@ import {
 } from '@hollware/core'
 import type {
   ChangesetDefinition,
-  ContentStore,
   DefinitionChange,
   DefinitionWrite,
   EditionDeletion,
+  HeldDefinition,
+  PendingDefinitionChange,
 } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import { siteEventFor } from './event.ts'
@@ -185,17 +186,62 @@ export function versionChanges(held: ChangesetDefinition): VersionChange[] {
   })
 }
 
-function revisionOf(value: unknown): number | null {
+export function revisionOf(value: unknown): number | null {
   return isRecord(value) && typeof value['revision'] === 'number' ? value['revision'] : null
 }
 
-export function menuChanges(held: ChangesetDefinition) {
+export function baseAt(definition: unknown, path: Path): string {
+  const value = valueAt(definition, path)
+  return value === null ? '[]' : `[${value}]`
+}
+
+export function pendingAt(held: HeldDefinition, path: Path): PendingDefinitionChange | undefined {
+  const at = canonicalJson(path)
+  return held.changes.find((change) => canonicalJson(change.path) === at)
+}
+
+export function isStale(held: ChangesetDefinition, change: PendingDefinitionChange): boolean {
   const current = parsed(held.definition)
-  return held.changes.flatMap(({ path, value }) => {
-    const [root, name, ...rest] = path
+  if (change.value === valueAt(current, change.path)) return false
+  if (change.base === null) return true
+  return canonicalJson(JSON.parse(change.base)) !== baseAt(current, change.path)
+}
+
+export async function recordPending(
+  context: OperationContext,
+  changeset: string,
+  held: HeldDefinition,
+  changes: readonly DefinitionChange[],
+): Promise<'recorded' | 'conflict'> {
+  const current = parsed(held.definition)
+  const recorded = await context.store.recordDefinitionChanges(
+    context.site.key,
+    changeset,
+    changes.map(({ path, value }) => ({
+      path,
+      value,
+      base: baseAt(current, path),
+      expected: pendingAt(held, path)?.revision ?? 0,
+    })),
+  )
+  if (recorded === 'not_open') {
+    const { notOpen } = await import('./changeset-open.ts')
+    throw notOpen(changeset)
+  }
+  return recorded
+}
+
+export async function nextRevision(context: OperationContext, path: Path): Promise<number> {
+  return (await context.store.definitionCeiling(context.site.key, path)) + 1
+}
+
+export function menuChanges(held: HeldDefinition) {
+  const current = parsed(held.definition)
+  return held.changes.flatMap((change) => {
+    const [root, name, ...rest] = change.path
     if (root !== 'menus' || name === undefined || rest.length > 0) return []
-    const revision = revisionOf(parsed(value))
-    const liveRevision = revisionOf(parsed(valueAt(current, path)))
+    const revision = revisionOf(parsed(change.value))
+    const liveRevision = revisionOf(parsed(valueAt(current, change.path)))
     if (revision === null && liveRevision === null) return []
     return [
       {
@@ -208,20 +254,10 @@ export function menuChanges(held: ChangesetDefinition) {
               : ('changed' as const),
         revision,
         liveRevision,
-        stale: revision !== null && (liveRevision ?? 0) !== revision - 1,
+        stale: isStale(held, change),
       },
     ]
   })
-}
-
-export async function previewSite(
-  store: Pick<ContentStore, 'changesetDefinition'>,
-  site: ResolvedSite,
-  changeset: string,
-): Promise<ResolvedSite> {
-  const held = await store.changesetDefinition(site.key, changeset)
-  if (held.changes.length === 0 || held.definition === null) return site
-  return compiled(site.key, applied(JSON.parse(held.definition), held.changes)) ?? site
 }
 
 export async function mirrored(

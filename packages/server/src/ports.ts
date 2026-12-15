@@ -823,6 +823,26 @@ export interface ChangesetDefinition {
   readonly changes: readonly DefinitionChange[]
 }
 
+/** A change of the definition a ChangeSet holds, with what it was made over. */
+export interface PendingDefinitionChange extends DefinitionChange {
+  /** The live value at its path when the ChangeSet first recorded it: `[value]`, `[]` for none, `null` unknown. */
+  readonly base: string | null
+  /** How many times the ChangeSet recorded it: the first record is 1. */
+  readonly revision: number
+}
+
+/** The definition of the site and the changes of it a ChangeSet holds. */
+export interface HeldDefinition extends ChangesetDefinition {
+  readonly changes: readonly PendingDefinitionChange[]
+}
+
+/** A change to record: written only while the ChangeSet holds it at `expected`, 0 for none. */
+export interface RecordedDefinitionChange extends DefinitionChange {
+  /** The live value at its path as the writer read it: `[value]` or `[]` for none. */
+  readonly base: string
+  readonly expected: number
+}
+
 export interface DefinitionWrite {
   readonly expected: number
   readonly definition: string
@@ -835,6 +855,8 @@ export interface DefinitionWrite {
   /** The versions it deletes, each path of whose published pages redirects where it says. */
   readonly deletions: readonly EditionDeletion[]
   readonly event: OutboxEvent
+  /** Whether each revision it writes must be above every one its path had: a rollback's are. */
+  readonly fresh?: boolean
 }
 
 export interface EditionDeletion {
@@ -1546,19 +1568,24 @@ export interface ContentStore {
   /** The entries a ChangeSet changes, as it has them, the latest change first. */
   changesetItems(site: string, changeset: string): Promise<readonly ChangesetEntryView[]>
   /** The definition of the site, and the changes of it a ChangeSet holds, by path; none with `null`. */
-  changesetDefinition(site: string, changeset: string | null): Promise<ChangesetDefinition>
+  changesetDefinition(site: string, changeset: string | null): Promise<HeldDefinition>
+  /** The highest revision the value at `path` had live, in a release or in any ChangeSet; 0 for none. */
+  definitionCeiling(site: string, path: readonly string[]): Promise<number>
   /** Writes a change of the definition outside a ChangeSet: `conflict` once it moved, or broke a guard. */
   writeDefinition(site: string, write: DefinitionWrite): Promise<'written' | 'conflict'>
   /** Published pages of `from` that `to` publishes neither with their pageKey nor at their path. */
   unmatchedPages(site: string, from: string, to: string): Promise<readonly UnmatchedPage[]>
   /** The pages of two collections joined by pageKey and locale, by pageKey: one side, changed or identical. */
   compareEditions(site: string, query: EditionComparisonQuery): Promise<EditionComparison>
-  /** Records changes of the definition in an open ChangeSet, each replacing the one at its path. */
+  /**
+   * Records changes of the definition in an open ChangeSet, each replacing the one at its path, in
+   * one batch: `conflict` when one is no longer at its `expected` record, or names a revision taken.
+   */
   recordDefinitionChanges(
     site: string,
     changeset: string,
-    changes: readonly DefinitionChange[],
-  ): Promise<'recorded' | 'not_open'>
+    changes: readonly RecordedDefinitionChange[],
+  ): Promise<'recorded' | 'not_open' | 'conflict'>
   /**
    * Brings entries of an open ChangeSet up to date with what the site publishes, in one batch:
    * written only while the ChangeSet is at `generation` and the site publishes each entry at

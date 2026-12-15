@@ -8,7 +8,7 @@ import {
 import { actorOf } from './actor.ts'
 import { itemsAnswer } from './changeset-items.ts'
 import type {
-  ChangesetDefinition,
+  HeldDefinition,
   ChangesetEntryView,
   ProductionBase,
   ReviewedItem,
@@ -262,7 +262,7 @@ export async function generationOf(
 ): Promise<{
   readonly changeset: StoredChangeset
   readonly items: readonly ChangesetEntryView[]
-  readonly definition: ChangesetDefinition
+  readonly definition: HeldDefinition
   readonly hash: string
   readonly base: ProductionBase
 } | null> {

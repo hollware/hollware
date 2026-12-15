@@ -7,10 +7,10 @@ import {
   type SiteMenuItem,
   type StoredMenu,
 } from '@hollware/core'
-import type { ChangesetDefinition, DefinitionChange, View } from '../ports.ts'
-import { notOpen, requireOpen } from './changeset-open.ts'
+import type { ChangesetDefinition, HeldDefinition, View } from '../ports.ts'
+import { requireOpen } from './changeset-open.ts'
 import { familyHas, resolveMenu } from './menu-read.ts'
-import { applied, valueAt } from './promotion.ts'
+import { applied, nextRevision, pendingAt, recordPending, valueAt } from './promotion.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type Problem = { path: string; message: string; fix: string }
@@ -23,15 +23,10 @@ function menuOf(text: string | null): StoredMenu | null {
   return text === null ? null : storedMenu.parse(JSON.parse(text))
 }
 
-function pendingAt(held: ChangesetDefinition, name: string): DefinitionChange | undefined {
-  const path = canonicalJson(['menus', name])
-  return held.changes.find((change) => canonicalJson(change.path) === path)
-}
-
 async function heldMenu(context: OperationContext, changeset: string, name: string) {
   await requireOpen(context, changeset)
   const held = await context.store.changesetDefinition(context.site.key, changeset)
-  const pending = pendingAt(held, name)
+  const pending = pendingAt(held, ['menus', name])
   const text = pending === undefined ? valueAt(definitionOf(held), ['menus', name]) : pending.value
   const menu = menuOf(text)
   return { held, menu, revision: menu?.revision ?? 0 }
@@ -41,14 +36,16 @@ function conflict(currentRevision: number) {
   return { outcome: 'conflict' as const, currentRevision }
 }
 
-async function record(context: OperationContext, changeset: string, name: string, value: unknown) {
+async function record(
+  context: OperationContext,
+  changeset: string,
+  held: HeldDefinition,
+  name: string,
+  value: unknown,
+) {
   const changes = [{ path: ['menus', name], value: value === null ? null : canonicalJson(value) }]
-  if (
-    (await context.store.recordDefinitionChanges(context.site.key, changeset, changes)) ===
-    'not_open'
-  ) {
-    throw notOpen(changeset)
-  }
+  if ((await recordPending(context, changeset, held, changes)) === 'recorded') return null
+  return conflict((await heldMenu(context, changeset, name)).revision)
 }
 
 function localeProblems(site: ResolvedSite, at: string, label: Readonly<Record<string, string>>) {
@@ -141,7 +138,8 @@ export const setMenu: OperationHandler<'set_menu'> = async (input, context) => {
     return { id: item.id ?? newId('mni'), depth: item.depth, label, link: { ...link, collection } }
   })
   if (problems.length > 0) return { outcome: 'invalid', problems }
-  const parsed = storedMenu.safeParse({ revision: revision + 1, label: input.label ?? {}, items })
+  const next = await nextRevision(context, ['menus', input.name])
+  const parsed = storedMenu.safeParse({ revision: next, label: input.label ?? {}, items })
   if (!parsed.success) {
     return {
       outcome: 'invalid',
@@ -161,16 +159,19 @@ export const setMenu: OperationHandler<'set_menu'> = async (input, context) => {
   ) {
     return { outcome: 'unchanged', revision }
   }
-  await record(context, input.changeset, input.name, value)
-  return { outcome: 'recorded', revision: value.revision }
+  return (
+    (await record(context, input.changeset, held, input.name, value)) ?? {
+      outcome: 'recorded',
+      revision: value.revision,
+    }
+  )
 }
 
 export const deleteMenu: OperationHandler<'delete_menu'> = async (input, context) => {
-  const { menu, revision } = await heldMenu(context, input.changeset, input.name)
+  const { held, menu, revision } = await heldMenu(context, input.changeset, input.name)
   if (menu === null) return { outcome: 'not_found' }
   if (input.revision !== revision) return conflict(revision)
-  await record(context, input.changeset, input.name, null)
-  return { outcome: 'recorded' }
+  return (await record(context, input.changeset, held, input.name, null)) ?? { outcome: 'recorded' }
 }
 
 export interface BrokenMenuLink {
@@ -179,23 +180,26 @@ export interface BrokenMenuLink {
   readonly entry: string
 }
 
+export function menuLinksOf(definition: unknown): BrokenMenuLink[] {
+  const menus = valueAt(definition, ['menus'])
+  const all: unknown = menus === null ? null : JSON.parse(menus)
+  return Object.entries(typeof all === 'object' && all !== null ? all : {}).flatMap(([menu, raw]) =>
+    storedMenu
+      .parse(raw)
+      .items.flatMap((item) =>
+        item.link !== null && 'entry' in item.link
+          ? [{ menu, item: item.id, entry: item.link.entry }]
+          : [],
+      ),
+  )
+}
+
 export async function brokenMenuLinks(
   context: OperationContext,
   changeset: string,
   held: ChangesetDefinition,
 ): Promise<BrokenMenuLink[]> {
-  const menus = valueAt(applied(definitionOf(held), held.changes), ['menus'])
-  const all: unknown = menus === null ? null : JSON.parse(menus)
-  const links = Object.entries(typeof all === 'object' && all !== null ? all : {}).flatMap(
-    ([menu, raw]) =>
-      storedMenu
-        .parse(raw)
-        .items.flatMap((item) =>
-          item.link !== null && 'entry' in item.link
-            ? [{ menu, item: item.id, entry: item.link.entry }]
-            : [],
-        ),
-  )
+  const links = menuLinksOf(applied(definitionOf(held), held.changes))
   if (links.length === 0) return []
   const ids = [...new Set(links.map((link) => link.entry))]
   const views = await context.store.findSummaries(context.site.key, ids, { changeset })
