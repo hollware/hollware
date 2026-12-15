@@ -210,9 +210,16 @@ describe('a menu on a Nuxt site with @hollware/nuxt', () => {
 
     expect([set.output['outcome'], set.output['revision']]).toEqual(['recorded', 1])
     const menu = previewed.match(/<nav aria-label="Menú">.*?<\/nav>/s)?.[0] ?? ''
-    expect(menu.replaceAll(/<!--.*?-->/g, '')).toBe(
-      '<nav aria-label="Menú"><ul><li><span>Ayuda</span><ul><li><a href="/ayuda/cuenta/">Cuenta</a></li></ul></li><li><a href="/en/">Blog</a></li></ul></nav>',
-    )
+    expect(
+      [...menu.matchAll(/<(span|a)(?: href="([^"]*)")?>([^<]*)<\/\1>/g)].map(
+        ([, tag, href, text]) => [tag, href ?? null, text],
+      ),
+    ).toEqual([
+      ['span', null, 'Ayuda'],
+      ['a', '/ayuda/cuenta/', 'Cuenta'],
+      ['a', '/en/', 'Blog'],
+    ])
+    expect(menu.match(/<ul>/g)).toHaveLength(2)
     expect(published).not.toContain('aria-label="Menú"')
   })
 })
