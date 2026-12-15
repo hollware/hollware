@@ -2088,4 +2088,52 @@ export const THREATS: readonly Threat[] = [
       },
     ],
   },
+  {
+    id: 'T-146',
+    area: 'ChangeSets',
+    threat:
+      'Evidence on a ChangeSet passes for independent or current when it is not: an author checks their own change, launders it through a rebase or a last revision by another, declares another producer or model, or records a check of an older ChangeSet or site',
+    mitigation:
+      "The producer is the operation's authenticated stamp, never a declared name; who changed a ChangeSet is appended by triggers of the site store from the stamp of every write of its items, definition and review, and independence fails when any of them, or the person a producer acts for, wrote it, or one is unknown; evidence is bound to the generation, hash, release sequence, definition version and build, compared again in the recording statement, and is stale once any moves or its grant is revoked; it approves, activates and publishes nothing",
+    guards: [
+      {
+        file: 'packages/server/tests/ops/evidence.workerd.test.ts',
+        test: 'is false for who changed the ChangeSet, even when another wrote its last revision, and true for another',
+      },
+      {
+        file: 'packages/server/tests/ops/evidence.workerd.test.ts',
+        test: 'records nothing when the ChangeSet, what the site publishes or its definition moves between its check and its write',
+      },
+      {
+        file: 'packages/server/tests/ops/evidence.workerd.test.ts',
+        test: 'records what a check found at the snapshot get_changeset gives, which approves, publishes and activates nothing',
+      },
+      {
+        file: 'packages/server/tests/site/evidence.workerd.test.ts',
+        test: 'keeps evidence and who changed a ChangeSet as they were recorded, but for the anonymization of a person',
+      },
+    ],
+  },
+  {
+    id: 'T-147',
+    area: 'Agents',
+    threat:
+      'A grant to review one ChangeSet reads or records on another, reaches other tools, or outlives the generation it was issued for',
+    mitigation:
+      'Only an owner of the admin, signed in as auth.decideWith asks, issues it for a ChangeSet waiting for review; it is bound to the ChangeSet, its review, generation and hash, checked at authentication, at the boundary, which lists and allows only get_changeset, list_evidence and record_evidence on that ChangeSet, in the handler and by the trigger of the site store that records evidence under a grant',
+    guards: [
+      {
+        file: 'packages/server/tests/http/review-grants.workerd.test.ts',
+        test: 'lists, reads and records evidence on its ChangeSet only, and ends once the ChangeSet moves',
+      },
+      {
+        file: 'packages/server/tests/site/evidence.workerd.test.ts',
+        test: 'records evidence under a grant only when it is a review grant of that ChangeSet at that generation and hash',
+      },
+      {
+        file: 'packages/server/tests/ops/evidence.workerd.test.ts',
+        test: 'refuses a grant of another kind, of another ChangeSet or of another generation, and records nothing',
+      },
+    ],
+  },
 ]
