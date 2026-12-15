@@ -1385,14 +1385,14 @@ export const compareTranslation = defineOperation({
   name: 'compare_translation',
   title: 'Compare a translation with its source',
   description:
-    'Tells what changed in the source of a translation since the revision the translation was made from: the entry of its translation group in the locale of translatedFrom, as it publishes it (against published) or its latest revision (against head). sections lists each section of the source added, removed, changed or moved, by the ids and headings get_entry gives; fields, each field that differs; aligned is true when nothing did. Read the sections that changed with get_entry and sections, carry them over to the translation, and save it with update_draft and translatedFrom naming the revision compared against. no_source answers for an entry in the default locale, an entry that records no source, or a source no longer there.',
+    'Tells what changed in the source of a translation since the revision the translation was made from: the entry of its translation group in the locale of translatedFrom, as it publishes it, or will once scheduled (against published) or its latest revision (against head). sections lists each section of the source added, removed, changed or moved, by the ids and headings get_entry gives; fields, each field that differs; aligned is true when nothing did. Read the sections that changed with get_entry and sections, carry them over to the translation, and save it with update_draft and translatedFrom naming the revision compared against. no_source answers for an entry in the default locale, an entry that records no source, or a source no longer there.',
   input: z.strictObject({
     id: entryId.describe('The translation.'),
     against: z
       .enum(['published', 'head'])
       .default('published')
       .describe(
-        'published: what the source publishes, which is what translationOutdated compares; head: its latest revision, published or not.',
+        'published: what the source publishes, or will publish once scheduled, which is what translationOutdated compares; head: its latest revision, published or not.',
       ),
     changeset: changesetId
       .optional()
@@ -1415,7 +1415,9 @@ export const compareTranslation = defineOperation({
           ),
         against: revisionId
           .nullable()
-          .describe('The revision compared against; null when the source publishes none.'),
+          .describe(
+            'The revision compared against; null when the source publishes none and none is scheduled.',
+          ),
       })
       .optional()
       .describe('With ok: the entry the translation translates.'),

@@ -97,6 +97,42 @@ describe('compare_translation', () => {
     ])
   })
 
+  it('compares against what its source will publish once scheduled, and against nothing once it is off the site', async () => {
+    const { world, source, translation } = await pair('compare-scheduled')
+    const changeset = (await world.agent.createChangeset({ title: 'Later' })).changeset.id
+    const outdated = () =>
+      Promise.all(
+        [undefined, changeset].map(async (within) => {
+          const read = await world.agent.getEntry({
+            collection: 'blog',
+            locale: 'en',
+            slug: 'source',
+            ...(within === undefined ? {} : { changeset: within }),
+          })
+          return read.entry?.translationOutdated
+        }),
+      )
+    await edit(world, source.id, 'Origen nuevo', body('Uno', 'Dos'))
+    const head = (await world.store.findEntryById(world.tenant.key, source.id, 'head'))?.revision
+    const off = await world.agent.unpublish({ id: source.id })
+    const version = off.entry?.version ?? 0
+    const unpublished = await world.agent.compareTranslation({ id: translation.id })
+    const whileOff = await outdated()
+    await world.agent.publish({ id: source.id, version, publishAt: '2099-01-01T00:00:00.000Z' })
+    const scheduled = await world.agent.compareTranslation({ id: translation.id })
+
+    expect([unpublished.source?.against, unpublished.aligned, whileOff]).toEqual([
+      null,
+      true,
+      [false, false],
+    ])
+    expect([scheduled.source?.against, scheduled.fields, await outdated()]).toEqual([
+      head?.id,
+      ['title'],
+      [true, true],
+    ])
+  })
+
   it('is aligned once the translation names the revision its source publishes', async () => {
     const { world, source, translation } = await pair('compare-aligned')
     await publishPost(world, await edit(world, source.id, 'Origen', body('Uno', 'Dos', 'Tres')))

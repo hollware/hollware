@@ -10,17 +10,20 @@ interface StateRow {
   readonly outdated: number
 }
 
+const PUBLISHES = sql`case s.status when 'published' then s.published_rev
+  when 'scheduled' then s.head_rev end`
+
 function sourceNow(against: 'published' | { readonly changeset: string }): SQL {
   const source = sql`s.site_id = e.site_id and s.collection = e.collection
     and s.translation_group = e.translation_group and s.locale = r.source_locale
     and s.deleted_at is null`
   if (against === 'published') {
-    return sql`(select s.published_rev from entries as s
-      where ${source} and s.changeset_id is null and s.status = 'published' limit 1)`
+    return sql`(select ${PUBLISHES} from entries as s
+      where ${source} and s.changeset_id is null limit 1)`
   }
   return sql`(select case when coalesce(ci.unpublish, 0) then null
         when ci.revision_id is not null then ci.revision_id
-        when s.status = 'published' then s.published_rev end
+        else ${PUBLISHES} end
       from entries as s left join changeset_items as ci on ci.site_id = s.site_id
         and ci.entry_id = s.id and ci.changeset_id = ${against.changeset}
       where ${source} and (s.changeset_id is null or s.changeset_id = ${against.changeset})
@@ -61,7 +64,7 @@ export async function translationStates(
           group.map((id) => sql`${id}`),
           sql`, `,
         )}))
-      select rev, locale, case when base is null or now is null or base = now then 0
+      select rev, locale, case when now is null or base = now then 0
         when ${sameUnits(site)} then 0 else 1 end as outdated
       from t`)
     for (const row of rows) {

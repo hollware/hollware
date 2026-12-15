@@ -1,4 +1,4 @@
-import type { EntrySummaryView, RevisionUnits, View } from '../ports.ts'
+import type { EntrySummaryView, RevisionUnits, TranslationSource, View } from '../ports.ts'
 import { fieldChanges, sectionChanges } from './content-version-compare.ts'
 import { findForChange } from './revise.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -56,6 +56,9 @@ export const compareTranslation: OperationHandler<'compare_translation'> = async
       ['head'],
     )
     if (unpublished === null) return { outcome: 'no_source', translation }
+    if (unpublished.entry.status === 'scheduled') {
+      return compared(context, translation, from, unpublished)
+    }
     return {
       outcome: 'ok',
       translation,
@@ -70,6 +73,15 @@ export const compareTranslation: OperationHandler<'compare_translation'> = async
       fields: [],
     }
   }
+  return compared(context, translation, from, source)
+}
+
+async function compared(
+  context: OperationContext,
+  translation: { id: string; locale: string; revision: string },
+  from: TranslationSource,
+  source: EntrySummaryView,
+) {
   const against = source.revision.id
   const [before, after] =
     from.revisionId === against
@@ -78,7 +90,7 @@ export const compareTranslation: OperationHandler<'compare_translation'> = async
   const sections = sectionChanges(before.sections, after.sections)
   const fields = fieldChanges(before.fieldHashes, after.fieldHashes)
   return {
-    outcome: 'ok',
+    outcome: 'ok' as const,
     translation,
     source: { id: source.entry.id, locale: from.locale, from: from.revisionId, against },
     aligned: sections.length === 0 && fields.length === 0,
