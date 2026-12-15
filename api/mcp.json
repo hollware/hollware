@@ -828,7 +828,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -1529,6 +1529,148 @@
       "title": "Compare two versions of the content"
     },
     {
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "against": {
+            "default": "published",
+            "description": "published: what the source publishes, or will publish once scheduled, which is what translationOutdated compares; head: its latest revision, published or not.",
+            "enum": ["published", "head"],
+            "type": "string"
+          },
+          "changeset": {
+            "description": "Read the translation and its source as this open ChangeSet has them.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "id": {
+            "description": "The translation.",
+            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      },
+      "name": "compare_translation",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "aligned": {
+            "description": "With ok: whether no section and no field of the source changed since.",
+            "type": "boolean"
+          },
+          "fields": {
+            "description": "With ok: the fields of the source whose value changed since.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "enum": ["ok", "not_found", "no_source"],
+            "type": "string"
+          },
+          "sections": {
+            "description": "With ok: the sections of the source that changed since, in its order.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "change": {
+                  "enum": ["added", "removed", "changed", "moved"],
+                  "type": "string"
+                },
+                "heading": {
+                  "type": ["string", "null"]
+                },
+                "id": {
+                  "description": "The id of a section of the body, such as sec_….",
+                  "type": "string"
+                }
+              },
+              "required": ["id", "heading", "change"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "source": {
+            "additionalProperties": false,
+            "description": "With ok: the entry the translation translates.",
+            "properties": {
+              "against": {
+                "anyOf": [
+                  {
+                    "description": "The id of a revision (rev_…).",
+                    "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The revision compared against; null when the source publishes none and none is scheduled."
+              },
+              "from": {
+                "anyOf": [
+                  {
+                    "description": "The id of a revision (rev_…).",
+                    "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The revision the translation was made from; null when the source had none yet."
+              },
+              "id": {
+                "description": "The id of an entry (ent_…), as the other operations return it.",
+                "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "locale": {
+                "description": "A locale of the site, as describe_site lists it.",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["id", "locale", "from", "against"],
+            "type": "object"
+          },
+          "translation": {
+            "additionalProperties": false,
+            "description": "With ok and no_source: the translation and the revision of it compared.",
+            "properties": {
+              "id": {
+                "description": "The id of an entry (ent_…), as the other operations return it.",
+                "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "locale": {
+                "description": "A locale of the site, as describe_site lists it.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "revision": {
+                "description": "The id of a revision (rev_…).",
+                "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              }
+            },
+            "required": ["id", "locale", "revision"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "Compare a translation with its source"
+    },
+    {
       "effect": "write",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2074,7 +2216,7 @@
                           "type": ["string", "null"]
                         },
                         "translationOutdated": {
-                          "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                          "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                           "type": "boolean"
                         },
                         "updatedAt": {
@@ -2523,6 +2665,24 @@
             "maxLength": 200,
             "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
             "type": "string"
+          },
+          "translatedFrom": {
+            "additionalProperties": false,
+            "description": "For a translation: the entry of its translation group it translates, by locale, and the revision of it. When left out, a translation translates the latest revision of the entry in the site's default locale. compare_translation and translationOutdated tell what changed in that entry since.",
+            "properties": {
+              "locale": {
+                "description": "The locale of the entry of its translation group it translates.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "revision": {
+                "description": "The revision of that entry it translates, as get_entry gives it; its latest revision when left out.",
+                "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              }
+            },
+            "required": ["locale"],
+            "type": "object"
           }
         },
         "required": ["collection", "locale", "slug", "markdown"],
@@ -2661,7 +2821,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -4110,7 +4270,7 @@
                   "type": ["string", "null"]
                 },
                 "translationOutdated": {
-                  "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                  "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                   "type": "boolean"
                 },
                 "updatedAt": {
@@ -4296,7 +4456,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -4654,7 +4814,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -6310,7 +6470,7 @@
                       "type": ["string", "null"]
                     },
                     "translationOutdated": {
-                      "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                      "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                       "type": "boolean"
                     },
                     "updatedAt": {
@@ -6472,6 +6632,31 @@
                 "stale": {
                   "description": "Whether the site published another revision of it, or moved it, since the ChangeSet took it: rebase_changeset brings it up to date.",
                   "type": "boolean"
+                },
+                "translations": {
+                  "description": "For an entry of a translation group: its translations, as the ChangeSet would publish them, that translate it. One outdated once the ChangeSet goes live wants its translation brought up to date, in the ChangeSet or after: compare_translation with changeset says what changed.",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "entryId": {
+                        "description": "The id of an entry (ent_…), as the other operations return it.",
+                        "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                        "type": "string"
+                      },
+                      "locale": {
+                        "description": "A locale of the site, as describe_site lists it.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "outdated": {
+                        "description": "Whether a section or a field of the entry, as the ChangeSet would publish it, differs from the revision of it the translation was made from.",
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["entryId", "locale", "outdated"],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "verdict": {
                   "anyOf": [
@@ -6790,7 +6975,7 @@
                       "type": ["string", "null"]
                     },
                     "translationOutdated": {
-                      "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                      "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                       "type": "boolean"
                     },
                     "updatedAt": {
@@ -7639,7 +7824,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "unpublishAt": {
@@ -7937,7 +8122,7 @@
                     "type": ["string", "null"]
                   },
                   "translationOutdated": {
-                    "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                    "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                     "type": "boolean"
                   },
                   "updatedAt": {
@@ -8107,7 +8292,7 @@
                   "type": ["string", "null"]
                 },
                 "translationOutdated": {
-                  "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                  "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                   "type": "boolean"
                 },
                 "updatedAt": {
@@ -8902,7 +9087,7 @@
                       "type": ["string", "null"]
                     },
                     "translationOutdated": {
-                      "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                      "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                       "type": "boolean"
                     },
                     "updatedAt": {
@@ -10287,7 +10472,7 @@
                   "type": ["string", "null"]
                 },
                 "translationOutdated": {
-                  "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                  "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                   "type": "boolean"
                 },
                 "updatedAt": {
@@ -10532,7 +10717,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -11577,7 +11762,7 @@
                   "type": ["string", "null"]
                 },
                 "translationOutdated": {
-                  "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                  "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                   "type": "boolean"
                 },
                 "updatedAt": {
@@ -12291,7 +12476,7 @@
                       "type": ["string", "null"]
                     },
                     "translationOutdated": {
-                      "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                      "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                       "type": "boolean"
                     },
                     "updatedAt": {
@@ -12800,7 +12985,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -13041,7 +13226,7 @@
                       "type": ["string", "null"]
                     },
                     "translationOutdated": {
-                      "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                      "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                       "type": "boolean"
                     },
                     "updatedAt": {
@@ -13405,7 +13590,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -13971,7 +14156,7 @@
                       "type": ["string", "null"]
                     },
                     "translationOutdated": {
-                      "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                      "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                       "type": "boolean"
                     },
                     "updatedAt": {
@@ -14150,7 +14335,7 @@
                   "type": ["string", "null"]
                 },
                 "translationOutdated": {
-                  "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                  "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                   "type": "boolean"
                 },
                 "updatedAt": {
@@ -14335,7 +14520,7 @@
                   "type": ["string", "null"]
                 },
                 "translationOutdated": {
-                  "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                  "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                   "type": "boolean"
                 },
                 "updatedAt": {
@@ -14810,7 +14995,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -16061,7 +16246,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -16949,7 +17134,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -17364,7 +17549,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -17617,7 +17802,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -18279,7 +18464,7 @@
                   "type": ["string", "null"]
                 },
                 "translationOutdated": {
-                  "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                  "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                   "type": "boolean"
                 },
                 "updatedAt": {
@@ -18441,7 +18626,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -18660,7 +18845,7 @@
                       "type": ["string", "null"]
                     },
                     "translationOutdated": {
-                      "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                      "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                       "type": "boolean"
                     },
                     "updatedAt": {
@@ -19037,7 +19222,7 @@
                       "type": ["string", "null"]
                     },
                     "translationOutdated": {
-                      "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                      "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                       "type": "boolean"
                     },
                     "updatedAt": {
@@ -20125,7 +20310,7 @@
                   "type": ["string", "null"]
                 },
                 "translationOutdated": {
-                  "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                  "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                   "type": "boolean"
                 },
                 "updatedAt": {
@@ -20287,7 +20472,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -20504,7 +20689,7 @@
                       "type": ["string", "null"]
                     },
                     "translationOutdated": {
-                      "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                      "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                       "type": "boolean"
                     },
                     "updatedAt": {
@@ -21159,6 +21344,24 @@
             "description": "Save nothing when a section is about as like two of the sections before as either: the answer is ambiguous, with them in sections.",
             "type": "boolean"
           },
+          "translatedFrom": {
+            "additionalProperties": false,
+            "description": "For a translation: the revision of the entry of its translation group it now translates, such as the one compare_translation compared against once the changes are carried over. A file the same as the latest revision is saved again when translatedFrom names another revision. When left out, the new revision translates what the one before did.",
+            "properties": {
+              "locale": {
+                "description": "The locale of the entry of its translation group it translates.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "revision": {
+                "description": "The revision of that entry it translates, as get_entry gives it; its latest revision when left out.",
+                "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              }
+            },
+            "required": ["locale"],
+            "type": "object"
+          },
           "version": {
             "description": "The version of the entry you read. A change against an older version answers conflict.",
             "maximum": 9007199254740991,
@@ -21325,7 +21528,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -21792,7 +21995,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {
@@ -22242,7 +22445,7 @@
                 "type": ["string", "null"]
               },
               "translationOutdated": {
-                "description": "For a translation (an entry in a group, in another locale than the site's default): whether its source, the entry of the group in the default locale, was changed after it. Save the translation again to bring it up to date. Absent for any other entry.",
+                "description": "For a translation (an entry in a group, in another locale than the site's default) that records its source: whether a section or a field of what the source publishes, will publish once scheduled, or would publish with the ChangeSet read, differs from the revision of the source it was made from. A draft of the source counts for nothing until it is published, and so does a source that had no revision when the translation was written, until the translation is saved again. compare_translation says what changed; save the translation with translatedFrom naming the source's revision to bring it up to date. Absent for any other entry.",
                 "type": "boolean"
               },
               "updatedAt": {

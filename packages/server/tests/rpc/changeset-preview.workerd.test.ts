@@ -8,7 +8,7 @@ import { previewGrantsOf } from '../../src/preview/grants.ts'
 import { dropExpired } from '../../src/identity/store.ts'
 import { connect } from '../../src/db/d1.ts'
 import { createPreviewRpc, createRpc } from '../../src/rpc/index.ts'
-import { newHelp } from '../ops/help.ts'
+import { helpSite, newHelp } from '../ops/help.ts'
 import { agent, warmUpComark } from '../ops/support.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -28,7 +28,13 @@ async function refusal(promise: Promise<unknown>): Promise<HollwareError> {
   return error
 }
 
-async function previewWorld(label: string, { secret = SECRET }: { secret?: string } = {}) {
+async function previewWorld(
+  label: string,
+  {
+    secret = SECRET,
+    localeFallbacks,
+  }: { secret?: string; localeFallbacks?: Record<string, string[]> } = {},
+) {
   const world = await newHelp(label, undefined, ORIGIN)
   const pagos = await world.page('pagos')
   await world.publishAll('pagos')
@@ -57,7 +63,12 @@ async function previewWorld(label: string, { secret = SECRET }: { secret?: strin
   const deps = {
     sites,
     refresh: () => {
-      sites.set(world.tenant.key, world.tenant.site)
+      sites.set(
+        world.tenant.key,
+        localeFallbacks === undefined
+          ? world.tenant.site
+          : helpSite(world.tenant.key, ORIGIN, {}, localeFallbacks),
+      )
       return Promise.resolve()
     },
     handlers,
@@ -155,6 +166,22 @@ describe('the preview of a ChangeSet', () => {
     expect((await refusal(textOf({ ...scope, origin: 'https://otro.example' }))).code).toBe(
       'invalid_preview',
     )
+  })
+
+  it('falls back to the locales of localeFallbacks, in what the ChangeSet would publish', async () => {
+    const { site, preview, published, ticketOf } = await previewWorld('preview-fallbacks', {
+      localeFallbacks: { en: ['es'] },
+    })
+    const opened = await preview.redeem(site, (await ticketOf()).ticket, ORIGIN)
+    const scope = { site, session: opened.session, origin: ORIGIN }
+
+    const read = await preview.getEntry(scope, 'help', 'devoluciones', 'en')
+    const path = await preview.resolvePath(scope, '/en/help/devoluciones/')
+
+    expect([read.outcome, read.entry?.locale, read.fallbackFor]).toEqual(['ok', 'es', 'en'])
+    expect(read.entry?.markdown).toContain('Hasta 30 días.')
+    expect(path).toMatchObject({ outcome: 'ok', locale: 'es', fallbackFor: 'en' })
+    expect((await published.getEntry(site, 'help', 'devoluciones', 'en')).outcome).toBe('not_found')
   })
 
   it('refuses a ticket of another site, one opened at the second it expires, and a session after its hour', async () => {

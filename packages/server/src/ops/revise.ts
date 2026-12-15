@@ -5,6 +5,7 @@ import { notOpen } from './changeset-open.ts'
 import { collectionOfEntry } from './collections.ts'
 import { formatFor, judge, revisionOf, translationGroupOf } from './draft.ts'
 import { sectionsFor } from './sections.ts'
+import { sameSource, sourceFor, type TranslatedFrom } from './translation-source.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 export type Revised = Omit<Awaited<ReturnType<OperationHandler<'update_draft'>>>, 'receipt'>
@@ -17,6 +18,7 @@ export interface Revision {
   readonly changeset: string | undefined
   readonly strictSections?: boolean
   readonly pins?: (next: readonly HashedSection[]) => readonly SectionPin[]
+  readonly translatedFrom?: TranslatedFrom | undefined
 }
 
 export function findForChange(
@@ -38,9 +40,24 @@ export async function revise(context: OperationContext, input: Revision): Promis
     markdown: revision.markdown,
     verdict: verdictView(revision.verdict),
   } as const
-  if (input.markdown === revision.markdown) return unchanged
+  const source = (translationGroup: string | null) =>
+    sourceFor(
+      context,
+      {
+        collection: entry.collection,
+        locale: entry.locale,
+        translationGroup,
+        changeset: input.changeset,
+      },
+      input.translatedFrom,
+      revision.translatedFrom,
+    )
+  const kept = async () =>
+    input.translatedFrom === undefined ||
+    sameSource(await source(entry.translationGroup), revision.translatedFrom)
+  if (input.markdown === revision.markdown && (await kept())) return unchanged
   const { markdown, processed } = await formatFor(context.site, collection, input.markdown)
-  if (markdown === revision.markdown) return unchanged
+  if (markdown === revision.markdown && (await kept())) return unchanged
   if (!processed.ok) {
     return { outcome: 'refused', verdict: refusalVerdict('write', processed.violations) }
   }
@@ -61,10 +78,11 @@ export async function revise(context: OperationContext, input: Revision): Promis
     ...(input.pins === undefined ? {} : { pins: input.pins }),
   })
   if (!sectioned.ok) return { outcome: 'ambiguous', sections: sectioned.changes }
+  const translationGroup = translationGroupOf(collection, processed.value.frontmatter)
   const write = {
     entryId: entry.id,
     expectedVersion: input.version,
-    translationGroup: translationGroupOf(collection, processed.value.frontmatter),
+    translationGroup,
     revision: await revisionOf({
       markdown,
       processed: processed.value,
@@ -72,6 +90,7 @@ export async function revise(context: OperationContext, input: Revision): Promis
       verdict,
       actor: input.actor,
       sections: sectioned.sections,
+      translatedFrom: await source(translationGroup),
     }),
   }
   const written =

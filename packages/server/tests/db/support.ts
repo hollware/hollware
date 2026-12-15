@@ -79,6 +79,7 @@ export function newRevision(actor: Actor, overrides: Partial<NewRevision> = {}):
     schemaVersion: 'schema-1',
     fieldHashes: {},
     sections: [],
+    translatedFrom: null,
     ...overrides,
   }
 }
@@ -141,6 +142,7 @@ export interface RevisionSpec {
   readonly actorMeta?: Readonly<Record<string, unknown>> | null
   readonly tags?: readonly string[]
   readonly createdAt?: string
+  readonly translatedFrom?: { readonly locale: string; readonly revisionId: string | null }
 }
 
 export interface EntrySpec {
@@ -199,8 +201,10 @@ export async function insertEntries(
           .prepare(
             `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document,
               comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id,
-              actor_token_id, actor_meta, translation_group, created_at, updated_at)
-              VALUES (?1, ?2, ?3, ?4, ?5, ?6, '0.7.0', '1', ?7, ?8, 'token', ?9, ?10, ?11, ?13, ?12, ?12)`,
+              actor_token_id, actor_meta, translation_group, source_locale, source_revision_id,
+              created_at, updated_at)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, '0.7.0', '1', ?7, ?8, 'token', ?9, ?10, ?11, ?13, ?14,
+                ?15, ?12, ?12)`,
           )
           .bind(
             revision.id,
@@ -218,6 +222,8 @@ export async function insertEntries(
               : JSON.stringify(revision.actorMeta),
             createdAt,
             spec.translationGroup ?? null,
+            revision.translatedFrom?.locale ?? null,
+            revision.translatedFrom?.revisionId ?? null,
           ),
       )
       for (const tag of revision.tags ?? []) {

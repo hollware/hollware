@@ -44,7 +44,7 @@ import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
 import { pageUrl } from '../lib/site.ts'
 import { kindOf } from '../lib/singleton.ts'
-import { translationsOf } from '../lib/translations.ts'
+import { sourceLocaleOf, translationsOf } from '../lib/translations.ts'
 import { headingIndex, moveAnchor } from '../lib/outline.ts'
 import { changeOf, headingOffsets, sendChange, type Change } from '../lib/units.ts'
 import { openPreview } from '../lib/site-preview.ts'
@@ -273,9 +273,15 @@ const untranslated = computed(() =>
         (locale) => !translations.value.some((other) => other.locale === locale),
       ),
 )
-const original = computed(() =>
-  translations.value.find((other) => other.locale === site.value?.defaultLocale),
-)
+function sourceOf(locale: string): string | undefined {
+  return site.value === null
+    ? undefined
+    : sourceLocaleOf(
+        locale,
+        site.value,
+        translations.value.map((other) => other.locale),
+      )
+}
 const writable = computed(() => me.value === null || can(me.value, 'content:write'))
 const canPublish = computed(
   () =>
@@ -1720,6 +1726,7 @@ const stateLabel = computed(
                       collection: entry.collection,
                       locale: other,
                       ...(entry.translationGroup === null ? {} : { group: entry.translationGroup }),
+                      ...(sourceOf(other) === undefined ? {} : { from: sourceOf(other) }),
                     },
                   }"
                   :label="m.entry.translateTo(other)"
@@ -1739,9 +1746,11 @@ const stateLabel = computed(
                 :ui="{ label: 'whitespace-normal' }"
               />
               <SourceChanges
-                v-if="entry.translationOutdated === true && original !== undefined"
-                :source="original"
-                :revision="entry.revision"
+                v-if="entry.translationOutdated === true"
+                :translation="{ id: entry.id, version: entry.version, markdown: saved }"
+                :translations="translations"
+                :dirty="dirty"
+                :writable="writable"
               />
             </nav>
           </dd>

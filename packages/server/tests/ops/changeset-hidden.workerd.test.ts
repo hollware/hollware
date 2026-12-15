@@ -62,15 +62,11 @@ describe('an entry born in a ChangeSet', () => {
     ])
     const translations = await lookup.translations('blog', 'shared')
     const unpublish = await world.agent.scheduleUnpublish({ id: bornId, unpublishAt: LATER })
-    const times = await world.store.sourceHeadTimes(site, 'en', [
-      { collection: 'blog', group: 'shared' },
-    ])
 
     expect([bySlug.outcome, byId.outcome]).toEqual(['not_found', 'not_found'])
     expect(listed.entries?.map((entry) => entry.slug)).toEqual(['kept'])
     expect([referenced, translations]).toEqual([null, []])
     expect(unpublish.outcome).toBe('not_found')
-    expect(times.size).toBe(0)
   })
 
   it('leaves its slug and its translation to production', async () => {

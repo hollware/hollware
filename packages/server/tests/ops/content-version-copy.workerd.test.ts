@@ -190,6 +190,8 @@ async function refusal(answer: Promise<unknown>) {
 const SHAPE = `SELECT e.locale, e.slug, e.slug_path AS path, e.status, e.page_key AS pageKey,
     e.translation_group AS grp, e.published_translation_group AS publishedGroup,
     p.slug AS parent, e.published_sort_key AS sortKey,
+    (SELECT source_locale || ' ' || source_revision_id FROM revisions
+      WHERE id = e.head_rev) AS translatedFrom,
     (SELECT group_concat(section_id, ',') FROM (SELECT section_id FROM revision_sections
       WHERE revision_id = e.head_rev ORDER BY position)) AS sections
   FROM entries e LEFT JOIN entries p ON p.id = e.parent_id
@@ -209,6 +211,12 @@ it('copies what a version publishes, published, with its pageKey, sections, pare
   expect(answer).toMatchObject({ outcome: 'preparing', version: 3 })
   expect(steps).toBe(4)
   expect(copied).toEqual(kept(['guia', 'guide', 'install', 'moved-here']))
+  expect(copied.map((row) => row['translatedFrom'])).toEqual([
+    null,
+    null,
+    null,
+    expect.stringMatching(/^en rev_/),
+  ])
   expect(copied.map((row) => [row['slug'], row['parent'], row['status']])).toEqual([
     ['guide', null, 'published'],
     ['install', 'guide', 'published'],

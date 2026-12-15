@@ -184,7 +184,22 @@ export interface StoredRevision {
   readonly verdict: Verdict
   readonly tags: readonly string[]
   readonly actor: Actor
+  /** What it translates, or `null` for a revision that is no translation. */
+  readonly translatedFrom: TranslationSource | null
   readonly createdAt: string
+}
+
+/** The revision of another locale of its translation group that a translation was made from. */
+export interface TranslationSource {
+  readonly locale: string
+  /** `null` when the entry of that locale had no revision when the translation was written. */
+  readonly revisionId: string | null
+}
+
+/** What a revision of a translation is to its source. */
+export interface TranslationState {
+  readonly locale: string
+  readonly outdated: boolean
 }
 
 /** A revision in the history of an entry: who, when, what the contracts said; no Markdown. */
@@ -289,6 +304,8 @@ export interface NewRevision {
   /** The SHA-256 of the canonical JSON of each field of its frontmatter. */
   readonly fieldHashes: Readonly<Record<string, string>>
   readonly sections: readonly StoredSection[]
+  /** What it translates, or `null` for a revision that is no translation. */
+  readonly translatedFrom: TranslationSource | null
 }
 
 export interface ListQuery {
@@ -1149,16 +1166,15 @@ export interface ContentStore {
     cursor: { readonly createdAt: string; readonly id: string } | null,
   ): Promise<readonly HistoryRevision[]>
   /**
-   * When the head revision of the source of each translation group was written: its entry in
-   * `sourceLocale`. Keyed by collection and group joined with a NUL.
+   * Of each revision among `revisionIds` that translates another locale, by its id: that locale,
+   * and whether the sections or fields of the entry there differ, in what it publishes or would
+   * publish with a ChangeSet, from the revision the translation was made from.
    */
-  sourceHeadTimes(
+  translationStates(
     site: string,
-    sourceLocale: string,
-    pairs: readonly { readonly collection: string; readonly group: string }[],
-  ): Promise<ReadonlyMap<string, { readonly first: string; readonly head: string }>>
-  /** When each revision among `ids` was written. */
-  revisionTimes(site: string, ids: readonly string[]): Promise<ReadonlyMap<string, string>>
+    revisionIds: readonly string[],
+    against: 'published' | { readonly changeset: string },
+  ): Promise<ReadonlyMap<string, TranslationState>>
   /**
    * The version of the schema, the hash of each field and the sections in order stored beside a
    * revision, or `null` while the backfill has not reached a revision written before Hollware

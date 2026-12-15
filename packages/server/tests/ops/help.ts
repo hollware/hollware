@@ -43,6 +43,7 @@ export function helpSite(
   key: string,
   url?: string,
   more: Record<string, ReturnType<typeof defineCollection>> = {},
+  localeFallbacks?: Readonly<Record<string, readonly string[]>>,
 ): ResolvedSite {
   const site = resolveConfig(
     defineConfig({
@@ -52,6 +53,7 @@ export function helpSite(
           defaultLocale: 'es',
           collections: { help, notes: flat, posts, ...more },
           ...(url === undefined ? {} : { url }),
+          ...(localeFallbacks === undefined ? {} : { localeFallbacks }),
         },
       },
     }),

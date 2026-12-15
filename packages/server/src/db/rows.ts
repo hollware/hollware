@@ -44,6 +44,8 @@ export const revisionFields = {
   actorUserId: revisions.actorUserId,
   actorTokenId: revisions.actorTokenId,
   actorMeta: revisions.actorMeta,
+  sourceLocale: revisions.sourceLocale,
+  sourceRevisionId: revisions.sourceRevisionId,
   createdAt: revisions.createdAt,
 }
 
@@ -165,6 +167,10 @@ export function toRevision(row: RevisionRow, tagsJson: string): StoredRevision {
     verdict,
     tags: parseTags(tagsJson),
     actor: toActor(row),
+    translatedFrom:
+      row.sourceLocale === null
+        ? null
+        : { locale: row.sourceLocale, revisionId: row.sourceRevisionId },
     createdAt: row.createdAt,
   }
 }

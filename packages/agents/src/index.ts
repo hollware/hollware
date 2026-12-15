@@ -20,7 +20,7 @@ export {
 export { mapMemory, type Memory } from './memory.ts'
 export { type Message, type Model } from './model.ts'
 export { reviewById, reviewPending } from './reviewer.ts'
-export { translateMissing } from './translator.ts'
+export { refreshOutdated, translateMissing } from './translator.ts'
 export {
   createHollwareAgents,
   roleAt,

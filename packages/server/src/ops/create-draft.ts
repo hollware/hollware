@@ -7,6 +7,7 @@ import { formatFor, judge, revisionOf, translationGroupOf } from './draft.ts'
 import { notOpen } from './changeset-open.ts'
 import { unexpectedAnswer } from './errors.ts'
 import { sectionsFor } from './sections.ts'
+import { sourceFor } from './translation-source.ts'
 import { parentFor, TREE_ATTEMPTS, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -43,6 +44,18 @@ export const createDraft: OperationHandler<'create_draft'> = async (input, conte
     processed: processed.value,
     prior: null,
   })
+  const translationGroup = translationGroupOf(collection, processed.value.frontmatter)
+  const translatedFrom = await sourceFor(
+    context,
+    {
+      collection: input.collection,
+      locale: input.locale,
+      translationGroup,
+      changeset: input.changeset,
+    },
+    input.translatedFrom,
+    null,
+  )
   const revision = await revisionOf({
     markdown,
     processed: processed.value,
@@ -50,13 +63,14 @@ export const createDraft: OperationHandler<'create_draft'> = async (input, conte
     verdict,
     actor,
     sections: sectioned.sections,
+    translatedFrom,
   })
   if (input.changeset !== undefined) {
     const written = await context.store.createEntryIn(context.site.key, input.changeset, {
       collection: input.collection,
       locale: input.locale,
       slug: input.slug,
-      translationGroup: translationGroupOf(collection, processed.value.frontmatter),
+      translationGroup,
       revision,
     })
     switch (written.outcome) {
@@ -100,7 +114,7 @@ export const createDraft: OperationHandler<'create_draft'> = async (input, conte
       collection: input.collection,
       locale: input.locale,
       slug: input.slug,
-      translationGroup: translationGroupOf(collection, processed.value.frontmatter),
+      translationGroup,
       tree: treeOf(context.site, input.collection, input.locale),
       parent: placed === null ? null : { id: placed.parent.id, slugPath: placed.parent.slugPath },
       revision,

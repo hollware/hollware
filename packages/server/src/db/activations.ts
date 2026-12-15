@@ -33,7 +33,7 @@ function copyRevision(db: Db, site: string, from: string, id: string, now: strin
     db
       .insert(revisions)
       .select(
-        sql`select ${id}, ${revisions.siteId}, ${revisions.entryId}, ${revisions.markdown}, ${revisions.frontmatter}, ${revisions.document}, ${revisions.comarkVersion}, ${revisions.pipelineVersion}, ${revisions.wordCount}, ${revisions.codeWords}, ${revisions.verdict}, ${revisions.actorKind}, ${revisions.actorUserId}, ${revisions.actorTokenId}, ${revisions.actorMeta}, null, ${revisions.translationGroup}, ${revisions.schemaVersion}, ${revisions.fieldHashes}, ${now}, ${now} from ${revisions} where ${source}`,
+        sql`select ${id}, ${revisions.siteId}, ${revisions.entryId}, ${revisions.markdown}, ${revisions.frontmatter}, ${revisions.document}, ${revisions.comarkVersion}, ${revisions.pipelineVersion}, ${revisions.wordCount}, ${revisions.codeWords}, ${revisions.verdict}, ${revisions.actorKind}, ${revisions.actorUserId}, ${revisions.actorTokenId}, ${revisions.actorMeta}, null, ${revisions.translationGroup}, ${revisions.schemaVersion}, ${revisions.fieldHashes}, ${revisions.sourceLocale}, ${revisions.sourceRevisionId}, ${now}, ${now} from ${revisions} where ${source}`,
       ),
     db
       .insert(revisionTags)

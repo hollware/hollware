@@ -49,6 +49,7 @@ describe('MCP hints', () => {
       comment_review: 'changes',
       connect_analytics: 'changes',
       compare_content_versions: 'read-only',
+      compare_translation: 'read-only',
       content_stats: 'read-only',
       create_draft: 'changes',
       create_site: 'changes',

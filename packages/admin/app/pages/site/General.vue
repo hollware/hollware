@@ -12,6 +12,7 @@ import { api, auth } from '../../lib/session.ts'
 import { parseRetention } from '../../lib/activity.ts'
 import { admin } from '../../lib/queries.ts'
 import { useSiteSettings } from '../../lib/site-settings.ts'
+import { chainsToEdit, chainsToSave, withChains } from '../../lib/locale-fallbacks.ts'
 
 interface Me {
   readonly site: string
@@ -25,6 +26,7 @@ const meQuery = useQuery(admin<Me>('me'))
 const me = computed(() => meQuery.data.value ?? null)
 const locales = ref<string[]>([])
 const defaultLocale = ref('')
+const fallbacks = ref<Record<string, string[]>>({})
 const url = ref('')
 const origins = ref<string[]>([])
 const styleGuide = ref('')
@@ -41,6 +43,11 @@ const { structure, change, load, save } = useSiteSettings({
   fill: (read) => {
     locales.value = [...read.definition.locales]
     defaultLocale.value = read.definition.defaultLocale
+    fallbacks.value = chainsToEdit(
+      read.definition.locales,
+      read.definition.defaultLocale,
+      read.definition.localeFallbacks,
+    )
     url.value = read.definition.url ?? ''
     origins.value = [...read.definition.cors.origins]
     styleGuide.value = read.definition.styleGuide ?? ''
@@ -52,6 +59,7 @@ const { structure, change, load, save } = useSiteSettings({
   values: () => [
     locales.value,
     defaultLocale.value,
+    fallbacks.value,
     url.value,
     origins.value,
     styleGuide.value,
@@ -63,7 +71,7 @@ const { structure, change, load, save } = useSiteSettings({
 
 async function saveSettings() {
   await save((definition) => ({
-    ...definition,
+    ...withChains(definition, chainsToSave(locales.value, defaultLocale.value, fallbacks.value)),
     locales: [...locales.value],
     defaultLocale: defaultLocale.value,
     url: url.value.trim() === '' ? null : url.value.trim(),
@@ -168,6 +176,21 @@ const PRESETS = computed(() => [
         </UFormField>
         <UFormField :label="m.site.defaultLocale">
           <USelect v-model="defaultLocale" :items="locales" class="w-full" />
+        </UFormField>
+        <UFormField
+          v-for="locale in locales.filter((other) => other !== defaultLocale)"
+          :key="locale"
+          :label="m.site.fallsBackTo(locale)"
+          :help="m.site.fallbacksHelp"
+        >
+          <USelectMenu
+            :model-value="fallbacks[locale] ?? []"
+            :items="locales.filter((other) => other !== locale)"
+            multiple
+            :placeholder="m.site.noFallback"
+            class="w-full"
+            @update:model-value="(chain) => (fallbacks = { ...fallbacks, [locale]: chain })"
+          />
         </UFormField>
         <UFormField :label="m.site.publicUrl" :help="m.site.publicUrlHelp">
           <UInput v-model="url" class="w-full" :placeholder="m.site.urlPlaceholder" />

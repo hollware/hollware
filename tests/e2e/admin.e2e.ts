@@ -775,7 +775,7 @@ test('finds an entry from ⌘K, and filters the table of entries', async () => {
   await expect(owner.locator('.cm-content').first()).toBeVisible()
 })
 
-test('Home lists a translation behind its source, and the entry shows what changed in the source since', async () => {
+test('Home lists a translation behind its source, the entry shows what changed in the source since, and marks it up to date', async () => {
   await owner.goto('/admin/')
   const behind = owner.getByRole('region', { name: 'Translations behind their source' })
   await expect(behind.getByRole('listitem')).toHaveText([/^Hello world\s*en$/])
@@ -789,11 +789,24 @@ test('Home lists a translation behind its source, and the entry shows what chang
     'title: Hola mundo',
     'title: Hola mundo, otra vez',
   ])
+  await expect(dialog.getByRole('list', { name: 'What changed in the source' })).toContainText(
+    'Field changed: title',
+  )
   await expectAccessible(owner)
   await shot(owner, 'source-changes')
-  await dialog.getByRole('link', { name: 'Open the source, es' }).click()
-  await expect(owner.getByRole('heading', { name: 'Hola mundo, otra vez', level: 1 })).toBeVisible()
+  await expect(dialog.getByRole('link', { name: 'Open the source, es' })).toHaveAttribute(
+    'href',
+    '/admin/entries/blog/es/hola-mundo',
+  )
+  await dialog.getByRole('button', { name: 'Mark as up to date' }).click()
+  await expect(
+    owner.getByText('The translation is up to date with its source').first(),
+  ).toBeVisible()
   await expect(owner.getByRole('button', { name: 'See what changed' })).toHaveCount(0)
+  await owner.goto('/admin/')
+  await expect(owner.getByRole('region', { name: 'Translations behind their source' })).toHaveCount(
+    0,
+  )
 })
 
 test('AC-0.3-4: the other pages of the admin and the sign-in page', async () => {

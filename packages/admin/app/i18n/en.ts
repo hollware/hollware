@@ -371,10 +371,25 @@ export const en = {
     sourceChanges: 'See what changed',
     sourceChangesTitle: (locale: string) => `What changed in the source, ${locale}`,
     sourceChangesSince: (at: string) =>
-      `The source as it was when this translation was saved, ${at}, on the left; as it is now, on the right.`,
+      `The source as it was when this was translated, ${at}, on the left; as it is now, on the right.`,
+    sourceChangesFromNothing:
+      'The source had nothing saved when this was translated; as it is now, on the right.',
+    noSourceChanges: 'This translation records no source that the site publishes.',
+    sourceChangesList: 'What changed in the source',
+    sectionChange: {
+      added: (section: string) => `Section added: ${section}`,
+      removed: (section: string) => `Section removed: ${section}`,
+      changed: (section: string) => `Section changed: ${section}`,
+      moved: (section: string) => `Section moved: ${section}`,
+    },
+    fieldChanged: (field: string) => `Field changed: ${field}`,
     sourceThen: 'When this was translated',
     sourceNow: 'Now',
     openSource: (locale: string) => `Open the source, ${locale}`,
+    markUpToDate: 'Mark as up to date',
+    markedUpToDate: 'The translation is up to date with its source',
+    notMarked: 'The translation was not marked as up to date',
+    saveFirst: 'Save or undo your changes in the editor first.',
     changeUrl: 'Change URL',
     moveTitle: 'Change the URL of this entry',
     newSlug: 'New slug',
@@ -1190,6 +1205,10 @@ export const en = {
     locales: 'Locales',
     localesHelp: 'Such as en or es-CL. Removing one keeps its entries, out of reach.',
     defaultLocale: 'Default locale',
+    fallsBackTo: (locale: string) => `${locale} falls back to`,
+    fallbacksHelp:
+      'A reader of this locale gets an entry of these when it has none, first one first; a new translation translates the first that has the entry.',
+    noFallback: 'None',
     publicUrl: 'Public URL',
     publicUrlHelp:
       'The origin of the site, such as https://example.com: links to entries start with it.',

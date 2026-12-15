@@ -377,10 +377,25 @@ export const es: Messages = {
     sourceChanges: 'Ver qué cambió',
     sourceChangesTitle: (locale: string) => `Qué cambió en el original, ${locale}`,
     sourceChangesSince: (at: string) =>
-      `El original como estaba al guardar esta traducción, ${at}, a la izquierda; como está ahora, a la derecha.`,
+      `El original como estaba al traducir, ${at}, a la izquierda; como está ahora, a la derecha.`,
+    sourceChangesFromNothing:
+      'El original no tenía nada guardado al traducir; como está ahora, a la derecha.',
+    noSourceChanges: 'Esta traducción no registra un original que el sitio publique.',
+    sourceChangesList: 'Qué cambió en el original',
+    sectionChange: {
+      added: (section: string) => `Sección agregada: ${section}`,
+      removed: (section: string) => `Sección eliminada: ${section}`,
+      changed: (section: string) => `Sección cambiada: ${section}`,
+      moved: (section: string) => `Sección movida: ${section}`,
+    },
+    fieldChanged: (field: string) => `Campo cambiado: ${field}`,
     sourceThen: 'Al traducir',
     sourceNow: 'Ahora',
     openSource: (locale: string) => `Abrir el original, ${locale}`,
+    markUpToDate: 'Marcar como al día',
+    markedUpToDate: 'La traducción está al día con su original',
+    notMarked: 'La traducción no se marcó como al día',
+    saveFirst: 'Primero guarda o deshaz tus cambios en el editor.',
     changeUrl: 'Cambiar URL',
     moveTitle: 'Cambiar la URL de esta entrada',
     newSlug: 'Slug nuevo',
@@ -1221,6 +1236,10 @@ export const es: Messages = {
     locales: 'Idiomas',
     localesHelp: 'Como en o es-CL. Quitar uno conserva sus entradas, fuera de alcance.',
     defaultLocale: 'Idioma predeterminado',
+    fallsBackTo: (locale: string) => `${locale} recurre a`,
+    fallbacksHelp:
+      'Quien lee este idioma recibe una entrada de estos cuando no tiene la suya, el primero antes; una traducción nueva traduce el primero que tiene la entrada.',
+    noFallback: 'Ninguno',
     publicUrl: 'URL pública',
     publicUrlHelp:
       'El origen del sitio, como https://example.com: los enlaces a las entradas empiezan con él.',

@@ -20,5 +20,6 @@ export const updateDraft: OperationHandler<'update_draft'> = async (input, conte
     markdown: input.markdown,
     changeset: input.changeset,
     strictSections: input.strictSections === true,
+    translatedFrom: input.translatedFrom,
   })
 }

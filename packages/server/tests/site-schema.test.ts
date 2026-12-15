@@ -245,3 +245,68 @@ it('keys each page by the id of its entry, at version 23 of a site', () => {
     { id: 'ent_two', page_key: 'ent_two' },
   ])
 })
+
+it('gives each revision of a translation the revision of its source in the default locale that was the latest when it was written, at version 28 of a site', () => {
+  const site = migratedSite(27)
+  site.exec('PRAGMA foreign_keys = OFF')
+  site.exec(
+    `INSERT INTO sites (id, definition, created_at, updated_at) VALUES ('s', '{"defaultLocale":"en"}', 'a', 'a')`,
+  )
+  for (const [entry, locale, group, deleted] of [
+    ['ent_en', 'en', 'g', null],
+    ['ent_es', 'es', 'g', null],
+    ['ent_fr', 'fr', 'g', null],
+    ['ent_solo', 'es', null, null],
+    ['ent_old_en', 'en', 'h', 'x'],
+    ['ent_de', 'de', 'h', null],
+  ] as const) {
+    site
+      .prepare(
+        `INSERT INTO entries (id, site_id, collection, locale, slug, translation_group, status,
+          version, head_rev, deleted_at, created_at, updated_at)
+          VALUES (?1, 's', 'blog', ?2, ?1, ?3, 'draft', 1, 'rev', ?4, 'a', 'a')`,
+      )
+      .run(entry, locale, group, deleted)
+  }
+  for (const [revision, entry, at, changeset] of [
+    ['rev_en1', 'ent_en', '2026-01-02', null],
+    ['rev_fr1', 'ent_fr', '2026-01-01', null],
+    ['rev_es1', 'ent_es', '2026-01-03', null],
+    ['rev_en_cs', 'ent_en', '2026-01-04', 'chs_x'],
+    ['rev_en2', 'ent_en', '2026-01-05', null],
+    ['rev_es2', 'ent_es', '2026-01-05', null],
+    ['rev_en3', 'ent_en', '2026-01-06', null],
+    ['rev_solo', 'ent_solo', '2026-01-07', null],
+    ['rev_old_en', 'ent_old_en', '2026-01-01', null],
+    ['rev_de', 'ent_de', '2026-01-08', null],
+  ] as const) {
+    site
+      .prepare(
+        `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document,
+          comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id,
+          changeset_id, created_at, updated_at)
+          VALUES (?1, 's', ?2, '', '{}', '{}', '1', '1', 0, '{}', 'user', 'usr_a', ?3, ?4, ?4)`,
+      )
+      .run(revision, entry, changeset, at)
+  }
+
+  for (const statement of SITE_MIGRATIONS[27] ?? []) site.exec(statement)
+
+  expect(
+    site.prepare('SELECT id, source_locale, source_revision_id FROM revisions ORDER BY id').all(),
+  ).toEqual([
+    { id: 'rev_de', source_locale: 'en', source_revision_id: null },
+    { id: 'rev_en1', source_locale: null, source_revision_id: null },
+    { id: 'rev_en2', source_locale: null, source_revision_id: null },
+    { id: 'rev_en3', source_locale: null, source_revision_id: null },
+    { id: 'rev_en_cs', source_locale: null, source_revision_id: null },
+    { id: 'rev_es1', source_locale: 'en', source_revision_id: 'rev_en1' },
+    { id: 'rev_es2', source_locale: 'en', source_revision_id: 'rev_en2' },
+    { id: 'rev_fr1', source_locale: 'en', source_revision_id: null },
+    { id: 'rev_old_en', source_locale: null, source_revision_id: null },
+    { id: 'rev_solo', source_locale: null, source_revision_id: null },
+  ])
+  expect(() =>
+    site.exec("UPDATE revisions SET source_revision_id = 'rev_en3' WHERE id = 'rev_es2'"),
+  ).toThrow('append-only: only the derived columns of a revision change')
+})

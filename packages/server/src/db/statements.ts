@@ -62,6 +62,8 @@ export function revisionRow(input: {
     translationGroup: input.translationGroup,
     schemaVersion: revision.schemaVersion,
     fieldHashes: JSON.stringify(revision.fieldHashes),
+    sourceLocale: revision.translatedFrom?.locale ?? null,
+    sourceRevisionId: revision.translatedFrom?.revisionId ?? null,
     createdAt: input.now,
     updatedAt: input.now,
   }

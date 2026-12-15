@@ -87,7 +87,7 @@ export async function entryAnswer(
   const [publication, unpublishAt, outdated, units, stamp] = await Promise.all([
     context.store.lastPublication(context.site.key, entry.id),
     context.store.unpublishOf(context.site.key, entry.id),
-    translationOutdated(context, [found]),
+    translationOutdated(context, [found], input.changeset),
     reader && !partial ? null : context.store.unitsOf(context.site.key, revision.id),
     input.published || context.view === 'published'
       ? context.store.publishedAs(context.site.key, revision.id)

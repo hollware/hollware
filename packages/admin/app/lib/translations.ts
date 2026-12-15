@@ -1,13 +1,69 @@
 import { ApiError, type Api, type Output } from './api.ts'
 
-type Dated = { readonly createdAt: string }
 type Summary = Output<'list_entries'>['entries'][number]
+type Compared = Output<'compare_translation'>
 
-export function sourceWhenTranslated<R extends Dated>(
-  newestFirst: readonly R[],
-  translatedAt: string,
-): R | undefined {
-  return newestFirst.find((revision) => revision.createdAt <= translatedAt)
+export interface SourceChanges {
+  readonly source: { readonly id: string; readonly locale: string; readonly against: string }
+  readonly sections: NonNullable<Compared['sections']>
+  readonly fields: readonly string[]
+  readonly translatedAt: string | null
+  readonly before: string
+  readonly now: string
+}
+
+export async function sourceChanges(
+  api: Api,
+  id: string,
+  signal?: AbortSignal,
+): Promise<SourceChanges | null> {
+  const compared = await absent(api.call('compare_translation', { id }, signal), 'no_source')
+  const source = compared?.source
+  if (source === undefined || source.against === null) return null
+  const against = source.against
+  const [before, now] = await Promise.all([
+    source.from === null ? null : revisionOf(api, source.from, signal),
+    revisionOf(api, against, signal),
+  ])
+  return {
+    source: { id: source.id, locale: source.locale, against },
+    sections: compared?.sections ?? [],
+    fields: compared?.fields ?? [],
+    translatedAt: before?.createdAt ?? null,
+    before: before?.markdown ?? '',
+    now: now?.markdown ?? '',
+  }
+}
+
+async function revisionOf(api: Api, id: string, signal?: AbortSignal) {
+  return (await api.call('get_revision', { id }, signal)).revision ?? null
+}
+
+export function sourceLocaleOf(
+  locale: string,
+  site: {
+    readonly defaultLocale: string
+    readonly localeFallbacks?: Readonly<Record<string, readonly string[]>> | undefined
+  },
+  translated: readonly string[],
+): string | undefined {
+  return [...(site.localeFallbacks?.[locale] ?? []), site.defaultLocale].find(
+    (candidate) => candidate !== locale && translated.includes(candidate),
+  )
+}
+
+export async function markUpToDate(
+  api: Api,
+  translation: { readonly id: string; readonly version: number; readonly markdown: string },
+  source: SourceChanges['source'],
+): Promise<Output<'update_draft'>['outcome']> {
+  const answer = await api.call('update_draft', {
+    id: translation.id,
+    version: translation.version,
+    markdown: translation.markdown,
+    translatedFrom: { locale: source.locale, revision: source.against },
+  })
+  return answer.outcome
 }
 
 export interface Translated {
@@ -77,11 +133,15 @@ async function translationsFound(
   return found.filter((other) => other !== null)
 }
 
-async function absent<Answer>(answer: Promise<Answer>): Promise<Answer | null> {
+async function absent<Answer>(
+  answer: Promise<Answer>,
+  ...codes: readonly string[]
+): Promise<Answer | null> {
   try {
     return await answer
   } catch (error) {
-    if (error instanceof ApiError && error.code === 'not_found') return null
+    if (error instanceof ApiError && (error.code === 'not_found' || codes.includes(error.code)))
+      return null
     throw error
   }
 }

@@ -54,6 +54,17 @@ import { MENU_LIMITS, menuItemId, menuLabel, storedMenuItem } from '../menus/sto
 
 export { describeSite, getEntry, getTranslations, listEntries, listRedirects, search }
 
+const translatedFrom = z
+  .strictObject({
+    locale: locale.describe('The locale of the entry of its translation group it translates.'),
+    revision: revisionId
+      .optional()
+      .describe(
+        'The revision of that entry it translates, as get_entry gives it; its latest revision when left out.',
+      ),
+  })
+  .optional()
+
 /**
  * The operations of v0.1, specified once. The outcomes and the effect of each one are
  * the table of the v0.1 plan; `tests/operations.test.ts` holds it literally. Inputs are strict
@@ -82,6 +93,9 @@ export const createDraft = defineOperation({
       .describe(
         'Create the entry inside this open ChangeSet: the site does not see it until the ChangeSet goes live, and its contracts read the site as the ChangeSet has it. It goes at the root of a nested collection.',
       ),
+    translatedFrom: translatedFrom.describe(
+      "For a translation: the entry of its translation group it translates, by locale, and the revision of it. When left out, a translation translates the latest revision of the entry in the site's default locale. compare_translation and translationOutdated tell what changed in that entry since.",
+    ),
   }),
   output: z.object({
     receipt: operationReceipt,
@@ -121,6 +135,9 @@ export const updateDraft = defineOperation({
       .describe(
         'Save the revision inside this open ChangeSet, at the version get_entry with changeset gave: the site keeps what it has until the ChangeSet goes live.',
       ),
+    translatedFrom: translatedFrom.describe(
+      'For a translation: the revision of the entry of its translation group it now translates, such as the one compare_translation compared against once the changes are carried over. A file the same as the latest revision is saved again when translatedFrom names another revision. When left out, the new revision translates what the one before did.',
+    ),
   }),
   output: z.object({
     receipt: operationReceipt,
@@ -1364,6 +1381,70 @@ export const compareContentVersions = defineOperation({
   outcomes: { ok: { isError: false } },
 })
 
+export const compareTranslation = defineOperation({
+  name: 'compare_translation',
+  title: 'Compare a translation with its source',
+  description:
+    'Tells what changed in the source of a translation since the revision the translation was made from: the entry of its translation group in the locale of translatedFrom, as it publishes it, or will once scheduled (against published) or its latest revision (against head). sections lists each section of the source added, removed, changed or moved, by the ids and headings get_entry gives; fields, each field that differs; aligned is true when nothing did. Read the sections that changed with get_entry and sections, carry them over to the translation, and save it with update_draft and translatedFrom naming the revision compared against. no_source answers for an entry in the default locale, an entry that records no source, or a source no longer there.',
+  input: z.strictObject({
+    id: entryId.describe('The translation.'),
+    against: z
+      .enum(['published', 'head'])
+      .default('published')
+      .describe(
+        'published: what the source publishes, or will publish once scheduled, which is what translationOutdated compares; head: its latest revision, published or not.',
+      ),
+    changeset: changesetId
+      .optional()
+      .describe('Read the translation and its source as this open ChangeSet has them.'),
+  }),
+  output: z.object({
+    outcome: z.enum(['ok', 'not_found', 'no_source']),
+    translation: z
+      .object({ id: entryId, locale, revision: revisionId })
+      .optional()
+      .describe('With ok and no_source: the translation and the revision of it compared.'),
+    source: z
+      .object({
+        id: entryId,
+        locale,
+        from: revisionId
+          .nullable()
+          .describe(
+            'The revision the translation was made from; null when the source had none yet.',
+          ),
+        against: revisionId
+          .nullable()
+          .describe(
+            'The revision compared against; null when the source publishes none and none is scheduled.',
+          ),
+      })
+      .optional()
+      .describe('With ok: the entry the translation translates.'),
+    aligned: z
+      .boolean()
+      .optional()
+      .describe('With ok: whether no section and no field of the source changed since.'),
+    sections: z
+      .array(
+        z.object({
+          id: sectionId,
+          heading: z.string().nullable(),
+          change: z.enum(['added', 'removed', 'changed', 'moved']),
+        }),
+      )
+      .optional()
+      .describe('With ok: the sections of the source that changed since, in its order.'),
+    fields: z
+      .array(z.string())
+      .optional()
+      .describe('With ok: the fields of the source whose value changed since.'),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false }, not_found: { isError: true }, no_source: { isError: true } },
+})
+
 export const deleteContentVersion = defineOperation({
   name: 'delete_content_version',
   title: 'Delete a version of the content',
@@ -2025,6 +2106,22 @@ export const getChangeset = defineOperation({
             .optional()
             .describe(
               'A change port_change carried here that waits: the revision it came from and the units that keep it from merging. resolve_item settles them; until then the ChangeSet is neither reviewed nor activated.',
+            ),
+          translations: z
+            .array(
+              z.object({
+                entryId,
+                locale,
+                outdated: z
+                  .boolean()
+                  .describe(
+                    'Whether a section or a field of the entry, as the ChangeSet would publish it, differs from the revision of it the translation was made from.',
+                  ),
+              }),
+            )
+            .optional()
+            .describe(
+              'For an entry of a translation group: its translations, as the ChangeSet would publish them, that translate it. One outdated once the ChangeSet goes live wants its translation brought up to date, in the ChangeSet or after: compare_translation with changeset says what changed.',
             ),
           checks: z
             .object({
@@ -2957,6 +3054,7 @@ export const OPERATIONS = [
   approveReview,
   commentReview,
   compareContentVersions,
+  compareTranslation,
   completeUpload,
   connectAnalytics,
   contentStats,

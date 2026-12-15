@@ -95,7 +95,10 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
             ? {}
             : await sinceApproval(context, approved.get(view.entry.id), view, input.item)
         const port = view === undefined ? {} : await portOf(context, input.id, view)
-        if (input.item !== undefined) return { ...item, ...conflicts, ...port, ...since }
+        const translations = view === undefined ? {} : await translationsOf(context, input.id, view)
+        if (input.item !== undefined) {
+          return { ...item, ...translations, ...conflicts, ...port, ...since }
+        }
         const { entry, revision, born, changes, movedFrom, stale, checks } = item
         return {
           entry,
@@ -104,6 +107,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
           changes,
           movedFrom,
           stale,
+          ...translations,
           checks,
           ...conflicts,
           ...port,
@@ -153,6 +157,37 @@ async function sinceApproval(
       ? null
       : ((await context.store.revisionMarkdown(context.site.key, [revision])).get(revision) ?? null)
   return { sinceApproval: 'changed' as const, approved }
+}
+
+async function translationsOf(
+  context: OperationContext,
+  changeset: string,
+  view: ChangesetEntryView,
+) {
+  const { entry } = view
+  if (entry.translationGroup === null) return {}
+  const site = context.site.key
+  const members = (
+    await context.store.listTranslations(site, entry.collection, entry.translationGroup, {
+      changeset,
+    })
+  ).filter((member) => member.entry.id !== entry.id)
+  const states =
+    members.length === 0
+      ? new Map()
+      : await context.store.translationStates(
+          site,
+          members.map((member) => member.revision.id),
+          { changeset },
+        )
+  return {
+    translations: members.flatMap((member) => {
+      const state = states.get(member.revision.id)
+      return state === undefined || state.locale !== entry.locale
+        ? []
+        : [{ entryId: member.entry.id, locale: member.entry.locale, outdated: state.outdated }]
+    }),
+  }
 }
 
 async function portOf(context: OperationContext, changeset: string, view: ChangesetEntryView) {

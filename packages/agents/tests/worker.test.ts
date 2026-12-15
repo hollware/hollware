@@ -94,7 +94,7 @@ describe('createHollwareAgents', () => {
 
     expect([reviewer, translator, auditor, auditorAgain]).toEqual([
       ['describe_site', 'list_reviews'],
-      ['describe_site'],
+      ['describe_site', 'describe_site'],
       ['describe_site', 'content_stats', 'get_entry', 'create_draft'],
       ['describe_site'],
     ])

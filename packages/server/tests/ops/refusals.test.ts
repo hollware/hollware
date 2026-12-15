@@ -44,6 +44,7 @@ const VIEW: EntryView = {
     verdict: { ok: true, phase: 'write', errors: [], warnings: [], contractsHash: 'stored' },
     tags: [],
     actor: { kind: 'token', userId: tenant.userId, tokenId: tenant.tokenId, meta: null },
+    translatedFrom: null,
     createdAt: '2026-10-13T09:00:00.000Z',
   },
 }
@@ -72,6 +73,7 @@ function scripted(writes: Partial<ContentStore>): ContentStore {
     ...UNTOUCHED,
     findEntryById: async () => VIEW,
     unitsOf: async () => null,
+    listTranslations: async () => [],
     lookup: () => ({
       lookupMany: async (refs) => refs.map(() => null),
       translations: async () => TRANSLATIONS,
@@ -197,8 +199,7 @@ describe('a publication that the schema forbids', () => {
       findEntry: async () => VIEW,
       lastPublication: async () => corrupt,
       unpublishOf: async () => null,
-      sourceHeadTimes: async () => new Map(),
-      revisionTimes: async () => new Map(),
+      translationStates: async () => new Map(),
     })
 
     await expect(

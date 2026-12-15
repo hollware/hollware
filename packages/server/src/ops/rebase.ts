@@ -10,7 +10,7 @@ import {
   type ResolvedCollection,
 } from '@hollware/core'
 import type * as z from 'zod'
-import type { ChangesetEntryView, NewRevision, RebaseItem } from '../ports.ts'
+import type { ChangesetEntryView, NewRevision, RebaseItem, TranslationSource } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import { verdictView } from './answers.ts'
 import { generationOf } from './changesets.ts'
@@ -112,6 +112,7 @@ export interface MergeSides {
   readonly ours: MergeSide
   readonly theirs: MergeSide
   readonly prior: Side
+  readonly translatedFrom: TranslationSource | null
 }
 
 type Merged =
@@ -188,6 +189,7 @@ export async function planMerge(
       verdict,
       actor: actorOf(context),
       sections,
+      translatedFrom: sides.translatedFrom,
     }),
     verdict: verdictView(verdict),
   }
@@ -244,6 +246,7 @@ export async function planItem(
         places.theirs,
       ),
       prior: view.revision,
+      translatedFrom: view.revision.translatedFrom,
     },
     choices,
   )

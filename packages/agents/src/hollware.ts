@@ -1,5 +1,6 @@
 export const ALLOWED_TOOLS = [
   'comment_review',
+  'compare_translation',
   'content_stats',
   'create_draft',
   'describe_site',

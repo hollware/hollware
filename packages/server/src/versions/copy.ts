@@ -136,11 +136,12 @@ const COPY_ENTRIES = [
   `${WITHIN}
   INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document, comark_version,
     pipeline_version, word_count, code_words, verdict, actor_kind, actor_user_id, actor_token_id,
-    actor_meta, changeset_id, translation_group, schema_version, field_hashes, created_at, updated_at)
+    actor_meta, changeset_id, translation_group, schema_version, field_hashes, source_locale,
+    source_revision_id, created_at, updated_at)
   SELECT c.target_rev, r.site_id, c.target_id, r.markdown, r.frontmatter, r.document,
     r.comark_version, r.pipeline_version, r.word_count, r.code_words, r.verdict, r.actor_kind,
     r.actor_user_id, r.actor_token_id, r.actor_meta, NULL, r.translation_group, r.schema_version,
-    r.field_hashes, p.at, p.at
+    r.field_hashes, r.source_locale, r.source_revision_id, p.at, p.at
   FROM copied AS c JOIN p JOIN revisions AS r ON r.id = c.source_rev AND r.site_id = c.site_id`,
   `${WITHIN}
   INSERT INTO revision_tags (id, site_id, revision_id, tag, created_at, updated_at)
