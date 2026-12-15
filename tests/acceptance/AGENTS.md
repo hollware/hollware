@@ -46,3 +46,13 @@ Content versions run on the site of 2.0 (`tests/acceptance/v2.1/support/suite.ts
 - AC-2.1-10: `compare_content_versions` over MCP lists the pages of a copied version that only one side has, the page edited in it with the section added and the field changed, and pages through the identical ones, where a fix applies as is.
 - AC-2.1-11: `port_change` over MCP carries a fix of one version to two others in one ChangeSet: it merges into the one that kept the section, waits with its conflict in the one that changed it, `request_review` answers `unresolved` until `resolve_item` settles it, and the approved ChangeSet puts the fix live in both.
 - AC-2.1-12: `hollware export --content-version` writes one version and records it in _export.json, an export without it of a collection with versions is refused with its versions, and the import of that export, edited, writes to that version only and leaves the other as it was (`tests/acceptance/v2.1/cli-export.test.ts`).
+
+## Guarantees of 2.2
+
+Menus run on the site of 2.0 (`tests/acceptance/v2.2/menus.test.ts`): a menu is part of the site's definition, set over MCP in a ChangeSet and read by a site over RPC and HTTP.
+
+- AC-2.2-1: a menu an agent sets in a ChangeSet is read by no site until a person puts the ChangeSet live, and then over RPC and HTTP in each locale, an entry link by the title and path of its page in that locale.
+- AC-2.2-2: a ChangeSet that unpublishes an entry a live menu links answers blocked, with the item, at its review and its activation.
+- AC-2.2-3: a menu another ChangeSet put live first makes the ChangeSet that set it stale, whose review answers conflict, and a rollback of that release serves the menu as it was.
+- AC-2.2-4: a menu leads to the path an entry moves to with no change of its own, and the preview of a ChangeSet shows the menu the ChangeSet sets, which the site does not serve.
+- AC-2.2-5: unpublishing an entry a live menu links answers blocked, with the item, and the entry stays published.
