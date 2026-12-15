@@ -19,7 +19,7 @@ import {
   type Verdict,
   type Violation,
 } from '@hollware/core'
-import type { Actor, AssetRow, NewRevision, StoredSection } from '../ports.ts'
+import type { Actor, AssetRow, NewRevision, StoredSection, TranslationSource } from '../ports.ts'
 import type { OperationContext } from './types.ts'
 
 function optionsFor(site: ResolvedSite, collection: ResolvedCollection): ProcessMarkdownOptions {
@@ -180,6 +180,7 @@ export async function revisionOf(input: {
   readonly verdict: Verdict
   readonly actor: Actor
   readonly sections: readonly StoredSection[]
+  readonly translatedFrom: TranslationSource | null
 }): Promise<NewRevision> {
   const { processed } = input
   return {
@@ -196,5 +197,6 @@ export async function revisionOf(input: {
     schemaVersion: await collectionSchemaVersion(input.collection),
     fieldHashes: await fieldHashes(processed.frontmatter),
     sections: input.sections,
+    translatedFrom: input.translatedFrom,
   }
 }

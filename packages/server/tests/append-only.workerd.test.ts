@@ -30,6 +30,8 @@ const TABLES = [
       'actor_token_id',
       'actor_meta',
       'changeset_id',
+      'source_locale',
+      'source_revision_id',
       'created_at',
     ],
     uniqueKeys: ['id', 'id, site_id'],

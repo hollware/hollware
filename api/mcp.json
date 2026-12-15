@@ -2523,6 +2523,24 @@
             "maxLength": 200,
             "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
             "type": "string"
+          },
+          "translatedFrom": {
+            "additionalProperties": false,
+            "description": "For a translation: the entry of its translation group it translates, by locale, and the revision of it. When left out, a translation translates the latest revision of the entry in the site's default locale. compare_translation and translationOutdated tell what changed in that entry since.",
+            "properties": {
+              "locale": {
+                "description": "The locale of the entry of its translation group it translates.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "revision": {
+                "description": "The revision of that entry it translates, as get_entry gives it; its latest revision when left out.",
+                "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              }
+            },
+            "required": ["locale"],
+            "type": "object"
           }
         },
         "required": ["collection", "locale", "slug", "markdown"],
@@ -21158,6 +21176,24 @@
           "strictSections": {
             "description": "Save nothing when a section is about as like two of the sections before as either: the answer is ambiguous, with them in sections.",
             "type": "boolean"
+          },
+          "translatedFrom": {
+            "additionalProperties": false,
+            "description": "For a translation: the revision of the entry of its translation group it now translates, such as the one compare_translation compared against once the changes are carried over. A file the same as the latest revision is saved again when translatedFrom names another revision. When left out, the new revision translates what the one before did.",
+            "properties": {
+              "locale": {
+                "description": "The locale of the entry of its translation group it translates.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "revision": {
+                "description": "The revision of that entry it translates, as get_entry gives it; its latest revision when left out.",
+                "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              }
+            },
+            "required": ["locale"],
+            "type": "object"
           },
           "version": {
             "description": "The version of the entry you read. A change against an older version answers conflict.",

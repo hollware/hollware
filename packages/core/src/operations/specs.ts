@@ -54,6 +54,17 @@ import { MENU_LIMITS, menuItemId, menuLabel, storedMenuItem } from '../menus/sto
 
 export { describeSite, getEntry, getTranslations, listEntries, listRedirects, search }
 
+const translatedFrom = z
+  .strictObject({
+    locale: locale.describe('The locale of the entry of its translation group it translates.'),
+    revision: revisionId
+      .optional()
+      .describe(
+        'The revision of that entry it translates, as get_entry gives it; its latest revision when left out.',
+      ),
+  })
+  .optional()
+
 /**
  * The operations of v0.1, specified once. The outcomes and the effect of each one are
  * the table of the v0.1 plan; `tests/operations.test.ts` holds it literally. Inputs are strict
@@ -82,6 +93,9 @@ export const createDraft = defineOperation({
       .describe(
         'Create the entry inside this open ChangeSet: the site does not see it until the ChangeSet goes live, and its contracts read the site as the ChangeSet has it. It goes at the root of a nested collection.',
       ),
+    translatedFrom: translatedFrom.describe(
+      "For a translation: the entry of its translation group it translates, by locale, and the revision of it. When left out, a translation translates the latest revision of the entry in the site's default locale. compare_translation and translationOutdated tell what changed in that entry since.",
+    ),
   }),
   output: z.object({
     receipt: operationReceipt,
@@ -121,6 +135,9 @@ export const updateDraft = defineOperation({
       .describe(
         'Save the revision inside this open ChangeSet, at the version get_entry with changeset gave: the site keeps what it has until the ChangeSet goes live.',
       ),
+    translatedFrom: translatedFrom.describe(
+      'For a translation: the revision of the entry of its translation group it now translates, such as the one compare_translation compared against once the changes are carried over. A file the same as the latest revision is saved again when translatedFrom names another revision. When left out, the new revision translates what the one before did.',
+    ),
   }),
   output: z.object({
     receipt: operationReceipt,

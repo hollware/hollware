@@ -44,6 +44,7 @@ describe('createEntry', () => {
         actor: { ...owner.actor, meta: { client: 'claude-code' } },
         fieldHashes: { title: 'hash-of-title' },
         sections: sectionsOfCount(2),
+        translatedFrom: { locale: 'es', revisionId: 'rev_01JAB3XQ8ZK4M6N2P5R7S9T0VX' },
       }),
     })
 
@@ -84,6 +85,7 @@ describe('createEntry', () => {
         verdict: VERDICT,
         tags: ['agents', 'news'],
         actor: { ...owner.actor, meta: { client: 'claude-code' } },
+        translatedFrom: { locale: 'es', revisionId: 'rev_01JAB3XQ8ZK4M6N2P5R7S9T0VX' },
         createdAt: NOW,
       },
     })
@@ -135,6 +137,8 @@ describe('createEntry', () => {
       translation_group: 'greetings',
       schema_version: 'schema-1',
       field_hashes: '{"title":"hash-of-title"}',
+      source_locale: 'es',
+      source_revision_id: 'rev_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
       created_at: NOW,
       updated_at: NOW,
     })

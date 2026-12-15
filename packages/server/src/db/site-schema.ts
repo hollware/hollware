@@ -107,6 +107,8 @@ export const revisions = sqliteTable(
     translationGroup: text('translation_group'),
     schemaVersion: text('schema_version'),
     fieldHashes: text('field_hashes'),
+    sourceLocale: text('source_locale'),
+    sourceRevisionId: text('source_revision_id'),
     ...timestamps(),
   },
   (t) => [

@@ -103,6 +103,7 @@ describe('appendRevision', () => {
         verdict: VERDICT,
         tags: ['new', 'old'],
         actor: { ...owner.actor, meta: { client: 'claude-code' } },
+        translatedFrom: null,
         createdAt: T2,
       },
     })
@@ -508,7 +509,7 @@ describe('the optimistic write, as SQL', () => {
     expect(answer.outcome).toBe('saved')
     expect(batches).toEqual([5])
     expect(prepared).toEqual([
-      'insert into "revisions" ("id", "site_id", "entry_id", "markdown", "frontmatter", "document", "comark_version", "pipeline_version", "word_count", "code_words", "verdict", "actor_kind", "actor_user_id", "actor_token_id", "actor_meta", "changeset_id", "translation_group", "schema_version", "field_hashes", "created_at", "updated_at") select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? from "entries" where ("entries"."id" = ? and "entries"."site_id" = ? and "entries"."version" = ?)',
+      'insert into "revisions" ("id", "site_id", "entry_id", "markdown", "frontmatter", "document", "comark_version", "pipeline_version", "word_count", "code_words", "verdict", "actor_kind", "actor_user_id", "actor_token_id", "actor_meta", "changeset_id", "translation_group", "schema_version", "field_hashes", "source_locale", "source_revision_id", "created_at", "updated_at") select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? from "entries" where ("entries"."id" = ? and "entries"."site_id" = ? and "entries"."version" = ?)',
       'insert into "revision_tags" ("id", "site_id", "revision_id", "tag", "created_at", "updated_at") with "t" ("id", "tag") as (values (?, ?), (?, ?)) select "t"."id", ?, ?, "t"."tag", ?, ? from "t" where exists (select 1 from "revisions" where ("revisions"."id" = ? and "revisions"."site_id" = ?))',
       'insert into "revision_sections" ("id", "site_id", "revision_id", "position", "section_id", "heading", "level", "hash", "md_start", "md_end", "node_start", "node_end", "created_at", "updated_at") with "s" ("id", "position", "section_id", "heading", "level", "hash", "md_start", "md_end", "node_start", "node_end") as (values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)) select "s"."id", ?, ?, "s"."position", "s"."section_id", "s"."heading", "s"."level", "s"."hash", "s"."md_start", "s"."md_end", "s"."node_start", "s"."node_end", ?, ? from "s" where exists (select 1 from "revisions" where ("revisions"."id" = ? and "revisions"."site_id" = ?))',
       'update "reviews" set "status" = ?, "updated_at" = ? where ("reviews"."site_id" = ? and "reviews"."status" = ? and "reviews"."id" in (select "review_id" from "review_items" where ("review_items"."site_id" = ? and "review_items"."entry_id" = ? and "review_items"."active" = ?)) and exists (select 1 from "entries" where ("entries"."id" = ? and "entries"."site_id" = ? and "entries"."version" = ?)))',

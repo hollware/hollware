@@ -161,6 +161,7 @@ function storedRevision(input: {
     verdict: revision.verdict,
     tags: input.tags,
     actor: revision.actor,
+    translatedFrom: revision.translatedFrom,
     createdAt: input.now,
   }
 }

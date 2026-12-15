@@ -48,6 +48,7 @@ describe('findEntry and findEntryById', () => {
             actorMeta: { client: { name: 'claude-code', version: '2.1' }, model: 'opus' },
             tags: ['b', 'a'],
             createdAt: '2026-10-12T09:30:00.000Z',
+            translatedFrom: { locale: 'es', revisionId: id('rev_source') },
           },
         ],
       },
@@ -114,6 +115,7 @@ describe('findEntry and findEntryById', () => {
           tokenId: owner.actor.tokenId,
           meta: { client: { name: 'claude-code', version: '2.1' }, model: 'opus' },
         },
+        translatedFrom: { locale: 'es', revisionId: id('rev_source') },
         createdAt: '2026-10-12T09:30:00.000Z',
       },
     })

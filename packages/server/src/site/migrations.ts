@@ -31,6 +31,23 @@ const REVISION_ASSET_USES = [
 const REVISION_ASSETS_OF = (revision: string) =>
   `INSERT INTO \`revision_assets\` (\`id\`, \`site_id\`, \`revision_id\`, \`asset_id\`, \`source\`, \`json_path\`, \`node\`, \`kind\`, \`alt\`, \`created_at\`, \`updated_at\`)\n\tSELECT 'ras_' || upper(hex(randomblob(13))), u.\`site_id\`, u.\`revision_id\`, u.\`asset_id\`, u.\`source\`, u.\`json_path\`, u.\`node\`, u.\`kind\`, u.\`alt\`, ${revision}.\`updated_at\`, ${revision}.\`updated_at\`\n\tFROM \`revision_asset_uses\` AS u`
 
+const DEFAULT_LOCALE =
+  "json_extract((SELECT `definition` FROM `sites` WHERE `id` = `revisions`.`site_id`), '$.defaultLocale')"
+
+const TRANSLATION_OF_REVISION =
+  '`t`.`id` = `revisions`.`entry_id` AND `t`.`site_id` = `revisions`.`site_id` AND `t`.`translation_group` IS NOT NULL AND `t`.`locale` <> ' +
+  DEFAULT_LOCALE
+
+const SOURCE_AT_REVISION = [
+  'SELECT `r`.`id` FROM `entries` AS `t`',
+  'JOIN `entries` AS `s` ON `s`.`site_id` = `t`.`site_id` AND `s`.`collection` = `t`.`collection` AND `s`.`translation_group` = `t`.`translation_group` AND `s`.`locale` = ' +
+    DEFAULT_LOCALE +
+    ' AND `s`.`changeset_id` IS NULL AND `s`.`deleted_at` IS NULL',
+  'JOIN `revisions` AS `r` ON `r`.`site_id` = `s`.`site_id` AND `r`.`entry_id` = `s`.`id` AND `r`.`changeset_id` IS NULL AND `r`.`created_at` <= `revisions`.`created_at`',
+  `WHERE ${TRANSLATION_OF_REVISION}`,
+  'ORDER BY `r`.`created_at` DESC, `r`.`rowid` DESC LIMIT 1',
+].join('\n')
+
 export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
   [
     'CREATE TABLE `entries` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`collection` text NOT NULL,\n\t`locale` text NOT NULL,\n\t`slug` text NOT NULL,\n\t`translation_group` text,\n\t`status` text NOT NULL,\n\t`version` integer NOT NULL,\n\t`head_rev` text NOT NULL,\n\t`published_rev` text,\n\t`published_at` text,\n\t`published_sort_key` text,\n\t`scheduled_at` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL, `deleted_at` text, `parent_id` text, `position` integer, `slug_path` text DEFAULT \'\' NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "entries_status" CHECK("entries"."status" IN (\'draft\', \'scheduled\', \'published\')),\n\tCONSTRAINT "entries_version" CHECK("entries"."version" >= 1),\n\tCONSTRAINT "entries_draft" CHECK("entries"."status" <> \'draft\' OR ("entries"."published_rev" IS NULL AND "entries"."published_sort_key" IS NULL AND "entries"."scheduled_at" IS NULL)),\n\tCONSTRAINT "entries_published" CHECK("entries"."status" <> \'published\' OR ("entries"."published_rev" IS NOT NULL AND "entries"."published_at" IS NOT NULL AND "entries"."published_sort_key" IS NOT NULL)),\n\tCONSTRAINT "entries_scheduled" CHECK("entries"."status" <> \'scheduled\' OR "entries"."scheduled_at" IS NOT NULL)\n)',
@@ -411,5 +428,12 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'ALTER TABLE `uploads` ADD `token_hash` text',
     'ALTER TABLE `uploads` ADD `sha256` text',
     "ALTER TABLE `uploads` ADD `etags` text DEFAULT '{}' NOT NULL",
+  ],
+  [
+    'ALTER TABLE `revisions` ADD `source_locale` text',
+    'ALTER TABLE `revisions` ADD `source_revision_id` text',
+    `UPDATE \`revisions\` SET \`source_locale\` = ${DEFAULT_LOCALE}, \`source_revision_id\` = (${SOURCE_AT_REVISION})\nWHERE EXISTS (SELECT 1 FROM \`entries\` AS \`t\` WHERE ${TRANSLATION_OF_REVISION})`,
+    'DROP TRIGGER `revisions_immutable`',
+    "CREATE TRIGGER `revisions_immutable`\nBEFORE UPDATE OF `id`, `site_id`, `entry_id`, `markdown`, `verdict`, `actor_kind`, `actor_user_id`, `actor_token_id`, `actor_meta`, `changeset_id`, `source_locale`, `source_revision_id`, `created_at` ON `revisions`\nWHEN NOT (\n\tEXISTS (SELECT 1 FROM `anonymizations` WHERE `site_id` = OLD.`site_id` AND `user_id` = OLD.`actor_user_id`)\n\tAND NEW.`actor_user_id` = 'usr_00000000000000000000000000' AND NEW.`actor_token_id` IS NULL AND NEW.`actor_meta` IS NULL\n\tAND NEW.`id` IS OLD.`id` AND NEW.`site_id` IS OLD.`site_id` AND NEW.`entry_id` IS OLD.`entry_id` AND NEW.`markdown` IS OLD.`markdown` AND NEW.`verdict` IS OLD.`verdict` AND NEW.`actor_kind` IS OLD.`actor_kind` AND NEW.`changeset_id` IS OLD.`changeset_id` AND NEW.`source_locale` IS OLD.`source_locale` AND NEW.`source_revision_id` IS OLD.`source_revision_id` AND NEW.`created_at` IS OLD.`created_at`\n)\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: only the derived columns of a revision change');\nEND",
   ],
 ]

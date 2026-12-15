@@ -184,7 +184,16 @@ export interface StoredRevision {
   readonly verdict: Verdict
   readonly tags: readonly string[]
   readonly actor: Actor
+  /** What it translates, or `null` for a revision that is no translation. */
+  readonly translatedFrom: TranslationSource | null
   readonly createdAt: string
+}
+
+/** The revision of another locale of its translation group that a translation was made from. */
+export interface TranslationSource {
+  readonly locale: string
+  /** `null` when the entry of that locale had no revision when the translation was written. */
+  readonly revisionId: string | null
 }
 
 /** A revision in the history of an entry: who, when, what the contracts said; no Markdown. */
@@ -289,6 +298,8 @@ export interface NewRevision {
   /** The SHA-256 of the canonical JSON of each field of its frontmatter. */
   readonly fieldHashes: Readonly<Record<string, string>>
   readonly sections: readonly StoredSection[]
+  /** What it translates, or `null` for a revision that is no translation. */
+  readonly translatedFrom: TranslationSource | null
 }
 
 export interface ListQuery {
