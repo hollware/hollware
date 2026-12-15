@@ -41,8 +41,10 @@ Where things are:
   pipeline share with the server.
 - `src/tokens.ts`, `src/scopes.ts`, `src/ids.ts` and `src/errors.ts`: the personal token format,
   the scopes, prefixed ULIDs and `HollwareError`. A write asks for the fine scope of its primitive,
-  which a broad scope implies through `IMPLIED`; an implication is never removed
-  (`tests/conventions/scopes.test.ts`, and `api/mcp.json` keeps it for `scripts/api-check.ts`).
+  every one of them when it writes two, which a broad scope implies through `IMPLIED`; an implication
+  is never removed (`tests/conventions/scopes.test.ts`, and `api/mcp.json` keeps it for
+  `scripts/api-check.ts`). `versions:manage` prepares private versions: what readers would see at
+  once takes `schema:admin` in the handler, or goes in a ChangeSet.
 - `src/markdown/`: the Markdown pipeline. Markdown, not Portable Text or Lexical: agents write prose and diffs stay readable; remark costs too much CPU for a write. `processMarkdown` answers for any
   string and never throws: a file it cannot store comes back as a `size-limit`,
   `frontmatter-syntax` or `comark-parse` violation (`tests/markdown/limits.test.ts`,

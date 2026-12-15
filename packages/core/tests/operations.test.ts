@@ -169,7 +169,7 @@ describe('operation specs', () => {
       },
       enable_content_versions: {
         effect: 'write',
-        scopes: ['versions:manage'],
+        scopes: ['schema:admin'],
         outcomes: ['updated', 'unchanged', 'invalid', 'needs_confirmation', 'conflict'],
         errors: ['invalid', 'conflict'],
       },
@@ -405,13 +405,13 @@ describe('operation specs', () => {
       },
       port_change: {
         effect: 'edit',
-        scopes: ['changesets:write'],
+        scopes: ['entries:write', 'changesets:write'],
         outcomes: ['ported', 'unchanged', 'not_found', 'not_open', 'conflict'],
         errors: ['not_found', 'not_open', 'conflict'],
       },
       resolve_item: {
         effect: 'edit',
-        scopes: ['changesets:write'],
+        scopes: ['entries:write', 'changesets:write'],
         outcomes: ['resolved', 'unresolved', 'unchanged', 'conflict', 'not_found', 'not_open'],
         errors: ['unresolved', 'conflict', 'not_found', 'not_open'],
       },

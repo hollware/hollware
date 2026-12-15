@@ -47,7 +47,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/setup-vp-version.test.ts`: `setup-vp` pins the catalog `vite-plus`; Node comes from `.node-version`.
 - `tests/conventions/reserved-collections.test.ts`: the `/v1/` segments of routes are the reserved collection names.
 - `tests/conventions/error-statuses.test.ts`: each error code's status is in `ERROR_STATUSES` alone; 500 is `internal`'s.
-- `tests/conventions/scopes.test.ts`: a write asks for its primitive's fine scope; `IMPLIED` only grows.
+- `tests/conventions/scopes.test.ts`: pinned scopes per tool; broad scopes imply only their own fine ones.
 - `tests/conventions/admin-parity.test.ts`: the admin calls every MCP operation, or says why not.
 - `tests/conventions/voice.test.ts`: no word Hollware never says; no price in public copy.
 - `tests/conventions/web-pages.test.ts`: hollware.com's collections: each component rendered, no free-text prop, voice words banned.

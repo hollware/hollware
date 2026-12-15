@@ -73,6 +73,20 @@ export function problem(context: OperationContext, path: string, message: string
   }
 }
 
+export const IN_A_CHANGESET =
+  'Record it in a ChangeSet with changeset, for a person to review, or ask someone with schema:admin.'
+
+export function goesLive(context: OperationContext, seen: boolean, fix: string): void {
+  const scopes: readonly string[] = context.principal.scopes
+  if (seen && !scopes.includes('schema:admin')) {
+    throw new HollwareError(
+      'insufficient_scope',
+      'Readers would see this change at once, which takes schema:admin: versions:manage prepares private versions.',
+      fix,
+    )
+  }
+}
+
 export async function recorded(
   context: OperationContext,
   current: Current,
@@ -129,6 +143,12 @@ export const createContentVersion: OperationHandler<'create_content_version'> = 
       'Copy a ready version, or create this one with mode empty.',
     )
   }
+  const visibility = input.visibility ?? (copies ? source.edition.visibility : 'public')
+  goesLive(
+    context,
+    visibility !== 'private' || input.mode === 'published',
+    'Pass visibility private and mode empty or drafts, or ask someone with schema:admin.',
+  )
   const name = `${input.collection}@${family.next}`
   const next = withFamily(current, input.collection, {
     ...family,
@@ -142,7 +162,7 @@ export const createContentVersion: OperationHandler<'create_content_version'> = 
           input.order ?? Math.max(...Object.values(family.versions).map((one) => one.order)) + 1,
         copiedFrom: copies ? source.edition.key : null,
         maintenance: 'prerelease',
-        visibility: 'public',
+        visibility,
         indexing: null,
         state: copies ? 'preparing' : 'ready',
       },
@@ -192,6 +212,11 @@ export const updateContentVersion: OperationHandler<'update_content_version'> = 
       })),
     )
   }
+  goesLive(
+    context,
+    edition.visibility !== 'private' || (given.visibility ?? 'private') !== 'private',
+    IN_A_CHANGESET,
+  )
   return change(
     context,
     current.version,
@@ -240,6 +265,13 @@ export const setContentVersionAlias: OperationHandler<'set_content_version_alias
       },
     ])
   }
+  const seen = (key: string | null | undefined) =>
+    Object.values(family.versions).some((one) => one.key === key && one.visibility !== 'private')
+  goesLive(
+    context,
+    input.alias === 'stable' || seen(family.aliases[input.alias]) || seen(input.contentVersion),
+    IN_A_CHANGESET,
+  )
   return change(
     context,
     current.version,

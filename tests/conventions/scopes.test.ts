@@ -1,83 +1,121 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { OPERATIONS } from '../../packages/core/src/operations/index.ts'
-import { IMPLIED } from '../../packages/core/src/scopes.ts'
-import { checkScopes, type ScopesInput } from '../guards/scopes.ts'
+import { IMPLIED, SCOPES } from '../../packages/core/src/scopes.ts'
+import { checkScopes, type ScopeCategory, type ScopesInput } from '../guards/scopes.ts'
 import { describeViolations } from '../guards/types.ts'
 
-const PRIMITIVE_OF: Readonly<Record<string, string | null>> = {
-  abandon_changeset: 'changesets:write',
-  activate_changeset: null,
-  approve_review: null,
-  comment_review: null,
-  complete_upload: 'media:write',
-  connect_analytics: 'analytics:manage',
-  create_changeset: 'changesets:write',
-  create_content_version: 'versions:manage',
-  create_draft: 'entries:write',
-  create_site: null,
-  delete_content_version: 'versions:manage',
-  delete_entry: 'entries:write',
-  delete_menu: 'menus:manage',
-  delete_section: 'entries:write',
-  delete_site: null,
-  disconnect_analytics: 'analytics:manage',
-  enable_content_versions: 'versions:manage',
-  get_analytics: 'analytics:manage',
-  insert_section: 'entries:write',
-  make_webhook_secret: 'webhooks:manage',
-  move_entry: 'entries:write',
-  move_section: 'entries:write',
-  port_change: 'changesets:write',
-  preview_changeset: null,
-  preview_entry: null,
-  publish: 'entries:write',
-  rebase_changeset: 'changesets:write',
-  reject_review: null,
-  request_changes: null,
-  request_review: 'entries:write',
-  request_upload: 'media:write',
-  resolve_item: 'changesets:write',
-  restore_content_version: null,
-  restore_entry: 'entries:write',
-  restore_revision: 'entries:write',
-  restore_site: null,
-  rollback_release: null,
-  schedule_unpublish: null,
-  set_collection: null,
-  set_content_version_alias: 'versions:manage',
-  set_menu: 'menus:manage',
-  unpublish: null,
-  update_asset: 'media:write',
-  update_content_version: 'versions:manage',
-  update_draft: 'entries:write',
-  update_fields: 'entries:write',
-  update_section: 'entries:write',
-  update_site: null,
-  upload_asset: 'media:write',
+const CATEGORIES: Readonly<Record<string, ScopeCategory>> = {
+  'content:read': { kind: 'broad' },
+  'content:write': { kind: 'broad' },
+  'schema:admin': { kind: 'broad' },
+  'content:publish': { kind: 'standalone' },
+  'site:owner': { kind: 'standalone' },
+  'review:read': { kind: 'fine', of: 'content:read' },
+  'review:comment': { kind: 'fine', of: 'content:write' },
+  'entries:write': { kind: 'fine', of: 'content:write' },
+  'changesets:write': { kind: 'fine', of: 'content:write' },
+  'menus:manage': { kind: 'fine', of: 'content:write' },
+  'media:write': { kind: 'fine', of: 'content:write' },
+  'versions:manage': { kind: 'fine', of: 'schema:admin' },
+  'analytics:manage': { kind: 'fine', of: 'schema:admin' },
+  'webhooks:manage': { kind: 'fine', of: 'schema:admin' },
 }
 
-const IMPLICATIONS: readonly (readonly [string, string])[] = [
+const PINNED: Readonly<Record<string, readonly string[]>> = {
+  abandon_changeset: ['changesets:write'],
+  activate_changeset: ['content:publish'],
+  approve_review: ['content:publish'],
+  comment_review: ['review:comment'],
+  compare_content_versions: ['content:read'],
+  compare_translation: ['content:read'],
+  complete_upload: ['media:write'],
+  connect_analytics: ['analytics:manage'],
+  content_stats: ['content:read'],
+  create_changeset: ['changesets:write'],
+  create_content_version: ['versions:manage'],
+  create_draft: ['entries:write'],
+  create_site: ['site:owner'],
+  delete_content_version: ['versions:manage'],
+  delete_entry: ['entries:write'],
+  delete_menu: ['menus:manage'],
+  delete_section: ['entries:write'],
+  delete_site: ['site:owner'],
+  describe_site: ['content:read'],
+  disconnect_analytics: ['analytics:manage'],
+  enable_content_versions: ['schema:admin'],
+  get_analytics: ['analytics:manage'],
+  get_asset: ['content:read'],
+  get_changeset: ['content:read'],
+  get_entry: ['content:read'],
+  get_menu: ['content:read'],
+  get_operation: ['content:read'],
+  get_release: ['content:read'],
+  get_review: ['review:read'],
+  get_revision: ['content:read'],
+  get_structure: ['content:read'],
+  get_translations: ['content:read'],
+  insert_section: ['entries:write'],
+  list_asset_usages: ['content:read'],
+  list_assets: ['content:read'],
+  list_backups: ['site:owner'],
+  list_changesets: ['content:read'],
+  list_entries: ['content:read'],
+  list_operations: ['content:read'],
+  list_redirects: ['content:read'],
+  list_releases: ['content:read'],
+  list_reviews: ['review:read'],
+  list_revisions: ['content:read'],
+  make_webhook_secret: ['webhooks:manage'],
+  move_entry: ['entries:write'],
+  move_section: ['entries:write'],
+  port_change: ['entries:write', 'changesets:write'],
+  preview_changeset: ['content:read'],
+  preview_entry: ['content:read'],
+  publish: ['entries:write'],
+  rebase_changeset: ['changesets:write'],
+  reject_review: ['content:publish'],
+  request_changes: ['content:publish'],
+  request_review: ['entries:write'],
+  request_upload: ['media:write'],
+  resolve_item: ['entries:write', 'changesets:write'],
+  restore_content_version: ['content:publish'],
+  restore_entry: ['entries:write'],
+  restore_revision: ['entries:write'],
+  restore_site: ['site:owner'],
+  rollback_release: ['content:publish'],
+  schedule_unpublish: ['content:publish'],
+  search: ['content:read'],
+  set_collection: ['schema:admin'],
+  set_content_version_alias: ['versions:manage'],
+  set_menu: ['menus:manage'],
+  unpublish: ['content:publish'],
+  update_asset: ['media:write'],
+  update_content_version: ['versions:manage'],
+  update_draft: ['entries:write'],
+  update_fields: ['entries:write'],
+  update_section: ['entries:write'],
+  update_site: ['schema:admin'],
+  upload_asset: ['media:write'],
+  validate: ['content:read'],
+}
+
+const RELEASED: readonly (readonly [string, string])[] = [
   ['content:read', 'review:read'],
   ['content:write', 'review:comment'],
-  ['content:write', 'entries:write'],
-  ['content:write', 'changesets:write'],
-  ['content:write', 'menus:manage'],
-  ['content:write', 'media:write'],
-  ['schema:admin', 'versions:manage'],
-  ['schema:admin', 'analytics:manage'],
-  ['schema:admin', 'webhooks:manage'],
 ]
 
 describe('scopes', () => {
-  it('give each write the fine scope of its primitive, and only add implications', () => {
+  it('give each operation its pinned scopes, and imply only along the categories', () => {
     const violations = checkScopes({
       specsPath: 'packages/core/src/operations/specs.ts',
       scopesPath: 'packages/core/src/scopes.ts',
-      specs: OPERATIONS.map(({ name, effect, scopes }) => ({ name, effect, scopes })),
+      scopes: SCOPES,
+      categories: CATEGORIES,
+      specs: OPERATIONS.map(({ name, scopes }) => ({ name, scopes })),
+      pinned: PINNED,
       implied: IMPLIED,
-      primitiveOf: PRIMITIVE_OF,
-      implications: IMPLICATIONS,
+      released: RELEASED,
     })
     expect(describeViolations(violations)).toEqual([])
   })
@@ -86,62 +124,106 @@ describe('scopes', () => {
     const base: ScopesInput = {
       specsPath: 'specs.ts',
       scopesPath: 'scopes.ts',
+      scopes: ['content:read', 'content:write', 'content:publish', 'menus:manage', 'media:write'],
+      categories: {
+        'content:read': { kind: 'broad' },
+        'content:write': { kind: 'broad' },
+        'content:publish': { kind: 'standalone' },
+        'menus:manage': { kind: 'fine', of: 'content:write' },
+        'media:write': { kind: 'fine', of: 'content:write' },
+      },
       specs: [
-        { name: 'set_menu', effect: 'write', scopes: ['menus:manage'] },
-        { name: 'update_site', effect: 'destructive', scopes: ['schema:admin'] },
-        { name: 'get_menu', effect: 'read', scopes: ['content:read'] },
+        { name: 'set_menu', scopes: ['menus:manage'] },
+        { name: 'unpublish', scopes: ['content:publish'] },
+        { name: 'get_menu', scopes: ['content:read'] },
       ],
-      implied: { 'content:write': ['menus:manage'] },
-      primitiveOf: { set_menu: 'menus:manage', update_site: null },
-      implications: [['content:write', 'menus:manage']],
+      pinned: {
+        set_menu: ['menus:manage'],
+        unpublish: ['content:publish'],
+        get_menu: ['content:read'],
+      },
+      implied: { 'content:write': ['menus:manage', 'media:write'] },
+      released: [['content:write', 'menus:manage']],
     }
     const check = (change: Partial<ScopesInput>) =>
       describeViolations(checkScopes({ ...base, ...change }))
 
-    it('accepts writes that name their primitive, and reads that name none', () => {
+    it('accepts operations that ask for their pinned scopes, and implications along the categories', () => {
       expect(check({})).toEqual([])
     })
 
-    it('reports a write with no primitive, the broad scope instead of the fine one, or two fine ones', () => {
+    it('reports a scope with no category, a category of no scope, and a fine scope of no broad one', () => {
+      expect(
+        check({
+          scopes: [...base.scopes, 'webhooks:manage'],
+          categories: {
+            ...base.categories,
+            'media:write': { kind: 'fine', of: 'content:publish' },
+            'site:owner': { kind: 'standalone' },
+          },
+        }),
+      ).toEqual([
+        'scopes.ts: [scopes/uncategorized] webhooks:manage has no category: name it broad, standalone, or fine with the broad scope it belongs to.',
+        'scopes.ts: [scopes/parent] media:write belongs to content:publish, which is no broad scope.',
+        'scopes.ts: [scopes/gone] site:owner has a category, but SCOPES lacks it.',
+        'scopes.ts: [scopes/cross-primitive] content:write implies media:write, which belongs to content:publish.',
+        'scopes.ts: [scopes/orphan] media:write is not implied by content:publish: a token made before it could not do what it did.',
+      ])
+    })
+
+    it('reports an operation, a read too, whose scopes differ from its pin, have none, or name no scope', () => {
       expect(
         check({
           specs: [
-            { name: 'set_menu', effect: 'write', scopes: ['content:write'] },
-            { name: 'delete_menu', effect: 'destructive', scopes: ['content:write'] },
-            { name: 'update_site', effect: 'destructive', scopes: ['menus:manage', 'media:write'] },
+            { name: 'set_menu', scopes: ['content:write'] },
+            { name: 'unpublish', scopes: ['content:publish', 'menus:manage'] },
+            { name: 'get_menu', scopes: [] },
+            { name: 'delete_menu', scopes: ['menus:manage', 'menus:admin'] },
           ],
-          primitiveOf: { set_menu: 'menus:manage', update_site: null, x: 'media:write' },
-          implied: { 'content:write': ['menus:manage', 'media:write'] },
-          implications: [
-            ['content:write', 'menus:manage'],
-            ['content:write', 'media:write'],
-          ],
+          pinned: { ...base.pinned, gone: ['content:read'] },
         }),
       ).toEqual([
-        'specs.ts: [scopes/primitive] set_menu asks for content:write, not menus:manage, the fine scope of its primitive.',
-        'specs.ts: [scopes/unclassified] delete_menu writes and names no primitive: give it the fine scope of its primitive, or null.',
-        'specs.ts: [scopes/one-primitive] update_site asks for menus:manage, media:write: an operation asks for one fine scope.',
-        'specs.ts: [scopes/primitive] update_site asks for menus:manage, media:write, but it belongs to no primitive.',
+        'specs.ts: [scopes/scopes] set_menu asks for content:write, but its pinned scopes are menus:manage.',
+        'specs.ts: [scopes/scopes] unpublish asks for content:publish, menus:manage, but its pinned scopes are content:publish.',
+        'specs.ts: [scopes/scopes] get_menu asks for nothing, but its pinned scopes are content:read.',
+        'specs.ts: [scopes/unknown-scope] delete_menu asks for menus:admin, which is no scope.',
+        'specs.ts: [scopes/unpinned] delete_menu has no pinned scopes: pin the exact scopes it asks for.',
+        'specs.ts: [scopes/pinned-gone] gone is pinned, but no operation has that name.',
       ])
+    })
+
+    it('reports a broad scope asked beside a fine scope it implies, even when pinned', () => {
       expect(
         check({
-          specs: [{ name: 'set_menu', effect: 'write', scopes: ['content:write', 'menus:manage'] }],
+          specs: [{ name: 'set_menu', scopes: ['content:write', 'menus:manage'] }],
+          pinned: { set_menu: ['content:write', 'menus:manage'] },
         }),
       ).toEqual([
         'specs.ts: [scopes/broad] set_menu asks for content:write beside menus:manage: ask only for menus:manage, which content:write implies.',
       ])
     })
 
-    it('reports an implication removed or unrecorded, and a fine scope no broad scope implies', () => {
+    it('reports an implication from a fine scope, to a broad one, of an unknown scope, or round', () => {
       expect(
         check({
-          implied: { 'content:write': ['review:comment'] },
-          implications: [['content:write', 'menus:manage']],
+          implied: {
+            'content:write': ['menus:manage', 'media:write', 'content:read', 'menus:admin'],
+            'menus:manage': ['content:write', 'media:write'],
+          },
         }),
       ).toEqual([
-        'scopes.ts: [scopes/orphan] menus:manage is implied by no broad scope: a token made before it could not do what it did.',
-        'scopes.ts: [scopes/implication-removed] content:write no longer implies menus:manage: a token holding content:write would lose it. Put it back.',
-        'scopes.ts: [scopes/implication-unrecorded] content:write implies review:comment, which the recorded implications lack: record it.',
+        'scopes.ts: [scopes/direction] content:write implies content:read: only a broad scope implies, and only a fine scope is implied.',
+        'scopes.ts: [scopes/unknown-endpoint] content:write implies menus:admin: menus:admin has no category.',
+        'scopes.ts: [scopes/direction] menus:manage implies content:write: only a broad scope implies, and only a fine scope is implied.',
+        'scopes.ts: [scopes/direction] menus:manage implies media:write: only a broad scope implies, and only a fine scope is implied.',
+        'scopes.ts: [scopes/cycle] content:write → menus:manage → content:write: an implication goes round.',
+      ])
+    })
+
+    it('reports a released implication removed, and a fine scope its broad scope no longer implies', () => {
+      expect(check({ implied: { 'content:write': ['media:write'] } })).toEqual([
+        'scopes.ts: [scopes/orphan] menus:manage is not implied by content:write: a token made before it could not do what it did.',
+        'scopes.ts: [scopes/implication-removed] content:write no longer implies menus:manage, which a released version did: a token holding content:write would lose it. Put it back.',
       ])
     })
   })

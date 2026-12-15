@@ -7,12 +7,13 @@ import {
   moveEntry,
   OPERATIONS,
   publish,
+  type Scope,
   search,
   siteDefinitionData,
 } from '@hollware/core'
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
@@ -57,7 +58,9 @@ async function setUp(options: { readonly wakes?: boolean } = {}) {
     .run()
   const registry = createSiteRegistry({ now: () => NOW, log: () => undefined })
   await registry.refresh(env.DB)
-  const context = (): OperationContext => {
+  const context = (
+    scopes: readonly Scope[] = ['schema:admin', 'content:read', 'content:write', 'content:publish'],
+  ): OperationContext => {
     const site = registry.sites.get(key)
     if (site === undefined) throw new Error(`no site ${key}`)
     return {
@@ -67,7 +70,7 @@ async function setUp(options: { readonly wakes?: boolean } = {}) {
         userId: seeded.userId,
         tokenId: seeded.tokenId,
         site: key,
-        scopes: ['schema:admin', 'content:read', 'content:write', 'content:publish'],
+        scopes: [...scopes],
       },
       view: 'head',
       store: storeOf(env.DB, { now: () => NOW }),
@@ -536,4 +539,178 @@ it('runs the copy from the alarm its store arms, a step at a time, to its end', 
   expect(await world.rows('SELECT state, copied FROM content_version_jobs')).toEqual([
     { state: 'done', copied: 4 },
   ])
+})
+
+describe('a token of versions:manage alone', () => {
+  const VERSIONS: readonly Scope[] = ['content:read', 'versions:manage']
+  const run = (world: World, name: string, input: object, scopes?: readonly Scope[]) => {
+    const spec = OPERATIONS.find((operation) => operation.name === name)
+    if (spec === undefined) throw new Error(`no ${name}`)
+    return refusal(
+      invoke(
+        handlers,
+        spec,
+        spec.input.parse({ collection: 'docs', ...input }),
+        world.context(scopes),
+      ).then((answer) => Reflect.get(Object(answer), 'outcome')),
+    )
+  }
+  const visibilities = async (world: World) => {
+    await world.registry.refresh(env.DB, { force: true })
+    const family = world.registry.sites.get(world.key)?.families.get('docs')
+    return Object.fromEntries(
+      (family?.versions ?? []).map((name) => {
+        const edition = world.registry.sites.get(world.key)?.collections.get(name)?.edition
+        return [edition?.key, edition?.visibility]
+      }),
+    )
+  }
+
+  it('copies a private version as private, and prepares only private versions, never in published', async () => {
+    const world = await setUp()
+    await library(world)
+    await run(world, 'create_content_version', { key: '2.x', mode: 'empty', visibility: 'private' })
+
+    const answers = {
+      keptPrivate: await run(world, 'create_content_version', {
+        key: '3.x',
+        from: '2.x',
+        mode: 'drafts',
+      }),
+      published: await run(
+        world,
+        'create_content_version',
+        { key: '4.x', from: '2.x', mode: 'published', visibility: 'private' },
+        VERSIONS,
+      ),
+      public: await run(world, 'create_content_version', { key: '5.x', mode: 'drafts' }, VERSIONS),
+      private: await run(
+        world,
+        'create_content_version',
+        { key: '6.x', mode: 'drafts', visibility: 'private' },
+        VERSIONS,
+      ),
+    }
+
+    expect(answers).toEqual({
+      keptPrivate: { answered: 'preparing' },
+      published: { code: 'insufficient_scope' },
+      public: { code: 'insufficient_scope' },
+      private: { answered: 'preparing' },
+    })
+    expect(await visibilities(world)).toEqual({
+      '1.x': 'public',
+      '2.x': 'private',
+      '3.x': 'private',
+      '6.x': 'private',
+    })
+  })
+
+  it('changes a private version at once, and what readers see only in a ChangeSet', async () => {
+    const world = await setUp()
+    await run(world, 'create_content_version', { key: '2.x', mode: 'empty', visibility: 'private' })
+    await run(world, 'create_content_version', { key: '3.x', mode: 'empty', visibility: 'private' })
+    await run(world, 'set_content_version_alias', { alias: 'beta', contentVersion: '1.x' })
+    const opened = await handlers.create_changeset(
+      createChangeset.input.parse({ title: 'Versions' }),
+      world.context(),
+    )
+    const changeset = opened.changeset.id
+
+    const answers = {
+      privateLabel: await run(
+        world,
+        'update_content_version',
+        { contentVersion: '2.x', label: { en: 'Two' } },
+        VERSIONS,
+      ),
+      madePublic: await run(
+        world,
+        'update_content_version',
+        { contentVersion: '2.x', visibility: 'unlisted' },
+        VERSIONS,
+      ),
+      publicLabel: await run(
+        world,
+        'update_content_version',
+        { contentVersion: '1.x', label: { en: 'One' } },
+        VERSIONS,
+      ),
+      publicInChangeset: await run(
+        world,
+        'update_content_version',
+        { contentVersion: '1.x', label: { en: 'One' }, changeset },
+        VERSIONS,
+      ),
+      privateAlias: await run(
+        world,
+        'set_content_version_alias',
+        { alias: 'next', contentVersion: '2.x' },
+        VERSIONS,
+      ),
+      toPublic: await run(
+        world,
+        'set_content_version_alias',
+        { alias: 'next', contentVersion: '1.x' },
+        VERSIONS,
+      ),
+      fromPublic: await run(
+        world,
+        'set_content_version_alias',
+        { alias: 'beta', contentVersion: '3.x' },
+        VERSIONS,
+      ),
+      stable: await run(
+        world,
+        'set_content_version_alias',
+        { alias: 'stable', contentVersion: '2.x' },
+        VERSIONS,
+      ),
+      stableInChangeset: await run(
+        world,
+        'set_content_version_alias',
+        { alias: 'stable', contentVersion: '2.x', changeset },
+        VERSIONS,
+      ),
+      deleted: await run(
+        world,
+        'delete_content_version',
+        { contentVersion: '3.x', redirectTo: '1.x' },
+        VERSIONS,
+      ),
+      deletedInChangeset: await run(
+        world,
+        'delete_content_version',
+        { contentVersion: '3.x', redirectTo: '1.x', changeset },
+        VERSIONS,
+      ),
+    }
+    await run(world, 'update_content_version', { contentVersion: '1.x', visibility: 'private' })
+    const privateStable = await run(
+      world,
+      'set_content_version_alias',
+      { alias: 'stable', contentVersion: '2.x' },
+      VERSIONS,
+    )
+
+    expect(answers).toEqual({
+      privateLabel: { answered: 'updated' },
+      madePublic: { code: 'insufficient_scope' },
+      publicLabel: { code: 'insufficient_scope' },
+      publicInChangeset: { answered: 'recorded' },
+      privateAlias: { answered: 'updated' },
+      toPublic: { code: 'insufficient_scope' },
+      fromPublic: { code: 'insufficient_scope' },
+      stable: { code: 'insufficient_scope' },
+      stableInChangeset: { answered: 'recorded' },
+      deleted: { code: 'insufficient_scope' },
+      deletedInChangeset: { answered: 'recorded' },
+    })
+    expect(privateStable).toEqual({ code: 'insufficient_scope' })
+    expect(await visibilities(world)).toEqual({
+      '1.x': 'private',
+      '2.x': 'private',
+      '3.x': 'private',
+    })
+  })
 })

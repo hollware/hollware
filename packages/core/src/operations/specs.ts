@@ -1198,7 +1198,7 @@ export const enableContentVersions = defineOperation({
       .describe('prefixed puts the key in the paths of the default version too.'),
   }),
   output: structureChange.describe('What became of the definition.'),
-  scopes: ['versions:manage'],
+  scopes: ['schema:admin'],
   effect: 'write',
   outcomes: STRUCTURE_OUTCOMES,
 })
@@ -1212,11 +1212,15 @@ const versionOrder = z
   .int()
   .describe('Where the version goes among the others, lowest first.')
 
+const versionVisibility = z
+  .enum(['public', 'unlisted', 'private'])
+  .describe('unlisted is read by its path only; private only in a preview.')
+
 export const createContentVersion = defineOperation({
   name: 'create_content_version',
   title: 'Add a version of the content of a collection',
   description:
-    'Adds a version to a collection with versions, under key, with the definition of the version from (stable when not given): its schema, routes, components and rules. mode empty starts it with no entries; published and drafts copy the entries of from and answer preparing: the version stays out of every read until the copy ends, and get_operation with the id of the receipt shows how far it went, then its answer. It starts in prerelease and public, and no alias names it until set_content_version_alias does. Answers as update_site does.',
+    'Adds a version to a collection with versions, under key, with the definition of the version from (stable when not given): its schema, routes, components and rules. mode empty starts it with no entries; published and drafts copy the entries of from and answer preparing: the version stays out of every read until the copy ends, and get_operation with the id of the receipt shows how far it went, then its answer. It starts in prerelease, with the visibility of from when it copies and public when empty, unless visibility says; no alias names it until set_content_version_alias does. Without schema:admin it makes only a private version, in mode empty or drafts. Answers as update_site does.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
@@ -1232,6 +1236,7 @@ export const createContentVersion = defineOperation({
       .describe(
         'empty: no entries; published: what from publishes, published, with its pageKey and section ids; drafts: the last version of each entry of from, as drafts.',
       ),
+    visibility: versionVisibility.optional(),
   }),
   output: structureChange
     .extend({
@@ -1274,7 +1279,7 @@ export const updateContentVersion = defineOperation({
   name: 'update_content_version',
   title: 'Change a version of the content',
   description:
-    'Changes the label, order, maintenance, visibility or indexing of a version, named by its key, never by an alias. An archived version is read and never written: every write to its entries answers archived. With changeset, the change waits in that ChangeSet and goes live with it, whole, and answers recorded. Answers as update_site does.',
+    'Changes the label, order, maintenance, visibility or indexing of a version, named by its key, never by an alias. An archived version is read and never written: every write to its entries answers archived. With changeset, the change waits in that ChangeSet and goes live with it, whole, and answers recorded. Without schema:admin, a change readers would see goes live only in a ChangeSet. Answers as update_site does.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
@@ -1286,10 +1291,7 @@ export const updateContentVersion = defineOperation({
       .enum(['prerelease', 'supported', 'deprecated', 'archived'])
       .optional()
       .describe('archived refuses every write to its entries.'),
-    visibility: z
-      .enum(['public', 'unlisted', 'private'])
-      .optional()
-      .describe('unlisted is read by its path only; private only in a preview.'),
+    visibility: versionVisibility.optional(),
     indexing: z
       .enum(['index', 'noindex'])
       .nullable()
@@ -1306,7 +1308,7 @@ export const setContentVersionAlias = defineOperation({
   name: 'set_content_version_alias',
   title: 'Point an alias at a version of the content',
   description:
-    'Points alias, such as stable, latest or next, at the version with the key contentVersion, which must be ready; null removes the alias. stable names the default version, whose paths are the clean ones: it moves, and is never removed. With changeset, the move waits in that ChangeSet and goes live with it, whole, and answers recorded: once stable moves, the clean paths of the old default that the new one lacks, or has elsewhere, redirect. Answers as update_site does.',
+    'Points alias, such as stable, latest or next, at the version with the key contentVersion, which must be ready; null removes the alias. stable names the default version, whose paths are the clean ones: it moves, and is never removed. With changeset, the move waits in that ChangeSet and goes live with it, whole, and answers recorded: once stable moves, the clean paths of the old default that the new one lacks, or has elsewhere, redirect. Without schema:admin, a change readers would see goes live only in a ChangeSet. Answers as update_site does.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
@@ -1450,7 +1452,7 @@ export const deleteContentVersion = defineOperation({
   name: 'delete_content_version',
   title: 'Delete a version of the content',
   description:
-    'Deletes the version with the key contentVersion, which stable must not name: its entries stay stored, but no read serves them and search leaves them out, and each path it published redirects (301), the ones of other versions that led to its pages too. With redirectTo a key, each page goes to the page of that version with the same pageKey, or at the same path; with a path, every page goes to the page there. A page left with nowhere to go answers invalid, naming it, and nothing changes. The other aliases that name it go. With changeset, the deletion waits in that ChangeSet and goes live with it, whole, and answers recorded; a rollback of its release brings the version and its paths back. Answers as update_site does.',
+    'Deletes the version with the key contentVersion, which stable must not name: its entries stay stored, but no read serves them and search leaves them out, and each path it published redirects (301), the ones of other versions that led to its pages too. With redirectTo a key, each page goes to the page of that version with the same pageKey, or at the same path; with a path, every page goes to the page there. A page left with nowhere to go answers invalid, naming it, and nothing changes. The other aliases that name it go. With changeset, the deletion waits in that ChangeSet and goes live with it, whole, and answers recorded; a rollback of its release brings the version and its paths back. Without schema:admin, a change readers would see goes live only in a ChangeSet. Answers as update_site does.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
@@ -2794,7 +2796,7 @@ export const resolveItem = defineOperation({
       .optional()
       .describe('With unresolved: the units no resolution settles.'),
   }),
-  scopes: ['changesets:write'],
+  scopes: ['entries:write', 'changesets:write'],
   effect: 'edit',
   outcomes: {
     resolved: { isError: false },
@@ -2845,7 +2847,7 @@ export const portChange = defineOperation({
       .optional()
       .describe('The archived versions, by key: they take no change.'),
   }),
-  scopes: ['changesets:write'],
+  scopes: ['entries:write', 'changesets:write'],
   effect: 'edit',
   outcomes: {
     ported: { isError: false },

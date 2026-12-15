@@ -2488,6 +2488,11 @@
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
+          },
+          "visibility": {
+            "description": "unlisted is read by its path only; private only in a preview.",
+            "enum": ["public", "unlisted", "private"],
+            "type": "string"
           }
         },
         "required": ["collection", "key"],
@@ -5795,7 +5800,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["versions:manage"],
+      "scopes": ["schema:admin"],
       "title": "Give a collection versions of its content"
     },
     {
@@ -14610,7 +14615,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["changesets:write"],
+      "scopes": ["changesets:write", "entries:write"],
       "title": "Port a change to other versions"
     },
     {
@@ -17367,7 +17372,7 @@
         "required": ["outcome"],
         "type": "object"
       },
-      "scopes": ["changesets:write"],
+      "scopes": ["changesets:write", "entries:write"],
       "title": "Resolve an entry of a ChangeSet"
     },
     {
