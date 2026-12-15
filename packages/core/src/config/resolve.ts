@@ -7,7 +7,7 @@ import { readAccess } from './access.ts'
 import { readAgents, readReview } from './agents.ts'
 import { readAuth } from './auth.ts'
 import { readCors, readEvents, readSiteUrl } from './events.ts'
-import { LOCALE_TAG } from './constants.ts'
+import { LOCALE_FALLBACKS_MAX, LOCALE_TAG } from './constants.ts'
 import { fieldMetaPath } from './fields.ts'
 import { isSiteKey, SITE_KEY_MAX_LENGTH } from './site-key.ts'
 import { readContentVersions } from './versions.ts'
@@ -103,6 +103,83 @@ function readDefaultLocale(
   return raw
 }
 
+function readLocaleFallbacks(
+  path: string,
+  raw: unknown,
+  locales: readonly string[],
+  defaultLocale: string,
+  problems: Problems,
+): ReadonlyMap<string, readonly string[]> {
+  const fallbacks = new Map<string, readonly string[]>()
+  if (raw === undefined) return fallbacks
+  if (!isRecord(raw)) {
+    problems.add(
+      path,
+      wrongType(raw, 'an object that maps a locale to the locales it falls back to'),
+      'Declare it as { "es": ["en"] }: a reader of es gets the en entry when es has none.',
+    )
+    return fallbacks
+  }
+  const listed = locales.map(quote).join(', ')
+  for (const [locale, chain] of Object.entries(raw)) {
+    const at = keyPath(path, locale)
+    if (!locales.includes(locale)) {
+      problems.add(
+        at,
+        `names ${quote(locale)}, which is not one of the locales (${listed})`,
+        `Key it by one of ${listed}, or add ${quote(locale)} to locales.`,
+      )
+      continue
+    }
+    if (locale === defaultLocale) {
+      problems.add(
+        at,
+        `is the default locale, where every fallback ends`,
+        `Remove it: ${quote(locale)} has nothing to fall back to.`,
+      )
+      continue
+    }
+    if (!Array.isArray(chain) || chain.length === 0 || chain.length > LOCALE_FALLBACKS_MAX) {
+      problems.add(
+        at,
+        wrongType(chain, `an array of 1 to ${LOCALE_FALLBACKS_MAX} locales`),
+        `List the locales to read, first one first, such as [${quote(defaultLocale)}].`,
+      )
+      continue
+    }
+    const items: readonly unknown[] = chain
+    const read: string[] = []
+    items.forEach((item, index) => {
+      const itemAt = itemPath(at, index)
+      if (typeof item !== 'string' || !locales.includes(item)) {
+        problems.add(
+          itemAt,
+          typeof item === 'string'
+            ? `is ${quote(item)}, which is not one of the locales (${listed})`
+            : wrongType(item, 'one of the locales'),
+          `Use one of ${listed}.`,
+        )
+      } else if (item === locale) {
+        problems.add(
+          itemAt,
+          `is ${quote(locale)}, the locale it falls back from`,
+          'Remove it: a locale is always read before its fallbacks.',
+        )
+      } else if (read.includes(item)) {
+        problems.add(
+          itemAt,
+          `${quote(item)} is already listed at ${itemPath(at, read.indexOf(item))}`,
+          'List each locale once.',
+        )
+      } else {
+        read.push(item)
+      }
+    })
+    if (read.length === items.length) fallbacks.set(locale, read)
+  }
+  return fallbacks
+}
+
 const COLLECTIONS_FIX =
   'Declare at least one: collections: { blog: defineCollection({ schema, routes }) }.'
 
@@ -163,6 +240,13 @@ function readSite(key: string, raw: unknown, problems: Problems): ResolvedSite |
     locales,
     problems,
   )
+  const localeFallbacks = readLocaleFallbacks(
+    keyPath(path, 'localeFallbacks'),
+    raw['localeFallbacks'],
+    locales,
+    defaultLocale,
+    problems,
+  )
   const versionsPath = keyPath(path, 'contentVersions')
   const editions = readContentVersions(versionsPath, raw['contentVersions'], problems)
   const collections = readCollections(
@@ -205,6 +289,7 @@ function readSite(key: string, raw: unknown, problems: Problems): ResolvedSite |
     key,
     locales,
     defaultLocale,
+    localeFallbacks,
     styleGuide,
     collections,
     url,

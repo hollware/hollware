@@ -105,6 +105,11 @@ export interface SiteDefinition {
   /** Its locales, such as `['es', 'en']`. */
   readonly locales: readonly [string, ...string[]]
   readonly defaultLocale: string
+  /**
+   * For a locale, the locales a reader of it gets an entry of when it has none, first one first,
+   * at most three, such as `{ es: ['en'] }`. The default locale falls back to none.
+   */
+  readonly localeFallbacks?: Readonly<Record<string, readonly string[]>>
   readonly collections: Readonly<Record<string, CollectionDefinition>>
   /** The versions of the content of each family of collections, written over MCP, never in the config. */
   readonly contentVersions?: Readonly<Record<string, ContentVersionsDefinition>>
@@ -375,6 +380,8 @@ export interface ResolvedSite {
   readonly key: string
   readonly locales: readonly string[]
   readonly defaultLocale: string
+  /** For a locale, the locales read after it when it has no entry, in order; absent for none. */
+  readonly localeFallbacks: ReadonlyMap<string, readonly string[]>
   readonly styleGuide: string | null
   readonly collections: ReadonlyMap<string, ResolvedCollection>
   /** The public origin of the site, or `null`. */

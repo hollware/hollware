@@ -92,6 +92,13 @@ export function definitionsFromConfig(config: HollwareConfig): Record<string, Si
     definitions[key] = {
       locales: [...site.locales],
       defaultLocale: site.defaultLocale,
+      ...(site.localeFallbacks === undefined
+        ? {}
+        : {
+            localeFallbacks: Object.fromEntries(
+              Object.entries(site.localeFallbacks).map(([locale, chain]) => [locale, [...chain]]),
+            ),
+          }),
       url: site.url ?? null,
       styleGuide: site.styleGuide ?? null,
       cors: { origins: [...(site.cors?.origins ?? [])] },

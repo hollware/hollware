@@ -25,6 +25,16 @@ interface Case {
 const long = 'a'.repeat(64)
 const tooLong = 'a'.repeat(65)
 const withKey = (key: string) => ({ sites: { [key]: siteWith() } })
+const withFallbacks = (locales: readonly string[], localeFallbacks: unknown) =>
+  configWith({
+    locales,
+    localeFallbacks,
+    collections: {
+      blog: collectionWith({
+        routes: Object.fromEntries(locales.map((locale) => [locale, `/${locale}/:slug/`])),
+      }),
+    },
+  })
 
 const cases: readonly Case[] = [
   {
@@ -298,6 +308,100 @@ const cases: readonly Case[] = [
         path: 'sites.demo.defaultLocale',
         message: 'is "fr", which is not one of the locales ("es", "en")',
         fix: 'Set it to one of "es", "en", or add "fr" to locales.',
+      },
+    ],
+  },
+  {
+    name: 'locale fallbacks that are a list',
+    config: configWith({ localeFallbacks: ['en'] }),
+    problems: [
+      {
+        path: 'sites.demo.localeFallbacks',
+        message:
+          'is an array; it must be an object that maps a locale to the locales it falls back to',
+        fix: 'Declare it as { "es": ["en"] }: a reader of es gets the en entry when es has none.',
+      },
+    ],
+  },
+  {
+    name: 'locale fallbacks of a locale the site does not have',
+    config: configWith({ localeFallbacks: { fr: ['es'] } }),
+    problems: [
+      {
+        path: 'sites.demo.localeFallbacks.fr',
+        message: 'names "fr", which is not one of the locales ("es", "en")',
+        fix: 'Key it by one of "es", "en", or add "fr" to locales.',
+      },
+    ],
+  },
+  {
+    name: 'locale fallbacks of the default locale',
+    config: configWith({ localeFallbacks: { es: ['en'] } }),
+    problems: [
+      {
+        path: 'sites.demo.localeFallbacks.es',
+        message: 'is the default locale, where every fallback ends',
+        fix: 'Remove it: "es" has nothing to fall back to.',
+      },
+    ],
+  },
+  {
+    name: 'a locale that falls back to none',
+    config: configWith({ localeFallbacks: { en: [] } }),
+    problems: [
+      {
+        path: 'sites.demo.localeFallbacks.en',
+        message: 'is an array; it must be an array of 1 to 3 locales',
+        fix: 'List the locales to read, first one first, such as ["es"].',
+      },
+    ],
+  },
+  {
+    name: 'a locale that falls back to four',
+    config: withFallbacks(['es', 'en', 'fr', 'de', 'it'], { en: ['es', 'fr', 'de', 'it'] }),
+    problems: [
+      {
+        path: 'sites.demo.localeFallbacks.en',
+        message: 'is an array; it must be an array of 1 to 3 locales',
+        fix: 'List the locales to read, first one first, such as ["es"].',
+      },
+    ],
+  },
+  {
+    name: 'a locale that falls back to one the site does not have, and to a number',
+    config: configWith({ localeFallbacks: { en: ['fr', 5] } }),
+    problems: [
+      {
+        path: 'sites.demo.localeFallbacks.en[0]',
+        message: 'is "fr", which is not one of the locales ("es", "en")',
+        fix: 'Use one of "es", "en".',
+      },
+      {
+        path: 'sites.demo.localeFallbacks.en[1]',
+        message: 'is 5; it must be one of the locales',
+        fix: 'Use one of "es", "en".',
+      },
+    ],
+  },
+  {
+    name: 'a locale that falls back to itself',
+    config: configWith({ localeFallbacks: { en: ['es', 'en'] } }),
+    problems: [
+      {
+        path: 'sites.demo.localeFallbacks.en[1]',
+        message: 'is "en", the locale it falls back from',
+        fix: 'Remove it: a locale is always read before its fallbacks.',
+      },
+    ],
+  },
+  {
+    name: 'a locale that falls back to another twice',
+    config: withFallbacks(['es', 'en', 'pt-BR'], { 'pt-BR': ['es', 'en', 'es'] }),
+    problems: [
+      {
+        path: 'sites.demo.localeFallbacks.pt-BR[2]',
+        message: '"es" is already listed at sites.demo.localeFallbacks.pt-BR[0]',
+        fix: 'List each locale once.',
       },
     ],
   },

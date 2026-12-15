@@ -127,6 +127,7 @@ export function siteOf(
       keepOriginals: true,
       maxBytes: 104857600,
     },
+    localeFallbacks: new Map(),
     families: new Map(),
     menus: {},
   }

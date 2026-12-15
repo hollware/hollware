@@ -158,6 +158,7 @@ describe('resolveConfig', () => {
           },
         ],
       ]),
+      localeFallbacks: new Map(),
       families: new Map(),
       menus: {},
     })
@@ -259,6 +260,7 @@ describe('resolveConfig', () => {
           },
         ],
       ]),
+      localeFallbacks: new Map(),
       families: new Map(),
       menus: {},
     })
@@ -339,6 +341,22 @@ describe('resolveConfig', () => {
     const site = siteOf(resolved, 'demo')
     expect(site.locales).toEqual(['es', 'en', 'pt-BR', 'zh-Hant-TW', 'es-419', 'fil'])
     expect(Object.keys(site.collections.get('blog')?.routes ?? {})).toEqual(site.locales)
+  })
+
+  it('resolves the fallbacks of each locale, in the order they are listed', () => {
+    const locales = ['es', 'en', 'pt-BR', 'pt']
+    const routes = Object.fromEntries(locales.map((locale) => [locale, `/${locale}/:slug/`]))
+    const resolved = resolveConfig(
+      configWith({
+        locales,
+        localeFallbacks: { 'pt-BR': ['pt', 'es', 'en'], en: ['es'] },
+        collections: { blog: collectionWith({ routes }) },
+      }),
+    )
+    expect([...siteOf(resolved, 'demo').localeFallbacks]).toEqual([
+      ['pt-BR', ['pt', 'es', 'en']],
+      ['en', ['es']],
+    ])
   })
 
   it('accepts a route with :slug inside a segment, and a route that is only :slug', () => {

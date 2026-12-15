@@ -3547,6 +3547,23 @@
                 },
                 "type": "object"
               },
+              "localeFallbacks": {
+                "additionalProperties": {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "description": "For a locale, the locales a reader of it gets an entry of when it has none, first one first: { \"es\": [\"en\"] }. Each is a locale of the site; the default locale falls back to none. Sites read with the fallbacks; an agent reads them only with fallback.",
+                "propertyNames": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "locales": {
                 "items": {
                   "minLength": 1,
@@ -5264,6 +5281,19 @@
               },
               "key": {
                 "type": "string"
+              },
+              "localeFallbacks": {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "description": "For a locale, the locales a reader of it gets an entry of when it has none, first one first.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
               },
               "locales": {
                 "items": {
@@ -9920,6 +9950,23 @@
                   }
                 },
                 "required": ["webhooks", "indexNow"],
+                "type": "object"
+              },
+              "localeFallbacks": {
+                "additionalProperties": {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "description": "For a locale, the locales a reader of it gets an entry of when it has none, first one first: { \"es\": [\"en\"] }. Each is a locale of the site; the default locale falls back to none. Sites read with the fallbacks; an agent reads them only with fallback.",
+                "propertyNames": {
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "type": "object"
               },
               "locales": {
@@ -23060,6 +23107,23 @@
                     },
                     "type": "array"
                   }
+                },
+                "type": "object"
+              },
+              "localeFallbacks": {
+                "additionalProperties": {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "description": "For a locale, the locales a reader of it gets an entry of when it has none, first one first: { \"es\": [\"en\"] }. Each is a locale of the site; the default locale falls back to none. Sites read with the fallbacks; an agent reads them only with fallback.",
+                "propertyNames": {
+                  "minLength": 1,
+                  "type": "string"
                 },
                 "type": "object"
               },

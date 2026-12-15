@@ -137,6 +137,7 @@ function compileSite(path: string, site: SiteDefinitionData, problems: Problems)
   return {
     locales: [first ?? '', ...rest],
     defaultLocale: site.defaultLocale,
+    ...(site.localeFallbacks === undefined ? {} : { localeFallbacks: site.localeFallbacks }),
     collections,
     ...(site.url === null ? {} : { url: site.url }),
     ...(site.styleGuide === null ? {} : { styleGuide: site.styleGuide }),

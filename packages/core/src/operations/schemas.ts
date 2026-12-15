@@ -515,6 +515,12 @@ export const siteDescription = z.object({
   key: z.string(),
   locales: z.array(z.string()),
   defaultLocale: z.string(),
+  localeFallbacks: z
+    .record(z.string(), z.array(z.string()))
+    .optional()
+    .describe(
+      'For a locale, the locales a reader of it gets an entry of when it has none, first one first.',
+    ),
   url: z
     .string()
     .nullable()
