@@ -5,7 +5,7 @@ import { grantHollware, mcpHollware } from './hollware.ts'
 import { kvMemory, type Memory } from './memory.ts'
 import { capped, DailyLimitReached, DEFAULT_MODEL, workersAiModel, type Model } from './model.ts'
 import { reviewById, reviewPending } from './reviewer.ts'
-import { translateMissing } from './translator.ts'
+import { refreshOutdated, translateMissing } from './translator.ts'
 
 /** The bindings and variables of the Worker of the agents. */
 export interface AgentsEnv {
@@ -39,7 +39,10 @@ export interface AgentsOptions {
   readonly dailyLimit?: number
   /** The reviewer comments on pending reviews; on by default. */
   readonly reviewer?: boolean
-  /** The translator drafts missing translations, at most `limit` a run (3); on by default. */
+  /**
+   * The translator drafts missing translations, then brings outdated ones up to date, at most
+   * `limit` a run (2); on by default.
+   */
   readonly translator?: boolean | { readonly limit?: number }
   /**
    * The auditor writes a report every `everyDays` days (7), on the first trigger after; off unless
@@ -159,7 +162,16 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
     if (role === 'translator') {
       if (options.translator === false) return
       const limit = typeof options.translator === 'object' ? options.translator.limit : undefined
-      await run('translator', () => translateMissing(deps, limit === undefined ? {} : { limit }))
+      const most = limit ?? 2
+      let drafted = 0
+      await run('translator', async () => {
+        const missing = await translateMissing(deps, { limit: most })
+        drafted = missing.drafted
+        return missing
+      })
+      if (drafted < most) {
+        await run('refresh', () => refreshOutdated(deps, { limit: most - drafted }))
+      }
       return
     }
     if (auditor === false) return

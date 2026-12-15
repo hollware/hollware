@@ -29,6 +29,7 @@
       "mapMemory": "value",
       "mcpHollware": "value",
       "name": "value",
+      "refreshOutdated": "value",
       "reviewById": "value",
       "reviewPending": "value",
       "roleAt": "value",
