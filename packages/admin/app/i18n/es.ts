@@ -1768,6 +1768,11 @@ export const es: Messages = {
       agent: 'Agente',
       parent: 'Viene de',
       answer: 'Respuesta',
+      model: 'Modelo',
+      claimed: 'declarado por su cliente',
+      claimedBy: (issuer: string) => `Declarado por su cliente, sin verificar: ${issuer}`,
+      inputDigest: 'Huella de la entrada',
+      resultDigest: 'Huella del resultado',
       states: {
         running: 'en curso',
         succeeded: 'hecha',
