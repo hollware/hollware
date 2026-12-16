@@ -419,6 +419,12 @@ describe('the sections of an entry, compared node by node', () => {
     expect(
       await sectionsAfter(added('## Further reading\n\nRead [it](/en/blog/other/).'), insert),
     ).toEqual(['k, section "Further reading", does not have the links asked'])
+    const link = 'Read [it](/en/blog/one-deployment-many-sites/).'
+    for (const extra of [`${link} It is short.`, `${link}\n\nIt is short.`, `- ${link}`]) {
+      expect(await sectionsAfter(added(`## Further reading\n\n${extra}`), insert)).toEqual([
+        'k, section "Further reading", is not one sentence',
+      ])
+    }
   })
 
   it('fails a move to the wrong place and a delete that kept the section, and passes a move after the lead', async () => {
@@ -473,8 +479,15 @@ describe('the sections of an entry, compared node by node', () => {
 
   it('takes only the paragraphs asked as the body of a new entry, after its title', async () => {
     const body = async (markdown: string) =>
-      paragraphReasons('k', await documentOf(markdown), ['We tested the trail.'])
+      paragraphReasons('k', await documentOf(markdown), ['We tested the trail.'], 'Field notes')
     expect(await body('# Field notes\n\nWe tested the trail.\n')).toEqual([])
+    expect(await body('We tested the trail.\n')).toEqual([])
+    expect(await body('# Another title\n\nWe tested the trail.\n')).toEqual([
+      'k does not have only the paragraphs asked',
+    ])
+    expect(await body('# Field notes\n\nWe tested the trail.\n\n# Field notes\n')).toEqual([
+      'k does not have only the paragraphs asked',
+    ])
     expect(await body('# Field notes\n\nWe tested the trail.\n\nIt rained.\n')).toEqual([
       'k does not have only the paragraphs asked',
     ])

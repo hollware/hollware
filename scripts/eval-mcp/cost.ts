@@ -12,7 +12,7 @@ export type Prices = Readonly<Record<string, Price>>
 const PRICE = /^([a-z0-9.-]+)=(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/
 
 export function pricesOf(text: string): Prices {
-  const prices: Record<string, Price> = {}
+  const prices: Record<string, Price> = Object.create(null)
   for (const one of text.split(',')) {
     const match = PRICE.exec(one.trim())
     if (match === null) {
@@ -30,6 +30,7 @@ export function pricesOf(text: string): Prices {
     if (!Object.values(price).every(Number.isFinite)) {
       throw new Usage(`--prices gives ${model} a price that is not a finite number`)
     }
+    if (model in prices) throw new Usage(`--prices names ${model} twice`)
     prices[model] = price
   }
   return prices

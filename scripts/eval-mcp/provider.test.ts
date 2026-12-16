@@ -101,6 +101,23 @@ describe('the failures of a provider', () => {
     expect(waits).toEqual([2000, 4000, 8000, 16000])
   })
 
+  it('lets a bug of the harness through as it is, through the model', async () => {
+    const broken = claude(
+      {
+        messages: {
+          create: async () => {
+            throw new TypeError('a bug of the harness')
+          },
+        },
+      },
+      'm',
+      async () => {},
+    )
+    await expect(broken({ system: '', prompt: 'p', tools: [], steps: [] })).rejects.toThrow(
+      new TypeError('a bug of the harness'),
+    )
+  })
+
   it('does not retry a request the provider refuses', async () => {
     let attempts = 0
     await expect(

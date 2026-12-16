@@ -10,6 +10,8 @@ describe('the cost of a run', () => {
       a: { input: 3, output: 15, cacheCreation: 3.75, cacheRead: 0.3 },
       b: { input: 1, output: 5, cacheCreation: 1.25, cacheRead: 0.1 },
     })
+    expect(() => pricesOf('a=3/15/3.75/0.3,a=0/0/0/0')).toThrow('--prices names a twice')
+    expect(pricesOf('a=3/15/3.75/0.3')['constructor']).toBeUndefined()
     expect(() => pricesOf('a=3/15')).toThrow(
       '--prices takes model=input/output/cache-write/cache-read in USD per million tokens, comma-separated',
     )

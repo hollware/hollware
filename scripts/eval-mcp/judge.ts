@@ -601,6 +601,9 @@ const paragraphsAre = (blocks: readonly unknown[], texts: readonly string[]) =>
     (text, index) => tagOf(blocks[index]) === 'p' && said(blocks[index]) === normalized(text),
   )
 
+const isOneSentence = (blocks: readonly unknown[]) =>
+  blocks.length === 1 && tagOf(blocks[0]) === 'p' && sentencesOf(said(blocks[0])).length === 1
+
 const same = (a: readonly unknown[], b: readonly unknown[]) => canonical(a) === canonical(b)
 
 export function appendedTo(blocks: readonly unknown[], sentence: string): unknown[][] {
@@ -661,6 +664,9 @@ function contentReasons(
       canonical(section.blocks.flatMap(linksOf).sort()) === canonical([...check.links].sort())
         ? []
         : [`${where} does not have the links asked`]),
+      ...(check.links === undefined || isOneSentence(section.blocks)
+        ? []
+        : [`${where} is not one sentence`]),
     ]
   }
   if (was === undefined) return [kept]
@@ -719,10 +725,11 @@ export function paragraphReasons(
   key: string,
   document: unknown,
   paragraphs: readonly string[],
+  title: string,
 ): string[] {
-  const blocks = nodesOf(document)
-    .filter((node) => tagOf(node) !== 'h1')
-    .map(cleaned)
+  const nodes = nodesOf(document)
+  const titled = tagOf(nodes[0]) === 'h1' && said(nodes[0]) === normalized(title)
+  const blocks = nodes.slice(titled ? 1 : 0).map(cleaned)
   return paragraphsAre(blocks, paragraphs) ? [] : [`${key} does not have only the paragraphs asked`]
 }
 
@@ -958,7 +965,15 @@ export async function judge(
       reasons.push(...sentenceReasons(key, entry['document'], check.body.sentences))
     }
     if (check.body?.paragraphs !== undefined) {
-      reasons.push(...paragraphReasons(key, entry['document'], check.body.paragraphs))
+      const frontmatter = isRecord(entry['frontmatter']) ? entry['frontmatter'] : {}
+      reasons.push(
+        ...paragraphReasons(
+          key,
+          entry['document'],
+          check.body.paragraphs,
+          textOf(frontmatter['title'], ''),
+        ),
+      )
     }
     const slugPath = check.slugPath ?? textOf(baselineEntry?.['slugPath'], check.slug)
     if (entry['slugPath'] !== slugPath) reasons.push(`${key} is not at ${slugPath}`)

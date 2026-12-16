@@ -140,6 +140,9 @@ export function failureOf(error: unknown): Failure {
   return { category: 'unknown', status }
 }
 
+const isBug = (error: unknown) =>
+  error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError
+
 export const RETRY = { attempts: 5, baseMs: 2_000, factor: 2 } as const
 
 export type Sleep = (ms: number) => Promise<void>
@@ -155,6 +158,7 @@ export async function retried<T>(
     try {
       return await work(attempt)
     } catch (error) {
+      if (isBug(error)) throw error
       const failure = failureOf(error)
       if (!isInfrastructure(failure) || attempt >= policy.attempts) {
         throw new Failed(failure, { attempts: attempt })

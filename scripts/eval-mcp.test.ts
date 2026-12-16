@@ -927,6 +927,41 @@ describe('the plan and the limits of a run', () => {
     )
     expect([report.trials.length, report.stopped]).toEqual([10, 'the budget of $1'])
   })
+
+  it('stops starting pairs once the budget is spent, though each trial costs a fraction of a millionth more', async () => {
+    const client = {
+      messages: {
+        create: async () => ({
+          model: 'm',
+          stop_reason: 'end_turn',
+          content: [],
+          usage: { input_tokens: 27_772, output_tokens: 1, cache_read_input_tokens: 8 },
+        }),
+        countTokens: async () => ({ input_tokens: 1 }),
+      },
+    }
+    const report = await runAgainst(
+      {
+        ...commonOf(
+          values({
+            models: 'm',
+            runs: '1',
+            tasks:
+              'one-post,urgent-post,spanish-post,tagged-post,two-posts,two-help-pages,translated-post',
+            concurrency: '1',
+            prices: 'm=3/15/3.75/0.3',
+            'budget-usd': '1',
+          }),
+        ),
+        provision: provisioned().provision,
+        corpus: 'c',
+        revision: 'r',
+      },
+      () => {},
+      client,
+    )
+    expect([report.trials.length, report.stopped]).toEqual([12, 'the budget of $1'])
+  })
 })
 
 describe('the command of the evaluation', () => {

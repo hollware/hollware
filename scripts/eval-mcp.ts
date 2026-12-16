@@ -1293,7 +1293,7 @@ export async function runAgainst(
   }
   const priced = (one: Trial) => {
     const price = common.prices?.[one.model]
-    return price === undefined ? 0 : Math.round(costOf(one.usage, price) * 1_000_000)
+    return price === undefined ? 0 : Math.ceil(costOf(one.usage, price) * 1_000_000)
   }
   const begun = clock()
   let spent = 0
