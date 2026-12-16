@@ -22,11 +22,16 @@ const changeset = (id: number, title: string, status: 'open' | 'abandoned'): Stu
   generation: 0,
 })
 
-async function serve(changesets: StubChangeset[], pageSize?: number): Promise<StubServer> {
+async function serve(
+  changesets: StubChangeset[],
+  pageSize?: number,
+  evidence?: { current: number; stale: number },
+): Promise<StubServer> {
   const stub = await startStub({
     token: TOKEN,
     changesets,
     ...(pageSize === undefined ? {} : { pageSize }),
+    ...(evidence === undefined ? {} : { evidence }),
   })
   stubs.push(stub)
   return stub
@@ -92,6 +97,19 @@ describe('hollware changeset', () => {
         `  evidence: 1 current, 2 stale, snapshot v1.0.4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945.3.7.${'d'.repeat(64)}`,
       ].join('\n'),
     ])
+  })
+
+  it('gives the snapshot to record evidence at when there is no evidence yet', async () => {
+    const stub = await serve([changeset(1, 'Summer campaign', 'open')], undefined, {
+      current: 0,
+      stale: 0,
+    })
+
+    const read = await runChangeset(['get', 'chs_00000000000000000000000001', '--url', stub.url])
+
+    expect(read.out.join('\n').split('\n').at(-1)).toBe(
+      `  evidence: 0 current, 0 stale, snapshot v1.0.4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945.3.7.${'d'.repeat(64)}`,
+    )
   })
 
   it('abandons an open ChangeSet, and refuses one that is not open or not there', async () => {
