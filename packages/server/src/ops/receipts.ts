@@ -45,7 +45,7 @@ export function inputDigestOf(
   return digestOf({ name: spec.name, input: kept })
 }
 
-function authorityOf(actor: Actor): string {
+export function authorityOf(actor: Actor): string {
   return `${actor.userId} ${actor.tokenId ?? String(actor.meta?.['oauthClient'])}`
 }
 
@@ -135,12 +135,12 @@ function agentOf(context: OperationContext): string | null {
   return null
 }
 
-function grantOf(context: OperationContext): GrantRecord | undefined {
+export function grantOf(context: OperationContext): GrantRecord | undefined {
   const { principal } = context
   return principal.kind === 'token' ? principal.agent?.grant : undefined
 }
 
-async function identityOf(context: OperationContext): Promise<RunIdentity> {
+export async function identityOf(context: OperationContext): Promise<RunIdentity> {
   const { run = null, parent = null } = context.run ?? {}
   const issuer = grantOf(context)?.issuedBy ?? null
   const declared = context.run?.onBehalfOf ?? null

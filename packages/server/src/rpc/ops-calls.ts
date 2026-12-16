@@ -169,6 +169,9 @@ export function opsCalls(deps: OpsDeps): OpsCalls {
       return await deps.mcp.fetch(request, {
         principal,
         requestId,
+        ...(new URL(request.url).pathname === '/mcp/editorial'
+          ? { profile: 'editorial' as const }
+          : {}),
         context: operationContext(deps, env, ctx, siteOf(principal), requestId),
         audit: {
           log: auditOf(env, principal, requestId),

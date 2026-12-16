@@ -8,6 +8,7 @@
     "version-packages": "changeset version && pnpm install --lockfile-only && vp fmt"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "catalog:",
     "@axe-core/playwright": "catalog:",
     "@changesets/changelog-github": "catalog:",
     "@changesets/cli": "catalog:",

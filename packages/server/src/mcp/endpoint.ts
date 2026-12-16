@@ -23,6 +23,7 @@ import { cross, refusalLine, withinConfinement } from '../boundary.ts'
 import type { McpCall, McpEndpoint, McpEndpointOptions, McpLogEntry } from './types.ts'
 import { REFRESH_CONTENT, refreshContentText } from './prompts.ts'
 import { declaredRun, RUN_META } from '../ops/declared-run.ts'
+import { lazily } from '../lazily.ts'
 
 const TOOLS_LIST_CACHE_HINT = { ttlMs: 300_000, cacheScope: 'public' } as const
 const OWN_TOOLS_LIST_CACHE_HINT = { ttlMs: 300_000, cacheScope: 'private' } as const
@@ -157,11 +158,16 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
     return result
   }
 
-  const buildServer = (request: McpRequestContext): McpServer => {
+  const callOf = (request: McpRequestContext): McpCall => {
     const call = request.authInfo === undefined ? undefined : calls.get(request.authInfo)
     if (call === undefined) {
       throw new Error('A request reached the MCP server without the call the gateway made for it')
     }
+    return call
+  }
+
+  const buildServer = (request: McpRequestContext): McpServer => {
+    const call = callOf(request)
     const personal = call.principal.kind === 'token'
     const server = new McpServer(options.serverInfo, {
       capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
@@ -225,9 +231,21 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
     return server
   }
 
+  const maxBodyBytes = options.maxBodyBytes ?? MCP_MAX_BODY_BYTES
   const handler = createMcpHandler(buildServer, {
-    maxRequestBodySize: options.maxBodyBytes ?? MCP_MAX_BODY_BYTES,
+    maxRequestBodySize: maxBodyBytes,
     onerror: (error) => emit({ kind: 'protocol_error', message: error.message }),
+  })
+  const editorial = lazily(async () => {
+    const { createEditorialHandler } = await import('./compact/server.ts')
+    return createEditorialHandler({
+      handlers: options.handlers,
+      serverInfo: options.serverInfo,
+      timeoutMs,
+      maxBodyBytes,
+      emit,
+      callOf,
+    })
   })
 
   return {
@@ -237,7 +255,8 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
       }
       const authInfo = authInfoOf(call.principal, call.resourceMetadataUrl ?? null)
       calls.set(authInfo, call)
-      return handler.fetch(request, { authInfo })
+      const serving = call.profile === 'editorial' ? await editorial() : handler
+      return serving.fetch(request, { authInfo })
     },
   }
 }

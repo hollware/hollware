@@ -8,6 +8,7 @@ packages:
 catalogMode: prefer
 
 catalog:
+  '@anthropic-ai/sdk': 1.20.0
   '@astrojs/cloudflare': 14.4.9
   '@axe-core/playwright': 4.14.1
   '@cfworker/json-schema': 4.1.7

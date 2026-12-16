@@ -28,7 +28,13 @@ export interface GrantProps {
   readonly signIn?: string
 }
 
-export type ResourceName = 'mcp' | 'v1'
+export type ResourceName = 'mcp' | 'editorial' | 'v1'
+
+const RESOURCE_NAMES = {
+  mcp: 'Hollware MCP',
+  editorial: 'Hollware MCP, editorial profile',
+  v1: 'Hollware read API',
+} as const satisfies Record<ResourceName, string>
 
 export type Refusal = TokenRejection | 'no_user' | 'other_site'
 
@@ -95,14 +101,19 @@ export function createOAuth(options: OAuthOptions): (publicUrl: string) => OAuth
 }
 
 function build(issuer: string, options: OAuthOptions): OAuth {
-  const resources = { mcp: `${issuer}/mcp`, v1: `${issuer}/v1` } as const
+  const resources = {
+    mcp: `${issuer}/mcp`,
+    editorial: `${issuer}/mcp/editorial`,
+    v1: `${issuer}/v1`,
+  } as const
   const metadataUrls = {
     mcp: `${issuer}/.well-known/oauth-protected-resource/mcp`,
+    editorial: `${issuer}/.well-known/oauth-protected-resource/mcp/editorial`,
     v1: `${issuer}/.well-known/oauth-protected-resource/v1`,
   } as const
   const authorizationServer = new OAuthAuthorizationServer<HollwareEnv>({
     issuer,
-    resources: [resources.mcp, resources.v1],
+    resources: [resources.mcp, resources.editorial, resources.v1],
     scopesSupported: [...SCOPES],
     accessTokenTTL: ACCESS_TOKEN_TTL_SECONDS,
     refreshTokenTTL: REFRESH_TOKEN_TTL_SECONDS,
@@ -176,7 +187,7 @@ function build(issuer: string, options: OAuthOptions): OAuth {
       resourceMetadata: {
         resource: resources[name],
         authorization_servers: [issuer],
-        resource_name: name === 'mcp' ? 'Hollware MCP' : 'Hollware read API',
+        resource_name: RESOURCE_NAMES[name],
       },
       requiredScopes: ['content:read'],
       validateToken: validate,
@@ -190,7 +201,11 @@ function build(issuer: string, options: OAuthOptions): OAuth {
         },
       },
     })
-  const servers = { mcp: resourceServer('mcp'), v1: resourceServer('v1') }
+  const servers = {
+    mcp: resourceServer('mcp'),
+    editorial: resourceServer('editorial'),
+    v1: resourceServer('v1'),
+  }
 
   return {
     issuer,

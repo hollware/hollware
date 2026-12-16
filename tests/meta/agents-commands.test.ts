@@ -61,6 +61,7 @@ describe('commands in AGENTS.md', () => {
         'e2e:install',
         'e2e:integrations',
         'e2e:upgrade',
+        'eval:mcp',
         'eval:search',
         'test:acceptance',
         'test:conformance',

@@ -8,12 +8,15 @@ export interface McpCall {
   readonly principal: Principal
   readonly requestId: string
   readonly resourceMetadataUrl?: string | null
+  readonly profile?: McpProfile
   readonly context: Omit<OperationContext, 'principal' | 'requestId' | 'client' | 'view'>
   readonly audit?: {
     readonly log: AuditLogFor
     readonly defer: (work: Promise<void>) => void
   }
 }
+
+export type McpProfile = 'full' | 'editorial'
 
 export type AuditLogFor = (meta: Readonly<Record<string, unknown>> | null) => AuditLog
 

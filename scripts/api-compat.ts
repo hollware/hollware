@@ -178,6 +178,83 @@ function compareMcp(before: Json, after: Json, breaks: string[]): void {
   }
 }
 
+interface ProfileTool {
+  readonly name: string
+  readonly scopes: readonly (readonly string[])[]
+  readonly input: Schema
+  readonly output: Schema
+}
+
+function profileToolsOf(profile: Json): ProfileTool[] {
+  const tools = profile['tools']
+  return Array.isArray(tools)
+    ? tools.filter(isObject).map((tool) => ({
+        name: String(tool['name']),
+        scopes: Array.isArray(tool['scopes'])
+          ? tool['scopes'].map((alternative) =>
+              Array.isArray(alternative) ? alternative.map(String) : [],
+            )
+          : [],
+        input: objectAt(tool, 'input'),
+        output: objectAt(tool, 'output'),
+      }))
+    : []
+}
+
+function compareProfile(
+  path: string,
+  before: Json,
+  after: Json,
+  grants: (scopes: readonly string[]) => readonly string[],
+  breaks: string[],
+): void {
+  const next = new Map(profileToolsOf(after).map((tool) => [tool.name, tool]))
+  for (const tool of profileToolsOf(before)) {
+    const match = next.get(tool.name)
+    if (match === undefined) {
+      breaks.push(`mcp ${path} ${tool.name}: the tool is gone`)
+      continue
+    }
+    for (const alternative of tool.scopes) {
+      const granted = grants(alternative)
+      if (!match.scopes.some((needed) => needed.every((scope) => granted.includes(scope)))) {
+        breaks.push(`mcp ${path} ${tool.name}: no longer lets ${alternative.join(' ')} in`)
+      }
+    }
+    compareSchemas(`mcp ${path} ${tool.name} input`, tool.input, match.input, 'input', breaks)
+    compareSchemas(`mcp ${path} ${tool.name} output`, tool.output, match.output, 'output', breaks)
+  }
+  const patches = objectAt(after, 'patches')
+  for (const [kind, patch] of Object.entries(objectAt(before, 'patches'))) {
+    const now = patches[kind]
+    if (!isObject(now) || !isObject(patch)) {
+      breaks.push(`mcp ${path} patch ${kind}: is gone`)
+      continue
+    }
+    const granted = grants(stringsAt(patch, 'scopes'))
+    for (const scope of stringsAt(now, 'scopes')) {
+      if (!granted.includes(scope)) breaks.push(`mcp ${path} patch ${kind}: now asks for ${scope}`)
+    }
+  }
+  const reads = objectAt(after, 'reads')
+  for (const kind of Object.keys(objectAt(before, 'reads'))) {
+    if (reads[kind] === undefined) breaks.push(`mcp ${path} read ${kind}: is gone`)
+  }
+}
+
+function compareProfiles(before: Json, after: Json, breaks: string[]): void {
+  const grants = grantsOf(impliesOf(after))
+  const next = objectAt(after, 'profiles')
+  for (const [path, profile] of Object.entries(objectAt(before, 'profiles'))) {
+    const match = next[path]
+    if (!isObject(match) || !isObject(profile)) {
+      breaks.push(`mcp ${path}: the profile is gone`)
+      continue
+    }
+    compareProfile(path, profile, match, grants, breaks)
+  }
+}
+
 function compareHttp(before: Json, after: Json, breaks: string[]): void {
   const afterPaths = objectAt(after, 'paths')
   for (const [path, operations] of Object.entries(objectAt(before, 'paths'))) {
@@ -262,6 +339,7 @@ export function breakingChanges(
   const breaks: string[] = []
   const part = (file: string, from: Readonly<Record<string, Json>>) => from[file] ?? {}
   compareMcp(part('mcp.json', before), part('mcp.json', after), breaks)
+  compareProfiles(part('mcp.json', before), part('mcp.json', after), breaks)
   compareHttp(part('http.json', before), part('http.json', after), breaks)
   compareSchemas('event', part('events.json', before), part('events.json', after), 'output', breaks)
   compareSchemas('agent', part('agents.json', before), part('agents.json', after), 'output', breaks)
