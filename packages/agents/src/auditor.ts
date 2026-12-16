@@ -111,8 +111,16 @@ function problemsOf(verdict: Json): string[] {
 
 export const AUDIT_STATE = 'audit:state'
 
+const unnamed = new WeakMap<Hollware, string>()
+
+function unnamedOf(hollware: Hollware): string {
+  const known = unnamed.get(hollware) ?? `unnamed-${crypto.randomUUID()}`
+  unnamed.set(hollware, known)
+  return known
+}
+
 async function stateKey(hollware: Hollware, site: Json): Promise<string> {
-  const credential = (await hollware.credential?.()) ?? ''
+  const credential = (await hollware.credential?.()) ?? unnamedOf(hollware)
   return `grant:${credential}:${AUDIT_STATE}:${text(site['key']) ?? ''}`
 }
 
@@ -295,7 +303,13 @@ export async function writeReport(
     statistics: stats !== null && stats['outcome'] !== 'unavailable',
   })
   const slug = `audit-${options.day}`
-  const where = { collection: options.report.collection, locale: options.report.locale, slug }
+  const stable = versionsOf(site)[options.report.collection] ?? ''
+  const where = {
+    collection: options.report.collection,
+    locale: options.report.locale,
+    slug,
+    ...(stable === '' ? {} : { contentVersion: stable }),
+  }
   const existing = record((await deps.hollware.call('get_entry', where))['entry'])
   const { outcome } =
     text(existing['id']) === null

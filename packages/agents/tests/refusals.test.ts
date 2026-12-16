@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { audit, auditStep, writeReport } from '../src/auditor.ts'
 import {
+  allowOnly,
   mcpHollware,
   Refused,
   type AllowedTool,
@@ -23,6 +24,7 @@ function refusing(
 ) {
   const calls: string[] = []
   const hollware: Hollware = {
+    credential: async () => 'shared',
     call: async (tool: AllowedTool, input: Readonly<Record<string, unknown>>) => {
       calls.push(`${tool} ${JSON.stringify(input)}`)
       if (refuses(tool, input)) throw new Refused(REFUSAL.code, REFUSAL.message)
@@ -122,6 +124,7 @@ describe('a credential Hollware refuses a read', () => {
     const broad = outputs(['blog', 'private'])
     const narrow = outputs(['blog'])
     const answering = (base: Hollware): Hollware => ({
+      credential: async () => 'shared',
       call: async (tool, input) => {
         const answer = await base.call(tool, input)
         return tool === 'list_entries' ? listing(String(input['collection'])) : answer
@@ -217,6 +220,7 @@ describe('a credential Hollware refuses a read', () => {
     const reportFrom = async (stable: string, perRun: number | null, own = stable) => {
       const { calls, hollware } = of(stable, own)
       const answering: Hollware = {
+        credential: async () => 'shared',
         call: async (tool, input) =>
           tool === 'get_entry' && input['collection'] === 'docs'
             ? { entry: { id: `ent_${own}_${String(input['slug'])}`, markdown: '# A' } }
@@ -277,6 +281,81 @@ describe('a credential Hollware refuses a read', () => {
     await writeReport({ hollware: as('broad'), memory }, { report, day: '2026-12-14' })
 
     expect(written.map((markdown) => markdown.includes('Broken.'))).toEqual([false, true])
+  })
+
+  it('keeps what a client that names no credential found to that client, and shares it between those of one', async () => {
+    const memory = mapMemory()
+    const written: string[] = []
+    const outputs: Record<string, ToolOutput> = {
+      describe_site: { site: { key: 'docs', collections: [{ name: 'blog' }] } },
+      list_entries: { entries: [{ id: 'ent_1', locale: 'en', slug: 'page' }], nextCursor: null },
+      get_entry: { entry: { id: 'ent_1', markdown: '# One' } },
+      validate: {
+        verdict: { errors: [{ severity: 'error', contract: 'links', message: 'Broken.' }] },
+      },
+      content_stats: { outcome: 'ok', pages: [] },
+      update_draft: { outcome: 'saved' },
+    }
+    const client = (credential?: () => Promise<string>) =>
+      allowOnly(async (tool, input) => {
+        if (tool === 'update_draft') written.push(String(input['markdown']))
+        return outputs[tool] ?? {}
+      }, credential)
+    const report = { collection: 'reports', locale: 'en' }
+    const broad = client()
+    const reportBy = (hollware: Hollware) =>
+      writeReport({ hollware, memory }, { report, day: '2026-12-14' })
+
+    await auditStep({ hollware: broad, memory }, { report, now: '2026-12-14T00:00:00.000Z' })
+    await reportBy(client())
+    await reportBy(broad)
+    await reportBy(client(async () => 'one'))
+    await auditStep(
+      { hollware: client(async () => 'one'), memory },
+      { report, now: '2026-12-14T00:00:00.000Z' },
+    )
+    await reportBy(client(async () => 'one'))
+
+    expect(written.map((markdown) => markdown.includes('Broken.'))).toEqual([
+      false,
+      true,
+      false,
+      true,
+    ])
+  })
+
+  it('writes its report to the stable version of a collection with versions', async () => {
+    const { calls, hollware } = refusing(
+      {
+        describe_site: {
+          site: {
+            key: 'docs',
+            collections: [{ name: 'reports', contentVersions: { aliases: { stable: '2.x' } } }],
+          },
+        },
+        content_stats: { outcome: 'ok', pages: [] },
+        create_draft: { outcome: 'saved' },
+      },
+      () => false,
+    )
+
+    await writeReport(
+      { hollware, memory: mapMemory() },
+      { report: { collection: 'reports', locale: 'en' }, day: '2026-12-14' },
+    )
+    const inputOf = (tool: string) =>
+      JSON.parse((calls.find((call) => call.startsWith(tool)) ?? '').slice(tool.length + 1))
+
+    expect(inputOf('get_entry')).toEqual({
+      collection: 'reports',
+      locale: 'en',
+      slug: 'audit-2026-12-14',
+      contentVersion: '2.x',
+    })
+    expect(inputOf('create_draft')).toMatchObject({
+      slug: 'audit-2026-12-14',
+      contentVersion: '2.x',
+    })
   })
 
   it('says how many of the entries it listed it read, and never Nothing for the rest', async () => {
@@ -348,6 +427,9 @@ describe('a credential Hollware refuses a read', () => {
       Reflect.get(JSON.parse((calls.at(-1) ?? '').slice('create_draft '.length)), 'markdown'),
     )
 
+    expect(calls.find((call) => call.startsWith('get_entry'))).toBe(
+      'get_entry {"collection":"reports","locale":"en","slug":"audit-2026-12-14"}',
+    )
     expect(markdown.split('\n## ').slice(1)).toEqual([
       'Read a lot, updated long ago\n\nNothing.\n',
       'Published, and failing the contracts now\n\nNot checked.\n',

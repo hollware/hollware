@@ -222,7 +222,7 @@ describe('hollware backup', () => {
     expect(existsSync(join(cwd, 'out'))).toBe(false)
   })
 
-  it('writes the entries of another content version in a directory of their own', async () => {
+  it('writes the entries of another content version in a directory of their own, and promises no import', async () => {
     const stub = await servingBackup({
       ...BACKUP,
       entries: [
@@ -233,9 +233,12 @@ describe('hollware backup', () => {
     })
     const cwd = temp.make()
 
-    const { code } = await runBackup(cwd, ['get', '2026-10-18', 'out', '--url', stub.url])
+    const { code, out } = await runBackup(cwd, ['get', '2026-10-18', 'out', '--url', stub.url])
 
     expect(code).toBe(0)
+    expect(out).toEqual([
+      'Wrote 2 entries of the backup of 2026-10-18 to out, with site.json, 1 redirect. Its collections have content versions, which "hollware import" does not take back.',
+    ])
     expect(filesOf(join(cwd, 'out')).filter((path) => path.endsWith('.md'))).toEqual([
       'docs/en/intro.md',
       'docs@2/en/intro.md',

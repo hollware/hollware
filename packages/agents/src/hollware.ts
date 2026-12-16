@@ -60,12 +60,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** Refuses every tool outside the allowlist, so a mistake of a role can never publish. */
+/**
+ * Refuses every tool outside the allowlist, so a mistake of a role can never publish. `credential`
+ * names who calls: without it, what an audit remembers is read only through this same object.
+ */
 export function allowOnly(
   call: (tool: string, input: Readonly<Record<string, unknown>>) => Promise<ToolOutput>,
+  credential?: () => Promise<string>,
 ): Hollware {
   const allowed: ReadonlySet<string> = new Set(ALLOWED_TOOLS)
   return {
+    ...(credential === undefined ? {} : { credential }),
     call(tool, input) {
       if (!allowed.has(tool)) {
         return Promise.reject(new Error(`The agents never call ${tool}`))
@@ -87,7 +92,7 @@ export interface McpOptions {
  */
 export function mcpHollware(options: McpOptions): Hollware {
   const endpoint = `${withoutTrailingSlashes(options.url)}/mcp`
-  const allowed = allowOnly(async (tool, input) => {
+  const call = async (tool: string, input: Readonly<Record<string, unknown>>) => {
     const response = await options.fetch(
       new Request(endpoint, {
         method: 'POST',
@@ -138,8 +143,8 @@ export function mcpHollware(options: McpOptions): Hollware {
       throw new Error(`Hollware answered ${tool} with ${response.status}: ${text.slice(0, 200)}`)
     }
     return output
-  })
-  return { ...allowed, credential: () => credentialOf(options.token) }
+  }
+  return allowOnly(call, () => credentialOf(options.token))
 }
 
 function withoutTrailingSlashes(text: string): string {

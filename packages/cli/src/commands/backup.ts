@@ -257,8 +257,11 @@ export async function backup(argv: readonly string[], io: Io): Promise<number> {
       : [`${redirects.length} ${redirects.length === 1 ? 'redirect' : 'redirects'}`]),
     ...(images === 0 ? [] : [`${images} ${images === 1 ? 'image' : 'images'}`]),
   ]
+  const restores = placed.some((one) => EDITION.test(one.collection))
+    ? `Its collections have content versions, which "hollware import" does not take back.`
+    : `"hollware import ${printable(directory)}" takes them back.`
   io.out(
-    `Wrote ${written.length} ${written.length === 1 ? 'entry' : 'entries'} of the backup of ${date} to ${printable(directory)}, with ${parts.join(', ')}. "hollware import ${printable(directory)}" takes them back.`,
+    `Wrote ${written.length} ${written.length === 1 ? 'entry' : 'entries'} of the backup of ${date} to ${printable(directory)}, with ${parts.join(', ')}. ${restores}`,
   )
   if (missing.length > 0) {
     io.out(
