@@ -159,5 +159,8 @@ export async function readPublished(token: string, slug: string): Promise<number
     headers: { authorization: `Bearer ${token}` },
   })
   const body = (await response.json()) as { entry?: { status?: string } }
-  return response.status === 200 && body.entry?.status === 'published' ? 200 : response.status
+  if (response.status === 200 && body.entry?.status !== 'published') {
+    fail(`${slug} answered 200 without a published entry: ${JSON.stringify(body)}`)
+  }
+  return response.status
 }

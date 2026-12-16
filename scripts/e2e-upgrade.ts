@@ -34,11 +34,12 @@ const STEPPING_STONE = '1.15.0'
 const UNMOVED =
   'Upgrade to Hollware 1.15.x, run hollware move-site for every site, and only then upgrade.'
 
-function after(version: string, than: string): boolean {
-  const parts = (one: string) => one.split('.').map(Number)
+function atLeast(version: string, than: string): boolean {
+  const parts = (one: string) =>
+    (/^(\d+)\.(\d+)\.(\d+)/.exec(one) ?? fail(`${one} is no version`)).slice(1).map(Number)
   const [mine, theirs] = [parts(version), parts(than)]
   const at = mine.findIndex((part, index) => part !== theirs[index])
-  return at !== -1 && (mine[at] ?? 0) > (theirs[at] ?? 0)
+  return at === -1 || (mine[at] ?? 0) > (theirs[at] ?? 0)
 }
 
 type Manifest = {
@@ -199,7 +200,7 @@ async function main(): Promise<void> {
     writeOldProject(from, project)
     await run('npm', ['install'], project, env)
     await run(hollware, ['migrate', '--local'], project, env)
-    const owner = after(from, '1.0.0') ? ['--owner-email', 'owner@example.com'] : []
+    const owner = atLeast(from, '1.1.0') ? ['--owner-email', 'owner@example.com'] : []
     const init = await run(
       hollware,
       ['init', '--site', 'my-site', '--local', ...owner],
@@ -212,8 +213,8 @@ async function main(): Promise<void> {
     stopDev()
     stopDev = undefined
 
-    const moved = after(from, STEPPING_STONE)
-    if (!moved && from !== STEPPING_STONE) {
+    const moved = atLeast(from, '2.0.0')
+    if (!atLeast(from, STEPPING_STONE)) {
       step(`The upgrade straight to ${version} refuses: D1 keeps the content of its site`)
       await refusesTheDirectUpgrade(project, version, env)
 
@@ -244,12 +245,17 @@ async function main(): Promise<void> {
     step(`The upgrade to ${version}`)
     upgrade(project, version)
     await run('npm', ['install'], project, env)
-    await migrated(hollware, project, env, newMigrations(moved ? from : STEPPING_STONE, null))
+    await migrated(
+      hollware,
+      project,
+      env,
+      newMigrations(atLeast(from, STEPPING_STONE) ? from : STEPPING_STONE, null),
+    )
     stopDev = (await startDev(project, env)).stop
 
     step('What the old release made still works')
     const listed = await mcp(token, 'tools/list', {})
-    const held = moved
+    const held = atLeast(from, '1.5.0')
       ? OPERATIONS
       : OPERATIONS.filter((spec) => !spec.scopes.some((scope) => scope === 'site:owner'))
     if (!Array.isArray(listed['tools']) || listed['tools'].length !== held.length) {
