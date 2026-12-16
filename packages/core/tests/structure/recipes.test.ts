@@ -335,19 +335,4 @@ describe('layoutProblems', () => {
       layoutProblems(site({ pages: { revision: 1, default: 'landing', field: 'layout' } })),
     ).toEqual([])
   })
-
-  it('names a default the site lacks when the first version of the collection is deleted', () => {
-    const fields = { title: {}, layout: {} }
-    expect(
-      layoutProblems({
-        key: 'web',
-        collections: new Map([
-          ['pages', { fields, edition: { family: 'pages', key: '1.x', state: 'deleted' } }],
-          ['pages@2', { fields, edition: { family: 'pages', key: '2.x', state: 'ready' } }],
-        ]),
-        recipes: { landing: LANDING },
-        layouts: { pages: { revision: 1, default: 'gone', field: null } },
-      }).map((problem) => `${problem.path} ${problem.message}`),
-    ).toEqual(['sites.web.layouts.pages.default is "gone", which is no recipe of the site'])
-  })
 })

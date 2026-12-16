@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type * as z from 'zod'
 
 import { cross } from '../../src/boundary.ts'
+import { compileCandidate } from '../../src/ops/candidate.ts'
 import { handlers } from '../../src/ops/index.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { setUp } from './definition-world.ts'
@@ -304,6 +305,59 @@ describe('the layout of a collection with versions', () => {
   })
 })
 
+describe('the layout a later version inherits', () => {
+  it('is invalid when its field is no field of that version', async () => {
+    const lean = VERSIONED_PAGES.collections['pages@2']
+    const w = await world({
+      ...VERSIONED_PAGES,
+      collections: {
+        ...VERSIONED_PAGES.collections,
+        'pages@2': {
+          ...lean,
+          schema: { type: 'object', properties: { title: { type: 'string' } } },
+        },
+      },
+    })
+    const changeset = await w.opened()
+
+    const answer = await w.select(changeset, 0, null)
+
+    expect(answer.problems).toEqual([
+      {
+        path: `sites.${w.key}.layouts.pages.field`,
+        message: 'is "layout", which is no field of the version "2.x" of the collection',
+        fix: 'Change it with set_layout in a ChangeSet.',
+      },
+    ])
+  })
+
+  it('is invalid when its default names no recipe, though its first version is deleted', () => {
+    const family = VERSIONED_PAGES.contentVersions.pages
+    const made = compileCandidate('web', {
+      ...VERSIONED_PAGES,
+      contentVersions: {
+        pages: {
+          ...family,
+          aliases: { stable: '2.x' },
+          versions: {
+            ...family.versions,
+            pages: { ...family.versions.pages, state: 'deleted', redirectTo: '2.x' },
+          },
+        },
+      },
+      layouts: { pages: { revision: 1, default: 'gone', field: null } },
+    })
+
+    expect('problems' in made ? made.problems : made).toEqual([
+      {
+        path: 'sites.web.layouts.pages.default',
+        message: 'is "gone", which is no recipe of the site',
+        fix: 'Set the recipe with set_recipe first, or name another.',
+      },
+    ])
+  })
+})
+
 describe('a recipe that entries name', () => {
   async function changed(...published: ('1.x' | '2.x')[]) {
     const w = await world(VERSIONED_PAGES)
@@ -374,6 +428,26 @@ describe('a recipe that entries name', () => {
       [{ recipe: 'r12', field: 'cover' }],
       ['collections,field,limit,except', 'collections,field,pairs,limit'],
     ])
+  })
+
+  it('blocks the activation of an approved ChangeSet once an entry its recipe cannot take names it', async () => {
+    const w = await world(VERSIONED_PAGES)
+    const first = await w.opened()
+    await w.landing(first)
+    await w.select(first, 0, null)
+    await w.live(first)
+    const second = await w.opened()
+    await w.landing(second, 1, COVERED)
+    const generation = await w.approved(second)
+    const entry = await w.published('home', 'landing', '2.x')
+
+    const activated = await w.approver().activateChangeset({ id: second, generation })
+
+    expect([
+      activated.outcome,
+      activated.failedEntry,
+      activated.verdict?.errors.map((error) => error.params),
+    ]).toEqual(['blocked', entry, [{ recipe: 'landing', field: 'cover' }]])
   })
 
   it('lets the review be asked when each entry naming it has the fields it binds', async () => {
@@ -611,6 +685,24 @@ describe('the layout of a draft', () => {
 })
 
 describe('delete_recipe', () => {
+  it('answers blocked while an entry of a later version of the collection names it', async () => {
+    const w = await world(VERSIONED_PAGES)
+    const first = await w.opened()
+    await w.landing(first)
+    await w.select(first, 0, null)
+    await w.live(first)
+    const entry = await w.published('home', 'landing', '2.x')
+    const second = await w.opened()
+
+    const deleted = await w.call('delete_recipe', {
+      changeset: second,
+      name: 'landing',
+      revision: 1,
+    })
+
+    expect(deleted).toEqual({ outcome: 'blocked', usedBy: { collections: [], entries: [entry] } })
+  })
+
   it('answers blocked while a layout default or an entry the ChangeSet would publish names it, and records once neither does', async () => {
     const w = await world()
     const first = await w.opened()
