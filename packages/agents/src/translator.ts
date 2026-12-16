@@ -1,7 +1,7 @@
-import { outOfReach, type Hollware, type ToolOutput } from './hollware.ts'
+import type { Hollware, ToolOutput } from './hollware.ts'
 import type { Memory } from './memory.ts'
 import type { Model } from './model.ts'
-import { readableEntriesOf } from './listing.ts'
+import { entriesOf } from './listing.ts'
 import { list, number, record, text, type Json } from './read.ts'
 
 export const FIX_ROUNDS = 2
@@ -105,10 +105,8 @@ async function translatedCollections(
     const name = text(collection['name'])
     if (name === null || text(collection['translationGroupField']) === null) continue
     const byLocale = new Map<string, Json[]>()
-    for (const locale of locales) {
-      const entries = await readableEntriesOf(deps.hollware, { collection: name, locale })
-      if (entries !== null) byLocale.set(locale, entries)
-    }
+    for (const locale of locales)
+      byLocale.set(locale, await entriesOf(deps.hollware, { collection: name, locale }))
     collections.push({
       name,
       style: text(collection['styleGuide']) ?? text(site['styleGuide']) ?? '(none)',
@@ -166,7 +164,7 @@ export async function translateMissing(
     const name = collection.name
     for (const members of groupsOf(collection).values()) {
       for (const locale of locales) {
-        if (members.has(locale) || !collection.byLocale.has(locale)) continue
+        if (members.has(locale)) continue
         const source = sourcesOf(locale).find(
           (other) => members.get(other)?.['status'] === 'published',
         )
@@ -176,50 +174,46 @@ export async function translateMissing(
         if (drafted >= limit) return { drafted, sentToReview }
         const key = `translated:${id}:${locale}`
         if ((await deps.memory.get(key)) !== null) continue
-        try {
-          const read = await markdownOf(
-            deps,
-            { collection: name, locale: source, slug: entry['slug'] },
-            true,
-          )
-          if (read === null) continue
-          const translated = unfenced(
-            await deps.model([
-              { role: 'system', content: TRANSLATOR_PROMPT },
-              {
-                role: 'user',
-                content: `Translate from ${source} into ${locale}.\n\nStyle guide:\n${collection.style}\n\nFile:\n\n${read.markdown}`,
-              },
-            ]),
-          )
-          const translatedFrom =
-            locale === defaultLocale || read.revision === null
-              ? {}
-              : { translatedFrom: { locale: source, revision: read.revision } }
-          const slug = slugOf(titleOf(translated) ?? String(entry['slug']))
-          let saved: ToolOutput = await deps.hollware.call('create_draft', {
+        const read = await markdownOf(
+          deps,
+          { collection: name, locale: source, slug: entry['slug'] },
+          true,
+        )
+        if (read === null) continue
+        const translated = unfenced(
+          await deps.model([
+            { role: 'system', content: TRANSLATOR_PROMPT },
+            {
+              role: 'user',
+              content: `Translate from ${source} into ${locale}.\n\nStyle guide:\n${collection.style}\n\nFile:\n\n${read.markdown}`,
+            },
+          ]),
+        )
+        const translatedFrom =
+          locale === defaultLocale || read.revision === null
+            ? {}
+            : { translatedFrom: { locale: source, revision: read.revision } }
+        const slug = slugOf(titleOf(translated) ?? String(entry['slug']))
+        let saved: ToolOutput = await deps.hollware.call('create_draft', {
+          collection: name,
+          locale,
+          slug,
+          markdown: translated,
+          ...translatedFrom,
+        })
+        if (saved['outcome'] === 'refused') {
+          saved = await deps.hollware.call('create_draft', {
             collection: name,
             locale,
-            slug,
+            slug: `${slug}-${locale}`,
             markdown: translated,
             ...translatedFrom,
           })
-          if (saved['outcome'] === 'refused') {
-            saved = await deps.hollware.call('create_draft', {
-              collection: name,
-              locale,
-              slug: `${slug}-${locale}`,
-              markdown: translated,
-              ...translatedFrom,
-            })
-          }
-          await deps.memory.put(key, String(saved['outcome']), 90 * 86_400)
-          if (saved['outcome'] !== 'saved') continue
-          drafted += 1
-          if (await fixAndAsk(deps, saved, name, locale)) sentToReview += 1
-        } catch (error) {
-          if (!outOfReach(error)) throw error
         }
+        await deps.memory.put(key, String(saved['outcome']), 90 * 86_400)
+        if (saved['outcome'] !== 'saved') continue
+        drafted += 1
+        if (await fixAndAsk(deps, saved, name, locale)) sentToReview += 1
       }
     }
   }
@@ -259,45 +253,41 @@ export async function refreshOutdated(
         const id = text(entry['id'])
         if (entry['translationOutdated'] !== true || id === null) continue
         if (refreshed >= limit) return { refreshed, sentToReview }
-        try {
-          const compared = await deps.hollware.call('compare_translation', { id })
-          const source = record(compared['source'])
-          const against = text(source['against'])
-          const sourceLocale = text(source['locale'])
-          if (compared['aligned'] !== false || against === null || sourceLocale === null) continue
-          const key = `refreshed:${id}:${against}`
-          if ((await deps.memory.get(key)) !== null) continue
-          const group = text(entry['translationGroup'])
-          const sourceEntry = group === null ? undefined : groups.get(group)?.get(sourceLocale)
-          if (sourceEntry === undefined) continue
-          const query = { collection: name, slug: sourceEntry['slug'], locale: sourceLocale }
-          const [now, current] = await Promise.all([
-            markdownOf(deps, query, sourceEntry['status'] === 'published'),
-            markdownOf(deps, { collection: name, locale, slug: entry['slug'] }, false),
-          ])
-          if (now === null || current === null) continue
-          const updated = unfenced(
-            await deps.model([
-              { role: 'system', content: REFRESH_PROMPT },
-              {
-                role: 'user',
-                content: `The source, in ${sourceLocale}, changed:\n${changesOf(compared)}\n\nStyle guide:\n${collection.style}\n\nThe source as it is now:\n\n${now.markdown}\n\nThe translation, in ${locale}:\n\n${current.markdown}`,
-              },
-            ]),
-          )
-          const saved = await deps.hollware.call('update_draft', {
-            id,
-            version: entry['version'],
-            markdown: updated,
-            translatedFrom: { locale: sourceLocale, revision: against },
-          })
-          await deps.memory.put(key, String(saved['outcome']), 90 * 86_400)
-          if (saved['outcome'] !== 'saved') continue
-          refreshed += 1
-          if (await fixAndAsk(deps, saved, name, locale)) sentToReview += 1
-        } catch (error) {
-          if (!outOfReach(error)) throw error
-        }
+        const compared = await deps.hollware.call('compare_translation', { id })
+        const source = record(compared['source'])
+        const against = text(source['against'])
+        const sourceLocale = text(source['locale'])
+        if (compared['aligned'] !== false || against === null || sourceLocale === null) continue
+        const key = `refreshed:${id}:${against}`
+        if ((await deps.memory.get(key)) !== null) continue
+        const group = text(entry['translationGroup'])
+        const sourceEntry = group === null ? undefined : groups.get(group)?.get(sourceLocale)
+        if (sourceEntry === undefined) continue
+        const query = { collection: name, slug: sourceEntry['slug'], locale: sourceLocale }
+        const [now, current] = await Promise.all([
+          markdownOf(deps, query, sourceEntry['status'] === 'published'),
+          markdownOf(deps, { collection: name, locale, slug: entry['slug'] }, false),
+        ])
+        if (now === null || current === null) continue
+        const updated = unfenced(
+          await deps.model([
+            { role: 'system', content: REFRESH_PROMPT },
+            {
+              role: 'user',
+              content: `The source, in ${sourceLocale}, changed:\n${changesOf(compared)}\n\nStyle guide:\n${collection.style}\n\nThe source as it is now:\n\n${now.markdown}\n\nThe translation, in ${locale}:\n\n${current.markdown}`,
+            },
+          ]),
+        )
+        const saved = await deps.hollware.call('update_draft', {
+          id,
+          version: entry['version'],
+          markdown: updated,
+          translatedFrom: { locale: sourceLocale, revision: against },
+        })
+        await deps.memory.put(key, String(saved['outcome']), 90 * 86_400)
+        if (saved['outcome'] !== 'saved') continue
+        refreshed += 1
+        if (await fixAndAsk(deps, saved, name, locale)) sentToReview += 1
       }
     }
   }

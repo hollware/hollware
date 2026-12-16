@@ -167,22 +167,6 @@ async function copyToken() {
           @update:model-value="(intent: string) => update({ intent })"
         />
       </UFormField>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <UFormField :label="m.agents.grants.collections" :help="m.agents.grants.listHelp">
-          <UInput
-            :model-value="form.collections"
-            class="w-full font-mono"
-            @update:model-value="(collections: string) => update({ collections })"
-          />
-        </UFormField>
-        <UFormField :label="m.agents.grants.paths" :help="m.agents.grants.listHelp">
-          <UInput
-            :model-value="form.paths"
-            class="w-full font-mono"
-            @update:model-value="(paths: string) => update({ paths })"
-          />
-        </UFormField>
-      </div>
       <fieldset class="grid gap-3 sm:grid-cols-3">
         <legend class="mb-2 text-sm font-medium">{{ m.agents.grants.budget }}</legend>
         <UFormField :label="m.agents.grants.operations">

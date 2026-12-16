@@ -1,10 +1,9 @@
-import { HollwareError, newId, OPERATIONS, siteDefinitionData } from '@hollware/core'
+import { HollwareError, OPERATIONS, siteDefinitionData } from '@hollware/core'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Principal } from '../../src/auth/types.ts'
-import { cross } from '../../src/boundary.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
@@ -471,75 +470,5 @@ describe('port_change to an archived version', () => {
       answer.missing,
       answer.archived,
     ]).toEqual(['ported', [shown.guide.one], [], ['3.x']])
-  })
-})
-
-describe('a port under a bounded grant', () => {
-  it('leaves out a ChangeSet whose port comes from a page outside the grant, and an alternate there', async () => {
-    const shown = await setUp()
-    const two = await shown.entryOf('docs@2', 'guide')
-    const away = await shown.writer().moveEntry({ id: two.id, version: two.version, slug: 'lejos' })
-    if (away.outcome !== 'moved') throw new Error(JSON.stringify(away))
-    const agentId = newId('usr')
-    const grant = {
-      id: newId('agt'),
-      kind: 'delegation' as const,
-      agentUserId: agentId,
-      agent: 'translator',
-      issuedBy: null,
-      intent: null,
-      scopes: ['content:read' as const, 'content:write' as const],
-      collections: ['docs'],
-      paths: ['guide'],
-      expiresAt: '2030-01-01T00:00:00.000Z',
-      budget: { operations: null, revisions: null, bytes: null },
-      issuedAt: NOW.toISOString(),
-    }
-    await shown.context().store.recordGrant(shown.key, grant)
-    const bounded: Principal = {
-      kind: 'token',
-      userId: agentId,
-      tokenId: grant.id,
-      site: shown.key,
-      scopes: grant.scopes,
-      agent: { name: 'translator', review: null, grant },
-    }
-    const call = (name: string, input: unknown) => {
-      const spec = OPERATIONS.find((one) => one.name === name)
-      if (spec === undefined) throw new Error(`no operation ${name}`)
-      return cross({ handlers, audit: null }, spec, input, shown.context(bounded)).then(
-        (output) => JSON.stringify(output),
-        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
-      )
-    }
-    const opened = JSON.parse(await call('create_changeset', { title: 'Mine' }))
-    const changeset = String(opened.changeset.id)
-    const ported = await shown.writer().portChange({ revision: shown.fix, to: ['3.x'], changeset })
-
-    const answers = [
-      await call('get_changeset', { id: changeset }),
-      await call('resolve_item', { id: changeset, item: shown.guide.three, generation: 1 }),
-      await call('list_changesets', {}),
-      await call('get_entry', { collection: 'docs', locale: 'en', slug: 'lejos' }),
-    ]
-
-    const three = await shown.entryOf('docs@3', 'guide')
-    await shown.writer().moveEntry({ id: three.id, version: three.version, slug: 'lejos3' })
-    const beside = JSON.parse(
-      await call('get_entry', {
-        collection: 'docs',
-        contentVersion: '2.x',
-        locale: 'en',
-        slug: 'guide',
-      }),
-    )
-
-    expect(beside.alternates.map((one: { path: string }) => one.path)).toEqual(['/docs/guide/'])
-    expect([ported.conflicts?.length, answers.slice(0, 2)]).toEqual([
-      1,
-      ['{"outcome":"not_found"}', '{"outcome":"not_found"}'],
-    ])
-    expect(answers[2]).not.toContain(changeset)
-    expect(answers[3]).toBe('{"outcome":"not_found","alternates":[]}')
   })
 })

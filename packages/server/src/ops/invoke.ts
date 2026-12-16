@@ -7,18 +7,15 @@ export async function invoke(
   spec: Operation,
   input: unknown,
   context: OperationContext,
-  confining: (context: OperationContext) => OperationContext = (context) => context,
 ): Promise<unknown> {
   const handler = handlers[spec.name] as (
     input: unknown,
     context: OperationContext,
   ) => Promise<unknown>
-  const run = async (given: unknown, operating: OperationContext) =>
-    handler(given, confining(operating))
   const call = (given: unknown) =>
     spec.effect === 'read' || context.receipts !== true
-      ? run(given, context)
-      : withReceipt(spec, Object(given), context, (operating) => run(given, operating))
+      ? handler(given, context)
+      : withReceipt(spec, Object(given), context, (operating) => handler(given, operating))
   if (
     context.site.families.size === 0 &&
     Reflect.get(Object(input), 'contentVersion') === undefined

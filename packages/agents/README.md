@@ -47,19 +47,6 @@ The reviewer then comments on that review with the event's grant, which lasts an
 reads and comments on it. An agent of your own does the same with `grantHollware(grant, fetch)` and
 `reviewById(deps, id)`.
 
-## Which roles need the whole site
-
-A grant can reach only some collections or paths. The agents read what it reaches and pass over
-what Hollware refuses:
-
-- **the reviewer** needs no more than the grant of its delivery: it reads and comments on one
-  review;
-- **the translator** translates and refreshes the entries of the collections and paths the grant
-  reaches; a translation it drafts must fall inside them too;
-- **the weekly auditor** checks the published entries the grant reaches, and needs it to reach the
-  report's collection to write the report. The entries read most come from `content_stats`, which
-  only a credential of the whole site reads: with less, the report says that part was not checked, and names each collection it could not list. What it found stays apart for each site and credential.
-
 The guide is at <https://hollware.com/docs/agents/>.
 
 ## Links

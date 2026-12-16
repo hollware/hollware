@@ -99,8 +99,7 @@ async function slugConflict(
     path,
   })
   const resolved =
-    candidate?.status === 'published' &&
-    (slugPath === null || candidate.slugPath === undefined || candidate.slugPath === slugPath)
+    candidate?.status === 'published' && (slugPath === null || candidate.slugPath === slugPath)
   if (resolved) return null
   if (live === null) {
     const redirect = await context.store.redirectOf(context.site.key, {

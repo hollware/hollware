@@ -50,7 +50,6 @@ export interface CompactTool {
   readonly annotations: ToolAnnotations
   readonly operations: readonly OperationName[]
   readonly alternatives: readonly (readonly Scope[])[]
-  readonly bounded: 'operations' | 'deny'
   readonly run: (input: unknown, runtime: Runtime) => Promise<CompactAnswer>
 }
 
@@ -387,7 +386,7 @@ async function commit(raw: unknown, runtime: Runtime): Promise<CompactAnswer> {
   }
 }
 
-function same(name: OperationName, bounded: CompactTool['bounded']): CompactTool {
+function same(name: OperationName): CompactTool {
   const spec = operation(name)
   return {
     name,
@@ -398,7 +397,6 @@ function same(name: OperationName, bounded: CompactTool['bounded']): CompactTool
     annotations: EFFECT_ANNOTATIONS[spec.effect],
     operations: [name],
     alternatives: [spec.scopes],
-    bounded,
     run: async (input, runtime) => {
       const output = await runtime.cross(name, input, { bounded: true })
       return { output, isError: isErrorOf(name, output['outcome']) }
@@ -419,7 +417,6 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
     annotations: { ...EFFECT_ANNOTATIONS.edit, idempotentHint: true },
     operations: ['get_changeset', ...PATCH_KINDS.map((kind) => PATCHES[kind].operation)],
     alternatives: PATCH_KINDS.map(patchScopes),
-    bounded: 'operations',
     run: apply,
   },
   {
@@ -432,7 +429,6 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
     annotations: READ_ONLY,
     operations: ['get_changeset'],
     alternatives: [operation('get_changeset').scopes],
-    bounded: 'operations',
     run: check,
   },
   {
@@ -445,10 +441,9 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
     annotations: EFFECT_ANNOTATIONS.write,
     operations: ['request_review'],
     alternatives: [operation('request_review').scopes],
-    bounded: 'operations',
     run: commit,
   },
-  same('describe_site', 'operations'),
+  same('describe_site'),
   {
     name: 'get_change',
     title: 'Read a ChangeSet',
@@ -459,7 +454,6 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
     annotations: READ_ONLY,
     operations: ['get_changeset'],
     alternatives: [operation('get_changeset').scopes],
-    bounded: 'operations',
     run: getChange,
   },
   {
@@ -472,7 +466,6 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
     annotations: EFFECT_ANNOTATIONS.write,
     operations: ['create_changeset'],
     alternatives: [operation('create_changeset').scopes],
-    bounded: 'operations',
     run: open,
   },
   {
@@ -485,9 +478,8 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
     annotations: READ_ONLY,
     operations: Object.values(READS),
     alternatives: [operation('get_entry').scopes],
-    bounded: 'operations',
     run: readSite,
   },
-  same('search', 'operations'),
-  same('upload_asset', 'deny'),
+  same('search'),
+  same('upload_asset'),
 ]

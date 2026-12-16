@@ -1,10 +1,8 @@
 import { newId } from '@hollware/core'
-import { and, desc, eq, inArray, lt, notExists, or, sql, type SQL } from 'drizzle-orm'
-import type { Actor, Clock, ContentStore, StoredChangeset } from '../ports.ts'
+import { and, desc, eq, lt, or } from 'drizzle-orm'
+import type { Actor, Clock, StoredChangeset } from '../ports.ts'
 import type { Db } from './d1.ts'
-import { underPaths } from './reads.ts'
-import { activationJobs, changesetItems, changesets, entries, sites } from './site-schema.ts'
-import { changesetVersions } from './versions-schema.ts'
+import { activationJobs, changesets, sites } from './site-schema.ts'
 import { actorColumns } from './statements.ts'
 
 const COLUMNS = {
@@ -66,72 +64,6 @@ export async function findChangeset(
   return row === undefined ? null : stored(row)
 }
 
-type Covered = NonNullable<Parameters<ContentStore['listChangesets']>[1]['covered']>
-
-const baseOf = (collection: SQL | typeof entries.collection) =>
-  sql<string>`case when instr(${collection}, '@') > 0 then substr(${collection}, 1, instr(${collection}, '@') - 1) else ${collection} end`
-
-function outsidePaths(paths: readonly string[] | null, path: SQL | typeof entries.slugPath) {
-  if (paths === null) return sql`0`
-  return sql`not coalesce(${underPaths(paths, path)}, 0)`
-}
-
-export function coveredBy(db: Db, covered: Covered): SQL | undefined {
-  const outside = or(
-    covered.collections === null
-      ? undefined
-      : sql`not ${inArray(baseOf(entries.collection), [...covered.collections])}`,
-    outsidePaths(covered.paths, entries.slugPath),
-    and(
-      sql`${changesetItems.slugPath} is not null`,
-      outsidePaths(covered.paths, sql`${changesetItems.slugPath}`),
-    ),
-    and(
-      sql`${changesetItems.baseSlugPath} is not null`,
-      outsidePaths(covered.paths, sql`${changesetItems.baseSlugPath}`),
-    ),
-    and(
-      sql`${changesetItems.portRevisionId} is not null`,
-      sql`not exists (select 1 from revisions pr join entries pe on pe.site_id = pr.site_id and pe.id = pr.entry_id where pr.site_id = ${changesetItems.siteId} and pr.id = ${changesetItems.portRevisionId} and not ${or(
-        covered.collections === null
-          ? sql`0`
-          : sql`not ${inArray(baseOf(sql`pe.collection`), [...covered.collections])}`,
-        outsidePaths(covered.paths, sql`pe.slug_path`),
-      )})`,
-    ),
-  )
-  return and(
-    eq(changesets.actorUserId, covered.agent),
-    notExists(
-      db
-        .select({ one: sql`1` })
-        .from(changesetVersions)
-        .where(
-          and(
-            eq(changesetVersions.siteId, changesets.siteId),
-            eq(changesetVersions.changesetId, changesets.id),
-          ),
-        ),
-    ),
-    notExists(
-      db
-        .select({ one: sql`1` })
-        .from(changesetItems)
-        .innerJoin(
-          entries,
-          and(eq(entries.id, changesetItems.entryId), eq(entries.siteId, changesetItems.siteId)),
-        )
-        .where(
-          and(
-            eq(changesetItems.siteId, changesets.siteId),
-            eq(changesetItems.changesetId, changesets.id),
-            outside,
-          ),
-        ),
-    ),
-  )
-}
-
 export async function listChangesets(
   db: Db,
   site: string,
@@ -139,7 +71,6 @@ export async function listChangesets(
     readonly status: StoredChangeset['status']
     readonly limit: number
     readonly cursor: { readonly createdAt: string; readonly id: string } | null
-    readonly covered?: Covered
   },
 ): Promise<readonly StoredChangeset[]> {
   const rows = await db
@@ -149,7 +80,6 @@ export async function listChangesets(
       and(
         eq(changesets.siteId, site),
         eq(changesets.status, query.status),
-        query.covered === undefined ? undefined : coveredBy(db, query.covered),
         query.cursor === null
           ? undefined
           : or(

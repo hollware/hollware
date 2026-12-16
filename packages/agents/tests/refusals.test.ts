@@ -9,16 +9,14 @@ import {
   type ToolOutput,
 } from '../src/hollware.ts'
 import { mapMemory } from '../src/memory.ts'
-import type { Model } from '../src/model.ts'
-import { refreshOutdated, translateMissing } from '../src/translator.ts'
 
 const REFUSAL = {
   code: 'insufficient_scope',
-  message: 'This grant reaches only the entries of its collections (blog).',
+  message: 'This grant cannot read the statistics of the site.',
   fix: 'Ask a person of the admin for a grant that reaches them.',
 }
 
-function bounded(
+function refusing(
   outputs: Partial<Record<AllowedTool, ToolOutput>>,
   refuses: (tool: AllowedTool, input: Readonly<Record<string, unknown>>) => boolean,
 ) {
@@ -33,15 +31,11 @@ function bounded(
   return { calls, hollware }
 }
 
-const model: Model = async () => {
-  throw new Error('no model call expected')
-}
-
-describe('a credential bound to some collections', () => {
+describe('a credential Hollware refuses a read', () => {
   it('reads Hollware’s refusal over MCP as a refusal, with its code', async () => {
     const hollware = mcpHollware({
       url: 'https://cms.example.com',
-      token: 'hw_agt_bounded',
+      token: 'hw_agt_narrow',
       fetch: async () =>
         Response.json({
           jsonrpc: '2.0',
@@ -57,43 +51,12 @@ describe('a credential bound to some collections', () => {
 
     expect(refused).toEqual([
       'insufficient_scope',
-      'Hollware refused content_stats (insufficient_scope): This grant reaches only the entries of its collections (blog).',
-    ])
-  })
-
-  it('lets the translator go on past a collection the credential cannot list', async () => {
-    const { calls, hollware } = bounded(
-      {
-        describe_site: {
-          site: {
-            locales: ['es', 'en'],
-            defaultLocale: 'es',
-            collections: [
-              { name: 'private', translationGroupField: 'group' },
-              { name: 'blog', translationGroupField: 'group' },
-            ],
-          },
-        },
-        list_entries: { entries: [], nextCursor: null },
-      },
-      (tool, input) => tool === 'list_entries' && input['collection'] === 'private',
-    )
-
-    const refreshed = await refreshOutdated({ hollware, model, memory: mapMemory() })
-
-    expect([refreshed, calls.filter((call) => call.startsWith('list_entries'))]).toEqual([
-      { refreshed: 0, sentToReview: 0 },
-      [
-        'list_entries {"collection":"private","locale":"es","limit":100}',
-        'list_entries {"collection":"private","locale":"en","limit":100}',
-        'list_entries {"collection":"blog","locale":"es","limit":100}',
-        'list_entries {"collection":"blog","locale":"en","limit":100}',
-      ],
+      'Hollware refused content_stats (insufficient_scope): This grant cannot read the statistics of the site.',
     ])
   })
 
   it('says in its report what it could not read, and never Nothing for what it did not check', async () => {
-    const { calls, hollware } = bounded(
+    const { calls, hollware } = refusing(
       {
         describe_site: {
           site: { key: 'docs', collections: [{ name: 'private' }, { name: 'reports' }] },
@@ -135,7 +98,7 @@ describe('a credential bound to some collections', () => {
   it('keeps out of a report what an audit found once that its credential can no longer read', async () => {
     const memory = mapMemory()
     const outputs = (reachable: readonly string[]) =>
-      bounded(
+      refusing(
         {
           describe_site: {
             site: { key: 'docs', collections: [{ name: 'blog' }, { name: 'private' }] },
@@ -182,7 +145,7 @@ describe('a credential bound to some collections', () => {
   it('keeps what an audit of one site found out of the report of another', async () => {
     const memory = mapMemory()
     const of = (key: string, failing: boolean) =>
-      bounded(
+      refusing(
         {
           describe_site: { site: { key, collections: [{ name: 'blog' }] } },
           list_entries: { entries: [{ locale: 'en', slug: 'page' }], nextCursor: null },
@@ -217,64 +180,8 @@ describe('a credential bound to some collections', () => {
     expect(markdown.includes('Broken.')).toBe(false)
   })
 
-  it('drafts no translation into a locale the credential cannot list', async () => {
-    const { calls, hollware } = bounded(
-      {
-        describe_site: {
-          site: {
-            locales: ['es', 'en'],
-            defaultLocale: 'en',
-            collections: [{ name: 'blog', translationGroupField: 'group' }],
-          },
-        },
-        list_entries: {
-          entries: [{ id: 'ent_en', slug: 'hello', status: 'published', translationGroup: 'g' }],
-          nextCursor: null,
-        },
-      },
-      (tool, input) => tool === 'list_entries' && input['locale'] === 'es',
-    )
-
-    const missing = await translateMissing({ hollware, model, memory: mapMemory() })
-
-    expect([missing, calls.map((call) => call.split(' ')[0])]).toEqual([
-      { drafted: 0, sentToReview: 0 },
-      ['describe_site', 'list_entries', 'list_entries'],
-    ])
-  })
-
-  it('refreshes past a translation whose comparison the credential cannot read', async () => {
-    const { calls, hollware } = bounded(
-      {
-        describe_site: {
-          site: {
-            locales: ['en'],
-            defaultLocale: 'en',
-            collections: [{ name: 'blog', translationGroupField: 'group' }],
-          },
-        },
-        list_entries: {
-          entries: [
-            { id: 'ent_hidden', translationOutdated: true },
-            { id: 'ent_seen', translationOutdated: true },
-          ],
-          nextCursor: null,
-        },
-        compare_translation: { aligned: true },
-      },
-      (tool, input) => tool === 'compare_translation' && input['id'] === 'ent_hidden',
-    )
-
-    const refreshed = await refreshOutdated({ hollware, model, memory: mapMemory() })
-
-    expect([refreshed, calls.filter((call) => call.startsWith('compare_translation'))]).toEqual([
-      { refreshed: 0, sentToReview: 0 },
-      ['compare_translation {"id":"ent_hidden"}', 'compare_translation {"id":"ent_seen"}'],
-    ])
-  })
-
   it('still fails on a refusal of any other kind', async () => {
-    const { hollware } = bounded(
+    const { hollware } = refusing(
       { describe_site: { site: { collections: [{ name: 'blog' }] } } },
       (tool) => tool === 'list_entries',
     )

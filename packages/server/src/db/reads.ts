@@ -58,7 +58,7 @@ import {
 
 const publishedOnly = sql`${entries.status} = 'published'`
 
-export function changesetOf(view: View): string | null {
+function changesetOf(view: View): string | null {
   if (typeof view === 'string') return null
   return 'entry' in view ? view.entry : view.changeset
 }
@@ -72,7 +72,7 @@ const candidateRevision = sql<string>`coalesce(${changesetItems.revisionId}, ${e
 
 const candidateStatus = sql<string>`case when coalesce(${changesetItems.unpublish}, 0) then 'draft' when ${changesetItems.revisionId} is not null then 'published' else ${entries.status} end`
 
-export function columnsOf(view: View) {
+function columnsOf(view: View) {
   if (changesetOf(view) === null) {
     return {
       slug: sql<string>`${entries.slug}`,
@@ -252,19 +252,6 @@ export interface ListOrder {
   readonly ascending?: boolean
 }
 
-export function underPaths(
-  paths: readonly string[] | undefined,
-  path: SQL | typeof entries.slugPath,
-): SQL | undefined {
-  if (paths === undefined) return undefined
-  if (paths.length === 0) return sql`0`
-  return or(
-    ...paths.map(
-      (one) => sql`(${path} = ${one} or (${path} >= ${`${one}/`} and ${path} < ${`${one}0`}))`,
-    ),
-  )
-}
-
 export function listEntriesQuery(
   db: Db,
   site: string,
@@ -293,10 +280,6 @@ export function listEntriesQuery(
         : query.view === 'head'
           ? gte(entries.updatedAt, query.changedSince)
           : sql`+${entries.updatedAt} >= ${query.changedSince}`,
-      underPaths(query.paths, entries.slugPath),
-      changesetOf(query.view) === null
-        ? undefined
-        : underPaths(query.paths, columnsOf(query.view).slugPath),
       cursor === null
         ? undefined
         : sql`(${sortKey}, ${id}) ${sql.raw(order.ascending === true ? '>' : '<')} (${cursor.key}, ${cursor.id})`,
@@ -331,7 +314,6 @@ export async function searchEntries(
       ${query.collections === undefined ? sql`` : sql`and collection in ${query.collections}`}
       ${query.locale === undefined ? sql`` : sql`and locale = ${query.locale}`}
       ${query.locales === undefined ? sql`` : sql`and locale in ${query.locales}`}
-      ${query.paths === undefined ? sql`` : sql`and entry_id in (select ${entries.id} from ${entries} where ${entries.siteId} = ${site} and ${underPaths(query.paths, entries.slugPath)})`}
     order by rank
     limit ${query.limit}
   `)
