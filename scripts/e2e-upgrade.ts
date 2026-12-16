@@ -34,6 +34,14 @@ const STEPPING_STONE = '1.15.0'
 const UNMOVED =
   'Upgrade to Hollware 1.15.x, run hollware move-site for every site, and only then upgrade.'
 
+function atLeast(version: string, than: string): boolean {
+  const parts = (one: string) =>
+    (/^(\d+)\.(\d+)\.(\d+)/.exec(one) ?? fail(`${one} is no version`)).slice(1).map(Number)
+  const [mine, theirs] = [parts(version), parts(than)]
+  const at = mine.findIndex((part, index) => part !== theirs[index])
+  return at === -1 || (mine[at] ?? 0) > (theirs[at] ?? 0)
+}
+
 type Manifest = {
   dependencies: Record<string, string>
   devDependencies: Record<string, string>
@@ -192,14 +200,21 @@ async function main(): Promise<void> {
     writeOldProject(from, project)
     await run('npm', ['install'], project, env)
     await run(hollware, ['migrate', '--local'], project, env)
-    const init = await run(hollware, ['init', '--site', 'my-site', '--local'], project, env)
+    const owner = atLeast(from, '1.1.0') ? ['--owner-email', 'owner@example.com'] : []
+    const init = await run(
+      hollware,
+      ['init', '--site', 'my-site', '--local', ...owner],
+      project,
+      env,
+    )
     const token = /hw_pat_[0-9a-hjkmnp-tv-z]{52}/.exec(init)?.[0] ?? fail('init printed no token')
     stopDev = (await startDev(project, env)).stop
     await publishPost(token, 'published-before-the-upgrade', 'Published before the upgrade')
     stopDev()
     stopDev = undefined
 
-    if (from !== STEPPING_STONE) {
+    const moved = atLeast(from, '2.0.0')
+    if (!atLeast(from, STEPPING_STONE)) {
       step(`The upgrade straight to ${version} refuses: D1 keeps the content of its site`)
       await refusesTheDirectUpgrade(project, version, env)
 
@@ -209,28 +224,46 @@ async function main(): Promise<void> {
       await migrated(hollware, project, env, newMigrations(from, STEPPING_STONE))
     }
 
-    step('Its site moves from D1 to its SiteStore')
-    bindSiteStores(project)
-    const moving = await run(hollware, ['move-site', '--site', 'my-site', '--local'], project, env)
-    if (!moving.startsWith('The site "my-site" moves to its SiteStore')) {
-      fail(`move-site printed: ${moving}`)
+    if (!moved) {
+      step('Its site moves from D1 to its SiteStore')
+      bindSiteStores(project)
+      const moving = await run(
+        hollware,
+        ['move-site', '--site', 'my-site', '--local'],
+        project,
+        env,
+      )
+      if (!moving.startsWith('The site "my-site" moves to its SiteStore')) {
+        fail(`move-site printed: ${moving}`)
+      }
+      stopDev = (await startDev(project, env)).stop
+      await waitForTheMove(hollware, project, env)
+      stopDev()
+      stopDev = undefined
     }
-    stopDev = (await startDev(project, env)).stop
-    await waitForTheMove(hollware, project, env)
-    stopDev()
-    stopDev = undefined
 
     step(`The upgrade to ${version}`)
     upgrade(project, version)
     await run('npm', ['install'], project, env)
-    await migrated(hollware, project, env, newMigrations(STEPPING_STONE, null))
+    await migrated(
+      hollware,
+      project,
+      env,
+      newMigrations(atLeast(from, STEPPING_STONE) ? from : STEPPING_STONE, null),
+    )
     stopDev = (await startDev(project, env)).stop
 
     step('What the old release made still works')
     const listed = await mcp(token, 'tools/list', {})
-    const held = OPERATIONS.filter((spec) => !spec.scopes.some((scope) => scope === 'site:owner'))
-    if (!Array.isArray(listed['tools']) || listed['tools'].length !== held.length) {
-      fail(`the old token listed ${JSON.stringify(listed['tools'])}`)
+    const held = atLeast(from, '1.5.0')
+      ? OPERATIONS
+      : OPERATIONS.filter((spec) => !spec.scopes.some((scope) => scope === 'site:owner'))
+    const names = Array.isArray(listed['tools'])
+      ? listed['tools'].map((tool: { name?: unknown }) => String(tool.name)).toSorted()
+      : []
+    const expected = held.map((spec) => spec.name).toSorted()
+    if (names.join() !== expected.join()) {
+      fail(`the old token listed ${names.join(', ')} instead of ${expected.join(', ')}`)
     }
     if ((await readPublished(token, 'published-before-the-upgrade')) !== 200) {
       fail('the post published before the upgrade does not read as published')
