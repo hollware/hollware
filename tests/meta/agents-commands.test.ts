@@ -63,6 +63,7 @@ describe('commands in AGENTS.md', () => {
         'e2e:upgrade',
         'eval:mcp',
         'eval:search',
+        'review',
         'test:acceptance',
         'test:conformance',
       ]),

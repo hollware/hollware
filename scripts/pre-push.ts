@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import rootConfig from '../vite.config.ts'
+import { headRef, reviewPushed } from './review.ts'
 
 export const RELEASE = 'refs/heads/release'
 export const NOTES = 'refs/notes/local-checks'
@@ -47,6 +48,7 @@ export interface Context {
   readonly key: string
   readonly check: readonly string[]
   readonly checks: readonly string[]
+  readonly review: (cwd: string, refs: readonly PushedRef[]) => boolean
 }
 
 const DIRTY =
@@ -158,8 +160,21 @@ export function publish(cwd: string, remote: string): void {
   console.error(`pre-push: the attestations of the local checks are on ${remote}.`)
 }
 
-function checkAndSign(context: Context, remote: string): number {
+function reviewed(context: Context, refs: readonly PushedRef[]): boolean {
+  if (context.review(context.cwd, refs)) return true
+  console.error('pre-push: the Codex review did not pass, so nothing is signed or sent.')
+  return false
+}
+
+export function checkAndSign(context: Context, remote: string, refs: readonly PushedRef[]): number {
   const head = git(context.cwd, 'rev-parse', 'HEAD')
+  if (!refs.some((ref) => ref.localSha === head)) {
+    console.error(
+      'pre-push: HEAD is not the commit pushed any more, so nothing is signed: try again.',
+    )
+    return 1
+  }
+  if (!reviewed(context, refs)) return 1
   console.error(
     'pre-push: running vp run check:local. GitHub may close the connection while it runs; once it passes, push again and it is instant. node scripts/pre-push.ts --attest origin before git push avoids the wait.',
   )
@@ -186,11 +201,13 @@ function attest(context: Context, remote: string): number {
     console.error(`pre-push: nothing attested: ${DIRTY}`)
     return 1
   }
+  const refs = [headRef(context.cwd)]
   if (attested(context.cwd, git(context.cwd, 'rev-parse', 'HEAD'))) {
+    if (!reviewed(context, refs)) return 1
     publish(context.cwd, remote)
     return 0
   }
-  return checkAndSign(context, remote)
+  return checkAndSign(context, remote, refs)
 }
 
 export function main(args: readonly string[], context: Context, stdin: string): number {
@@ -201,24 +218,29 @@ export function main(args: readonly string[], context: Context, stdin: string): 
     return 2
   }
   if (attesting) return attest(context, remote)
+  const refs = parseRefs(stdin)
   const verdict = decide({
-    refs: parseRefs(stdin),
+    refs,
     attested: (sha) => attested(context.cwd, sha),
     head: git(context.cwd, 'rev-parse', 'HEAD'),
     clean: isClean(context.cwd),
   })
+  const live = refs.filter(
+    (ref) => !ref.remoteRef.startsWith('refs/notes/') && !/^0+$/.test(ref.localSha),
+  )
   switch (verdict.kind) {
     case 'skip':
-      return 0
+      return reviewed(context, live) ? 0 : 1
     case 'verified':
       console.error('pre-push: this tree already passed vp run check:local, signed.')
+      if (!reviewed(context, live)) return 1
       publish(context.cwd, remote)
       return 0
     case 'refuse':
       console.error(`pre-push: not pushed: ${verdict.reason}`)
       return 1
     case 'check':
-      return checkAndSign(context, remote)
+      return checkAndSign(context, remote, live)
   }
 }
 
@@ -234,6 +256,7 @@ if (invoked !== undefined && pathToFileURL(resolve(invoked)).href === import.met
         key: join(homedir(), '.ssh', 'id_ed25519'),
         check: CHECK,
         checks: localChecks(),
+        review: reviewPushed,
       },
       stdin,
     ),
