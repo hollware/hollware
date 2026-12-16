@@ -95,6 +95,8 @@ overrides:
   archiver>readdir-glob: 4.0.0
   css-what@<8.1.0: 8.1.0
   fontless>esbuild: 0.28.2
+  semver@>=6.0.0 <6.3.2: 6.3.2
+  semver@>=7.0.0 <7.8.6: 7.8.6
   tsrs@7.1.0-beta.tsrs4: 7.1.0-beta.tsrs5
   vite@*: 'catalog:'
   zod@4.6.6: 'catalog:'
