@@ -18,9 +18,12 @@ Menus run on the site of 2.0 (`tests/acceptance/v2.2/menus.test.ts`): a menu is 
 - AC-2.2-20: a recipe and a collection's layout set in a ChangeSet lay out no entry until it goes live, then each entry over RPC and HTTP (`tests/acceptance/v2.2/recipes.test.ts`).
 - AC-2.2-21: a recipe changed first by another ChangeSet is stale, its review answers conflict, and a rollback lays out with the recipe as it was.
 - AC-2.2-22: deleting a recipe a layout names is blocked, a script as a link is refused, and a preview leaves out a link whose field is unsafe.
-- AC-2.2-23: a token of `layouts:manage` alone sets a recipe and is refused every write but those of recipes and layouts.
+- AC-2.2-23: a token of `layouts:manage` alone sets a recipe and is refused every write but those of recipes, layouts and block types; `migrate_blocks` takes `entries:write` too.
 - AC-2.2-30..34 (`tests/acceptance/v2.2/editorial.test.ts`): the editorial profile at `/mcp/editorial` lists nine tools in under 64 KiB beside an unchanged `/mcp`; a batch writes only its ChangeSet, which a person puts live; a retry runs what did not go through and other patches under its key conflict; each patch is checked as its operation; `check_change` reads past the first page.
 - AC-2.2-35 (`tests/acceptance/v2.2/eval-mcp.test.ts`): `scripts/eval-mcp.ts` scores both profiles offline with a scripted model, by what each ChangeSet holds, its review and what reached the site.
 - AC-2.2-40 (`tests/acceptance/v2.2/jobs.test.ts`): a copy whose step keeps throwing waits 5 s, then longer, fails at the fifth throw with its receipt, and deletes the version it prepared.
 - AC-2.2-41: a copy is cancelled by who ran it, or by an owner in the admin, never by another token; its next step deletes the version and fails its receipt.
 - AC-2.2-42: a client that declares the tasks extension gets a copy as a task, followed with tasks/get and cancelled with tasks/cancel by who ran it only, while a client without it gets `preparing` and the receipt as before.
+- AC-2.2-50 (`tests/acceptance/v2.2/blocks.test.ts`): a block type set in a ChangeSet is used at once by a draft of it and refused outside until it goes live; then each block of an entry has an id, the same over MCP, RPC and HTTP (`blocks`), which an edit keeps.
+- AC-2.2-51: a change of a block type that breaks published entries blocks the review until `migrate_blocks` proposes each migration from the revision it publishes; an entry with a newer draft answers `draft` and is left to its author; once live, the migrated entry publishes the new props with the ids it had.
+- AC-2.2-52: a token of `layouts:manage` sets a block type and is refused `migrate_blocks`, which takes `entries:write` too.

@@ -278,8 +278,8 @@ describe('AC-2.2-22: a recipe a collection lays out with stays, and a value of a
   })
 })
 
-describe('AC-2.2-23: a token of layouts:manage alone changes recipes and layouts, and nothing else', () => {
-  it('sets a recipe, lists only the writes of recipes and layouts, and is refused every other write', async () => {
+describe('AC-2.2-23: a token of layouts:manage alone changes recipes, layouts and block types, and nothing else', () => {
+  it('sets a recipe, lists only the writes of recipes, layouts and block types, and is refused every other write', async () => {
     const token = await seedToken(server, { scopes: ['layouts:manage'] })
     const changeset = await openChangeset('Layouts only')
     const set = await agentWith(server, token).call('set_recipe', {
@@ -291,7 +291,7 @@ describe('AC-2.2-23: a token of layouts:manage alone changes recipes and layouts
     const writes = OPERATIONS.filter((operation) => operation.effect !== 'read').map(
       (operation) => operation.name,
     )
-    const own = ['delete_recipe', 'set_layout', 'set_recipe']
+    const own = ['delete_block_type', 'delete_recipe', 'set_block_type', 'set_layout', 'set_recipe']
     const others = writes.filter((name) => !own.includes(name))
     const refused: Record<string, unknown> = {}
     for (const name of others) {
