@@ -57,10 +57,9 @@ async function shows(
     const { collection, locale, fromSlugPath } = redirect
     const source = matchRoute(fromPath, routes)
     const own =
-      source === undefined ||
-      (source.collection === collection &&
-        source.locale === locale &&
-        source.slugPath === fromSlugPath)
+      source?.collection === collection &&
+      source.locale === locale &&
+      source.slugPath === fromSlugPath
     if (!own) return false
     if (!gone && redirect.served === true) return false
   }

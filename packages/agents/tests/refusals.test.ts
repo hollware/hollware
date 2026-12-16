@@ -82,14 +82,7 @@ describe('a credential Hollware refuses a read', () => {
 
     expect([audited, calls.map((call) => call.split(' ')[0])]).toEqual([
       { findings: 0 },
-      [
-        'describe_site',
-        'list_entries',
-        'describe_site',
-        'content_stats',
-        'get_entry',
-        'create_draft',
-      ],
+      ['describe_site', 'list_entries', 'content_stats', 'get_entry', 'create_draft'],
     ])
     expect(markdown.split('\n## ').slice(1)).toEqual([
       'Read a lot, updated long ago\n\nNot checked: the statistics of the site are unavailable.\n',
@@ -243,10 +236,45 @@ describe('a credential Hollware refuses a read', () => {
     expect(await reportFrom('one', 0)).toEqual([true, false, true])
     expect(await reportFrom('two', null)).toEqual([false, true, false])
     expect(await reportFrom('one', null)).toEqual([true, false, true])
+    expect(await reportFrom('one', null, 'other')).toEqual([false, true, false])
     expect(await reportFrom('one', 0, 'other')).toEqual([false, true, false])
-    expect(await reportFrom('one', 1)).toEqual([true, false, true])
-    expect(await reportFrom('two', 0, 'one')).toEqual([false, true, false])
     expect(await reportFrom('one', null)).toEqual([false, true, false])
+  })
+
+  it('forgets what it found in an entry that is no longer published when it reads it again', async () => {
+    const memory = mapMemory()
+    let published = true
+    const { calls, hollware } = refusing(
+      {
+        describe_site: { site: { key: 'docs', collections: [{ name: 'blog' }] } },
+        list_entries: { entries: [{ id: 'ent_1', locale: 'en', slug: 'page' }], nextCursor: null },
+        validate: {
+          verdict: { errors: [{ severity: 'error', contract: 'links', message: 'Broken.' }] },
+        },
+        content_stats: { outcome: 'ok', pages: [] },
+        create_draft: { outcome: 'saved' },
+      },
+      () => false,
+    )
+    const reading: Hollware = {
+      credential: async () => 'shared',
+      call: async (tool, input) =>
+        tool === 'get_entry' && input['collection'] === 'blog' && published
+          ? { entry: { id: 'ent_1', markdown: '# One' } }
+          : hollware.call(tool, input),
+    }
+    const reported = async () => {
+      await audit(
+        { hollware: reading, memory },
+        { report: { collection: 'reports', locale: 'en' }, day: '2026-12-14' },
+      )
+      return (calls.at(-1) ?? '').includes('blog/en/page: error links: Broken.')
+    }
+
+    const before = await reported()
+    published = false
+
+    expect([before, await reported()]).toEqual([true, false])
   })
 
   it('keeps what one credential found out of the report of another that shares its memory', async () => {
@@ -413,6 +441,7 @@ describe('a credential Hollware refuses a read', () => {
     const { calls, hollware } = refusing(
       {
         describe_site: { site: { key: 'docs', collections: [{ name: 'blog' }] } },
+        list_entries: { entries: [{ id: 'ent_1', locale: 'en', slug: 'one' }], nextCursor: null },
         content_stats: { outcome: 'ok', pages: [] },
         create_draft: { outcome: 'saved' },
       },
@@ -433,6 +462,7 @@ describe('a credential Hollware refuses a read', () => {
     expect(markdown.split('\n## ').slice(1)).toEqual([
       'Read a lot, updated long ago\n\nNothing.\n',
       'Published, and failing the contracts now\n\nNot checked.\n',
+      'What this audit read\n\nChecked: blog (0 of the 1 entries listed).\n',
     ])
   })
 
@@ -448,7 +478,7 @@ describe('a credential Hollware refuses a read', () => {
           return { site: { key: 'docs', collections: names.map((name) => ({ name })) } }
         }
         if (tool === 'list_entries' && input['collection'] === 'docs') {
-          return { entries: [{ locale: 'en', slug: 'one' }], nextCursor: null }
+          return { entries: [{ id: 'ent_1', locale: 'en', slug: 'one' }], nextCursor: null }
         }
         return tool === 'create_draft' ? { outcome: 'saved' } : {}
       },
@@ -483,6 +513,7 @@ describe('a credential Hollware refuses a read', () => {
         if (tool !== 'list_entries') return hollware.call(tool, input)
         page += 1
         const entries = Array.from({ length: 100 }, (_, at) => ({
+          id: 'ent_1',
           locale: 'en',
           slug: `page-${page}-${at}`,
         }))

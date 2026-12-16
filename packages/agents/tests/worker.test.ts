@@ -99,7 +99,7 @@ describe('createHollwareAgents', () => {
     expect([reviewer, translator, auditor, auditorAgain]).toEqual([
       ['describe_site', 'list_reviews'],
       ['describe_site', 'describe_site'],
-      ['describe_site', 'describe_site', 'content_stats', 'get_entry', 'create_draft'],
+      ['describe_site', 'content_stats', 'get_entry', 'create_draft'],
       ['describe_site'],
     ])
     expect(kv.values.get(`grant:${await credentialOf('hw_pat_agents')}:${LAST_AUDIT}`)).toBe(
@@ -131,7 +131,7 @@ describe('createHollwareAgents', () => {
       await agents.run(env)
       return hollware.calls.slice(before).map((call) => call.tool)
     }
-    const report = ['describe_site', 'describe_site', 'content_stats', 'get_entry', 'create_draft']
+    const report = ['describe_site', 'content_stats', 'get_entry', 'create_draft']
 
     expect([
       await toolsWith('describe_site'),

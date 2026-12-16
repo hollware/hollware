@@ -222,27 +222,55 @@ describe('hollware backup', () => {
     expect(existsSync(join(cwd, 'out'))).toBe(false)
   })
 
-  it('writes the entries of another content version in a directory of their own, and promises no import', async () => {
+  it.each([
+    ['docs', 'docs@2', 'docs@12345'],
+    ['docs', 'docs', 'docs'],
+    ['docs@2', 'docs@2', 'docs@3'],
+  ])(
+    'writes the versions %s, %s and %s each in its directory, and promises no import',
+    async (...names) => {
+      const stub = await servingBackup({
+        ...BACKUP,
+        definition: { ...DEFINITION, contentVersions: { docs: {} } },
+        entries: names.map((collection, at) =>
+          row({ collection, slug: `intro-${at}`, markdown: '# One\n' }),
+        ),
+        assets: [],
+      })
+      const cwd = temp.make()
+
+      const { code, out } = await runBackup(cwd, ['get', '2026-10-18', 'out', '--url', stub.url])
+
+      expect(code).toBe(0)
+      expect(out).toEqual([
+        'Wrote 3 entries of the backup of 2026-10-18 to out, with site.json, 1 redirect. Its collections have content versions, which "hollware import" does not take back.',
+      ])
+      expect(
+        filesOf(join(cwd, 'out'))
+          .filter((path) => path.endsWith('.md'))
+          .sort(),
+      ).toEqual(names.map((name, at) => `${name}/en/intro-${at}.md`).sort())
+    },
+  )
+
+  it('refuses a collection named as a first version, which none is', async () => {
     const stub = await servingBackup({
       ...BACKUP,
-      entries: [
-        row({ collection: 'docs', slug: 'intro', markdown: '# One\n' }),
-        row({ collection: 'docs@2', slug: 'intro', markdown: '# Two\n' }),
-      ],
-      assets: [],
+      entries: [row({ collection: 'docs@1', slug: 'intro', markdown: '# One\n' })],
     })
-    const cwd = temp.make()
 
-    const { code, out } = await runBackup(cwd, ['get', '2026-10-18', 'out', '--url', stub.url])
+    const { code, err } = await runBackup(temp.make(), [
+      'get',
+      '2026-10-18',
+      'out',
+      '--url',
+      stub.url,
+    ])
 
-    expect(code).toBe(0)
-    expect(out).toEqual([
-      'Wrote 2 entries of the backup of 2026-10-18 to out, with site.json, 1 redirect. Its collections have content versions, which "hollware import" does not take back.',
-    ])
-    expect(filesOf(join(cwd, 'out')).filter((path) => path.endsWith('.md'))).toEqual([
-      'docs/en/intro.md',
-      'docs@2/en/intro.md',
-    ])
+    expect(code).toBe(1)
+    expect(err[0]).toBe(
+      'hollware backup: the backup names docs@1/en/intro, which is not a path an entry has. Nothing more was written.',
+    )
   })
 
   it('refuses an entry that cannot be a file below the directory', async () => {

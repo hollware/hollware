@@ -47,6 +47,40 @@ describe('a site path, matched against the fixed routes of a singleton', () => {
   })
 })
 
+describe('a site path, matched against routes with text around the slug', () => {
+  const around = compileRoutes(
+    {
+      anything: { en: '/notes/:slug/' },
+      notes: { en: '/notes/n-:slug.html' },
+      tree: { en: '/tree/t-:slug.html' },
+      words: { en: '/:slugs/:slug/' },
+    },
+    { tree: 2 },
+  )
+  const slugOf = (path: string) => {
+    const matched = matchRoute(path, around)
+    return matched === undefined ? null : `${matched.collection} ${matched.slugPath}`
+  }
+
+  it('names the entry by what is between the text, before a route that takes the whole segment', () => {
+    expect(slugOf('/notes/n-uno.html')).toBe('notes uno')
+    expect(slugOf('/notes/uno.html')).toBe('anything uno.html')
+    expect(slugOf('/notes/n-lejano')).toBe('anything n-lejano')
+    expect(slugOf('/notes/n-.html')).toBe('anything n-.html')
+  })
+
+  it('takes a longer name that starts with :slug as literal text', () => {
+    expect(slugOf('/:slugs/uno/')).toBe('words uno')
+    expect(slugOf('/other/uno/')).toBeNull()
+  })
+
+  it('takes the text before off the first slug and the text after off the last', () => {
+    expect(slugOf('/tree/t-parent/child.html')).toBe('tree parent/child')
+    expect(slugOf('/tree/t-/child.html')).toBeNull()
+    expect(slugOf('/tree/t-parent/.html')).toBeNull()
+  })
+})
+
 describe('a site path, matched against routes of nested collections', () => {
   it('tries the routes with the most literal segments before the slug first', () => {
     const site = compileRoutes(

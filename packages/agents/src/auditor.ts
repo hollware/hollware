@@ -126,9 +126,6 @@ async function stateKey(hollware: Hollware, site: Json): Promise<string> {
 
 export interface AuditState {
   readonly offset: number
-  readonly listed: Readonly<Record<string, number>>
-  readonly versions: Readonly<Record<string, string>>
-  readonly unread: readonly string[]
   readonly found: Readonly<
     Record<
       string,
@@ -137,22 +134,53 @@ export interface AuditState {
   >
 }
 
-const NOTHING_YET: AuditState = { offset: 0, listed: {}, versions: {}, unread: [], found: {} }
+const NOTHING_YET: AuditState = { offset: 0, found: {} }
 
-function versionsOf(site: Json): Record<string, string> {
-  return Object.fromEntries(
-    list(site['collections']).map((collection) => {
-      const { stable } = record(record(collection['contentVersions'])['aliases'])
-      return [String(collection['name']), text(stable) ?? '']
-    }),
-  )
+interface Published {
+  readonly where: string
+  readonly id: string
+  readonly ref: { readonly collection: string; readonly locale: string; readonly slug: string }
 }
 
-function foundIn(state: AuditState, versions: Readonly<Record<string, string>>) {
-  return Object.entries(state.found).filter(([where]) => {
-    const [collection = ''] = where.split('/')
-    return (state.versions[collection] ?? '') === versions[collection]
-  })
+export interface AuditListing {
+  readonly site: Json
+  readonly entries: readonly Published[]
+  readonly listed: Readonly<Record<string, number>>
+  readonly unread: readonly string[]
+}
+
+export async function listAudited(
+  hollware: Hollware,
+  report: Pick<ReportOptions, 'collection'>,
+): Promise<AuditListing> {
+  const site = record((await hollware.call('describe_site', {}))['site'])
+  const entries: Published[] = []
+  const listed: Record<string, number> = {}
+  const unread: string[] = []
+  for (const { name: named } of list(site['collections'])) {
+    const collection = text(named)
+    if (collection === null || collection === report.collection) continue
+    const published = await readableEntriesOf(hollware, { collection, status: 'published' })
+    if (published === null) {
+      unread.push(collection)
+      continue
+    }
+    listed[collection] = published.length
+    for (const entry of published) {
+      const id = text(entry['id'])
+      const locale = text(entry['locale'])
+      const slug = text(entry['slug'])
+      if (id === null || locale === null || slug === null) continue
+      const where = `${collection}/${locale}/${slug}`
+      entries.push({ where, id, ref: { collection, locale, slug } })
+    }
+  }
+  return { site, entries, listed, unread }
+}
+
+function foundIn(state: AuditState, listing: AuditListing) {
+  const ids = new Map(listing.entries.map(({ where, id }) => [where, id]))
+  return Object.entries(state.found).filter(([where, { id }]) => ids.get(where) === id)
 }
 
 function stateOf(text_: string | null): AuditState {
@@ -161,13 +189,6 @@ function stateOf(text_: string | null): AuditState {
     const parsed = record(JSON.parse(text_))
     return {
       offset: number(parsed['offset']) ?? 0,
-      listed: Object.fromEntries(
-        Object.entries(record(parsed['listed'])).map(([name, count]) => [name, number(count) ?? 0]),
-      ),
-      versions: Object.fromEntries(
-        Object.entries(record(parsed['versions'])).map(([name, key]) => [name, String(key)]),
-      ),
-      unread: Array.isArray(parsed['unread']) ? parsed['unread'].map(String) : [],
       found: Object.fromEntries(
         Object.entries(record(parsed['found'])).map(([key, value]) => {
           const one = record(value)
@@ -195,64 +216,35 @@ export interface StepDeps {
 export async function auditStep(
   deps: StepDeps,
   options: { readonly report: ReportOptions; readonly now: string; readonly perRun?: number },
+  listing?: AuditListing,
 ): Promise<{ readonly checked: number }> {
   const perRun = options.perRun ?? 12
-  const site = record((await deps.hollware.call('describe_site', {}))['site'])
-  const key = await stateKey(deps.hollware, site)
-  const refs: { collection: string; locale: string; slug: string }[] = []
-  const ids = new Map<string, string>()
-  const listed: Record<string, number> = {}
-  const unread: string[] = []
-  for (const collection of list(site['collections'])) {
-    const name = text(collection['name'])
-    if (name === null || name === options.report.collection) continue
-    const entries = await readableEntriesOf(deps.hollware, {
-      collection: name,
-      status: 'published',
-    })
-    if (entries === null) {
-      unread.push(name)
-      continue
-    }
-    listed[name] = entries.length
-    for (const entry of entries) {
-      const locale = text(entry['locale'])
-      const slug = text(entry['slug'])
-      if (locale === null || slug === null) continue
-      refs.push({ collection: name, locale, slug })
-      ids.set(`${name}/${locale}/${slug}`, text(entry['id']) ?? '')
-    }
-  }
+  const audited = listing ?? (await listAudited(deps.hollware, options.report))
+  const { entries } = audited
+  const key = await stateKey(deps.hollware, audited.site)
   const state = stateOf(await deps.memory.get(key))
-  const versions = versionsOf(site)
-  const found = Object.fromEntries(
-    foundIn(state, versions).filter(([where, { id }]) => ids.get(where) === id),
-  )
-  const count = Math.min(perRun, refs.length)
+  const found = Object.fromEntries(foundIn(state, audited))
+  const count = Math.min(perRun, entries.length)
   for (let step = 0; step < count; step++) {
-    const ref = refs[(state.offset + step) % refs.length]
-    if (ref === undefined) continue
+    const next = entries[(state.offset + step) % entries.length]
+    if (next === undefined) continue
+    const { ref, where } = next
     const entry = record(
       (await deps.hollware.call('get_entry', { ...ref, published: true }))['entry'],
     )
     const markdown = text(entry['markdown'])
     const id = text(entry['id'])
-    if (markdown === null || id === null) continue
+    if (markdown === null || id === null) {
+      delete found[where]
+      continue
+    }
     const verdict = record(
       (await deps.hollware.call('validate', { ...ref, markdown, id }))['verdict'],
     )
-    found[`${ref.collection}/${ref.locale}/${ref.slug}`] = {
-      id,
-      problems: problemsOf(verdict),
-      at: options.now,
-    }
+    found[where] = { id, problems: problemsOf(verdict), at: options.now }
   }
-  const offset = refs.length === 0 ? 0 : (state.offset + count) % refs.length
-  await deps.memory.put(
-    key,
-    JSON.stringify({ offset, listed, versions, unread, found }),
-    30 * 86_400,
-  )
+  const offset = entries.length === 0 ? 0 : (state.offset + count) % entries.length
+  await deps.memory.put(key, JSON.stringify({ offset, found }), 30 * 86_400)
   return { checked: count }
 }
 
@@ -264,10 +256,11 @@ export async function auditStep(
 export async function writeReport(
   deps: AuditorDeps & StepDeps,
   options: AuditOptions,
+  listing?: AuditListing,
 ): Promise<{ readonly findings: number }> {
   const staleDays = options.staleDays ?? 180
   const findings: Finding[] = []
-  const site = record((await deps.hollware.call('describe_site', {}))['site'])
+  const audited = listing ?? (await listAudited(deps.hollware, options.report))
   const stats: ToolOutput | null = await deps.hollware
     .call('content_stats', { days: 30, limit: 20 })
     .catch((error: unknown) => {
@@ -286,29 +279,32 @@ export async function writeReport(
     })
   }
   const since = Date.parse(options.day) - 8 * 86_400_000
-  const state = stateOf(await deps.memory.get(await stateKey(deps.hollware, site)))
-  const found = foundIn(state, versionsOf(site))
+  const state = stateOf(await deps.memory.get(await stateKey(deps.hollware, audited.site)))
+  const found = foundIn(state, audited)
     .filter(([, { at }]) => Date.parse(at) >= since)
     .sort(([a], [b]) => a.localeCompare(b))
   for (const [where, { problems }] of found) {
     for (const problem of problems) findings.push({ kind: 'contract', where, what: problem })
   }
   const report = reportOf(options.day, findings, options.report, {
-    checked: Object.entries(state.listed).map(([collection, listed]) => ({
+    checked: Object.entries(audited.listed).map(([collection, listed]) => ({
       collection,
       read: found.filter(([where]) => where.startsWith(`${collection}/`)).length,
       listed,
     })),
-    unread: state.unread,
+    unread: audited.unread,
     statistics: stats !== null && stats['outcome'] !== 'unavailable',
   })
   const slug = `audit-${options.day}`
-  const stable = versionsOf(site)[options.report.collection] ?? ''
+  const target = list(audited.site['collections']).find(
+    (one) => one['name'] === options.report.collection,
+  )
+  const stable = text(record(record(target?.['contentVersions'])['aliases'])['stable'])
   const where = {
     collection: options.report.collection,
     locale: options.report.locale,
     slug,
-    ...(stable === '' ? {} : { contentVersion: stable }),
+    ...(stable === null ? {} : { contentVersion: stable }),
   }
   const existing = record((await deps.hollware.call('get_entry', where))['entry'])
   const { outcome } =
@@ -332,6 +328,7 @@ export async function audit(
   options: AuditOptions,
 ): Promise<{ readonly findings: number }> {
   const memory = deps.memory ?? mapMemory()
+  const listing = await listAudited(deps.hollware, options.report)
   await auditStep(
     { hollware: deps.hollware, memory },
     {
@@ -339,6 +336,7 @@ export async function audit(
       now: `${options.day}T00:00:00.000Z`,
       perRun: Number.POSITIVE_INFINITY,
     },
+    listing,
   )
-  return writeReport({ ...deps, memory }, options)
+  return writeReport({ ...deps, memory }, options, listing)
 }

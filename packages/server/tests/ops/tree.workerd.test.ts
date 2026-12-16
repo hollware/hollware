@@ -154,6 +154,32 @@ describe('move_entry in a nested collection', () => {
     ])
   })
 
+  it('lists no redirect from a nested path once the collection is flat, as no route leads there', async () => {
+    const world = await newHelp('tree-flattened')
+    await world.page('cuenta')
+    await world.page('pagos', 'cuenta')
+    await world.publishAll('cuenta', 'pagos')
+    const pagos = await world.current('pagos')
+    await world.writer.moveEntry({ id: pagos.id, version: pagos.version, parent: null })
+    const { site } = world.reader
+    const help = site.collections.get('help')
+    if (help === undefined) throw new Error('the site lost its help')
+    const flat = {
+      ...world.reader,
+      site: {
+        ...site,
+        collections: new Map(site.collections).set('help', { ...help, nesting: null }),
+      },
+    }
+    const seen = async (context: typeof world.reader) => [
+      (await agent(context).listRedirects()).redirects.map((one) => one.fromPath),
+      (await resolvePath({ path: '/ayuda/cuenta/pagos/' }, context)).outcome,
+    ]
+
+    expect(await seen(world.reader)).toEqual([['/ayuda/cuenta/pagos/'], 'redirect'])
+    expect(await seen(flat)).toEqual([[], 'not_found'])
+  })
+
   it('rewrites the paths of the descendants when an ancestor is renamed, with a redirect from each old path', async () => {
     const world = await newHelp('tree-rename')
     await world.page('facturacion')

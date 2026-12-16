@@ -158,6 +158,14 @@ describe('a singleton collection', () => {
 
     expect(await resolvePath({ path: '/' }, world.reader)).toMatchObject({ outcome: 'ok' })
     expect(await resolvePath({ path: '/en/' }, world.reader)).toEqual({ outcome: 'not_found' })
+    expect(await resolvePath({ path: '/notas/n-dos.html' }, world.reader)).toMatchObject({
+      outcome: 'ok',
+      slug: 'dos',
+    })
+    expect(await resolvePath({ path: '/notas/n-uno.html' }, world.reader)).toMatchObject({
+      outcome: 'redirect',
+      path: '/notas/n-dos.html',
+    })
     expect(await pathsOf(world.reader)).toEqual([
       '/notas/n-uno.html /notas/n-dos.html',
       '/precios/ /tarifas/',
