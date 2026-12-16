@@ -80,9 +80,15 @@ const SEED = [
     ('rvw_a', ?1, 'ent_blog', 'rev_blog', 'cancelled', '[]', 'usr_owner', ?2, ?2)`,
 ]
 
+const CLEAN = [
+  `INSERT INTO changesets (id, site_id, title, status, actor_kind, actor_user_id, created_at, updated_at)
+    VALUES ('chs_clean', ?1, 'Clean', 'open', 'token', 'usr_agent', ?2, ?2)`,
+]
+
 async function inStore<Result>(
   name: string,
   run: (storage: DurableObjectStorage) => Promise<Result>,
+  more: readonly string[] = [],
 ): Promise<Result> {
   const stub = env.SITES.get(env.SITES.idFromName(name))
   return runInDurableObject(stub, async (_: SiteStore, state) => {
@@ -91,7 +97,7 @@ async function inStore<Result>(
       name,
       AT,
     )
-    for (const statement of SEED) state.storage.sql.exec(statement, name, AT)
+    for (const statement of [...SEED, ...more]) state.storage.sql.exec(statement, name, AT)
     return run(state.storage)
   })
 }
@@ -383,6 +389,79 @@ describe('the grant a change runs under, checked by its site store as the change
         { id: 'rvw_own', status: 'cancelled' },
         { id: 'rvw_theirs', status: 'pending' },
       ],
+    })
+  })
+
+  it("keeps a person's pending review of a ChangeSet its agent opened from the grant", async () => {
+    const seen = await inStore(
+      'grant-person-review-agent',
+      async (storage) => {
+        const write = writer(storage, 'grant-person-review-agent')
+        const seeded = await write(
+          `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, created_at, updated_at)
+          VALUES ('rvw_person', ?site, 'chs_clean', 0, 'h', 'pending', 'usr_owner', '${AT}', '${AT}'),
+            ('rvw_agent', ?site, 'chs_clean', 0, 'h', 'cancelled', 'usr_agent', '${AT}', '${AT}')`,
+          null,
+        )
+        return {
+          seeded,
+          person: await write(
+            "UPDATE changeset_reviews SET status = 'cancelled' WHERE id = 'rvw_person'",
+          ),
+          own: await write("UPDATE changeset_reviews SET note = 'mine' WHERE id = 'rvw_agent'"),
+        }
+      },
+      CLEAN,
+    )
+
+    expect(seen).toEqual({ seeded: 'ok', person: 'hollware: outside_grant', own: 'ok' })
+  })
+
+  it("keeps a person's pending review of a ChangeSet a person opened from the grant", async () => {
+    const seen = await inStore('grant-person-review-person', async (storage) => {
+      const write = writer(storage, 'grant-person-review-person')
+      const seeded = await write(
+        `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, created_at, updated_at)
+          VALUES ('rvw_person', ?site, 'chs_empty', 0, 'h', 'pending', 'usr_owner', '${AT}', '${AT}')`,
+        null,
+      )
+      return {
+        seeded,
+        person: await write(
+          "UPDATE changeset_reviews SET status = 'cancelled' WHERE id = 'rvw_person'",
+        ),
+      }
+    })
+
+    expect(seen).toEqual({ seeded: 'ok', person: 'hollware: outside_grant' })
+  })
+
+  it('counts as outside the grant an entry the ChangeSet took at a path the grant does not cover', async () => {
+    const seen = await inStore(
+      'grant-base-place',
+      async (storage) => {
+        const write = writer(storage, 'grant-base-place')
+        const seeded = await write(
+          `INSERT INTO changeset_items (id, site_id, changeset_id, entry_id, version, slug, slug_path, base_slug_path, created_at, updated_at)
+          VALUES ('chi_based', ?site, 'chs_clean', 'ent_e', 1, NULL, NULL, 'other/e', '${AT}', '${AT}')`,
+          null,
+        )
+        return {
+          seeded,
+          review: await write(
+            `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, created_at, updated_at)
+            VALUES ('rvw_based', ?site, 'chs_clean', 0, 'h', 'pending', 'usr_agent', '${AT}', '${AT}')`,
+          ),
+          abandon: await write("UPDATE changesets SET status = 'abandoned' WHERE id = 'chs_clean'"),
+        }
+      },
+      CLEAN,
+    )
+
+    expect(seen).toEqual({
+      seeded: 'ok',
+      review: 'hollware: outside_grant',
+      abandon: 'hollware: outside_grant',
     })
   })
 

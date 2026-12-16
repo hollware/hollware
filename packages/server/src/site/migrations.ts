@@ -188,6 +188,22 @@ const REVIEW_GRANT_TRIGGERS = [
   ),
 ]
 
+const COVERED_OUTSIDE = (changeset: string) =>
+  `(EXISTS (SELECT 1 FROM \`changeset_items\` AS \`i\` JOIN \`entries\` AS \`e\` ON \`e\`.\`id\` = \`i\`.\`entry_id\` AND \`e\`.\`site_id\` = \`i\`.\`site_id\` WHERE \`i\`.\`site_id\` = \`s\`.\`id\` AND \`i\`.\`changeset_id\` = ${changeset} AND (NOT (${IN_GRANT('`e`.`collection`', '`e`.`slug_path`')}) OR (\`i\`.\`slug_path\` IS NOT NULL AND NOT ${IN_GRANT_PATHS('`i`.`slug_path`')}) OR (\`i\`.\`base_slug_path\` IS NOT NULL AND NOT ${IN_GRANT_PATHS('`i`.`base_slug_path`')}))) OR EXISTS (SELECT 1 FROM \`changeset_versions\` AS \`v\` WHERE \`v\`.\`site_id\` = \`s\`.\`id\` AND \`v\`.\`changeset_id\` = ${changeset}))`
+
+const COVERED_REVIEW_TRIGGERS = [
+  OUTSIDE_GRANT(
+    'grant_changeset_reviews_insert',
+    'BEFORE INSERT ON `changeset_reviews`',
+    `${UNDER_GRANT('NEW')} AND (${NOT_ITS_CHANGESET('NEW', 'NEW.`changeset_id`')} OR ${COVERED_OUTSIDE('NEW.`changeset_id`')})`,
+  ),
+  OUTSIDE_GRANT(
+    'grant_changeset_reviews_update',
+    'BEFORE UPDATE ON `changeset_reviews`',
+    `${UNDER_GRANT('NEW')} AND (${NOT_ITS_CHANGESET('NEW', 'OLD.`changeset_id`')} OR OLD.\`requested_by\` IS NOT \`o\`.\`actor_user_id\`)`,
+  ),
+]
+
 const WHOLE_CHANGESET = [
   'id',
   'site_id',
@@ -203,8 +219,11 @@ const WHOLE_CHANGESET = [
   'created_at',
 ]
 
-const UNCONTRIBUTED =
-  ' AND EXISTS (SELECT 1 FROM `__uncontributed` AS `u` WHERE `u`.`site_id` = `k`.`site_id` AND `u`.`id` = `k`.`changeset_id`)'
+const LEGACY =
+  ' AND EXISTS (SELECT 1 FROM `__legacy_changesets` AS `u` WHERE `u`.`site_id` = `k`.`site_id` AND `u`.`id` = `k`.`changeset_id`)'
+
+const MENU_DELETION_FOLLOWED =
+  "UPDATE `changeset_versions` SET `base` = NULL WHERE `value` IS NULL AND `base` IS NOT NULL AND json_extract(`path`, '$[0]') = 'menus' AND json_array_length(`path`) = 2 AND EXISTS (SELECT 1 FROM `definition_changes` AS `d` WHERE `d`.`site_id` = `changeset_versions`.`site_id` AND `d`.`path` = `changeset_versions`.`path` AND `d`.`created_at` > `changeset_versions`.`updated_at`)"
 
 export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
   [
@@ -703,23 +722,24 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'ALTER TABLE `changeset_items` ADD `block_migration` text',
   ],
   [
-    'CREATE TABLE `__uncontributed` AS SELECT `site_id`, `id` FROM `changesets` AS `c` WHERE NOT EXISTS (SELECT 1 FROM `changeset_contributors` AS `p` WHERE `p`.`site_id` = `c`.`site_id` AND `p`.`changeset_id` = `c`.`id`)',
-    ...CONTRIBUTORS_BEFORE(UNCONTRIBUTED),
-    'DROP TABLE `__uncontributed`',
+    "CREATE TABLE `__legacy_changesets` AS SELECT `site_id`, `id` FROM `changesets` AS `c` WHERE NOT EXISTS (SELECT 1 FROM `changeset_contributors` AS `p` WHERE `p`.`site_id` = `c`.`site_id` AND `p`.`changeset_id` = `c`.`id` AND `p`.`operation` = 'create_changeset')",
+    ...CONTRIBUTORS_BEFORE(LEGACY),
+    'DROP TABLE `__legacy_changesets`',
+    MENU_DELETION_FOLLOWED,
     'DROP TRIGGER IF EXISTS `grant_changeset_reviews_insert`',
     'DROP TRIGGER IF EXISTS `grant_changeset_reviews_update`',
-    ...REVIEW_GRANT_TRIGGERS,
+    ...COVERED_REVIEW_TRIGGERS,
     'DROP TRIGGER `grant_changesets_update`',
     'DROP TRIGGER `grant_changesets_delete`',
     OUTSIDE_GRANT(
       'grant_changesets_update',
       'BEFORE UPDATE ON `changesets`',
-      `${UNDER_GRANT('NEW')} AND (OLD.\`actor_user_id\` IS NOT \`o\`.\`actor_user_id\` OR (NOT (${KEPT(WHOLE_CHANGESET)}) AND ${CHANGESET_OUTSIDE('OLD.`id`')}))`,
+      `${UNDER_GRANT('NEW')} AND (OLD.\`actor_user_id\` IS NOT \`o\`.\`actor_user_id\` OR (NOT (${KEPT(WHOLE_CHANGESET)}) AND ${COVERED_OUTSIDE('OLD.`id`')}))`,
     ),
     OUTSIDE_GRANT(
       'grant_changesets_delete',
       'BEFORE DELETE ON `changesets`',
-      `${UNDER_GRANT('OLD')} AND (OLD.\`actor_user_id\` IS NOT \`o\`.\`actor_user_id\` OR ${CHANGESET_OUTSIDE('OLD.`id`')})`,
+      `${UNDER_GRANT('OLD')} AND (OLD.\`actor_user_id\` IS NOT \`o\`.\`actor_user_id\` OR ${COVERED_OUTSIDE('OLD.`id`')})`,
     ),
     'CREATE INDEX `changeset_evidence_producer_grant` ON `changeset_evidence` (`site_id`,`producer_grant_id`)',
   ],

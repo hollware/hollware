@@ -37,7 +37,7 @@ function reconciles(
   held: { readonly live: StoredMenu | null; readonly stale: boolean },
   revision: number,
 ): boolean {
-  return held.stale && held.live !== null && held.live.revision === revision
+  return held.stale && (held.live === null ? revision === 0 : held.live.revision === revision)
 }
 
 function conflict(currentRevision: number) {

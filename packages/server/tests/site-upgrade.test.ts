@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { createSiteStore } from '../src/db/store.ts'
 import { runScheduledActivation } from '../src/ops/changeset-activate.ts'
 import { getChangeset } from '../src/ops/changesets.ts'
+import { listEvidence } from '../src/ops/evidence.ts'
 import type { OperationContext } from '../src/ops/types.ts'
 import type { ContentStore } from '../src/ports.ts'
 import { SITE_MIGRATIONS } from '../src/site/migrations.ts'
@@ -53,12 +54,50 @@ const SEED_2_1 = [
     VALUES ('acj_stable', 's', 'chs_stable', '${AT}', 'scheduled', '{"generation":1,"hash":"${HASH}","review":"rvw_stable","baseSeq":0}', 'user', 'usr_decider', '${AT}', '${AT}')`,
 ]
 
+const LATER = '2026-12-05T00:00:00.000Z'
+
+const MENU = { revision: 2, label: {}, items: [] }
+
+const SEED_LEGACY = [
+  `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version, head_rev, created_at, updated_at)
+    VALUES ('ent_guide', 's', 'docs', 'en', 'guide', 'guide', 'draft', 1, 'rev_guide', '${AT}', '${AT}')`,
+  `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document, comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id, created_at, updated_at)
+    VALUES ('rev_guide', 's', 'ent_guide', '# Guide', '{}', '{}', '0.7.0', '1', 1, '{}', 'user', 'usr_author', '${AT}', '${AT}')`,
+  `INSERT INTO changesets (id, site_id, title, status, actor_kind, actor_user_id, actor_token_id, created_at, updated_at)
+    VALUES ('chs_legacy', 's', 'Legacy', 'open', 'token', 'usr_author', 'tok_author', '${AT}', '${AT}')`,
+  `INSERT INTO changesets (id, site_id, title, status, actor_kind, actor_user_id, actor_token_id, created_at, updated_at)
+    VALUES ('chs_menus', 's', 'Menus', 'open', 'token', 'usr_author', 'tok_author', '${AT}', '${AT}')`,
+  `INSERT INTO changeset_versions (id, site_id, changeset_id, path, value, created_at, updated_at)
+    VALUES ('csv_followed', 's', 'chs_menus', '["menus","main"]', NULL, '${AT}', '${AT}')`,
+  `INSERT INTO changeset_versions (id, site_id, changeset_id, path, value, created_at, updated_at)
+    VALUES ('csv_last', 's', 'chs_menus', '["menus","footer"]', NULL, '${LATER}', '${LATER}')`,
+  `UPDATE sites SET definition = json_set(definition, '$.menus', json('${JSON.stringify({ main: MENU, footer: MENU })}')) WHERE id = 's'`,
+  `INSERT INTO definition_changes (id, site_id, seq, path, before, after, created_at, updated_at)
+    VALUES ('dch_main', 's', 2, '["menus","main"]', NULL, '${JSON.stringify(MENU)}', '${LATER}', '${LATER}')`,
+  `INSERT INTO definition_changes (id, site_id, seq, path, before, after, created_at, updated_at)
+    VALUES ('dch_footer', 's', 1, '["menus","footer"]', NULL, '${JSON.stringify(MENU)}', '${AT}', '${AT}')`,
+]
+
+const EDITED_ON_STAGING = [
+  `INSERT INTO operations (id, site_id, key, name, args_hash, state, actor_kind, actor_user_id, actor_token_id, created_at, updated_at)
+    VALUES ('opn_edit', 's', 'edit-legacy', 'update_draft', 'hash', 'running', 'token', 'usr_editor', 'tok_editor', '${AT}', '${AT}')`,
+  "UPDATE sites SET operation_id = 'opn_edit' WHERE id = 's'",
+  `INSERT INTO changeset_items (id, site_id, changeset_id, entry_id, version, created_at, updated_at)
+    VALUES ('chi_legacy', 's', 'chs_legacy', 'ent_guide', 1, '${AT}', '${AT}')`,
+  "UPDATE sites SET operation_id = NULL WHERE id = 's'",
+]
+
 const STAGED: Readonly<Record<string, readonly string[]>> = STAGING
 
 const PATHS = {
   release: { before: SITE_MIGRATIONS.slice(RELEASED_IN_2_1), after: [] },
   staging: {
-    before: [...SITE_MIGRATIONS.slice(RELEASED_IN_2_1, 31), STAGED['32'] ?? [], STAGED['33'] ?? []],
+    before: [
+      ...SITE_MIGRATIONS.slice(RELEASED_IN_2_1, 31),
+      STAGED['32'] ?? [],
+      STAGED['33'] ?? [],
+      EDITED_ON_STAGING,
+    ],
     after: SITE_MIGRATIONS.slice(33),
   },
 }
@@ -123,7 +162,7 @@ function executeOn(db: DatabaseSync): Execute {
 function upgraded(path: keyof typeof PATHS) {
   const db = migratedSite(RELEASED_IN_2_1)
   db.exec('PRAGMA foreign_keys = ON')
-  for (const statement of SEED_2_1) db.exec(statement)
+  for (const statement of [...SEED_2_1, ...SEED_LEGACY]) db.exec(statement)
   for (const statements of PATHS[path].before) {
     for (const statement of statements) db.exec(statement)
   }
@@ -221,6 +260,52 @@ describe('the upgrade of a site of 2.1', () => {
         db.prepare("SELECT generation FROM changesets WHERE id = 'chs_stable'").get(),
       ),
     ).toEqual([{ generation: 2 }, { generation: 3 }])
+  })
+
+  it('gives a ChangeSet of 2.1 that staging changed after the old 33 every author it had and the unknown one, so no evidence on it reads as independent', async () => {
+    const release = upgraded('release')
+    const staging = upgraded('staging')
+    for (const { db } of [release, staging]) {
+      db.exec(`INSERT INTO changeset_evidence (id, site_id, changeset_id, generation, hash, activation_seq, definition_version, build, "check", verdict, findings, coverage, complete, operation_id, producer_kind, producer_user_id, created_at, updated_at)
+        VALUES ('evd_outsider', 's', 'chs_legacy', 0, '${HASH}', 0, 1, '{}', 'links', 'pass', '[]', '[]', 1, 'opn_outsider', 'agent', 'usr_outsider', '${AT}', '${AT}')`)
+    }
+    const independence = async ({ context }: ReturnType<typeof upgraded>) => {
+      const listed = await listEvidence(
+        { changeset: 'chs_legacy', includeStale: true, limit: 10 },
+        context,
+      )
+      return listed.evidence?.map((one) => [one.id, one.producer.independent])
+    }
+
+    expect(contributorsOf(staging.db, 'chs_legacy')).toEqual([
+      { actor_kind: null, actor_user_id: null, actor_token_id: null },
+      { actor_kind: 'token', actor_user_id: 'usr_author', actor_token_id: 'tok_author' },
+      { actor_kind: 'token', actor_user_id: 'usr_editor', actor_token_id: 'tok_editor' },
+    ])
+    expect([await independence(release), await independence(staging)]).toEqual([
+      [['evd_outsider', false]],
+      [['evd_outsider', false]],
+    ])
+  })
+
+  it('takes the base from a deletion of a menu that staging based on the live menu of the old 32 only when the site changed that menu after it', () => {
+    const bases = (db: DatabaseSync) =>
+      db
+        .prepare(
+          "SELECT id, base FROM changeset_versions WHERE changeset_id = 'chs_menus' ORDER BY id",
+        )
+        .all()
+
+    expect([bases(upgraded('release').db), bases(upgraded('staging').db)]).toEqual([
+      [
+        { id: 'csv_followed', base: null },
+        { id: 'csv_last', base: null },
+      ],
+      [
+        { id: 'csv_followed', base: null },
+        { id: 'csv_last', base: `[${JSON.stringify(MENU)}]` },
+      ],
+    ])
   })
 
   it('keeps an approval and a scheduled activation of 2.1 valid, read and run by the handlers of 2.2', async () => {

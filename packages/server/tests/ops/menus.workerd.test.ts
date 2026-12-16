@@ -211,6 +211,31 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
     ])
   })
 
+  it('reconciles a stale menu change once the live menu is gone only when set again at revision 0', async () => {
+    const world = await setUp()
+    await world.define({ ...DEFINITION, menus: { main: LIVE } })
+    const changeset = await world.opened()
+    const writer = world.writer()
+    await writer.setMenu({ changeset, name: 'main', revision: 1, items: [] })
+    await world.define(DEFINITION)
+    const menus = async () => (await writer.getChangeset({ id: changeset })).menus
+
+    const stale = await menus()
+    const again = await writer.setMenu({ changeset, name: 'main', revision: 2, items: [] })
+    const replaced = await writer.setMenu({ changeset, name: 'main', revision: 0, items: [] })
+
+    expect(stale).toEqual([
+      { name: 'main', change: 'created', revision: 2, liveRevision: null, stale: true },
+    ])
+    expect([again, replaced]).toEqual([
+      { outcome: 'unchanged', revision: 2 },
+      { outcome: 'recorded', revision: 3 },
+    ])
+    expect(await menus()).toEqual([
+      { name: 'main', change: 'created', revision: 3, liveRevision: null, stale: false },
+    ])
+  })
+
   it('keeps the menus of the site through update_site, and refuses other menus there', async () => {
     const world = await setUp()
     await world.define({ ...DEFINITION, menus: { main: LIVE } })
