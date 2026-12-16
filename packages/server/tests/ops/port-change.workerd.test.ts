@@ -475,7 +475,7 @@ describe('port_change to an archived version', () => {
 })
 
 describe('a port under a bounded grant', () => {
-  it('leaves out a ChangeSet whose port comes from a page outside the grant', async () => {
+  it('leaves out a ChangeSet whose port comes from a page outside the grant, and an alternate there', async () => {
     const shown = await setUp()
     const two = await shown.entryOf('docs@2', 'guide')
     const away = await shown.writer().moveEntry({ id: two.id, version: two.version, slug: 'lejos' })
@@ -520,12 +520,26 @@ describe('a port under a bounded grant', () => {
       await call('get_changeset', { id: changeset }),
       await call('resolve_item', { id: changeset, item: shown.guide.three, generation: 1 }),
       await call('list_changesets', {}),
+      await call('get_entry', { collection: 'docs', locale: 'en', slug: 'lejos' }),
     ]
 
+    const three = await shown.entryOf('docs@3', 'guide')
+    await shown.writer().moveEntry({ id: three.id, version: three.version, slug: 'lejos3' })
+    const beside = JSON.parse(
+      await call('get_entry', {
+        collection: 'docs',
+        contentVersion: '2.x',
+        locale: 'en',
+        slug: 'guide',
+      }),
+    )
+
+    expect(beside.alternates.map((one: { path: string }) => one.path)).toEqual(['/docs/guide/'])
     expect([ported.conflicts?.length, answers.slice(0, 2)]).toEqual([
       1,
       ['{"outcome":"not_found"}', '{"outcome":"not_found"}'],
     ])
     expect(answers[2]).not.toContain(changeset)
+    expect(answers[3]).toBe('{"outcome":"not_found","alternates":[]}')
   })
 })

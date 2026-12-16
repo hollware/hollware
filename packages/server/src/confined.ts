@@ -256,8 +256,7 @@ const RULES: Rules = {
     await viewed(confinement, site, query.view)
     if (!collectionIn(confinement.bound, query.collection)) return { entries: [], nextCursor: null }
     const { paths } = confinement.bound
-    const page = await store.listEntries(site, { ...query, ...(paths === null ? {} : { paths }) })
-    return { entries: kept(confinement, page.entries), nextCursor: page.nextCursor }
+    return store.listEntries(site, { ...query, ...(paths === null ? {} : { paths }) })
   },
   searchEntries: (store, confinement) => async (site, query) => {
     const { collections, paths } = confinement.bound
@@ -266,15 +265,11 @@ const RULES: Rules = {
         ? query.collections
         : (query.collections ?? collections).filter((name) => collectionIn(confinement.bound, name))
     if (asked?.length === 0) return []
-    const hits = await store.searchEntries(site, {
+    return store.searchEntries(site, {
       ...query,
       ...(asked === undefined ? {} : { collections: asked }),
       ...(paths === null ? {} : { paths }),
     })
-    return kept(
-      confinement,
-      hits.map((hit) => ({ ...hit, entry: hit.entry.entry, hit })),
-    ).map((kept) => kept.hit)
   },
   findSummaries: (store, confinement) => async (site, ids, view) => {
     await viewed(confinement, site, view)
@@ -304,8 +299,17 @@ const RULES: Rules = {
     const found = await store.redirectOf(site, ref)
     return found !== null && (await entryInside(confinement, site, found.entryId)) ? found : null
   },
-  alternatesOf: (store, confinement) => async (site, query) =>
-    (await store.alternatesOf(site, query)).filter((page) => entryWithin(confinement.bound, page)),
+  alternatesOf: (store, confinement) => async (site, query) => {
+    const { page } = query
+    const named =
+      'entryId' in page
+        ? await entryInside(confinement, site, page.entryId)
+        : pathIn(confinement.bound, 'slugPath' in page ? page.slugPath : page.slug)
+    if (!named) return []
+    return (await store.alternatesOf(site, query)).filter((one) =>
+      entryWithin(confinement.bound, one),
+    )
+  },
   menuTargets: (store, confinement) => async (site, query, view) => {
     await viewed(confinement, site, view)
     return (await store.menuTargets(site, query, view)).filter((row) =>

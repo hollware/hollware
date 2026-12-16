@@ -1,4 +1,5 @@
 import {
+  defineCollection,
   HollwareError,
   newId,
   OPERATIONS,
@@ -7,7 +8,7 @@ import {
 } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import type * as z from 'zod'
+import * as z from 'zod'
 
 import { membersOf } from '../src/auth/members.ts'
 import type { Principal } from '../src/auth/types.ts'
@@ -48,8 +49,9 @@ async function bounded(
     readonly paths: readonly string[] | null
   },
   wrap: (store: ContentStore) => ContentStore = (one) => one,
+  more?: Record<string, ReturnType<typeof defineCollection>>,
 ) {
-  const world = await newHelp(label, wrap)
+  const world = await newHelp(label, wrap, undefined, more)
   const site = world.tenant.key
   const agentId = await agentMember(site)
   const grant: GrantRecord = {
@@ -191,10 +193,16 @@ describe('a listing under a bounded grant', () => {
     const world = await bounded('bounds-search', { collections: ['help'], paths: ['guia'] })
     await world.page('guia')
     const dentro = await world.page('faro', 'guia')
-    await world.page('faro-nota', undefined, 'notes')
+    const nota = await world.page('guia', undefined, 'notes')
+    await world.writer.updateDraft({
+      id: nota.id,
+      version: nota.version,
+      markdown: page('Nota', 'El faro de la nota.'),
+    })
     await world.page('faro-fuera')
 
     await world.publishAll('guia', 'faro', 'faro-fuera')
+    await world.writer.publish({ id: nota.id, version: nota.version + 1 })
 
     const found = await world.call('search', { query: 'faro', limit: 5, mode: 'fulltext' })
 
@@ -446,6 +454,84 @@ describe('an entry read twice in one answer of a bounded grant', () => {
     })
 
     expect(answer).toEqual({ code: 'conflict' })
+  })
+})
+
+describe('a link of a bounded grant to a page outside it', () => {
+  it('rebases as if it resolved, with no word of where a page that moved went', async () => {
+    const world = await bounded('bounds-link', { collections: ['help'], paths: ['guia'] })
+    const secret = 'zqxlejosqz'
+    const fuera = await world.page('fuera')
+    await world.writer.updateDraft({
+      id: fuera.id,
+      version: fuera.version,
+      markdown: page('Fuera'),
+    })
+    const guia = await world.writer.createDraft({
+      collection: 'help',
+      locale: 'es',
+      slug: 'guia',
+      markdown: page(
+        'Guía',
+        'Ver [fuera](/ayuda/fuera/) y [quieta](/ayuda/quieta/).\n\n## Pasos\n\nUno.',
+      ),
+    })
+    await world.page('quieta')
+    await world.publishAll('fuera', 'quieta', 'guia')
+    const opened = await world.call('create_changeset', { title: 'Own' })
+    const id = String(Reflect.get(Object(opened['changeset']), 'id'))
+    const read = await world.writer.getEntry({ collection: 'help', locale: 'es', slug: 'guia' })
+    await world.call('update_draft', {
+      id: guia.entry?.id ?? '',
+      version: read.entry?.version ?? 0,
+      markdown: page(
+        'Guía',
+        'Ver [fuera](/ayuda/fuera/) y [quieta](/ayuda/quieta/).\n\n## Pasos\n\nUno y dos.',
+      ),
+      changeset: id,
+    })
+    const live = await world.writer.updateDraft({
+      id: guia.entry?.id ?? '',
+      version: read.entry?.version ?? 0,
+      markdown: page(
+        'Guía viva',
+        'Ver [fuera](/ayuda/fuera/) y [quieta](/ayuda/quieta/).\n\n## Pasos\n\nUno.',
+      ),
+    })
+    await world.writer.publish({ id: guia.entry?.id ?? '', version: live.entry?.version ?? 0 })
+    const there = await world.writer.getEntry({ collection: 'help', locale: 'es', slug: 'fuera' })
+    const moved = await world.writer.moveEntry({
+      id: fuera.id,
+      version: there.entry?.version ?? 0,
+      slug: secret,
+    })
+    await world.writer.publish({ id: fuera.id, version: moved.entry?.version ?? 0 })
+
+    const rebased = await world.call('rebase_changeset', { id })
+
+    expect([rebased['outcome'], JSON.stringify(rebased).includes(secret)]).toEqual([
+      'rebased',
+      false,
+    ])
+  })
+})
+
+describe('a link of a bounded grant to a draft outside it', () => {
+  it('checks as a link to a page that exists, with nothing of its state', async () => {
+    const world = await bounded('bounds-draft-link', { collections: ['help'], paths: ['guia'] })
+    await world.page('borrador')
+    const guia = await world.page('guia')
+    await world.publishAll('guia')
+
+    const checked = await world.call('validate', {
+      id: guia.id,
+      collection: 'help',
+      locale: 'es',
+      slug: 'guia',
+      markdown: page('Guía', 'Ver [borrador](/ayuda/borrador/).'),
+    })
+
+    expect(checked['verdict']).toMatchObject({ ok: true, errors: [], warnings: [] })
   })
 })
 
@@ -769,5 +855,66 @@ describe('a listing under paths that falls back to another locale', () => {
     })
 
     expect(listed.entries.map(({ entry }) => [entry.locale, entry.slug])).toEqual([['es', 'hola']])
+  })
+})
+
+describe('a translation group that reaches outside a bounded grant', () => {
+  const guides = defineCollection({
+    schema: z.looseObject({ title: z.string().min(1), translationGroup: z.string().optional() }),
+    routes: { es: '/guias/:slug/', en: '/en/guides/:slug/' },
+    translations: { groupBy: 'translationGroup' },
+  })
+  const grouped = (title: string, group: string) =>
+    `---\ntitle: ${title}\ntranslationGroup: ${group}\n---\n\nTexto.\n`
+
+  it('names nothing of the entry outside that holds the group or that a translation would come from', async () => {
+    const world = await bounded(
+      'bounds-groups',
+      { collections: ['guides'], paths: ['guia'] },
+      (one) => one,
+      { guides },
+    )
+    const create = (locale: string, slug: string, markdown: string) =>
+      world.writer.createDraft({ collection: 'guides', locale, slug, markdown })
+    await create('es', 'guia', grouped('Guía', 'g'))
+    const holder = await create('en', 'lejos', grouped('Far', 'g'))
+    const source = await create('es', 'otro', grouped('Otro', 'h'))
+
+    const spoken = (name: OperationName, input: unknown) =>
+      world.loose(name, input).then(
+        (output) => output,
+        (error: unknown) => {
+          if (error instanceof HollwareError) {
+            return { code: error.code, message: error.message, fix: error.fix }
+          }
+          throw error
+        },
+      )
+    const answers = [
+      await spoken('create_draft', {
+        collection: 'guides',
+        locale: 'en',
+        slug: 'guia',
+        markdown: grouped('Guide', 'g'),
+      }),
+      await spoken('create_draft', {
+        collection: 'guides',
+        locale: 'en',
+        slug: 'guia',
+        markdown: grouped('Guide', 'h'),
+        translatedFrom: { locale: 'es' },
+      }),
+    ]
+    const told = JSON.stringify(answers)
+
+    expect([
+      Reflect.get(Object(answers[0]), 'outcome'),
+      Reflect.get(Object(answers[1]), 'code'),
+      told.includes(String(holder.entry?.id)),
+      told.includes(String(source.entry?.id)),
+      told.includes(
+        'Another entry of this collection and locale already belongs to this translation group.',
+      ),
+    ]).toEqual(['refused', 'invalid_input', false, false, true])
   })
 })

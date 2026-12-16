@@ -267,11 +267,11 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
 
     expect(bounded).toEqual({
       mcp: [
-        'insufficient_scope',
-        'insufficient_scope',
-        'insufficient_scope',
-        'insufficient_scope',
-        'insufficient_scope',
+        'not_found',
+        'ok',
+        'not_found',
+        'not_found',
+        'not_found',
         'ok',
         'insufficient_scope',
         'insufficient_scope',
@@ -279,8 +279,8 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
       changesets: [false, true],
       grants: false,
       found: 0,
-      editorial: ['error', 'ok'],
-      ops: [403, 403, 403],
+      editorial: ['not_found', 'ok'],
+      ops: [200, 200, 403],
     })
     expect(unbounded).toEqual({
       mcp: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'],
