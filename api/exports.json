@@ -791,6 +791,7 @@
       "CopyProgress": "type",
       "CoveredItem": "type",
       "CreateHollware": "type",
+      "DefinitionBasis": "type",
       "DefinitionChange": "type",
       "DefinitionWrite": "type",
       "DueActivation": "type",
