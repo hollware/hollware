@@ -577,6 +577,11 @@ export function startStub(options: StubOptions): Promise<StubServer> {
                 decidedBy: 'usr_00000000000000000000000002',
                 decidedAt: '2026-12-11T11:00:00.000Z',
               },
+              evidence: {
+                snapshot: `v1.0.${EMPTY_GENERATION}.3.7.${'d'.repeat(64)}`,
+                current: 1,
+                stale: 2,
+              },
             }
       })
       register(listChangesets, (args) => {

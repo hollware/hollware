@@ -57,6 +57,9 @@ const described = (
   hash: string | undefined,
   base: { readonly activationSeq: number } | undefined,
   approval: Approval | null | undefined,
+  evidence:
+    | { readonly snapshot: string; readonly current: number; readonly stale: number }
+    | undefined,
 ) =>
   [
     `${changeset.id}: ${printable(changeset.title)}`,
@@ -73,6 +76,11 @@ const described = (
       : [`  generation: ${changeset.generation} (${hash})`]),
     ...(base === undefined ? [] : [`  base: activation ${base.activationSeq} of the site`]),
     ...(approval === null || approval === undefined ? [] : [approvalLine(approval)]),
+    ...(evidence === undefined
+      ? []
+      : [
+          `  evidence: ${evidence.current} current, ${evidence.stale} stale, snapshot ${evidence.snapshot}`,
+        ]),
   ].join('\n')
 
 export async function changeset(argv: readonly string[], io: Io): Promise<number> {
@@ -125,7 +133,9 @@ export async function changeset(argv: readonly string[], io: Io): Promise<number
       if (answer.changeset === undefined) {
         throw new CliError(`there is no ChangeSet ${printable(target)} in this site.`)
       }
-      io.out(described(answer.changeset, answer.hash, answer.base, answer.approval))
+      io.out(
+        described(answer.changeset, answer.hash, answer.base, answer.approval, answer.evidence),
+      )
       return 0
     }
     if (action === 'abandon') {

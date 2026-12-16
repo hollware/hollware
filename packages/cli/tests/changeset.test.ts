@@ -89,6 +89,7 @@ describe('hollware changeset', () => {
         '  generation: 0 (4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945)',
         '  base: activation 3 of the site',
         '  approval: void (production_moved), decision 1 by usr_00000000000000000000000002 at 2026-12-11T11:00:00.000Z, of generation 0 on activation 2',
+        `  evidence: 1 current, 2 stale, snapshot v1.0.4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945.3.7.${'d'.repeat(64)}`,
       ].join('\n'),
     ])
   })
