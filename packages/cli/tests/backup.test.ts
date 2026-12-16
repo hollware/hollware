@@ -225,7 +225,7 @@ describe('hollware backup', () => {
   it.each([
     ['docs', 'docs@2', 'docs@12345'],
     ['docs', 'docs', 'docs'],
-    ['docs@2', 'docs@2', 'docs@3'],
+    ['notes', 'notes@2', 'notes'],
   ])(
     'writes the versions %s, %s and %s each in its directory, and promises no import',
     async (...names) => {
@@ -253,25 +253,48 @@ describe('hollware backup', () => {
     },
   )
 
-  it('refuses a collection named as a first version, which none is', async () => {
+  it('promises no import of a backup that has no entry to write', async () => {
     const stub = await servingBackup({
       ...BACKUP,
-      entries: [row({ collection: 'docs@1', slug: 'intro', markdown: '# One\n' })],
+      entries: [row({ slug: 'draft', markdown: '# Draft\n' })],
+      assets: [],
     })
 
-    const { code, err } = await runBackup(temp.make(), [
+    const { code, out } = await runBackup(temp.make(), [
       'get',
       '2026-10-18',
       'out',
+      '--published',
       '--url',
       stub.url,
     ])
 
-    expect(code).toBe(1)
-    expect(err[0]).toBe(
-      'hollware backup: the backup names docs@1/en/intro, which is not a path an entry has. Nothing more was written.',
-    )
+    expect(code).toBe(0)
+    expect(out).toEqual([
+      'Wrote 0 entries of the backup of 2026-10-18 to out, with site.json, 1 redirect.',
+    ])
   })
+
+  it.each(['docs@1', `docs@${'9'.repeat(300)}`])(
+    'refuses the collection %s, which is no version',
+    async (collection) => {
+      const stub = await servingBackup({
+        ...BACKUP,
+        entries: [row({ collection, slug: 'intro', markdown: '# One\n' })],
+      })
+
+      const { code, err } = await runBackup(temp.make(), [
+        'get',
+        '2026-10-18',
+        'out',
+        '--url',
+        stub.url,
+      ])
+
+      expect(code).toBe(1)
+      expect(err[0]).toContain('which is not a path an entry has. Nothing more was written.')
+    },
+  )
 
   it('refuses an entry that cannot be a file below the directory', async () => {
     const stub = await servingBackup({

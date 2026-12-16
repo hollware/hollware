@@ -225,6 +225,7 @@ export async function auditStep(
   const state = stateOf(await deps.memory.get(key))
   const found = Object.fromEntries(foundIn(state, audited))
   const count = Math.min(perRun, entries.length)
+  let checked = 0
   for (let step = 0; step < count; step++) {
     const next = entries[(state.offset + step) % entries.length]
     if (next === undefined) continue
@@ -241,11 +242,12 @@ export async function auditStep(
     const verdict = record(
       (await deps.hollware.call('validate', { ...ref, markdown, id }))['verdict'],
     )
+    checked++
     found[where] = { id, problems: problemsOf(verdict), at: options.now }
   }
   const offset = entries.length === 0 ? 0 : (state.offset + count) % entries.length
   await deps.memory.put(key, JSON.stringify({ offset, found }), 30 * 86_400)
-  return { checked: count }
+  return { checked }
 }
 
 /**

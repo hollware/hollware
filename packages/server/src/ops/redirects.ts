@@ -4,7 +4,7 @@ import type { ChangesetEntryView, StoredRedirect } from '../ports.ts'
 import { cursorOf, parseCursor } from './asset-reads.ts'
 import { requireOpen } from './changeset-open.ts'
 import { entryPath } from './event.ts'
-import { hiddenFrom, routesOf } from './resolve.ts'
+import { hiddenFrom, pathnameOf, routesOf } from './resolve.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type RedirectView = z.output<OperationByName<'list_redirects'>['output']>['redirects'][number]
@@ -55,7 +55,7 @@ async function shows(
     const { fromPath, toPath } = redirectView(context, redirect)
     if (fromPath === null || toPath === null) return false
     const { collection, locale, fromSlugPath } = redirect
-    const source = matchRoute(fromPath, routes)
+    const source = matchRoute(pathnameOf(fromPath), routes)
     const own =
       source?.collection === collection &&
       source.locale === locale &&

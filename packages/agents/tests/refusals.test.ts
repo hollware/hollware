@@ -275,6 +275,15 @@ describe('a credential Hollware refuses a read', () => {
     published = false
 
     expect([before, await reported()]).toEqual([true, false])
+    expect(
+      await auditStep(
+        { hollware: reading, memory },
+        {
+          report: { collection: 'reports', locale: 'en' },
+          now: '2026-12-14T00:00:00.000Z',
+        },
+      ),
+    ).toEqual({ checked: 0 })
   })
 
   it('keeps what one credential found out of the report of another that shares its memory', async () => {

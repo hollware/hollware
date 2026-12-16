@@ -35,7 +35,7 @@ async function singletonOf(context: OperationContext, collection: string, locale
   return page.entries[0]
 }
 
-function pathnameOf(path: string): string {
+export function pathnameOf(path: string): string {
   const end = path.search(/[?#]/)
   return end === -1 ? path : path.slice(0, end)
 }

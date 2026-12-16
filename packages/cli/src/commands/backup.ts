@@ -56,7 +56,7 @@ interface BackupAsset {
 
 const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/
 
-const EDITION = /@(?:[2-9]|[1-9]\d+)$/
+const EDITION = /@(?:[2-9]|[1-9]\d{1,14})$/
 
 const listOf = (record: object, key: string): unknown[] => {
   const value: unknown = Reflect.get(record, key)
@@ -264,11 +264,15 @@ export async function backup(argv: readonly string[], io: Io): Promise<number> {
   const versioned = new Set(
     typeof families === 'object' && families !== null ? Object.keys(families) : [],
   )
-  const restores = placed.some((one) => versioned.has(one.collection.replace(EDITION, '')))
-    ? `Its collections have content versions, which "hollware import" does not take back.`
-    : `"hollware import ${printable(directory)}" takes them back.`
+  const restores = placed.some(
+    ({ collection }) => versioned.has(collection) || EDITION.test(collection),
+  )
+    ? ` Its collections have content versions, which "hollware import" does not take back.`
+    : placed.length === 0
+      ? ''
+      : ` "hollware import ${printable(directory)}" takes them back.`
   io.out(
-    `Wrote ${written.length} ${written.length === 1 ? 'entry' : 'entries'} of the backup of ${date} to ${printable(directory)}, with ${parts.join(', ')}. ${restores}`,
+    `Wrote ${written.length} ${written.length === 1 ? 'entry' : 'entries'} of the backup of ${date} to ${printable(directory)}, with ${parts.join(', ')}.${restores}`,
   )
   if (missing.length > 0) {
     io.out(

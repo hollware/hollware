@@ -42,6 +42,10 @@ function singletonSite(key: string): ResolvedSite {
               schema: page,
               routes: { es: '/notas/n-:slug.html', en: '/en/notes/n-:slug.html' },
             }),
+            queried: defineCollection({
+              schema: page,
+              routes: { es: '/consulta/:slug.html?ver=todo', en: '/en/query/:slug.html?view=full' },
+            }),
             bars: defineCollection({
               schema: page,
               routes: { es: '/bar/:slug/', en: '/en/bar/:slug/' },
@@ -145,6 +149,7 @@ describe('a singleton collection', () => {
       ['shelf', 'foo', 'estante'],
       ['tables', 'bar', 'mesa'],
       ['notes', 'uno', 'dos'],
+      ['queried', 'uno', 'dos'],
     ] as const
     for (const [collection, slug, to] of moves) {
       const { id, version } = await world.create(collection, 'es', slug)
@@ -173,6 +178,7 @@ describe('a singleton collection', () => {
     expect(await pathsOf({ ...world.reader, view: 'head' })).toEqual([
       '/ /',
       '/bar/bar/ /mesa/bar/',
+      '/consulta/uno.html?ver=todo /consulta/dos.html?ver=todo',
       '/en/ /ingles/',
       '/foo/foo/ /estante/foo/',
       '/notas/n-uno.html /notas/n-dos.html',

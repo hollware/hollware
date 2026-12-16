@@ -62,11 +62,24 @@ describe('a site path, matched against routes with text around the slug', () => 
     return matched === undefined ? null : `${matched.collection} ${matched.slugPath}`
   }
 
-  it('names the entry by what is between the text, before a route that takes the whole segment', () => {
+  it('names the entry by what is between the text, when no route that takes the whole segment has that slug', () => {
     expect(slugOf('/notes/n-uno.html')).toBe('notes uno')
     expect(slugOf('/notes/uno.html')).toBe('anything uno.html')
     expect(slugOf('/notes/n-lejano')).toBe('anything n-lejano')
     expect(slugOf('/notes/n-.html')).toBe('anything n-.html')
+  })
+
+  it('leaves a slug that starts as the text does to the route that takes the whole segment', () => {
+    const items = compileRoutes({
+      pages: { en: '/items/:slug/' },
+      products: { en: '/items/p:slug/' },
+      sales: { en: '/sales/s:slug/' },
+    })
+
+    expect(matchRoute('/items/p-one/', items)).toMatchObject({ collection: 'pages', slug: 'p-one' })
+    expect(matchRoute('/items/pone/', items)).toMatchObject({ collection: 'pages', slug: 'pone' })
+    expect(matchRoute('/sales/s-one/', items)).toBeUndefined()
+    expect(matchRoute('/sales/sone/', items)).toMatchObject({ collection: 'sales', slug: 'one' })
   })
 
   it('takes a longer name that starts with :slug as literal text', () => {

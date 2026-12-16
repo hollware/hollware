@@ -12,6 +12,8 @@ export interface CompiledRoute {
 
 const SLUG = /:slug(?![A-Za-z0-9_])/
 
+const WELL_FORMED = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
 function segmentsOf(path: string): string[] {
   const segments = path.slice(1).split('/')
   if (segments[segments.length - 1] === '') segments.pop()
@@ -46,11 +48,16 @@ export function compileRoutes(
       })
     }
   }
-  return [...fixed, ...compiled.sort((a, b) => b.slugAt - a.slugAt || aroundOf(b) - aroundOf(a))]
+  compiled.sort((a, b) => b.slugAt - a.slugAt)
+  return [
+    ...fixed,
+    ...compiled.filter(takesWholeSegment),
+    ...compiled.filter((route) => !takesWholeSegment(route)),
+  ]
 }
 
-function aroundOf(route: CompiledRoute): number {
-  return (route.segments[route.slugAt] ?? '').length
+function takesWholeSegment(route: CompiledRoute): boolean {
+  return route.segments[route.slugAt] === ':slug'
 }
 
 function isFixedAt(path: readonly string[], route: CompiledRoute): boolean {
@@ -104,6 +111,7 @@ export function matchRoute(
     })
   | undefined {
   const segments = segmentsOf(path)
+  let malformed: ReturnType<typeof matchRoute>
   for (const route of routes) {
     if (route.slugAt === -1) {
       if (!isFixedAt(segments, route)) continue
@@ -118,7 +126,7 @@ export function matchRoute(
     for (let depth = 1; depth <= route.maxDepth; depth++) {
       const slugs = slugsAt(segments, route, depth)
       if (slugs === undefined) continue
-      return {
+      const target = {
         collection: route.collection,
         locale: route.locale,
         slug: slugs[slugs.length - 1] ?? '',
@@ -126,9 +134,11 @@ export function matchRoute(
         nested: route.maxDepth > 1,
         ...(route.alternate === true ? { alternate: true as const } : {}),
       }
+      if (slugs.every((slug) => WELL_FORMED.test(slug))) return target
+      if (takesWholeSegment(route)) malformed ??= target
     }
   }
-  return undefined
+  return malformed
 }
 
 export interface Classification {
