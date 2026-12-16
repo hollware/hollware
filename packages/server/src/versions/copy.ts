@@ -167,6 +167,14 @@ const COPY_ENTRIES = [
   FROM copied AS c JOIN p JOIN revision_sections AS x
     ON x.revision_id = c.source_rev AND x.site_id = c.site_id`,
   `${WITHIN}
+  INSERT INTO revision_blocks (id, site_id, revision_id, position, block_id, name, parent_block_id,
+    slot, hash, line, path, created_at, updated_at)
+  SELECT 'rbk_' || upper(hex(randomblob(13))), k.site_id, c.target_rev, k.position, k.block_id,
+    k.name, k.parent_block_id, k.slot, k.hash, k.line, k.path, p.at, p.at
+  FROM copied AS c JOIN p JOIN revision_blocks AS k
+    ON k.revision_id = c.source_rev AND k.site_id = c.site_id
+  ORDER BY c.target_rev, k.position`,
+  `${WITHIN}
   UPDATE entries SET parent_id = m.parent
   FROM (SELECT c.target_id AS id, tp.id AS parent FROM copied AS c JOIN p
       JOIN entries AS sp ON sp.id = c.parent_id AND sp.site_id = c.site_id

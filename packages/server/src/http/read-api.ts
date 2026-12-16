@@ -336,6 +336,7 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
         ...(c.req.query('references') === 'true' ? { references: true } : {}),
         ...(c.req.query('outline') === 'true' ? { outline: true } : {}),
         ...(c.req.query('layout') === 'true' ? { layout: true } : {}),
+        ...(c.req.query('blocks') === 'true' ? { blocks: true } : {}),
         ...(fields === undefined ? {} : { fields: fields.split(',') }),
         ...(sections === undefined ? {} : { sections: sections.split(',') }),
       }
@@ -616,6 +617,7 @@ export function openApiDocument(): object {
             param('sections', 'query', false),
             param('outline', 'query', false),
             param('layout', 'query', false),
+            param('blocks', 'query', false),
             param('fallback', 'query', false),
             ...session,
           ],

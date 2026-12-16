@@ -96,7 +96,6 @@ function slotFindings(
   return findings
 }
 
-/** What is wrong with where the blocks of a body stand: the body, the slots and the counts. */
 export function placementFindings(
   components: Components,
   markdown: ProcessedMarkdown,

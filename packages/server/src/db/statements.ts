@@ -3,8 +3,9 @@ import type { AcknowledgedWarning, Verdict } from '@hollware/core'
 import { and, eq, getTableColumns, sql, type SQL } from 'drizzle-orm'
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
 
-import type { Actor, NewRevision, StoredSection } from '../ports.ts'
+import type { Actor, NewRevision, StoredBlock, StoredSection } from '../ports.ts'
 import { chunk, rowsPerStatement } from './chunks.ts'
+import { revisionBlocks } from './blocks-schema.ts'
 import type { Db } from './d1.ts'
 import {
   entries,
@@ -159,6 +160,35 @@ export function insertSections(
           eq(revisions.id, input.revisionId),
           eq(revisions.siteId, input.site),
         )})`,
+      )
+  })
+}
+
+export function insertBlocks(
+  db: Db,
+  input: {
+    site: string
+    revisionId: string
+    blocks: readonly StoredBlock[] | undefined
+    now: string
+  },
+) {
+  const perStatement = rowsPerStatement(6, 9)
+  return chunk(
+    (input.blocks ?? []).map((block, position) => ({ block, position })),
+    perStatement,
+  ).map((rows) => {
+    const values = rows.map(
+      ({ block, position }) =>
+        sql`(${newId('rbk')}, ${position}, ${block.id}, ${block.name}, ${block.parent}, ${block.slot}, ${block.hash}, ${block.line}, ${JSON.stringify(block.path)})`,
+    )
+    return db
+      .insert(revisionBlocks)
+      .select(
+        sql`with "b" ("id", "position", "block_id", "name", "parent_block_id", "slot", "hash", "line", "path") as (values ${sql.join(values, sql`, `)}) select "b"."id", ${input.site}, ${input.revisionId}, "b"."position", "b"."block_id", "b"."name", "b"."parent_block_id", "b"."slot", "b"."hash", "b"."line", "b"."path", ${input.now}, ${input.now} from "b" where exists (select 1 from ${revisions} where ${and(
+          eq(revisions.id, input.revisionId),
+          eq(revisions.siteId, input.site),
+        )}) order by "b"."position"`,
       )
   })
 }

@@ -19,7 +19,14 @@ import {
   type Verdict,
   type Violation,
 } from '@hollware/core'
-import type { Actor, AssetRow, NewRevision, StoredSection, TranslationSource } from '../ports.ts'
+import type {
+  Actor,
+  AssetRow,
+  NewRevision,
+  StoredBlock,
+  StoredSection,
+  TranslationSource,
+} from '../ports.ts'
 import type { OperationContext } from './types.ts'
 
 function optionsFor(site: ResolvedSite, collection: ResolvedCollection): ProcessMarkdownOptions {
@@ -189,6 +196,7 @@ export async function revisionOf(input: {
   readonly verdict: Verdict
   readonly actor: Actor
   readonly sections: readonly StoredSection[]
+  readonly blocks?: readonly StoredBlock[]
   readonly translatedFrom: TranslationSource | null
 }): Promise<NewRevision> {
   const { processed } = input
@@ -206,6 +214,24 @@ export async function revisionOf(input: {
     schemaVersion: await collectionSchemaVersion(input.collection),
     fieldHashes: await fieldHashes(processed.frontmatter),
     sections: input.sections,
+    ...(input.blocks === undefined || input.blocks.length === 0 ? {} : { blocks: input.blocks }),
     translatedFrom: input.translatedFrom,
   }
+}
+
+export function isTyped(collection: ResolvedCollection): boolean {
+  for (const component of collection.components.values()) {
+    if (component.block !== undefined) return true
+  }
+  return false
+}
+
+export async function typedBlocks(
+  context: Pick<OperationContext, 'site' | 'store'>,
+  input: Parameters<typeof import('./blocks.ts').blocksFor>[1],
+): Promise<readonly StoredBlock[]> {
+  if (!isTyped(input.collection)) return []
+  const blocked = await (await import('./blocks.ts')).blocksFor(context, input)
+  if (blocked.ok) return blocked.blocks
+  throw new Error(`The blocks of a revision did not match: ${JSON.stringify(blocked.problems)}`)
 }

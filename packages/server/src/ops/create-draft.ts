@@ -3,7 +3,7 @@ import { actorOf } from './actor.ts'
 import { entrySummary, refusalVerdict, verdictView, violationOf } from './answers.ts'
 import { requireCollection, requireLocale } from './collections.ts'
 import { refuseVersionSlug } from './versions.ts'
-import { formatFor, judge, revisionOf, translationGroupOf } from './draft.ts'
+import { formatFor, judge, revisionOf, translationGroupOf, typedBlocks } from './draft.ts'
 import { notOpen } from './changeset-open.ts'
 import { unexpectedAnswer } from './errors.ts'
 import { sectionsFor } from './sections.ts'
@@ -63,6 +63,12 @@ export const createDraft: OperationHandler<'create_draft'> = async (input, conte
     verdict,
     actor,
     sections: sectioned.sections,
+    blocks: await typedBlocks(context, {
+      collection,
+      processed: processed.value,
+      entryId: null,
+      sources: [],
+    }),
     translatedFrom,
   })
   if (input.changeset !== undefined) {

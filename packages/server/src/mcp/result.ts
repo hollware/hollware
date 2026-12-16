@@ -160,6 +160,12 @@ const OUTPUT_TOO_LARGE_FIX = {
     'Too many entries name the recipe for one answer: name another recipe in some first.',
   get_recipe: 'The recipe does not fit in one answer: keep fewer nodes.',
   set_layout: 'Too many problems for one answer: fix the first ones and set the layout again.',
+  set_block_type:
+    'Too many problems or entries for one answer: fix the first problems, or migrate the first entries, and set the block type again.',
+  delete_block_type:
+    'Too many entries hold its blocks for one answer: take the block out of some first.',
+  get_block_type: 'The block type does not fit in one answer: keep a smaller schema.',
+  migrate_blocks: 'Too many conflicts for one answer: migrate fewer entries at a time.',
   list_asset_usages:
     'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   get_menu: 'The menu does not fit in one answer: read it in another locale, or keep fewer items.',

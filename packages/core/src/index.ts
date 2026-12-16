@@ -488,6 +488,7 @@ export {
   storedBlockType,
   type BlockMigration,
   type BlockSlot,
+  type EntryBlock,
   type StoredBlockType,
 } from './blocks/stored.ts'
 export { blockInstances, type BlockInstance } from './blocks/instances.ts'

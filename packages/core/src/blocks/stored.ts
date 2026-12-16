@@ -140,3 +140,12 @@ export function migratedProps(
   for (const key of migration.drop) delete next[key]
   return next
 }
+
+export interface EntryBlock {
+  readonly id: string
+  readonly name: string
+  readonly parent: string | null
+  readonly slot: string | null
+  readonly path: readonly number[]
+  readonly hash: string
+}

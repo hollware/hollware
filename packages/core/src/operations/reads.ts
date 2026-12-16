@@ -332,6 +332,12 @@ export const getEntry = defineOperation({
       .describe(
         'Also answer layout: the recipe of the entry, as set_layout selects it, each node with what it binds; a slot names the nodes of the document it shows. null when its collection has no layout.',
       ),
+    blocks: z
+      .boolean()
+      .optional()
+      .describe(
+        'Also answer blocks: each block of the body, in order, with the id Hollware keeps for it across revisions, its type, the block and slot it is in, and the path of its node in the document.',
+      ),
     fallback: z
       .boolean()
       .optional()
@@ -386,6 +392,24 @@ export const getEntry = defineOperation({
       .describe(
         'When references was asked for: for each field of a reference rule, the published entries it names; one that is not published is left out.',
       ),
+    blocks: z
+      .array(
+        z.object({
+          id: z.string().describe('Its id, kept while it stays the same block.'),
+          name: z.string().describe('Its block type.'),
+          parent: z.string().nullable().describe('The id of the block it is in; null in the body.'),
+          slot: z
+            .string()
+            .nullable()
+            .describe('The slot of that block, default outside any #slot; null in the body.'),
+          path: z
+            .array(z.number().int())
+            .describe('The indexes that lead to its node from the nodes of the document.'),
+          hash: z.string().describe('The SHA-256 of its type, props and content.'),
+        }),
+      )
+      .optional()
+      .describe('When blocks was asked for: the blocks of the body, in order.'),
     layout: entryLayout
       .optional()
       .describe(

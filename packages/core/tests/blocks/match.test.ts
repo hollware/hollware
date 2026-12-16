@@ -140,6 +140,26 @@ describe('matchBlocks', () => {
     })
   })
 
+  it('takes the two sides of a merge as one prior, so a block keeps its id whichever side it comes from', () => {
+    const result = matchBlocks(
+      [
+        prior('blk_a', 'ours'),
+        prior('blk_b', 'h2'),
+        prior('blk_a', 'theirs'),
+        prior('blk_c', 'h3'),
+      ],
+      [next('theirs'), next('h2'), next('h3')],
+      { seed: SEED },
+    )
+    expect(result).toStrictEqual({
+      ok: true,
+      ids: ['blk_a', 'blk_b', 'blk_c'],
+      kept: ['blk_a', 'blk_b', 'blk_c'],
+      created: [],
+      deleted: [],
+    })
+  })
+
   it('makes the same new ids from the same seed, and none an id already used', () => {
     const taken = blockId(SEED, '0')
     const result = matchBlocks([prior(taken, 'h1')], [next('h2'), next('h3')], { seed: SEED })

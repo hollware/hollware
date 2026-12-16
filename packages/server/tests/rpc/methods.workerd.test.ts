@@ -239,7 +239,7 @@ describe('the options of a call', () => {
       method: 'getEntry',
       unknown: 'format',
       allowed:
-        'contentVersion, formats, related, references, fields, sections, outline, layout, fallback',
+        'contentVersion, formats, related, references, fields, sections, outline, layout, blocks, fallback',
       call: (rpc: HollwareRpc) =>
         rpc.getEntry(SITE_KEY, 'blog', 'hello-world', 'en', JSON.parse('{"format":["html"]}')),
     },

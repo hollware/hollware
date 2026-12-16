@@ -137,6 +137,18 @@ export async function entryAnswer(
         : units?.sections
   const schemaVersion = units?.schemaVersion ?? stamp?.schemaVersion ?? null
   const entryImages = summaryImages(context, summary.frontmatter, images, entry.locale)
+  const blocks = input.blocks
+    ? (await context.store.blocksOf(context.site.key, revision.id)).map(
+        ({ id, name, parent, slot, path, hash }) => ({
+          id,
+          name,
+          parent,
+          slot,
+          path: [...path],
+          hash,
+        }),
+      )
+    : undefined
   const layout = input.layout
     ? await (
         await import('./layout-read.ts')
@@ -207,6 +219,7 @@ export async function entryAnswer(
     ...(related === undefined ? {} : { related }),
     ...(references === undefined ? {} : { references }),
     ...(layout === undefined ? {} : { layout }),
+    ...(blocks === undefined ? {} : { blocks }),
   }
 }
 

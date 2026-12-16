@@ -25,12 +25,14 @@ const WRITER_TOOLS = [
   'content_stats',
   'create_changeset',
   'create_draft',
+  'delete_block_type',
   'delete_entry',
   'delete_menu',
   'delete_recipe',
   'delete_section',
   'describe_site',
   'get_asset',
+  'get_block_type',
   'get_changeset',
   'get_entry',
   'get_menu',
@@ -53,6 +55,7 @@ const WRITER_TOOLS = [
   'list_releases',
   'list_reviews',
   'list_revisions',
+  'migrate_blocks',
   'move_entry',
   'move_section',
   'port_change',
@@ -68,6 +71,7 @@ const WRITER_TOOLS = [
   'restore_revision',
   'revoke_grant',
   'search',
+  'set_block_type',
   'set_layout',
   'set_menu',
   'set_recipe',
@@ -141,6 +145,7 @@ const TOOLS = [
   },
   { name: 'create_draft', title: 'Create a draft', annotations: CHANGE },
   { name: 'create_site', title: 'Create a site', annotations: CHANGE },
+  { name: 'delete_block_type', title: 'Delete a block type', annotations: DESTROY },
   {
     name: 'delete_content_version',
     title: 'Delete a version of the content',
@@ -164,6 +169,7 @@ const TOOLS = [
   },
   { name: 'get_analytics', title: 'Read the analytics connection', annotations: READ },
   { name: 'get_asset', title: 'Get an image', annotations: READ },
+  { name: 'get_block_type', title: 'Get a block type', annotations: READ },
   { name: 'get_changeset', title: 'Read a ChangeSet', annotations: READ },
   { name: 'get_entry', title: 'Get an entry', annotations: READ },
   { name: 'get_menu', title: 'Get a menu', annotations: READ },
@@ -188,6 +194,7 @@ const TOOLS = [
   { name: 'list_reviews', title: 'List the reviews', annotations: READ },
   { name: 'list_revisions', title: 'List the revisions of an entry', annotations: READ },
   { name: 'make_webhook_secret', title: 'Make the secret of a webhook', annotations: CHANGE },
+  { name: 'migrate_blocks', title: 'Propose a block migration', annotations: CHANGE },
   { name: 'move_entry', title: 'Move an entry', annotations: CHANGE },
   { name: 'move_section', title: 'Move a section', annotations: CHANGE },
   { name: 'port_change', title: 'Port a change to other versions', annotations: CHANGE },
@@ -213,6 +220,7 @@ const TOOLS = [
   { name: 'rollback_release', title: 'Roll back to a release', annotations: CHANGE },
   { name: 'schedule_unpublish', title: 'Unpublish an entry at a time', annotations: DESTROY },
   { name: 'search', title: 'Search entries', annotations: READ },
+  { name: 'set_block_type', title: 'Set a block type', annotations: CHANGE },
   { name: 'set_collection', title: 'Add, change or remove a collection', annotations: DESTROY },
   {
     name: 'set_content_version_alias',
@@ -291,6 +299,10 @@ const OUTCOMES: Record<string, string[]> = {
   delete_recipe: ['recorded', 'not_found', 'conflict', 'blocked'],
   get_recipe: ['ok', 'not_found'],
   set_layout: ['recorded', 'unchanged', 'invalid', 'conflict'],
+  set_block_type: ['recorded', 'unchanged', 'invalid', 'conflict', 'blocked'],
+  delete_block_type: ['recorded', 'not_found', 'conflict', 'blocked'],
+  get_block_type: ['ok', 'not_found'],
+  migrate_blocks: ['migrated', 'conflicts', 'not_open'],
   get_analytics: ['connected', 'not_connected'],
   create_draft: ['saved', 'refused', 'in_trash'],
   create_site: ['created', 'taken', 'invalid'],
@@ -542,7 +554,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(84)
+      expect(whole).toHaveLength(88)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -597,9 +609,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(168)
+    expect(converters).toHaveLength(176)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 168 }, () => 1),
+      Array.from({ length: 176 }, () => 1),
     )
   })
 })
@@ -623,6 +635,7 @@ describe('the tool table', () => {
       'create_content_version',
       'create_draft',
       'create_site',
+      'delete_block_type',
       'delete_content_version',
       'delete_entry',
       'delete_menu',
@@ -634,6 +647,7 @@ describe('the tool table', () => {
       'enable_content_versions',
       'get_analytics',
       'get_asset',
+      'get_block_type',
       'get_changeset',
       'get_entry',
       'get_menu',
@@ -658,6 +672,7 @@ describe('the tool table', () => {
       'list_reviews',
       'list_revisions',
       'make_webhook_secret',
+      'migrate_blocks',
       'move_entry',
       'move_section',
       'port_change',
@@ -679,6 +694,7 @@ describe('the tool table', () => {
       'rollback_release',
       'schedule_unpublish',
       'search',
+      'set_block_type',
       'set_collection',
       'set_content_version_alias',
       'set_layout',

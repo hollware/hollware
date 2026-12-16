@@ -1106,6 +1106,13 @@
               "site": {
                 "additionalProperties": false,
                 "properties": {
+                  "blocks": {
+                    "description": "The names of its block types, which get_block_type reads.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "collections": {
                     "items": {
                       "additionalProperties": false,
@@ -1607,6 +1614,9 @@
                       "additionalProperties": false,
                       "description": "Get an entry: get_entry.",
                       "properties": {
+                        "blocks": {
+                          "type": "boolean"
+                        },
                         "changeset": {
                           "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                           "type": "string"
@@ -6079,6 +6089,15 @@
                 },
                 "type": "object"
               },
+              "blocks": {
+                "additionalProperties": {},
+                "description": "The block types of the site, by name: set_block_type and delete_block_type change them in a ChangeSet.",
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "collections": {
                 "additionalProperties": {
                   "additionalProperties": false,
@@ -6718,6 +6737,192 @@
       },
       "scopes": ["site:owner"],
       "title": "Create a site"
+    },
+    {
+      "effect": "destructive",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of a block type, as its component is written in the body: pricing-card.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision of the block type you read with get_block_type; 0 for a new one.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": ["changeset", "name", "revision"],
+        "type": "object"
+      },
+      "name": "delete_block_type",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "affected": {
+            "additionalProperties": false,
+            "description": "With recorded or blocked: the published entries the change breaks and the drafts that hold the blocks. A ChangeSet is put live only once each broken entry has its migration in it. blocked: more than 100 entries break, and nothing is recorded.",
+            "properties": {
+              "entries": {
+                "description": "The entries whose blocks the change breaks, up to 100: migrate_blocks proposes the migration of what each publishes, in the ChangeSet.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "draft": {
+                      "description": "true when a draft newer than what it publishes waits.",
+                      "type": "boolean"
+                    },
+                    "entry": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "pending": {
+                      "description": "The other open ChangeSets that change it.",
+                      "items": {
+                        "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                        "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "revision": {
+                      "description": "The revision it publishes with the blocks, to give migrate_blocks; null if none.",
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["entry", "collection", "revision", "draft", "pending"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "incompatible": {
+                "description": "The entries whose draft or revision in another ChangeSet holds the blocks: nothing rewrites them, their authors do.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "draft": {
+                      "description": "true when a draft newer than what it publishes waits.",
+                      "type": "boolean"
+                    },
+                    "entry": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "pending": {
+                      "description": "The other open ChangeSets that change it.",
+                      "items": {
+                        "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                        "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "revision": {
+                      "description": "The revision it publishes with the blocks, to give migrate_blocks; null if none.",
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["entry", "collection", "revision", "draft", "pending"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "more": {
+                "description": "true when more entries than these hold the blocks.",
+                "type": "boolean"
+              }
+            },
+            "required": ["entries", "incompatible", "more"],
+            "type": "object"
+          },
+          "currentRevision": {
+            "description": "With conflict: the revision to read.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": ["recorded", "not_found", "conflict", "blocked"],
+            "type": "string"
+          },
+          "problems": {
+            "description": "With invalid: every problem, with its fix.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "fix": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "path": {
+                  "description": "Where, from the root: sites.<key>.collections.<name>.schema.",
+                  "type": "string"
+                }
+              },
+              "required": ["path", "message", "fix"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the ChangeSet holds now.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["layouts:manage"],
+      "title": "Delete a block type"
     },
     {
       "effect": "destructive",
@@ -8101,6 +8306,13 @@
           "site": {
             "additionalProperties": false,
             "properties": {
+              "blocks": {
+                "description": "The names of its block types, which get_block_type reads.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "collections": {
                 "items": {
                   "additionalProperties": false,
@@ -8975,6 +9187,232 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "changeset": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of a block type, as its component is written in the body: pricing-card.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          }
+        },
+        "required": ["name"],
+        "type": "object"
+      },
+      "name": "get_block_type",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "affected": {
+            "additionalProperties": false,
+            "description": "What holds blocks of the types the ChangeSet changes.",
+            "properties": {
+              "entries": {
+                "description": "The entries whose blocks the change breaks, up to 100: migrate_blocks proposes the migration of what each publishes, in the ChangeSet.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "draft": {
+                      "description": "true when a draft newer than what it publishes waits.",
+                      "type": "boolean"
+                    },
+                    "entry": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "pending": {
+                      "description": "The other open ChangeSets that change it.",
+                      "items": {
+                        "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                        "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "revision": {
+                      "description": "The revision it publishes with the blocks, to give migrate_blocks; null if none.",
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["entry", "collection", "revision", "draft", "pending"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "incompatible": {
+                "description": "The entries whose draft or revision in another ChangeSet holds the blocks: nothing rewrites them, their authors do.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "draft": {
+                      "description": "true when a draft newer than what it publishes waits.",
+                      "type": "boolean"
+                    },
+                    "entry": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "pending": {
+                      "description": "The other open ChangeSets that change it.",
+                      "items": {
+                        "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                        "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "revision": {
+                      "description": "The revision it publishes with the blocks, to give migrate_blocks; null if none.",
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["entry", "collection", "revision", "draft", "pending"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "more": {
+                "description": "true when more entries than these hold the blocks.",
+                "type": "boolean"
+              }
+            },
+            "required": ["entries", "incompatible", "more"],
+            "type": "object"
+          },
+          "blockType": {
+            "additionalProperties": false,
+            "properties": {
+              "allowedIn": {
+                "additionalProperties": false,
+                "description": "Where the block may go.",
+                "properties": {
+                  "collections": {
+                    "description": "The collections whose bodies may hold it.",
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "topLevel": {
+                    "description": "Whether it may stand in the body itself, outside the slot of another block.",
+                    "type": "boolean"
+                  }
+                },
+                "required": ["collections", "topLevel"],
+                "type": "object"
+              },
+              "description": {
+                "type": "string"
+              },
+              "label": {
+                "additionalProperties": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "description": "The label in each locale: { \"en\": \"Pricing card\" }.",
+                "propertyNames": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "props": {
+                "additionalProperties": {},
+                "description": "The JSON Schema, draft 2020-12, of its props: { \"type\": \"object\", \"properties\": { \"plan\": { \"type\": \"string\" } }, \"additionalProperties\": false }.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "revision": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "slots": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "blocks": {
+                      "anyOf": [
+                        {
+                          "const": "*",
+                          "type": "string"
+                        },
+                        {
+                          "items": {
+                            "description": "The name of a block type, as its component is written in the body: pricing-card.",
+                            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array"
+                        }
+                      ],
+                      "default": [],
+                      "description": "The block types the slot may hold: \"*\" for any, [] for none."
+                    },
+                    "markdown": {
+                      "default": true,
+                      "description": "Whether the slot may hold Markdown.",
+                      "type": "boolean"
+                    },
+                    "max": {
+                      "maximum": 500,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "min": {
+                      "maximum": 500,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["blocks", "markdown"],
+                  "type": "object"
+                },
+                "propertyNames": {
+                  "description": "A slot of the block: default for its content outside any #slot, or the name of one.",
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            },
+            "required": ["revision", "label", "props", "slots", "allowedIn"],
+            "type": "object"
+          },
+          "outcome": {
+            "enum": ["ok", "not_found"],
+            "type": "string"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "Get a block type"
+    },
+    {
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
           "conflicts": {
             "default": false,
             "description": "Also the conflicts of each stale entry of the page: what rebase_changeset would find with what the site publishes now.",
@@ -9119,6 +9557,54 @@
             },
             "required": ["releaseId", "activationSeq"],
             "type": "object"
+          },
+          "blocks": {
+            "description": "With ok: the block types it changes.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "change": {
+                  "enum": ["created", "changed", "deleted"],
+                  "type": "string"
+                },
+                "liveRevision": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The revision live; null if none."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "revision": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The revision it holds; null deleted."
+                },
+                "stale": {
+                  "description": "true when the live one moved since: set it again.",
+                  "type": "boolean"
+                }
+              },
+              "required": ["name", "change", "revision", "liveRevision", "stale"],
+              "type": "object"
+            },
+            "type": "array"
           },
           "changeset": {
             "additionalProperties": false,
@@ -10399,6 +10885,10 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "blocks": {
+            "description": "Also answer blocks: each block of the body, in order, with the id Hollware keeps for it across revisions, its type, the block and slot it is in, and the path of its node in the document.",
+            "type": "boolean"
+          },
           "changeset": {
             "description": "Read the entry as an open ChangeSet has it: its revision there and its version there, or an entry born in it. Without it, the site as it is.",
             "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -10534,6 +11024,46 @@
                 }
               },
               "required": ["slug", "title", "path"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "blocks": {
+            "description": "When blocks was asked for: the blocks of the body, in order.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "hash": {
+                  "description": "The SHA-256 of its type, props and content.",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Its id, kept while it stays the same block.",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Its block type.",
+                  "type": "string"
+                },
+                "parent": {
+                  "description": "The id of the block it is in; null in the body.",
+                  "type": ["string", "null"]
+                },
+                "path": {
+                  "description": "The indexes that lead to its node from the nodes of the document.",
+                  "items": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "slot": {
+                  "description": "The slot of that block, default outside any #slot; null in the body.",
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["id", "name", "parent", "slot", "path", "hash"],
               "type": "object"
             },
             "type": "array"
@@ -13197,6 +13727,15 @@
                   }
                 },
                 "required": ["enabled", "retentionDays"],
+                "type": "object"
+              },
+              "blocks": {
+                "additionalProperties": {},
+                "description": "The block types of the site, by name: set_block_type and delete_block_type change them in a ChangeSet.",
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
                 "type": "object"
               },
               "collections": {
@@ -16875,6 +17414,179 @@
       },
       "scopes": ["webhooks:manage"],
       "title": "Make the secret of a webhook"
+    },
+    {
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "revision": {
+                  "description": "The revision it publishes, as affected named it.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": ["id", "revision"],
+              "type": "object"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "migration": {
+            "additionalProperties": false,
+            "description": "How each instance of the block changes: rename, then defaults, then drop.",
+            "properties": {
+              "defaults": {
+                "additionalProperties": {},
+                "default": {},
+                "description": "Values for props an instance lacks: { \"currency\": \"EUR\" }.",
+                "propertyNames": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "drop": {
+                "default": [],
+                "description": "Props to take out.",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "rename": {
+                "additionalProperties": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "default": {},
+                "description": "Props to rename, old name to new: { \"cost\": \"price\" }.",
+                "propertyNames": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          },
+          "name": {
+            "description": "The name of a block type, as its component is written in the body: pricing-card.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          }
+        },
+        "required": ["changeset", "name", "migration", "entries"],
+        "type": "object"
+      },
+      "name": "migrate_blocks",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "conflicts": {
+            "description": "With conflicts: why each entry cannot be migrated. drifted: it publishes another revision now; draft: a newer draft waits; pending: another ChangeSet changes it; in_changeset: this ChangeSet holds it already; unchanged: it holds no block the migration changes; invalid: once migrated it still fails its contracts.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "problems": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "fix": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "description": "Where, from the root: sites.<key>.collections.<name>.schema.",
+                        "type": "string"
+                      }
+                    },
+                    "required": ["path", "message", "fix"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "reason": {
+                  "enum": ["drifted", "draft", "pending", "in_changeset", "unchanged", "invalid"],
+                  "type": "string"
+                }
+              },
+              "required": ["entry", "reason"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "migrated": {
+            "description": "With migrated: the entries now in it.",
+            "items": {
+              "description": "The id of an entry (ent_…), as the other operations return it.",
+              "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "enum": ["migrated", "conflicts", "not_open"],
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["entries:write", "layouts:manage"],
+      "title": "Propose a block migration"
     },
     {
       "effect": "edit",
@@ -24048,6 +24760,287 @@
       "title": "Search entries"
     },
     {
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "allowedIn": {
+            "additionalProperties": false,
+            "description": "Where the block may go.",
+            "properties": {
+              "collections": {
+                "description": "The collections whose bodies may hold it.",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "topLevel": {
+                "description": "Whether it may stand in the body itself, outside the slot of another block.",
+                "type": "boolean"
+              }
+            },
+            "required": ["collections", "topLevel"],
+            "type": "object"
+          },
+          "changeset": {
+            "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+            "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "label": {
+            "additionalProperties": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "description": "The label in each locale: { \"en\": \"Pricing card\" }.",
+            "propertyNames": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "name": {
+            "description": "The name of a block type, as its component is written in the body: pricing-card.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "props": {
+            "additionalProperties": {},
+            "description": "The JSON Schema, draft 2020-12, of its props: { \"type\": \"object\", \"properties\": { \"plan\": { \"type\": \"string\" } }, \"additionalProperties\": false }.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision of the block type you read with get_block_type; 0 for a new one.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "slots": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "blocks": {
+                  "anyOf": [
+                    {
+                      "const": "*",
+                      "type": "string"
+                    },
+                    {
+                      "items": {
+                        "description": "The name of a block type, as its component is written in the body: pricing-card.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
+                      "maxItems": 100,
+                      "type": "array"
+                    }
+                  ],
+                  "default": [],
+                  "description": "The block types the slot may hold: \"*\" for any, [] for none."
+                },
+                "markdown": {
+                  "default": true,
+                  "description": "Whether the slot may hold Markdown.",
+                  "type": "boolean"
+                },
+                "max": {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "min": {
+                  "maximum": 500,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "propertyNames": {
+              "description": "A slot of the block: default for its content outside any #slot, or the name of one.",
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": ["changeset", "name", "revision", "props", "allowedIn"],
+        "type": "object"
+      },
+      "name": "set_block_type",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "affected": {
+            "additionalProperties": false,
+            "description": "With recorded or blocked: the published entries the change breaks and the drafts that hold the blocks. A ChangeSet is put live only once each broken entry has its migration in it. blocked: more than 100 entries break, and nothing is recorded.",
+            "properties": {
+              "entries": {
+                "description": "The entries whose blocks the change breaks, up to 100: migrate_blocks proposes the migration of what each publishes, in the ChangeSet.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "draft": {
+                      "description": "true when a draft newer than what it publishes waits.",
+                      "type": "boolean"
+                    },
+                    "entry": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "pending": {
+                      "description": "The other open ChangeSets that change it.",
+                      "items": {
+                        "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                        "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "revision": {
+                      "description": "The revision it publishes with the blocks, to give migrate_blocks; null if none.",
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["entry", "collection", "revision", "draft", "pending"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "incompatible": {
+                "description": "The entries whose draft or revision in another ChangeSet holds the blocks: nothing rewrites them, their authors do.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "draft": {
+                      "description": "true when a draft newer than what it publishes waits.",
+                      "type": "boolean"
+                    },
+                    "entry": {
+                      "description": "The id of an entry (ent_…), as the other operations return it.",
+                      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "pending": {
+                      "description": "The other open ChangeSets that change it.",
+                      "items": {
+                        "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
+                        "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "revision": {
+                      "description": "The revision it publishes with the blocks, to give migrate_blocks; null if none.",
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["entry", "collection", "revision", "draft", "pending"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "more": {
+                "description": "true when more entries than these hold the blocks.",
+                "type": "boolean"
+              }
+            },
+            "required": ["entries", "incompatible", "more"],
+            "type": "object"
+          },
+          "currentRevision": {
+            "description": "With conflict: the revision to read.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": ["recorded", "unchanged", "invalid", "conflict", "blocked"],
+            "type": "string"
+          },
+          "problems": {
+            "description": "With invalid: every problem, with its fix.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "fix": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "path": {
+                  "description": "Where, from the root: sites.<key>.collections.<name>.schema.",
+                  "type": "string"
+                }
+              },
+              "required": ["path", "message", "fix"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the ChangeSet holds now.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["layouts:manage"],
+      "title": "Set a block type"
+    },
+    {
       "effect": "destructive",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -28032,6 +29025,15 @@
                     "minimum": 1,
                     "type": "integer"
                   }
+                },
+                "type": "object"
+              },
+              "blocks": {
+                "additionalProperties": {},
+                "description": "The block types of the site, by name: set_block_type and delete_block_type change them in a ChangeSet.",
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
                 },
                 "type": "object"
               },

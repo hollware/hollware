@@ -106,15 +106,21 @@ export function matchBlocks(
   const pins = options.pins ?? []
   const problems = pinProblems(pins, prior, next)
   if (problems.length > 0) return { ok: false, problems }
-  const indexOf = new Map(prior.map((block, index) => [block.id, index]))
+  const indexOf = new Map<string, number>()
+  prior.forEach((block, index) => {
+    if (!indexOf.has(block.id)) indexOf.set(block.id, index)
+  })
   const owner: (number | undefined)[] = Array.from({ length: next.length })
-  const taken = new Set<number>()
+  const takenIds = new Set<string>()
+  const taken = { has: (index: number) => takenIds.has(prior[index]?.id ?? '') }
   const take = (index: number, priorIndex: number) => {
     owner[index] = priorIndex
-    taken.add(priorIndex)
+    takenIds.add(prior[priorIndex]?.id ?? '')
   }
   for (const pin of pins) take(pin.index, indexOf.get(pin.id) ?? -1)
-  const priorHashes = counts(prior.map((block) => block.hash))
+  const priorHashes = counts([
+    ...new Map(prior.map((block) => [`${block.id}\u0000${block.hash}`, block.hash])).values(),
+  ])
   const nextHashes = counts(next.map((block) => block.hash))
   const parentId = (index: number): string | null => {
     const parent = next[index]?.parent ?? null
@@ -132,9 +138,15 @@ export function matchBlocks(
     const group = next.flatMap((other, at) =>
       owner[at] === undefined && keyOf(other.name, parentId(at), other.slot) === key ? [at] : [],
     )
-    const rivals = prior.flatMap((other, at) =>
-      !taken.has(at) && keyOf(other.name, other.parent, other.slot) === key ? [at] : [],
-    )
+    const seen = new Set<string>()
+    const rivals = prior.flatMap((other, at) => {
+      const pair = `${other.id}\u0000${other.hash}`
+      if (taken.has(at) || seen.has(pair) || keyOf(other.name, other.parent, other.slot) !== key) {
+        return []
+      }
+      seen.add(pair)
+      return [at]
+    })
     const same =
       group.length === rivals.length &&
       group.every((at, position) => next[at]?.hash === prior[rivals[position] ?? -1]?.hash)
@@ -198,6 +210,6 @@ export function matchBlocks(
     ids,
     kept: ids.filter((id) => indexOf.has(id)),
     created,
-    deleted: prior.filter((_, index) => !taken.has(index)).map((block) => block.id),
+    deleted: [...indexOf.keys()].filter((id) => !takenIds.has(id)),
   }
 }

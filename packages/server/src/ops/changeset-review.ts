@@ -23,6 +23,16 @@ export async function unknownLayoutsOf(
   return { failedEntry: found.failedEntry, verdict: refusalVerdict('publish', [found.violation]) }
 }
 
+export async function brokenBlocksOf(
+  context: OperationContext,
+  changeset: string,
+  held: HeldDefinition,
+) {
+  if (!held.changes.some(({ path: [root] }) => root === 'blocks')) return null
+  const { brokenBlocks } = await import('./block-types.ts')
+  return brokenBlocks(context, changeset, held)
+}
+
 async function failingItem(
   context: OperationContext,
   id: string,
@@ -61,6 +71,8 @@ export async function requestChangesetReview(context: OperationContext, id: stri
   if (menuLinks.length > 0) return { outcome: 'blocked' as const, menuLinks }
   const layout = await unknownLayoutsOf(context, id, generation.definition)
   if (layout !== null) return { outcome: 'blocked' as const, ...layout }
+  const blocks = await brokenBlocksOf(context, id, generation.definition)
+  if (blocks !== null) return { outcome: 'blocked' as const, ...blocks }
   const asked = await context.store.requestChangesetReview(context.site.key, {
     changeset: id,
     generation: generation.changeset.generation,

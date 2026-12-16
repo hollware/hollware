@@ -16,7 +16,7 @@ import { verdictView } from './answers.ts'
 import { generationOf } from './changesets.ts'
 import { collectionOfEntry } from './collections.ts'
 import { dependenciesOf } from './dependencies.ts'
-import { formatFor, judge, revisionOf, translationGroupOf } from './draft.ts'
+import { formatFor, judge, revisionOf, translationGroupOf, typedBlocks } from './draft.ts'
 import { firstSections, sectionsFor, storedOf } from './sections.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -112,6 +112,7 @@ export interface MergeSides {
   readonly ours: MergeSide
   readonly theirs: MergeSide
   readonly prior: Side
+  readonly others?: readonly Side[]
   readonly translatedFrom: TranslationSource | null
 }
 
@@ -189,6 +190,12 @@ export async function planMerge(
       verdict,
       actor: actorOf(context),
       sections,
+      blocks: await typedBlocks(context, {
+        collection,
+        processed: processed.value,
+        entryId: entry.id,
+        sources: [sides.prior, ...(sides.others ?? [])],
+      }),
       translatedFrom: sides.translatedFrom,
     }),
     verdict: verdictView(verdict),
@@ -224,6 +231,7 @@ export async function planItem(
   }
   const collection = collectionOfEntry(context.site, view.entry)
   const id = view.entry.id
+  const produced = await published(context, id, theirs)
   const merged = await planMerge(
     context,
     changeset,
@@ -238,14 +246,9 @@ export async function planItem(
         places.base,
       ),
       ours: await sideOf(context, collection, id, view.revision, places.ours),
-      theirs: await sideOf(
-        context,
-        collection,
-        id,
-        await published(context, id, theirs),
-        places.theirs,
-      ),
+      theirs: await sideOf(context, collection, id, produced, places.theirs),
       prior: view.revision,
+      others: produced === null ? [] : [produced],
       translatedFrom: view.revision.translatedFrom,
     },
     choices,

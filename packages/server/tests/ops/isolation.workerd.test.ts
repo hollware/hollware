@@ -355,6 +355,13 @@ async function theirGrant(pair: Pair): Promise<string> {
   return id
 }
 
+const PRICING_TYPE = {
+  name: 'pricing',
+  revision: 0,
+  props: { type: 'object', additionalProperties: false },
+  allowedIn: { collections: ['blog'], topLevel: true },
+}
+
 async function unchangedThere(pair: Pair, write: () => Promise<unknown>) {
   const before = await snapshotOf(routed(env.DB, pair.otherSite), pair.otherSite)
   await write()
@@ -905,6 +912,56 @@ const STRANGER: {
         run(
           spec('set_layout'),
           { changeset: theirs, collection: 'blog', revision: 0, default: null, field: null },
+          pair.ports.caller,
+        ),
+      ).rejects.toThrow(`The ChangeSet ${theirs} is not open in this site.`)
+    })
+  },
+  set_block_type: async (pair) => {
+    const theirs = await theirChangeset(pair)
+
+    await unchangedThere(pair, async () => {
+      await expect(
+        run(spec('set_block_type'), { changeset: theirs, ...PRICING_TYPE }, pair.ports.caller),
+      ).rejects.toThrow(`The ChangeSet ${theirs} is not open in this site.`)
+    })
+  },
+  delete_block_type: async (pair) => {
+    const theirs = await theirChangeset(pair)
+    await run(spec('set_block_type'), { changeset: theirs, ...PRICING_TYPE }, pair.ports.other)
+
+    await unchangedThere(pair, async () => {
+      await expect(
+        run(
+          spec('delete_block_type'),
+          { changeset: theirs, name: 'pricing', revision: 1 },
+          pair.ports.caller,
+        ),
+      ).rejects.toThrow(`The ChangeSet ${theirs} is not open in this site.`)
+    })
+  },
+  get_block_type: async (pair) => {
+    const theirs = await theirChangeset(pair)
+    await run(spec('set_block_type'), { changeset: theirs, ...PRICING_TYPE }, pair.ports.other)
+
+    await expect(
+      run(spec('get_block_type'), { name: 'pricing', changeset: theirs }, pair.ports.caller),
+    ).rejects.toThrow(`The ChangeSet ${theirs} is not open in this site.`)
+  },
+  migrate_blocks: async (pair) => {
+    const theirs = await theirChangeset(pair)
+    await run(spec('set_block_type'), { changeset: theirs, ...PRICING_TYPE }, pair.ports.other)
+
+    await unchangedThere(pair, async () => {
+      await expect(
+        run(
+          spec('migrate_blocks'),
+          {
+            changeset: theirs,
+            name: 'pricing',
+            migration: { rename: { cost: 'price' } },
+            entries: [{ id: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW', revision: 'rev_x' }],
+          },
           pair.ports.caller,
         ),
       ).rejects.toThrow(`The ChangeSet ${theirs} is not open in this site.`)

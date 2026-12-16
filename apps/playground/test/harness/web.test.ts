@@ -288,7 +288,7 @@ describe('hollware.com', () => {
     expect(markdown.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
     expect(markdown.headers.get('link')).toBe('<https://hollware.com/>; rel="canonical"')
     expect(await markdown.text()).toMatch(
-      /^---\ntitle: Let your agents publish\.\n[\s\S]*84 tools\./,
+      /^---\ntitle: Let your agents publish\.\n[\s\S]*88 tools\./,
     )
     expect(old.status).toBe(404)
   })
@@ -354,12 +354,12 @@ describe('hollware.com', () => {
     const tools = await (await webFetch(server, '/reference/mcp-tools/')).text()
     const home = await (await webFetch(server, '/')).text()
 
-    expect(tools).toContain('The 84 tools of')
+    expect(tools).toContain('The 88 tools of')
     expect(tools).toContain('id="create_draft"')
     const markdown = await webFetch(server, '/reference/mcp-tools.md')
     const text = await markdown.text()
     expect(markdown.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
-    expect(text.match(/^## /gm)).toHaveLength(84)
+    expect(text.match(/^## /gm)).toHaveLength(88)
     expect(text).toContain('## create_draft')
     expect(text).toContain('## get_review')
     expect(home).toContain('<meta name="generator" content="Hollware">')

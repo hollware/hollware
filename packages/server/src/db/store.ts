@@ -51,6 +51,10 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await import('./menus.ts')).menuTargets(database, site, query, view),
     layoutNames: async (site, query, view) =>
       (await import('./recipes.ts')).layoutNames(database, site, query, view),
+    blocksOf: async (site, revisionId) =>
+      (await import('./blocks.ts')).blocksOf(database, site, revisionId),
+    blockUses: async (site, query) =>
+      (await import('./blocks.ts')).blockUses(database, site, query),
     assetUsages: async (site, query) =>
       (await import('./asset-usages.ts')).assetUsages(database, site, query),
     linkedPages: async (site, query) =>
@@ -176,6 +180,8 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await editorial()).port.portSource(database, site, revision, changeset),
     pagesOf: async (site, changeset, page) =>
       (await editorial()).port.pagesOf(database, site, changeset, page),
+    migrateBlocksIn: async (site, changeset, write) =>
+      (await editorial()).overlay.migrateBlocksIn(database, clock, site, changeset, write),
     portIn: async (site, changeset, write) =>
       (await editorial()).overlay.portIn(database, clock, site, changeset, write),
     createEntryIn: async (site, changeset, entry) =>

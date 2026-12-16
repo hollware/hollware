@@ -631,4 +631,12 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'CREATE INDEX `jobs_operation` ON `jobs` (`site_id`,`operation_id`)',
     'CREATE UNIQUE INDEX `jobs_id_site` ON `jobs` (`id`,`site_id`)',
   ],
+  [
+    'CREATE TABLE `revision_blocks` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`revision_id` text NOT NULL,\n\t`position` integer NOT NULL,\n\t`block_id` text NOT NULL,\n\t`name` text NOT NULL,\n\t`parent_block_id` text,\n\t`slot` text,\n\t`hash` text NOT NULL,\n\t`line` integer,\n\t`path` text NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`revision_id`,`site_id`) REFERENCES `revisions`(`id`,`site_id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`revision_id`,`parent_block_id`,`site_id`) REFERENCES `revision_blocks`(`revision_id`,`block_id`,`site_id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "revision_blocks_shape" CHECK("revision_blocks"."position" >= 0 AND "revision_blocks"."block_id" GLOB \'blk_[0-9a-f]*\' AND length("revision_blocks"."block_id") = 20 AND ("revision_blocks"."parent_block_id" IS NULL) = ("revision_blocks"."slot" IS NULL) AND ("revision_blocks"."parent_block_id" IS NULL OR "revision_blocks"."parent_block_id" <> "revision_blocks"."block_id") AND json_valid("revision_blocks"."path") AND json_type("revision_blocks"."path") = \'array\')\n)',
+    'CREATE INDEX `revision_blocks_name` ON `revision_blocks` (`site_id`,`name`)',
+    'CREATE UNIQUE INDEX `revision_blocks_id_site` ON `revision_blocks` (`id`,`site_id`)',
+    'CREATE UNIQUE INDEX `revision_blocks_position` ON `revision_blocks` (`revision_id`,`position`)',
+    'CREATE UNIQUE INDEX `revision_blocks_block` ON `revision_blocks` (`revision_id`,`block_id`,`site_id`)',
+    'ALTER TABLE `changeset_items` ADD `block_migration` text',
+  ],
 ]

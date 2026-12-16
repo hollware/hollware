@@ -403,6 +403,7 @@ export const changesetItems = sqliteTable(
     ...timestamps(),
     portBaseRevisionId: text('port_base_revision_id'),
     portRevisionId: text('port_revision_id'),
+    blockMigration: text('block_migration'),
   },
   (t) => [
     unique('changeset_items_id_site').on(t.id, t.siteId),
