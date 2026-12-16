@@ -91,9 +91,13 @@ export async function dueWork(
       .bind(site, at(OPERATION_RETENTION_DAYS * 86_400_000)),
     db
       .prepare(
-        exists("SELECT 1 FROM jobs WHERE site_id = ?1 AND state = 'running' AND updated_at <= ?2"),
+        exists(
+          `SELECT 1 FROM jobs WHERE site_id = ?1 AND state = 'running' AND updated_at <= ?2
+            UNION ALL
+            SELECT 1 FROM jobs WHERE site_id = ?1 AND mirror_next_at IS NOT NULL AND mirror_next_at <= ?3`,
+        ),
       )
-      .bind(site, at(COPY_STALE_MS)),
+      .bind(site, at(COPY_STALE_MS), now),
   ]
   if (model !== null) {
     statements.push(

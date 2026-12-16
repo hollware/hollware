@@ -31,7 +31,7 @@ function nextRun(sql: SqlStorage, now: Date): number | null {
   return next === null ? null : Math.max(Date.parse(next), now.getTime())
 }
 
-export function backoffOf(attempts: number): number {
+function backoffOf(attempts: number): number {
   return JOB_BACKOFF_MS * 2 ** Math.min(attempts, JOB_ATTEMPTS - 1)
 }
 
@@ -42,7 +42,7 @@ export async function jobStep(
 ): Promise<number | null> {
   const at = now.toISOString()
   const { copyStep, failCopy, owedAt, settleMirrors } = await import('../versions/copy.ts')
-  await settleMirrors(storage, d1, now, backoffOf)
+  await settleMirrors(storage, d1, now)
   const job = dueJob(storage.sql, at)
   if (job === null) return earliest(nextRun(storage.sql, now), owedAt(storage, now))
   try {

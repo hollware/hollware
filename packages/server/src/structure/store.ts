@@ -1,5 +1,5 @@
 import { isGuardFailure } from '../db/errors.ts'
-import { newId } from '@hollware/core'
+import { FORMER_PERSON, newId } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import type { StructureActor, StructureStore } from '../ports.ts'
 
@@ -38,6 +38,35 @@ function guardsOf(
   )
 }
 
+function recordChange(
+  db: D1Like,
+  site: string,
+  actor: StructureActor | null,
+  at: string,
+  before: string | null,
+  origin: { readonly version: number; readonly after: string | null },
+  id: string,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO site_changes (id, site_id, version, actor_user_id, actor_meta, before, after, created_at, updated_at)
+       SELECT ?1, ?2, ?3, (SELECT id FROM users WHERE id IN (?4, ?8) ORDER BY id = ?4 DESC LIMIT 1),
+         CASE WHEN EXISTS (SELECT 1 FROM users WHERE id = ?4) THEN ?5 END, ?6, ?7, ?9, ?9
+       WHERE NOT EXISTS (SELECT 1 FROM site_changes WHERE id = ?1 OR (site_id = ?2 AND version = ?3))`,
+    )
+    .bind(
+      id,
+      site,
+      origin.version,
+      actor?.userId ?? null,
+      actor === null ? null : metaOf(actor),
+      before,
+      origin.after,
+      FORMER_PERSON,
+      at,
+    )
+}
+
 export async function mirror(
   db: D1Like,
   content: D1Like,
@@ -47,19 +76,26 @@ export async function mirror(
   before: string | null,
   after: 'definition' | 'null',
   change: string = newId('sit'),
+  origin?: { readonly version: number; readonly after: string | null },
 ): Promise<void> {
   const held = await content
     .prepare('SELECT definition, version, deleted_at FROM sites WHERE id = ?1')
     .bind(site)
     .first<{ definition: string | null; version: number; deleted_at: string | null }>()
   if (held === null) throw new Error(`The store of ${site} holds no site`)
+  const history =
+    origin === undefined
+      ? actor === null
+        ? []
+        : [appendChange(db, site, actor, at, before, after, change)]
+      : [recordChange(db, site, actor, at, before, origin, change)]
   await db.batch([
     db
       .prepare(
-        'UPDATE sites SET definition = ?2, version = ?3, deleted_at = ?4, updated_at = ?5 WHERE id = ?1',
+        'UPDATE sites SET definition = ?2, version = ?3, deleted_at = ?4, updated_at = ?5 WHERE id = ?1 AND version < ?3',
       )
       .bind(site, held.definition, held.version, held.deleted_at, at),
-    ...(actor === null ? [] : [appendChange(db, site, actor, at, before, after, change)]),
+    ...history,
   ])
 }
 

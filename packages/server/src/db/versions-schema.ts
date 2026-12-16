@@ -52,9 +52,17 @@ export const jobs = sqliteTable(
     failure: text('failure'),
     state: text('state').notNull(),
     ...timestamps(),
+    mirrorVersion: integer('mirror_version'),
+    mirrorChange: text('mirror_change'),
+    mirrorAttempts: integer('mirror_attempts').notNull().default(0),
+    mirrorNextAt: text('mirror_next_at'),
+    mirrorError: text('mirror_error'),
   },
   (t) => [
     unique('jobs_id_site').on(t.id, t.siteId),
+    index('jobs_mirror')
+      .on(t.siteId, t.mirrorNextAt)
+      .where(sql`${t.mirrorNextAt} IS NOT NULL`),
     uniqueIndex('jobs_running')
       .on(t.siteId, t.kind, t.target)
       .where(sql`${t.state} = 'running'`),

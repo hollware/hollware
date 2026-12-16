@@ -813,6 +813,45 @@ describe('the job of a copy', () => {
     expect(await world.step(at)).toBe(false)
   })
 
+  it('deletes the version it prepared when an entry it copies names a recipe binding a field the new version lacks', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    const guide = {
+      revision: 1,
+      label: {},
+      nodes: [
+        { id: 'rcn_01JAB3XQ8ZK4M6N2P5R7S9T0VW', depth: 0, kind: 'image', bind: { field: 'cover' } },
+      ],
+    }
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition,
+          '$.collections.docs.schema.properties.cover', json('{"type":"string"}'),
+          '$.recipes', json(?2), '$.layouts', json(?3)) WHERE id = ?1`,
+      world.key,
+      JSON.stringify({ guide }),
+      JSON.stringify({ docs: { revision: 1, default: null, field: 'group' } }),
+    )
+
+    await untilDone(world)
+
+    expect([
+      await versionState(world),
+      await operationOf(world, String(answer.receipt?.id)),
+    ]).toMatchObject([
+      'deleted',
+      {
+        state: 'failed',
+        outcome: 'conflict',
+        answer: {
+          code: 'conflict',
+          message:
+            'The copy would publish an entry whose layout names a recipe the new version cannot lay out: the version it was preparing is deleted.',
+        },
+      },
+    ])
+  })
+
   it('is cancelled by its next step: the version it prepared is deleted and its receipt fails', async () => {
     const world = await setUp()
     await library(world)
@@ -975,6 +1014,134 @@ describe('the job of a copy', () => {
       more: false,
       now: { store: 'deleted', directory: 'deleted', served: 'deleted' },
     })
+  })
+
+  const unmirrored = async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    for (let steps = 0; steps < 10; steps += 1) {
+      const [job] = await world.rows('SELECT cursor FROM jobs')
+      if (job?.['cursor'] === 'ready') break
+      await world.step()
+    }
+    await mirrorFails(world)
+    await stepsAtEnd(world)
+    return { world, receipt: String(answer.receipt?.id) }
+  }
+
+  const owedRows = (world: World) =>
+    world.rows(
+      'SELECT mirror_attempts AS attempts, mirror_next_at AS next, mirror_error AS error FROM jobs ORDER BY id',
+    )
+
+  it('tries the directory again 10, 20 and 40 s later, arms its alarm for that try, and says on the receipt that it failed from the fifth', async () => {
+    const { world, receipt } = await unmirrored()
+    const [first] = await owedRows(world)
+    const seen: unknown[] = []
+    let at = new Date(String(first?.['next']))
+    for (let attempt = 2; attempt <= 5; attempt += 1) {
+      const deadline = await runInDurableObject(world.stub, (_: SiteStore, state) =>
+        jobStep(state.storage, env.DB, at),
+      )
+      const [row] = await owedRows(world)
+      seen.push([row?.['attempts'], row?.['next'], deadline])
+      at = new Date(String(row?.['next']))
+    }
+
+    expect(first).toEqual({
+      attempts: 1,
+      next: '2026-12-14T12:02:40.000Z',
+      error: expect.stringContaining('D1 is down'),
+    })
+    expect(seen).toEqual([
+      [2, '2026-12-14T12:02:50.000Z', Date.parse('2026-12-14T12:02:50.000Z')],
+      [3, '2026-12-14T12:03:10.000Z', Date.parse('2026-12-14T12:03:10.000Z')],
+      [4, '2026-12-14T12:03:50.000Z', Date.parse('2026-12-14T12:03:50.000Z')],
+      [5, '2026-12-14T12:05:10.000Z', Date.parse('2026-12-14T12:05:10.000Z')],
+    ])
+    expect((await operationOf(world, receipt))?.answer).toMatchObject({
+      code: 'unavailable',
+      message: expect.stringMatching(
+        /^The version is ready, but the directory of sites took it at none of 5 attempts: reads do not serve it yet\. The last attempt failed with: .*D1 is down/,
+      ),
+    })
+  })
+
+  it('takes at most three owed endings to the directory in one step', async () => {
+    const { world } = await unmirrored()
+    const columns = (await world.rows("SELECT name FROM pragma_table_info('jobs')")).map((row) =>
+      String(row['name']),
+    )
+    const [job] = await world.rows('SELECT id FROM jobs')
+    for (const copyId of ['job_copy1', 'job_copy2', 'job_copy3']) {
+      await world.rows(
+        `INSERT INTO jobs (${columns.join(', ')}) SELECT ${columns
+          .map((column) => (column === 'id' ? '?1' : column))
+          .join(', ')} FROM jobs WHERE id = ?2`,
+        copyId,
+        job?.['id'],
+      )
+    }
+    await mirrorMends(world)
+    const owed = async () =>
+      (await world.rows('SELECT count(*) AS n FROM jobs WHERE mirror_next_at IS NOT NULL'))[0]?.[
+        'n'
+      ]
+    const later = new Date('2026-12-14T13:00:00.000Z')
+
+    const before = await owed()
+    await world.step(later)
+    const once = await owed()
+    await world.step(later)
+
+    expect([before, once, await owed()]).toEqual([4, 1, 0])
+  })
+
+  it('leaves a directory that holds a later version of the site as it is', async () => {
+    const { world } = await unmirrored()
+    await mirrorMends(world)
+    const directory = () =>
+      env.DB.prepare(
+        `SELECT version, json_extract(definition, '$.contentVersions.docs.versions."docs@2".state') AS state
+          FROM sites WHERE id = ?1`,
+      )
+        .bind(world.key)
+        .first()
+    await env.DB.prepare('UPDATE sites SET version = version + 5 WHERE id = ?1')
+      .bind(world.key)
+      .run()
+    const ahead = await directory()
+
+    const settled = await world.step(new Date('2026-12-14T13:00:00.000Z'))
+
+    expect([ahead?.['state'], settled, await directory(), await owedRows(world)]).toEqual([
+      'preparing',
+      false,
+      ahead,
+      [{ attempts: 1, next: null, error: null }],
+    ])
+  })
+
+  it('records the change under the former person when the one who ran the copy is no user any more', async () => {
+    const { world } = await unmirrored()
+    await mirrorMends(world)
+    await world.rows("UPDATE operations SET actor_user_id = 'usr_0000000000000000000000GONE'")
+    const [job] = await world.rows('SELECT mirror_version AS version FROM jobs')
+
+    await world.step(new Date('2026-12-14T13:00:00.000Z'))
+    const changes = await env.DB.prepare(
+      `SELECT version, actor_user_id AS actor, actor_meta AS meta,
+          json_extract(before, '$.contentVersions.docs.versions."docs@2".state') AS before,
+          json_extract(after, '$.contentVersions.docs.versions."docs@2".state') AS after
+        FROM site_changes WHERE site_id = ?1 AND version = ?2`,
+    )
+      .bind(world.key, job?.['version'])
+      .all()
+
+    expect(changes.results).toEqual([
+      { version: job?.['version'], actor: null, meta: null, before: 'preparing', after: 'ready' },
+    ])
   })
 
   it('arms the alarm of its store when woken while the directory has not taken how it ended', async () => {

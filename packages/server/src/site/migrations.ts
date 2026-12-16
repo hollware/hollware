@@ -639,4 +639,12 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'CREATE UNIQUE INDEX `revision_blocks_block` ON `revision_blocks` (`revision_id`,`block_id`,`site_id`)',
     'ALTER TABLE `changeset_items` ADD `block_migration` text',
   ],
+  [
+    'ALTER TABLE `jobs` ADD `mirror_version` integer',
+    'ALTER TABLE `jobs` ADD `mirror_change` text',
+    'ALTER TABLE `jobs` ADD `mirror_attempts` integer DEFAULT 0 NOT NULL',
+    'ALTER TABLE `jobs` ADD `mirror_next_at` text',
+    'ALTER TABLE `jobs` ADD `mirror_error` text',
+    'CREATE INDEX `jobs_mirror` ON `jobs` (`site_id`,`mirror_next_at`) WHERE "jobs"."mirror_next_at" IS NOT NULL',
+  ],
 ]
