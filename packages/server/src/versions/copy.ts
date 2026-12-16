@@ -440,6 +440,17 @@ function abandon(sql: SqlStorage, job: Job, at: string, end: End): void {
   advance(sql, job, at, { copied: 0, cursor: end, phase: 'finish' })
 }
 
+function preparing(sql: SqlStorage, job: Job): boolean {
+  const [held] = sql
+    .exec<{ state: string | null }>(
+      'SELECT json_extract(definition, ?1) AS state FROM sites WHERE id = ?2',
+      stateAt(job.target),
+      job.site,
+    )
+    .toArray()
+  return held?.state === 'preparing'
+}
+
 function step(sql: SqlStorage, job: Job, at: string): void {
   sql.exec('UPDATE sites SET operation_id = ?1 WHERE id = ?2', job.operation, job.site)
   const source = job.source ?? ''
@@ -478,6 +489,13 @@ const ENDED = {
     receipt: `state = 'failed', outcome = 'conflict', result = json_object('code', 'conflict',
       'message', 'The copy could not check the layouts of the new version, as the definition of the site does not compile with it: the version it was preparing is deleted.',
       'fix', 'Read the structure with get_structure, mend what it names, and create the version again.')`,
+  },
+  gone: {
+    state: 'failed',
+    failure: 'The version the copy was filling is no longer preparing.',
+    receipt: `state = 'failed', outcome = 'conflict', result = json_object('code', 'conflict',
+      'message', 'The version the copy was filling is no longer preparing, as a release before 2.2 let another change take it: the copy changed nothing more.',
+      'fix', 'Read the versions with describe_site, and create the version again with create_content_version.')`,
   },
   stopped: {
     state: 'failed',
@@ -535,41 +553,28 @@ type Owed = {
 
 type OwedJob = { readonly id: string; readonly site: string; readonly target: string }
 
-function recorded(sql: SqlStorage, job: OwedJob, at: string): void {
-  sql.exec(
-    `UPDATE jobs SET mirror_version = (SELECT version FROM sites WHERE id = ?2), mirror_change = ?3,
-        mirror_at = ?4,
-        mirror_before = (SELECT json_set(definition, ?5, 'preparing') FROM sites WHERE id = ?2),
-        mirror_after = (SELECT definition FROM sites WHERE id = ?2)
-      WHERE id = ?1 AND mirror_version IS NULL`,
-    job.id,
-    job.site,
-    newId('sit'),
-    at,
-    stateAt(job.target),
-  )
-}
-
-function owedOf(sql: SqlStorage, job: OwedJob, at: string) {
-  recorded(sql, job, at)
+function owedOf(sql: SqlStorage, job: OwedJob) {
   const [row] = sql
-    .exec<Owed>(
+    .exec<Owed & { legacy: string | null }>(
       `SELECT j.mirror_version AS version, j.mirror_change AS change, j.mirror_at AS at,
           j.mirror_before AS before, j.mirror_after AS after, o.actor_user_id AS user,
-          o.actor_meta AS meta
+          o.actor_meta AS meta,
+          (SELECT json_set(definition, ?3, 'preparing') FROM sites WHERE id = j.site_id) AS legacy
         FROM jobs AS j LEFT JOIN operations AS o ON o.id = j.operation_id AND o.site_id = j.site_id
         WHERE j.id = ?1 AND j.site_id = ?2`,
       job.id,
       job.site,
+      stateAt(job.target),
     )
     .toArray()
-  if (row === undefined || row.version === null || row.change === null || row.at === null) {
-    throw new Error(`The store holds no ending of the copy ${job.id}`)
-  }
+  if (row === undefined) throw new Error(`The store holds no copy ${job.id}`)
   const actor: StructureActor | null =
     row.user === null
       ? null
       : { userId: row.user, meta: row.meta === null ? null : JSON.parse(row.meta) }
+  if (row.version === null || row.change === null || row.at === null) {
+    return { actor, change: newId('sit'), before: row.legacy, origin: undefined }
+  }
   return {
     actor,
     change: row.change,
@@ -579,7 +584,7 @@ function owedOf(sql: SqlStorage, job: OwedJob, at: string) {
 }
 
 async function carried(storage: DurableObjectStorage, d1: D1Like, job: OwedJob, at: string) {
-  const owed = owedOf(storage.sql, job, at)
+  const owed = owedOf(storage.sql, job)
   await mirror(
     d1,
     sqlStorageD1(storage),
@@ -682,7 +687,8 @@ export async function copyStep(
     return
   }
   storage.transactionSync(() => {
-    if (job.cancelRequested) abandon(storage.sql, job, at, 'cancelled')
+    if (!preparing(storage.sql, job)) finish(storage.sql, job, at, ENDED.gone)
+    else if (job.cancelRequested) abandon(storage.sql, job, at, 'cancelled')
     else step(storage.sql, job, at)
   })
 }

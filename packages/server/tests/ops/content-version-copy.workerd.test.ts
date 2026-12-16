@@ -755,6 +755,81 @@ it('answers the version it readied, though the structure moved on before it clos
   ]).toEqual([[{ version: 4 }], { outcome: 'updated', version: 4 }])
 })
 
+const fromRelease21 = (world: World) =>
+  world.rows(
+    `UPDATE jobs SET mirror_version = NULL, mirror_change = NULL, mirror_at = NULL,
+      mirror_before = NULL, mirror_after = NULL, mirror_next_at = NULL`,
+  )
+
+it('fails, touching nothing, when it was taken over from 2.1 with its version deleted', async () => {
+  const world = await setUp()
+  await library(world)
+  const answer = await copy(world, 'published')
+  await fromRelease21(world)
+  await world.rows(
+    `UPDATE sites SET version = version + 1,
+      definition = json_set(definition, '$.contentVersions.docs.versions."docs@2".state', 'deleted')`,
+  )
+  const [before] = await world.rows('SELECT version FROM sites')
+
+  await untilDone(world)
+
+  expect([
+    await world.rows('SELECT version FROM sites'),
+    await stateOf(world),
+    await world.rows("SELECT count(*) AS entries FROM entries WHERE collection = 'docs@2'"),
+    await world.rows('SELECT state, failure FROM jobs'),
+    (await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())).operation
+      ?.answer,
+  ]).toEqual([
+    [before],
+    'deleted',
+    [{ entries: 0 }],
+    [
+      {
+        state: 'failed',
+        failure: 'The version the copy was filling is no longer preparing.',
+      },
+    ],
+    {
+      code: 'conflict',
+      message:
+        'The version the copy was filling is no longer preparing, as a release before 2.2 let another change take it: the copy changed nothing more.',
+      fix: 'Read the versions with describe_site, and create the version again with create_content_version.',
+    },
+  ])
+})
+
+it('ends as it ended when it was readied under 2.1 and another change took the next version', async () => {
+  const world = await setUp()
+  await library(world)
+  const answer = await copy(world, 'published')
+  for (let steps = 0; steps < 10; steps += 1) {
+    const [job] = await world.rows('SELECT cursor FROM jobs')
+    if (job?.['cursor'] === 'ready') break
+    await world.step()
+  }
+  await fromRelease21(world)
+  await world.registry.refresh(env.DB, { force: true })
+  const edited = await handlers.update_content_version(
+    { collection: 'docs', contentVersion: '1.x', label: { en: 'One' } },
+    world.context(),
+  )
+
+  let at = NOW
+  for (let steps = 0; steps < 12; steps += 1) {
+    await world.step(at)
+    at = new Date(at.getTime() + 300_000)
+  }
+
+  expect([
+    edited.outcome,
+    await world.rows('SELECT state FROM jobs'),
+    (await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())).operation
+      ?.state,
+  ]).toEqual(['updated', [{ state: 'done' }], 'succeeded'])
+})
+
 it('starts no copy for a creation that lost the race for the structure', async () => {
   const world = await setUp()
   await library(world)
