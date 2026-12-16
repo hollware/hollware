@@ -18,6 +18,7 @@ import {
 } from './changeset.ts'
 import { collectionOfEntry } from './collections.ts'
 import { judge, processFor, sortKeyOf } from './draft.ts'
+import { layoutBasis } from './layout-basis.ts'
 import { unexpectedAnswer } from './errors.ts'
 import { TREE_ATTEMPTS, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -167,6 +168,7 @@ async function publishAttempt(
       entry.publishedAt ??
       context.clock.now().toISOString(),
     tree: treeOf(context.site, entry.collection, entry.locale),
+    basis: layoutBasis(context.site, collection, processed.value.frontmatter),
   })
   switch (written.outcome) {
     case 'tree_changed':

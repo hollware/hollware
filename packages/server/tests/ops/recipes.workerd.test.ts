@@ -71,7 +71,7 @@ async function world(definition: unknown = PAGES) {
     await call('publish', { id, version: written.entry?.version ?? 0 })
     return id
   }
-  return { ...base, call, write, published, landing, select }
+  return { ...base, call, write, published, landing, select, page }
 }
 
 const COVERED: RecipeNodes = [...LANDING, { depth: 0, kind: 'image', bind: { field: 'cover' } }]
@@ -389,6 +389,83 @@ describe('a recipe that entries name', () => {
     const asked = await w.call('request_review', { changeset: second })
 
     expect([layout.outcome, asked.outcome]).toEqual(['recorded', 'pending_review'])
+  })
+})
+
+describe('a publication judged against a recipe a ChangeSet changes meanwhile', () => {
+  it('is refused as a conflict, and judged again against the recipe now live', async () => {
+    const w = await world(VERSIONED_PAGES)
+    const first = await w.opened()
+    await w.landing(first)
+    await w.select(first, 0, null)
+    await w.live(first)
+    const written = await w.write('home', null, undefined, '2.x')
+    const id = written.entry?.id ?? ''
+    await w.call('publish', { id, version: written.entry?.version ?? 0 })
+    const updated = await w.call('update_draft', {
+      id,
+      version: 2,
+      markdown: w.page('home', 'landing'),
+    })
+    const version = updated.entry?.version ?? 0
+    const about = (await w.write('about', null, undefined, '2.x')).entry
+    const judged = w.context()
+    const second = await w.opened()
+    await w.landing(second, 1, COVERED)
+    await w.live(second)
+
+    const group = [{ id: about?.id ?? '', version: about?.version ?? 0 }]
+    const staleGroup = await crossed('publish', { id, version, group }, judged)
+    const stale = await crossed('publish', { id, version }, judged)
+    const fresh = await w.call('publish', { id, version })
+
+    expect([updated.outcome, staleGroup.outcome, stale.outcome, fresh.outcome]).toEqual([
+      'saved',
+      'conflict',
+      'conflict',
+      'blocked',
+    ])
+  })
+})
+
+describe('restore_content_version', () => {
+  it('refuses to bring back a publication whose recipe now binds a field its version lacks', async () => {
+    const w = await world(VERSIONED_PAGES)
+    const first = await w.opened()
+    await w.landing(first)
+    await w.select(first, 0, null)
+    const home = await w.write('home', 'landing', first, '2.x')
+    const release = await w.live(first)
+    const id = home.entry?.id ?? ''
+    const read = await w.call('get_entry', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      locale: 'en',
+      slug: 'home',
+    })
+    const updated = await w.call('update_draft', {
+      id,
+      version: read.entry?.version ?? 0,
+      markdown: w.page('home', null),
+    })
+    await w.call('publish', { id, version: updated.entry?.version ?? 0 })
+    const second = await w.opened()
+    await w.landing(second, 1, COVERED)
+    await w.live(second)
+
+    const restored = await crossed(
+      'restore_content_version',
+      { collection: 'pages', contentVersion: '2.x', release: release.id },
+      w.context(w.person),
+    ).catch((error: unknown) => [
+      Reflect.get(Object(error), 'code'),
+      Reflect.get(Object(error), 'message'),
+    ])
+
+    expect(restored).toEqual([
+      'conflict',
+      `The entry ${id} would go back to a revision whose layout does not hold: The recipe "landing" binds "cover", which is no field of the collection.`,
+    ])
   })
 })
 

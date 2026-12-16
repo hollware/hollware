@@ -5,6 +5,7 @@ import type { BatchItem } from 'drizzle-orm/batch'
 import { alias } from 'drizzle-orm/sqlite-core'
 
 import type {
+  DefinitionBasis,
   Actor,
   Clock,
   EntryParent,
@@ -427,7 +428,13 @@ export async function publish(
     ...beforePublish(db, site, write, now, true),
     publishedAt(db, site, write, now),
   ]
-  const done = await guarded(db.batch([...writes, ...treeGuards(db, site, [write.tree])]))
+  const done = await guarded(
+    db.batch([
+      ...writes,
+      ...treeGuards(db, site, [write.tree]),
+      ...basisGuards(db, site, write.basis ?? []),
+    ]),
+  )
   if ('guardFailed' in done) {
     const why = await whyNothingChanged(db, site, write.entryId)
     return why.outcome === 'conflict' && why.currentVersion === write.expectedVersion
@@ -502,6 +509,21 @@ export function treeBroken(site: string, tree: TreeScope): SQL {
   return sql`(exists (select 1 from "entries" as "e" left join "entries" as "p" on "p"."id" = "e"."parent_id" and "p"."site_id" = "e"."site_id" where ${scope} and (("e"."parent_id" is null and "e"."slug_path" <> "e"."slug") or ("e"."parent_id" is not null and ("p"."id" is null or "p"."collection" <> "e"."collection" or "p"."locale" <> "e"."locale" or "e"."slug_path" <> "p"."slug_path" || '/' || "e"."slug")) or ("e"."status" = 'published' and "p"."id" is not null and "p"."status" <> 'published') or (length("e"."slug_path") - length(replace("e"."slug_path", '/', '')) + 1 > ${depthLimit(site, tree)}))) or exists (select 1 from "entries" as "e" where ${scope} and "e"."deleted_at" is null and "e"."position" is not null group by "e"."parent_id", "e"."position" having count(*) > 1))`
 }
 
+export function basisGuards(
+  db: Db,
+  site: string,
+  bases: readonly DefinitionBasis[],
+): BatchItem<'sqlite'>[] {
+  if (bases.length === 0) return []
+  const changed = bases.map(({ path, value }) => {
+    const at = sql`json_extract(${sites.definition}, ${`$${path.map((part) => `."${part}"`).join('')}`})`
+    return value === null ? sql`${at} is not null` : sql`${at} is not json(${value})`
+  })
+  return [
+    guardOf(db, site, sql`${sites.definition} is not null and (${sql.join(changed, sql` or `)})`),
+  ]
+}
+
 export function treeGuards(
   db: Db,
   site: string,
@@ -565,6 +587,11 @@ export async function publishGroup(
         db,
         site,
         group.map((write) => write.tree),
+      ),
+      ...basisGuards(
+        db,
+        site,
+        group.flatMap((write) => write.basis ?? []),
       ),
     ]
     if (first !== undefined) await db.batch([first, ...rest])

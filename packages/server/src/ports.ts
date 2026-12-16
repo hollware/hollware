@@ -1263,6 +1263,12 @@ export interface Backups {
   list(site: string): Promise<readonly { readonly date: string; readonly bytes: number }[]>
 }
 
+/** A value of the site's definition a write was judged against: `null` when it had none. */
+export interface DefinitionBasis {
+  readonly path: readonly string[]
+  readonly value: string | null
+}
+
 /** One entry of a publication: what `publish` and `publishGroup` write for it. */
 export interface PublishWrite {
   readonly entryId: string
@@ -1275,6 +1281,8 @@ export interface PublishWrite {
   /** The event of the publication, written to the outbox in the same batch. */
   readonly event?: OutboxEvent | null
   readonly tree?: TreeScope | null
+  /** What of the definition its verdict read: the publication is refused if any of it changed. */
+  readonly basis?: readonly DefinitionBasis[]
 }
 
 /** An event for the outbox: its id and what subscribers get, as JSON. */
