@@ -2946,6 +2946,33 @@
             ],
             "description": "With scheduled, the activation that waits; with cancelled, the one cancelled."
           },
+          "layoutWarnings": {
+            "description": "Entries the site already published whose layout field names a recipe their collection cannot lay out: the change leaves them as they were, and readers get the default recipe of the collection, or no layout. Name another recipe in each.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "field": {
+                  "description": "The field the recipe binds that the collection lacks; null: no such recipe.",
+                  "type": ["string", "null"]
+                },
+                "recipe": {
+                  "type": "string"
+                }
+              },
+              "required": ["entry", "collection", "recipe", "field"],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
           "menuLinks": {
             "description": "With blocked: the items of the menus the site would have that link to an entry the ChangeSet or the review does not publish. Set those menus again, or keep the entry published.",
             "items": {
@@ -5341,6 +5368,33 @@
             "required": ["removedCollections", "removedLocales", "refused"],
             "type": "object"
           },
+          "layoutWarnings": {
+            "description": "Entries the site already published whose layout field names a recipe their collection cannot lay out: the change leaves them as they were, and readers get the default recipe of the collection, or no layout. Name another recipe in each.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "field": {
+                  "description": "The field the recipe binds that the collection lacks; null: no such recipe.",
+                  "type": ["string", "null"]
+                },
+                "recipe": {
+                  "type": "string"
+                }
+              },
+              "required": ["entry", "collection", "recipe", "field"],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
           "message": {
             "description": "With conflict: what happened.",
             "type": "string"
@@ -7051,6 +7105,33 @@
             },
             "required": ["removedCollections", "removedLocales", "refused"],
             "type": "object"
+          },
+          "layoutWarnings": {
+            "description": "Entries the site already published whose layout field names a recipe their collection cannot lay out: the change leaves them as they were, and readers get the default recipe of the collection, or no layout. Name another recipe in each.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "field": {
+                  "description": "The field the recipe binds that the collection lacks; null: no such recipe.",
+                  "type": ["string", "null"]
+                },
+                "recipe": {
+                  "type": "string"
+                }
+              },
+              "required": ["entry", "collection", "recipe", "field"],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
           },
           "message": {
             "description": "With conflict: what happened.",
@@ -8868,6 +8949,33 @@
             },
             "required": ["removedCollections", "removedLocales", "refused"],
             "type": "object"
+          },
+          "layoutWarnings": {
+            "description": "Entries the site already published whose layout field names a recipe their collection cannot lay out: the change leaves them as they were, and readers get the default recipe of the collection, or no layout. Name another recipe in each.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "field": {
+                  "description": "The field the recipe binds that the collection lacks; null: no such recipe.",
+                  "type": ["string", "null"]
+                },
+                "recipe": {
+                  "type": "string"
+                }
+              },
+              "required": ["entry", "collection", "recipe", "field"],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
           },
           "message": {
             "description": "With conflict: what happened.",
@@ -21504,6 +21612,33 @@
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
           },
+          "layoutWarnings": {
+            "description": "Entries the site already published whose layout field names a recipe their collection cannot lay out: the change leaves them as they were, and readers get the default recipe of the collection, or no layout. Name another recipe in each.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "field": {
+                  "description": "The field the recipe binds that the collection lacks; null: no such recipe.",
+                  "type": ["string", "null"]
+                },
+                "recipe": {
+                  "type": "string"
+                }
+              },
+              "required": ["entry", "collection", "recipe", "field"],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
           "menuLinks": {
             "description": "With blocked: the items of the menus the site would have that link to an entry the ChangeSet or the review does not publish. Set those menus again, or keep the entry published.",
             "items": {
@@ -25408,6 +25543,33 @@
             "required": ["removedCollections", "removedLocales", "refused"],
             "type": "object"
           },
+          "layoutWarnings": {
+            "description": "Entries the site already published whose layout field names a recipe their collection cannot lay out: the change leaves them as they were, and readers get the default recipe of the collection, or no layout. Name another recipe in each.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "field": {
+                  "description": "The field the recipe binds that the collection lacks; null: no such recipe.",
+                  "type": ["string", "null"]
+                },
+                "recipe": {
+                  "type": "string"
+                }
+              },
+              "required": ["entry", "collection", "recipe", "field"],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
           "message": {
             "description": "With conflict: what happened.",
             "type": "string"
@@ -25606,6 +25768,33 @@
             },
             "required": ["removedCollections", "removedLocales", "refused"],
             "type": "object"
+          },
+          "layoutWarnings": {
+            "description": "Entries the site already published whose layout field names a recipe their collection cannot lay out: the change leaves them as they were, and readers get the default recipe of the collection, or no layout. Name another recipe in each.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "field": {
+                  "description": "The field the recipe binds that the collection lacks; null: no such recipe.",
+                  "type": ["string", "null"]
+                },
+                "recipe": {
+                  "type": "string"
+                }
+              },
+              "required": ["entry", "collection", "recipe", "field"],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
           },
           "message": {
             "description": "With conflict: what happened.",
@@ -27346,6 +27535,33 @@
             },
             "required": ["removedCollections", "removedLocales", "refused"],
             "type": "object"
+          },
+          "layoutWarnings": {
+            "description": "Entries the site already published whose layout field names a recipe their collection cannot lay out: the change leaves them as they were, and readers get the default recipe of the collection, or no layout. Name another recipe in each.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "field": {
+                  "description": "The field the recipe binds that the collection lacks; null: no such recipe.",
+                  "type": ["string", "null"]
+                },
+                "recipe": {
+                  "type": "string"
+                }
+              },
+              "required": ["entry", "collection", "recipe", "field"],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
           },
           "message": {
             "description": "With conflict: what happened.",
@@ -29707,6 +29923,33 @@
             },
             "required": ["removedCollections", "removedLocales", "refused"],
             "type": "object"
+          },
+          "layoutWarnings": {
+            "description": "Entries the site already published whose layout field names a recipe their collection cannot lay out: the change leaves them as they were, and readers get the default recipe of the collection, or no layout. Name another recipe in each.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "entry": {
+                  "description": "The id of an entry (ent_…), as the other operations return it.",
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "field": {
+                  "description": "The field the recipe binds that the collection lacks; null: no such recipe.",
+                  "type": ["string", "null"]
+                },
+                "recipe": {
+                  "type": "string"
+                }
+              },
+              "required": ["entry", "collection", "recipe", "field"],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
           },
           "message": {
             "description": "With conflict: what happened.",

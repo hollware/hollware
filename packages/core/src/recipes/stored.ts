@@ -271,6 +271,26 @@ export function boundFields(recipe: StoredRecipe): string[] {
   ]
 }
 
+/** What a problem of a layout is about, whatever its message says: the same identity is the same problem. */
+export type LayoutProblemIdentity = readonly [
+  rule: 'collection' | 'field' | 'binds' | 'recipe',
+  collection: string,
+  recipe: string | null,
+  field: string | null,
+]
+
+/** A problem of a layout: where, what, how to fix it, and its identity. */
+export interface LayoutProblem {
+  readonly path: string
+  readonly message: string
+  readonly fix: string
+  readonly identity: LayoutProblemIdentity
+}
+
+function layoutIdentity(...identity: LayoutProblemIdentity): LayoutProblemIdentity {
+  return identity
+}
+
 /** What the layouts of a site name that it lacks: a collection, or a field or recipe of one it reaches. */
 export function layoutProblems(site: {
   readonly key: string
@@ -287,7 +307,7 @@ export function layoutProblems(site: {
   >
   readonly recipes: Readonly<Record<string, unknown>>
   readonly layouts: Readonly<Record<string, unknown>>
-}): { readonly path: string; readonly message: string; readonly fix: string }[] {
+}): LayoutProblem[] {
   const fix = 'Change it with set_layout in a ChangeSet.'
   const unknown = Object.entries(site.layouts).flatMap(([collection, raw]) =>
     storedLayout.safeParse(raw).success && !site.collections.has(collection)
@@ -296,6 +316,7 @@ export function layoutProblems(site: {
             path: `sites.${site.key}.layouts.${collection}`,
             message: `names ${JSON.stringify(collection)}, which is no collection of the site`,
             fix,
+            identity: layoutIdentity('collection', collection, null, null),
           },
         ]
       : [],
@@ -312,12 +333,13 @@ export function layoutProblems(site: {
       owner === name || edition === undefined || edition === null
         ? 'the collection'
         : `the version ${JSON.stringify(edition.key)} of the collection`
-    const problems: { path: string; message: string; fix: string }[] = []
+    const problems: LayoutProblem[] = []
     if (layout.data.field !== null && !Object.hasOwn(fields, layout.data.field)) {
       problems.push({
         path: `${at}.field`,
         message: `is ${JSON.stringify(layout.data.field)}, which is no field of ${of}`,
         fix,
+        identity: layoutIdentity('field', name, null, layout.data.field),
       })
     }
     const named = layout.data.default
@@ -330,6 +352,7 @@ export function layoutProblems(site: {
           path: `${at}.default`,
           message: `is ${JSON.stringify(named)}, which binds ${JSON.stringify(field)}, no field of ${of}`,
           fix: 'Bind fields the collection has, or name another recipe.',
+          identity: layoutIdentity('binds', name, named, field),
         })
       }
     }
@@ -345,6 +368,7 @@ export function layoutProblems(site: {
         path: `sites.${site.key}.layouts.${collection}.default`,
         message: `is ${JSON.stringify(named)}, which is no recipe of the site`,
         fix: 'Set the recipe with set_recipe first, or name another.',
+        identity: layoutIdentity('recipe', collection, named, null),
       },
     ]
   })

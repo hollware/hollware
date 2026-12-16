@@ -651,6 +651,23 @@ export const listReviews = defineOperation({
   outcomes: { ok: { isError: false } },
 })
 
+const layoutWarnings = z
+  .array(
+    z.object({
+      entry: entryId,
+      collection: z.string(),
+      recipe: z.string(),
+      field: z
+        .string()
+        .nullable()
+        .describe('The field the recipe binds that the collection lacks; null: no such recipe.'),
+    }),
+  )
+  .max(20)
+  .describe(
+    'Entries the site already published whose layout field names a recipe their collection cannot lay out: the change leaves them as they were, and readers get the default recipe of the collection, or no layout. Name another recipe in each.',
+  )
+
 const menuLinks = z
   .array(z.object({ menu: menuName, item: menuItemId, entry: entryId }))
   .describe(
@@ -789,6 +806,7 @@ export const requestReview = defineOperation({
         'The entry that kept the review from being asked: blocked, stale, missing, not published, in another pending review, with a warning to acknowledge, or with a port that waits (unresolved).',
       ),
     menuLinks: menuLinks.optional(),
+    layoutWarnings: layoutWarnings.optional(),
   }),
   scopes: ['entries:write'],
   effect: 'write',
@@ -1120,6 +1138,7 @@ const structureChange = z.object({
   currentVersion: z.number().int().optional().describe('With conflict: the version to read again.'),
   message: z.string().optional().describe('With conflict: what happened.'),
   fix: z.string().optional().describe('With conflict: what to do next.'),
+  layoutWarnings: layoutWarnings.optional(),
 })
 
 const STRUCTURE_OUTCOMES = {
@@ -2353,6 +2372,7 @@ export const activateChangeset = defineOperation({
       ),
     verdict: verdict.optional().describe('With blocked: the verdict of its contracts.'),
     menuLinks: menuLinks.optional(),
+    layoutWarnings: layoutWarnings.optional(),
   }),
   scopes: ['content:publish'],
   effect: 'write',

@@ -327,10 +327,27 @@ describe('layoutProblems', () => {
     ])
     expect(
       layoutProblems({
+        ...site({
+          blog: { revision: 1, default: 'landing', field: null },
+          pages: { revision: 1, default: 'gone', field: 'kind' },
+        }),
+      }).map((problem) => problem.identity),
+    ).toEqual([
+      ['collection', 'blog', null, null],
+      ['field', 'pages', null, 'kind'],
+      ['recipe', 'pages', 'gone', null],
+    ])
+    expect(
+      layoutProblems({
         ...site({ pages: { revision: 1, default: 'bare', field: 'layout' } }),
         recipes: { bare },
-      }).map((problem) => problem.message),
-    ).toEqual(['is "bare", which binds "subtitle", no field of the collection'])
+      }).map((problem) => [problem.message, problem.identity]),
+    ).toEqual([
+      [
+        'is "bare", which binds "subtitle", no field of the collection',
+        ['binds', 'pages', 'bare', 'subtitle'],
+      ],
+    ])
     expect(
       layoutProblems(site({ pages: { revision: 1, default: 'landing', field: 'layout' } })),
     ).toEqual([])
