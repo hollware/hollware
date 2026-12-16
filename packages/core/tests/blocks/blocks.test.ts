@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { ConfigError } from '../../src/config/config-error.ts'
 import { blockInstances } from '../../src/blocks/instances.ts'
+import { blockText } from '../../src/blocks/outline.ts'
 import { migratedProps, storedBlockType } from '../../src/blocks/stored.ts'
 import { FEATURE, PRICING, placement, processed, siteWith } from './support.ts'
 
@@ -178,6 +179,27 @@ describe('the block-placement contract', () => {
     ])
   })
 
+  it('counts the blocks of a slot against its min', async () => {
+    const strict = siteWith({
+      pricing: { ...PRICING, slots: { default: { blocks: ['feature'], markdown: true, min: 1 } } },
+      feature: FEATURE,
+    })
+    expect(await placement(strict, '::pricing{plan="a"}\nNo features.\n::\n')).toStrictEqual([
+      {
+        code: 'block.count',
+        line: 1,
+        message: 'The slot "default" of the block "pricing" holds 0 blocks, fewer than 1.',
+      },
+    ])
+  })
+
+  it('stops at 500 blocks in a body, and names the first one past it', async () => {
+    const body = Array.from({ length: 501 }, (_, at) => `::pricing{plan="p${at}"}\n::\n`).join('\n')
+    expect(await placement(site, body)).toStrictEqual([
+      { code: 'block.limit', line: 1501, message: 'The body holds 501 blocks, more than 500.' },
+    ])
+  })
+
   it('names a slot the block type lacks', async () => {
     const body = '::pricing{plan="a"}\n#aside\nText\n::\n'
     expect(await placement(site, body)).toStrictEqual([
@@ -187,5 +209,13 @@ describe('the block-placement contract', () => {
         message: 'The block "pricing" has no slot "aside", which holds Markdown here.',
       },
     ])
+  })
+})
+
+describe('blockText', () => {
+  it('reads a block by the attributes of its node and the text it holds', () => {
+    expect(
+      blockText(['pricing', { plan: 'pro', ':price': '10' }, 'For ', ['strong', {}, 'teams']]),
+    ).toBe('{":price":"10","plan":"pro"}  For   teams')
   })
 })
