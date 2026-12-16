@@ -16,6 +16,9 @@ export interface BoundedGrantsInput {
   readonly confined: readonly string[]
   readonly unknown: readonly (readonly [string, BoundedPolicy])[]
   readonly tools: readonly BoundedTool[]
+  readonly storePath: string
+  readonly storeRules: Readonly<Record<string, 'refused' | 'confined'>>
+  readonly storeConfined: readonly string[]
 }
 
 export function checkBoundedGrants(input: BoundedGrantsInput): Violation[] {
@@ -80,6 +83,20 @@ export function checkBoundedGrants(input: BoundedGrantsInput): Violation[] {
         input.toolsPath,
         `${tool.name} runs operations for a bounded grant, but every one it runs denies it: say deny.`,
       )
+    }
+  }
+  for (const [method, rule] of Object.entries(input.storeRules)) {
+    if (rule === 'confined' && !input.storeConfined.includes(method)) {
+      report(
+        'store-unpinned',
+        input.storePath,
+        `${method} answers a bounded grant, but the guard does not pin it: review what it hides, then pin it.`,
+      )
+    }
+  }
+  for (const method of input.storeConfined) {
+    if (input.storeRules[method] !== 'confined') {
+      report('store-pinned', input.storePath, `${method} is pinned, but the store refuses it.`)
     }
   }
   return violations

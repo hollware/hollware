@@ -70,20 +70,8 @@ export interface OperationContext {
   readonly writes?: WriteLimiter | null
   /** The receipt this change runs under, where it takes one. */
   readonly receipt?: OperationStamp
-  /**
-   * What a grant bound to collections or paths reads, which a listing and a search apply in SQL
-   * before they order and count; absent for any other principal.
-   */
-  readonly within?: Within
   /** The ChangeSet as its grant was checked against it: a read of it that moved since is refused. */
   readonly pinned?: Pinned
-}
-
-export interface Within {
-  readonly grant: string
-  readonly agent: string
-  readonly collections: readonly string[] | null
-  readonly paths: readonly string[] | null
 }
 
 export interface Pinned {

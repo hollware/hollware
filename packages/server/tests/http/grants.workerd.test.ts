@@ -199,7 +199,7 @@ describe('a grant a person issues to an agent from the admin', () => {
     ])
   })
 
-  it('writes the entries of its collections and paths in ChangeSets of its own agent, and nothing else, each answered as insufficient_scope', async () => {
+  it('writes the entries of its collections and paths in ChangeSets of its own agent, and answers what is outside as missing', async () => {
     const { worker, owner, agentNamed, issue, tokenOf, docs, root, slug } = await world()
     const agent = tokenOf(
       await issue(owner.access, {
@@ -252,13 +252,13 @@ describe('a grant a person issues to an agent from the admin', () => {
     })
 
     expect([child.status, edited.status]).toEqual([200, 200])
-    expect(attempts.map(({ status, body }) => [status, body['code']])).toEqual([
+    expect(attempts.map(({ status, body }) => [status, body['code'] ?? body['outcome']])).toEqual([
       [403, 'insufficient_scope'],
       [403, 'insufficient_scope'],
+      [200, 'not_found'],
       [403, 'insufficient_scope'],
-      [403, 'insufficient_scope'],
-      [403, 'insufficient_scope'],
-      [403, 'insufficient_scope'],
+      [200, 'not_found'],
+      [200, 'not_found'],
     ])
     expect(docs.version).toBe(1)
   })

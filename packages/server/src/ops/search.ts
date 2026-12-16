@@ -8,30 +8,15 @@ import { entryPath } from './event.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 import { fuse, semanticSearch, SEMANTIC_TOP_K } from './semantic-search.ts'
 
-function coveredOf(
-  context: OperationContext,
-  scope: readonly string[] | undefined,
-): readonly string[] | undefined {
-  const covered = context.within?.collections
-  if (covered === undefined || covered === null) return scope
-  return (scope ?? [...context.site.collections.keys()]).filter((name) =>
-    covered.includes(name.split('@')[0] ?? name),
-  )
-}
-
 export const search: OperationHandler<'search'> = async (input, context) => {
   if (input.collection !== undefined) requireCollection(context.site, input.collection)
   if (input.locale !== undefined) requireLocale(context.site, input.locale)
-  const collections = coveredOf(
-    context,
+  const collections =
     input.collection !== undefined
       ? [input.collection]
       : context.site.families.size === 0 && input.contentVersion === undefined
         ? undefined
-        : (await import('./versions.ts')).searchScope(context, input.contentVersion),
-  )
-  if (collections?.length === 0) return { outcome: 'ok', mode: 'fulltext', results: [] }
-  const paths = context.within?.paths ?? null
+        : (await import('./versions.ts')).searchScope(context, input.contentVersion)
   const fallbacks =
     input.locale === undefined ? [] : fallbacksOf(context, input.locale, input.fallback)
   const chain = input.locale === undefined ? [] : [input.locale, ...fallbacks]
@@ -41,9 +26,8 @@ export const search: OperationHandler<'search'> = async (input, context) => {
     ...(fallbacks.length === 0 ? { locale: input.locale } : { locales: chain }),
     limit: input.limit,
     minScore: input.minScore,
-    ...(paths === null ? {} : { paths }),
   }
-  const semantic = context.within === undefined ? (context.semantic ?? null) : null
+  const semantic = context.semantic ?? null
   const asked = input.mode ?? 'hybrid'
   const mode = semantic === null ? 'fulltext' : asked
   const site = context.site.key

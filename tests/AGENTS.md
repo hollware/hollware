@@ -18,7 +18,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 
 - `tests/conventions/manifests.test.ts`: packages share one manifest shape and version; `exports`/`bin` point at the source, `publishConfig` at `dist`; apps and templates are private; `tsconfig.base.json` sets `erasableSyntaxOnly`.
 - `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose exact commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify first; `scripts/commit-subjects.test.ts`: Conventional Commits.
-- `tests/conventions/build-order.test.ts`: `check:push` runs `vp check` and `vp test` before anything builds, proving no package needs another built.
+- `tests/conventions/build-order.test.ts`: `check:push` runs `vp check` and `vp test` before any build.
 - `tests/conventions/licenses.test.ts`: every package `LICENSE` is a byte copy of the root MIT one and its copyright line.
 - `tests/conventions/no-claude-md.test.ts`: no `CLAUDE.md`, tracked or not.
 - `tests/conventions/core-purity.test.ts`: `packages/core` has no Cloudflare or Node import, global or dependency; `src` type-checks against the web platform only; each test runs in Node and workerd.
@@ -48,7 +48,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/reserved-collections.test.ts`: the `/v1/` segments of routes are the reserved collection names.
 - `tests/conventions/error-statuses.test.ts`: each error code's status is in `ERROR_STATUSES` alone; 500 is `internal`'s.
 - `tests/conventions/scopes.test.ts`: pinned scopes per tool; broad scopes imply only their own fine ones.
-- `tests/conventions/bounded-grants.test.ts`: each operation's own bounded-grant policy.
+- `tests/conventions/bounded-grants.test.ts`: each operation and store method's bounded-grant rule; `validate` shows linked paths exist.
 - `tests/conventions/dispatch.test.ts`: a write's handler is reached only through `boundary.ts`.
 - `tests/conventions/admin-parity.test.ts`: the admin calls every MCP operation, or says why not.
 - `tests/conventions/voice.test.ts`: no word Hollware never says; no price in public copy.

@@ -316,7 +316,6 @@ export const listChangesets: OperationHandler<'list_changesets'> = async (input,
     status: input.status,
     limit: input.limit + 1,
     cursor: parseCursor(input.cursor),
-    ...(context.within === undefined ? {} : { covered: context.within }),
   })
   const page = rows.slice(0, input.limit)
   const last = page.at(-1)

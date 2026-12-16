@@ -58,7 +58,7 @@ import {
 
 const publishedOnly = sql`${entries.status} = 'published'`
 
-function changesetOf(view: View): string | null {
+export function changesetOf(view: View): string | null {
   if (typeof view === 'string') return null
   return 'entry' in view ? view.entry : view.changeset
 }
@@ -72,7 +72,7 @@ const candidateRevision = sql<string>`coalesce(${changesetItems.revisionId}, ${e
 
 const candidateStatus = sql<string>`case when coalesce(${changesetItems.unpublish}, 0) then 'draft' when ${changesetItems.revisionId} is not null then 'published' else ${entries.status} end`
 
-function columnsOf(view: View) {
+export function columnsOf(view: View) {
   if (changesetOf(view) === null) {
     return {
       slug: sql<string>`${entries.slug}`,

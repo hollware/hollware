@@ -7,15 +7,14 @@ export async function invoke(
   spec: Operation,
   input: unknown,
   context: OperationContext,
-  project: (output: unknown, context: OperationContext) => Promise<unknown> = async (output) =>
-    output,
+  confining: (context: OperationContext) => OperationContext = (context) => context,
 ): Promise<unknown> {
   const handler = handlers[spec.name] as (
     input: unknown,
     context: OperationContext,
   ) => Promise<unknown>
   const run = async (given: unknown, operating: OperationContext) =>
-    project(await handler(given, operating), operating)
+    handler(given, confining(operating))
   const call = (given: unknown) =>
     spec.effect === 'read' || context.receipts !== true
       ? run(given, context)

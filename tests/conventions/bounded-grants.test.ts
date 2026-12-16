@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { OPERATION_NAMES } from '../../packages/core/src/operations/index.ts'
 import { boundedPolicies, policyOf } from '../../packages/server/src/bounds.ts'
+import { confinedRules } from '../../packages/server/src/confined.ts'
 import { COMPACT_TOOLS } from '../../packages/server/src/mcp/compact/tools.ts'
 import {
   checkBoundedGrants,
@@ -38,12 +39,77 @@ const CONFINED: readonly string[] = [
   'validate',
 ]
 
+const STORE_CONFINED: readonly string[] = [
+  'abandonChangeset',
+  'alternatesOf',
+  'appendRevision',
+  'blocksOf',
+  'cancelActivation',
+  'changesetContributors',
+  'changesetDefinition',
+  'changesetItems',
+  'childrenIn',
+  'childrenOf',
+  'createChangeset',
+  'createEntry',
+  'createEntryIn',
+  'deepestDepth',
+  'descendantsOf',
+  'evidenceTally',
+  'findChangeset',
+  'findChangesetReview',
+  'findEntry',
+  'findEntryById',
+  'findEntryByIdIn',
+  'findEntryIn',
+  'findOperation',
+  'findReview',
+  'findRevision',
+  'findSummaries',
+  'lastChangesetDecision',
+  'lastPublication',
+  'layoutNames',
+  'linkedPages',
+  'listChangesets',
+  'listEntries',
+  'listGrants',
+  'listOperations',
+  'listRevisions',
+  'listTranslations',
+  'lookup',
+  'menuTargets',
+  'moveEntry',
+  'moveIn',
+  'pendingChangesetReview',
+  'portIn',
+  'portSource',
+  'productionBase',
+  'publishedAs',
+  'rebaseIn',
+  'redirectOf',
+  'referrers',
+  'relatedOf',
+  'requestChangesetReview',
+  'requestReview',
+  'reviewItems',
+  'reviseIn',
+  'revisionMarkdown',
+  'scheduledActivation',
+  'searchEntries',
+  'summariesBySlug',
+  'translationStates',
+  'unitsOf',
+  'unpublishIn',
+  'unpublishOf',
+  'within',
+]
+
 const UNKNOWN = ['no_such_operation', 'toString', '__proto__', 'constructor', 'hasOwnProperty']
 
 const resolved = (name: string): BoundedPolicy => (policyOf(name) === 'deny' ? 'deny' : 'confined')
 
 describe('bounded grants', () => {
-  it('give every operation its own policy, confine only the pinned ones, and deny any other name', () => {
+  it('give every operation its own policy and every method of the store its rule, confine only the pinned ones, and deny any other name', () => {
     const violations = checkBoundedGrants({
       boundsPath: 'packages/server/src/bounds.ts',
       toolsPath: 'packages/server/src/mcp/compact/tools.ts',
@@ -52,6 +118,9 @@ describe('bounded grants', () => {
       confined: CONFINED,
       unknown: UNKNOWN.map((name) => [name, resolved(name)]),
       tools: COMPACT_TOOLS.map(({ name, bounded, operations }) => ({ name, bounded, operations })),
+      storePath: 'packages/server/src/confined.ts',
+      storeRules: confinedRules(),
+      storeConfined: STORE_CONFINED,
     })
     expect(describeViolations(violations)).toEqual([])
   })
@@ -65,6 +134,9 @@ describe('bounded grants', () => {
       confined: ['get_entry'],
       unknown: [['toString', 'deny']],
       tools: [{ name: 'read_site', bounded: 'operations', operations: ['get_entry'] }],
+      storePath: 'confined.ts',
+      storeRules: { findEntry: 'confined', publishRevision: 'refused' },
+      storeConfined: ['findEntry'],
     }
     const check = (change: Partial<BoundedGrantsInput>) =>
       describeViolations(checkBoundedGrants({ ...base, ...change }))
@@ -111,6 +183,18 @@ describe('bounded grants', () => {
         }),
       ).toEqual([
         'tools.ts: [bounded-grants/tool-denied] upload_asset runs operations for a bounded grant, but every one it runs denies it: say deny.',
+      ])
+    })
+
+    it('reports a method of the confined store the guard does not pin, and a pinned one it refuses', () => {
+      expect(
+        check({
+          storeRules: { findEntry: 'confined', publishRevision: 'confined' },
+          storeConfined: ['findEntry', 'trashEntry'],
+        }),
+      ).toEqual([
+        'confined.ts: [bounded-grants/store-unpinned] publishRevision answers a bounded grant, but the guard does not pin it: review what it hides, then pin it.',
+        'confined.ts: [bounded-grants/store-pinned] trashEntry is pinned, but the store refuses it.',
       ])
     })
   })

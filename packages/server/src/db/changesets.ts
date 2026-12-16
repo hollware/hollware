@@ -90,6 +90,15 @@ export function coveredBy(db: Db, covered: Covered): SQL | undefined {
       sql`${changesetItems.baseSlugPath} is not null`,
       outsidePaths(covered.paths, sql`${changesetItems.baseSlugPath}`),
     ),
+    and(
+      sql`${changesetItems.portRevisionId} is not null`,
+      sql`not exists (select 1 from revisions pr join entries pe on pe.site_id = pr.site_id and pe.id = pr.entry_id where pr.site_id = ${changesetItems.siteId} and pr.id = ${changesetItems.portRevisionId} and not ${or(
+        covered.collections === null
+          ? sql`0`
+          : sql`not ${inArray(baseOf(sql`pe.collection`), [...covered.collections])}`,
+        outsidePaths(covered.paths, sql`pe.slug_path`),
+      )})`,
+    ),
   )
   return and(
     eq(changesets.actorUserId, covered.agent),
