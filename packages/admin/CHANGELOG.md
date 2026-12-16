@@ -1,5 +1,11 @@
 # @hollware/admin
 
+## 2.2.1
+
+### Patch Changes
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The evidence form of a ChangeSet closes when its record is refused because the ChangeSet or the site moved, where a second try sent the same old snapshot: read the ChangeSet again and record what you find.
+
 ## 2.2.0
 
 ### Minor Changes

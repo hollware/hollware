@@ -1,5 +1,15 @@
 # @hollware/core
 
+## 2.2.1
+
+### Patch Changes
+
+- [#256](https://github.com/hollware/hollware/pull/256) [`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The description of connect_analytics says it answers connected once the connection is saved.
+
+- [#256](https://github.com/hollware/hollware/pull/256) [`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The descriptions of list_redirects, make_webhook_secret, restore_content_version, preview_changeset and preview_entry name what each tool answers.
+
+- [#256](https://github.com/hollware/hollware/pull/256) [`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The `data` field of `upload_asset` no longer names `request_upload`, which the editorial profile does not list.
+
 ## 2.2.0
 
 ### Minor Changes
