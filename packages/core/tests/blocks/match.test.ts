@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vite-plus/test'
+
+import { blockId, matchBlocks, type NextBlock, type PriorBlock } from '../../src/blocks/match.ts'
+
+function prior(
+  id: string,
+  hash: string,
+  rest: Partial<Omit<PriorBlock, 'text'>> & { text?: string } = {},
+): PriorBlock {
+  const text = rest.text ?? hash
+  return { id, name: 'card', parent: null, slot: null, hash, ...rest, text: () => text }
+}
+
+function next(hash: string, rest: Partial<NextBlock> = {}): NextBlock {
+  return { name: 'card', parent: null, slot: null, hash, text: hash, ...rest }
+}
+
+const SEED = 'ent_1:rev_1'
+
+describe('matchBlocks', () => {
+  it('keeps every id when the blocks stay as they were', () => {
+    const result = matchBlocks(
+      [prior('blk_a', 'h1'), prior('blk_b', 'h2')],
+      [next('h1'), next('h2')],
+      { seed: SEED },
+    )
+    expect(result).toStrictEqual({
+      ok: true,
+      ids: ['blk_a', 'blk_b'],
+      kept: ['blk_a', 'blk_b'],
+      created: [],
+      deleted: [],
+    })
+  })
+
+  it('keeps the ids of two different blocks that swap places', () => {
+    const result = matchBlocks(
+      [prior('blk_a', 'h1'), prior('blk_b', 'h2')],
+      [next('h2'), next('h1')],
+      { seed: SEED },
+    )
+    expect(result.ok && result.ids).toStrictEqual(['blk_b', 'blk_a'])
+  })
+
+  it('keeps identical blocks by position only while their group is unchanged', () => {
+    const same = matchBlocks(
+      [prior('blk_a', 'h1'), prior('blk_b', 'h1')],
+      [next('h1'), next('h1')],
+      { seed: SEED },
+    )
+    expect(same.ok && same.ids).toStrictEqual(['blk_a', 'blk_b'])
+    const changed = matchBlocks(
+      [prior('blk_a', 'h1'), prior('blk_b', 'h1'), prior('blk_c', 'h3')],
+      [next('h1'), next('h1')],
+      { seed: SEED },
+    )
+    expect(changed.ok && changed.created).toStrictEqual([blockId(SEED, '0'), blockId(SEED, '1')])
+  })
+
+  it('keeps an edited block whose text is like one before, and no rival is as close', () => {
+    const result = matchBlocks(
+      [
+        prior('blk_a', 'h1', { text: 'fast global edge network for every request' }),
+        prior('blk_b', 'h2', { text: 'billing in euros and dollars' }),
+      ],
+      [next('h9', { text: 'fast global edge network for each request' }), next('h2')],
+      { seed: SEED },
+    )
+    expect(result.ok && result.ids).toStrictEqual(['blk_a', 'blk_b'])
+  })
+
+  it('gives new ids to edited blocks that two before resemble alike', () => {
+    const result = matchBlocks(
+      [
+        prior('blk_a', 'h1', { text: 'one two three four' }),
+        prior('blk_b', 'h2', { text: 'one two three four' }),
+      ],
+      [next('h3', { text: 'one two three five' })],
+      { seed: SEED },
+    )
+    expect(result.ok && result.ids).toStrictEqual([blockId(SEED, '0')])
+  })
+
+  it('matches only within the same parent and slot, but a hash unique to both bodies moves', () => {
+    const before = [
+      prior('blk_p', 'p1', { name: 'pricing' }),
+      prior('blk_q', 'q1', { name: 'pricing' }),
+      prior('blk_a', 'h1', { parent: 'blk_p', slot: 'default', text: 'alpha beta gamma' }),
+    ]
+    const moved = matchBlocks(
+      before,
+      [
+        next('p1', { name: 'pricing' }),
+        next('q1', { name: 'pricing' }),
+        next('h1', { parent: 1, slot: 'default' }),
+      ],
+      { seed: SEED },
+    )
+    expect(moved.ok && moved.ids).toStrictEqual(['blk_p', 'blk_q', 'blk_a'])
+    const edited = matchBlocks(
+      before,
+      [
+        next('p1', { name: 'pricing' }),
+        next('q1', { name: 'pricing' }),
+        next('h2', { parent: 1, slot: 'default', text: 'alpha beta gamma' }),
+      ],
+      { seed: SEED },
+    )
+    expect(edited.ok && edited.ids).toStrictEqual(['blk_p', 'blk_q', blockId(SEED, '2')])
+  })
+
+  it('never gives an id to a block of another type', () => {
+    const result = matchBlocks([prior('blk_a', 'h1')], [next('h1', { name: 'quote' })], {
+      seed: SEED,
+    })
+    expect(result.ok && result.ids).toStrictEqual([blockId(SEED, '0')])
+  })
+
+  it('keeps a pinned id, and refuses a pin of an unknown id or of another type', () => {
+    const pinned = matchBlocks(
+      [prior('blk_a', 'h1'), prior('blk_b', 'h1')],
+      [next('h1'), next('h1'), next('h1')],
+      { seed: SEED, pins: [{ index: 2, id: 'blk_a' }] },
+    )
+    expect(pinned.ok && pinned.ids[2]).toBe('blk_a')
+    expect(
+      matchBlocks([prior('blk_a', 'h1')], [next('h1', { name: 'quote' })], {
+        seed: SEED,
+        pins: [
+          { index: 0, id: 'blk_a' },
+          { index: 1, id: 'blk_z' },
+        ],
+      }),
+    ).toStrictEqual({
+      ok: false,
+      problems: [
+        { kind: 'pin_other_type', index: 0, id: 'blk_a' },
+        { kind: 'pin_out_of_range', index: 1, id: 'blk_z' },
+      ],
+    })
+  })
+
+  it('makes the same new ids from the same seed, and none an id already used', () => {
+    const taken = blockId(SEED, '0')
+    const result = matchBlocks([prior(taken, 'h1')], [next('h2'), next('h3')], { seed: SEED })
+    expect(result).toStrictEqual({
+      ok: true,
+      ids: [blockId(SEED, '0:1'), blockId(SEED, '1')],
+      kept: [],
+      created: [blockId(SEED, '0:1'), blockId(SEED, '1')],
+      deleted: [taken],
+    })
+    expect(blockId(SEED, '0')).toMatch(/^blk_[0-9a-f]{16}$/)
+    expect(blockId(SEED, '0')).not.toBe(blockId('ent_2:rev_1', '0'))
+  })
+})

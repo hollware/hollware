@@ -3,6 +3,7 @@ import { ConfigError, Problems } from '../config/config-error.ts'
 import type { BodyDefinition } from '../config/fields.ts'
 import { resolveConfig } from '../config/resolve.ts'
 import type {
+  BlockPlacement,
   CollectionDefinition,
   ComponentDefinition,
   ResolvedConfig,
@@ -124,6 +125,67 @@ function compileCollection(
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function blockComponent(raw: unknown): {
+  readonly collections: readonly unknown[]
+  readonly component: ComponentDefinition
+} | null {
+  if (!isRecord(raw) || !isRecord(raw['props']) || !isRecord(raw['allowedIn'])) return null
+  const { revision, description, slots } = raw
+  const collections = raw['allowedIn']['collections']
+  const block: BlockPlacement = {
+    revision: typeof revision === 'number' ? revision : 0,
+    topLevel: raw['allowedIn']['topLevel'] === true,
+    slots: isRecord(slots) ? (slots as BlockPlacement['slots']) : {},
+  }
+  return {
+    collections: Array.isArray(collections) ? collections : [],
+    component: {
+      props: describedSchemaOf(raw['props']),
+      ...(typeof description === 'string' ? { description } : {}),
+      block,
+    },
+  }
+}
+
+function mergeBlocks(
+  path: string,
+  blocks: Readonly<Record<string, unknown>>,
+  collections: Record<string, CollectionDefinition>,
+  problems: Problems,
+): void {
+  for (const [name, raw] of Object.entries(blocks)) {
+    const made = blockComponent(raw)
+    if (made === null) continue
+    for (const collection of made.collections) {
+      const into = typeof collection === 'string' ? collections[collection] : undefined
+      if (into === undefined) {
+        problems.add(
+          keyPath(keyPath(path, name), 'allowedIn'),
+          `names ${JSON.stringify(collection)}, which is no collection of the site`,
+          'Name collections of the site in allowedIn.collections.',
+        )
+        continue
+      }
+      if (into.components?.[name] !== undefined) {
+        problems.add(
+          keyPath(path, name),
+          `is the name of a component of the collection ${String(collection)}`,
+          'Give the block type another name.',
+        )
+        continue
+      }
+      collections[String(collection)] = {
+        ...into,
+        components: { ...into.components, [name]: made.component },
+      }
+    }
+  }
+}
+
 function compileSite(path: string, site: SiteDefinitionData, problems: Problems): SiteDefinition {
   const collections: Record<string, CollectionDefinition> = {}
   for (const [name, collection] of Object.entries(site.collections)) {
@@ -132,6 +194,9 @@ function compileSite(path: string, site: SiteDefinitionData, problems: Problems)
       collection,
       problems,
     )
+  }
+  if (site.blocks !== undefined) {
+    mergeBlocks(keyPath(path, 'blocks'), site.blocks, collections, problems)
   }
   const [first, ...rest] = site.locales
   return {
@@ -174,6 +239,7 @@ function compileSite(path: string, site: SiteDefinitionData, problems: Problems)
     ...(site.menus === undefined ? {} : { menus: site.menus }),
     ...(site.recipes === undefined ? {} : { recipes: site.recipes }),
     ...(site.layouts === undefined ? {} : { layouts: site.layouts }),
+    ...(site.blocks === undefined ? {} : { blocks: site.blocks }),
   }
 }
 

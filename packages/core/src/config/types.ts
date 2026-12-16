@@ -22,6 +22,23 @@ export interface ComponentDefinition {
   readonly description?: string
   /** An example of its use in Markdown, as `describe_site` shows it. */
   readonly example?: string
+  /** Where it may stand, when a block type of the site made it. */
+  readonly block?: BlockPlacement
+}
+
+/** A slot of a block: the block types it holds, whether it holds Markdown, and how many blocks. */
+export interface BlockSlotRule {
+  readonly blocks: readonly string[] | '*'
+  readonly markdown: boolean
+  readonly min?: number
+  readonly max?: number
+}
+
+/** Where the instances of a block type may stand, as `block-placement` checks it. */
+export interface BlockPlacement {
+  readonly revision: number
+  readonly topLevel: boolean
+  readonly slots: Readonly<Record<string, BlockSlotRule>>
 }
 
 /**
@@ -119,6 +136,8 @@ export interface SiteDefinition {
   readonly recipes?: Readonly<Record<string, unknown>>
   /** The layout selection of each collection, written over MCP, never in the config. */
   readonly layouts?: Readonly<Record<string, unknown>>
+  /** The block types of the site, by name, written over MCP, never in the config. */
+  readonly blocks?: Readonly<Record<string, unknown>>
   /** Guidance for whoever writes anywhere in the site, in Markdown. */
   readonly styleGuide?: string
   /** The public origin of the site, such as `https://example.com`: entries' URLs start with it. */
@@ -407,6 +426,8 @@ export interface ResolvedSite {
   readonly recipes: Readonly<Record<string, unknown>>
   /** The layout selection of each collection, as stored: `storedLayout` reads one. */
   readonly layouts: Readonly<Record<string, unknown>>
+  /** The block types of the site, by name, as stored: `storedBlockType` reads one. */
+  readonly blocks: Readonly<Record<string, unknown>>
 }
 
 /** An event an agent may hear. */

@@ -89,7 +89,8 @@ describe('describeBuiltInContracts', () => {
         id: 'components',
         severity: 'error',
         phases: BOTH,
-        description: 'The props of every component in the body match the schema of that component.',
+        description:
+          'The props of every component in the body match the schema of that component, and every block stands where its type allows.',
       },
       {
         id: 'raw-html',

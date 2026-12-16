@@ -55,6 +55,7 @@ export const SITE: ResolvedSite = {
   menus: {},
   recipes: {},
   layouts: {},
+  blocks: {},
 }
 
 const unused = (): never => {

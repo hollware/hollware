@@ -132,6 +132,7 @@ export function siteOf(
     menus: {},
     recipes: {},
     layouts: {},
+    blocks: {},
   }
 }
 

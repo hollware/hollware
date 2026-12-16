@@ -9,7 +9,8 @@ export const COMPONENTS: Contract<unknown> = registerBuiltIn(
   {
     id: 'components',
     severity: 'error',
-    description: 'The props of every component in the body match the schema of that component.',
+    description:
+      'The props of every component in the body match the schema of that component, and every block stands where its type allows.',
     async check(context) {
       const { collection } = runtimeOf('components', context)
       const schemas = schemaSnapshot(collection).components
@@ -39,6 +40,13 @@ export const COMPONENTS: Contract<unknown> = registerBuiltIn(
             line: use.line,
           })
         }
+      }
+      let typed = false
+      for (const component of collection.components.values())
+        typed ||= component.block !== undefined
+      if (typed) {
+        const { placementFindings } = await import('../blocks/placement.ts')
+        findings.push(...placementFindings(collection.components, context.markdown))
       }
       return findings
     },
