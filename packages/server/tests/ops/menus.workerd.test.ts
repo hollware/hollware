@@ -1,7 +1,9 @@
 import { OPERATIONS } from '@hollware/core'
+import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { handlers } from '../../src/ops/index.ts'
+import { routed } from '../support/store.ts'
 import { DEFINITION, LIVE, setUp } from './definition-world.ts'
 import { warmUpComark } from './support.ts'
 
@@ -167,6 +169,45 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
     expect([fresh, moved]).toEqual([
       [{ name: 'main', change: 'changed', revision: 2, liveRevision: 1, stale: false }],
       [{ name: 'main', change: 'changed', revision: 2, liveRevision: 2, stale: true }],
+    ])
+  })
+
+  it('reconciles a stale menu change over the live menu, a deletion whose base is unknown included, only when set or deleted again at the revision of the live menu', async () => {
+    const world = await setUp()
+    await world.define({ ...DEFINITION, menus: { main: LIVE, footer: LIVE } })
+    const changeset = await world.opened()
+    const writer = world.writer()
+    await writer.deleteMenu({ changeset, name: 'main', revision: 1 })
+    await writer.setMenu({ changeset, name: 'footer', revision: 1, items: [] })
+    const fresh = await writer.setMenu({ changeset, name: 'footer', revision: 1, items: [] })
+    await routed(env.DB, world.key)
+      .prepare('UPDATE changeset_versions SET base = NULL WHERE changeset_id = ?1')
+      .bind(changeset)
+      .run()
+    const menus = async () => (await writer.getChangeset({ id: changeset })).menus
+
+    const stale = await menus()
+    const unreconciled = [
+      await writer.deleteMenu({ changeset, name: 'main', revision: 0 }),
+      await writer.setMenu({ changeset, name: 'footer', revision: 2, items: [] }),
+    ]
+    const still = await menus()
+    const reconciled = [
+      await writer.deleteMenu({ changeset, name: 'main', revision: 1 }),
+      await writer.setMenu({ changeset, name: 'footer', revision: 1, items: [] }),
+    ]
+
+    expect(fresh).toEqual({ outcome: 'conflict', currentRevision: 2 })
+    expect(stale).toEqual([
+      { name: 'footer', change: 'changed', revision: 2, liveRevision: 1, stale: true },
+      { name: 'main', change: 'deleted', revision: null, liveRevision: 1, stale: true },
+    ])
+    expect(unreconciled).toEqual([{ outcome: 'not_found' }, { outcome: 'unchanged', revision: 2 }])
+    expect(still).toEqual(stale)
+    expect(reconciled).toEqual([{ outcome: 'recorded' }, { outcome: 'recorded', revision: 3 }])
+    expect(await menus()).toEqual([
+      { name: 'footer', change: 'changed', revision: 3, liveRevision: 1, stale: false },
+      { name: 'main', change: 'deleted', revision: null, liveRevision: 1, stale: false },
     ])
   })
 

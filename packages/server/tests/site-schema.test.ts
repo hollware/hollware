@@ -416,7 +416,7 @@ it('keeps the generation of every ChangeSet as it backfills the bases at version
   ])
 })
 
-it('holds a menu deletion of 2.1 stale at version 32 once another ChangeSet published a later revision, since what it deleted is unknown', () => {
+it('holds stale at version 32 a menu deletion recorded before the base of a change was kept, once another ChangeSet published a later revision, since what it deleted is unknown', () => {
   const site = migratedSite(31)
   site.exec('PRAGMA foreign_keys = OFF')
   const at = '2026-12-15T00:00:00.000Z'
