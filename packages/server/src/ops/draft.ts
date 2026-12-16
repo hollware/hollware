@@ -19,6 +19,7 @@ import {
   type Verdict,
   type Violation,
 } from '@hollware/core'
+import { blocksFor } from './blocks.ts'
 import type {
   Actor,
   AssetRow,
@@ -228,10 +229,10 @@ export function isTyped(collection: ResolvedCollection): boolean {
 
 export async function typedBlocks(
   context: Pick<OperationContext, 'site' | 'store'>,
-  input: Parameters<typeof import('./blocks.ts').blocksFor>[1],
+  input: Parameters<typeof blocksFor>[1],
 ): Promise<readonly StoredBlock[]> {
   if (!isTyped(input.collection)) return []
-  const blocked = await (await import('./blocks.ts')).blocksFor(context, input)
+  const blocked = await blocksFor(context, input)
   if (blocked.ok) return blocked.blocks
   throw new Error(`The blocks of a revision did not match: ${JSON.stringify(blocked.problems)}`)
 }

@@ -6,6 +6,7 @@ import {
   type ResolvedSite,
 } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
+import { blocksAgain } from './blocks.ts'
 import { isTyped, processFor } from '../ops/draft.ts'
 
 export const REPARSE_BATCH = 20
@@ -94,9 +95,7 @@ export async function reparseRevisions(
       .all<Range>()
     const next = await hashedSections(stale.markdown, value, collection.body.split)
     const blocks = isTyped(collection)
-      ? await (
-          await import('./blocks.ts')
-        ).blocksAgain(db, {
+      ? await blocksAgain(db, {
           site: site.key,
           revisionId: stale.id,
           collection,

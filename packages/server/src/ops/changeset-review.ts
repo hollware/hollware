@@ -9,6 +9,7 @@ import { brokenMenuLinks } from './menus.ts'
 import type { OperationContext } from './types.ts'
 import type { HeldDefinition } from '../ports.ts'
 import { refusalVerdict } from './answers.ts'
+import { brokenBlocks } from './block-types.ts'
 
 export async function unknownLayoutsOf(
   context: OperationContext,
@@ -29,7 +30,6 @@ export async function brokenBlocksOf(
   held: HeldDefinition,
 ) {
   if (!held.changes.some(({ path: [root] }) => root === 'blocks')) return null
-  const { brokenBlocks } = await import('./block-types.ts')
   return brokenBlocks(context, changeset, held)
 }
 
