@@ -8,8 +8,8 @@ export function grantInsert(site: string, grant: GrantRecord, conflict: string):
   return {
     query: `INSERT INTO grants (id, site_id, kind, agent_user_id, agent, issued_by, intent, scopes,
       expires_at, max_operations, max_revisions, max_bytes, changeset_id, review_id, generation,
-      changeset_hash, created_at, updated_at)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?14, ?15, ?16, ?17, ?13, ?13)${conflict}`,
+      changeset_hash, snapshot, created_at, updated_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?14, ?15, ?16, ?17, ?18, ?13, ?13)${conflict}`,
     params: [
       grant.id,
       site,
@@ -28,6 +28,7 @@ export function grantInsert(site: string, grant: GrantRecord, conflict: string):
       grant.target?.review ?? null,
       grant.target?.generation ?? null,
       grant.target?.hash ?? null,
+      grant.target?.snapshot ?? null,
     ],
   }
 }

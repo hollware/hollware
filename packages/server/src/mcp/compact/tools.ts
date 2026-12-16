@@ -448,7 +448,7 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
     name: 'get_change',
     title: 'Read a ChangeSet',
     description:
-      'Reads a ChangeSet as get_changeset does: a page of its entries, or one entry whole with item, its diff and its verdict.',
+      'Reads a ChangeSet as get_changeset does: a page of its entries, or one entry whole with item, its diff and its verdict, or one block type, recipe or layout whole with definition.',
     input: getInput,
     output: getOutput,
     annotations: READ_ONLY,

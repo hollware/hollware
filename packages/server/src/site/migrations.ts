@@ -777,4 +777,12 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     "UPDATE `operations` SET `state` = 'failed', `outcome` = 'conflict', `result` = json_object('code', 'conflict', 'message', 'The copy was running when the site moved past 2.1, which does not take it over: it ended, and the version it was preparing stays as it was.', 'fix', 'Delete the version with delete_content_version, then copy it again with create_content_version.'), `updated_at` = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE `state` = 'running' AND `id` IN (SELECT `operation_id` FROM `jobs` WHERE `kind` = 'content_version_copy' AND `state` = 'running')",
     "UPDATE `jobs` SET `state` = 'failed', `failure` = 'The copy was running when the site moved past 2.1, which does not take it over.', `updated_at` = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE `kind` = 'content_version_copy' AND `state` = 'running'",
   ],
+  [
+    'ALTER TABLE `grants` ADD `snapshot` text',
+    'DROP TRIGGER `grants_immutable`',
+    "CREATE TRIGGER `grants_immutable`\nBEFORE UPDATE OF `id`, `site_id`, `kind`, `agent_user_id`, `agent`, `intent`, `scopes`, `expires_at`, `max_operations`, `max_revisions`, `max_bytes`, `changeset_id`, `review_id`, `generation`, `changeset_hash`, `snapshot`, `created_at` ON `grants`\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: a grant keeps what it was issued with');\nEND",
+    'ALTER TABLE `changeset_evidence` ADD `digest` text',
+    'DROP TRIGGER `changeset_evidence_immutable`',
+    `CREATE TRIGGER \`changeset_evidence_immutable\`\nBEFORE UPDATE ON \`changeset_evidence\`\nWHEN NOT (${KEPT(['id', 'site_id', 'changeset_id', 'generation', 'hash', 'activation_seq', 'definition_version', 'digest', 'build', 'check', 'verdict', 'findings', 'coverage', 'complete', 'tool', 'tool_version', 'operation_id', 'producer_kind', 'producer_grant_id', 'producer_agent', 'created_at'])} AND (NEW.\`claims\` IS OLD.\`claims\` OR (${ANONYMIZED('producer_user_id')} AND NEW.\`claims\` IS NULL)) AND ${FORMER_OR_KEPT('producer_user_id', 'producer_token_id')} AND ${FORMER_OR_KEPT('producer_on_behalf_of', null)})\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: evidence is never changed');\nEND`,
+  ],
 ]

@@ -6,6 +6,7 @@ import {
   type HollwarePreviewReader,
   type CollectionNavigation,
   type ContentVersionAlternate,
+  type EntryBlock,
   type HollwareReader,
   type GetEntryOptions,
   type PageAncestor,
@@ -28,6 +29,11 @@ export interface SourceOptions {
    * `localeFallbacks` say; `false` reads the locale alone. On by default.
    */
   readonly fallback?: boolean
+  /**
+   * Also the id Hollware keeps for each block of an entry's body, so that `HollwareContent.astro`
+   * renders each block with `data-hw-block`, its id.
+   */
+  readonly blocks?: boolean
 }
 
 /** Where to read from: a reader (a service binding is one), or a Hollware URL and a read token. */
@@ -82,6 +88,8 @@ export interface SourceEntry {
   readonly html?: string
   /** The Comark document, for `HollwareContent.astro`: only an entry read alone has it. */
   readonly document?: unknown
+  /** With `blocks`, each block of its body with the id Hollware keeps for it: only an entry read alone has them. */
+  readonly blocks?: readonly EntryBlock[]
   /** The images its frontmatter names, by URL, with their size, alt and `srcset`. */
   readonly images?: Readonly<Record<string, PageImage>>
   /** When the entry last changed, as an ISO date. */
@@ -202,6 +210,7 @@ export function createSource(
       const answer = await reader().getEntry(site, collection, slugOf(id), locale, {
         ...reading,
         formats: ['html', 'document'],
+        ...(options.blocks === true ? { blocks: true } : {}),
         ...(parts.fields === undefined ? {} : { fields: parts.fields }),
         ...(parts.sections === undefined ? {} : { sections: parts.sections }),
       })
@@ -214,6 +223,9 @@ export function createSource(
         html: answer.entry.html ?? '',
         updatedAt: answer.entry.updatedAt,
         ...(answer.entry.document === undefined ? {} : { document: answer.entry.document }),
+        ...(options.blocks === true && answer.blocks !== undefined
+          ? { blocks: answer.blocks }
+          : {}),
         ...(answer.entry.images === undefined ? {} : { images: answer.entry.images }),
         ...(answer.alternates === undefined ? {} : { alternates: answer.alternates }),
         ...(answer.indexing === undefined ? {} : { indexing: answer.indexing }),

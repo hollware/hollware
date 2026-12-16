@@ -6,10 +6,12 @@ import {
   layoutAttributes,
   layoutTag,
   layoutTree,
+  type EntryBlock,
   type EntryLayout,
   type LayoutTreeNode,
 } from '@hollware/client'
 import { createElement, type ReactElement, type ReactNode } from 'react'
+import { useBlockIds, type BlockIds } from './blocks.ts'
 
 /** What `<HollwareLayout>` renders: `answer.entry` and `answer.layout` of `getEntry(..., { layout: true })`. */
 export interface HollwareLayoutProps {
@@ -19,13 +21,17 @@ export interface HollwareLayoutProps {
   readonly components?: NonNullable<MarkdownDocumentProps['components']>
   /** What fills a slot the site fills, by the slot's name. */
   readonly slots?: Readonly<Record<string, ReactNode>>
+  /** `answer.blocks` of `getEntry(..., { blocks: true })`, which `blockIds` renders. */
+  readonly blocks?: readonly EntryBlock[] | null
+  /** Renders each block of `blocks` with `data-hw-block`, its id, as `<HollwareContent>` does. */
+  readonly blockIds?: boolean
 }
 
 type Value = NonNullable<MarkdownDocumentProps['value']>
 
 interface Rendering {
   readonly document: unknown
-  readonly components: HollwareLayoutProps['components']
+  readonly ids: BlockIds<NonNullable<HollwareLayoutProps['components']>>
   readonly slots: Readonly<Record<string, ReactNode>>
 }
 
@@ -39,9 +45,12 @@ export function HollwareLayout({
   layout,
   components,
   slots = {},
+  blocks,
+  blockIds = false,
 }: HollwareLayoutProps): ReactElement | null {
+  const ids = useBlockIds(entry?.document, blocks, components, blockIds)
   if (!layout) return null
-  const rendering = { document: entry?.document, components, slots }
+  const rendering = { document: entry?.document, ids, slots }
   return (
     <div data-hw-layout={layout.recipe}>
       {layoutTree(layout).map((node) => renderNode(node, rendering))}
@@ -94,7 +103,13 @@ function renderSlot(node: LayoutTreeNode, rendering: Rendering): ReactNode {
       ...(rendering.document as object),
       nodes: nodes.slice(slot.nodes[0], slot.nodes[1]),
     } as Value
-    return <MarkdownDocument value={value} components={rendering.components} />
+    return (
+      <MarkdownDocument
+        value={value}
+        components={rendering.ids.components}
+        transformNode={rendering.ids.transformNode}
+      />
+    )
   }
   return slot.name ? (rendering.slots[slot.name] ?? null) : null
 }

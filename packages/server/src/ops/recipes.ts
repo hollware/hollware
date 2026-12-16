@@ -15,7 +15,7 @@ import {
 import type { ChangesetDefinition, HeldDefinition } from '../ports.ts'
 import { assessCandidate, unmendedProblems } from './candidate.ts'
 import { requireOpen } from './changeset-open.ts'
-import { applied, nextRevision, pendingAt, recordPending, valueAt } from './promotion.ts'
+import { applied, isStale, nextRevision, pendingAt, recordPending, valueAt } from './promotion.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type Problem = { path: string; message: string; fix: string }
@@ -30,6 +30,27 @@ export function heldValue(held: HeldDefinition, path: Path): unknown {
   const pending = pendingAt(held, path)
   const text = pending === undefined ? valueAt(definitionOf(held), path) : pending.value
   return text === null ? null : JSON.parse(text)
+}
+
+export function revisionsAt<Value extends { readonly revision: number }>(
+  held: HeldDefinition,
+  path: Path,
+  parse: (value: unknown) => Value | null,
+  given: number,
+) {
+  const pending = pendingAt(held, path)
+  const text = valueAt(definitionOf(held), path)
+  const live = parse(text === null ? null : JSON.parse(text))
+  const value = parse(heldValue(held, path))
+  const revision = value?.revision ?? 0
+  const reconciled =
+    pending !== undefined && isStale(held, pending) && given === (live?.revision ?? 0)
+  return {
+    value: reconciled ? live : value,
+    revision,
+    reconciled,
+    refused: given !== revision && !reconciled,
+  }
 }
 
 export async function heldAt(context: OperationContext, changeset: string) {
@@ -71,9 +92,11 @@ export async function record(
   held: HeldDefinition,
   path: Path,
   value: unknown,
+  reconciled = false,
 ) {
   const changes = [{ path, value: value === null ? null : canonicalJson(value) }]
-  if ((await recordPending(context, changeset, held, changes)) === 'recorded') return null
+  if ((await recordPending(context, changeset, held, changes, reconciled)) === 'recorded')
+    return null
   return conflict(revisionIn(heldValue(await heldAt(context, changeset), path)))
 }
 
@@ -116,10 +139,21 @@ export const setRecipe: OperationHandler<'set_recipe'> = async (input, context) 
   const site = context.site
   const path = ['recipes', input.name]
   const held = await heldAt(context, input.changeset)
-  const current = storedRecipe.safeParse(heldValue(held, path))
-  const recipe = current.success ? current.data : null
-  const revision = recipe?.revision ?? 0
-  if (input.revision !== revision) return conflict(revision)
+  const {
+    value: recipe,
+    revision,
+    reconciled,
+    refused,
+  } = revisionsAt(
+    held,
+    path,
+    (raw) => {
+      const parsed = storedRecipe.safeParse(raw)
+      return parsed.success ? parsed.data : null
+    },
+    input.revision,
+  )
+  if (refused) return conflict(revision)
   const at = `sites.${site.key}.recipes.${input.name}`
   const ids = new Set(recipe?.nodes.map((node) => node.id))
   const problems: Problem[] = localeProblems(site, `${at}.label`, input.label ?? {})
@@ -149,6 +183,7 @@ export const setRecipe: OperationHandler<'set_recipe'> = async (input, context) 
   if (!parsed.success) return { outcome: 'invalid', problems: issuesOf(at, parsed.error.issues) }
   const value = parsed.data
   const unchanged =
+    !reconciled &&
     recipe !== null &&
     canonicalJson({ ...recipe, revision }) === canonicalJson({ ...value, revision })
   if (unchanged) return { outcome: 'unchanged', revision }
@@ -158,7 +193,7 @@ export const setRecipe: OperationHandler<'set_recipe'> = async (input, context) 
   ]
   if (bounds.length > 0) return { outcome: 'invalid', problems: bounds }
   return (
-    (await record(context, input.changeset, held, path, value)) ?? {
+    (await record(context, input.changeset, held, path, value, reconciled)) ?? {
       outcome: 'recorded',
       revision: value.revision,
     }
@@ -248,15 +283,25 @@ export const getRecipe: OperationHandler<'get_recipe'> = async (input, context) 
 export const setLayout: OperationHandler<'set_layout'> = async (input, context) => {
   const path = ['layouts', input.collection]
   const held = await heldAt(context, input.changeset)
-  const current = storedLayout.safeParse(heldValue(held, path))
-  const layout = current.success ? current.data : null
-  const revision = layout?.revision ?? 0
-  if (input.revision !== revision) return conflict(revision)
+  const {
+    value: layout,
+    revision,
+    reconciled,
+    refused,
+  } = revisionsAt(
+    held,
+    path,
+    (raw) => {
+      const parsed = storedLayout.safeParse(raw)
+      return parsed.success ? parsed.data : null
+    },
+    input.revision,
+  )
+  if (refused) return conflict(revision)
   const none = input.default === null && input.field === null
-  if (layout === null && none) return { outcome: 'unchanged', revision }
-  if (layout !== null && layout.default === input.default && layout.field === input.field) {
-    return { outcome: 'unchanged', revision }
-  }
+  const same =
+    layout === null ? none : layout.default === input.default && layout.field === input.field
+  if (!reconciled && same) return { outcome: 'unchanged', revision }
   const value = none
     ? null
     : {
@@ -267,7 +312,7 @@ export const setLayout: OperationHandler<'set_layout'> = async (input, context) 
   const problems = candidateProblems(context, held, path, value)
   if (problems.length > 0) return { outcome: 'invalid', problems }
   return (
-    (await record(context, input.changeset, held, path, value)) ?? {
+    (await record(context, input.changeset, held, path, value, reconciled)) ?? {
       outcome: 'recorded',
       ...(value === null ? {} : { revision: value.revision }),
     }

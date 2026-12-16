@@ -40,12 +40,14 @@
   "dependencies": {
     "@comark/react": "catalog:",
     "@hollware/client": "workspace:*",
-    "@hollware/core": "workspace:*"
+    "@hollware/core": "workspace:*",
+    "comark": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "happy-dom": "catalog:",
     "publint": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",

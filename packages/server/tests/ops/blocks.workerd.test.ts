@@ -194,4 +194,58 @@ describe('the ids of blocks', () => {
 
     expect(idsOf(await w.blocks('plans'))).toEqual(idsOf(first))
   })
+
+  it('gives a read of some sections only their blocks, each path in the document it gets', async () => {
+    const w = await blockWorld()
+    await w.typesLive()
+    await w.write(
+      'plans',
+      page(
+        `## Solo\n\n${pricing('solo', 'For one.', ['fast'])}\n## Team\n\n${pricing('team', 'For all.', ['safe', 'shared'])}`,
+      ),
+    )
+    const all = await w.blocks('plans')
+    const outline = await w.call('get_entry', {
+      collection: 'pages',
+      locale: 'en',
+      slug: 'plans',
+      outline: true,
+    })
+    const [, solo, team] = (outline.entry?.sections ?? []).map((section) => section.id)
+    const sections = (ids: string[]) =>
+      w.call('get_entry', {
+        collection: 'pages',
+        locale: 'en',
+        slug: 'plans',
+        formats: ['document'],
+        sections: ids,
+        blocks: true,
+      })
+
+    const read = await sections([team ?? ''])
+    const both = await sections([solo ?? '', team ?? ''])
+
+    expect(all.map(({ name, path }) => [name, path])).toEqual([
+      ['pricing', [2]],
+      ['feature', [2, 3]],
+      ['pricing', [4]],
+      ['feature', [4, 3]],
+      ['feature', [4, 4]],
+    ])
+    expect(read.blocks).toEqual(
+      all.slice(2).map((block) => ({ ...block, path: [1, ...block.path.slice(1)] })),
+    )
+    expect(both.blocks?.map(({ name, path }) => [name, path])).toEqual([
+      ['pricing', [1]],
+      ['feature', [1, 3]],
+      ['pricing', [3]],
+      ['feature', [3, 3]],
+      ['feature', [3, 4]],
+    ])
+    expect(read.entry?.document?.nodes[1]).toEqual([
+      'pricing',
+      { plan: 'team', ':cost': '10' },
+      ...Array.from({ length: 3 }, () => expect.anything()),
+    ])
+  })
 })

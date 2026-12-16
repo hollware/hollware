@@ -34,23 +34,23 @@ export interface EvidenceForm {
   readonly check: string
   readonly verdict: EvidenceRow['verdict']
   readonly note: string
+  readonly snapshot: string
+  readonly coverage: readonly CoveredItem[]
 }
 
-export function evidenceRequest(
-  form: EvidenceForm,
-  changeset: string,
-  snapshot: string,
-  items: readonly HeldItem[],
-  key: string,
-) {
+export function evidenceForm(snapshot: string, items: readonly HeldItem[]): EvidenceForm {
+  return { check: 'reviewer', verdict: 'pass', note: '', snapshot, coverage: coverageOf(items) }
+}
+
+export function evidenceRequest(form: EvidenceForm, changeset: string, key: string) {
   const note = form.note.trim()
   return {
     idempotencyKey: key,
     changeset,
-    snapshot,
+    snapshot: form.snapshot,
     check: form.check.trim(),
     verdict: form.verdict,
     findings: note === '' ? [] : [{ severity: 'info' as const, message: note }],
-    coverage: coverageOf(items),
+    coverage: [...form.coverage],
   }
 }

@@ -1,4 +1,9 @@
-import type { ContentVersionAlternate, HollwareReader, SiteMenu } from '@hollware/client'
+import type {
+  ContentVersionAlternate,
+  EntryBlock,
+  HollwareReader,
+  SiteMenu,
+} from '@hollware/client'
 import { appendResponseHeader, getResponseHeader, type H3Event } from 'h3'
 import { useFetch, useRequestEvent } from 'nuxt/app'
 import {
@@ -52,6 +57,7 @@ export function useHollwareTags(tags: readonly string[]): void {
 
 export interface EntryParts {
   readonly sections?: PageSection[]
+  readonly blocks?: EntryBlock[]
   readonly release?: string | null
   readonly schemaVersion?: string
   readonly alternates?: ContentVersionAlternate[]

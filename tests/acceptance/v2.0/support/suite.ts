@@ -699,7 +699,7 @@ export function changesetSuite(): void {
           await call('record_evidence', {
             idempotencyKey: 'an-author-checks',
             changeset: own,
-            snapshot: `v1.0.${'0'.repeat(64)}.0.0`,
+            snapshot: `v1.0.${'0'.repeat(64)}.0.0.${'0'.repeat(64)}`,
             check: 'links',
             verdict: 'pass',
             coverage: [{ entry: live.id, revision: null }],

@@ -587,6 +587,22 @@ export const es: Messages = {
     },
     menuStale: 'El sitio lo cambió desde entonces: guárdalo de nuevo',
     editMenu: (name: string) => `Editar el menú ${name}`,
+    definitionChanges: 'Tipos de bloque, recetas y diseños',
+    definitionName: {
+      blocks: (name: string) => `El tipo de bloque ${name}`,
+      recipes: (name: string) => `La receta ${name}`,
+      layouts: (name: string) => `El diseño de ${name}`,
+    },
+    definitionChange: {
+      created: (what: string, revision: number | null) =>
+        `${what}: nuevo, en la revisión ${String(revision)}`,
+      changed: (what: string, revision: number | null) =>
+        `${what}: cambia, en la revisión ${String(revision)}`,
+      deleted: (what: string) => `${what}: se elimina`,
+    },
+    definitionShow: 'Qué contiene',
+    definitionValue: 'En qué se convierte',
+    definitionWas: 'Qué tiene el sitio ahora',
     versionChanges: 'Versiones del contenido',
     aliasMove: (collection: string, alias: string, from: string | null, to: string | null) =>
       to === null
@@ -791,6 +807,7 @@ export const es: Messages = {
       scope: 'Tu rol no te deja hacerlo.',
       empty: 'Todavía no cambia nada.',
       void: 'Su aprobación ya no vale: pide una revisión de nuevo.',
+      unread: 'Carga primero todas las entradas: aprueba solo lo que has visto.',
     },
     signInToDecide: (ways: string) =>
       `Este Hollware solo deja aprobar, poner en vivo o volver atrás a una persona que entró con ${ways}: cierra sesión y vuelve a entrar así.`,

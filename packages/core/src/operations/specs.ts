@@ -2043,6 +2043,36 @@ const definitionChange = z.object({
   revision: z.number().int().nullable().describe('The revision it holds; null deleted.'),
   liveRevision: z.number().int().nullable().describe('The revision live; null if none.'),
   stale: z.boolean().describe('true when the live one moved since: set it again.'),
+  valueBytes: z
+    .number()
+    .int()
+    .min(0)
+    .nullable()
+    .describe('The bytes of what it becomes, as stored; null deleted.'),
+  valueHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable()
+    .describe('The SHA-256 of what it becomes, as stored; null deleted.'),
+  wasBytes: z
+    .number()
+    .int()
+    .min(0)
+    .nullable()
+    .describe('The bytes of what the site has live, as stored; null if none.'),
+  wasHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable()
+    .describe('The SHA-256 of what the site has live, as stored; null if none.'),
+})
+
+const definitionKind = z.enum(['blocks', 'recipes', 'layouts'])
+
+const wholeDefinition = definitionChange.extend({
+  kind: definitionKind,
+  value: z.unknown().describe('What it becomes, as stored; null deleted.'),
+  was: z.unknown().describe('What the site has live, as stored; null if none.'),
 })
 
 export const getChangeset = defineOperation({
@@ -2072,6 +2102,17 @@ export const getChangeset = defineOperation({
       .describe(
         'Also the conflicts of each stale entry of the page: what rebase_changeset would find with what the site publishes now.',
       ),
+    definition: z
+      .strictObject({
+        kind: definitionKind,
+        name: z.string().min(1).max(200),
+        generation: z.number().int().min(0),
+        hash: z.string().regex(/^[0-9a-f]{64}$/),
+      })
+      .optional()
+      .describe(
+        'Only this block type, recipe or layout, whole: what it becomes and what the site has live, at the generation and hash of the answer that listed it. Once the ChangeSet changed, the answer is conflict: read it again.',
+      ),
   }),
   output: z.object({
     outcome: z.enum(['ok', 'not_found', 'conflict']),
@@ -2086,6 +2127,13 @@ export const getChangeset = defineOperation({
     base: activationBase
       .optional()
       .describe('With ok: what the site publishes as the ChangeSet was read.'),
+    digest: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional()
+      .describe(
+        'With ok: the SHA-256 of what a review of the ChangeSet reads, its generation and hash, the draft under each entry it holds, what the site publishes and its definition. A grant for its review answers only while it is the one the grant was issued at.',
+      ),
     review: changesetReview.nullable().optional().describe('With ok: the pending review.'),
     approval: z
       .object({
@@ -2117,7 +2165,7 @@ export const getChangeset = defineOperation({
     referrers: referrers
       .optional()
       .describe(
-        'With ok, on the first page: the published entries outside the ChangeSet that its unpublishes, or the slugs its moves give up, would leave with a broken link or reference. An error among them blocks its activation; a moved entry keeps its old path as a redirect, so only a reference by slug breaks when it moves.',
+        'With ok, on the first page: the published entries outside the ChangeSet that its unpublishes, or the slugs its moves give up, would leave with a broken link or reference. An error among them blocks its activation; a moved entry keeps its old path as a redirect, so only a reference by slug breaks when it moves. To a grant for its review each holds only what the site publishes: version 1, hasUnpublishedChanges false and updatedAt when its published revision was written.',
       ),
     items: z
       .array(
@@ -2238,12 +2286,23 @@ export const getChangeset = defineOperation({
       )
       .optional()
       .describe('With ok: the menus it changes.'),
+    definition: wholeDefinition
+      .nullable()
+      .optional()
+      .describe(
+        'With definition: that block type, recipe or layout whole, or null when the ChangeSet does not change it.',
+      ),
     recipes: z.array(definitionChange).optional().describe('With ok: the recipes it changes.'),
     layouts: z
       .array(definitionChange)
       .optional()
       .describe('With ok: the collections whose layout it changes.'),
-    blocks: z.array(definitionChange).optional().describe('With ok: the block types it changes.'),
+    blocks: z
+      .array(definitionChange)
+      .optional()
+      .describe(
+        'With ok: the block types it changes. Read one whole with definition, by kind and name.',
+      ),
     versions: z
       .array(versionChange)
       .optional()

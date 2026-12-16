@@ -10,7 +10,6 @@ import {
   settle,
   shownItems,
   sinceApprovalCount,
-  takingAll,
   textOf,
   unitKey,
   valueText,
@@ -149,17 +148,6 @@ describe('settling an entry', () => {
       resolutions: [],
       missing: [],
       invalid: ['field:tags'],
-    })
-  })
-
-  it('takes every unit from one side at once, but keeps a link as it is', () => {
-    expect(takingAll(ALL, 'theirs')).toEqual({
-      'field:title': 'theirs',
-      'field:tags': 'theirs',
-      'section:sec_1': 'theirs',
-      order: 'theirs',
-      place: 'theirs',
-      'dependency:link:/a/': 'ours',
     })
   })
 })

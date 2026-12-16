@@ -124,6 +124,13 @@ const answer = await reader.getEntry('blog', 'en', slug, { sections: [section] }
 `Callout`) to your own; an element with no mapping renders as the plain tag. The page needs no
 Markdown parser: the document is already parsed.
 
+`<HollwareContent>` and `<HollwareLayout>` take `blocks`, `answer.blocks` of an entry read with
+`{ blocks: true }`, and `blockIds`: the element of each block then has `data-hw-block`, the id
+Hollware keeps for it across revisions. A plain tag renders it; your component gets it as the prop
+`data-hw-block`, and a component that renders no such prop leaves its block unmarked. Bindings inside
+a block with attributes of its own see it in `props`. Nothing else changes: without `blockIds` they
+render as they do without blocks.
+
 ## Previews
 
 "Open the draft in a new tab" in the admin, `preview_entry` and `preview_changeset` open a page of

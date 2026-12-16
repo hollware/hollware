@@ -1,8 +1,12 @@
-import { CHANGESET_REVIEW_SCOPES, HollwareError, newId } from '@hollware/core'
+import { CHANGESET_REVIEW_SCOPES, HollwareError, newId, OPERATIONS } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { membersOf } from '../../src/auth/members.ts'
+import { cross } from '../../src/boundary.ts'
+import { handlers } from '../../src/ops/index.ts'
+import { generationOf } from '../../src/ops/changesets.ts'
+import { reviewDigest } from '../../src/ops/review-target.ts'
 import type { Principal } from '../../src/auth/types.ts'
 import type { ContentStore, GrantRecord, RunDeclaration } from '../../src/ports.ts'
 import { routed } from '../support/store.ts'
@@ -147,7 +151,7 @@ describe('record_evidence and list_evidence', () => {
     })
 
     expect(before.evidence).toEqual({
-      snapshot: `v1.1.${before.hash}.2.0`,
+      snapshot: `v1.1.${before.hash}.2.0.${before.digest}`,
       current: 0,
       stale: 0,
     })
@@ -204,8 +208,12 @@ describe('record_evidence and list_evidence', () => {
     const fresh = await listed(false)
     const all = await listed(true)
 
-    expect(late).toMatchObject({ outcome: 'stale', snapshot: `v1.2.${now.hash}.2.0` })
-    expect(now.evidence).toEqual({ snapshot: `v1.2.${now.hash}.2.0`, current: 0, stale: 1 })
+    expect(late).toMatchObject({ outcome: 'stale', snapshot: `v1.2.${now.hash}.2.0.${now.digest}` })
+    expect(now.evidence).toEqual({
+      snapshot: `v1.2.${now.hash}.2.0.${now.digest}`,
+      current: 0,
+      stale: 1,
+    })
     expect([fresh.snapshot, fresh.evidence]).toEqual([now.evidence.snapshot, []])
     expect(
       all.evidence.map((one) => [one.id, one.state, one.staleBecause, one.generation]),
@@ -232,10 +240,10 @@ describe('record_evidence and list_evidence', () => {
     await routed(env.DB, site)
       .prepare(
         `INSERT INTO changeset_evidence (id, site_id, changeset_id, generation, hash, activation_seq,
-          definition_version, build, "check", verdict, findings, coverage, complete, operation_id,
-          producer_kind, producer_user_id, created_at, updated_at)
+          definition_version, digest, build, "check", verdict, findings, coverage, complete,
+          operation_id, producer_kind, producer_user_id, created_at, updated_at)
         SELECT 'evd_01M9PRVZEPNMS2XMNAQMBC5N00', site_id, changeset_id, generation, hash,
-          activation_seq, definition_version, '{"hollware":"0.0.1","pipeline":"0"}', "check",
+          activation_seq, definition_version, digest, '{"hollware":"0.0.1","pipeline":"0"}', "check",
           verdict, findings, coverage, complete, operation_id, producer_kind, producer_user_id,
           created_at, updated_at
         FROM changeset_evidence WHERE id = ?1`,
@@ -500,13 +508,75 @@ describe('the independence of evidence', () => {
   })
 })
 
+async function heldOf(world: { context: () => Parameters<typeof generationOf>[0] }, id: string) {
+  const held = await generationOf(world.context(), id)
+  if (held === null) throw new Error('no ChangeSet')
+  return held
+}
+
+describe('the snapshot of evidence', () => {
+  it('holds the digest of what the ChangeSet reads, so evidence of anyone at an earlier one is refused as stale', async () => {
+    const { world, owner, id, pagos, edit, read, coverage, listed } = await withChangeset(
+      'evidence-digest-snapshot',
+    )
+    await edit(owner, 'Con tarjeta.')
+    const before = await read()
+    world.time.set('2026-11-02T10:00:00.000Z')
+    const head = await owner.getEntry({ collection: 'help', locale: 'es', slug: 'pagos' })
+    await world.writer.updateDraft({
+      id: pagos.id,
+      version: head.entry?.version ?? 0,
+      markdown: page('Pagos', 'Fuera del ChangeSet.'),
+    })
+    const after = await read()
+
+    const late = await owner.recordEvidence({
+      idempotencyKey: 'digest-late',
+      changeset: id,
+      snapshot: before.evidence.snapshot,
+      check: 'links',
+      verdict: 'pass',
+      coverage: await coverage(),
+    })
+
+    const undigested = await owner
+      .recordEvidence({
+        idempotencyKey: 'digest-none',
+        changeset: id,
+        snapshot: after.evidence.snapshot.slice(0, -65),
+        check: 'links',
+        verdict: 'pass',
+        coverage: await coverage(),
+      })
+      .then(
+        (answer) => answer.outcome,
+        (error: unknown) => (error instanceof Error ? error.name : error),
+      )
+
+    expect([
+      undigested,
+      before.evidence.snapshot === `v1.1.${before.hash}.2.0.${before.digest}`,
+      after.evidence.snapshot === `v1.1.${before.hash}.2.0.${after.digest}`,
+      before.digest === after.digest,
+      [late.outcome, late.snapshot],
+      (await listed()).evidence,
+    ]).toEqual(['ZodError', true, true, false, ['stale', after.evidence.snapshot], []])
+  })
+})
+
 describe('evidence under a grant', () => {
-  async function granted(label: string) {
-    const set = await withChangeset(label)
+  async function granted(
+    label: string,
+    wrap: (store: ContentStore) => ContentStore = (one) => one,
+  ) {
+    const set = await withChangeset(label, wrap)
     await set.edit(set.owner, 'Con tarjeta.')
     const asked = await set.owner.requestReview({ changeset: set.id })
     const review = asked.changesetReview
     if (review === undefined) throw new Error(`not asked: ${JSON.stringify(asked)}`)
+    const held = await generationOf(set.world.context(), set.id)
+    if (held === null) throw new Error('no ChangeSet')
+    const snapshot = await reviewDigest(held)
     const record = (kind: GrantRecord['kind'], over: Partial<GrantRecord> = {}): GrantRecord => ({
       id: newId('agt'),
       kind,
@@ -525,6 +595,7 @@ describe('evidence under a grant', () => {
               review: review.id,
               generation: review.generation,
               hash: review.hash,
+              snapshot,
             },
           }
         : {}),
@@ -541,7 +612,7 @@ describe('evidence under a grant', () => {
         agent: { name: 'reviewer', review: null, grant },
       })
     }
-    return { ...set, review, record, under }
+    return { ...set, review, snapshot, record, under }
   }
 
   it('records on the ChangeSet of a review grant on behalf of its issuer, independent only of an issuer who changed nothing, and stale once the grant is revoked', async () => {
@@ -549,7 +620,8 @@ describe('evidence under a grant', () => {
     const own = record('changeset_review')
     const other = record('changeset_review', { issuedBy: 'usr_01M9PRVZEPNMS2XMNAQMBC5N63' })
 
-    const byAuthor = await check(await under(own), 'by-author')
+    const reviewer = await under(own)
+    const byAuthor = await check(reviewer, 'by-author')
     const byOther = await check(await under(other), 'by-other')
     await world.plain.revokeGrant(site, other.id, START)
     const after = await listed()
@@ -597,7 +669,7 @@ describe('evidence under a grant', () => {
   })
 
   it('refuses a grant of another kind, of another ChangeSet or of another generation, and records nothing', async () => {
-    const { owner, id, review, record, under, check, edit, listed, read, coverage } =
+    const { owner, id, review, snapshot, record, under, check, edit, listed, read, coverage } =
       await granted('evidence-refused')
     const other = (await owner.createChangeset({ title: 'Other' })).changeset.id
     const refused = async (attempt: Promise<unknown>) =>
@@ -616,6 +688,7 @@ describe('evidence under a grant', () => {
           review: review.id,
           generation: review.generation,
           hash: review.hash,
+          snapshot,
         },
       }),
     )
@@ -632,9 +705,28 @@ describe('evidence under a grant', () => {
         coverage: await coverage(),
       }),
     )
+    const old = await refused(
+      earlier.recordEvidence({
+        idempotencyKey: 'old',
+        changeset: id,
+        snapshot: `v1.1.${'0'.repeat(64)}.0.0.${'0'.repeat(64)}`,
+        check: 'links',
+        verdict: 'pass',
+        coverage: await coverage(),
+      }),
+    )
 
     const handler = `insufficient_scope: This grant records no evidence on the ChangeSet ${id}: only a grant a person issued for the review of that ChangeSet, at its generation, does.`
-    expect([delegation, event, another, moved]).toEqual([handler, handler, handler, handler])
+    const since = (changeset: string) =>
+      `insufficient_scope: This grant reads the ChangeSet ${changeset} as it was reviewed, and it has changed since: what it holds, a draft it shows, what the site publishes, its definition or its pending review is no more as it was.`
+    expect([delegation, event, another, moved, old]).toEqual([
+      handler,
+      handler,
+      since(other),
+      since(id),
+      since(id),
+    ])
+
     expect((await listed()).evidence).toEqual([])
   })
 
@@ -662,7 +754,7 @@ describe('evidence under a grant', () => {
   })
 
   it('records evidence under a review grant only while the review it names is pending at its generation', async () => {
-    const { id, review, record, under, read, coverage, listed } =
+    const { id, review, snapshot, record, under, read, coverage, listed } =
       await granted('evidence-pending-review')
     const ghost = await under(
       record('changeset_review', {
@@ -671,6 +763,7 @@ describe('evidence under a grant', () => {
           review: 'rvw_01M9PRVZEPNMS2XMNAQMBC5N69',
           generation: review.generation,
           hash: review.hash,
+          snapshot,
         },
       }),
     )
@@ -720,7 +813,8 @@ describe('evidence under a grant', () => {
   })
 
   it('lists to a review grant only the evidence of the generation it reviews, stale evidence of an earlier one left out', async () => {
-    const { owner, id, record, under, edit, check, listed } = await granted('evidence-generation')
+    const { world, owner, id, record, under, edit, check, listed } =
+      await granted('evidence-generation')
     const earlier = await check(owner, 'earlier')
     await edit(owner, 'Con transferencia.')
     const asked = await owner.requestReview({ changeset: id })
@@ -728,7 +822,13 @@ describe('evidence under a grant', () => {
     if (now === undefined) throw new Error(`not asked: ${JSON.stringify(asked)}`)
     const reviewer = await under(
       record('changeset_review', {
-        target: { changeset: id, review: now.id, generation: now.generation, hash: now.hash },
+        target: {
+          changeset: id,
+          review: now.id,
+          generation: now.generation,
+          hash: now.hash,
+          snapshot: await reviewDigest(await heldOf(world, id)),
+        },
       }),
     )
     const current = await check(reviewer, 'current')
@@ -765,10 +865,312 @@ describe('evidence under a grant', () => {
       await refused(reviewer.listEvidence({ changeset: id })),
     ]
 
-    const moved = `insufficient_scope: This grant reads the ChangeSet ${id} only as it was reviewed, and it is not that ChangeSet as it was: what it holds or what it changes moved since, or the grant names another.`
+    const moved = `insufficient_scope: This grant reads the ChangeSet ${id} as it was reviewed, and it has changed since: what it holds, a draft it shows, what the site publishes, its definition or its pending review is no more as it was.`
     expect([before, after]).toEqual([
       ['ok', 'ok'],
       [moved, moved],
+    ])
+  })
+
+  describe('as it was reviewed, whatever moves while it runs', () => {
+    const since = (changeset: string) =>
+      `insufficient_scope: This grant reads the ChangeSet ${changeset} as it was reviewed, and it has changed since: what it holds, a draft it shows, what the site publishes, its definition or its pending review is no more as it was.`
+    const outcomeOf = async (attempt: Promise<{ readonly outcome: string }>) =>
+      attempt.then(
+        (answer) => answer.outcome,
+        (error: unknown) =>
+          error instanceof HollwareError ? `${error.code}: ${error.message}` : String(error),
+      )
+    const racing = () => {
+      const state: { reads: number; at: number; intrude: (() => Promise<void>) | null } = {
+        reads: 0,
+        at: 0,
+        intrude: null,
+      }
+      const wrap = (store: ContentStore): ContentStore => ({
+        ...store,
+        within: (stamp) => wrap(store.within(stamp)),
+        changesetItems: async (site, id) => {
+          state.reads += 1
+          const intrude = state.intrude
+          if (state.reads === state.at && intrude !== null) {
+            state.intrude = null
+            await intrude()
+          }
+          return store.changesetItems(site, id)
+        },
+      })
+      const arm = (at: number, intrude: () => Promise<void>) => {
+        state.reads = 0
+        state.at = at
+        state.intrude = intrude
+      }
+      return { wrap, arm }
+    }
+    const headDraft = async (
+      set: Awaited<ReturnType<typeof granted>>,
+      body: string,
+    ): Promise<void> => {
+      set.world.time.set('2026-11-02T10:00:00.000Z')
+      const head = await set.owner.getEntry({ collection: 'help', locale: 'es', slug: 'pagos' })
+      const saved = await set.world.writer.updateDraft({
+        id: set.pagos.id,
+        version: head.entry?.version ?? 0,
+        markdown: page('Pagos', body),
+      })
+      if (saved.outcome !== 'saved') throw new Error(`not saved: ${JSON.stringify(saved)}`)
+    }
+
+    it('answers 403 when the definition it would read the ChangeSet in moved and no longer compiles, never the conflict it names', async () => {
+      const broken = { on: false }
+      const wrap = (store: ContentStore): ContentStore => ({
+        ...store,
+        within: (stamp) => wrap(store.within(stamp)),
+        changesetDefinition: async (site, id) => {
+          const held = await store.changesetDefinition(site, id)
+          if (!broken.on) return held
+          const change = {
+            path: ['recipes', 'broken'],
+            value: '{"nodes":7}',
+            base: '[]',
+            revision: 1,
+          }
+          return { ...held, changes: [...held.changes, change] }
+        },
+      })
+      const set = await granted('review-candidate-moved', wrap)
+      const grant = set.record('changeset_review')
+      await set.world.plain.recordGrant(set.site, grant)
+      const context = set.world.context({
+        principal: {
+          kind: 'token',
+          userId: set.reviewerId,
+          tokenId: grant.id,
+          site: set.site,
+          scopes: [...CHANGESET_REVIEW_SCOPES],
+          agent: { name: 'reviewer', review: null, grant },
+        },
+        members: membersOf(env.DB),
+      })
+      const spec = OPERATIONS.find((one) => one.name === 'get_changeset')
+      if (spec === undefined) throw new Error('no get_changeset')
+      const read = () => outcomeOf(cross({ handlers, audit: null }, spec, { id: set.id }, context))
+      const before = await read()
+      broken.on = true
+
+      expect([before, await read()]).toEqual(['ok', since(set.id)])
+    })
+
+    it('answers nothing that what the site publishes moved under while it was read', async () => {
+      const race = racing()
+      const set = await granted('review-publishes-while-read', race.wrap)
+      const reviewer = await set.under(set.record('changeset_review'))
+      race.arm(1, async () => {
+        await set.world.page('nueva')
+        await set.world.publishAll('nueva')
+      })
+
+      expect(await outcomeOf(reviewer.getChangeset({ id: set.id }))).toBe(since(set.id))
+    })
+
+    it('reads a ChangeSet no more once the draft under an entry it revises moves, its time with it', async () => {
+      const set = await granted('review-draft-under')
+      const reviewer = await set.under(set.record('changeset_review'))
+      const before = await outcomeOf(reviewer.getChangeset({ id: set.id }))
+      await headDraft(set, 'Fuera del ChangeSet.')
+
+      expect([before, await outcomeOf(reviewer.getChangeset({ id: set.id }))]).toEqual([
+        'ok',
+        since(set.id),
+      ])
+    })
+
+    it('holds evidence current only at the digest it was recorded at, and a later grant reads none of it', async () => {
+      const set = await granted('review-evidence-digest')
+      const reviewer = await set.under(set.record('changeset_review'))
+      const recorded = await set.check(reviewer, 'before')
+      await headDraft(set, 'Fuera del ChangeSet.')
+      const asked = await set.owner.requestReview({ changeset: set.id })
+      const now = asked.changesetReview ?? set.review
+      const later = await set.under(
+        set.record('changeset_review', {
+          target: {
+            changeset: set.id,
+            review: now.id,
+            generation: now.generation,
+            hash: now.hash,
+            snapshot: await reviewDigest(await heldOf(set.world, set.id)),
+          },
+        }),
+      )
+
+      expect([
+        recorded.outcome,
+        (await set.listed()).evidence.map((one) => [one.id, one.staleBecause]),
+        (await set.read()).evidence.current,
+        (await later.listEvidence({ changeset: set.id, includeStale: true })).evidence,
+        (await later.getChangeset({ id: set.id })).evidence,
+      ]).toEqual([
+        'recorded',
+        [[recorded.evidence?.id, 'changed']],
+        0,
+        [],
+        { snapshot: (await set.read()).evidence.snapshot, current: 0, stale: 0 },
+      ])
+    })
+
+    it('records nothing at a digest the grant was not issued for, the draft under it moving as it records', async () => {
+      const race = racing()
+      const set = await granted('review-records-moved', race.wrap)
+      const reviewer = await set.under(set.record('changeset_review'))
+      const snapshot = (await set.read()).evidence.snapshot
+      const coverage = await set.coverage()
+      race.arm(1, async () => headDraft(set, 'Fuera del ChangeSet.'))
+
+      const answer = await outcomeOf(
+        reviewer.recordEvidence({
+          idempotencyKey: 'moved-as-recorded',
+          changeset: set.id,
+          snapshot,
+          check: 'links',
+          verdict: 'pass',
+          coverage,
+        }),
+      )
+
+      expect([answer, (await set.listed()).evidence]).toEqual([since(set.id), []])
+    })
+
+    it('replays no receipt once the ChangeSet moved since it was recorded', async () => {
+      const set = await granted('review-replay')
+      const reviewer = await set.under(set.record('changeset_review'))
+      const input = {
+        idempotencyKey: 'replayed',
+        changeset: set.id,
+        snapshot: (await set.read()).evidence.snapshot,
+        check: 'links',
+        verdict: 'pass' as const,
+        coverage: await set.coverage(),
+      }
+      const first = await outcomeOf(reviewer.recordEvidence(input))
+      await headDraft(set, 'Fuera del ChangeSet.')
+
+      expect([first, await outcomeOf(reviewer.recordEvidence(input))]).toEqual([
+        'recorded',
+        since(set.id),
+      ])
+    })
+
+    it('answers the refusal of a moved ChangeSet, not the failure of a read it moved under', async () => {
+      const race = racing()
+      const set = await granted('review-fails-moved', (store) => {
+        const raced = race.wrap(store)
+        return {
+          ...raced,
+          listEvidence: async (site, query) => {
+            if (failing) {
+              failing = false
+              await headDraft(set, 'Fuera del ChangeSet.')
+              throw new Error('the read failed')
+            }
+            return store.listEvidence(site, query)
+          },
+        }
+      })
+      let failing = false
+      const reviewer = await set.under(set.record('changeset_review'))
+      failing = true
+
+      expect(await outcomeOf(reviewer.listEvidence({ changeset: set.id }))).toBe(since(set.id))
+    })
+  })
+})
+
+async function reviewedBy(set: Awaited<ReturnType<typeof withChangeset>>) {
+  const asked = (await set.owner.requestReview({ changeset: set.id })).changesetReview
+  if (asked === undefined) throw new Error('not asked')
+  const grant: GrantRecord = {
+    id: newId('agt'),
+    kind: 'changeset_review',
+    agentUserId: set.reviewerId,
+    agent: 'reviewer',
+    issuedBy: set.world.tenant.userId,
+    intent: 'Review the ChangeSet',
+    scopes: [...CHANGESET_REVIEW_SCOPES],
+    expiresAt: '2030-01-01T00:00:00.000Z',
+    budget: { operations: null, revisions: null, bytes: null },
+    issuedAt: START,
+    target: {
+      changeset: set.id,
+      review: asked.id,
+      generation: asked.generation,
+      hash: asked.hash,
+      snapshot: await reviewDigest(await heldOf(set.world, set.id)),
+    },
+  }
+  await set.world.plain.recordGrant(set.site, grant)
+  return set.as({
+    kind: 'token',
+    userId: set.reviewerId,
+    tokenId: grant.id,
+    site: set.site,
+    scopes: [...CHANGESET_REVIEW_SCOPES],
+    agent: { name: 'reviewer', review: null, grant },
+  })
+}
+
+describe('get_changeset under a review grant', () => {
+  it('answers no approval of an earlier generation, nor what changed since it, while a person reads both', async () => {
+    const set = await withChangeset('evidence-earlier-approval')
+    await set.edit(set.owner, 'Con tarjeta.')
+    const first = (await set.owner.requestReview({ changeset: set.id })).changesetReview
+    if (first === undefined) throw new Error('not asked')
+    await set.world.approver.approveReview({ id: first.id, seen: await set.world.seen(set.id) })
+    await set.edit(set.owner, 'Con transferencia.')
+    const reviewer = await reviewedBy(set)
+    const shown = async (by: ReturnType<typeof agent>) => {
+      const answer = await by.getChangeset({ id: set.id, item: set.pagos.id })
+      const item = answer.items?.[0]
+      return [
+        answer.approval?.status ?? null,
+        item === undefined ? 'none' : (Reflect.get(item, 'sinceApproval') ?? null),
+        item === undefined ? 'none' : (Reflect.get(item, 'approved') ?? null),
+      ]
+    }
+
+    expect([await shown(set.owner), await shown(reviewer)]).toEqual([
+      ['void', 'changed', page('Pagos', 'Con tarjeta.')],
+      [null, null, null],
+    ])
+  })
+
+  it('names the referrers of what it takes off the site by what they publish, no draft of theirs', async () => {
+    const set = await withChangeset('evidence-referrers')
+    const { owner, envios } = set
+    const draft = async (markdown: string) => {
+      const now = await owner.getEntry({ collection: 'help', locale: 'es', slug: envios.slug })
+      const saved = await owner.updateDraft({
+        id: envios.id,
+        version: now.entry?.version ?? 0,
+        markdown,
+      })
+      if (saved.entry === undefined) throw new Error(`not saved: ${JSON.stringify(saved)}`)
+      return saved.entry
+    }
+    const linking = await draft(page('Envíos', '[Pagos](/ayuda/pagos/).'))
+    await owner.publish({ id: envios.id, version: linking.version })
+    set.world.time.set('2026-11-03T00:00:00.000Z')
+    await draft(page('Envíos', '[Pagos](/ayuda/pagos/), pronto.'))
+    await owner.unpublish({ id: set.pagos.id, changeset: set.id })
+    const reviewer = await reviewedBy(set)
+    const referrer = async (by: ReturnType<typeof agent>) => {
+      const found = (await by.getChangeset({ id: set.id })).referrers?.[0]?.entry
+      return [found?.slug, found?.version, found?.hasUnpublishedChanges, found?.updatedAt]
+    }
+
+    expect([await referrer(owner), await referrer(reviewer)]).toEqual([
+      ['envios', 5, true, '2026-11-03T00:00:00.000Z'],
+      ['envios', 1, false, START],
     ])
   })
 })

@@ -20,6 +20,7 @@ export {
   trailOf,
   verifyWebhook,
   type ContentVersionAlternate,
+  type EntryBlock,
   type EntryLayout,
   type EntryOrder,
   type FieldFilter,
@@ -37,6 +38,7 @@ export {
   type SiteMenuItem,
   type WebhookCheck,
 } from '@hollware/core'
+export { blockIdMarker, withBlockIds, type BlockIdContext } from './blocks.ts'
 export { isPreviewRefusal, isSecureRequest } from './preview.ts'
 export { layoutAttributes, layoutTag, layoutTree, type LayoutTreeNode } from './layout.ts'
 

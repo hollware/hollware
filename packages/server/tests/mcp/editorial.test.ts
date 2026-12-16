@@ -117,6 +117,7 @@ function withGrant(kind: GrantRecord['kind'], id = 'grt_01JAB3XQ8ZK4M6N2P5R7S9T0
             review: 'rvw_01JAB3XQ8ZK4M6N2P5R7S9T0VA',
             generation: 1,
             hash: '0'.repeat(64),
+            snapshot: '0'.repeat(64),
           },
         }
       : {}),

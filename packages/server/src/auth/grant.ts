@@ -13,7 +13,7 @@ const LOOKUP = `SELECT g.id AS grant_id, g.site_id AS site_id, g.user_id AS user
     g.review_id AS review_id, g.scopes AS scopes, g.expires_at AS expires_at,
     g.revoked_at AS revoked_at, g.kind AS kind, g.issued_by AS issued_by, g.intent AS intent,
     g.limits AS limits, g.changeset_id AS changeset_id, g.generation AS generation,
-    g.changeset_hash AS changeset_hash, g.created_at AS created_at, m.role AS role, u.kind AS user_kind,
+    g.changeset_hash AS changeset_hash, g.snapshot AS snapshot, g.created_at AS created_at, m.role AS role, u.kind AS user_kind,
     i.role AS issuer_role
   FROM agent_grants AS g
   JOIN members AS m ON m.site_id = g.site_id AND m.user_id = g.user_id
@@ -39,6 +39,7 @@ interface GrantRow {
   readonly changeset_id: string | null
   readonly generation: number | null
   readonly changeset_hash: string | null
+  readonly snapshot: string | null
   readonly created_at: string
   readonly role: string
   readonly user_kind: string
@@ -77,7 +78,8 @@ function recordOf(row: GrantRow, limits: GrantLimits): GrantRecord {
     row.changeset_id === null ||
     row.review_id === null ||
     row.generation === null ||
-    row.changeset_hash === null
+    row.changeset_hash === null ||
+    row.snapshot === null
       ? {}
       : {
           target: {
@@ -85,6 +87,7 @@ function recordOf(row: GrantRow, limits: GrantLimits): GrantRecord {
             review: row.review_id,
             generation: row.generation,
             hash: row.changeset_hash,
+            snapshot: row.snapshot,
           },
         }),
   }
@@ -120,6 +123,7 @@ export async function checkAgentGrant(
   if (bounded(limits)) return { ok: false, reason: 'revoked' }
   if (row.kind !== 'event' && row.issuer_role === null) return { ok: false, reason: 'revoked' }
   if (row.kind === 'changeset_review') {
+    if (row.snapshot === null) return { ok: false, reason: 'revoked' }
     const bound = await options
       .contentOf(row.site_id)
       .prepare(

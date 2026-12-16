@@ -1,5 +1,10 @@
-import { OPERATIONS, type OperationByName, type OperationName } from '@hollware/core'
-import { HollwareError } from '@hollware/core'
+import {
+  CHANGESET_REVIEW_SCOPES,
+  HollwareError,
+  OPERATIONS,
+  type OperationByName,
+  type OperationName,
+} from '@hollware/core'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -7,11 +12,14 @@ import type * as z from 'zod'
 
 import { cross } from '../../src/boundary.ts'
 import { compileCandidate } from '../../src/ops/candidate.ts'
+import { generationOf } from '../../src/ops/changesets.ts'
 import { handlers } from '../../src/ops/index.ts'
+import { reviewDigest } from '../../src/ops/review-target.ts'
 import { runDueActivations } from '../../src/schedule/run.ts'
 import { jobStep } from '../../src/site/jobs.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
+import type { Principal } from '../../src/auth/types.ts'
 import { setUp } from './definition-world.ts'
 import { LANDING, PAGES, type RecipeNodes, VERSIONED_PAGES } from './recipe-world.ts'
 import { warmUpComark } from './support.ts'
@@ -188,6 +196,39 @@ describe('set_recipe, get_recipe and set_layout in a ChangeSet', () => {
     const same = await w.select(changeset, 1)
     const read = await w.call('get_changeset', { id: changeset })
     const recipe = await w.call('get_recipe', { name: 'landing', changeset })
+    const at = { generation: read.changeset?.generation ?? -1, hash: read.hash ?? '' }
+    const whole = await Promise.all([
+      w.call('get_changeset', {
+        id: changeset,
+        definition: { kind: 'layouts', name: 'pages', ...at },
+      }),
+      w.call('get_changeset', {
+        id: changeset,
+        definition: { kind: 'recipes', name: 'landing', ...at },
+      }),
+      w.call('get_changeset', {
+        id: changeset,
+        definition: { kind: 'blocks', name: 'landing', ...at },
+      }),
+      w.call('get_changeset', {
+        id: changeset,
+        definition: {
+          kind: 'layouts',
+          name: 'pages',
+          generation: at.generation,
+          hash: '0'.repeat(64),
+        },
+      }),
+      w.call('get_changeset', {
+        id: changeset,
+        definition: {
+          kind: 'layouts',
+          name: 'pages',
+          generation: at.generation + 1,
+          hash: at.hash,
+        },
+      }),
+    ])
 
     expect(missing.problems?.map((problem) => problem.message)).toEqual([
       'is "landing", which is no recipe of the site',
@@ -200,10 +241,65 @@ describe('set_recipe, get_recipe and set_layout in a ChangeSet', () => {
       { outcome: 'unchanged', revision: 1 },
     ])
     expect(recipe.defaultFor).toEqual(['pages'])
-    expect([read.recipes, read.layouts]).toEqual([
-      [{ name: 'landing', change: 'created', revision: 1, liveRevision: null, stale: false }],
-      [{ name: 'pages', change: 'created', revision: 1, liveRevision: null, stale: false }],
+    const pages = {
+      name: 'pages',
+      change: 'created',
+      revision: 1,
+      liveRevision: null,
+      stale: false,
+      valueBytes: 51,
+      valueHash: 'b520df1b004ad00375ca85473806178cb5deeb3b07c378fa0d371d657478536b',
+      wasBytes: null,
+      wasHash: null,
+    }
+    expect(read.layouts).toEqual([pages])
+    expect(
+      read.recipes?.map(({ name, change, wasBytes, wasHash }) => [name, change, wasBytes, wasHash]),
+    ).toEqual([['landing', 'created', null, null]])
+    expect(whole.map((answer) => [answer.outcome, Object.keys(answer).toSorted()])).toEqual([
+      ['ok', ['base', 'changeset', 'definition', 'digest', 'hash', 'outcome']],
+      ['ok', ['base', 'changeset', 'definition', 'digest', 'hash', 'outcome']],
+      ['ok', ['base', 'changeset', 'definition', 'digest', 'hash', 'outcome']],
+      ['conflict', ['outcome']],
+      ['conflict', ['outcome']],
     ])
+    expect(whole.slice(0, 3).map((answer) => answer.definition)).toEqual([
+      {
+        ...pages,
+        kind: 'layouts',
+        value: { revision: 1, default: 'landing', field: 'layout' },
+        was: null,
+      },
+      { ...read.recipes?.[0], kind: 'recipes', value: recipe.recipe, was: null },
+      null,
+    ])
+  })
+
+  it('gives whole the recipe it is asked for by name, among the others of the ChangeSet', async () => {
+    const w = await world()
+    const changeset = await w.opened()
+    await w.landing(changeset)
+    await w.call('set_recipe', {
+      changeset,
+      name: 'teaser',
+      revision: 0,
+      label: { en: 'Teaser' },
+      nodes: [{ depth: 0, kind: 'spacer', props: { size: 'xl' } }],
+    })
+    const read = await w.call('get_changeset', { id: changeset })
+    const at = { generation: read.changeset?.generation ?? -1, hash: read.hash ?? '' }
+
+    const teaser = await w.call('get_changeset', {
+      id: changeset,
+      definition: { kind: 'recipes', name: 'teaser', ...at },
+    })
+
+    expect(read.recipes?.map((recipe) => recipe.name)).toEqual(['landing', 'teaser'])
+    expect([
+      teaser.definition?.name,
+      Reflect.get(Object(teaser.definition?.value), 'label'),
+      teaser.definition?.valueHash,
+    ]).toEqual(['teaser', { en: 'Teaser' }, read.recipes?.[1]?.valueHash])
   })
 
   it('keeps recipes and layouts out of update_site and set_collection, which change the live site', async () => {
@@ -807,13 +903,41 @@ describe('a recipe another ChangeSet put live first', () => {
     await w.live(theirs)
 
     const read = await w.call('get_changeset', { id: mine })
+    const whole = await w.call('get_changeset', {
+      id: mine,
+      definition: {
+        kind: 'recipes',
+        name: 'landing',
+        generation: read.changeset?.generation ?? -1,
+        hash: read.hash ?? '',
+      },
+    })
     const asked = await w.call('request_review', { changeset: mine })
     const { base } = await w.writer().listReleases({})
     const back = await w.approver().rollbackRelease({ id: release.id, seen: base })
     const restored = await w.call('get_recipe', { name: 'landing' })
 
     expect(read.recipes).toEqual([
-      { name: 'landing', change: 'changed', revision: 2, liveRevision: 3, stale: true },
+      {
+        name: 'landing',
+        change: 'changed',
+        revision: 2,
+        liveRevision: 3,
+        stale: true,
+        valueBytes: expect.any(Number),
+        valueHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        wasBytes: expect.any(Number),
+        wasHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      },
+    ])
+    expect(
+      [whole.definition?.value, whole.definition?.was].map((one) => [
+        Reflect.get(Object(one), 'revision'),
+        Reflect.get(Object(one), 'nodes'),
+      ]),
+    ).toEqual([
+      [2, [{ id: expect.any(String), depth: 0, kind: 'slot', props: {}, bind: { body: true } }]],
+      [3, [{ id: expect.any(String), depth: 0, kind: 'spacer', props: { size: 'xl' } }]],
     ])
     expect(asked.outcome).toBe('conflict')
     expect(back.outcome).toBe('rolled_back')
@@ -821,6 +945,127 @@ describe('a recipe another ChangeSet put live first', () => {
       LANDING.map((node) => node.kind),
     )
     expect(restored.recipe?.revision).toBe(4)
+  })
+})
+
+describe('a recipe or layout written again at the revision that is live', () => {
+  it('takes what is live as its base, the same value as live included, so the ChangeSet is no more stale', async () => {
+    const w = await world()
+    const first = await w.opened()
+    await w.landing(first)
+    await w.select(first)
+    await w.live(first)
+    const layout = async (changeset: string, revision: number, recipe: string | null) =>
+      w.call('set_layout', {
+        changeset,
+        collection: 'pages',
+        revision,
+        default: recipe,
+        field: recipe === null ? 'layout' : null,
+      })
+    const mine = await w.opened()
+    const theirs = await w.opened()
+    await w.landing(mine, 1, [{ depth: 0, kind: 'slot', bind: { body: true } }])
+    await layout(mine, 1, 'landing')
+    await w.landing(theirs, 1, [{ depth: 0, kind: 'spacer', props: { size: 'xl' } }])
+    await layout(theirs, 1, null)
+    await w.live(theirs)
+    const stale = await w.call('get_changeset', { id: mine })
+    const recipe = (await w.call('get_recipe', { name: 'landing' })).recipe
+    const nodes = (recipe?.nodes ?? []).map((node) => ({
+      id: node.id,
+      depth: 0,
+      kind: 'spacer' as const,
+      props: { size: 'xl' },
+    }))
+
+    const written = [
+      await w.landing(mine, stale.recipes?.[0]?.liveRevision ?? -1, nodes),
+      await layout(mine, stale.layouts?.[0]?.liveRevision ?? -1, null),
+    ]
+    const read = await w.call('get_changeset', { id: mine })
+    const asked = await w.call('request_review', { changeset: mine })
+
+    expect([
+      stale.recipes?.map((one) => one.stale),
+      stale.layouts?.map((one) => one.stale),
+      written.map((one) => one.outcome),
+      read.recipes?.map((one) => one.stale),
+      read.layouts?.map((one) => one.stale),
+      asked.outcome,
+    ]).toEqual([[true], [true], ['recorded', 'recorded'], [false], [false], 'pending_review'])
+  })
+})
+
+describe('a review grant once another ChangeSet puts the same recipe live', () => {
+  it('reads the ChangeSet and its evidence while it is as reviewed, and refuses once the live recipe moved', async () => {
+    const w = await world()
+    const first = await w.opened()
+    await w.landing(first)
+    await w.live(first)
+    const mine = await w.opened()
+    const theirs = await w.opened()
+    await w.landing(mine, 1, [{ depth: 0, kind: 'slot', bind: { body: true } }])
+    await w.landing(theirs, 1, [{ depth: 0, kind: 'spacer', props: { size: 'xl' } }])
+    const asked = await w.call('request_review', { changeset: mine })
+    const review = asked.changesetReview
+    if (review === undefined) throw new Error(JSON.stringify(asked))
+    const held = await generationOf(w.context(), mine)
+    if (held === null) throw new Error('no ChangeSet')
+    const grant: Principal = {
+      kind: 'token',
+      userId: w.seeded.userId,
+      tokenId: 'agt_01M9PRVZEPNMS2XMNAQMBC5N61',
+      site: w.key,
+      scopes: [...CHANGESET_REVIEW_SCOPES],
+      agent: {
+        name: 'reviewer',
+        review: null,
+        grant: {
+          id: 'agt_01M9PRVZEPNMS2XMNAQMBC5N61',
+          kind: 'changeset_review',
+          agentUserId: w.seeded.userId,
+          agent: 'reviewer',
+          issuedBy: w.seeded.userId,
+          intent: 'Review the ChangeSet',
+          scopes: [...CHANGESET_REVIEW_SCOPES],
+          expiresAt: '2030-01-01T00:00:00.000Z',
+          budget: { operations: null, revisions: null, bytes: null },
+          issuedAt: '2026-12-15T12:00:00.000Z',
+          target: {
+            changeset: mine,
+            review: review.id,
+            generation: review.generation,
+            hash: review.hash,
+            snapshot: await reviewDigest(held),
+          },
+        },
+      },
+    }
+    const settled = (answer: Promise<{ readonly outcome: string }>) =>
+      answer.then(
+        (done) => done.outcome,
+        (error: unknown) =>
+          error instanceof HollwareError ? `${error.code}: ${error.message}` : error,
+      )
+    const reads = () =>
+      Promise.all([
+        settled(crossed('get_changeset', { id: mine }, w.context(grant))),
+        settled(crossed('list_evidence', { changeset: mine }, w.context(grant))),
+      ])
+
+    const before = await reads()
+    await w.live(theirs)
+    const pending = await w.call('get_changeset', { id: mine })
+    const after = await reads()
+
+    const refused = `insufficient_scope: This grant reads the ChangeSet ${mine} as it was reviewed, and it has changed since: what it holds, a draft it shows, what the site publishes, its definition or its pending review is no more as it was.`
+    expect(before).toEqual(['ok', 'ok'])
+    expect([pending.changeset?.generation, pending.review?.id, pending.review?.generation]).toEqual(
+      [review.generation, review.id, review.generation],
+    )
+    expect(pending.hash).not.toBe(review.hash)
+    expect(after).toEqual([refused, refused])
   })
 })
 

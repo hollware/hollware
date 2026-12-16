@@ -38,6 +38,7 @@ it('opens a ChangeSet, reads it, and abandons it once', async () => {
     outcome: 'ok',
     changeset: open,
     hash: EMPTY,
+    digest: expect.stringMatching(/^[0-9a-f]{64}$/),
     base: { releaseId: null, activationSeq: 0 },
     review: null,
     approval: null,
@@ -48,16 +49,25 @@ it('opens a ChangeSet, reads it, and abandons it once', async () => {
     layouts: [],
     blocks: [],
     versions: [],
-    evidence: { snapshot: `v1.0.${EMPTY}.0.0`, current: 0, stale: 0 },
+    evidence: {
+      snapshot: expect.stringMatching(new RegExp(`^v1\\.0\\.${EMPTY}\\.0\\.0\\.[0-9a-f]{64}$`)),
+      current: 0,
+      stale: 0,
+    },
     total: 0,
     nextCursor: null,
     referrers: [],
   })
   expect(abandoned).toEqual({ outcome: 'abandoned', changeset: gone })
   expect(again).toEqual({ outcome: 'not_open', changeset: gone })
-  expect(await world.agent.getChangeset({ id })).toEqual({
+  const closed = await world.agent.getChangeset({ id })
+  expect(closed.outcome === 'ok' && read.outcome === 'ok' && closed.digest !== read.digest).toBe(
+    true,
+  )
+  expect(closed).toEqual({
     outcome: 'ok',
     changeset: gone,
+    digest: expect.stringMatching(/^[0-9a-f]{64}$/),
     hash: EMPTY,
     base: { releaseId: null, activationSeq: 0 },
     review: null,
@@ -69,7 +79,11 @@ it('opens a ChangeSet, reads it, and abandons it once', async () => {
     layouts: [],
     blocks: [],
     versions: [],
-    evidence: { snapshot: `v1.0.${EMPTY}.0.0`, current: 0, stale: 0 },
+    evidence: {
+      snapshot: expect.stringMatching(new RegExp(`^v1\\.0\\.${EMPTY}\\.0\\.0\\.[0-9a-f]{64}$`)),
+      current: 0,
+      stale: 0,
+    },
     total: 0,
     nextCursor: null,
     referrers: [],

@@ -580,6 +580,22 @@ export const en = {
     },
     menuStale: 'The site changed it since: set it again',
     editMenu: (name: string) => `Edit the menu ${name}`,
+    definitionChanges: 'Block types, recipes and layouts',
+    definitionName: {
+      blocks: (name: string) => `The block type ${name}`,
+      recipes: (name: string) => `The recipe ${name}`,
+      layouts: (name: string) => `The layout of ${name}`,
+    },
+    definitionChange: {
+      created: (what: string, revision: number | null) =>
+        `${what}: new, at revision ${String(revision)}`,
+      changed: (what: string, revision: number | null) =>
+        `${what}: changed, at revision ${String(revision)}`,
+      deleted: (what: string) => `${what}: deleted`,
+    },
+    definitionShow: 'What it holds',
+    definitionValue: 'What it becomes',
+    definitionWas: 'What the site has now',
     versionChanges: 'Versions of the content',
     aliasMove: (collection: string, alias: string, from: string | null, to: string | null) =>
       to === null
@@ -780,6 +796,7 @@ export const en = {
       scope: 'Your role does not let you do this.',
       empty: 'It changes nothing yet.',
       void: 'Its approval no longer holds: ask for a review again.',
+      unread: 'Load every entry first: approve only what you have seen.',
     },
     signInToDecide: (ways: string) =>
       `This Hollware lets only a person signed in with ${ways} approve, put live or go back: sign out, then sign in that way.`,

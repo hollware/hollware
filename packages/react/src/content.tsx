@@ -2,7 +2,9 @@ import {
   MarkdownDocument,
   type MarkdownDocumentProps,
 } from '@comark/react/components/MarkdownDocument'
+import type { EntryBlock } from '@hollware/client'
 import type { ReactElement } from 'react'
+import { useBlockIds } from './blocks.ts'
 
 /** What `<HollwareContent>` renders: an entry as `getEntry` gives it. */
 export interface HollwareContentProps {
@@ -15,6 +17,14 @@ export interface HollwareContentProps {
   readonly components?: NonNullable<MarkdownDocumentProps['components']>
   /** A class for the wrapper `div`, next to Comark's own `comark-content`. */
   readonly className?: string
+  /** `answer.blocks` of `getEntry(..., { blocks: true })`, which `blockIds` renders. */
+  readonly blocks?: readonly EntryBlock[] | null
+  /**
+   * Renders each block of `blocks` with `data-hw-block`, its id, through the component Comark
+   * would render it with: a plain tag renders it, a component of the site receives it as a prop.
+   * Without it the entry renders as if it had no blocks.
+   */
+  readonly blockIds?: boolean
 }
 
 type Value = NonNullable<MarkdownDocumentProps['value']>
@@ -32,8 +42,18 @@ export function HollwareContent({
   entry,
   components,
   className,
+  blocks,
+  blockIds = false,
 }: HollwareContentProps): ReactElement | null {
   const document = entry?.document
+  const ids = useBlockIds(document, blocks, components, blockIds)
   if (!isDocument(document)) return null
-  return <MarkdownDocument value={document} components={components} className={className} />
+  return (
+    <MarkdownDocument
+      value={document}
+      components={ids.components}
+      transformNode={ids.transformNode}
+      className={className}
+    />
+  )
 }

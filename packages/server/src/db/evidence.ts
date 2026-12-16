@@ -19,6 +19,7 @@ interface EvidenceRow {
   readonly hash: string
   readonly activation_seq: number
   readonly definition_version: number
+  readonly digest: string | null
   readonly build: string
   readonly check: string
   readonly verdict: StoredEvidence['verdict']
@@ -39,7 +40,7 @@ interface EvidenceRow {
 }
 
 const SELECTED = `e.id, e.changeset_id, e.generation, e.hash, e.activation_seq, e.definition_version,
-  e.build, e."check", e.verdict, e.findings, e.coverage, e.complete, e.tool, e.tool_version,
+  e.digest, e.build, e."check", e.verdict, e.findings, e.coverage, e.complete, e.tool, e.tool_version,
   e.claims, e.producer_kind, e.producer_user_id, e.producer_token_id, e.producer_grant_id,
   e.producer_on_behalf_of, e.producer_agent, g.revoked_at AS grant_revoked_at, e.created_at`
 
@@ -47,7 +48,7 @@ const FROM = `FROM changeset_evidence AS e
   LEFT JOIN grants AS g ON g.id = e.producer_grant_id AND g.site_id = e.site_id`
 
 const CURRENT = `e.generation = ?3 AND e.hash = ?4 AND e.activation_seq = ?5
-  AND e.definition_version = ?6 AND e.build = ?7 AND g.revoked_at IS NULL`
+  AND e.definition_version = ?6 AND e.build = ?7 AND e.digest = ?8 AND g.revoked_at IS NULL`
 
 const BUILD_TEXT = JSON.stringify({ hollware: BUILD.hollware, pipeline: BUILD.pipeline })
 
@@ -58,6 +59,7 @@ function currentParams(snapshot: EvidenceSnapshot): unknown[] {
     snapshot.activationSeq,
     snapshot.definitionVersion,
     BUILD_TEXT,
+    snapshot.digest,
   ]
 }
 
@@ -70,6 +72,7 @@ function toEvidence(row: EvidenceRow): StoredEvidence {
       hash: row.hash,
       activationSeq: row.activation_seq,
       definitionVersion: row.definition_version,
+      digest: row.digest,
     },
     build: JSON.parse(row.build),
     buildCurrent: row.build === BUILD_TEXT,
@@ -107,11 +110,11 @@ export async function recordEvidence(
         `INSERT INTO changeset_evidence (id, site_id, changeset_id, generation, hash, activation_seq,
           definition_version, build, "check", verdict, findings, coverage, complete, tool,
           tool_version, claims, operation_id, producer_kind, producer_user_id, producer_token_id,
-          producer_grant_id, producer_on_behalf_of, producer_agent, created_at, updated_at)
+          producer_grant_id, producer_on_behalf_of, producer_agent, digest, created_at, updated_at)
         SELECT ?1, c.site_id, c.id, c.generation, ?4, s.activation_seq, s.version, ?7, ?8, ?9, ?10,
           ?11, ?12, ?13, ?14, o.claims, o.id, ?15, o.actor_user_id, o.actor_token_id, o.grant_id,
           o.on_behalf_of, CASE WHEN o.agent_id IS o.actor_token_id THEN NULL ELSE o.agent_id END,
-          ?16, ?16
+          ?18, ?16, ?16
         FROM changesets AS c
         JOIN sites AS s ON s.id = c.site_id
         JOIN operations AS o ON o.id = s.operation_id AND o.site_id = s.id
@@ -145,6 +148,7 @@ export async function recordEvidence(
         write.producerKind,
         now,
         snapshot.generation,
+        snapshot.digest,
       ),
   ])
   if ((inserted?.results ?? []).length === 0) return null
@@ -161,24 +165,16 @@ export async function listEvidence(
   query: EvidenceQuery,
 ): Promise<StoredEvidence[]> {
   const current =
-    query.current === null ? [null, null, null, null, null] : currentParams(query.current)
+    query.current === null ? [null, null, null, null, null, null] : currentParams(query.current)
   const { results } = await db
     .prepare(
       `SELECT ${SELECTED} ${FROM}
-        WHERE e.site_id = ?1 AND e.changeset_id = ?2 AND (?8 IS NULL OR e.id < ?8)
+        WHERE e.site_id = ?1 AND e.changeset_id = ?2 AND (?9 IS NULL OR e.id < ?9)
           AND (?3 IS NULL OR (${CURRENT}))
-          AND (?10 IS NULL OR (e.generation = ?10 AND e.hash = ?11))
-        ORDER BY e.id DESC LIMIT ?9`,
+          AND (?11 IS NULL OR e.digest = ?11)
+        ORDER BY e.id DESC LIMIT ?10`,
     )
-    .bind(
-      site,
-      query.changeset,
-      ...current,
-      query.cursor,
-      query.limit,
-      query.only?.generation ?? null,
-      query.only?.hash ?? null,
-    )
+    .bind(site, query.changeset, ...current, query.cursor, query.limit, query.only ?? null)
     .all<EvidenceRow>()
   return results.map(toEvidence)
 }
@@ -188,15 +184,15 @@ export async function evidenceTally(
   site: string,
   changeset: string,
   current: EvidenceSnapshot,
-  only?: Pick<EvidenceSnapshot, 'generation' | 'hash'>,
+  only?: string,
 ): Promise<{ readonly current: number; readonly stale: number }> {
   const row = await db
     .prepare(
       `SELECT count(*) AS total, coalesce(sum(CASE WHEN ${CURRENT} THEN 1 ELSE 0 END), 0) AS current
         ${FROM} WHERE e.site_id = ?1 AND e.changeset_id = ?2
-          AND (?8 IS NULL OR (e.generation = ?8 AND e.hash = ?9))`,
+          AND (?9 IS NULL OR e.digest = ?9)`,
     )
-    .bind(site, changeset, ...currentParams(current), only?.generation ?? null, only?.hash ?? null)
+    .bind(site, changeset, ...currentParams(current), only ?? null)
     .first<{ total: number; current: number }>()
   const total = row?.total ?? 0
   const fresh = row?.current ?? 0

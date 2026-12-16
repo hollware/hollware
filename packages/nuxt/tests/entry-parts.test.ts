@@ -26,6 +26,8 @@ const SECTIONS = [
   },
 ]
 
+const BLOCKS = [{ id: 'blk_1', name: 'pricing', parent: null, slot: null, path: [0], hash: 'h' }]
+
 const ENTRY = {
   id: 'ent_1',
   collection: 'blog',
@@ -55,6 +57,7 @@ class Binding {
     return Promise.resolve({
       outcome: 'ok',
       release: 'rel_1',
+      ...(options.blocks === true ? { blocks: BLOCKS } : {}),
       entry: {
         ...ENTRY,
         ...(options.outline === true
@@ -88,6 +91,7 @@ describe('the options of a read of part of an entry', () => {
       fields: ['title', 'date'],
       sections: ['sec_1', 'sec_2'],
       outline: true,
+      blocks: true,
       fallback: false,
     }
 
@@ -95,12 +99,19 @@ describe('the options of a read of part of an entry', () => {
       fields: 'title,date',
       sections: 'sec_1,sec_2',
       outline: 'true',
+      blocks: 'true',
       fallback: 'false',
     })
     expect(entryOptionsOf(entryQuery(options))).toEqual(options)
     expect(entryQuery({})).toEqual({})
     expect(
-      entryOptionsOf({ outline: 'yes', sections: ['a'], fields: 'a,,b', fallback: 'no' }),
+      entryOptionsOf({
+        outline: 'yes',
+        blocks: 'yes',
+        sections: ['a'],
+        fields: 'a,,b',
+        fallback: 'no',
+      }),
     ).toEqual({
       fields: ['a', 'b'],
     })
@@ -156,6 +167,18 @@ describe('the entry route', () => {
       { id: 'sec_0000000000000001', heading: null, level: 0, anchor: null },
       { id: 'sec_0000000000000002', heading: 'Why it matters', level: 2, anchor: 'why-it-matters' },
     ])
+  })
+
+  it('answers the blocks of the entry with their ids when asked for them', async () => {
+    const binding = new Binding()
+    const read = await entryRoute(
+      eventAt('/_hollware/entry/blog/en/hello?blocks=true', binding, PARAMS),
+    )
+
+    expect(binding.calls).toEqual([
+      ['get', 'blog', 'blog', 'hello', 'en', { formats: ['document'], blocks: true }],
+    ])
+    expect(Object(read).blocks).toEqual(BLOCKS)
   })
 
   it('answers 404 to a section the entry has not, over the binding as over HTTP', async () => {

@@ -36,3 +36,20 @@ export function partsOf(
     },
   }
 }
+
+export function blocksIn<Block extends { readonly path: readonly number[] }>(
+  sections: readonly StoredSection[],
+  blocks: readonly Block[],
+): Block[] {
+  let start = 0
+  const found: Block[] = []
+  for (const section of sections) {
+    for (const block of blocks) {
+      const [at, ...inside] = block.path
+      if (at === undefined || at < section.nodeStart || at >= section.nodeEnd) continue
+      found.push({ ...block, path: [start + at - section.nodeStart, ...inside] })
+    }
+    start += section.nodeEnd - section.nodeStart
+  }
+  return found
+}

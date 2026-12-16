@@ -26,3 +26,5 @@ The React helpers of Hollware. Boundary rules for this package:
   `loaderHeaders`, and the root its `errorHeaders`, the ones of a thrown 404 (`examples/react-router-blog/app/root.tsx`).
 - A part of an entry is read, never cut here: `sections` asks Hollware for the document of those
   sections, and the component renders what comes; the outline is the client's `sections`.
+- Tests that need a DOM are named `*.dom.test.ts(x)` and run only in the `(dom)` project, under
+  happy-dom (`vitest.dom.config.ts`).

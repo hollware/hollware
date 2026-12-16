@@ -6,7 +6,13 @@ import { computed, ref } from 'vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { ApiError, type Output } from '../lib/api.ts'
 import type { AgentMember } from '../lib/agents.ts'
-import { evidenceRequest, splitEvidence, type EvidenceForm } from '../lib/evidence.ts'
+import {
+  coverageOf,
+  evidenceForm,
+  evidenceRequest,
+  splitEvidence,
+  type EvidenceForm,
+} from '../lib/evidence.ts'
 import { me } from '../lib/me.ts'
 import { admin, operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
@@ -55,13 +61,7 @@ async function record() {
   try {
     const answer = await api.call(
       'record_evidence',
-      evidenceRequest(
-        form.value,
-        props.changeset,
-        props.snapshot,
-        props.items,
-        crypto.randomUUID(),
-      ),
+      evidenceRequest(form.value, props.changeset, crypto.randomUUID()),
     )
     if (answer.outcome === 'recorded') {
       toast.add({ title: text.recorded, color: 'success' })
@@ -72,6 +72,11 @@ async function record() {
         description: text.outcome[answer.outcome],
         color: 'warning',
       })
+      form.value = {
+        ...form.value,
+        snapshot: props.snapshot,
+        coverage: coverageOf(props.items),
+      }
     }
   } catch (error) {
     report(error, text.notRecorded)
@@ -187,7 +192,7 @@ async function copyToken() {
         :label="m.changesets.evidence.add"
         icon="i-lucide-clipboard-check"
         variant="soft"
-        @click="form = { check: 'reviewer', verdict: 'pass', note: '' }"
+        @click="form = evidenceForm(snapshot, items)"
       />
     </div>
     <form
@@ -216,7 +221,7 @@ async function copyToken() {
         <UTextarea v-model="form.note" class="w-full" :rows="3" maxlength="1000" />
       </UFormField>
       <div class="flex gap-2">
-        <UButton :label="m.common.cancel" variant="ghost" @click="form = null" />
+        <UButton :label="m.common.cancel" variant="ghost" :disabled="busy" @click="form = null" />
         <UButton type="submit" :label="m.changesets.evidence.save" :loading="busy" />
       </div>
     </form>

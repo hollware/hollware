@@ -1,6 +1,6 @@
 import type { EntryLookup, Violation } from '@hollware/core'
 import type { ChangesetEntryView } from '../ports.ts'
-import { entrySummary, verdictView } from './answers.ts'
+import { entrySummary, publishedSummary, verdictView } from './answers.ts'
 import { judge, processFor } from './draft.ts'
 import type { OperationContext } from './types.ts'
 
@@ -48,6 +48,9 @@ export async function brokenReferrers(
   if (candidates.length === 0) return []
   const markdown = new Map(candidates.map(({ id, markdown }) => [id, markdown]))
   const views = await context.store.findSummaries(site, [...markdown.keys()], 'published')
+  const summary = (await import('./review-target.ts')).underReviewGrant(context)
+    ? publishedSummary
+    : entrySummary
   const found = await Promise.all(
     views.map(async (view) => {
       const collection = context.site.collections.get(view.entry.collection)
@@ -72,7 +75,7 @@ export async function brokenReferrers(
       const warnings = verdict.warnings.filter((violation) => breaks(violation, retiring))
       if (errors.length === 0 && warnings.length === 0) return null
       return {
-        entry: entrySummary(view),
+        entry: summary(view),
         verdict: verdictView({ ...verdict, ok: errors.length === 0, errors, warnings }),
       }
     }),

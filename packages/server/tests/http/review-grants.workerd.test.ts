@@ -162,6 +162,174 @@ describe('a grant a person issues an agent to review one ChangeSet', () => {
     expect(codeOf(stalePending)).toEqual([404, 'not_found'])
   })
 
+  it('reaches no route of HTTP but its operations, and nothing once its row holds no snapshot', async () => {
+    const { worker, owner, agent, open, ask, issue } = await world()
+    const { id } = await open('Launch')
+    await ask(id)
+    const token = String((await issue(owner.access, id)).body['token'])
+    const routes = await Promise.all(
+      [
+        '/v1/site',
+        '/v1/assets/ast_01M9PRVZEPNMS2XMNAQMBC5N60/original',
+        '/v1/backups/2026-10-13',
+      ].map(async (path) => {
+        const response = await worker.send(path, { token })
+        return [response.status, await response.json<Record<string, unknown>>()]
+      }),
+    )
+    const read = await op(worker, token, 'get_changeset', { id })
+    await env.DB.prepare('UPDATE agent_grants SET snapshot = NULL WHERE user_id = ?1')
+      .bind(agent)
+      .run()
+    const unsnapshotted = await worker.send('/v1/ops/get_changeset', {
+      method: 'POST',
+      token,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id }),
+    })
+
+    const gate = {
+      code: 'insufficient_scope',
+      message:
+        'This grant reviews one ChangeSet over MCP or /v1/ops: get_changeset, list_evidence and record_evidence, and no other route.',
+      fix: 'Call those operations with the ChangeSet the grant was issued for.',
+    }
+    expect(routes).toEqual([
+      [403, gate],
+      [403, gate],
+      [403, gate],
+    ])
+    expect([codeOf(read), unsnapshotted.status]).toEqual([[200, 'ok'], 401])
+  })
+
+  it('reads a ChangeSet that only takes an entry down as reviewed, and is refused once that draft or what the site publishes moves outside it', async () => {
+    const { worker, owner, ask, issue } = await world()
+    const body = (text: string) => `---\ntitle: Launch\n---\n\n${text}\n`
+    const published = async (slug: string) => {
+      const made = await op(worker, owner.token, 'create_draft', {
+        collection: 'blog',
+        locale: 'en',
+        slug,
+        markdown: body('It ships.'),
+      })
+      const entry = String(Reflect.get(Object(made.body['entry']), 'id'))
+      const live = await op(worker, owner.token, 'publish', { id: entry, version: 1 })
+      const version = Reflect.get(Object(live.body['entry']), 'version')
+      const saved = await op(worker, owner.token, 'update_draft', {
+        id: entry,
+        version,
+        markdown: body('It ships soon.'),
+      })
+      return { id: entry, version: Number(Reflect.get(Object(saved.body['entry']), 'version')) }
+    }
+    const takenDown = async ({ id: entry }: { readonly id: string }) => {
+      const made = await op(worker, owner.token, 'create_changeset', { title: 'Down' })
+      const id = String(Reflect.get(Object(made.body['changeset']), 'id'))
+      await op(worker, owner.token, 'unpublish', { id: entry, changeset: id })
+      await ask(id)
+      return { id, entry, token: String((await issue(owner.access, id)).body['token']) }
+    }
+    const drafted = await published(`drafted-${crypto.randomUUID().slice(0, 8)}`)
+    const republished = await published(`republished-${crypto.randomUUID().slice(0, 8)}`)
+    const draft = await takenDown(drafted)
+    const publication = await takenDown(republished)
+    const read = (grant: { readonly id: string; readonly entry: string; readonly token: string }) =>
+      op(worker, grant.token, 'get_changeset', { id: grant.id, item: grant.entry })
+    const shown = (answer: Answer) => {
+      const items = answer.body['items']
+      return Reflect.get(Array.isArray(items) ? Object(items[0]) : {}, 'published')
+    }
+
+    const before = await Promise.all([read(draft), read(publication)])
+    await op(worker, owner.token, 'update_draft', { ...drafted, markdown: body('It ships later.') })
+    const [edited, kept] = await Promise.all([read(draft), read(publication)])
+    await op(worker, owner.token, 'publish', republished)
+    const after = await read(publication)
+    const pending = await Promise.all(
+      [draft.id, publication.id].map((id) => op(worker, owner.token, 'get_changeset', { id })),
+    )
+
+    const refusal = (id: string) => [
+      403,
+      'insufficient_scope',
+      `This grant reads the ChangeSet ${id} as it was reviewed, and it has changed since: what it holds, a draft it shows, what the site publishes, its definition or its pending review is no more as it was.`,
+    ]
+    const told = (answer: Answer) => [answer.status, answer.body['code'], answer.body['message']]
+    expect(before.map(codeOf)).toEqual([
+      [200, 'ok'],
+      [200, 'ok'],
+    ])
+    expect(before.map(shown)).toEqual([body('It ships.'), body('It ships.')])
+    expect(
+      pending.map((answer) => [
+        Reflect.get(Object(answer.body['review']), 'status'),
+        answer.body['hash'],
+      ]),
+    ).toEqual(before.map((answer) => ['pending', answer.body['hash']]))
+    expect([told(edited), codeOf(kept)]).toEqual([refusal(draft.id), [200, 'ok']])
+    expect(told(after)).toEqual(refusal(publication.id))
+  })
+
+  it('is refused while the ChangeSet is no more as its pending review asked, and says to resolve it and ask again', async () => {
+    const { worker, owner, ask, issue } = await world()
+    const recipe = async (node: Record<string, unknown>) => {
+      const made = await op(worker, owner.token, 'create_changeset', { title: 'Landing' })
+      const id = String(Reflect.get(Object(made.body['changeset']), 'id'))
+      await op(worker, owner.token, 'set_recipe', {
+        changeset: id,
+        name: 'landing',
+        revision: 0,
+        label: { en: 'Landing' },
+        nodes: [{ depth: 0, ...node }],
+      })
+      return id
+    }
+    const mine = await recipe({ kind: 'slot', bind: { body: true } })
+    const theirs = await recipe({ kind: 'spacer', props: { size: 'xl' } })
+    await ask(mine)
+    const asked = await ask(theirs)
+    const read = await op(worker, owner.token, 'get_changeset', { id: theirs })
+    const generation = Reflect.get(Object(read.body['changeset']), 'generation')
+    const approved = await op(worker, owner.access, 'approve_review', {
+      id: Reflect.get(Object(asked.body['changesetReview']), 'id'),
+      seen: { generation, hash: read.body['hash'], base: read.body['base'] },
+    })
+    const activated = await op(worker, owner.access, 'activate_changeset', {
+      id: theirs,
+      generation,
+    })
+
+    const stale = await issue(owner.access, mine)
+    const live = await op(worker, owner.token, 'get_recipe', { name: 'landing' })
+    const resolved = await op(worker, owner.token, 'set_recipe', {
+      changeset: mine,
+      name: 'landing',
+      revision: Reflect.get(Object(live.body['recipe']), 'revision'),
+      label: { en: 'Landing' },
+      nodes: [{ depth: 0, kind: 'slot', bind: { body: true } }],
+    })
+    const again = await ask(mine)
+    const issued = await issue(owner.access, mine)
+    const reads = await op(worker, String(issued.body['token']), 'get_changeset', { id: mine })
+
+    expect([codeOf(approved), activated.status]).toEqual([[200, 'approved'], 200])
+    expect([
+      codeOf(resolved),
+      codeOf(again),
+      issued.status,
+      codeOf(reads),
+      Reflect.get(Object(Object(reads.body['recipes'])[0]), 'stale'),
+    ]).toEqual([[200, 'recorded'], [200, 'pending_review'], 201, [200, 'ok'], false])
+    expect(stale).toEqual({
+      status: 409,
+      body: {
+        code: 'conflict',
+        message: `The ChangeSet ${mine} is no more as its pending review asked: a block type, recipe or layout it changes moved live since, or what it holds changed.`,
+        fix: 'Resolve the stale definition: call set_block_type, set_recipe or set_layout in the ChangeSet again with the revision that is live now, which takes what is live as its base. Then request the review again, and issue the grant.',
+      },
+    })
+  })
+
   it('ends once the person who decides sends the ChangeSet back', async () => {
     const { worker, owner, open, ask, issue } = await world()
     const { id } = await open('Launch')

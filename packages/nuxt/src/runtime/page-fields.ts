@@ -32,6 +32,7 @@ export function forPageAnswer(answer: EntryAnswer): Record<string, unknown> {
   return {
     entry: answer.entry,
     ...(answer.sections === undefined ? {} : { sections: answer.sections }),
+    ...(answer.blocks === undefined ? {} : { blocks: answer.blocks }),
     ...(answer.release === undefined ? {} : { release: answer.release }),
     ...(answer.schemaVersion === undefined ? {} : { schemaVersion: answer.schemaVersion }),
     ...(answer.alternates === undefined ? {} : { alternates: answer.alternates }),

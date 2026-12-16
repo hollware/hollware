@@ -2,11 +2,11 @@ import type { GetEntryOptions } from '@hollware/client'
 
 /**
  * What a page reads of an entry: its version of the content, some fields, some sections, or the
- * outline of its body, and whether a locale without it falls back to another.
+ * outline of its body, the ids of its blocks, and whether a locale without it falls back to another.
  */
 export type EntryReadOptions = Pick<
   GetEntryOptions,
-  'contentVersion' | 'fields' | 'sections' | 'outline' | 'fallback'
+  'contentVersion' | 'fields' | 'sections' | 'outline' | 'blocks' | 'fallback'
 >
 
 export function entryQuery(options: EntryReadOptions): Record<string, string> {
@@ -15,6 +15,7 @@ export function entryQuery(options: EntryReadOptions): Record<string, string> {
     ...(options.fields === undefined ? {} : { fields: options.fields.join(',') }),
     ...(options.sections === undefined ? {} : { sections: options.sections.join(',') }),
     ...(options.outline === true ? { outline: 'true' } : {}),
+    ...(options.blocks === true ? { blocks: 'true' } : {}),
     ...(options.fallback === undefined ? {} : { fallback: String(options.fallback) }),
   }
 }
@@ -36,6 +37,7 @@ export function entryOptionsOf(query: Readonly<Record<string, unknown>>): EntryR
     ...(fields === undefined ? {} : { fields }),
     ...(sections === undefined ? {} : { sections }),
     ...(query['outline'] === 'true' ? { outline: true } : {}),
+    ...(query['blocks'] === 'true' ? { blocks: true } : {}),
     ...fallbackOf(query['fallback']),
   }
 }

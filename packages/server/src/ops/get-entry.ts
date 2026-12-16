@@ -101,10 +101,9 @@ export async function entryAnswer(
       : null,
   ])
   const sectioned = partial ? (units ?? unsectioned()) : null
+  const split = sectioned === null ? null : await import('./parts.ts')
   const parts =
-    sectioned === null
-      ? null
-      : (await import('./parts.ts')).partsOf(revision, sectioned, input.sections)
+    split === null || sectioned === null ? null : split.partsOf(revision, sectioned, input.sections)
   const body = input.outline ? null : (parts ?? revision)
   const stale = outdated.get(entry.id)
   const summary = withFields(summaryFor(context, found), input.fields)
@@ -137,17 +136,19 @@ export async function entryAnswer(
         : units?.sections
   const schemaVersion = units?.schemaVersion ?? stamp?.schemaVersion ?? null
   const entryImages = summaryImages(context, summary.frontmatter, images, entry.locale)
-  const blocks = input.blocks
-    ? (await context.store.blocksOf(context.site.key, revision.id)).map(
-        ({ id, name, parent, slot, path, hash }) => ({
-          id,
-          name,
-          parent,
-          slot,
-          path: [...path],
-          hash,
-        }),
-      )
+  const stored = input.blocks ? await context.store.blocksOf(context.site.key, revision.id) : null
+  const blocks = stored
+    ? (split !== null && parts !== null && body === parts
+        ? split.blocksIn(parts.sections, stored)
+        : stored
+      ).map(({ id, name, parent, slot, path, hash }) => ({
+        id,
+        name,
+        parent,
+        slot,
+        path: [...path],
+        hash,
+      }))
     : undefined
   const laid = input.layout
     ? await (

@@ -1,6 +1,8 @@
 import {
   imageOf as imageOfEntry,
+  withBlockIds,
   type ContentVersionAlternate,
+  type EntryBlock,
   type ImageAttributes,
   type PageImage,
 } from '@hollware/client'
@@ -12,6 +14,8 @@ export type ContentNode = string | readonly unknown[]
 /** What an entry of a Hollware collection holds besides its data: its document and images. */
 export interface HollwareMetadata {
   readonly document?: unknown
+  /** With the loader's `blocks`, each block of the body with the id Hollware keeps for it. */
+  readonly blocks?: readonly EntryBlock[]
   readonly images?: Readonly<Record<string, PageImage>>
   /** In a collection with versions, the same page in its other public versions. */
   readonly alternates?: readonly ContentVersionAlternate[]
@@ -38,10 +42,12 @@ function isDocument(value: unknown): value is { nodes: unknown[] } {
 
 /**
  * The nodes of an entry's document, safe to render: the same rules as the HTML Hollware makes
- * (no element that runs or loads, no handler, no unsafe URL). None when the entry has no document.
+ * (no element that runs or loads, no handler, no unsafe URL), each block with `data-hw-block`, its
+ * id, when the loader read them. None when the entry has no document.
  */
 export function contentNodes(entry: HollwareEntryLike | null | undefined): ContentNode[] {
-  const document = metadataOf(entry).document
+  const metadata = metadataOf(entry)
+  const document = withBlockIds(metadata.document, metadata.blocks)
   if (!isDocument(document)) return []
   const safe = safeDocument({
     nodes: document.nodes as EntryDocument['nodes'],

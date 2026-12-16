@@ -95,12 +95,14 @@
       "AgentClientOptions": "type",
       "AgentDelivery": "type",
       "AgentGrant": "type",
+      "BlockIdContext": "type",
       "ClientOptions": "type",
       "CollectionNavigation": "type",
       "ContentVersionAlternate": "type",
       "ContentVersionOption": "type",
       "ContentVersions": "type",
       "EntryAnswer": "type",
+      "EntryBlock": "type",
       "EntryLayout": "type",
       "EntryOptions": "type",
       "EntryOrder": "type",
@@ -158,6 +160,7 @@
       "SiteMenuItem": "type",
       "Translation": "type",
       "WebhookCheck": "type",
+      "blockIdMarker": "value",
       "candidateReader": "value",
       "changesetPreviewResponse": "value",
       "clearedSessionCookie": "value",
@@ -185,7 +188,8 @@
       "signWebhook": "value",
       "trailOf": "value",
       "verifyAgentEvent": "value",
-      "verifyWebhook": "value"
+      "verifyWebhook": "value",
+      "withBlockIds": "value"
     },
     "./webhooks": {
       "EVENT_ID_HEADER": "value",

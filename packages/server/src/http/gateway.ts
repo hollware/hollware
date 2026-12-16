@@ -25,7 +25,7 @@ import { installUploadUrls } from './upload-urls.ts'
 import { siteDb } from '../site/content.ts'
 import { operationContext, type OperationContextDeps } from './operation-context.ts'
 import { installReadApi } from './read-api.ts'
-import { refusedWholeSite } from './whole-site.ts'
+import { refusedReviewRoute, refusedWholeSite } from './whole-site.ts'
 import type { Handlers } from '../ops/types.ts'
 import { installIdentity } from '../identity/routes.ts'
 import { installAuthorize } from '../oauth/authorize.ts'
@@ -118,7 +118,8 @@ export function createGateway(options: GatewayOptions): Gateway {
       c.env,
       workerContext(c),
       {
-        proceed,
+        proceed: async (principal, auth) =>
+          refusedReviewRoute(principal, resource, c.req.raw) ?? proceed(principal, auth),
         refused: (reason) => {
           outcome.refusal = reason
         },

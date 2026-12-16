@@ -6,6 +6,7 @@ import {
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
+  contentNodes,
   hollwareBinding,
   hollwareLiveLoader,
   hollwareMenu,
@@ -51,6 +52,10 @@ function post(slug: string, title: string): Published {
   }
 }
 
+const BLOCKS = [
+  { id: 'blk_pricing', name: 'pricing', parent: null, slot: null, path: [1], hash: 'h' },
+]
+
 const SECTIONS = [
   { id: 'sec_0000000000000001', heading: null, level: 0, anchor: null, hash: 'a' },
   {
@@ -62,7 +67,10 @@ const SECTIONS = [
   },
 ]
 
-function fakeReader(published: readonly Published[]) {
+function fakeReader(
+  published: readonly Published[],
+  answered: { readonly blocks?: typeof BLOCKS; readonly unasked?: boolean } = {},
+) {
   const calls: string[] = []
   const reader: HollwareReader = {
     async listEntries(site, collection, options) {
@@ -82,6 +90,7 @@ function fakeReader(published: readonly Published[]) {
         options?.fields === undefined ? '' : ` fields=${options.fields.join(',')}`,
         options?.sections === undefined ? '' : ` sections=${options.sections.join(',')}`,
         options?.outline === true ? ' outline' : '',
+        options?.blocks === true ? ' blocks' : '',
       ].join('')
       calls.push(
         `get ${site} ${collection} ${locale} ${slug} ${options?.formats?.join(',')}${parts}`,
@@ -102,7 +111,13 @@ function fakeReader(published: readonly Published[]) {
           },
         }
       }
-      return { outcome: 'ok', entry: found }
+      return {
+        outcome: 'ok',
+        entry: found,
+        ...(options?.blocks === true || answered.unasked === true
+          ? { blocks: answered.blocks ?? BLOCKS }
+          : {}),
+      }
     },
     async getTranslations(site, collection, group) {
       calls.push(`translations ${site} ${collection} ${group}`)
@@ -194,6 +209,44 @@ describe('hollwareLiveLoader', () => {
       cacheHint: { lastModified: new Date(AT) },
     })
     expect(calls).toEqual(['get playground blog en hello html,document'])
+  })
+
+  it('keeps the ids of the blocks it was asked for, which HollwareContent.astro renders', async () => {
+    const document = {
+      nodes: [
+        ['h2', {}, 'Plans'],
+        ['pricing', { plan: 'pro' }, 'Ten'],
+      ],
+      frontmatter: {},
+      meta: {},
+    }
+    const { reader, calls } = fakeReader([{ ...post('prices', 'Prices'), document }])
+    const loader = hollwareLiveLoader({ ...base, reader, blocks: true })
+
+    const entry = await loader.loadEntry({ collection: 'blog', filter: { id: 'prices' } })
+
+    expect(calls).toEqual(['get playground blog en prices html,document blocks'])
+    expect(contentNodes({ rendered: Object(entry).rendered })).toEqual([
+      ['h2', {}, 'Plans'],
+      ['pricing', { plan: 'pro', 'data-hw-block': 'blk_pricing' }, 'Ten'],
+    ])
+  })
+
+  it('keeps no ids of blocks it was not asked for, even when the reader answers them', async () => {
+    const document = {
+      nodes: [
+        ['h2', {}, 'Plans'],
+        ['pricing', { plan: 'pro' }, 'Ten'],
+      ],
+      frontmatter: {},
+      meta: {},
+    }
+    const { reader } = fakeReader([{ ...post('prices', 'Prices'), document }], { unasked: true })
+    const loader = hollwareLiveLoader({ ...base, reader })
+
+    const entry = await loader.loadEntry({ collection: 'blog', filter: { id: 'prices' } })
+
+    expect(contentNodes({ rendered: Object(entry).rendered })).toEqual(document.nodes)
   })
 
   it('reads the entry in the preview of the filter, and lets nothing keep it', async () => {
@@ -365,6 +418,21 @@ describe('a nested collection', () => {
   })
 })
 
+interface DataStoreModule {
+  readonly MutableDataStore: new () => {
+    scopedStore(collection: string): LoadContext['store']
+    get(collection: string, id: string): unknown
+  }
+}
+
+function isDataStoreModule(value: unknown): value is DataStoreModule {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof Reflect.get(value, 'MutableDataStore') === 'function'
+  )
+}
+
 describe('loadInto', () => {
   function fakeContext(initial: string[] = []) {
     const entries = new Map<
@@ -408,6 +476,41 @@ describe('loadInto', () => {
     })
     expect(validated).toEqual([{ title: 'Hello' }, { title: 'Second' }])
     expect([...gone]).toEqual([])
+  })
+
+  it("stores an entry again in Astro's data store when only the ids of its blocks change", async () => {
+    const module: unknown = await import(
+      new URL('dist/content/mutable-data-store.js', import.meta.resolve('astro/package.json')).href
+    )
+    if (!isDataStoreModule(module)) throw new Error('astro has no MutableDataStore')
+    const store = new module.MutableDataStore()
+    const document = {
+      nodes: [
+        ['h2', {}, 'Plans'],
+        ['pricing', { plan: 'pro' }, 'Ten'],
+      ],
+      frontmatter: {},
+      meta: {},
+    }
+    const load = async (blocks: typeof BLOCKS) => {
+      const { reader } = fakeReader([{ ...post('prices', 'Prices'), document }], { blocks })
+      await loadInto(createSource({ ...base, reader, blocks: true }), {
+        store: store.scopedStore('blog'),
+        parseData: async ({ data }) => data,
+        generateDigest: (value) => JSON.stringify(value),
+        logger: { info: () => undefined },
+      })
+    }
+
+    await load(BLOCKS)
+    await load([
+      { id: 'blk_renamed', name: 'pricing', parent: null, slot: null, path: [1], hash: 'h' },
+    ])
+
+    expect(contentNodes(Object(store.get('blog', 'prices')))).toEqual([
+      ['h2', {}, 'Plans'],
+      ['pricing', { plan: 'pro', 'data-hw-block': 'blk_renamed' }, 'Ten'],
+    ])
   })
 
   it('reads over HTTP with the read token when it has a URL instead of a reader', async () => {

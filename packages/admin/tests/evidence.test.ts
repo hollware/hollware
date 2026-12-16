@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { coverageOf, evidenceRequest, splitEvidence } from '../app/lib/evidence.ts'
+import { coverageOf, evidenceForm, evidenceRequest, splitEvidence } from '../app/lib/evidence.ts'
 
 const item = (id: string, changes: string[]) => ({
   entry: { id },
@@ -34,15 +34,13 @@ describe('the evidence of a ChangeSet in the admin', () => {
     })
   })
 
-  it('records what a person found as one finding, and none for no note', () => {
-    const items = [item('ent_a', ['edited'])]
+  it('records what a person found as one finding, and none for no note, at the snapshot and coverage the form opened with', () => {
+    const form = evidenceForm('v1.1.abc.2.0', [item('ent_a', ['edited'])])
 
     expect(
       evidenceRequest(
-        { check: ' links ', verdict: 'fail', note: ' A broken link. ' },
+        { ...form, check: ' links ', verdict: 'fail', note: ' A broken link. ' },
         'chs_1',
-        'v1.1.abc.2.0',
-        items,
         'key-1',
       ),
     ).toEqual({
@@ -54,9 +52,6 @@ describe('the evidence of a ChangeSet in the admin', () => {
       findings: [{ severity: 'info', message: 'A broken link.' }],
       coverage: [{ entry: 'ent_a', revision: 'rev_ent_a' }],
     })
-    expect(
-      evidenceRequest({ check: 'links', verdict: 'pass', note: '  ' }, 'chs_1', 's', items, 'k')
-        .findings,
-    ).toEqual([])
+    expect(evidenceRequest({ ...form, note: '  ' }, 'chs_1', 'k').findings).toEqual([])
   })
 })

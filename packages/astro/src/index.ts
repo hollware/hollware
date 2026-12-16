@@ -62,6 +62,7 @@ export {
 function withMetadata(html: string, entry: SourceEntry) {
   const metadata = {
     ...(entry.document === undefined ? {} : { document: entry.document }),
+    ...(entry.blocks === undefined ? {} : { blocks: entry.blocks }),
     ...(entry.ancestors === undefined ? {} : { ancestors: entry.ancestors }),
     ...(entry.images === undefined ? {} : { images: entry.images }),
     ...(entry.alternates === undefined ? {} : { alternates: entry.alternates }),
@@ -114,7 +115,9 @@ export async function loadInto(source: Source, context: LoadContext): Promise<vo
       id: entry.id,
       data,
       rendered: withMetadata(html, entry),
-      digest: context.generateDigest({ data, html }),
+      digest: context.generateDigest(
+        entry.blocks === undefined ? { data, html } : { data, html, blocks: entry.blocks },
+      ),
     })
     seen.add(entry.id)
   }

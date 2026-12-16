@@ -99,18 +99,6 @@ export function picksOf(conflict: ItemConflict): readonly UnitPick[] {
   return editable(conflict) ? [...sidesOf(conflict), 'edit'] : sidesOf(conflict)
 }
 
-export function takingAll(
-  conflicts: readonly ItemConflict[],
-  take: Side,
-): Record<string, UnitPick> {
-  return Object.fromEntries(
-    conflicts.map((conflict) => [
-      unitKey(conflict),
-      conflict.kind === 'dependency' ? 'ours' : take,
-    ]),
-  )
-}
-
 export function choicesFrom(
   picks: Readonly<Record<string, UnitPick>>,
   texts: Readonly<Record<string, string>>,
