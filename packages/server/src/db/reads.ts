@@ -731,6 +731,7 @@ export async function listRedirects(
       from: redirects.fromSlug,
       entryId: redirects.entryId,
       to: entries.slug,
+      toCollection: entries.collection,
       fromSlugPath: redirects.fromPath,
       toSlugPath: entries.slugPath,
       createdAt: redirects.createdAt,

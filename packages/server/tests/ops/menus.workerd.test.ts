@@ -253,17 +253,33 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
     ])
   })
 
+  it('stays stale when set again at revision 0 over its deletion, once the live menu was edited', async () => {
+    const world = await setUp()
+    await world.define({ ...DEFINITION, menus: { main: LIVE } })
+    const changeset = await world.opened()
+    const writer = world.writer()
+    const deleted = await writer.deleteMenu({ changeset, name: 'main', revision: 1 })
+    await world.define({ ...DEFINITION, menus: { main: { ...LIVE, revision: 5 } } })
+
+    const set = await writer.setMenu({ changeset, name: 'main', revision: 0, items: [] })
+
+    expect([deleted, set]).toEqual([{ outcome: 'recorded' }, { outcome: 'recorded', revision: 6 }])
+    expect((await writer.getChangeset({ id: changeset })).menus).toEqual([
+      { name: 'main', change: 'changed', revision: 6, liveRevision: 5, stale: true },
+    ])
+  })
+
   it('sets a menu again in one call once it and the live one were deleted', async () => {
     const world = await setUp()
     await world.define({ ...DEFINITION, menus: { main: LIVE } })
     const changeset = await world.opened()
     const writer = world.writer()
-    await writer.deleteMenu({ changeset, name: 'main', revision: 1 })
+    const deleted = await writer.deleteMenu({ changeset, name: 'main', revision: 1 })
     await world.define({ ...DEFINITION, menus: {} })
 
     const set = await writer.setMenu({ changeset, name: 'main', revision: 0, items: [] })
 
-    expect(set).toEqual({ outcome: 'recorded', revision: 1 })
+    expect([deleted, set]).toEqual([{ outcome: 'recorded' }, { outcome: 'recorded', revision: 1 }])
     expect((await writer.getChangeset({ id: changeset })).menus).toEqual([
       { name: 'main', change: 'created', revision: 1, liveRevision: null, stale: false },
     ])

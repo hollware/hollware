@@ -269,6 +269,34 @@ describe('delete_content_version', () => {
     )
   })
 
+  it('redirects a path to where the page it served last goes, not to where the page that left it went', async () => {
+    const world = await setUp()
+    const moved = await world
+      .writer()
+      .moveEntry({ id: world.copied['install'] ?? '', version: 2, slug: 'setup' })
+    const there = await world.publish('docs', 'install')
+    await world.publish('docs@2', 'install')
+
+    const deleted = await world
+      .writer()
+      .deleteContentVersion({ collection: 'docs', contentVersion: '2.x', redirectTo: '1.x' })
+
+    expect([moved.outcome, deleted.outcome]).toEqual(['moved', 'updated'])
+    expect(await resolve(world, '/docs/2.x/install/')).toMatchObject({
+      outcome: 'redirect',
+      path: '/docs/install/',
+    })
+    expect(
+      (await world.writer().listRedirects({ collection: 'docs@2' })).redirects
+        .map(({ fromPath, toPath, entryId }) => `${fromPath} ${toPath} ${entryId === there}`)
+        .toSorted(),
+    ).toEqual([
+      '/docs/2.x/install/ /docs/install/ true',
+      '/docs/2.x/intro/ /docs/intro/ false',
+      '/docs/2.x/setup/ /docs/setup/ false',
+    ])
+  })
+
   it('answers not_found, and says nothing of it, once the page it redirects to is of a version turned private', async () => {
     const world = await setUp()
     await handlers.create_content_version(
@@ -282,6 +310,11 @@ describe('delete_content_version', () => {
       redirectTo: '/docs/3.x/secret/',
     })
     const before = await resolve(world, '/docs/2.x/intro/')
+    const listed = async (context: OperationContext) =>
+      (await agent(context).listRedirects({ collection: 'docs@2' })).redirects.map(
+        (redirect) => redirect.toPath,
+      )
+    const shown = await listed(world.reader())
 
     await handlers.update_content_version(
       { collection: 'docs', contentVersion: '3.x', visibility: 'private' },
@@ -297,6 +330,12 @@ describe('delete_content_version', () => {
         path: '/docs/3.x/secret/',
       },
       { outcome: 'not_found' },
+    ])
+    const secret = ['/docs/3.x/secret/', '/docs/3.x/secret/']
+    expect([shown, await listed(world.reader()), await listed(world.context())]).toEqual([
+      secret,
+      [],
+      secret,
     ])
   })
 

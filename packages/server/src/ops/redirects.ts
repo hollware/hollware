@@ -9,16 +9,17 @@ import type { OperationContext, OperationHandler } from './types.ts'
 type RedirectView = z.output<OperationByName<'list_redirects'>['output']>['redirects'][number]
 
 export function redirectView(context: OperationContext, redirect: StoredRedirect): RedirectView {
-  const collection = context.site.collections.get(redirect.collection)
-  const path = (slugPath: string) =>
-    collection === undefined ? null : entryPath(collection, redirect.locale, slugPath)
+  const path = (name: string, slugPath: string) => {
+    const collection = context.site.collections.get(name)
+    return collection === undefined ? null : entryPath(collection, redirect.locale, slugPath)
+  }
   return {
     collection: redirect.collection,
     locale: redirect.locale,
     from: redirect.from,
     to: redirect.to,
-    fromPath: path(redirect.fromSlugPath),
-    toPath: path(redirect.toSlugPath),
+    fromPath: path(redirect.collection, redirect.fromSlugPath),
+    toPath: path(redirect.toCollection, redirect.toSlugPath),
     entryId: redirect.entryId,
   }
 }
@@ -33,6 +34,7 @@ export function plannedRedirect(view: ChangesetEntryView): StoredRedirect | null
     locale: entry.locale,
     from: movedFrom.slug,
     to: entry.slug,
+    toCollection: entry.collection,
     fromSlugPath: movedFrom.slugPath,
     toSlugPath: entry.slugPath,
     entryId: entry.id,
@@ -74,7 +76,7 @@ export const listRedirects: OperationHandler<'list_redirects'> = async (input, c
   const shown =
     context.site.families.size === 0
       ? page
-      : page.filter((await import('./versions.ts')).readableIn(context))
+      : page.filter((await import('./versions.ts')).redirectsIn(context))
   return {
     outcome: 'ok',
     redirects: shown.map((redirect) => redirectView(context, redirect)),

@@ -380,26 +380,36 @@ describe('the redirects a site reads', () => {
   it('leave out those of a private version', async () => {
     const world = await newDocs('versions-redirects')
     const [, two = '', , four = ''] = await guideInEveryVersion(world)
-    for (const [id, collection, entry] of [
-      ['rdr_two', 'docs@2', two],
-      ['rdr_four', 'docs@4', four],
+    const gone = await world.publish('docs@5', 'guia')
+    const note = await world.publish('notes', 'mareas')
+    for (const [id, collection, entry, from] of [
+      ['rdr_two', 'docs@2', two, 'antes'],
+      ['rdr_four', 'docs@4', four, 'antes'],
+      ['rdr_private', 'docs@4', two, 'otra'],
+      ['rdr_five', 'docs@5', gone, 'antes'],
+      ['rdr_note', 'notes', note, 'antes'],
     ]) {
       await world.db
         .prepare(
           `INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id, created_at, updated_at)
-           VALUES (?1, ?2, ?3, 'es', 'antes', 'antes', ?4, ?5, ?5)`,
+           VALUES (?1, ?2, ?3, 'es', ?6, ?6, ?4, ?5, ?5)`,
         )
-        .bind(id, world.tenant.key, collection, entry, START)
+        .bind(id, world.tenant.key, collection, entry, START, from)
         .run()
     }
 
     const read = await agent(world.reader).listRedirects({})
     const all = await agent(world.context()).listRedirects({})
 
-    expect(read.redirects.map((redirect) => redirect.collection)).toEqual(['docs@2'])
+    expect(read.redirects.map((redirect) => redirect.collection).sort()).toEqual([
+      'docs@2',
+      'notes',
+    ])
     expect(all.redirects.map((redirect) => redirect.collection).sort()).toEqual([
       'docs@2',
       'docs@4',
+      'docs@4',
+      'notes',
     ])
   })
 })

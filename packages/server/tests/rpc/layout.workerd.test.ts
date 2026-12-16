@@ -232,7 +232,12 @@ describe('getEntry with layout over RPC', () => {
       },
     })
     const changeset = await w.opened()
-    await w.call('set_recipe', { changeset, name: 'landing', revision: 0, nodes: LANDING })
+    await w.call('set_recipe', {
+      changeset,
+      name: 'landing',
+      revision: 0,
+      nodes: [{ depth: 0, kind: 'text', bind: { field: 'date' } }],
+    })
     await w.call('set_layout', {
       changeset,
       collection: 'pages',
@@ -246,10 +251,10 @@ describe('getEntry with layout over RPC', () => {
     const read = await w.read('home')
 
     expect([
-      read.entry?.frontmatter['date'],
       read.layout?.recipe,
+      read.layout?.nodes.map((node) => node.text),
       Object.hasOwn(read, 'layoutFallback'),
-    ]).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), 'landing', false])
+    ]).toEqual(['landing', [NOW.toISOString().slice(0, 10)], false])
   })
 
   it('answers the layout of a later version whose first version is deleted, not before its ChangeSet is live, in its preview and once live', async () => {

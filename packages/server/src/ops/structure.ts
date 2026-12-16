@@ -182,26 +182,23 @@ async function selectionsBroken(
   return { problems, scopes: delta.scopes, warnings: layoutWarningsOf(after, delta) }
 }
 
-function redirectsMoved(key: string, before: SiteDefinitionData, after: SiteDefinitionData) {
+function deletionsMoved(key: string, before: SiteDefinitionData, after: SiteDefinitionData) {
   return Object.entries(after.contentVersions).flatMap(([family, { versions }]) =>
     Object.entries(versions).flatMap(([name, one]) => {
       const was = before.contentVersions[family]?.versions[name]
-      if (was?.state !== 'deleted' || one.state !== 'deleted') return []
-      if (was.redirectTo === one.redirectTo) return []
-      const path = `sites.${key}.contentVersions.${family}.versions.${name}.redirectTo`
+      const deleted = was?.state === 'deleted'
+      if (one.state === 'deleted' ? deleted && was.redirectTo === one.redirectTo : !deleted)
+        return []
       return [
-        was.redirectTo === undefined
-          ? {
-              path,
-              message:
-                'is given to a version deleted without one, and a change of the definition redirects no page',
-              fix: 'Leave it out.',
-            }
-          : {
-              path,
-              message: `is ${JSON.stringify(was.redirectTo)}, where the redirects of the deleted version lead, which a change of the definition does not move`,
-              fix: 'Keep it: delete the version it names toward another, and the redirects follow.',
-            },
+        {
+          path: `sites.${key}.contentVersions.${family}.versions.${name}`,
+          message: deleted
+            ? 'is deleted, and a change of the definition neither brings it back nor moves where its pages go'
+            : 'is not deleted by a change of the definition, which redirects none of its pages',
+          fix: deleted
+            ? 'Send it as get_structure answers it. Rolling back the release that deleted it brings it back, and deleting the version it names moves its pages on.'
+            : 'Delete it with delete_content_version.',
+        },
       ]
     }),
   )
@@ -221,7 +218,7 @@ export async function change(
     return { outcome: 'invalid' as const, problems: [...governed.problems] }
   }
   const next = siteDefinitionData.parse(governed.next)
-  const moved = redirectsMoved(context.site.key, current.definition, next)
+  const moved = deletionsMoved(context.site.key, current.definition, next)
   if (moved.length > 0) return { outcome: 'invalid' as const, problems: moved }
   const problems = [...unmendedProblems(context.site.key, current.definition, next)]
   if (problems.length > 0) return { outcome: 'invalid' as const, problems }

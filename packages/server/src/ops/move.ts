@@ -173,6 +173,7 @@ async function moveOnce(
         locale: entry.locale,
         from: entry.slug,
         to: slug,
+        toCollection: entry.collection,
         fromSlugPath: entry.slugPath,
         toSlugPath: slugPath,
         entryId: entry.id,

@@ -137,10 +137,14 @@ function walk(site: ResolvedSite, value: unknown): unknown {
   return answer
 }
 
-export function readableIn(context: Reading) {
-  return ({ collection }: { readonly collection: string }): boolean => {
-    const edition = editionOf(context.site, collection)
-    return edition === null || edition.state === 'deleted' || !hidden(context, edition)
+export function redirectsIn(context: Reading) {
+  return (redirect: { readonly collection: string; readonly toCollection: string }): boolean => {
+    const from = editionOf(context.site, redirect.collection)
+    const to = editionOf(context.site, redirect.toCollection)
+    return (
+      (from === null || from.state === 'deleted' || !hidden(context, from)) &&
+      (to === null || !hidden(context, to))
+    )
   }
 }
 

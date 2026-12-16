@@ -488,7 +488,7 @@ const ENDED = {
       'The copy would publish an entry whose layout names a recipe the version cannot lay out.',
     receipt: `state = 'failed', outcome = 'conflict', result = json_object('code', 'conflict',
       'message', 'The copy would publish an entry whose layout names a recipe the new version cannot lay out: the version it was preparing is deleted.',
-      'fix', 'Name a recipe the new version lays out in each published entry of the version you copy, or copy it with mode drafts.')`,
+      'fix', 'Name a recipe the new version lays out in each published entry of the version you copy, or pass mode drafts, and create the version again with another key.')`,
   },
   invalid: {
     state: 'failed',

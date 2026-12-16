@@ -2,4 +2,4 @@
 '@hollware/server': patch
 ---
 
-`update_site` no longer holds a version that is not deleted to its `redirectTo`, nor gives one to a version deleted without it, and deleting a version moves on only the redirects of deleted ones.
+A change of the definition, such as `update_site`, no longer deletes a content version, brings a deleted one back or moves where its pages go: it answers `invalid`, as it moves no redirect. `delete_content_version` deletes it, and a rollback of its release brings it back. Deleting a version sends each path to where the page it served last goes, also when a page that left that path had a redirect there.

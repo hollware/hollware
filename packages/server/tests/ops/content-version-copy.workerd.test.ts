@@ -1347,6 +1347,7 @@ describe('the job of a copy', () => {
           code: 'conflict',
           message:
             'The copy would publish an entry whose layout names a recipe the new version cannot lay out: the version it was preparing is deleted.',
+          fix: 'Name a recipe the new version lays out in each published entry of the version you copy, or pass mode drafts, and create the version again with another key.',
         },
       },
     ])

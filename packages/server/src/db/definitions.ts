@@ -217,13 +217,17 @@ function deletionStatements(db: Db, site: string, deletion: EditionDeletion, now
           sql`"redirects"."entry_id" in (select "o"."id" from "entries" as "o" where ${pages})`,
         ),
       ),
-    db.insert(redirects).select(
-      sql`select 'rdr_' || upper(hex(randomblob(13))), "o"."site_id", ${deletion.from}, "o"."locale", "o"."slug", "o"."slug_path", ${target}, ${now}, ${now}
+    db
+      .insert(redirects)
+      .select(
+        sql`select 'rdr_' || upper(hex(randomblob(13))), "o"."site_id", ${deletion.from}, "o"."locale", "o"."slug", "o"."slug_path", ${target}, ${now}, ${now}
       from "entries" as "o"
-      where ${pages}
-        and not exists (select 1 from "redirects" as "r" where "r"."site_id" = "o"."site_id" and "r"."collection" = "o"."collection"
-          and "r"."locale" = "o"."locale" and "r"."from_path" = "o"."slug_path")`,
-    ),
+      where ${pages}`,
+      )
+      .onConflictDoUpdate({
+        target: [redirects.siteId, redirects.collection, redirects.locale, redirects.fromPath],
+        set: { entryId: sql`excluded.entry_id`, updatedAt: now },
+      }),
   ]
 }
 
