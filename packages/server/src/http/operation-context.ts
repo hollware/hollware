@@ -34,7 +34,10 @@ export function structureOf(deps: OperationContextDeps, env: HollwareEnv): Struc
     changed: async () => {
       await deps.refresh?.(db, { force: true })
     },
-    wake: (site) => env.SITES.get(env.SITES.idFromName(site)).wake(site),
+    wake: (site) => {
+      const wake = () => env.SITES.get(env.SITES.idFromName(site)).wake(site)
+      return wake().catch(wake)
+    },
     secrets: {
       make: async (site, name) => {
         if (master === undefined) return null

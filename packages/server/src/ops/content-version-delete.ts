@@ -150,7 +150,7 @@ export const deleteContentVersion: OperationHandler<'delete_content_version'> = 
     { path: [...path, 'state'], value: canonicalJson('deleted') },
     { path: [...path, 'redirectTo'], value: canonicalJson(input.redirectTo) },
     ...Object.entries(family.versions)
-      .filter(([, one]) => one.redirectTo === edition.key)
+      .filter(([, one]) => one.state === 'deleted' && one.redirectTo === edition.key)
       .map(([other]) => ({
         path: ['contentVersions', input.collection, 'versions', other, 'redirectTo'],
         value: canonicalJson(input.redirectTo),
@@ -230,7 +230,7 @@ export const restoreContentVersion: OperationHandler<'restore_content_version'> 
       'invalid_input',
       `The version ${JSON.stringify(edition.key)} of ${JSON.stringify(input.collection)} is ${edition.state}, so it has no entries to restore.`,
       edition.state === 'deleted'
-        ? 'Roll back the release that deleted it with rollback_release, which brings it back with its paths.'
+        ? 'When a ChangeSet deleted it, roll back its release with rollback_release, which brings it back with its paths.'
         : 'Wait until its copy ends, then restore it.',
     )
   }

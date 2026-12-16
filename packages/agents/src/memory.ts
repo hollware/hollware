@@ -21,13 +21,6 @@ export function kvMemory(kv: KvBinding): Memory {
   }
 }
 
-export function partitioned(memory: Memory, prefix: string): Memory {
-  return {
-    get: (key) => memory.get(`${prefix}${key}`),
-    put: (key, value, ttlSeconds) => memory.put(`${prefix}${key}`, value, ttlSeconds),
-  }
-}
-
 export async function credentialOf(token: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
   return [...new Uint8Array(digest).slice(0, 12)]

@@ -3,6 +3,8 @@ import { list, text, type Json } from './read.ts'
 
 export const MAX_PAGES = 3
 
+export const MAX_LISTED = MAX_PAGES * 100
+
 export async function entriesOf(
   hollware: Hollware,
   query: { readonly collection: string; readonly locale?: string; readonly status?: string },

@@ -6,13 +6,7 @@ import { computed, ref } from 'vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { ApiError, type Output } from '../lib/api.ts'
 import type { AgentMember } from '../lib/agents.ts'
-import {
-  coverageOf,
-  evidenceForm,
-  evidenceRequest,
-  splitEvidence,
-  type EvidenceForm,
-} from '../lib/evidence.ts'
+import { evidenceForm, evidenceRequest, splitEvidence, type EvidenceForm } from '../lib/evidence.ts'
 import { me } from '../lib/me.ts'
 import { admin, operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
@@ -65,19 +59,14 @@ async function record() {
     )
     if (answer.outcome === 'recorded') {
       toast.add({ title: text.recorded, color: 'success' })
-      form.value = null
     } else {
       toast.add({
         title: text.notRecorded,
         description: text.outcome[answer.outcome],
         color: 'warning',
       })
-      form.value = {
-        ...form.value,
-        snapshot: props.snapshot,
-        coverage: coverageOf(props.items),
-      }
     }
+    form.value = null
   } catch (error) {
     report(error, text.notRecorded)
   } finally {
@@ -196,7 +185,7 @@ async function copyToken() {
       />
     </div>
     <form
-      v-if="form !== null"
+      v-if="open && form !== null"
       class="space-y-3 rounded-lg border border-default p-4"
       @submit.prevent="record"
     >

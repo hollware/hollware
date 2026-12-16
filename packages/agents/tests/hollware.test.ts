@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { ALLOWED_TOOLS, allowOnly, grantHollware, mcpHollware } from '../src/hollware.ts'
+import { ALLOWED_TOOLS, allowOnly, grantHollware, mcpHollware, Refused } from '../src/hollware.ts'
 
 describe('the allowlist', () => {
   it('lets the reading and writing tools through, and refuses those that publish or decide', async () => {
@@ -102,6 +102,33 @@ describe('mcpHollware', () => {
     await expect(hollware.call('describe_site', {})).rejects.toThrow(
       'Hollware answered describe_site with 401',
     )
+  })
+})
+
+describe('a scope challenge over HTTP', () => {
+  it('is a refusal for want of scope, as one inside an answer is', async () => {
+    const hollware = mcpHollware({
+      url: 'https://cms.example.com',
+      token: 't',
+      fetch: async () =>
+        Response.json(
+          {
+            error: 'insufficient_scope',
+            error_description: 'content_stats requires: content:read',
+          },
+          { status: 403 },
+        ),
+    })
+
+    const refused = await hollware.call('content_stats', {}).then(
+      () => null,
+      (error: unknown) => (error instanceof Refused ? [error.code, error.message] : String(error)),
+    )
+
+    expect(refused).toEqual([
+      'insufficient_scope',
+      'Hollware refused content_stats (insufficient_scope): content_stats requires: content:read',
+    ])
   })
 })
 

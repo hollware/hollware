@@ -217,13 +217,17 @@ function deletionStatements(db: Db, site: string, deletion: EditionDeletion, now
           sql`"redirects"."entry_id" in (select "o"."id" from "entries" as "o" where ${pages})`,
         ),
       ),
-    db.insert(redirects).select(
-      sql`select 'rdr_' || upper(hex(randomblob(13))), "o"."site_id", ${deletion.from}, "o"."locale", "o"."slug", "o"."slug_path", ${target}, ${now}, ${now}
+    db
+      .insert(redirects)
+      .select(
+        sql`select 'rdr_' || upper(hex(randomblob(13))), "o"."site_id", ${deletion.from}, "o"."locale", "o"."slug", "o"."slug_path", ${target}, ${now}, ${now}
       from "entries" as "o"
-      where ${pages}
-        and not exists (select 1 from "redirects" as "r" where "r"."site_id" = "o"."site_id" and "r"."collection" = "o"."collection"
-          and "r"."locale" = "o"."locale" and "r"."from_path" = "o"."slug_path")`,
-    ),
+      where ${pages}`,
+      )
+      .onConflictDoUpdate({
+        target: [redirects.siteId, redirects.collection, redirects.locale, redirects.fromPath],
+        set: { entryId: sql`excluded.entry_id`, updatedAt: now },
+      }),
   ]
 }
 
@@ -242,7 +246,8 @@ export async function unmatchedPages(
 
 export async function versionsHeld(db: Db, site: string, family: string): Promise<number> {
   const [row] = await db.all<{ held: number | null }>(sql`
-    select max(cast(substr("collection", ${family.length + 2}) as integer)) as "held" from "entries"
+    select max(cast(substr("collection", ${family.length + 2}) as integer)) as "held" from
+      (select "site_id", "collection" from "entries" union all select "site_id", "collection" from "redirects")
       where "site_id" = ${site} and "collection" glob ${`${family}@[0-9]*`}`)
   return row?.held ?? 1
 }

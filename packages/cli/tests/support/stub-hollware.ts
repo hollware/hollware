@@ -141,6 +141,7 @@ export interface StubOptions {
   redirects?: { from: string; to: string; fromPath: string | null; toPath: string | null }[]
   backups?: { date: string; bytes: number }[]
   changesets?: StubChangeset[]
+  evidence?: { current: number; stale: number }
   analytics?: (args: Record<string, unknown>) => { outcome: string; [field: string]: unknown }
   refuseUploads?: { message: string; fix: string }
   versions?: Record<string, { versions: string[]; aliases: Record<string, string> }>
@@ -576,6 +577,10 @@ export function startStub(options: StubOptions): Promise<StubServer> {
                 decision: 1,
                 decidedBy: 'usr_00000000000000000000000002',
                 decidedAt: '2026-12-11T11:00:00.000Z',
+              },
+              evidence: {
+                snapshot: `v1.0.${EMPTY_GENERATION}.3.7.${'d'.repeat(64)}`,
+                ...(options.evidence ?? { current: 1, stale: 2 }),
               },
             }
       })

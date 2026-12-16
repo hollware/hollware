@@ -713,7 +713,7 @@ export async function referrers(
   return [...found].map(([id, markdown]) => ({ id, markdown }))
 }
 
-export async function listRedirects(
+export function redirectsQuery(
   db: Db,
   site: string,
   query: {
@@ -721,18 +721,23 @@ export async function listRedirects(
     readonly locale?: string
     readonly limit: number
     readonly cursor: { readonly createdAt: string; readonly id: string } | null
+    readonly view: View
   },
-): Promise<readonly StoredRedirect[]> {
-  const rows = await db
+) {
+  const { slug, slugPath } = columnsOf(query.view)
+  const changeset = changesetOf(query.view)
+  const rows = db
     .select({
       id: redirects.id,
       collection: redirects.collection,
       locale: redirects.locale,
       from: redirects.fromSlug,
       entryId: redirects.entryId,
-      to: entries.slug,
+      to: slug,
+      toCollection: entries.collection,
+      toLocale: entries.locale,
       fromSlugPath: redirects.fromPath,
-      toSlugPath: entries.slugPath,
+      toSlugPath: slugPath,
       createdAt: redirects.createdAt,
     })
     .from(redirects)
@@ -740,10 +745,11 @@ export async function listRedirects(
       entries,
       and(eq(entries.id, redirects.entryId), eq(entries.siteId, redirects.siteId)),
     )
+    .$dynamic()
+  return (changeset === null ? rows : rows.leftJoin(itemsOf(query.view), itemJoin(changeset)))
     .where(
-      and(
+      viewWhere(query.view, [
         eq(redirects.siteId, site),
-        isNull(entries.deletedAt),
         query.collection === undefined ? undefined : eq(redirects.collection, query.collection),
         query.locale === undefined ? undefined : eq(redirects.locale, query.locale),
         query.cursor === null
@@ -755,9 +761,14 @@ export async function listRedirects(
                 lt(redirects.id, query.cursor.id),
               ),
             ),
-      ),
+      ]),
     )
     .orderBy(desc(redirects.createdAt), desc(redirects.id))
     .limit(query.limit)
-  return rows
+}
+
+export async function listRedirects(
+  ...of: Parameters<typeof redirectsQuery>
+): Promise<readonly StoredRedirect[]> {
+  return redirectsQuery(...of)
 }

@@ -157,6 +157,7 @@ export async function entryAnswer(
         collection: collectionOfEntry(context.site, entry),
         revision: revision.id,
         locale: entry.locale,
+        written: revision.frontmatter,
         frontmatter: forReaders(context, summaryFor(context, found).frontmatter),
         images: entryImages.images,
         document: revision.document,

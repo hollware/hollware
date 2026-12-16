@@ -1,4 +1,10 @@
-import { CHANGESET_REVIEW_SCOPES, HollwareError, newId, OPERATIONS } from '@hollware/core'
+import {
+  CHANGESET_REVIEW_SCOPES,
+  GRANT_SCOPES,
+  HollwareError,
+  newId,
+  OPERATIONS,
+} from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -66,18 +72,19 @@ async function withChangeset(
     body: string,
     entry = pagos,
     title = 'Pagos',
+    changeset = id,
   ) => {
     const inIt = await by.getEntry({
       collection: 'help',
       locale: 'es',
       slug: entry.slug,
-      changeset: id,
+      changeset,
     })
     const saved = await by.updateDraft({
       id: entry.id,
       version: inIt.entry?.version ?? 0,
       markdown: page(title, body),
-      changeset: id,
+      changeset,
     })
     if (saved.outcome !== 'saved') throw new Error(`not saved: ${JSON.stringify(saved)}`)
   }
@@ -666,6 +673,39 @@ describe('evidence under a grant', () => {
       [byAuthor.evidence?.id],
       null,
     ])
+  })
+
+  it('tells an agent whose ChangeSet a person asked to review, and that changed it since, to have them ask again', async () => {
+    const { world, site, owner, pagos, edit, record, as } = await granted('grant-person-asked')
+    const grant = record('delegation', { scopes: GRANT_SCOPES })
+    await world.plain.recordGrant(site, grant)
+    const author = as({
+      kind: 'token',
+      userId: grant.agentUserId,
+      tokenId: grant.id,
+      site,
+      scopes: GRANT_SCOPES,
+      agent: { name: 'reviewer', review: null, grant },
+    })
+    const { changeset } = await author.createChangeset({ title: 'Of the agent' })
+    await edit(author, 'Primero.', pagos, 'Pagos', changeset.id)
+    await owner.requestReview({ changeset: changeset.id })
+    await edit(author, 'Segundo.', pagos, 'Pagos', changeset.id)
+
+    const refused = await author.requestReview({ changeset: changeset.id }).then(
+      (answer) => answer.outcome,
+      (error: unknown) =>
+        error instanceof HollwareError ? [error.code, error.message, error.fix] : error,
+    )
+    await owner.requestReview({ changeset: changeset.id })
+    const pending = (await author.getChangeset({ id: changeset.id })).review
+
+    expect(refused).toEqual([
+      'insufficient_scope',
+      'The grant this change runs under changes only the ChangeSets its agent opened, and takes the place of no review a person asked for.',
+      'Make the change in a ChangeSet the agent opened with create_changeset. When a person asked for the review of one that changed since, ask them to ask for it again.',
+    ])
+    expect([pending?.status, pending?.generation]).toEqual(['pending', 2])
   })
 
   it('refuses a grant of another kind, of another ChangeSet or of another generation, and records nothing', async () => {

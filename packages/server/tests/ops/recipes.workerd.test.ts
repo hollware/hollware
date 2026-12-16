@@ -1117,6 +1117,53 @@ describe('an entry the live site already holds broken', () => {
     ]).toEqual(['pending_review', [warning], 'approved', 'activated', [warning]])
   })
 
+  it('names it as a warning of a ChangeSet that edits its recipe and leaves it broken', async () => {
+    const { w, home } = await brokenHome()
+    const changeset = await w.opened()
+    const edited = await w.landing(changeset, 1, [...COVERED, { depth: 0, kind: 'spacer' }])
+
+    const asked = await w.call('request_review', { changeset })
+
+    expect([edited.outcome, asked.outcome, asked.layoutWarnings]).toEqual([
+      'recorded',
+      'pending_review',
+      [{ entry: home, collection: 'pages', recipe: 'landing', field: 'cover' }],
+    ])
+  })
+
+  it('names it as a warning of a structure that gives its recipe one of the fields it lacks', async () => {
+    const { w, home } = await brokenHome()
+    const { definition, version } = await w.call('get_structure', {})
+    const pages = definition.collections['pages']
+    const landing = definition.recipes?.['landing']
+    const nodes: unknown = Reflect.get(Object(landing), 'nodes')
+    if (pages === undefined || !Array.isArray(nodes)) throw new Error('no landing')
+    const id = 'rcn_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
+    const kind = { id, depth: 0, kind: 'text', props: {}, bind: { field: 'kind' } }
+    await w.define(
+      { ...definition, recipes: { landing: { ...Object(landing), nodes: [...nodes, kind] } } },
+      version + 1,
+    )
+
+    const widened = await w.call('set_collection', {
+      version: version + 1,
+      name: 'pages',
+      collection: {
+        ...pages,
+        schema: {
+          ...pages.schema,
+          properties: { ...Object(pages.schema['properties']), kind: { type: 'string' } },
+        },
+      },
+      confirm: false,
+    })
+
+    expect([widened.outcome, widened.layoutWarnings]).toEqual([
+      'updated',
+      [{ entry: home, collection: 'pages', recipe: 'landing', field: 'cover' }],
+    ])
+  })
+
   it('lets a ChangeSet that only moves it be reviewed, naming its layout as a warning', async () => {
     const { w, home } = await brokenHome()
     const changeset = await w.opened()
@@ -1818,6 +1865,8 @@ describe('a family default over a private version', () => {
   })
 })
 
+type Structure = z.output<OperationByName<'get_structure'>['output']>['definition']
+
 describe('the version a deleted one sends its pages to', () => {
   async function threeVersions() {
     const w = await world(VERSIONED_PAGES)
@@ -1833,7 +1882,7 @@ describe('the version a deleted one sends its pages to', () => {
   const hidden = (key: string) => ({
     path: `sites.${key}.contentVersions.pages.versions.pages@2.redirectTo`,
     message: 'sends the pages of "2.x" to "3.x", which is private',
-    fix: 'Keep the version it names ready and seen by readers, or point the deleted version at another one.',
+    fix: 'Keep the version it names ready and seen by readers, or delete it too with delete_content_version, which sends these pages on.',
   })
 
   it('follows on when the version it sends pages to is deleted in turn, toward another', async () => {
@@ -1864,13 +1913,16 @@ describe('the version a deleted one sends its pages to', () => {
     ])
   })
 
-  it('stays where its deletion sent it, whatever update_site says', async () => {
+  it.each([
+    ['3.x', '1.x'],
+    ['/3.x/guide/', '/guide/'],
+  ])('stays at %s, where its deletion sent it, when update_site says %s', async (sent, said) => {
     const w = await threeVersions()
     await w.published('guide', null, '1.x')
     await w.call('delete_content_version', {
       collection: 'pages',
       contentVersion: '2.x',
-      redirectTo: '3.x',
+      redirectTo: sent,
     })
     const structure = await w.call('get_structure', {})
     const pages = structure.definition.contentVersions['pages']
@@ -1884,7 +1936,7 @@ describe('the version a deleted one sends its pages to', () => {
         contentVersions: {
           pages: {
             ...pages,
-            versions: { ...pages.versions, 'pages@2': { ...deleted, redirectTo: '1.x' } },
+            versions: { ...pages.versions, 'pages@2': { ...deleted, redirectTo: said } },
           },
         },
       },
@@ -1895,13 +1947,155 @@ describe('the version a deleted one sends its pages to', () => {
       outcome: 'invalid',
       problems: [
         {
-          path: `sites.${w.key}.contentVersions.pages.versions.pages@2.redirectTo`,
+          path: `sites.${w.key}.contentVersions.pages.versions.pages@2`,
           message:
-            'is "3.x", where the redirects of the deleted version lead, which a change of the definition does not move',
-          fix: 'Keep it: delete the version it names toward another, and the redirects follow.',
+            'is deleted, and a change of the definition neither brings it back, removes it nor moves where its pages go',
+          fix: 'Send it as get_structure answers it, and leave the version its redirectTo names under the key it has.',
         },
       ],
     })
+  })
+
+  async function redirecting(
+    w: Awaited<ReturnType<typeof world>>,
+    redirectTo: string | undefined,
+    state: 'ready' | 'deleted',
+  ) {
+    const { definition, version } = await w.call('get_structure', {})
+    const pages = definition.contentVersions['pages']
+    const two = pages?.versions['pages@2']
+    if (pages === undefined || two === undefined) throw new Error('no pages@2')
+    const { redirectTo: _was, ...rest } = two
+    const given = { ...rest, state, ...(redirectTo === undefined ? {} : { redirectTo }) }
+    const contentVersions = {
+      pages: { ...pages, versions: { ...pages.versions, 'pages@2': given } },
+    }
+    return { definition: { ...definition, contentVersions }, version, confirm: true }
+  }
+
+  it('leaves a ready version that names one free to drop it, and as it was when that one is deleted', async () => {
+    const w = await threeVersions()
+    await w.published('guide', null, '1.x')
+    const set = await w.call('update_site', await redirecting(w, '3.x', 'ready'))
+    const deleted = await w.call('delete_content_version', {
+      collection: 'pages',
+      contentVersion: '3.x',
+      redirectTo: '1.x',
+    })
+    const { definition } = await w.call('get_structure', {})
+
+    const dropped = await w.call('update_site', await redirecting(w, undefined, 'ready'))
+
+    expect([
+      set.outcome,
+      deleted.outcome,
+      definition.contentVersions['pages']?.versions['pages@2']?.redirectTo,
+      dropped.outcome,
+    ]).toEqual(['updated', 'updated', '3.x', 'updated'])
+  })
+
+  it('is not for update_site to make: it neither deletes a version nor adds one deleted', async () => {
+    const w = await threeVersions()
+    const given = await redirecting(w, '3.x', 'ready')
+    const { pages } = given.definition.contentVersions
+    const page = given.definition.collections['pages']
+    if (page === undefined) throw new Error('no pages')
+    const gone = { ...pages.versions['pages@2'], key: '0.x', order: 9, state: 'deleted' as const }
+
+    const deletes = await w.call('update_site', await redirecting(w, '3.x', 'deleted'))
+    const adds = await w.call('update_site', {
+      ...given,
+      definition: {
+        ...given.definition,
+        collections: {
+          ...given.definition.collections,
+          'pages@9': page,
+        },
+        contentVersions: {
+          pages: { ...pages, next: 10, versions: { ...pages.versions, 'pages@9': gone } },
+        },
+      },
+    })
+
+    const problem = (name: string) => ({
+      outcome: 'invalid',
+      problems: [
+        {
+          path: `sites.${w.key}.contentVersions.pages.versions.${name}`,
+          message:
+            'is not deleted by a change of the definition, which redirects none of its pages',
+          fix: 'Delete it with delete_content_version.',
+        },
+      ],
+    })
+    expect([deletes, adds]).toEqual([problem('pages@2'), problem('pages@9')])
+  })
+
+  it('stays as it is, under its key, and so does the version it names', async () => {
+    const w = await threeVersions()
+    const stale = await redirecting(w, undefined, 'ready')
+    await w.call('delete_content_version', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      redirectTo: '3.x',
+    })
+    const held = await redirecting(w, '3.x', 'deleted')
+    const { pages } = held.definition.contentVersions
+    const versions: Record<string, (typeof pages.versions)['pages@2']> = pages.versions
+    const { pages: one, 'pages@2': two, 'pages@3': three } = versions
+    if (one === undefined || two === undefined || three === undefined) throw new Error('no version')
+    const { 'pages@2': _two, ...collections } = held.definition.collections
+    const page = held.definition.collections['pages']
+    if (page === undefined) throw new Error('no pages')
+    const flat = { pages: { ...page, routes: { en: '/:slug/', es: '/es/:slug/' } } }
+    const asked = async (given: typeof versions, definition: Partial<Structure> = {}) => {
+      const answer = await w.call('update_site', {
+        ...held,
+        definition: {
+          ...held.definition,
+          contentVersions: { pages: { ...pages, versions: given } },
+          ...definition,
+        },
+      })
+      return answer.problems ?? answer.outcome
+    }
+
+    const restored = await asked({
+      pages: one,
+      'pages@2': { ...two, state: 'ready' },
+      'pages@3': three,
+    })
+    const renamed = await asked({ pages: one, 'pages@2': { ...two, key: '2.0' }, 'pages@3': three })
+    const removed = await asked({ pages: one, 'pages@3': three }, { collections })
+    const swapped = await asked({
+      pages: { ...one, key: '3.x' },
+      'pages@2': two,
+      'pages@3': { ...three, key: '1.x' },
+    })
+    const unversioned = await asked({}, { collections: flat, contentVersions: {} })
+    const late = await w.call('update_site', stale)
+    const labelled = await asked({
+      pages: one,
+      'pages@2': { ...two, label: { en: 'Two' } },
+      'pages@3': three,
+    })
+
+    const problems = [
+      {
+        path: `sites.${w.key}.contentVersions.pages.versions.pages@2`,
+        message:
+          'is deleted, and a change of the definition neither brings it back, removes it nor moves where its pages go',
+        fix: 'Send it as get_structure answers it, and leave the version its redirectTo names under the key it has.',
+      },
+    ]
+    expect({ restored, renamed, removed, swapped, unversioned }).toEqual({
+      restored: problems,
+      renamed: problems,
+      removed: problems,
+      swapped: problems,
+      unversioned: problems,
+    })
+    expect([late.outcome, labelled]).toEqual(['conflict', 'updated'])
   })
 
   it('stays seen by readers in a ChangeSet that deletes the other', async () => {
@@ -2029,13 +2223,17 @@ describe('a version a copy prepares', () => {
     })
     const { base } = await w.writer().listReleases({})
 
-    const back = await w.approver().rollbackRelease({ id: release.id, seen: base }).catch(refused)
+    const back = await w
+      .approver()
+      .rollbackRelease({ id: release.id, seen: base })
+      .catch((error: unknown) => [...[refused(error)].flat(), Reflect.get(Object(error), 'fix')])
 
     expect([deleted.outcome, back]).toEqual([
       'updated',
       [
         'conflict',
         'The version "3.x" of "pages" would be preparing again, and no copy would fill it.',
+        'Create the version again with create_content_version and another key.',
       ],
     ])
   })

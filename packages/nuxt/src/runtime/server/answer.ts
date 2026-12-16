@@ -13,8 +13,12 @@ export async function answer<Value extends { outcome: string }>(
   try {
     value = await read()
   } catch (error) {
-    if (codeOf(error) === 'unknown_section') {
-      throw createError({ statusCode: 404, statusMessage: 'No such section in Hollware' })
+    const code = codeOf(error)
+    if (code === 'unknown_section' || code === 'unknown_content_version') {
+      throw createError({
+        statusCode: 404,
+        statusMessage: `No such ${code === 'unknown_section' ? 'section' : 'version'} in Hollware`,
+      })
     }
     if (error instanceof HollwareClientError) {
       throw createError({ statusCode: error.status, statusMessage: error.message })

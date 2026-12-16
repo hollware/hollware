@@ -4,21 +4,23 @@ import type { ChangesetEntryView, StoredRedirect } from '../ports.ts'
 import { cursorOf, parseCursor } from './asset-reads.ts'
 import { requireOpen } from './changeset-open.ts'
 import { entryPath } from './event.ts'
+import { hiddenFrom } from './resolve.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type RedirectView = z.output<OperationByName<'list_redirects'>['output']>['redirects'][number]
 
 export function redirectView(context: OperationContext, redirect: StoredRedirect): RedirectView {
-  const collection = context.site.collections.get(redirect.collection)
-  const path = (slugPath: string) =>
-    collection === undefined ? null : entryPath(collection, redirect.locale, slugPath)
+  const path = (name: string, locale: string, slugPath: string) => {
+    const collection = context.site.collections.get(name)
+    return collection === undefined ? null : entryPath(collection, locale, slugPath)
+  }
   return {
     collection: redirect.collection,
     locale: redirect.locale,
     from: redirect.from,
     to: redirect.to,
-    fromPath: path(redirect.fromSlugPath),
-    toPath: path(redirect.toSlugPath),
+    fromPath: path(redirect.collection, redirect.locale, redirect.fromSlugPath),
+    toPath: path(redirect.toCollection, redirect.toLocale, redirect.toSlugPath),
     entryId: redirect.entryId,
   }
 }
@@ -33,11 +35,26 @@ export function plannedRedirect(view: ChangesetEntryView): StoredRedirect | null
     locale: entry.locale,
     from: movedFrom.slug,
     to: entry.slug,
+    toCollection: entry.collection,
+    toLocale: entry.locale,
     fromSlugPath: movedFrom.slugPath,
     toSlugPath: entry.slugPath,
     entryId: entry.id,
     createdAt: view.changedAt ?? '',
   }
+}
+
+async function shows(context: OperationContext, redirect: StoredRedirect): Promise<boolean> {
+  const { fromPath, toPath } = redirectView(context, redirect)
+  if (context.view !== 'head' && (fromPath === null || toPath === null)) return false
+  const from = context.site.collections.get(redirect.collection)
+  const to = context.site.collections.get(redirect.toCollection)
+  return (
+    (from === undefined ||
+      from.edition?.state === 'deleted' ||
+      !(await hiddenFrom(context, from))) &&
+    (to === undefined || !(await hiddenFrom(context, to)))
+  )
 }
 
 export const listRedirects: OperationHandler<'list_redirects'> = async (input, context) => {
@@ -68,16 +85,17 @@ export const listRedirects: OperationHandler<'list_redirects'> = async (input, c
     ...(input.locale === undefined ? {} : { locale: input.locale }),
     limit: input.limit + 1,
     cursor: parseCursor(input.cursor),
+    view: context.view,
   })
   const page = rows.slice(0, input.limit)
   const last = page.at(-1)
-  const shown =
-    context.site.families.size === 0
-      ? page
-      : page.filter((await import('./versions.ts')).readableIn(context))
+  const shown: RedirectView[] = []
+  for (const redirect of page) {
+    if (await shows(context, redirect)) shown.push(redirectView(context, redirect))
+  }
   return {
     outcome: 'ok',
-    redirects: shown.map((redirect) => redirectView(context, redirect)),
+    redirects: shown,
     nextCursor: rows.length > input.limit && last !== undefined ? cursorOf(last) : null,
   }
 }

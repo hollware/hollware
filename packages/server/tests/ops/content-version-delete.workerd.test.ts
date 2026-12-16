@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Principal } from '../../src/auth/types.ts'
+import { backupKey, backUpSite, type Backup } from '../../src/backup/run.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
@@ -269,6 +270,85 @@ describe('delete_content_version', () => {
     )
   })
 
+  it('redirects a path to where the page it served last goes, not to where the page that left it went', async () => {
+    const world = await setUp()
+    const moved = await world
+      .writer()
+      .moveEntry({ id: world.copied['install'] ?? '', version: 2, slug: 'setup' })
+    const there = await world.publish('docs', 'install')
+    await world.publish('docs@2', 'install')
+
+    const deleted = await world
+      .writer()
+      .deleteContentVersion({ collection: 'docs', contentVersion: '2.x', redirectTo: '1.x' })
+
+    expect([moved.outcome, deleted.outcome]).toEqual(['moved', 'updated'])
+    expect(await resolve(world, '/docs/2.x/install/')).toMatchObject({
+      outcome: 'redirect',
+      path: '/docs/install/',
+    })
+    expect(
+      (await world.writer().listRedirects({ collection: 'docs@2' })).redirects
+        .map(({ fromPath, toPath, entryId }) => `${fromPath} ${toPath} ${entryId === there}`)
+        .toSorted(),
+    ).toEqual([
+      '/docs/2.x/install/ /docs/install/ true',
+      '/docs/2.x/intro/ /docs/intro/ false',
+      '/docs/2.x/setup/ /docs/setup/ false',
+    ])
+    await backUpSite(siteSql(world.key), env.BACKUPS, world.context().site, NOW)
+    const object = await env.BACKUPS.get(backupKey(world.key, '2026-12-14'))
+    const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
+    expect(backup.redirects.map(({ fromPath, toPath }) => `${fromPath} ${toPath}`)).toEqual([
+      '/docs/install/ /docs/setup/',
+      '/docs/2.x/install/ /docs/install/',
+      '/docs/2.x/intro/ /docs/intro/',
+      '/docs/2.x/setup/ /docs/setup/',
+    ])
+  })
+
+  it('answers not_found, and says nothing of it, once the page it redirects to is of a version turned private', async () => {
+    const world = await setUp()
+    await handlers.create_content_version(
+      { collection: 'docs', key: '3.x', mode: 'empty' },
+      world.context(),
+    )
+    await world.publish('docs@3', 'secret')
+    await world.writer().deleteContentVersion({
+      collection: 'docs',
+      contentVersion: '2.x',
+      redirectTo: '/docs/3.x/secret/',
+    })
+    const before = await resolve(world, '/docs/2.x/intro/')
+    const listed = async (context: OperationContext) =>
+      (await agent(context).listRedirects({ collection: 'docs@2' })).redirects.map(
+        (redirect) => redirect.toPath,
+      )
+    const shown = await listed(world.reader())
+
+    await handlers.update_content_version(
+      { collection: 'docs', contentVersion: '3.x', visibility: 'private' },
+      world.context(),
+    )
+
+    expect([before, await resolve(world, '/docs/2.x/intro/')]).toEqual([
+      {
+        outcome: 'redirect',
+        collection: 'docs@3',
+        locale: 'en',
+        slug: 'secret',
+        path: '/docs/3.x/secret/',
+      },
+      { outcome: 'not_found' },
+    ])
+    const secret = ['/docs/3.x/secret/', '/docs/3.x/secret/']
+    expect([shown, await listed(world.reader()), await listed(world.context())]).toEqual([
+      secret,
+      [],
+      secret,
+    ])
+  })
+
   it('refuses the default version, the last one, an alias, itself, a private one, a path to no page and a version that lacks its pages', async () => {
     const world = await setUp()
     const remove = (contentVersion: string, redirectTo: string) =>
@@ -528,8 +608,15 @@ describe('restore_content_version', () => {
       contentVersion: '2.x',
       redirectTo: '/docs/intro/',
     })
+    const fix = await world
+      .approver()
+      .restoreContentVersion({ collection: 'docs', contentVersion: '2.x', release })
+      .catch((error: unknown) => Reflect.get(Object(error), 'fix'))
     const deleted = await restore('person', '2.x')
 
+    expect(fix).toBe(
+      'When a ChangeSet deleted it, roll back its release with rollback_release, which brings it back with its paths.',
+    )
     expect([byToken, elsewhere, archived, deleted]).toEqual([
       'insufficient_scope',
       'not_found',

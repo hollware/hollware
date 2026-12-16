@@ -18,6 +18,7 @@ export interface LayoutRead {
   readonly collection: ResolvedCollection
   readonly revision: string
   readonly locale: string
+  readonly written: Readonly<Record<string, unknown>>
   readonly frontmatter: Readonly<Record<string, unknown>>
   readonly images: Readonly<Record<string, Omit<LayoutImage, 'src'>>> | undefined
   readonly document: EntryDocument
@@ -48,7 +49,7 @@ export interface ReadLayout {
 export async function readLayout(context: OperationContext, read: LayoutRead): Promise<ReadLayout> {
   const { site } = context
   const layout = layoutOf(site.layouts, read.collection.name, read.collection.edition?.family)
-  const name = layoutRecipeName(layout, read.frontmatter)
+  const name = layoutRecipeName(layout, read.written)
   if (name === null) return { layout: null, fallback: null }
   const chosen =
     [name, layout?.default ?? null]

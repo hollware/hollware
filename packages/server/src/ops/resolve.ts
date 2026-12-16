@@ -42,7 +42,7 @@ function pathnameOf(path: string): string {
 
 const versions = () => import('./versions.ts')
 
-async function hiddenFrom(context: OperationContext, collection: ResolvedCollection) {
+export async function hiddenFrom(context: OperationContext, collection: ResolvedCollection) {
   return collection.edition !== null && (await versions()).hidden(context, collection.edition)
 }
 

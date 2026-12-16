@@ -9,6 +9,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
+import { backUpSite, backupKey, type Backup } from '../../src/backup/run.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
@@ -380,26 +381,120 @@ describe('the redirects a site reads', () => {
   it('leave out those of a private version', async () => {
     const world = await newDocs('versions-redirects')
     const [, two = '', , four = ''] = await guideInEveryVersion(world)
-    for (const [id, collection, entry] of [
-      ['rdr_two', 'docs@2', two],
-      ['rdr_four', 'docs@4', four],
+    const gone = await world.publish('docs@5', 'guia')
+    const note = await world.publish('notes', 'mareas')
+    for (const [id, collection, entry, from] of [
+      ['rdr_two', 'docs@2', two, 'antes'],
+      ['rdr_four', 'docs@4', four, 'antes'],
+      ['rdr_private', 'docs@4', two, 'otra'],
+      ['rdr_five', 'docs@5', gone, 'antes'],
+      ['rdr_note', 'notes', note, 'antes'],
     ]) {
       await world.db
         .prepare(
           `INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id, created_at, updated_at)
-           VALUES (?1, ?2, ?3, 'es', 'antes', 'antes', ?4, ?5, ?5)`,
+           VALUES (?1, ?2, ?3, 'es', ?6, ?6, ?4, ?5, ?5)`,
         )
-        .bind(id, world.tenant.key, collection, entry, START)
+        .bind(id, world.tenant.key, collection, entry, START, from)
         .run()
     }
 
     const read = await agent(world.reader).listRedirects({})
     const all = await agent(world.context()).listRedirects({})
 
-    expect(read.redirects.map((redirect) => redirect.collection)).toEqual(['docs@2'])
+    expect(read.redirects.map((redirect) => redirect.collection).sort()).toEqual([
+      'docs@2',
+      'notes',
+    ])
     expect(all.redirects.map((redirect) => redirect.collection).sort()).toEqual([
       'docs@2',
       'docs@4',
+      'docs@4',
+      'notes',
+    ])
+  })
+})
+
+describe('a redirect a site lists', () => {
+  async function redirecting(label: string) {
+    const world = await newDocs(label)
+    const redirect = (from: string, collection: string, entry: string) =>
+      world.db
+        .prepare(
+          `INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id, created_at, updated_at)
+           VALUES (?1, ?2, ?3, 'es', ?1, ?1, ?4, ?5, ?5)`,
+        )
+        .bind(from, world.tenant.key, collection, entry, START)
+        .run()
+    return { ...world, redirect }
+  }
+  const listed = async (context: Parameters<typeof agent>[0]) =>
+    (await agent(context).listRedirects({})).redirects
+      .map(({ fromPath, toPath, to }) => `${fromPath} ${toPath} ${to}`)
+      .toSorted()
+
+  it('is one it follows: neither to a page taken off since, nor of a collection that left', async () => {
+    const world = await redirecting('versions-follows')
+    const guide = await world.publish('docs@2', 'guia')
+    const note = await world.publish('notes', 'mareas')
+    const draft = await world.publish('notes', 'vientos')
+    await world.redirect('a-nota', 'notes', note)
+    await world.redirect('a-docs', 'notes', guide)
+    await world.redirect('de-docs', 'docs@2', note)
+    const off = await world.writer.unpublish({ id: draft })
+    const moved = await world.writer.moveEntry({
+      id: draft,
+      version: off.entry?.version ?? 0,
+      slug: 'secreto',
+    })
+    const { site } = world.tenant
+    const left = {
+      ...site,
+      collections: new Map([...site.collections].filter(([name]) => name === 'notes')),
+      families: new Map(),
+    }
+    const reader = { ...world.reader, site: left }
+
+    const followed = await Promise.all(
+      ['/notas/a-nota/', '/notas/vientos/', '/notas/a-docs/', '/docs/2.x/de-docs/'].map(
+        async (path) => (await world.resolve(path, reader)).outcome,
+      ),
+    )
+
+    expect([off.outcome, moved.outcome]).toEqual(['unpublished', 'moved'])
+    expect(followed).toEqual(['redirect', 'not_found', 'not_found', 'not_found'])
+    expect(await listed(reader)).toEqual(['/notas/a-nota/ /notas/mareas/ mareas'])
+    expect(await listed({ ...world.context(), site: left })).toEqual([
+      '/notas/a-docs/ null guia',
+      '/notas/a-nota/ /notas/mareas/ mareas',
+      '/notas/vientos/ /notas/secreto/ secreto',
+      'null /notas/mareas/ mareas',
+    ])
+  })
+
+  it('leads to the path of its page in the locale of that page, in the backup too', async () => {
+    const world = await redirecting('versions-locale')
+    const created = await world.writer.createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'tides',
+      markdown: '---\ntitle: Tides\n---\n\nTides.\n',
+    })
+    const id = created.entry?.id ?? ''
+    await world.writer.publish({ id, version: created.entry?.version ?? 0 })
+    await world.redirect('guia', 'docs@5', id)
+
+    await backUpSite(world.db, env.BACKUPS, world.tenant.site, new Date('2026-12-14T04:00:00.000Z'))
+    const object = await env.BACKUPS.get(backupKey(world.tenant.key, '2026-12-14'))
+    const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
+
+    expect(await world.resolve('/docs/0.x/guia/')).toMatchObject({
+      outcome: 'redirect',
+      path: '/en/notes/tides/',
+    })
+    expect(await listed(world.reader)).toEqual(['/docs/0.x/guia/ /en/notes/tides/ tides'])
+    expect(backup.redirects.map(({ fromPath, toPath }) => [fromPath, toPath])).toEqual([
+      ['/docs/0.x/guia/', '/en/notes/tides/'],
     ])
   })
 })

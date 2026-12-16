@@ -137,13 +137,6 @@ function walk(site: ResolvedSite, value: unknown): unknown {
   return answer
 }
 
-export function readableIn(context: Reading) {
-  return ({ collection }: { readonly collection: string }): boolean => {
-    const edition = editionOf(context.site, collection)
-    return edition === null || edition.state === 'deleted' || !hidden(context, edition)
-  }
-}
-
 export function searchScope(context: Reading, contentVersion: string | undefined): string[] {
   const site = context.site
   const scope = [...site.collections]
