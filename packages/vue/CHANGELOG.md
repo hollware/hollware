@@ -1,5 +1,20 @@
 # @hollware/vue
 
+## 2.2.0
+
+### Minor Changes
+
+- [#244](https://github.com/hollware/hollware/pull/244) [`1d50dd6`](https://github.com/hollware/hollware/commit/1d50dd6d4e2b6d4dd9f054e1be041a591e5371d4) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Render the layout of an entry read with `layout`: `layoutTree`, `layoutAttributes` and `layoutTag` in `@hollware/client` nest its nodes and give each its `data-hw` and `data-hw-*` attributes for the site's CSS; `<HollwareLayout>` in `@hollware/vue`, `@hollware/nuxt` and `@hollware/react` renders it, each slot as its part of the entry's document or as the site fills it, and `layoutHtml` in `@hollware/astro` gives it as escaped HTML. `getEntry` takes `layout` and answers it.
+
+- [#237](https://github.com/hollware/hollware/pull/237) [`c17752c`](https://github.com/hollware/hollware/commit/c17752c35b01b4528a18b1019da69a63bccf50e0) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The readers fall back to the locales of `localeFallbacks`. `getEntry` and `getPage` of `@hollware/client` answer `fallbackFor`, the locale asked for, when the entry is of a locale it falls back to; a listing and a navigation that fall back answer `locales`, the one asked for first. `@hollware/nuxt`, `@hollware/astro` and `@hollware/vue` take `fallback: false` to read a locale alone, and Nuxt tags a page with the lists of every locale it read, so publishing in the locale asked for purges the page that fell back.
+
+- [#235](https://github.com/hollware/hollware/pull/235) [`2eafa69`](https://github.com/hollware/hollware/commit/2eafa69a43df0ad582ec0131d87e142c94be86be) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A site reads a menu. `HollwareReader.getMenu(site, name, { locale, contentVersion })` reads it over a binding or over HTTP from `/v1/site/menus/<name>`, in a preview too, and `createHollware(...).getMenu(name, options)` answers the `SiteMenu`, or `undefined` for a menu the site lacks. `@hollware/nuxt` serves it at `/_hollware/menu/:name` and through `useHollwareMenu(name, options)`, which tags the page with the tags of the menu; `@hollware/astro` reads it with `hollwareMenu(options, name, changeset)`, in the preview of a ChangeSet too; `@hollware/vue` has `useHollwareMenu`; each package exports `SiteMenu`, `SiteMenuItem` and `SiteMenuEntry`, and `@hollware/react` and `@hollware/vue` `MenuOptions`.
+
+### Patch Changes
+
+- Updated dependencies [[`1d50dd6`](https://github.com/hollware/hollware/commit/1d50dd6d4e2b6d4dd9f054e1be041a591e5371d4), [`c17752c`](https://github.com/hollware/hollware/commit/c17752c35b01b4528a18b1019da69a63bccf50e0), [`c17752c`](https://github.com/hollware/hollware/commit/c17752c35b01b4528a18b1019da69a63bccf50e0), [`c17752c`](https://github.com/hollware/hollware/commit/c17752c35b01b4528a18b1019da69a63bccf50e0), [`2eafa69`](https://github.com/hollware/hollware/commit/2eafa69a43df0ad582ec0131d87e142c94be86be), [`6af230a`](https://github.com/hollware/hollware/commit/6af230a8c13d1ed5809a7b8a3069ffe1ebcf06b1)]:
+  - @hollware/client@2.2.0
+
 ## 2.1.0
 
 ### Minor Changes
