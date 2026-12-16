@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { OPERATIONS } from '../../packages/core/src/index.ts'
-import { drive } from '../eval-mcp.ts'
+import { countedBy, drive } from '../eval-mcp.ts'
 import { Unanswered } from './mcp.ts'
 import {
   claude,
@@ -101,21 +101,18 @@ describe('the failures of a provider', () => {
     expect(waits).toEqual([2000, 4000, 8000, 16000])
   })
 
-  it('lets a bug of the harness through as it is, through the model', async () => {
-    const broken = claude(
-      {
-        messages: {
-          create: async () => {
-            throw new TypeError('a bug of the harness')
-          },
-        },
-      },
-      'm',
-      async () => {},
-    )
-    await expect(broken({ system: '', prompt: 'p', tools: [], steps: [] })).rejects.toThrow(
-      new TypeError('a bug of the harness'),
-    )
+  it.each([
+    new TypeError('a bug of the harness'),
+    new SyntaxError('a bug of the harness'),
+    new Error('a bug of the harness'),
+  ])('lets %s through as it is, from the model and from the count', async (bug) => {
+    const broken = async () => {
+      throw bug
+    }
+    const client = { messages: { create: broken, countTokens: broken } }
+    const asked = { system: '', prompt: 'p', tools: [], steps: [] }
+    await expect(claude(client, 'm', async () => {})(asked)).rejects.toBe(bug)
+    await expect(countedBy(client, async () => {})('m', [])).rejects.toBe(bug)
   })
 
   it('does not retry a request the provider refuses', async () => {

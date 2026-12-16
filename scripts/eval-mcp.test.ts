@@ -928,15 +928,62 @@ describe('the plan and the limits of a run', () => {
     expect([report.trials.length, report.stopped]).toEqual([10, 'the budget of $1'])
   })
 
-  it('stops starting pairs once the budget is spent, though each trial costs a fraction of a millionth more', async () => {
+  it.each([
+    [8, 12, 'the budget of $1'],
+    [7, 14, null],
+  ])(
+    'with %i cached tokens a trial, runs %i trials of a fraction of a cent around $1',
+    async (cached, trials, stopped) => {
+      const client = {
+        messages: {
+          create: async () => ({
+            model: 'm',
+            stop_reason: 'end_turn',
+            content: [],
+            usage: { input_tokens: 27_772, output_tokens: 1, cache_read_input_tokens: cached },
+          }),
+          countTokens: async () => ({ input_tokens: 1 }),
+        },
+      }
+      const report = await runAgainst(
+        {
+          ...commonOf(
+            values({
+              models: 'm',
+              runs: '1',
+              tasks:
+                'one-post,urgent-post,spanish-post,tagged-post,two-posts,two-help-pages,translated-post',
+              concurrency: '1',
+              prices: 'm=3/15/3.75/0.3',
+              'budget-usd': '1',
+            }),
+          ),
+          provision: provisioned().provision,
+          corpus: 'c',
+          revision: 'r',
+        },
+        () => {},
+        client,
+      )
+      expect([report.trials.length, report.stopped]).toEqual([trials, stopped])
+    },
+  )
+
+  it('counts each answer as it comes, so a pair that waits for its second turn already spent the budget', async () => {
+    let answered = 0
     const client = {
       messages: {
-        create: async () => ({
-          model: 'm',
-          stop_reason: 'end_turn',
-          content: [],
-          usage: { input_tokens: 27_772, output_tokens: 1, cache_read_input_tokens: 8 },
-        }),
+        create: async (asked: { readonly messages: readonly unknown[] }) => {
+          answered += 1
+          const first = answered === 1
+          if (asked.messages.length > 1) await new Promise((resolve) => setTimeout(resolve, 50))
+          return {
+            model: 'm',
+            stop_reason: 'end_turn',
+            content: first ? [{ type: 'tool_use', id: 'a', name: 'x', input: {} }] : [],
+            usage: { input_tokens: first ? 1_000_000 : 0, output_tokens: 0 },
+          }
+        },
         countTokens: async () => ({ input_tokens: 1 }),
       },
     }
@@ -946,10 +993,9 @@ describe('the plan and the limits of a run', () => {
           values({
             models: 'm',
             runs: '1',
-            tasks:
-              'one-post,urgent-post,spanish-post,tagged-post,two-posts,two-help-pages,translated-post',
-            concurrency: '1',
-            prices: 'm=3/15/3.75/0.3',
+            tasks: 'one-post,urgent-post,spanish-post,tagged-post,two-posts,two-help-pages',
+            concurrency: '2',
+            prices: 'm=1/0/0/0',
             'budget-usd': '1',
           }),
         ),
@@ -960,7 +1006,7 @@ describe('the plan and the limits of a run', () => {
       () => {},
       client,
     )
-    expect([report.trials.length, report.stopped]).toEqual([12, 'the budget of $1'])
+    expect([report.trials.length, report.stopped]).toEqual([4, 'the budget of $1'])
   })
 })
 

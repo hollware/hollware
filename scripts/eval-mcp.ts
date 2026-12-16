@@ -176,6 +176,7 @@ export async function drive(
   model: Model,
   received: Received,
   requested: string,
+  onUsage: (model: string, usage: Tokens) => void = () => {},
 ): Promise<Driven> {
   const steps: Step[] = []
   const made: ToolCall[] = []
@@ -188,6 +189,7 @@ export async function drive(
   let outcome: Outcome = { kind: 'done' }
   const account = (accounted: Accounted) => {
     usage = added(usage, accounted.usage ?? NO_TOKENS)
+    onUsage(requested, accounted.usage ?? NO_TOKENS)
     attempts += accounted.attempts ?? 0
     providerMs += accounted.elapsedMs ?? 0
     if (accounted.served !== undefined) served.push(accounted.served)
@@ -709,7 +711,7 @@ export interface Options {
   readonly pilot?: boolean
   readonly corpus?: string
   readonly revision?: string
-  readonly onTrial?: (trial: Trial) => void
+  readonly onUsage?: (model: string, usage: Tokens) => void
   readonly stop?: () => string | null
   readonly clock?: () => number
 }
@@ -820,7 +822,13 @@ export async function evaluate(options: Options): Promise<Report> {
     const seedOfSite = sha256({ state: seedOf(before), content })
     seeded ??= seedOfSite
     if (seedOfSite !== seeded) throw new Usage('a site is not seeded like the others')
-    const driven = await drive(sandbox.mcp, options.modelOf(key.model), received, key.model)
+    const driven = await drive(
+      sandbox.mcp,
+      options.modelOf(key.model),
+      received,
+      key.model,
+      options.onUsage,
+    )
     const measured = {
       ...base,
       site: before.site,
@@ -911,7 +919,6 @@ export async function evaluate(options: Options): Promise<Report> {
           attempt,
         )
         made.push(one)
-        options.onTrial?.(one)
         if (one.invalid === null || !RETRYABLE.has(one.invalid.failure.category)) break
       }
     }
@@ -1291,12 +1298,13 @@ export async function runAgainst(
     const { default: Anthropic } = await import('@anthropic-ai/sdk')
     client = new Anthropic(clientOptions(common.apiKey))
   }
-  const priced = (one: Trial) => {
-    const price = common.prices?.[one.model]
-    return price === undefined ? 0 : Math.ceil(costOf(one.usage, price) * 1_000_000)
-  }
   const begun = clock()
-  let spent = 0
+  const used = new Map<string, Tokens>()
+  const spent = () =>
+    [...used].reduce((total, [model, usage]) => {
+      const price = common.prices?.[model]
+      return price === undefined ? total : total + costOf(usage, price)
+    }, 0)
   const report = await evaluate({
     tasks: common.tasks,
     filtered: common.filtered,
@@ -1312,11 +1320,11 @@ export async function runAgainst(
     pilot: common.pilot,
     corpus: common.corpus,
     revision: common.revision,
-    onTrial: (one) => {
-      spent += priced(one)
+    onUsage: (model, usage) => {
+      used.set(model, added(used.get(model) ?? NO_TOKENS, usage))
     },
     stop: () =>
-      common.budgetUsd !== null && spent >= Math.round(common.budgetUsd * 1_000_000)
+      common.budgetUsd !== null && spent() >= common.budgetUsd
         ? `the budget of $${common.budgetUsd}`
         : common.maxMinutes !== null && clock() - begun >= common.maxMinutes * 60_000
           ? `the limit of ${common.maxMinutes} minutes`
