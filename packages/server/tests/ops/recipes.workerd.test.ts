@@ -1396,3 +1396,78 @@ describe('a version of the content edited while another collection holds a broke
     expect(answer.outcome).toBe('updated')
   })
 })
+
+describe('a rollback and a restore raced by a structure edit', () => {
+  function racing<Method extends 'rollbackRelease' | 'restoreEdition'>(
+    w: Awaited<ReturnType<typeof world>>,
+    method: Method,
+  ) {
+    const context = w.context(w.person)
+    const store = new Proxy(context.store, {
+      get(target, property, receiver) {
+        if (property !== method) return Reflect.get(target, property, receiver)
+        return async (...args: unknown[]) => {
+          await widen(w, 'kind')
+          return Reflect.apply(Reflect.get(target, property, receiver), target, args)
+        }
+      },
+    })
+    return { ...context, store }
+  }
+
+  it('answers conflict for a rollback, and the entry stays published', async () => {
+    const w = await world()
+    const first = await w.opened()
+    await w.landing(first)
+    const release = await w.live(first)
+    const home = await w.published('home', null)
+    const { base } = await w.writer().listReleases({})
+
+    const back = await crossed(
+      'rollback_release',
+      { id: release.id, seen: base },
+      racing(w, 'rollbackRelease'),
+    )
+    const read = await w.call('get_entry', { collection: 'pages', locale: 'en', slug: 'home' })
+
+    expect([back.outcome, read.entry?.id, read.entry?.status]).toEqual([
+      'conflict',
+      home,
+      'published',
+    ])
+  })
+
+  it('answers conflict for a restore, and the entry keeps its revision', async () => {
+    const w = await world(VERSIONED_PAGES)
+    const first = await w.opened()
+    const home = await w.write('home', null, first, '2.x')
+    const release = await w.live(first)
+    const id = home.entry?.id ?? ''
+    const read = await w.call('get_entry', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      locale: 'en',
+      slug: 'home',
+    })
+    const updated = await w.call('update_draft', {
+      id,
+      version: read.entry?.version ?? 0,
+      markdown: w.page('home', null, '/later/'),
+    })
+    await w.call('publish', { id, version: updated.entry?.version ?? 0 })
+
+    const restored = await crossed(
+      'restore_content_version',
+      { collection: 'pages', contentVersion: '2.x', release: release.id },
+      racing(w, 'restoreEdition'),
+    )
+    const after = await w.call('get_entry', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      locale: 'en',
+      slug: 'home',
+    })
+
+    expect([restored.outcome, after.entry?.frontmatter['ctaUrl']]).toEqual(['conflict', '/later/'])
+  })
+})
