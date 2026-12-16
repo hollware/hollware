@@ -441,7 +441,15 @@ export function contentVersionsSuite(): void {
 
       expect([field(stuck, 'state'), field(stuck, 'progress')]).toEqual([
         'running',
-        { phase: 'entries', copied: 50, total: 124 },
+        {
+          phase: 'entries',
+          copied: 50,
+          done: 50,
+          total: 124,
+          job: 'running',
+          retries: 0,
+          cancelRequestedAt: null,
+        },
       ])
       expect(hidden).toEqual([
         ['unknown_content_version', 'The collection "help" has no version "6.x".'],
@@ -449,7 +457,15 @@ export function contentVersionsSuite(): void {
       ])
       expect([field(ended, 'answer', 'outcome'), field(ended, 'progress')]).toEqual([
         'updated',
-        { phase: 'finish', copied: 124, total: 124 },
+        {
+          phase: 'finish',
+          copied: 124,
+          done: 124,
+          total: 124,
+          job: 'done',
+          retries: 0,
+          cancelRequestedAt: null,
+        },
       ])
       expect(kept).toEqual([{ pages: 124, keys: 124, sections: 124 }])
       expect(field(read, 'entry', 'contentVersion')).toBe('6.x')

@@ -23,4 +23,4 @@ Menus run on the site of 2.0 (`tests/acceptance/v2.2/menus.test.ts`): a menu is 
 - AC-2.2-35 (`tests/acceptance/v2.2/eval-mcp.test.ts`): `scripts/eval-mcp.ts` scores both profiles offline with a scripted model, by what each ChangeSet holds, its review and what reached the site.
 - AC-2.2-40 (`tests/acceptance/v2.2/jobs.test.ts`): a copy whose step keeps throwing waits 5 s, then longer, fails at the fifth throw with its receipt, and deletes the version it prepared.
 - AC-2.2-41: a copy is cancelled by who ran it, or by an owner in the admin, never by another token; its next step deletes the version and fails its receipt.
-- AC-2.2-42: a client that declares the tasks extension gets a copy as a task, followed with `tasks/get` and cancelled with `tasks/cancel` by who ran it only, while a client without it gets `preparing` and the receipt as before.
+- AC-2.2-42: a client that declares the tasks extension gets a copy as a task, followed with tasks/get and cancelled with tasks/cancel by who ran it only, while a client without it gets `preparing` and the receipt as before.
