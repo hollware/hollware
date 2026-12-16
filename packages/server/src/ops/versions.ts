@@ -19,6 +19,8 @@ const FAMILY_INPUT: ReadonlySet<string> = new Set([
   'update_content_version',
 ])
 
+const FAMILY_LEVEL: ReadonlySet<string> = new Set(['set_layout'])
+
 const OPAQUE: ReadonlySet<string> = new Set([
   'frontmatter',
   'document',
@@ -77,6 +79,7 @@ export function toInternal(
       `Name the collection "${collection.split('@')[0]}" and its version by contentVersion.`,
     )
   }
+  if (FAMILY_LEVEL.has(spec.name)) return input
   const family = context.site.families.get(collection)
   const key = typeof contentVersion === 'string' ? contentVersion : undefined
   if (family === undefined) {

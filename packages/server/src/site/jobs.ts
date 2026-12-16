@@ -13,7 +13,7 @@ interface Due {
 function dueJob(sql: SqlStorage, at: string): Due | null {
   const [row] = sql
     .exec<{ id: string; attempts: number }>(
-      `SELECT id, attempts FROM jobs WHERE state = 'running'
+      `SELECT id, attempts FROM jobs WHERE state = 'running' AND mirror_next_at IS NULL
         AND (next_run_at IS NULL OR next_run_at <= ?1) ORDER BY created_at, id LIMIT 1`,
       at,
     )
@@ -24,7 +24,7 @@ function dueJob(sql: SqlStorage, at: string): Due | null {
 function nextRun(sql: SqlStorage, now: Date): number | null {
   const { next } = sql
     .exec<{ next: string | null }>(
-      "SELECT min(coalesce(next_run_at, ?1)) AS next FROM jobs WHERE state = 'running'",
+      "SELECT min(coalesce(next_run_at, ?1)) AS next FROM jobs WHERE state = 'running' AND mirror_next_at IS NULL",
       now.toISOString(),
     )
     .one()
@@ -41,9 +41,11 @@ export async function jobStep(
   now: Date,
 ): Promise<number | null> {
   const at = now.toISOString()
+  const { copyStep, failCopy, owedAt, settleMirrors, stopCopy } =
+    await import('../versions/copy.ts')
+  await settleMirrors(storage, d1, now)
   const job = dueJob(storage.sql, at)
-  if (job === null) return nextRun(storage.sql, now)
-  const { copyStep, failCopy } = await import('../versions/copy.ts')
+  if (job === null) return earliest(nextRun(storage.sql, now), owedAt(storage, now))
   try {
     await copyStep(storage, d1, job.id, now)
     storage.sql.exec(
@@ -53,17 +55,26 @@ export async function jobStep(
     )
   } catch (error) {
     const attempts = job.attempts + 1
-    storage.transactionSync(() => {
-      storage.sql.exec(
-        'UPDATE jobs SET attempts = ?2, next_run_at = ?3, last_error = ?4, updated_at = ?5 WHERE id = ?1',
-        job.id,
-        attempts,
-        new Date(now.getTime() + backoffOf(job.attempts)).toISOString(),
-        String(error).slice(0, ERROR_LENGTH),
-        at,
-      )
-      if (attempts >= JOB_ATTEMPTS) failCopy(storage.sql, job.id, now)
-    })
+    storage.sql.exec(
+      'UPDATE jobs SET attempts = ?2, next_run_at = ?3, last_error = ?4, updated_at = ?5 WHERE id = ?1',
+      job.id,
+      attempts,
+      new Date(now.getTime() + backoffOf(job.attempts)).toISOString(),
+      String(error).slice(0, ERROR_LENGTH),
+      at,
+    )
+    if (attempts >= JOB_ATTEMPTS) {
+      try {
+        storage.transactionSync(() => failCopy(storage, job.id, now))
+      } catch {
+        stopCopy(storage, job.id, now)
+      }
+    }
   }
-  return nextRun(storage.sql, now)
+  return earliest(nextRun(storage.sql, now), owedAt(storage, now))
+}
+
+function earliest(one: number | null, other: number | null): number | null {
+  if (one === null) return other
+  return other === null ? one : Math.min(one, other)
 }

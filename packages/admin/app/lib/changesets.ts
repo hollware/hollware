@@ -129,6 +129,38 @@ export function menuChangeText(change: MenuChange, text: MenuTexts): string {
   return text.menuChange[change.change](change.name, change.revision)
 }
 
+export type LayoutWarnings = Pick<
+  Output<'request_review'>,
+  'layoutWarnings' | 'layoutWarningsTruncated'
+>
+
+export interface LayoutWarningTexts {
+  readonly layoutWarned: (count: number, more: boolean) => string
+  readonly layoutWarning: (
+    entry: string,
+    recipe: string,
+    field: string | null,
+    contentVersion: string | null,
+  ) => string
+}
+
+export function layoutWarningText(
+  answer: LayoutWarnings,
+  text: LayoutWarningTexts,
+  nameOf: (id: string) => string,
+): { readonly title: string; readonly description: string } | null {
+  const warnings = answer.layoutWarnings ?? []
+  if (warnings.length === 0) return null
+  return {
+    title: text.layoutWarned(warnings.length, answer.layoutWarningsTruncated === true),
+    description: warnings
+      .map((one) =>
+        text.layoutWarning(nameOf(one.entry), one.recipe, one.field, one.contentVersion ?? null),
+      )
+      .join(' '),
+  }
+}
+
 export type ItemConflict = NonNullable<ChangesetItemSummary['conflicts']>[number]
 
 export type Resolution = NonNullable<Input<'resolve_item'>['resolutions']>[number]

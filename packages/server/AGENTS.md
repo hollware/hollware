@@ -71,18 +71,19 @@ serve them. Boundary rules for this package:
   document, which needs an `https` URL the Worker fetches from itself. A validator never throws
   to the library, which would answer a bare 503: it hands the error to the gateway, which throws
   it into the error handler.
-- Reviews (v0.3): `publish` from a principal without `content:publish` runs the same checks and
-  asks for a review (`src/db/reviews.ts`). Its entries are `review_items`, active while it is
-  pending, one active per entry. A new revision of one cancels the review whole, in its batch.
-  `approve_review` publishes one entry through `publish`, several in one batch.
+- Reviews: `publish` without `content:publish` asks for a review (`src/db/reviews.ts`) of
+  `review_items`, one active per entry; a new revision of one cancels it in its batch.
+  `approve_review` publishes through `publish`, several in one batch.
+- Layouts are judged by the recipe each entry gets: a change is refused only for a break it adds;
+  older ones are `layoutWarnings` (`tests/ops/recipes.workerd.test.ts`).
+- Publications, approvals, activations, rollbacks and restores are written only at the
+  `sites.version` they were judged at (`basisGuards`).
 - Agents: `src/events/agents.ts` delivers a site's `agents` their events with an hour's grant
-  (`hw_agt_`, `src/auth/grant.ts`); an owner may also give an agent member a lasting personal
-  token, an author's scopes at most.
+  (`hw_agt_`, `src/auth/grant.ts`); an owner may give an agent member a lasting token, an author's scopes at most.
 - Drafts store and answer what `formatMarkdown` gives; `unchanged` compares that canonical form
   (`tests/ops/drafts.workerd.test.ts`).
-- The trash of entries: `delete_entry` sets `entries.deleted_at` on a draft, and every read of the
-  store (the contracts' lookups included) leaves a trashed entry out but `listEntries` with
-  `trashed`; it keeps its slug and translation, so `create_draft` answers `in_trash`
+- The trash: `delete_entry` sets `entries.deleted_at` on a draft; every read of the store leaves it
+  out but `listEntries` with `trashed`, and `create_draft` of its slug answers `in_trash`
   (`tests/ops/trash.workerd.test.ts`).
 - SiteStore triggers refuse every write to an entry of an `archived` content version, as `archived`
   (`tests/site/archived.workerd.test.ts`).
@@ -100,9 +101,7 @@ serve them. Boundary rules for this package:
   route, then `GET /health`, `/mcp` and `/v1` behind their resource servers (401 with the
   protected resource metadata before the endpoint, `touch` to `ctx.waitUntil`, a store on the
   primary), the authorization server's routes, the identity pages and a JSON 404. Whatever a route throws is a JSON 500 with the request id in its
-  fix, a `HollwareError` its code's status (`src/http/error-statuses.ts`); a D1 failure is never a 401. Hono 5's `onError` and `notFound` are middleware `(c, next)`;
-  the Hono 4 form answers a plain-text 500, so everything version-specific stays in
-  `src/http/errors.ts`. A route's error reaches `onError` before any middleware around it, so a
+  fix, a `HollwareError` its code's status (`src/http/error-statuses.ts`); a D1 failure is never a 401. What is specific to Hono 5 (`onError`, `notFound`) stays in `src/http/errors.ts`. A route's error reaches `onError` before any middleware around it, so a
   route catches what it answers itself (`src/http/read-api.ts`).
 - `src/rpc`, what other Workers of the account call over a service binding: `src/rpc/AGENTS.md`.
 - `src/mcp` is the MCP adapter: `createMcpEndpoint` returns `{ fetch(request, call) }`, which

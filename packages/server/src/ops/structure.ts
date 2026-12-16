@@ -8,8 +8,9 @@ import {
 } from '@hollware/core'
 import type { CopyJob, Structure, StructureActor } from '../ports.ts'
 import { actorOf } from './actor.ts'
-import { compileCandidate, governedKept } from './candidate.ts'
+import { assessCandidate, compileCandidate, governedKept, unmendedProblems } from './candidate.ts'
 import { internalError } from './errors.ts'
+import { preparingHeld } from './preparing.ts'
 import { siteEventFor } from './event.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -150,6 +151,53 @@ async function nestingProblems(
   return problems
 }
 
+async function selectionsBroken(
+  context: OperationContext,
+  current: SiteDefinitionData,
+  next: SiteDefinitionData,
+) {
+  const key = context.site.key
+  const after = assessCandidate(key, next).site
+  if (after === null) return { problems: [], scopes: [], warnings: {} }
+  const { layoutDelta, layoutWarningsOf } = await import('./layout-breaks.ts')
+  const delta = await layoutDelta(
+    context,
+    { before: assessCandidate(key, current).site, after },
+    'published',
+  )
+  const { broken } = delta
+  const problems =
+    broken === null
+      ? []
+      : [
+          {
+            path: `sites.${key}.collections.${broken.collection}`,
+            message:
+              broken.field === null
+                ? `would leave the published entry ${broken.entry} naming the recipe ${JSON.stringify(broken.recipe)}, which the site does not have`
+                : `would leave the published entry ${broken.entry} naming the recipe ${JSON.stringify(broken.recipe)}, which binds ${JSON.stringify(broken.field)}, no field of the collection then`,
+            fix: 'Keep the field, or name another recipe in the entry and publish it first.',
+          },
+        ]
+  return { problems, scopes: delta.scopes, warnings: layoutWarningsOf(after, delta) }
+}
+
+function redirectsMoved(key: string, before: SiteDefinitionData, after: SiteDefinitionData) {
+  return Object.entries(after.contentVersions).flatMap(([family, { versions }]) =>
+    Object.entries(versions).flatMap(([name, one]) => {
+      const was = before.contentVersions[family]?.versions[name]
+      if (was?.redirectTo === undefined || was.redirectTo === one.redirectTo) return []
+      return [
+        {
+          path: `sites.${key}.contentVersions.${family}.versions.${name}.redirectTo`,
+          message: `is ${JSON.stringify(was.redirectTo)}, where the redirects of the deleted version lead, which a change of the definition does not move`,
+          fix: 'Keep it: delete the version it names toward another, and the redirects follow.',
+        },
+      ]
+    }),
+  )
+}
+
 export async function change(
   context: OperationContext,
   version: number,
@@ -164,7 +212,9 @@ export async function change(
     return { outcome: 'invalid' as const, problems: [...governed.problems] }
   }
   const next = siteDefinitionData.parse(governed.next)
-  const problems = problemsOf(context.site.key, next)
+  const moved = redirectsMoved(context.site.key, current.definition, next)
+  if (moved.length > 0) return { outcome: 'invalid' as const, problems: moved }
+  const problems = [...unmendedProblems(context.site.key, current.definition, next)]
   if (problems.length > 0) return { outcome: 'invalid' as const, problems }
   if (current.version !== version) return conflict(version, current.version)
   const members = await memberProblems(structure, context.site.key, next, current.definition)
@@ -173,6 +223,11 @@ export async function change(
   if (nesting.length > 0) return { outcome: 'invalid' as const, problems: nesting }
   if (canonicalJson(current.definition) === canonicalJson(next)) {
     return { outcome: 'unchanged' as const, version }
+  }
+  await preparingHeld(context, current.definition, next, job?.target)
+  const selections = await selectionsBroken(context, current.definition, next)
+  if (selections.problems.length > 0) {
+    return { outcome: 'invalid' as const, problems: selections.problems }
   }
   const impact = await impactOf(context, structure.store, current.definition, next)
   const touches =
@@ -196,10 +251,14 @@ export async function change(
     actor: actor(context),
     event,
     depths: lowered(current.definition, next),
+    layouts: selections.scopes,
     ...(job === undefined ? {} : { job }),
   })
-  if (written === 'too_deep') {
-    const problems = await nestingProblems(context, current.definition, next)
+  if (written === 'guarded') {
+    const problems = [
+      ...(await nestingProblems(context, current.definition, next)),
+      ...(await selectionsBroken(context, current.definition, next)).problems,
+    ]
     return problems.length > 0
       ? { outcome: 'invalid' as const, problems }
       : conflict(version, (await currentOf(context)).version)
@@ -209,7 +268,11 @@ export async function change(
   }
   context.notify?.([event.id])
   await structure.changed()
-  return { outcome: 'updated' as const, version: version + 1 }
+  return {
+    outcome: 'updated' as const,
+    version: version + 1,
+    ...selections.warnings,
+  }
 }
 
 function originOnly(url: string): string {
@@ -263,6 +326,22 @@ export const setCollection: OperationHandler<'set_collection'> = async (input, c
 
 const SLUG = /:slug(?![A-Za-z0-9_])/
 
+export async function versionNumber(
+  context: OperationContext,
+  definition: SiteDefinitionData,
+  family: string,
+  given: number,
+): Promise<number> {
+  const named = [
+    ...Object.keys(definition.collections),
+    ...Object.keys(definition.contentVersions[family]?.versions ?? {}),
+  ].flatMap((name) =>
+    name.startsWith(`${family}@`) ? [Number(name.slice(family.length + 1)) + 1] : [],
+  )
+  const held = await context.store.versionsHeld(context.site.key, family)
+  return Math.max(given, held + 1, ...named.filter(Number.isInteger))
+}
+
 export const enableContentVersions: OperationHandler<'enable_content_versions'> = async (
   input,
   context,
@@ -304,7 +383,7 @@ export const enableContentVersions: OperationHandler<'enable_content_versions'> 
       ...current.definition.contentVersions,
       [name]: {
         urlStrategy: input.urlStrategy,
-        next: 2,
+        next: await versionNumber(context, current.definition, name, 2),
         aliases: { stable: input.key },
         versions: {
           [name]: {

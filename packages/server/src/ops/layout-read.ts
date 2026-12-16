@@ -1,4 +1,5 @@
 import {
+  boundFields,
   layoutOf,
   layoutRecipeName,
   resolveLayout,
@@ -39,25 +40,29 @@ async function withHtml(
   )
 }
 
-export async function readLayout(
-  context: OperationContext,
-  read: LayoutRead,
-): Promise<EntryLayout | null> {
+export interface ReadLayout {
+  readonly layout: EntryLayout | null
+  readonly fallback: { readonly asked: string; readonly used: string | null } | null
+}
+
+export async function readLayout(context: OperationContext, read: LayoutRead): Promise<ReadLayout> {
   const { site } = context
   const layout = layoutOf(site.layouts, read.collection.name, read.collection.edition?.family)
   const name = layoutRecipeName(layout, read.frontmatter)
-  if (name === null) return null
-  const parsed = storedRecipe.safeParse(site.recipes[name])
-  const fallback = layout?.default ?? null
-  const chosen = parsed.success
-    ? { name, recipe: parsed.data }
-    : fallback === null || fallback === name
-      ? null
-      : (() => {
-          const other = storedRecipe.safeParse(site.recipes[fallback])
-          return other.success ? { name: fallback, recipe: other.data } : null
-        })()
-  if (chosen === null) return null
+  if (name === null) return { layout: null, fallback: null }
+  const chosen =
+    [name, layout?.default ?? null]
+      .flatMap((one) =>
+        one === null ? [] : [{ name: one, parsed: storedRecipe.safeParse(site.recipes[one]) }],
+      )
+      .flatMap(({ name: one, parsed }) =>
+        parsed.success ? [{ name: one, recipe: parsed.data }] : [],
+      )
+      .find(({ recipe }) =>
+        boundFields(recipe).every((field) => Object.hasOwn(read.collection.fields, field)),
+      ) ?? null
+  const fallback = chosen?.name === name ? null : { asked: name, used: chosen?.name ?? null }
+  if (chosen === null) return { layout: null, fallback }
   const units =
     read.units ??
     (chosen.recipe.nodes.some((node) => node.bind !== undefined && 'section' in node.bind)
@@ -75,5 +80,5 @@ export async function readLayout(
   })
   const nodes =
     read.html === null ? resolved.nodes : await withHtml(resolved.nodes, read.document, read.html)
-  return { ...resolved, nodes, tags: [SITE_TAG] }
+  return { layout: { ...resolved, nodes, tags: [SITE_TAG] }, fallback }
 }

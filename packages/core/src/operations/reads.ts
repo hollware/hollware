@@ -415,6 +415,12 @@ export const getEntry = defineOperation({
       .describe(
         'When layout was asked for: the recipe of the entry resolved for it, each node in order with its depth; the nodes whose bind finds nothing it may show are left out with their subtree, in unresolved.',
       ),
+    layoutFallback: z
+      .object({ asked: z.string(), used: z.string().nullable() })
+      .optional()
+      .describe(
+        'With layout: the recipe the entry gets, which cannot lay it out, and the one used.',
+      ),
   }),
   scopes: ['content:read'],
   effect: 'read',

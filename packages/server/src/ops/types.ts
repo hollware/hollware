@@ -60,6 +60,11 @@ export interface OperationContext {
    * gateway and HollwareOps; absent where an adapter is tested without a site.
    */
   readonly receipts?: boolean
+  /**
+   * The version of the definition `site` was compiled from, set by the boundary for a site the
+   * Worker serves: a publication judged against it is refused once the site's store holds another.
+   */
+  readonly definitionVersion?: number
   /** The run, parent operation and person a client declared for this call; absent when it declared none. */
   readonly run?: RunDeclaration
   /** Who the members of the sites are, so a change made for a person checks that they are one. */

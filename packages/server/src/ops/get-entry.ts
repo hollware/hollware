@@ -149,7 +149,7 @@ export async function entryAnswer(
         }),
       )
     : undefined
-  const layout = input.layout
+  const laid = input.layout
     ? await (
         await import('./layout-read.ts')
       ).readLayout(context, {
@@ -218,7 +218,8 @@ export async function entryAnswer(
     ...(ancestors === null ? {} : { ancestors }),
     ...(related === undefined ? {} : { related }),
     ...(references === undefined ? {} : { references }),
-    ...(layout === undefined ? {} : { layout }),
+    ...(laid === undefined ? {} : { layout: laid.layout }),
+    ...(laid?.fallback === null || laid === undefined ? {} : { layoutFallback: laid.fallback }),
     ...(blocks === undefined ? {} : { blocks }),
   }
 }

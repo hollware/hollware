@@ -4,6 +4,7 @@ import { es } from '../app/i18n/es.ts'
 import {
   actionsOf,
   changeText,
+  layoutWarningText,
   menuChangeText,
   scheduledInstant,
   undoneBy,
@@ -346,6 +347,45 @@ describe('the menus a ChangeSet changes', () => {
       'El menú main: nuevo, en la revisión 1',
       'El menú footer: cambia, en la revisión 4',
       'El menú docs: se elimina',
+    ])
+  })
+})
+
+describe('layoutWarningText', () => {
+  const answer = {
+    layoutWarnings: [
+      {
+        entry: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+        collection: 'docs',
+        contentVersion: '2.x',
+        recipe: 'landing',
+        field: 'cover',
+      },
+      { entry: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VX', collection: 'pages', recipe: 'gone', field: null },
+    ],
+    layoutWarningsTruncated: true as const,
+  }
+  const nameOf = (id: string) => (id.endsWith('VW') ? 'Guide' : 'Home')
+
+  it('says how many entries keep a broken layout, and names each, in English and Spanish', () => {
+    expect([
+      layoutWarningText(answer, en.changesets, nameOf),
+      layoutWarningText(answer, es.changesets, nameOf),
+      layoutWarningText({}, en.changesets, nameOf),
+    ]).toEqual([
+      {
+        title:
+          'More than 2 published entries keep a layout that was already broken: readers get the default recipe, or none',
+        description:
+          'Guide (2.x) names landing, which binds cover, no field of its collection. Home names gone, which the site does not have.',
+      },
+      {
+        title:
+          'Más de 2 entradas publicadas conservan un diseño que ya estaba roto: los lectores reciben la receta por defecto, o ninguna',
+        description:
+          'Guide (2.x) nombra landing, que enlaza cover, que no es campo de su colección. Home nombra gone, que el sitio no tiene.',
+      },
+      null,
     ])
   })
 })

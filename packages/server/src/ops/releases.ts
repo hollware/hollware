@@ -2,6 +2,7 @@ import { newId } from '@hollware/core'
 import type { RollbackPlan, StoredReleaseRecord, TreeScope } from '../ports.ts'
 import { actorOf, personInTheLoop } from './actor.ts'
 import { eventFor } from './event.ts'
+import { preparingHeld } from './preparing.ts'
 import { definitionWrite, mirrored } from './promotion.ts'
 import { treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -102,6 +103,9 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
   )
   if (definition === 'broken') return { outcome: 'conflict' }
   const restores = definition === 'none' ? null : definition
+  if (restores !== null) {
+    await preparingHeld(context, JSON.parse(restores.before), JSON.parse(restores.write.definition))
+  }
   if (plan.entries.length === 0 && plan.redirects.length === 0 && restores === null) {
     return { outcome: 'unchanged' }
   }
@@ -115,6 +119,7 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
     redirects: plan.redirects,
     trees,
     definition: restores === null ? null : { ...restores.write, promotions: [], fresh: true },
+    basis: { version: plan.definition.version },
   })
   if (written.outcome !== 'rolled_back') return { outcome: written.outcome }
   const events = entries.flatMap(({ event }) => (event === null ? [] : [event.id]))

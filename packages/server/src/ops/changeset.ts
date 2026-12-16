@@ -11,6 +11,7 @@ import {
 import { collectionOfEntry } from './collections.ts'
 import { judge, processFor, sortKeyOf } from './draft.ts'
 import { eventFor } from './event.ts'
+import { judgedBasis } from './layout-basis.ts'
 import { menusLinking } from './menu-read.ts'
 import { brokenReferrers, type Retiring } from './referrers.ts'
 import { treeOf } from './tree.ts'
@@ -89,6 +90,7 @@ export async function checkChangeset(
   const site = context.site.key
   const actor = actorOf(context)
   const now = context.clock.now().toISOString()
+  const basis = await judgedBasis(context)
   const lookup = lookupFor(
     context.store.lookup(site),
     new Set(input.publish.map((member) => member.id)),
@@ -220,6 +222,7 @@ export async function checkChangeset(
         actor,
         sortKey: sortKeyOf(collection, processed.value.frontmatter) ?? entry.publishedAt ?? now,
         tree: treeOf(context.site, entry.collection, entry.locale),
+        basis,
       },
     })
   }

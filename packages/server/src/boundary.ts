@@ -9,6 +9,7 @@ import { generationOf } from './ops/changesets.ts'
 import { invoke } from './ops/invoke.ts'
 import type { Handlers, OperationContext } from './ops/types.ts'
 import type { RunDeclaration } from './ports.ts'
+import { definitionVersionOf } from './structure/compiling.ts'
 
 export type Decision =
   | { readonly allowed: true }
@@ -149,7 +150,12 @@ export async function cross<Spec extends Operation>(
     )
   }
   const run = crossing.declared?.()
-  const operating = run === undefined ? context : { ...context, run }
+  const version = context.definitionVersion ?? definitionVersionOf(context.site)
+  const operating = {
+    ...context,
+    ...(run === undefined ? {} : { run }),
+    ...(version === undefined ? {} : { definitionVersion: version }),
+  }
   let answered = false
   const settle = async (result: { output: unknown } | { errorCode: string }) => {
     if (answered) return

@@ -74,6 +74,7 @@ function scripted(writes: Partial<ContentStore>): ContentStore {
     findEntryById: async () => VIEW,
     unitsOf: async () => null,
     listTranslations: async () => [],
+    changesetDefinition: async () => ({ version: 1, definition: null, changes: [] }),
     lookup: () => ({
       lookupMany: async (refs) => refs.map(() => null),
       translations: async () => TRANSLATIONS,

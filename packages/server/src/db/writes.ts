@@ -5,6 +5,7 @@ import type { BatchItem } from 'drizzle-orm/batch'
 import { alias } from 'drizzle-orm/sqlite-core'
 
 import type {
+  DefinitionBasis,
   Actor,
   Clock,
   EntryParent,
@@ -416,7 +417,7 @@ export async function publish(
 ): Promise<
   | { readonly outcome: 'published'; readonly view: EntryView }
   | WriteRefusal
-  | { readonly outcome: 'tree_changed' }
+  | { readonly outcome: 'tree_changed' | 'definition_changed' }
 > {
   const now = clock.now().toISOString()
   const row = publicationOf(site, write, now)
@@ -427,8 +428,15 @@ export async function publish(
     ...beforePublish(db, site, write, now, true),
     publishedAt(db, site, write, now),
   ]
-  const done = await guarded(db.batch([...writes, ...treeGuards(db, site, [write.tree])]))
+  const done = await guarded(
+    db.batch([
+      ...writes,
+      ...treeGuards(db, site, [write.tree]),
+      ...basisGuards(db, site, [write.basis]),
+    ]),
+  )
   if ('guardFailed' in done) {
+    if (await definitionMoved(db, site, [write.basis])) return { outcome: 'definition_changed' }
     const why = await whyNothingChanged(db, site, write.entryId)
     return why.outcome === 'conflict' && why.currentVersion === write.expectedVersion
       ? { outcome: 'tree_changed' }
@@ -502,6 +510,28 @@ export function treeBroken(site: string, tree: TreeScope): SQL {
   return sql`(exists (select 1 from "entries" as "e" left join "entries" as "p" on "p"."id" = "e"."parent_id" and "p"."site_id" = "e"."site_id" where ${scope} and (("e"."parent_id" is null and "e"."slug_path" <> "e"."slug") or ("e"."parent_id" is not null and ("p"."id" is null or "p"."collection" <> "e"."collection" or "p"."locale" <> "e"."locale" or "e"."slug_path" <> "p"."slug_path" || '/' || "e"."slug")) or ("e"."status" = 'published' and "p"."id" is not null and "p"."status" <> 'published') or (length("e"."slug_path") - length(replace("e"."slug_path", '/', '')) + 1 > ${depthLimit(site, tree)}))) or exists (select 1 from "entries" as "e" where ${scope} and "e"."deleted_at" is null and "e"."position" is not null group by "e"."parent_id", "e"."position" having count(*) > 1))`
 }
 
+export function basisGuards(
+  db: Db,
+  site: string,
+  bases: readonly (DefinitionBasis | undefined)[],
+): BatchItem<'sqlite'>[] {
+  const versions = [
+    ...new Set(bases.flatMap((basis) => (basis === undefined ? [] : [basis.version]))),
+  ]
+  return versions.map((version) => guardOf(db, site, sql`${sites.version} <> ${version}`))
+}
+
+async function definitionMoved(
+  db: Db,
+  site: string,
+  bases: readonly (DefinitionBasis | undefined)[],
+): Promise<boolean> {
+  const versions = bases.flatMap((basis) => (basis === undefined ? [] : [basis.version]))
+  if (versions.length === 0) return false
+  const [row] = await db.select({ version: sites.version }).from(sites).where(eq(sites.id, site))
+  return versions.some((version) => row?.version !== version)
+}
+
 export function treeGuards(
   db: Db,
   site: string,
@@ -516,7 +546,7 @@ export function treeGuards(
 }
 
 function publicationsMissing(site: string, ids: readonly string[]) {
-  return sql`(select count(*) from ${publications} where ${and(eq(publications.siteId, site), inArray(publications.id, [...ids]))}) < ${ids.length}`
+  return sql`(select count(*) from ${publications} where ${publications.siteId} = ${site} and ${publications.id} in (select "value" from json_each(${JSON.stringify(ids)}))) < ${ids.length}`
 }
 
 async function movedOf(
@@ -541,7 +571,7 @@ export async function publishGroup(
 ): Promise<
   | { readonly outcome: 'published'; readonly views: readonly EntryView[] }
   | (WriteRefusal & { readonly entryId: string })
-  | { readonly outcome: 'tree_changed' }
+  | { readonly outcome: 'tree_changed' | 'definition_changed' }
 > {
   const now = clock.now().toISOString()
   const statements: BatchItem<'sqlite'>[] = []
@@ -566,10 +596,24 @@ export async function publishGroup(
         site,
         group.map((write) => write.tree),
       ),
+      ...basisGuards(
+        db,
+        site,
+        group.map((write) => write.basis),
+      ),
     ]
     if (first !== undefined) await db.batch([first, ...rest])
   } catch (error) {
     if (!isGuardFailure(error)) throw error
+    if (
+      await definitionMoved(
+        db,
+        site,
+        group.map((write) => write.basis),
+      )
+    ) {
+      return { outcome: 'definition_changed' }
+    }
     const moved = await movedOf(db, site, group)
     if (moved !== null) return moved
     return { outcome: 'tree_changed' }
@@ -597,7 +641,7 @@ export async function approveReview(
 ): Promise<
   | { readonly outcome: 'approved' | 'not_pending'; readonly review: StoredReview }
   | { readonly outcome: 'not_found' }
-  | { readonly outcome: 'tree_changed' }
+  | { readonly outcome: 'tree_changed' | 'definition_changed' }
   | (WriteRefusal & { readonly entryId: string })
 > {
   const now = clock.now().toISOString()
@@ -635,7 +679,7 @@ export async function approveReview(
         and(
           eq(reviewItems.siteId, site),
           eq(reviewItems.reviewId, write.reviewId),
-          inArray(reviewItems.entryId, [...write.excluded]),
+          sql`${reviewItems.entryId} in (select "value" from json_each(${JSON.stringify(write.excluded)}))`,
         ),
       ),
     db
@@ -647,6 +691,11 @@ export async function approveReview(
       ...write.publishes.map((one) => one.tree),
       ...write.unpublishes.map((one) => one.tree),
     ]),
+    ...basisGuards(
+      db,
+      site,
+      write.publishes.map((one) => one.basis),
+    ),
   ]
   try {
     if (first !== undefined) await db.batch([first, ...rest])
@@ -655,6 +704,15 @@ export async function approveReview(
     const review = await findReview(db, site, write.reviewId)
     if (review === null) return { outcome: 'not_found' }
     if (review.status !== 'pending') return { outcome: 'not_pending', review }
+    if (
+      await definitionMoved(
+        db,
+        site,
+        write.publishes.map((one) => one.basis),
+      )
+    ) {
+      return { outcome: 'definition_changed' }
+    }
     const moved = await movedOf(db, site, [...write.publishes, ...write.unpublishes])
     if (moved !== null) return moved
     return { outcome: 'tree_changed' }

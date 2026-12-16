@@ -1,5 +1,7 @@
 import {
   createChangeset,
+  FORMER_PERSON,
+  newId,
   createDraft,
   deleteEntry,
   getEntry,
@@ -15,10 +17,14 @@ import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
+import type { D1Like } from '../../src/db/d1.ts'
+import { anonymizePerson } from '../../src/identity/anonymize.ts'
+import { removeMember } from '../../src/identity/people.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { siteDb } from '../../src/site/content.ts'
+import { SITE_MIGRATIONS } from '../../src/site/migrations.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
 import { createStructureStore } from '../../src/structure/store.ts'
@@ -166,12 +172,18 @@ async function library(world: World) {
   return { guide }
 }
 
-async function copy(world: World, mode: 'published' | 'drafts', key = '2.x', from = '1.x') {
+async function copy(
+  world: World,
+  mode: 'published' | 'drafts' | 'empty',
+  key = '2.x',
+  from = '1.x',
+  collection = 'docs',
+) {
   if (CREATE === undefined) throw new Error('no create_content_version')
   const answer: unknown = await invoke(
     handlers,
     CREATE,
-    CREATE.input.parse({ collection: 'docs', key, from, mode }),
+    CREATE.input.parse({ collection, key, from, mode }),
     world.context(),
   )
   return CREATE.output.parse(answer)
@@ -495,70 +507,506 @@ it('retries a step that throws 5 s later, from the batch it was copying, and cop
   ).toEqual([{ entries: 55, slugs: 55, revisions: 55, publications: 55 }])
 })
 
-it('fails its receipt, and readies nothing, when the version is no longer preparing at its end', async () => {
+const stateOf = async (world: World) =>
+  (await handlers.get_structure({}, world.context())).definition.contentVersions['docs']?.versions[
+    'docs@2'
+  ]?.state
+
+const refused = (error: unknown) =>
+  error instanceof HollwareError ? [error.code, error.message, error.fix] : error
+
+it('is the only one that changes the version it prepares, which it then readies', async () => {
+  const world = await setUp()
+  await library(world)
+  const answer = await copy(world, 'published')
+  const id = String(answer.receipt?.id)
+  const structure = await handlers.get_structure({}, world.context())
+  const family = structure.definition.contentVersions['docs']
+  const prepared = structure.definition.collections['docs@2']
+  const edition = family?.versions['docs@2']
+  if (family === undefined || prepared === undefined || edition === undefined) {
+    throw new Error('docs has no versions')
+  }
+  const edited = (version: object, collection: object = prepared) => ({
+    version: structure.version,
+    definition: {
+      ...structure.definition,
+      collections: {
+        ...structure.definition.collections,
+        'docs@2': { ...prepared, ...collection },
+      },
+      contentVersions: {
+        docs: {
+          ...family,
+          versions: { ...family.versions, 'docs@2': { ...edition, ...version } },
+        },
+      },
+    },
+    confirm: true,
+  })
+  const aliased = {
+    version: structure.version,
+    definition: {
+      ...structure.definition,
+      contentVersions: { docs: { ...family, aliases: { ...family.aliases, next: '2.x' } } },
+    },
+    confirm: true,
+  }
+  const conflict = [
+    'conflict',
+    `The version "2.x" of "docs" is preparing: the copy of the operation ${id} fills it, and only the copy changes it, to ready or deleted.`,
+    `Wait until the operation ${id} ends, as get_operation answers, or end it with cancel_operation, which deletes the version.`,
+  ]
+
+  const answers = [
+    await handlers.update_site(edited({ state: 'ready' }), world.context()).catch(refused),
+    await handlers.update_site(aliased, world.context()).catch(refused),
+    await handlers
+      .update_site(
+        edited(
+          {},
+          {
+            schema: {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                group: { type: 'string' },
+                summary: { type: 'string' },
+              },
+            },
+          },
+        ),
+        world.context(),
+      )
+      .catch(refused),
+    await handlers
+      .update_content_version(
+        { collection: 'docs', contentVersion: '2.x', label: { en: 'Two' } },
+        world.context(),
+      )
+      .catch(refused),
+    await handlers
+      .delete_content_version(
+        { collection: 'docs', contentVersion: '2.x', redirectTo: '1.x' },
+        world.context(),
+      )
+      .catch(refused),
+  ]
+  await untilDone(world)
+
+  expect(answers).toEqual([conflict, conflict, conflict, conflict, conflict])
+  expect([await stateOf(world), await world.rows('SELECT state FROM jobs')]).toEqual([
+    'ready',
+    [{ state: 'done' }],
+  ])
+})
+
+it('takes its version to the directory later when the directory refuses it at its start', async () => {
+  const world = await setUp({ wakes: true })
+  await published(world, 'guide', page('Guide'))
+  const trigger = `start_breaks_${world.key.replaceAll('-', '_')}`
+  await env.DB.prepare(
+    `CREATE TRIGGER ${trigger} BEFORE UPDATE ON sites WHEN NEW.id = '${world.key}'
+      BEGIN SELECT RAISE(ABORT, 'D1 unavailable'); END`,
+  ).run()
+  const answer = await copy(world, 'published')
+  const alarm = await runInDurableObject(world.stub, (_: SiteStore, state) =>
+    state.storage.getAlarm(),
+  )
+  const started = await world.rows(
+    'SELECT j.state AS job, o.state AS receipt FROM jobs AS j JOIN operations AS o ON o.id = j.operation_id',
+  )
+  const next = await runInDurableObject(world.stub, (_: SiteStore, state) =>
+    jobStep(state.storage, env.DB, NOW),
+  )
+  const waiting = await world.rows('SELECT phase, done, mirror_attempts AS attempts FROM jobs')
+  await env.DB.prepare(`DROP TRIGGER ${trigger}`).run()
+
+  await untilDone(world, new Date(NOW.getTime() + 5_000))
+
+  expect([answer.outcome, alarm !== null, started, next, waiting]).toEqual([
+    'preparing',
+    true,
+    [{ job: 'running', receipt: 'running' }],
+    NOW.getTime() + 5_000,
+    [{ phase: 'entries', done: 0, attempts: 1 }],
+  ])
+  expect([
+    await world.rows(
+      'SELECT j.state AS job, o.state AS receipt FROM jobs AS j JOIN operations AS o ON o.id = j.operation_id',
+    ),
+    (
+      await env.DB.prepare(
+        `SELECT version, json_extract(after, '$.contentVersions.docs.versions."docs@2".state') AS state
+          FROM site_changes WHERE site_id = ?1 AND version > 2 ORDER BY version`,
+      )
+        .bind(world.key)
+        .all()
+    ).results,
+  ]).toEqual([
+    [{ job: 'done', receipt: 'succeeded' }],
+    [
+      { version: 3, state: 'preparing' },
+      { version: 4, state: 'ready' },
+    ],
+  ])
+})
+
+it('fails with its receipt alone when it can record no ending, and its version can then be deleted', async () => {
+  const world = await setUp()
+  await library(world)
+  const answer = await copy(world, 'published')
+  await world.rows(
+    "CREATE TRIGGER no_ending BEFORE UPDATE OF mirror_before ON jobs BEGIN SELECT RAISE(ABORT, 'no room for the ending'); END",
+  )
+  let at = NOW
+  for (let steps = 0; steps < 12; steps += 1) {
+    await world.step(at)
+    at = new Date(at.getTime() + 300_000)
+  }
+
+  const ended = await world.rows('SELECT state, attempts, failure FROM jobs')
+  const receipt = await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())
+  const preparing = await stateOf(world)
+  const edited = await handlers
+    .update_content_version(
+      { collection: 'docs', contentVersion: '2.x', label: { en: 'Two' } },
+      world.context(),
+    )
+    .catch(refused)
+  const deleted = await handlers.delete_content_version(
+    { collection: 'docs', contentVersion: '2.x', redirectTo: '1.x' },
+    world.context(),
+  )
+
+  expect([ended, receipt.operation?.state, receipt.operation?.answer, preparing]).toEqual([
+    [
+      {
+        state: 'failed',
+        attempts: 5,
+        failure:
+          'The copy failed at every attempt of one of its steps, and could not delete the version it was preparing.',
+      },
+    ],
+    'failed',
+    {
+      code: 'internal',
+      message:
+        'The copy failed at every attempt of one of its steps, and could not delete the version it was preparing: the version stays preparing, with no copy to fill it.',
+      fix: 'Delete the version with delete_content_version, then create it again with create_content_version; if it fails again, report it.',
+    },
+    'preparing',
+  ])
+  expect([edited, deleted.outcome, await stateOf(world)]).toEqual([
+    [
+      'conflict',
+      'The version "2.x" of "docs" is preparing, and no copy fills it: it can only be deleted.',
+      'Delete it with delete_content_version.',
+    ],
+    'updated',
+    'deleted',
+  ])
+})
+
+it('leaves its receipt to the job once the job is written, whatever fails after', async () => {
+  const world = await setUp()
+  await library(world)
+  if (CREATE === undefined) throw new Error('no create_content_version')
+  const context = world.context()
+  const { structure } = context
+  if (structure === undefined) throw new Error('no structure')
+  const asleep = {
+    ...context,
+    structure: {
+      ...structure,
+      wake: async () => {
+        throw new Error('the store of the site sleeps')
+      },
+    },
+  }
+
+  const answer = await invoke(
+    handlers,
+    CREATE,
+    CREATE.input.parse({ collection: 'docs', key: '2.x', from: '1.x', mode: 'published' }),
+    asleep,
+  ).catch(String)
+  const [started] = await world.rows(
+    'SELECT id, state FROM operations WHERE name = ?1',
+    CREATE.name,
+  )
+  await untilDone(world)
+
+  expect([answer, started?.['state']]).toEqual(['Error: the store of the site sleeps', 'running'])
+  expect(
+    (await handlers.get_operation({ id: String(started?.['id']) }, world.context())).operation
+      ?.state,
+  ).toBe('succeeded')
+})
+
+it('answers the version it readied, though the structure moved on before it closed', async () => {
+  const world = await setUp()
+  const answer = await copy(world, 'published')
+  for (let steps = 0; steps < 10; steps += 1) {
+    const [job] = await world.rows('SELECT cursor FROM jobs')
+    if (job?.['cursor'] === 'ready') break
+    await world.step()
+  }
+  await world.rows('UPDATE sites SET version = version + 1')
+
+  await untilDone(world)
+
+  expect([
+    await world.rows('SELECT mirror_version AS version FROM jobs'),
+    (await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())).operation
+      ?.answer,
+  ]).toEqual([[{ version: 4 }], { outcome: 'updated', version: 4 }])
+})
+
+it('ends, as the site moves past 2.1, a copy that was running, and the version it prepared can be deleted and copied again', async () => {
   const world = await setUp()
   await library(world)
   const answer = await copy(world, 'published')
   await world.step()
-  await world.step()
-  const structure = await handlers.get_structure({}, world.context())
-  const family = structure.definition.contentVersions['docs']
-  const { 'docs@2': _copy, ...collections } = structure.definition.collections
-  if (family === undefined) throw new Error('docs has no versions')
-  const { 'docs@2': _version, ...versions } = family.versions
-  await handlers.update_site(
-    {
-      version: structure.version,
-      definition: {
-        ...structure.definition,
-        collections,
-        contentVersions: { docs: { ...family, versions } },
-      },
-      confirm: true,
-    },
+  await world.rows(
+    `UPDATE jobs SET mirror_version = NULL, mirror_change = NULL, mirror_at = NULL,
+      mirror_before = NULL, mirror_after = NULL, mirror_next_at = NULL`,
+  )
+  await runInDurableObject(world.stub, (_: SiteStore, state) => {
+    for (const statement of SITE_MIGRATIONS[36] ?? []) {
+      if (statement.startsWith('UPDATE')) state.storage.sql.exec(statement)
+    }
+  })
+
+  const ended = await world.rows('SELECT state FROM jobs')
+  const receipt = await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())
+  const preparing = await stateOf(world)
+  const deleted = await handlers.delete_content_version(
+    { collection: 'docs', contentVersion: '2.x', redirectTo: '1.x' },
     world.context(),
   )
+  const again = await copy(world, 'published', '3.x')
+  await untilDone(world)
 
-  const more = await world.step()
-
-  const after = await handlers.get_structure({}, world.context())
-  expect(more).toBe(false)
-  expect(after.version).toBe(structure.version + 1)
-  expect(after.definition.contentVersions['docs']?.versions['docs@2']).toBeUndefined()
-  expect(
-    (await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())).operation,
-  ).toMatchObject({ state: 'failed', outcome: 'conflict', answer: { code: 'conflict' } })
+  expect([ended, receipt.operation?.state, receipt.operation?.answer, preparing]).toEqual([
+    [{ state: 'failed' }],
+    'failed',
+    {
+      code: 'conflict',
+      message:
+        'The copy was running when the site moved past 2.1, which does not take it over: it ended, and the version it was preparing stays as it was.',
+      fix: 'Delete the version with delete_content_version, then copy it again with create_content_version.',
+    },
+    'preparing',
+  ])
+  expect([
+    deleted.outcome,
+    (await handlers.get_operation({ id: String(again.receipt?.id) }, world.context())).operation
+      ?.state,
+    (await handlers.get_structure({}, world.context())).definition.contentVersions['docs']
+      ?.versions['docs@3']?.state,
+  ]).toEqual(['updated', 'succeeded', 'ready'])
 })
 
-it('stops at its next step when the version went away while it copies its entries', async () => {
+it('keeps its site in the trash when the site is deleted while it copies, and its version ready once the site is restored', async () => {
   const world = await setUp()
   await library(world)
-  await copy(world, 'published')
-  const structure = await handlers.get_structure({}, world.context())
-  const family = structure.definition.contentVersions['docs']
-  if (family === undefined) throw new Error('docs has no versions')
-  const { 'docs@2': _version, ...versions } = family.versions
-  const { 'docs@2': _copy, ...collections } = structure.definition.collections
-  await handlers.update_site(
-    {
-      version: structure.version,
-      definition: {
-        ...structure.definition,
-        collections,
-        contentVersions: { docs: { ...family, versions } },
-      },
-      confirm: true,
+  const answer = await copy(world, 'published')
+  await world.step()
+  const directory = () =>
+    env.DB.prepare(
+      `SELECT deleted_at IS NOT NULL AS trashed,
+        json_extract(definition, '$.contentVersions.docs.versions."docs@2".state') AS state
+        FROM sites WHERE id = ?1`,
+    )
+      .bind(world.key)
+      .first()
+
+  const context = world.context()
+  const trashed = await handlers.delete_site({ key: world.key, confirm: true }, context)
+  await untilDone(world)
+  const inTrash = await directory()
+  const restored = await handlers.restore_site({ key: world.key }, context)
+
+  expect([trashed.outcome, inTrash, restored.outcome, await directory()]).toEqual([
+    'trashed',
+    { trashed: 1, state: 'ready' },
+    'restored',
+    { trashed: 0, state: 'ready' },
+  ])
+  expect(
+    (await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())).operation
+      ?.state,
+  ).toBe('succeeded')
+})
+
+it('records each structure write at the version it committed, though their mirrors resume out of order', async () => {
+  const world = await setUp()
+  await library(world)
+  if (CREATE === undefined) throw new Error('no create_content_version')
+  const opening = Promise.withResolvers<void>()
+  const open = () => opening.resolve()
+  const gate = opening.promise
+  let waiting = 0
+  const gated = (content: D1Like): D1Like => ({
+    prepare: (query) => content.prepare(query),
+    batch: async <T>(statements: D1PreparedStatement[]) => {
+      const written = await content.batch<T>(statements)
+      const writes = statements.some((one) =>
+        String(Reflect.get(Object(one), 'query')).startsWith('UPDATE sites SET definition'),
+      )
+      if (!writes) return written
+      waiting += 1
+      await gate
+      return written
     },
+  })
+  const context = world.context()
+  const { structure } = context
+  if (structure === undefined) throw new Error('no structure')
+  const paused = {
+    ...context,
+    structure: {
+      ...structure,
+      store: createStructureStore(
+        env.DB,
+        () => NOW,
+        (site) => gated(siteDb(env, site)),
+      ),
+    },
+  }
+  const arrived = async (count: number) => {
+    while (waiting < count) await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+
+  const labelled = handlers.update_content_version(
+    { collection: 'docs', contentVersion: '1.x', label: { en: 'One' } },
+    paused,
+  )
+  await arrived(1)
+  const copying = invoke(
+    handlers,
+    CREATE,
+    CREATE.input.parse({ collection: 'docs', key: '2.x', from: '1.x', mode: 'published' }),
+    paused,
+  )
+  await arrived(2)
+  open()
+  await Promise.all([labelled, copying])
+  await untilDone(world)
+
+  expect([
+    (
+      await env.DB.prepare(
+        `SELECT version, json_extract(after, '$.contentVersions.docs.versions.docs.label.en') AS label,
+            json_extract(after, '$.contentVersions.docs.versions."docs@2".state') AS state
+          FROM site_changes WHERE site_id = ?1 AND version > 2 ORDER BY version`,
+      )
+        .bind(world.key)
+        .all()
+    ).results,
+    await world.rows(
+      'SELECT j.state AS job, o.state AS receipt, j.mirror_next_at AS owed FROM jobs AS j JOIN operations AS o ON o.id = j.operation_id',
+    ),
+  ]).toEqual([
+    [
+      { version: 3, label: 'One', state: null },
+      { version: 4, label: 'One', state: 'preparing' },
+      { version: 5, label: 'One', state: 'ready' },
+    ],
+    [{ job: 'done', receipt: 'succeeded', owed: null }],
+  ])
+})
+
+it('never names a new version as one whose entries the store still holds', async () => {
+  const world = await setUp()
+  await published(world, 'guide', page('Guide'))
+  await handlers.update_content_version(
+    { collection: 'docs', contentVersion: '1.x', visibility: 'private' },
+    world.context(),
+  )
+  const saved = await handlers.get_structure({}, world.context())
+  const answer = await copy(world, 'published')
+  await world.step()
+  await handlers.cancel_operation({ id: String(answer.receipt?.id) }, world.context())
+  await untilDone(world)
+  const now = await handlers.get_structure({}, world.context())
+  await handlers.update_site(
+    { version: now.version, definition: saved.definition, confirm: true },
     world.context(),
   )
 
-  await world.step()
+  const empty = await copy(world, 'empty', '3.x')
+  const after = await handlers.get_structure({}, world.context())
+
+  expect([
+    empty.outcome,
+    Object.entries(after.definition.contentVersions['docs']?.versions ?? {}).map(
+      ([name, edition]) => [name, edition.key],
+    ),
+    after.definition.contentVersions['docs']?.next,
+  ]).toEqual([
+    'updated',
+    [
+      ['docs', '1.x'],
+      ['docs@3', '3.x'],
+    ],
+    4,
+  ])
+})
+
+it('numbers the versions it enables again past the ones the store still holds', async () => {
+  const world = await setUp()
+  const saved = await handlers.get_structure({}, world.context())
+  await handlers.enable_content_versions(
+    { collection: 'blog', key: '1.x', urlStrategy: 'clean' },
+    world.context(),
+  )
+  await handlers.create_draft(
+    createDraft.input.parse({
+      collection: 'blog',
+      locale: 'en',
+      slug: 'hello',
+      markdown: '---\ntitle: Hello\n---\n\nHello.\n',
+    }),
+    world.context(),
+  )
+  await copy(world, 'drafts', '2.x', '1.x', 'blog')
+  await untilDone(world)
+  const now = await handlers.get_structure({}, world.context())
+  const restored = await handlers.update_site(
+    { version: now.version, definition: saved.definition, confirm: true },
+    world.context(),
+  )
+
+  await handlers.enable_content_versions(
+    { collection: 'blog', key: '1.x', urlStrategy: 'clean' },
+    world.context(),
+  )
+  const after = await handlers.get_structure({}, world.context())
+
+  expect([restored.outcome, after.definition.contentVersions['blog']?.next]).toEqual(['updated', 3])
+})
+
+it('starts no copy for a creation that lost the race for the structure', async () => {
+  const world = await setUp()
+  await library(world)
+
+  const answers = await Promise.all([
+    copy(world, 'published', '2.x').catch(refused),
+    copy(world, 'drafts', '3.x').catch(refused),
+  ])
 
   expect(
+    answers
+      .map((one) => (Array.isArray(one) ? one[0] : Object(one).outcome))
+      .toSorted((one, other) => String(one).localeCompare(String(other))),
+  ).toEqual(['conflict', 'preparing'])
+  expect(
     await world.rows(
-      "SELECT state, done, (SELECT count(*) FROM entries WHERE collection = 'docs@2') AS entries FROM jobs",
+      'SELECT j.target, o.state FROM jobs AS j JOIN operations AS o ON o.id = j.operation_id',
     ),
-  ).toEqual([{ state: 'failed', done: 0, entries: 0 }])
+  ).toEqual([{ target: 'docs@2', state: 'running' }])
 })
 
 it('refuses to copy a version that is not ready', async () => {
@@ -813,6 +1261,201 @@ describe('the job of a copy', () => {
     expect(await world.step(at)).toBe(false)
   })
 
+  it('deletes the version it prepared when an entry it copies names a recipe binding a field the new version lacks', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    const guide = {
+      revision: 1,
+      label: {},
+      nodes: [
+        { id: 'rcn_01JAB3XQ8ZK4M6N2P5R7S9T0VW', depth: 0, kind: 'image', bind: { field: 'cover' } },
+      ],
+    }
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition,
+          '$.collections.docs.schema.properties.cover', json('{"type":"string"}'),
+          '$.recipes', json(?2), '$.layouts', json(?3)) WHERE id = ?1`,
+      world.key,
+      JSON.stringify({ guide }),
+      JSON.stringify({ docs: { revision: 1, default: null, field: 'group' } }),
+    )
+
+    await untilDone(world)
+
+    expect([
+      await versionState(world),
+      await operationOf(world, String(answer.receipt?.id)),
+    ]).toMatchObject([
+      'deleted',
+      {
+        state: 'failed',
+        outcome: 'conflict',
+        answer: {
+          code: 'conflict',
+          message:
+            'The copy would publish an entry whose layout names a recipe the new version cannot lay out: the version it was preparing is deleted.',
+        },
+      },
+    ])
+  })
+
+  it('deletes the version it prepared when the default recipe of its layout binds a field the new version lacks', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    const guide = {
+      revision: 1,
+      label: {},
+      nodes: [
+        { id: 'rcn_01JAB3XQ8ZK4M6N2P5R7S9T0VW', depth: 0, kind: 'image', bind: { field: 'cover' } },
+      ],
+    }
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition,
+          '$.collections.docs.schema.properties.cover', json('{"type":"string"}'),
+          '$.recipes', json(?2), '$.layouts', json(?3)) WHERE id = ?1`,
+      world.key,
+      JSON.stringify({ guide }),
+      JSON.stringify({ docs: { revision: 1, default: 'guide', field: null } }),
+    )
+
+    await untilDone(world)
+
+    expect([
+      await versionState(world),
+      (await operationOf(world, String(answer.receipt?.id)))?.answer,
+    ]).toMatchObject(['deleted', { code: 'conflict' }])
+  })
+
+  it('deletes the version it prepared when readying it would leave the default recipe of its family binding a field it lacks', async () => {
+    const world = await setUp()
+    const answer = await copy(world, 'published')
+    const guide = {
+      revision: 1,
+      label: {},
+      nodes: [
+        { id: 'rcn_01JAB3XQ8ZK4M6N2P5R7S9T0VW', depth: 0, kind: 'image', bind: { field: 'cover' } },
+      ],
+    }
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition,
+          '$.collections.docs.schema.properties.cover', json('{"type":"string"}'),
+          '$.recipes', json(?2), '$.layouts', json(?3)) WHERE id = ?1`,
+      world.key,
+      JSON.stringify({ guide }),
+      JSON.stringify({ docs: { revision: 1, default: 'guide', field: null } }),
+    )
+
+    await untilDone(world)
+
+    expect([
+      await versionState(world),
+      await world.rows('SELECT state FROM jobs'),
+      (await operationOf(world, String(answer.receipt?.id)))?.answer,
+    ]).toEqual([
+      'deleted',
+      [{ state: 'failed' }],
+      {
+        code: 'conflict',
+        message:
+          'The copy could not ready the new version, as the definition of the site does not hold it, or its layouts would not: the version it was preparing is deleted.',
+        fix: 'Read the structure with get_structure, mend what it names, and create the version again.',
+      },
+    ])
+  })
+
+  it('readies its version though another collection holds a layout broken before it began', async () => {
+    const world = await setUp()
+    await copy(world, 'published')
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition, '$.layouts', json(?2)) WHERE id = ?1`,
+      world.key,
+      JSON.stringify({ blog: { revision: 1, default: null, field: 'missing' } }),
+    )
+
+    await untilDone(world)
+
+    expect(await versionState(world)).toBe('ready')
+  })
+
+  it('deletes the version it prepared, saying why, when the definition no longer compiles at its end', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition, '$.defaultLocale', 'fr') WHERE id = ?1`,
+      world.key,
+    )
+
+    await untilDone(world)
+    const [job] = await world.rows('SELECT state, failure FROM jobs')
+
+    expect([
+      await world.rows(
+        `SELECT json_extract(definition, '$.contentVersions.docs.versions."docs@2".state') AS state FROM sites`,
+      ),
+      job,
+      (await operationOf(world, String(answer.receipt?.id)))?.answer,
+    ]).toEqual([
+      [{ state: 'deleted' }],
+      {
+        state: 'failed',
+        failure:
+          'The copy could not check the layouts of the new version: the definition of the site does not hold it.',
+      },
+      {
+        code: 'conflict',
+        message:
+          'The copy could not ready the new version, as the definition of the site does not hold it, or its layouts would not: the version it was preparing is deleted.',
+        fix: 'Read the structure with get_structure, mend what it names, and create the version again.',
+      },
+    ])
+  })
+
+  it('checks the layouts of its version when the definition names a secret for IndexNow, not the key', async () => {
+    const world = await setUp()
+    await library(world)
+    await copy(world, 'published')
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition, '$.events', json('{"indexNow":{"key":"env:INDEXNOW_KEY"}}')) WHERE id = ?1`,
+      world.key,
+    )
+
+    await untilDone(world)
+
+    expect([await versionState(world), await world.rows('SELECT state FROM jobs')]).toEqual([
+      'ready',
+      [{ state: 'done' }],
+    ])
+  })
+
+  it('deletes the version it prepared when the rest of the events of the definition does not compile', async () => {
+    const world = await setUp()
+    await library(world)
+    await copy(world, 'published')
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition, '$.events', json('{"webhooks":[{"name":"ping","url":"invalid"}]}')) WHERE id = ?1`,
+      world.key,
+    )
+
+    await untilDone(world)
+
+    expect([
+      await versionState(world),
+      await world.rows('SELECT state, failure FROM jobs'),
+    ]).toEqual([
+      'deleted',
+      [
+        {
+          state: 'failed',
+          failure:
+            'The copy could not check the layouts of the new version: the definition of the site does not hold it.',
+        },
+      ],
+    ])
+  })
+
   it('is cancelled by its next step: the version it prepared is deleted and its receipt fails', async () => {
     const world = await setUp()
     await library(world)
@@ -844,6 +1487,28 @@ describe('the job of a copy', () => {
     })
   })
 
+  it('is cancelled at its last step, before it readies its version', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    const id = String(answer.receipt?.id)
+    for (let steps = 0; steps < 10; steps += 1) {
+      const [job] = await world.rows('SELECT phase FROM jobs')
+      if (job?.['phase'] === 'finish') break
+      await world.step()
+    }
+    const before = await world.rows('SELECT phase, cursor FROM jobs')
+
+    const asked = await handlers.cancel_operation({ id }, world.context())
+    await untilDone(world)
+
+    expect([before, asked, await versionState(world)]).toEqual([
+      [{ phase: 'finish', cursor: null }],
+      { outcome: 'cancelling', state: 'running' },
+      'deleted',
+    ])
+  })
+
   it('is no longer cancelled once its version is ready: it ends as it would have', async () => {
     const world = await setUp()
     await library(world)
@@ -864,6 +1529,440 @@ describe('the job of a copy', () => {
       state: 'succeeded',
       progress: { job: 'done', cancelRequestedAt: null },
     })
+  })
+
+  const mirrorFails = async (world: World) =>
+    env.DB.prepare(
+      `CREATE TRIGGER mirror_breaks_${world.key.replaceAll('-', '_')} BEFORE UPDATE ON sites
+        WHEN NEW.id = '${world.key}' BEGIN SELECT RAISE(ABORT, 'D1 is down'); END`,
+    ).run()
+
+  const mirrorMends = async (world: World) =>
+    env.DB.prepare(`DROP TRIGGER mirror_breaks_${world.key.replaceAll('-', '_')}`).run()
+
+  const stepsAtEnd = async (world: World) => {
+    const seen: unknown[] = []
+    let at = NOW
+    let ended = false
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      ended = await world.step(at)
+      const [job] = await world.rows('SELECT attempts, next_run_at AS next, state FROM jobs')
+      seen.push(job)
+      if (typeof job?.['next'] === 'string') at = new Date(job['next'])
+    }
+    return { seen, ended, more: await world.step(at) }
+  }
+
+  const states = async (world: World) => {
+    await world.registry.refresh(env.DB, { force: true })
+    const directory = await env.DB.prepare(
+      `SELECT json_extract(definition, '$.contentVersions.docs.versions."docs@2".state') AS state
+        FROM sites WHERE id = ?1`,
+    )
+      .bind(world.key)
+      .first<string>('state')
+    return {
+      store: await versionState(world),
+      directory,
+      served: world.registry.sites.get(world.key)?.collections.get('docs@2')?.edition?.state,
+    }
+  }
+
+  const mended = async (world: World) => {
+    const owed = await states(world)
+    await mirrorMends(world)
+    const early = await world.step(new Date('2026-12-14T12:02:39.000Z'))
+    const unmended = await states(world)
+    const more = await world.step(new Date('2026-12-14T12:02:40.000Z'))
+    return { owed, early, unmended, more, now: await states(world) }
+  }
+
+  it('ends failed at the fifth throw of its last step, keeping the version it readied, which reads serve once the directory takes it', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    for (let steps = 0; steps < 10; steps += 1) {
+      const [job] = await world.rows('SELECT cursor FROM jobs')
+      if (job?.['cursor'] === 'ready') break
+      await world.step()
+    }
+    await mirrorFails(world)
+
+    const { seen, ended, more } = await stepsAtEnd(world)
+
+    expect(ended).toBe(true)
+    expect(seen).toEqual([
+      { attempts: 1, next: '2026-12-14T12:00:05.000Z', state: 'running' },
+      { attempts: 2, next: '2026-12-14T12:00:15.000Z', state: 'running' },
+      { attempts: 3, next: '2026-12-14T12:00:35.000Z', state: 'running' },
+      { attempts: 4, next: '2026-12-14T12:01:15.000Z', state: 'running' },
+      { attempts: 5, next: '2026-12-14T12:02:35.000Z', state: 'failed' },
+    ])
+    expect(more).toBe(true)
+    expect(await operationOf(world, String(answer.receipt?.id))).toMatchObject({
+      state: 'failed',
+      outcome: 'unavailable',
+      answer: { code: 'unavailable' },
+      progress: { job: 'failed', retries: 5 },
+    })
+    expect(await mended(world)).toEqual({
+      owed: { store: 'ready', directory: 'preparing', served: 'preparing' },
+      early: true,
+      unmended: { store: 'ready', directory: 'preparing', served: 'preparing' },
+      more: false,
+      now: { store: 'ready', directory: 'ready', served: 'ready' },
+    })
+  })
+
+  it('ends cancelled at the fifth throw of its last step once cancelled, and the directory deletes the version once it takes it', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    const id = String(answer.receipt?.id)
+    await world.step()
+    await handlers.cancel_operation({ id }, world.context())
+    await world.step()
+    await mirrorFails(world)
+
+    const { seen, more } = await stepsAtEnd(world)
+
+    expect(seen.at(-1)).toMatchObject({ attempts: 5, state: 'cancelled' })
+    expect(more).toBe(true)
+    expect(await operationOf(world, id)).toMatchObject({
+      state: 'failed',
+      outcome: 'conflict',
+      progress: { job: 'cancelled' },
+    })
+    expect(await mended(world)).toEqual({
+      owed: { store: 'deleted', directory: 'preparing', served: 'preparing' },
+      early: true,
+      unmended: { store: 'deleted', directory: 'preparing', served: 'preparing' },
+      more: false,
+      now: { store: 'deleted', directory: 'deleted', served: 'deleted' },
+    })
+  })
+
+  const unmirrored = async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    for (let steps = 0; steps < 10; steps += 1) {
+      const [job] = await world.rows('SELECT cursor FROM jobs')
+      if (job?.['cursor'] === 'ready') break
+      await world.step()
+    }
+    await mirrorFails(world)
+    await stepsAtEnd(world)
+    return { world, receipt: String(answer.receipt?.id) }
+  }
+
+  const owedRows = (world: World) =>
+    world.rows(
+      'SELECT mirror_attempts AS attempts, mirror_next_at AS next, mirror_error AS error FROM jobs ORDER BY id',
+    )
+
+  it('tries the directory again 10, 20 and 40 s later, arms its alarm for that try, and says on the receipt that it failed from the fifth', async () => {
+    const { world, receipt } = await unmirrored()
+    const [first] = await owedRows(world)
+    const seen: unknown[] = []
+    let at = new Date(String(first?.['next']))
+    for (let attempt = 2; attempt <= 5; attempt += 1) {
+      const deadline = await runInDurableObject(world.stub, (_: SiteStore, state) =>
+        jobStep(state.storage, env.DB, at),
+      )
+      const [row] = await owedRows(world)
+      seen.push([row?.['attempts'], row?.['next'], deadline])
+      at = new Date(String(row?.['next']))
+    }
+
+    expect(first).toEqual({
+      attempts: 1,
+      next: '2026-12-14T12:02:40.000Z',
+      error: expect.stringContaining('D1 is down'),
+    })
+    expect(seen).toEqual([
+      [2, '2026-12-14T12:02:50.000Z', Date.parse('2026-12-14T12:02:50.000Z')],
+      [3, '2026-12-14T12:03:10.000Z', Date.parse('2026-12-14T12:03:10.000Z')],
+      [4, '2026-12-14T12:03:50.000Z', Date.parse('2026-12-14T12:03:50.000Z')],
+      [5, '2026-12-14T12:05:10.000Z', Date.parse('2026-12-14T12:05:10.000Z')],
+    ])
+    expect((await operationOf(world, receipt))?.answer).toMatchObject({
+      code: 'unavailable',
+      message: expect.stringMatching(
+        /^The version is ready, but the directory of sites took it at none of 5 attempts: reads do not serve it yet\. The last attempt failed with: .*D1 is down/,
+      ),
+    })
+  })
+
+  it('takes at most three owed endings to the directory in one step', async () => {
+    const { world } = await unmirrored()
+    const columns = (await world.rows("SELECT name FROM pragma_table_info('jobs')")).map((row) =>
+      String(row['name']),
+    )
+    const [job] = await world.rows('SELECT id FROM jobs')
+    for (const copyId of ['job_copy1', 'job_copy2', 'job_copy3']) {
+      await world.rows(
+        `INSERT INTO jobs (${columns.join(', ')}) SELECT ${columns
+          .map((column) => (column === 'id' ? '?1' : column))
+          .join(', ')} FROM jobs WHERE id = ?2`,
+        copyId,
+        job?.['id'],
+      )
+    }
+    await mirrorMends(world)
+    const owed = async () =>
+      (await world.rows('SELECT count(*) AS n FROM jobs WHERE mirror_next_at IS NOT NULL'))[0]?.[
+        'n'
+      ]
+    const later = new Date('2026-12-14T13:00:00.000Z')
+
+    const before = await owed()
+    await world.step(later)
+    const once = await owed()
+    await world.step(later)
+
+    expect([before, once, await owed()]).toEqual([4, 1, 0])
+  })
+
+  it('leaves a directory that holds a later version of the site as it is', async () => {
+    const { world } = await unmirrored()
+    await mirrorMends(world)
+    const directory = () =>
+      env.DB.prepare(
+        `SELECT version, json_extract(definition, '$.contentVersions.docs.versions."docs@2".state') AS state
+          FROM sites WHERE id = ?1`,
+      )
+        .bind(world.key)
+        .first()
+    await env.DB.prepare('UPDATE sites SET version = version + 5 WHERE id = ?1')
+      .bind(world.key)
+      .run()
+    const ahead = await directory()
+
+    const settled = await world.step(new Date('2026-12-14T13:00:00.000Z'))
+
+    expect([ahead?.['state'], settled, await directory(), await owedRows(world)]).toEqual([
+      'preparing',
+      false,
+      ahead,
+      [{ attempts: 1, next: null, error: null }],
+    ])
+  })
+
+  it('records the change under the former person when the one who ran the copy is no user any more', async () => {
+    const { world } = await unmirrored()
+    await mirrorMends(world)
+    await world.rows("UPDATE operations SET actor_user_id = 'usr_0000000000000000000000GONE'")
+    const [job] = await world.rows('SELECT mirror_version AS version FROM jobs')
+
+    await world.step(new Date('2026-12-14T13:00:00.000Z'))
+    const changes = await env.DB.prepare(
+      `SELECT version, actor_user_id AS actor, actor_meta AS meta,
+          json_extract(before, '$.contentVersions.docs.versions."docs@2".state') AS before,
+          json_extract(after, '$.contentVersions.docs.versions."docs@2".state') AS after
+        FROM site_changes WHERE site_id = ?1 AND version = ?2`,
+    )
+      .bind(world.key, job?.['version'])
+      .all()
+
+    expect(changes.results).toEqual([
+      { version: job?.['version'], actor: null, meta: null, before: 'preparing', after: 'ready' },
+    ])
+  })
+
+  const changesAt = (world: World) =>
+    env.DB.prepare(
+      `SELECT version, created_at AS at,
+          json_extract(before, '$.contentVersions.docs.versions."docs@2".state') AS before,
+          json_extract(after, '$.contentVersions.docs.versions."docs@2".state') AS after,
+          json_type(after, '$.collections.blog.schema.properties.summary') AS summary
+        FROM site_changes WHERE site_id = ?1 ORDER BY version DESC LIMIT 2`,
+    )
+      .bind(world.key)
+      .all()
+
+  it('records how it ended as it ended, at its version, though the structure changed before the directory took it', async () => {
+    const { world } = await unmirrored()
+    await mirrorMends(world)
+    const [owed] = await world.rows('SELECT mirror_version AS version, mirror_at AS at FROM jobs')
+    const { definition, version } = await handlers.get_structure({}, world.context())
+    const blog = definition.collections['blog']
+    if (blog === undefined) throw new Error('no blog')
+    const edited = await handlers.set_collection(
+      {
+        version,
+        name: 'blog',
+        collection: {
+          ...blog,
+          schema: {
+            ...blog.schema,
+            properties: { ...Object(blog.schema['properties']), summary: { type: 'string' } },
+          },
+        },
+        confirm: false,
+      },
+      world.context(),
+    )
+
+    await world.step(new Date('2026-12-14T13:00:00.000Z'))
+    const directory = await env.DB.prepare(
+      `SELECT version, json_extract(definition, '$.contentVersions.docs.versions."docs@2".state') AS state,
+          json_type(definition, '$.collections.blog.schema.properties.summary') AS summary
+        FROM sites WHERE id = ?1`,
+    )
+      .bind(world.key)
+      .first()
+
+    expect([edited.outcome, (await changesAt(world)).results, directory]).toEqual([
+      'updated',
+      [
+        {
+          version: Number(owed?.['version']) + 1,
+          at: NOW.toISOString(),
+          before: 'ready',
+          after: 'ready',
+          summary: 'object',
+        },
+        {
+          version: owed?.['version'],
+          at: owed?.['at'],
+          before: 'preparing',
+          after: 'ready',
+          summary: null,
+        },
+      ],
+      { version: Number(owed?.['version']) + 1, state: 'ready', summary: 'object' },
+    ])
+  })
+
+  it('stays owed, saying so, when the directory holds another change at the version it ended at', async () => {
+    const { world } = await unmirrored()
+    await mirrorMends(world)
+    const [owed] = await world.rows('SELECT mirror_version AS version FROM jobs')
+    await env.DB.prepare(
+      `INSERT INTO site_changes (id, site_id, version, actor_user_id, actor_meta, before, after, created_at, updated_at)
+        VALUES ('sit_01JAB3XQ8ZK4M6N2P5R7S9T0VW', ?1, ?2, NULL, NULL, NULL, '{}', ?3, ?3)`,
+    )
+      .bind(world.key, owed?.['version'], NOW.toISOString())
+      .run()
+
+    await world.step(new Date('2026-12-14T13:00:00.000Z'))
+    const [row] = await world.rows(
+      'SELECT mirror_attempts AS attempts, mirror_next_at IS NOT NULL AS owed, mirror_error AS error FROM jobs',
+    )
+
+    expect(row).toEqual({
+      attempts: 2,
+      owed: 1,
+      error: `Error: The history of ${world.key} holds another change at version ${String(owed?.['version'])}, so the change ${String((await world.rows('SELECT mirror_change AS c FROM jobs'))[0]?.['c'])} is not recorded`,
+    })
+  })
+
+  it('takes the ending it owes once, however often it is tried after the directory took it', async () => {
+    const { world } = await unmirrored()
+    await mirrorMends(world)
+    await world.step(new Date('2026-12-14T13:00:00.000Z'))
+    await world.rows("UPDATE jobs SET mirror_next_at = '2026-12-14T13:00:00.000Z'")
+
+    await world.step(new Date('2026-12-14T13:00:01.000Z'))
+    const [row] = await world.rows('SELECT mirror_next_at AS next, mirror_error AS error FROM jobs')
+
+    expect([row, (await changesAt(world)).results.length]).toEqual([{ next: null, error: null }, 2])
+  })
+
+  it('takes the other endings it owes when one of them cannot be read', async () => {
+    const { world } = await unmirrored()
+    const columns = (await world.rows("SELECT name FROM pragma_table_info('jobs')")).map((row) =>
+      String(row['name']),
+    )
+    const [job] = await world.rows('SELECT id FROM jobs')
+    await world.rows(
+      `INSERT INTO jobs (${columns.join(', ')}) SELECT ${columns
+        .map((column) =>
+          column === 'id'
+            ? "'job_broken'"
+            : column === 'target'
+              ? "'docs@\"'"
+              : column === 'mirror_version'
+                ? 'NULL'
+                : column === 'mirror_next_at'
+                  ? "'2026-12-14T12:00:00.000Z'"
+                  : column,
+        )
+        .join(', ')} FROM jobs WHERE id = ?1`,
+      job?.['id'],
+    )
+    await mirrorMends(world)
+
+    await world.step(new Date('2026-12-14T13:00:00.000Z'))
+    const rows = await world.rows(
+      'SELECT id, mirror_next_at IS NOT NULL AS owed, mirror_error IS NOT NULL AS failed FROM jobs ORDER BY id',
+    )
+
+    expect(rows).toEqual([
+      { id: job?.['id'], owed: 0, failed: 0 },
+      { id: 'job_broken', owed: 1, failed: 1 },
+    ])
+  })
+
+  it('records the change under the former person once the one who ran the copy is anonymized', async () => {
+    const { world } = await unmirrored()
+    await mirrorMends(world)
+    const [ran] = await world.rows('SELECT actor_user_id AS user FROM operations')
+    const user = String(ran?.['user'])
+    const other = newId('usr')
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO users (id, name, role, created_at, updated_at) VALUES (?1, 'Other', 'reviewer', ?2, ?2)",
+      ).bind(other, NOW.toISOString()),
+      env.DB.prepare(
+        "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, 'owner', ?4, ?4)",
+      ).bind(newId('mbr'), world.key, other, NOW.toISOString()),
+    ])
+    const removed = await removeMember(env.DB, { site: world.key, userId: user, owners: true })
+    await env.DB.prepare(
+      `INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, actor_user_id, target_type, target_id, created_at, updated_at)
+        VALUES (?1, ?2, 'member.remove', 'ok', 'user', ?3, 'user', ?4, ?5, ?5)`,
+    )
+      .bind(newId('aud'), world.key, other, user, NOW.toISOString())
+      .run()
+    const anonymized = await anonymizePerson(env, {
+      site: world.key,
+      userId: user,
+      now: NOW.toISOString(),
+    })
+    const [job] = await world.rows('SELECT mirror_version AS version FROM jobs')
+
+    await world.step(new Date('2026-12-14T13:00:00.000Z'))
+    const change = await env.DB.prepare(
+      'SELECT actor_user_id AS actor, actor_meta AS meta FROM site_changes WHERE site_id = ?1 AND version = ?2',
+    )
+      .bind(world.key, job?.['version'])
+      .first()
+
+    expect([removed, anonymized, change]).toEqual([
+      'changed',
+      'gone',
+      { actor: FORMER_PERSON, meta: null },
+    ])
+  })
+
+  it('arms the alarm of its store when woken while the directory has not taken how it ended', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    await world.step()
+    await handlers.cancel_operation({ id: String(answer.receipt?.id) }, world.context())
+    await world.step()
+    await mirrorFails(world)
+    await stepsAtEnd(world)
+    const alarm = () =>
+      runInDurableObject(world.stub, (_: SiteStore, state) => state.storage.getAlarm())
+    const before = await alarm()
+
+    await world.stub.wake(world.key)
+
+    expect([before, typeof (await alarm())]).toEqual([null, 'number'])
   })
 
   it('is cancelled only by who ran it, with the scopes it ran with, or by an owner of the site', async () => {

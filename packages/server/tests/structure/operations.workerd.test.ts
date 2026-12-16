@@ -514,6 +514,20 @@ describe('create_site, delete_site and restore_site', () => {
     expect(await handlers.restore_site({ key }, stranger)).toEqual({ outcome: 'not_found' })
     expect(await handlers.restore_site({ key }, context)).toEqual({ outcome: 'restored' })
     expect(registry.keys.has(key)).toBe(true)
+    expect(
+      (
+        await env.DB.prepare(
+          `SELECT version, after IS NULL AS trashed,
+            before = (SELECT definition FROM sites WHERE id = ?1) AS held
+            FROM site_changes WHERE site_id = ?1 ORDER BY version`,
+        )
+          .bind(key)
+          .all()
+      ).results,
+    ).toEqual([
+      { version: 2, trashed: 1, held: 1 },
+      { version: 3, trashed: 0, held: null },
+    ])
   })
 })
 
@@ -1137,24 +1151,8 @@ describe('the versions of a collection', () => {
       { collection: 'blog', key: '2.x', mode: 'empty' },
       context,
     )
-    const structure = await handlers.get_structure({}, context)
-    const family = structure.definition.contentVersions['blog']
-    const preparing = family?.versions['blog@2']
-    if (family === undefined || preparing === undefined) throw new Error('no blog@2')
-    await handlers.update_site(
-      {
-        version: structure.version,
-        definition: {
-          ...structure.definition,
-          contentVersions: {
-            blog: {
-              ...family,
-              versions: { ...family.versions, 'blog@2': { ...preparing, state: 'preparing' } },
-            },
-          },
-        },
-        confirm: false,
-      },
+    await handlers.delete_content_version(
+      { collection: 'blog', contentVersion: '2.x', redirectTo: '1.x' },
       context,
     )
 
@@ -1168,7 +1166,7 @@ describe('the versions of a collection', () => {
       problems: [
         {
           path: `sites.${key}.contentVersions.blog.aliases.next`,
-          message: 'cannot name "2.x", which is preparing',
+          message: 'cannot name "2.x", which is deleted',
           fix: 'Point it at a ready version.',
         },
       ],

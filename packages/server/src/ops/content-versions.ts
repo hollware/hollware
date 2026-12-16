@@ -1,8 +1,9 @@
 import { canonicalJson, HollwareError, newId, type SiteDefinitionData } from '@hollware/core'
 import type { DefinitionChange } from '../ports.ts'
+import { unmendedProblems } from './candidate.ts'
 import { internalError } from './errors.ts'
 import { applied, recordPending } from './promotion.ts'
-import { change, currentOf, problemsOf } from './structure.ts'
+import { change, currentOf, versionNumber } from './structure.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type Family = SiteDefinitionData['contentVersions'][string]
@@ -98,7 +99,13 @@ export async function recorded(
   const same = (one: DefinitionChange) => (other: DefinitionChange) =>
     canonicalJson(one.path) === canonicalJson(other.path)
   const pending = held.changes.filter((one) => !changes.some(same(one)))
-  const problems = problemsOf(site, applied(current.definition, [...pending, ...changes]))
+  const problems = [
+    ...unmendedProblems(
+      site,
+      applied(current.definition, held.changes),
+      applied(current.definition, [...pending, ...changes]),
+    ),
+  ]
   if (problems.length > 0) return { outcome: 'invalid' as const, problems }
   if ((await recordPending(context, changeset, held, changes)) === 'conflict') {
     throw new HollwareError(
@@ -152,10 +159,11 @@ export const createContentVersion: OperationHandler<'create_content_version'> = 
     visibility !== 'private' || input.mode === 'published',
     'Pass visibility private and mode empty or drafts, or ask someone with schema:admin.',
   )
-  const name = `${input.collection}@${family.next}`
+  const number = await versionNumber(context, current.definition, input.collection, family.next)
+  const name = `${input.collection}@${number}`
   const next = withFamily(current, input.collection, {
     ...family,
-    next: family.next + 1,
+    next: number + 1,
     versions: {
       ...family.versions,
       [name]: {

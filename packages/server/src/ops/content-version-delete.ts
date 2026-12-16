@@ -17,10 +17,11 @@ import {
   versionNamed,
 } from './content-versions.ts'
 import { internalError } from './errors.ts'
+import { preparingHeld } from './preparing.ts'
 import { applied, definitionWrite, mirrored } from './promotion.ts'
 import { restoredEntries } from './releases.ts'
 import { resolvePath } from './resolve.ts'
-import { conflict, problemsOf } from './structure.ts'
+import { conflict } from './structure.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type Family = SiteDefinitionData['contentVersions'][string]
@@ -68,9 +69,9 @@ async function targetFor(
 ) {
   const at = `${input.collection}.versions.${name}.redirectTo`
   if (input.redirectTo.startsWith('/')) {
-    const { compileCandidate, invalidCandidate } = await import('./candidate.ts')
-    const made = compileCandidate(context.site.key, view)
-    if ('problems' in made) throw invalidCandidate('The deletion', made.problems)
+    const { assessCandidate, invalidCandidate } = await import('./candidate.ts')
+    const made = assessCandidate(context.site.key, view)
+    if (made.site === null) throw invalidCandidate('The deletion', made.problems)
     const site = made.site
     const to = await deletionTarget(context, site, name, input.redirectTo)
     if (to !== null) return { to }
@@ -148,6 +149,12 @@ export const deleteContentVersion: OperationHandler<'delete_content_version'> = 
   const changes: DefinitionChange[] = [
     { path: [...path, 'state'], value: canonicalJson('deleted') },
     { path: [...path, 'redirectTo'], value: canonicalJson(input.redirectTo) },
+    ...Object.entries(family.versions)
+      .filter(([, one]) => one.redirectTo === edition.key)
+      .map(([other]) => ({
+        path: ['contentVersions', input.collection, 'versions', other, 'redirectTo'],
+        value: canonicalJson(input.redirectTo),
+      })),
     ...Object.entries(family.aliases)
       .filter(([alias, key]) => alias !== 'stable' && key === edition.key)
       .map(([alias]) => ({
@@ -164,7 +171,8 @@ export const deleteContentVersion: OperationHandler<'delete_content_version'> = 
     )
   }
   goesLive(context, true, IN_A_CHANGESET)
-  const problems = problemsOf(site, applied(stored, changes))
+  const { unmendedProblems } = await import('./candidate.ts')
+  const problems = [...unmendedProblems(site, stored, applied(stored, changes))]
   if (problems.length > 0) return { outcome: 'invalid', problems }
   const made = definitionWrite(
     site,
@@ -175,6 +183,7 @@ export const deleteContentVersion: OperationHandler<'delete_content_version'> = 
   if (made === 'broken') {
     throw internalError(context, `The deletion of ${name} does not compile, past its checks.`)
   }
+  await preparingHeld(context, stored, JSON.parse(made.write.definition))
   const write = { ...made.write, deletions: [{ from: name, to: target.to }] }
   if ((await context.store.writeDefinition(site, write)) === 'conflict') {
     return conflict(held.version, (await context.store.changesetDefinition(site, null)).version)
@@ -238,6 +247,9 @@ export const restoreContentVersion: OperationHandler<'restore_content_version'> 
     ({ before, now }) => before?.collection === name || now?.collection === name,
   )
   if (planned.length === 0 && redirects.length === 0) return { outcome: 'unchanged' }
+  const { layoutsHeld, liveSite } = await import('./rollback-check.ts')
+  const live = liveSite(context, plan.definition.definition)
+  await layoutsHeld(context, planned, live, live)
   const { entries, trees } = restoredEntries(context, planned, context.clock.now().toISOString())
   const written = await context.store.restoreEdition(site, {
     base: plan.base,
@@ -245,6 +257,7 @@ export const restoreContentVersion: OperationHandler<'restore_content_version'> 
     entries,
     redirects,
     trees,
+    basis: { version: plan.definition.version },
   })
   if (written.outcome !== 'restored') return { outcome: written.outcome }
   const events = entries.flatMap(({ event }) => (event === null ? [] : [event.id]))

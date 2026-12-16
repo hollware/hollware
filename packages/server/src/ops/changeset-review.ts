@@ -1,7 +1,7 @@
 import { HollwareError } from '@hollware/core'
 import type { ProductionBase, StoredChangesetReview } from '../ports.ts'
 import { actorOf, personInTheLoop } from './actor.ts'
-import { inCandidate, staleGoverned } from './candidate.ts'
+import { assessCandidate, candidateOf, staleGoverned } from './candidate.ts'
 import { itemsAnswer } from './changeset-items.ts'
 import { generationOf, reviewedOf } from './changesets.ts'
 import { notOpen } from './changeset-open.ts'
@@ -11,17 +11,41 @@ import type { HeldDefinition } from '../ports.ts'
 import { refusalVerdict } from './answers.ts'
 import { brokenBlocks } from './block-types.ts'
 
-export async function unknownLayoutsOf(
+export async function brokenLayoutsOf(
   context: OperationContext,
   changeset: string,
   held: HeldDefinition,
 ) {
-  if (!held.changes.some(({ path: [root] }) => root === 'recipes' || root === 'layouts')) {
-    return null
+  if (held.changes.length === 0) return { blocked: null, warnings: {} }
+  const { layoutDelta, layoutWarningsOf } = await import('./layout-breaks.ts')
+  const live = held.definition === null ? null : JSON.parse(held.definition)
+  const delta = await layoutDelta(
+    context,
+    { before: assessCandidate(context.site.key, live).site, after: context.site },
+    { changeset },
+  )
+  return {
+    blocked:
+      delta.broken === null
+        ? null
+        : {
+            failedEntry: delta.broken.entry,
+            verdict: refusalVerdict('publish', [delta.broken.violation]),
+          },
+    warnings: layoutWarningsOf(context.site, delta),
   }
-  const found = await (await import('./recipes.ts')).unknownLayouts(context, changeset, held)
-  if (found === null) return null
-  return { failedEntry: found.failedEntry, verdict: refusalVerdict('publish', [found.violation]) }
+}
+
+export function inGeneration(
+  context: OperationContext,
+  changeset: string,
+  held: HeldDefinition,
+): OperationContext {
+  const site =
+    held.definition === null && held.changes.length === 0
+      ? context.site
+      : candidateOf(context.site.key, changeset, held)
+  return { ...context, site, definitionVersion: held.version }
 }
 
 export async function brokenBlocksOf(
@@ -47,8 +71,8 @@ async function failingItem(
   return null
 }
 
-export async function requestChangesetReview(context: OperationContext, id: string) {
-  const generation = await generationOf(context, id)
+export async function requestChangesetReview(given: OperationContext, id: string) {
+  const generation = await generationOf(given, id)
   if (generation === null) return { outcome: 'not_found' as const }
   if (generation.changeset.status !== 'open') throw notOpen(id)
   if (generation.items.length === 0 && generation.definition.changes.length === 0) {
@@ -62,6 +86,7 @@ export async function requestChangesetReview(context: OperationContext, id: stri
   if (waiting !== undefined) {
     return { outcome: 'unresolved' as const, failedEntry: waiting.entry.id }
   }
+  const context = inGeneration(given, id, generation.definition)
   const failing = await failingItem(context, id, generation)
   if (failing !== null) return { outcome: 'blocked' as const, ...failing }
   if (staleGoverned(generation.definition)) {
@@ -69,8 +94,8 @@ export async function requestChangesetReview(context: OperationContext, id: stri
   }
   const menuLinks = await brokenMenuLinks(context, id, generation.definition)
   if (menuLinks.length > 0) return { outcome: 'blocked' as const, menuLinks }
-  const layout = await unknownLayoutsOf(context, id, generation.definition)
-  if (layout !== null) return { outcome: 'blocked' as const, ...layout }
+  const layout = await brokenLayoutsOf(context, id, generation.definition)
+  if (layout.blocked !== null) return { outcome: 'blocked' as const, ...layout.blocked }
   const blocks = await brokenBlocksOf(context, id, generation.definition)
   if (blocks !== null) return { outcome: 'blocked' as const, ...blocks }
   const asked = await context.store.requestChangesetReview(context.site.key, {
@@ -90,6 +115,7 @@ export async function requestChangesetReview(context: OperationContext, id: stri
   return {
     outcome: asked.outcome === 'conflict' ? ('conflict' as const) : ('pending_review' as const),
     changesetReview: asked.review,
+    ...layout.warnings,
   }
 }
 
@@ -127,13 +153,14 @@ export async function approveChangesetReview(
   ) {
     return { outcome: 'conflict' as const, changesetReview: review }
   }
-  const failing = await failingItem(
-    await inCandidate(context, review.changeset),
-    review.changeset,
-    generation,
-  )
+  const judged = inGeneration(context, review.changeset, generation.definition)
+  const failing = await failingItem(judged, review.changeset, generation)
   if (failing !== null) {
     return { outcome: 'blocked' as const, changesetReview: review, ...failing }
+  }
+  const layout = await brokenLayoutsOf(judged, review.changeset, generation.definition)
+  if (layout.blocked !== null) {
+    return { outcome: 'blocked' as const, changesetReview: review, ...layout.blocked }
   }
   const decided = await context.store.decideChangesetReview(context.site.key, {
     id: review.id,
@@ -141,6 +168,7 @@ export async function approveChangesetReview(
     userId: actorOf(context).userId,
     note: null,
     base: { generation: review.generation, ...seen.base },
+    basis: { version: generation.definition.version },
   })
   if (decided.outcome === 'not_found') return { outcome: 'not_found' as const }
   if (decided.outcome === 'decided') {

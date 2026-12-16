@@ -254,6 +254,7 @@ export async function runDueActivations(input: {
         job: job.id,
         release: run.release,
         scheduledBy: { kind: job.actor.kind, tokenId: job.actor.tokenId },
+        ...('warnings' in run ? run.warnings : {}),
       },
     })
     log({

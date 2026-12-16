@@ -18,6 +18,7 @@ export interface Problem {
   readonly path: string
   readonly message: string
   readonly fix: string
+  readonly identity?: readonly unknown[]
 }
 
 export const GOVERNED = {
@@ -61,23 +62,94 @@ export function governedProblems(key: string, definition: unknown): Problem[] {
   })
 }
 
+function redirectProblems(key: string, site: ResolvedSite, definition: unknown): Problem[] {
+  return [...site.collections.values()].flatMap((collection) => {
+    const edition = collection.edition
+    if (edition?.state !== 'deleted') return []
+    const raw: unknown = Reflect.get(
+      Object(
+        Reflect.get(Object(Reflect.get(Object(definition), 'contentVersions')), edition.family),
+      ).versions,
+      collection.name,
+    )
+    const redirectTo: unknown = Reflect.get(Object(raw), 'redirectTo')
+    if (typeof redirectTo !== 'string' || redirectTo.startsWith('/')) return []
+    const target = (site.families.get(edition.family)?.versions ?? [])
+      .map((name) => site.collections.get(name)?.edition)
+      .find((one) => one?.key === redirectTo)
+    if (target?.state === 'ready' && target.visibility !== 'private') return []
+    const what =
+      target === undefined || target === null
+        ? 'no version'
+        : target.state === 'ready'
+          ? 'private'
+          : target.state
+    return [
+      {
+        path: `sites.${key}.contentVersions.${edition.family}.versions.${collection.name}.redirectTo`,
+        message: `sends the pages of ${JSON.stringify(edition.key)} to ${JSON.stringify(redirectTo)}, which is ${what}`,
+        fix: 'Keep the version it names ready and seen by readers, or point the deleted version at another one.',
+      },
+    ]
+  })
+}
+
+export interface Assessed {
+  readonly site: ResolvedSite | null
+  readonly problems: readonly Problem[]
+}
+
+export function assessCandidate(key: string, definition: unknown): Assessed {
+  const problems: Problem[] = []
+  let site: ResolvedSite | null = null
+  try {
+    site = compileSites({ [key]: definition }).sites.get(key) ?? null
+    if (site === null) throw new Error(`The site ${key} compiled to no site`)
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error
+    problems.push(...error.problems.map((one) => ({ ...one })))
+  }
+  problems.push(...governedProblems(key, definition))
+  if (site !== null)
+    problems.push(...layoutProblems(site), ...redirectProblems(key, site, definition))
+  return { site, problems }
+}
+
 export function compileCandidate(
   key: string,
   definition: unknown,
 ): { readonly site: ResolvedSite } | { readonly problems: readonly Problem[] } {
-  let site: ResolvedSite | undefined
-  try {
-    site = compileSites({ [key]: definition }).sites.get(key)
-  } catch (error) {
-    if (error instanceof ConfigError) return { problems: error.problems.map((one) => ({ ...one })) }
-    throw error
-  }
-  const problems = governedProblems(key, definition)
-  if (problems.length > 0) return { problems }
-  if (site === undefined) throw new Error(`The site ${key} compiled to no site`)
-  const layouts = layoutProblems(site)
-  if (layouts.length > 0) return { problems: layouts }
+  const { site, problems } = assessCandidate(key, definition)
+  if (problems.length > 0 || site === null) return { problems: problems.map(shown) }
   return { site }
+}
+
+function shown({ path, message, fix }: Problem): Problem {
+  return { path, message, fix }
+}
+
+function identityOf(problem: Problem): string {
+  return JSON.stringify(problem.identity ?? [problem.path, problem.message])
+}
+
+export function addedProblems(
+  before: readonly Problem[],
+  after: readonly Problem[],
+): readonly Problem[] {
+  const held = new Map<string, number>()
+  for (const one of before) held.set(identityOf(one), (held.get(identityOf(one)) ?? 0) + 1)
+  return after.flatMap((one) => {
+    const left = held.get(identityOf(one)) ?? 0
+    if (left === 0) return [shown(one)]
+    held.set(identityOf(one), left - 1)
+    return []
+  })
+}
+
+export function unmendedProblems(key: string, before: unknown, after: unknown): readonly Problem[] {
+  const found = assessCandidate(key, after)
+  if (found.problems.length === 0) return []
+  return addedProblems(assessCandidate(key, before).problems, found.problems)
 }
 
 export function invalidCandidate(what: string, problems: readonly Problem[]): HollwareError {
@@ -91,8 +163,16 @@ export function invalidCandidate(what: string, problems: readonly Problem[]): Ho
 
 export function candidateOf(key: string, changeset: string, held: ChangesetDefinition) {
   const live: unknown = held.definition === null ? null : JSON.parse(held.definition)
-  const made = compileCandidate(key, applied(live, held.changes))
-  if ('problems' in made) throw invalidCandidate(`The ChangeSet ${changeset}`, made.problems)
+  const next = applied(live, held.changes)
+  const made = assessCandidate(key, next)
+  const added =
+    made.problems.length === 0
+      ? []
+      : addedProblems(assessCandidate(key, live).problems, made.problems)
+  if (added.length > 0) throw invalidCandidate(`The ChangeSet ${changeset}`, added)
+  if (made.site === null) {
+    throw invalidCandidate(`The ChangeSet ${changeset}`, made.problems.map(shown))
+  }
   return made.site
 }
 

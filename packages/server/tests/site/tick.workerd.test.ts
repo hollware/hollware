@@ -245,6 +245,30 @@ const CASES: readonly {
     due: {},
   },
   {
+    name: 'a copy that ended owing the directory a try due now',
+    change: async (seeded) => {
+      await copy(seeded, '2026-12-10T11:00:00.000Z', 'failed')
+      await run(
+        'UPDATE jobs SET mirror_next_at = ?2 WHERE site_id = ?1',
+        seeded.site,
+        '2026-12-10T12:00:00.000Z',
+      )
+    },
+    due: { copies: true },
+  },
+  {
+    name: 'a copy that ended owing the directory a try due a millisecond later',
+    change: async (seeded) => {
+      await copy(seeded, '2026-12-10T11:00:00.000Z', 'failed')
+      await run(
+        'UPDATE jobs SET mirror_next_at = ?2 WHERE site_id = ?1',
+        seeded.site,
+        '2026-12-10T12:00:00.001Z',
+      )
+    },
+    due: {},
+  },
+  {
     name: 'an activation due now',
     change: (seeded) => job(seeded, '2026-12-10T12:00:00.000Z', 'scheduled'),
     due: { activations: true },

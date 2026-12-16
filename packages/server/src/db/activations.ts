@@ -21,6 +21,7 @@ import {
 } from './site-schema.ts'
 import { publicationRow } from './statements.ts'
 import {
+  basisGuards,
   guardOf,
   insertEventWhere,
   moveStatements,
@@ -206,6 +207,7 @@ export async function activateChangeset(
       sql`not exists (select 1 from ${changesets} where ${and(open, eq(changesets.generation, write.generation))})`,
     ),
     guardOf(db, site, sql`${sites.activationSeq} <> ${write.baseSeq}`),
+    ...basisGuards(db, site, [write.basis]),
     guardOf(db, site, lastApproval(site, write)),
     ...(write.job === undefined ? [] : jobStatements(db, site, write.job, write.releaseId, now)),
     db

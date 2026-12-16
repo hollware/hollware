@@ -271,56 +271,109 @@ export function boundFields(recipe: StoredRecipe): string[] {
   ]
 }
 
-/** What the layouts of a site name that it lacks: a collection, a field of it, or a recipe. */
+export type LayoutProblemIdentity = readonly [
+  rule: 'collection' | 'field' | 'binds' | 'recipe',
+  collection: string,
+  recipe: string | null,
+  field: string | null,
+]
+
+export interface LayoutProblem {
+  readonly path: string
+  readonly message: string
+  readonly fix: string
+  readonly identity: LayoutProblemIdentity
+}
+
+function layoutIdentity(...identity: LayoutProblemIdentity): LayoutProblemIdentity {
+  return identity
+}
+
+/** What the layouts of a site name that it lacks: a collection, or a field or recipe of one it reaches. */
 export function layoutProblems(site: {
   readonly key: string
-  readonly collections: ReadonlyMap<string, { readonly fields: Readonly<Record<string, unknown>> }>
+  readonly collections: ReadonlyMap<
+    string,
+    {
+      readonly fields: Readonly<Record<string, unknown>>
+      readonly edition?: {
+        readonly family: string
+        readonly key: string
+        readonly state: string
+        readonly visibility?: string
+      } | null
+    }
+  >
   readonly recipes: Readonly<Record<string, unknown>>
   readonly layouts: Readonly<Record<string, unknown>>
-}): { readonly path: string; readonly message: string; readonly fix: string }[] {
+}): LayoutProblem[] {
   const fix = 'Change it with set_layout in a ChangeSet.'
-  return Object.entries(site.layouts).flatMap(([collection, raw]) => {
-    const at = `sites.${site.key}.layouts.${collection}`
-    const layout = storedLayout.safeParse(raw)
-    if (!layout.success) return []
-    const fields = site.collections.get(collection)?.fields
-    if (fields === undefined) {
-      return [
-        {
-          path: at,
-          message: `names ${JSON.stringify(collection)}, which is no collection of the site`,
-          fix,
-        },
-      ]
-    }
-    const problems: { path: string; message: string; fix: string }[] = []
+  const unknown = Object.entries(site.layouts).flatMap(([collection, raw]) =>
+    storedLayout.safeParse(raw).success && !site.collections.has(collection)
+      ? [
+          {
+            path: `sites.${site.key}.layouts.${collection}`,
+            message: `names ${JSON.stringify(collection)}, which is no collection of the site`,
+            fix,
+            identity: layoutIdentity('collection', collection, null, null),
+          },
+        ]
+      : [],
+  )
+  const reached = [...site.collections].flatMap(([name, { fields, edition }]) => {
+    const owner =
+      Object.hasOwn(site.layouts, name) || edition === undefined || edition === null
+        ? name
+        : edition.family
+    const layout = storedLayout.safeParse(site.layouts[owner])
+    const hidden =
+      edition !== undefined &&
+      edition !== null &&
+      (edition.state !== 'ready' || edition.visibility === 'private')
+    if (!layout.success || hidden) return []
+    const at = `sites.${site.key}.layouts.${owner}`
+    const of =
+      owner === name || edition === undefined || edition === null
+        ? 'the collection'
+        : `the version ${JSON.stringify(edition.key)} of the collection`
+    const problems: LayoutProblem[] = []
     if (layout.data.field !== null && !Object.hasOwn(fields, layout.data.field)) {
       problems.push({
         path: `${at}.field`,
-        message: `is ${JSON.stringify(layout.data.field)}, which is no field of the collection`,
+        message: `is ${JSON.stringify(layout.data.field)}, which is no field of ${of}`,
         fix,
+        identity: layoutIdentity('field', name, null, layout.data.field),
       })
     }
     const named = layout.data.default
     if (named === null) return problems
     const recipe = storedRecipe.safeParse(site.recipes[named])
-    if (!recipe.success) {
-      problems.push({
-        path: `${at}.default`,
-        message: `is ${JSON.stringify(named)}, which is no recipe of the site`,
-        fix: 'Set the recipe with set_recipe first, or name another.',
-      })
-      return problems
-    }
+    if (!recipe.success) return problems
     for (const field of boundFields(recipe.data)) {
       if (!Object.hasOwn(fields, field)) {
         problems.push({
           path: `${at}.default`,
-          message: `is ${JSON.stringify(named)}, which binds ${JSON.stringify(field)}, no field of the collection`,
+          message: `is ${JSON.stringify(named)}, which binds ${JSON.stringify(field)}, no field of ${of}`,
           fix: 'Bind fields the collection has, or name another recipe.',
+          identity: layoutIdentity('binds', name, named, field),
         })
       }
     }
     return problems
   })
+  const missing = Object.entries(site.layouts).flatMap(([collection, raw]) => {
+    const layout = storedLayout.safeParse(raw)
+    if (!layout.success || !site.collections.has(collection)) return []
+    const named = layout.data.default
+    if (named === null || storedRecipe.safeParse(site.recipes[named]).success) return []
+    return [
+      {
+        path: `sites.${site.key}.layouts.${collection}.default`,
+        message: `is ${JSON.stringify(named)}, which is no recipe of the site`,
+        fix: 'Set the recipe with set_recipe first, or name another.',
+        identity: layoutIdentity('recipe', collection, named, null),
+      },
+    ]
+  })
+  return [...unknown, ...reached, ...missing]
 }

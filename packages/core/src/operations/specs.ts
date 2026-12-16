@@ -651,6 +651,29 @@ export const listReviews = defineOperation({
   outcomes: { ok: { isError: false } },
 })
 
+const layoutWarnings = z
+  .array(
+    z.object({
+      entry: entryId,
+      collection: z.string(),
+      contentVersion: servedVersion,
+      recipe: z.string(),
+      field: z
+        .string()
+        .nullable()
+        .describe('The field the recipe binds that the collection lacks; null: no such recipe.'),
+    }),
+  )
+  .max(20)
+  .describe(
+    'Entries the site already published whose layout field names a recipe their collection cannot lay out: the change leaves them as they were, and readers get the default recipe of the collection, or no layout. Name another recipe in each.',
+  )
+
+const layoutWarningsTruncated = z
+  .literal(true)
+  .optional()
+  .describe('With layoutWarnings: more than the 20 listed.')
+
 const menuLinks = z
   .array(z.object({ menu: menuName, item: menuItemId, entry: entryId }))
   .describe(
@@ -789,6 +812,8 @@ export const requestReview = defineOperation({
         'The entry that kept the review from being asked: blocked, stale, missing, not published, in another pending review, with a warning to acknowledge, or with a port that waits (unresolved).',
       ),
     menuLinks: menuLinks.optional(),
+    layoutWarnings: layoutWarnings.optional(),
+    layoutWarningsTruncated,
   }),
   scopes: ['entries:write'],
   effect: 'write',
@@ -1120,6 +1145,8 @@ const structureChange = z.object({
   currentVersion: z.number().int().optional().describe('With conflict: the version to read again.'),
   message: z.string().optional().describe('With conflict: what happened.'),
   fix: z.string().optional().describe('With conflict: what to do next.'),
+  layoutWarnings: layoutWarnings.optional(),
+  layoutWarningsTruncated,
 })
 
 const STRUCTURE_OUTCOMES = {
@@ -2353,6 +2380,8 @@ export const activateChangeset = defineOperation({
       ),
     verdict: verdict.optional().describe('With blocked: the verdict of its contracts.'),
     menuLinks: menuLinks.optional(),
+    layoutWarnings: layoutWarnings.optional(),
+    layoutWarningsTruncated,
   }),
   scopes: ['content:publish'],
   effect: 'write',
@@ -3246,11 +3275,14 @@ export const setLayout = defineOperation({
   name: 'set_layout',
   title: 'Set the layout of a collection',
   description:
-    'Sets which recipe lays out the entries of a collection, in an open ChangeSet, to go live with it: default, the recipe of an entry that names none, and field, the frontmatter field whose value names another recipe; null for none, and both null takes the layout away. describe_site gives the revision; 0 when the collection has none. Answers recorded with the revision, unchanged, invalid with the problems, or conflict when the layout moved since revision.',
+    'Sets which recipe lays out the entries of a collection, every version of it when it has versions, in an open ChangeSet, to go live with it: default, the recipe of an entry that names none, and field, the frontmatter field whose value names another recipe; null for none, and both null takes the layout away. describe_site gives the revision; 0 when the collection has none. Answers recorded with the revision, unchanged, invalid with the problems, or conflict when the layout moved since revision.',
   input: z.strictObject({
     idempotencyKey,
     changeset: changesetId,
-    collection: z.string().min(1).describe('The collection, as describe_site names it.'),
+    collection: z
+      .string()
+      .min(1)
+      .describe('The collection, as describe_site names it; no contentVersion.'),
     revision: z
       .number()
       .int()
