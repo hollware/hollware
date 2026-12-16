@@ -239,6 +239,13 @@ export async function unmatchedPages(
     order by "o"."locale", "o"."slug_path"`)
 }
 
+export async function versionsHeld(db: Db, site: string, family: string): Promise<number> {
+  const [row] = await db.all<{ held: number | null }>(sql`
+    select max(cast(substr("collection", ${family.length + 2}) as integer)) as "held" from "entries"
+      where "site_id" = ${site} and "collection" glob ${`${family}@[0-9]*`}`)
+  return row?.held ?? 1
+}
+
 export async function writeDefinition(
   db: Db,
   clock: Clock,

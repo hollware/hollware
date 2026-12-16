@@ -3,7 +3,7 @@ import type { DefinitionChange } from '../ports.ts'
 import { unmendedProblems } from './candidate.ts'
 import { internalError } from './errors.ts'
 import { applied, recordPending } from './promotion.ts'
-import { change, currentOf } from './structure.ts'
+import { change, currentOf, versionNumber } from './structure.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type Family = SiteDefinitionData['contentVersions'][string]
@@ -159,10 +159,11 @@ export const createContentVersion: OperationHandler<'create_content_version'> = 
     visibility !== 'private' || input.mode === 'published',
     'Pass visibility private and mode empty or drafts, or ask someone with schema:admin.',
   )
-  const name = `${input.collection}@${family.next}`
+  const number = await versionNumber(context, current.definition, input.collection, family.next)
+  const name = `${input.collection}@${number}`
   const next = withFamily(current, input.collection, {
     ...family,
-    next: family.next + 1,
+    next: number + 1,
     versions: {
       ...family.versions,
       [name]: {

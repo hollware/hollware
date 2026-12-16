@@ -528,6 +528,7 @@ export const UNTOUCHED: ContentStore = {
   recordDefinitionChanges: () => touched('recordDefinitionChanges'),
   writeDefinition: () => touched('writeDefinition'),
   unmatchedPages: () => touched('unmatchedPages'),
+  versionsHeld: () => touched('versionsHeld'),
   compareEditions: () => touched('compareEditions'),
   createEntryIn: () => touched('createEntryIn'),
   reviseIn: () => touched('reviseIn'),

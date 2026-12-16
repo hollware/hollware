@@ -308,6 +308,22 @@ export const setCollection: OperationHandler<'set_collection'> = async (input, c
 
 const SLUG = /:slug(?![A-Za-z0-9_])/
 
+export async function versionNumber(
+  context: OperationContext,
+  definition: SiteDefinitionData,
+  family: string,
+  given: number,
+): Promise<number> {
+  const named = [
+    ...Object.keys(definition.collections),
+    ...Object.keys(definition.contentVersions[family]?.versions ?? {}),
+  ].flatMap((name) =>
+    name.startsWith(`${family}@`) ? [Number(name.slice(family.length + 1)) + 1] : [],
+  )
+  const held = await context.store.versionsHeld(context.site.key, family)
+  return Math.max(given, held + 1, ...named.filter(Number.isInteger))
+}
+
 export const enableContentVersions: OperationHandler<'enable_content_versions'> = async (
   input,
   context,
@@ -349,7 +365,7 @@ export const enableContentVersions: OperationHandler<'enable_content_versions'> 
       ...current.definition.contentVersions,
       [name]: {
         urlStrategy: input.urlStrategy,
-        next: 2,
+        next: await versionNumber(context, current.definition, name, 2),
         aliases: { stable: input.key },
         versions: {
           [name]: {

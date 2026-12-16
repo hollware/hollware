@@ -1804,6 +1804,8 @@ export interface ContentStore {
   writeDefinition(site: string, write: DefinitionWrite): Promise<'written' | 'conflict'>
   /** Published pages of `from` that `to` publishes neither with their pageKey nor at their path. */
   unmatchedPages(site: string, from: string, to: string): Promise<readonly UnmatchedPage[]>
+  /** The highest number of a version of `family` the entries hold, those in the trash too: 1 for none. */
+  versionsHeld(site: string, family: string): Promise<number>
   /** The pages of two collections joined by pageKey and locale, by pageKey: one side, changed or identical. */
   compareEditions(site: string, query: EditionComparisonQuery): Promise<EditionComparison>
   /**

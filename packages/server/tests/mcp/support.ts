@@ -135,6 +135,7 @@ export const STORE: ContentStore = {
   recordDefinitionChanges: unused,
   writeDefinition: unused,
   unmatchedPages: unused,
+  versionsHeld: unused,
   compareEditions: unused,
   createEntryIn: unused,
   reviseIn: unused,

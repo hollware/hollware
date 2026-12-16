@@ -171,12 +171,18 @@ async function library(world: World) {
   return { guide }
 }
 
-async function copy(world: World, mode: 'published' | 'drafts', key = '2.x', from = '1.x') {
+async function copy(
+  world: World,
+  mode: 'published' | 'drafts' | 'empty',
+  key = '2.x',
+  from = '1.x',
+  collection = 'docs',
+) {
   if (CREATE === undefined) throw new Error('no create_content_version')
   const answer: unknown = await invoke(
     handlers,
     CREATE,
-    CREATE.input.parse({ collection: 'docs', key, from, mode }),
+    CREATE.input.parse({ collection, key, from, mode }),
     world.context(),
   )
   return CREATE.output.parse(answer)
@@ -907,6 +913,76 @@ it('records each structure write at the version it committed, though their mirro
     ],
     [{ job: 'done', receipt: 'succeeded', owed: null }],
   ])
+})
+
+it('never names a new version as one whose entries the store still holds', async () => {
+  const world = await setUp()
+  await published(world, 'guide', page('Guide'))
+  await handlers.update_content_version(
+    { collection: 'docs', contentVersion: '1.x', visibility: 'private' },
+    world.context(),
+  )
+  const saved = await handlers.get_structure({}, world.context())
+  const answer = await copy(world, 'published')
+  await world.step()
+  await handlers.cancel_operation({ id: String(answer.receipt?.id) }, world.context())
+  await untilDone(world)
+  const now = await handlers.get_structure({}, world.context())
+  await handlers.update_site(
+    { version: now.version, definition: saved.definition, confirm: true },
+    world.context(),
+  )
+
+  const empty = await copy(world, 'empty', '3.x')
+  const after = await handlers.get_structure({}, world.context())
+
+  expect([
+    empty.outcome,
+    Object.entries(after.definition.contentVersions['docs']?.versions ?? {}).map(
+      ([name, edition]) => [name, edition.key],
+    ),
+    after.definition.contentVersions['docs']?.next,
+  ]).toEqual([
+    'updated',
+    [
+      ['docs', '1.x'],
+      ['docs@3', '3.x'],
+    ],
+    4,
+  ])
+})
+
+it('numbers the versions it enables again past the ones the store still holds', async () => {
+  const world = await setUp()
+  const saved = await handlers.get_structure({}, world.context())
+  await handlers.enable_content_versions(
+    { collection: 'blog', key: '1.x', urlStrategy: 'clean' },
+    world.context(),
+  )
+  await handlers.create_draft(
+    createDraft.input.parse({
+      collection: 'blog',
+      locale: 'en',
+      slug: 'hello',
+      markdown: '---\ntitle: Hello\n---\n\nHello.\n',
+    }),
+    world.context(),
+  )
+  await copy(world, 'drafts', '2.x', '1.x', 'blog')
+  await untilDone(world)
+  const now = await handlers.get_structure({}, world.context())
+  const restored = await handlers.update_site(
+    { version: now.version, definition: saved.definition, confirm: true },
+    world.context(),
+  )
+
+  await handlers.enable_content_versions(
+    { collection: 'blog', key: '1.x', urlStrategy: 'clean' },
+    world.context(),
+  )
+  const after = await handlers.get_structure({}, world.context())
+
+  expect([restored.outcome, after.definition.contentVersions['blog']?.next]).toEqual(['updated', 3])
 })
 
 it('starts no copy for a creation that lost the race for the structure', async () => {
