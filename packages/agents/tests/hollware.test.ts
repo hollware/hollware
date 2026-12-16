@@ -114,7 +114,7 @@ describe('a scope challenge over HTTP', () => {
         Response.json(
           {
             error: 'insufficient_scope',
-            error_description: 'content_stats requires: stats:read',
+            error_description: 'content_stats requires: content:read',
           },
           { status: 403 },
         ),
@@ -127,7 +127,7 @@ describe('a scope challenge over HTTP', () => {
 
     expect(refused).toEqual([
       'insufficient_scope',
-      'Hollware refused content_stats (insufficient_scope): content_stats requires: stats:read',
+      'Hollware refused content_stats (insufficient_scope): content_stats requires: content:read',
     ])
   })
 })

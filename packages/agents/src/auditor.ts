@@ -1,5 +1,5 @@
 import { outOfReach, type Hollware, type ToolOutput } from './hollware.ts'
-import { readableEntriesOf } from './listing.ts'
+import { MAX_LISTED, readableEntriesOf } from './listing.ts'
 import { mapMemory, type Memory } from './memory.ts'
 import { list, number, record, text, type Json } from './read.ts'
 
@@ -68,7 +68,7 @@ export function reportOf(
   lines.push('## Read a lot, updated long ago', '')
   lines.push(
     ...(!coverage.statistics
-      ? ['Not checked: the site has connected no statistics, or this credential cannot read them.']
+      ? ['Not checked: the statistics of the site are unavailable.']
       : stale.length === 0
         ? ['Nothing.']
         : stale.map((finding) => `- ${finding.where}: ${finding.what}`)),
@@ -78,9 +78,12 @@ export function reportOf(
   lines.push(
     ...(failing.length === 0
       ? [
-          coverage.unread.length === 0 && coverage.checked.every((one) => one.read === one.listed)
-            ? 'Nothing.'
-            : 'Nothing in what this audit read.',
+          coverage.checked.length === 0
+            ? 'Not checked.'
+            : coverage.unread.length === 0 &&
+                coverage.checked.every((one) => one.read === one.listed && one.listed < MAX_LISTED)
+              ? 'Nothing.'
+              : 'Nothing in what this audit read.',
         ]
       : failing.map((finding) => `- ${finding.where}: ${finding.what}`)),
     '',
@@ -88,7 +91,7 @@ export function reportOf(
   if (coverage.checked.length > 0 || coverage.unread.length > 0) {
     lines.push('## What this audit read', '')
     lines.push(
-      `Checked: ${coverage.checked.length === 0 ? 'no collection' : coverage.checked.map((one) => `${one.collection} (${one.read} of the ${one.listed} entries listed)`).join(', ')}.`,
+      `Checked: ${coverage.checked.length === 0 ? 'no collection' : coverage.checked.map((one) => `${one.collection} (${one.read} of the ${one.listed} entries listed${one.listed < MAX_LISTED ? '' : ', the most it lists'})`).join(', ')}.`,
     )
     if (coverage.unread.length > 0) {
       lines.push(`Not checked, as this credential cannot read them: ${coverage.unread.join(', ')}.`)
@@ -260,14 +263,16 @@ export async function writeReport(
   const slug = `audit-${options.day}`
   const where = { collection: options.report.collection, locale: options.report.locale, slug }
   const existing = record((await deps.hollware.call('get_entry', where))['entry'])
-  if (text(existing['id']) === null) {
-    await deps.hollware.call('create_draft', { ...where, markdown: report })
-  } else {
-    await deps.hollware.call('update_draft', {
-      id: existing['id'],
-      version: existing['version'],
-      markdown: report,
-    })
+  const { outcome } =
+    text(existing['id']) === null
+      ? await deps.hollware.call('create_draft', { ...where, markdown: report })
+      : await deps.hollware.call('update_draft', {
+          id: existing['id'],
+          version: existing['version'],
+          markdown: report,
+        })
+  if (outcome !== 'saved' && outcome !== 'unchanged') {
+    throw new Error(`The report ${slug} was not saved: ${String(outcome)}`)
   }
   await deps.webhook?.(report)
   return { findings: findings.length }

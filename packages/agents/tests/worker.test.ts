@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
 
 import { credentialOf } from '../src/memory.ts'
+import { record } from '../src/read.ts'
 import {
   auditDue,
   createHollwareAgents,
@@ -138,6 +139,60 @@ describe('createHollwareAgents', () => {
       await toolsWith(),
       await toolsWith(),
     ]).toEqual([['describe_site'], report, report, ['describe_site']])
+  })
+
+  it('posts a report only once its draft is saved, and never writes it again for a webhook that failed', async () => {
+    const hollware = fakeHollware()
+    const posted = vi.fn(async () => new Response('down', { status: 503 }))
+    vi.stubGlobal('fetch', posted)
+    const logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const env: AgentsEnv = {
+      HOLLWARE: hollware,
+      HOLLWARE_PUBLIC_URL: 'https://cms.example.com',
+      HOLLWARE_AGENT_TOKEN: 'hw_pat_agents',
+      AGENTS_KV: fakeKv(),
+      AGENTS_WEBHOOK_URL: 'https://hooks.example.com/audit',
+    }
+    const agents = createHollwareAgents({
+      model: async () => '',
+      auditor: { collection: 'reports', locale: 'en' },
+      clock: () => new Date('2026-10-15T10:20:00Z'),
+    })
+    const runWith = async (entry: object, created: string, updated: string, over = env) => {
+      hollware.outputs['get_entry'] = entry
+      hollware.outputs['create_draft'] = { outcome: created }
+      hollware.outputs['update_draft'] = { outcome: updated }
+      const before = [hollware.calls.length, posted.mock.calls.length]
+      logged.mockClear()
+      await agents.run(over)
+      return [
+        hollware.calls
+          .slice(before[0])
+          .map((call) => call.tool)
+          .filter((tool) => tool.endsWith('_draft')),
+        posted.mock.calls.length - (before[1] ?? 0),
+        logged.mock.calls.flatMap(([line]) => record(JSON.parse(String(line)))['failed'] ?? []),
+      ]
+    }
+    const held = { entry: { id: 'ent_1', version: 1 } }
+
+    const runs = [
+      await runWith({}, 'in_trash', 'saved'),
+      await runWith(held, 'saved', 'conflict'),
+      await runWith({}, 'saved', 'conflict'),
+      await runWith(held, 'saved', 'saved'),
+      await runWith({}, 'saved', 'saved', { ...env, AGENTS_KV: fakeKv(), AGENTS_WEBHOOK_URL: '' }),
+    ]
+    logged.mockRestore()
+    vi.unstubAllGlobals()
+
+    expect(runs).toEqual([
+      [['create_draft'], 0, ['The report audit-2026-10-15 was not saved: in_trash']],
+      [['update_draft'], 0, ['The report audit-2026-10-15 was not saved: conflict']],
+      [['create_draft'], 1, ['The webhook answered 503']],
+      [[], 0, []],
+      [['create_draft'], 0, []],
+    ])
   })
 
   it('logs a run that reached the limit of the day as stopped, and any other as failed', async () => {

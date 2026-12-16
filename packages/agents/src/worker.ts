@@ -181,22 +181,21 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
     const day = now.toISOString().slice(0, 10)
     if (!auditDue(await memory.get(lastAudit), day, auditor.everyDays ?? 7)) return
     const url = env.AGENTS_WEBHOOK_URL
-    const done = await run('report', () =>
+    await run('report', () =>
       writeReport(
         {
           hollware,
           memory,
-          webhook:
-            url === undefined || url === ''
-              ? undefined
-              : async (report) => {
-                  const response = await fetch(url, {
-                    method: 'POST',
-                    headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify({ text: report }),
-                  })
-                  if (!response.ok) throw new Error(`The webhook answered ${response.status}`)
-                },
+          webhook: async (report) => {
+            await memory.put(lastAudit, day)
+            if (url === undefined || url === '') return
+            const response = await fetch(url, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ text: report }),
+            })
+            if (!response.ok) throw new Error(`The webhook answered ${response.status}`)
+          },
         },
         {
           report: auditor,
@@ -205,7 +204,6 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
         },
       ),
     )
-    if (done) await memory.put(lastAudit, day)
   }
 
   const handle = async (event: HollwareEvent, grant: AgentGrant, env: AgentsEnv): Promise<void> => {
