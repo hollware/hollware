@@ -13,6 +13,7 @@ const handlers: Handlers = {
   port_change: notYet,
   get_release: notYet,
   get_operation: notYet,
+  cancel_operation: notYet,
   list_operations: notYet,
   list_grants: notYet,
   revoke_grant: notYet,

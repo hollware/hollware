@@ -75,6 +75,7 @@ describe('MCP hints', () => {
       set_layout: 'changes',
       get_entry: 'read-only',
       get_operation: 'read-only',
+      cancel_operation: 'destructive',
       get_review: 'read-only',
       get_revision: 'read-only',
       get_structure: 'read-only',

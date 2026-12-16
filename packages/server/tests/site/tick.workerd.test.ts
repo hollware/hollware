@@ -161,9 +161,10 @@ const operation = (seeded: SeededSite, created: string) =>
 
 const copy = (seeded: SeededSite, updated: string, state: string) =>
   run(
-    `INSERT INTO content_version_jobs (id, site_id, operation_id, source, target, mode, phase,
-      copied, failure, state, created_at, updated_at)
-      VALUES (?1, ?2, NULL, 'blog', 'blog@2', 'published', 'entries', 0, ?3, ?4, ?5, ?5)`,
+    `INSERT INTO jobs (id, site_id, kind, operation_id, source, target, mode, phase,
+      done, failure, state, created_at, updated_at)
+      VALUES (?1, ?2, 'content_version_copy', NULL, 'blog', 'blog@2', 'published', 'entries', 0,
+        ?3, ?4, ?5, ?5)`,
     newId('cvj'),
     seeded.site,
     state === 'failed' ? 'changed' : null,

@@ -622,4 +622,13 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     "CREATE TRIGGER `changeset_evidence_no_replace`\nBEFORE INSERT ON `changeset_evidence`\nWHEN EXISTS (SELECT 1 FROM `changeset_evidence` WHERE `id` = NEW.`id`)\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: evidence with this id already exists');\nEND",
     "CREATE TRIGGER `changeset_evidence_no_delete`\nBEFORE DELETE ON `changeset_evidence`\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: evidence is never deleted');\nEND",
   ],
+  [
+    'CREATE TABLE `jobs` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`kind` text NOT NULL,\n\t`operation_id` text,\n\t`source` text,\n\t`target` text NOT NULL,\n\t`mode` text NOT NULL,\n\t`phase` text NOT NULL,\n\t`cursor` text,\n\t`done` integer DEFAULT 0 NOT NULL,\n\t`total` integer,\n\t`attempts` integer DEFAULT 0 NOT NULL,\n\t`next_run_at` text,\n\t`last_error` text,\n\t`cancel_requested_at` text,\n\t`failure` text,\n\t`state` text NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "jobs_kind" CHECK("jobs"."kind" IN (\'content_version_copy\')),\n\tCONSTRAINT "jobs_mode" CHECK("jobs"."mode" IN (\'empty\', \'published\', \'drafts\')),\n\tCONSTRAINT "jobs_phase" CHECK("jobs"."phase" IN (\'ids\', \'entries\', \'redirects\', \'links\', \'finish\')),\n\tCONSTRAINT "jobs_state" CHECK("jobs"."state" IN (\'running\', \'done\', \'failed\', \'cancelled\')),\n\tCONSTRAINT "jobs_failed" CHECK(("jobs"."state" = \'failed\') = ("jobs"."failure" IS NOT NULL)),\n\tCONSTRAINT "jobs_counts" CHECK("jobs"."done" >= 0 AND "jobs"."attempts" >= 0)\n)',
+    "INSERT INTO `jobs` (`id`, `site_id`, `kind`, `operation_id`, `source`, `target`, `mode`, `phase`, `cursor`, `done`, `total`, `failure`, `state`, `created_at`, `updated_at`) SELECT `id`, `site_id`, 'content_version_copy', `operation_id`, `source`, `target`, `mode`, `phase`, `cursor`, `copied`, `total`, `failure`, `state`, `created_at`, `updated_at` FROM `content_version_jobs`",
+    'DROP TABLE `content_version_jobs`',
+    'CREATE UNIQUE INDEX `jobs_running` ON `jobs` (`site_id`,`kind`,`target`) WHERE "jobs"."state" = \'running\'',
+    'CREATE INDEX `jobs_due` ON `jobs` (`site_id`,`state`,`updated_at`)',
+    'CREATE INDEX `jobs_operation` ON `jobs` (`site_id`,`operation_id`)',
+    'CREATE UNIQUE INDEX `jobs_id_site` ON `jobs` (`id`,`site_id`)',
+  ],
 ]

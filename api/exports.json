@@ -470,6 +470,7 @@
       "boundFields": "value",
       "buildMenuTree": "value",
       "canSignPreviews": "value",
+      "cancelOperation": "value",
       "canonicalJson": "value",
       "catalogRule": "value",
       "checkSvg": "value",

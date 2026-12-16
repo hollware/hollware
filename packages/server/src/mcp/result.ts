@@ -69,6 +69,8 @@ const OUTPUT_TOO_LARGE_FIX = {
   get_release: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   get_operation:
     'What the operation answered does not fit in one answer: read what it changed with the read operations instead.',
+  cancel_operation:
+    'The answer of the cancellation does not fit in one answer: read the operation with get_operation instead.',
   list_operations: 'Ask for less: pass a smaller limit, and the nextCursor of a page for the next.',
   list_grants:
     'Ask for the active grants only, with state active, or revoke the grants no one uses.',

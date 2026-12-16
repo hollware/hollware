@@ -17,6 +17,7 @@ import {
 
 const WRITER_TOOLS = [
   'abandon_changeset',
+  'cancel_operation',
   'comment_review',
   'compare_content_versions',
   'compare_translation',
@@ -113,6 +114,7 @@ const TOOLS = [
   { name: 'abandon_changeset', title: 'Abandon a ChangeSet', annotations: CHANGE },
   { name: 'activate_changeset', title: 'Activate a ChangeSet', annotations: CHANGE },
   { name: 'approve_review', title: 'Approve a review', annotations: CHANGE },
+  { name: 'cancel_operation', title: 'Cancel an operation', annotations: DESTROY },
   { name: 'comment_review', title: 'Comment on a review', annotations: CHANGE },
   {
     name: 'compare_content_versions',
@@ -297,6 +299,7 @@ const OUTCOMES: Record<string, string[]> = {
   describe_site: ['ok'],
   get_entry: ['ok', 'not_found'],
   get_operation: ['ok', 'not_found'],
+  cancel_operation: ['cancelling', 'finished', 'not_cancellable', 'not_found'],
   get_review: ['ok', 'not_found'],
   get_structure: ['ok'],
   get_translations: ['ok', 'not_found'],
@@ -539,7 +542,7 @@ describe('tools/list', () => {
       const refused = await callRaw(endpoint, era, 'unpublish', INPUTS.unpublish, { call: writer })
 
       expect(own.map((tool) => tool.name)).toEqual(WRITER_TOOLS)
-      expect(whole).toHaveLength(83)
+      expect(whole).toHaveLength(84)
       for (const tool of own) {
         expect(tool, String(tool.name)).toEqual(whole.find((other) => other.name === tool.name))
       }
@@ -593,9 +596,9 @@ describe('tools/list', () => {
     await callRaw(endpoint, 'legacy', 'create_draft', INPUTS.create_draft)
     await rpc(endpoint, 'modern', 'tools/list')
 
-    expect(converters).toHaveLength(166)
+    expect(converters).toHaveLength(168)
     expect(converters.map((converter) => converter.mock.calls.length)).toEqual(
-      Array.from({ length: 166 }, () => 1),
+      Array.from({ length: 168 }, () => 1),
     )
   })
 })
@@ -608,6 +611,7 @@ describe('the tool table', () => {
       'abandon_changeset',
       'activate_changeset',
       'approve_review',
+      'cancel_operation',
       'comment_review',
       'compare_content_versions',
       'compare_translation',

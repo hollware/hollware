@@ -8,9 +8,13 @@ import { mirror } from '../structure/store.ts'
 export const COPY_BATCH = 50
 
 const READY = 'ready'
+const ENDS = new Set([READY, 'cancelled', 'failed'])
+
+type End = 'cancelled' | 'failed'
 
 interface Job {
   readonly id: string
+  readonly cancelRequested: boolean
   readonly site: string
   readonly operation: string | null
   readonly source: string | null
@@ -37,8 +41,8 @@ export function startCopy(
   return [
     content
       .prepare(
-        `DELETE FROM operations WHERE site_id = ?1 AND key = ?4 AND id <> ?5
-          AND state IN ('refused', 'failed') AND ${written}`,
+        `UPDATE operations SET retired_at = ?3 WHERE site_id = ?1 AND key = ?4 AND id <> ?5
+          AND state IN ('refused', 'failed') AND retired_at IS NULL AND ${written}`,
       )
       .bind(site, version, at, operation.key, operation.id),
     content
@@ -70,9 +74,10 @@ export function startCopy(
       ),
     content
       .prepare(
-        `INSERT INTO content_version_jobs (id, site_id, operation_id, source, target, mode, phase,
-          cursor, copied, total, failure, state, created_at, updated_at)
-          SELECT ?4, ?1, ?5, ?6, ?7, ?8, 'entries', NULL, 0, NULL, NULL, 'running', ?3, ?3
+        `INSERT INTO jobs (id, site_id, kind, operation_id, source, target, mode, phase, cursor,
+          done, total, failure, state, created_at, updated_at)
+          SELECT ?4, ?1, 'content_version_copy', ?5, ?6, ?7, ?8, 'entries', NULL, 0, NULL, NULL,
+            'running', ?3, ?3
           WHERE ${written}`,
       )
       .bind(site, version, at, job.id, operation.id, job.source, job.target, job.mode),
@@ -84,7 +89,7 @@ function stateAt(target: string): string {
   return `$.contentVersions."${family}".versions."${target}".state`
 }
 
-function runningJob(sql: SqlStorage): Job | null {
+function jobNamed(sql: SqlStorage, id: string): Job | null {
   const [row] = sql
     .exec<{
       id: string
@@ -96,14 +101,18 @@ function runningJob(sql: SqlStorage): Job | null {
       phase: string
       cursor: string | null
       total: number | null
+      cancel_requested_at: string | null
     }>(
-      `SELECT id, site_id, operation_id, source, target, mode, phase, cursor, total
-        FROM content_version_jobs WHERE state = 'running' ORDER BY created_at, id LIMIT 1`,
+      `SELECT id, site_id, operation_id, source, target, mode, phase, cursor, total,
+          cancel_requested_at
+        FROM jobs WHERE id = ?1 AND kind = 'content_version_copy' AND state = 'running'`,
+      id,
     )
     .toArray()
   if (row === undefined) return null
   return {
     id: row.id,
+    cancelRequested: row.cancel_requested_at !== null,
     site: row.site_id,
     operation: row.operation_id,
     source: row.source,
@@ -189,8 +198,7 @@ function advance(
   change: { readonly copied: number; readonly cursor: string | null; readonly phase: string },
 ): void {
   sql.exec(
-    `UPDATE content_version_jobs SET copied = copied + ?2, cursor = ?3, phase = ?4, updated_at = ?5
-      WHERE id = ?1`,
+    `UPDATE jobs SET done = done + ?2, cursor = ?3, phase = ?4, updated_at = ?5 WHERE id = ?1`,
     job.id,
     change.copied,
     change.cursor,
@@ -204,7 +212,7 @@ function copyEntries(sql: SqlStorage, job: Job, source: string, at: string): voi
   const head = `WITH p(site, source, mode) AS (VALUES (?1, ?2, ?3))`
   if (job.total === null) {
     sql.exec(
-      `${head} UPDATE content_version_jobs SET total = (SELECT count(*) ${CANDIDATES}) WHERE id = ?4`,
+      `${head} UPDATE jobs SET total = (SELECT count(*) ${CANDIDATES}) WHERE id = ?4`,
       job.site,
       source,
       job.mode,
@@ -296,20 +304,18 @@ function namesOf(definition: string): { collections: string[]; locales: string[]
   }
 }
 
-function ready(sql: SqlStorage, job: Job, at: string): void {
+function settled(sql: SqlStorage, job: Job, at: string, state: string): boolean {
   sql
     .exec(
-      `UPDATE sites SET definition = json_set(definition, ?1, 'ready'), version = version + 1,
+      `UPDATE sites SET definition = json_set(definition, ?1, ?4), version = version + 1,
         updated_at = ?2 WHERE id = ?3 AND json_extract(definition, ?1) = 'preparing'`,
       stateAt(job.target),
       at,
       job.site,
+      state,
     )
     .toArray()
-  if (sql.exec<{ moved: number }>('SELECT changes() AS moved').one().moved === 0) {
-    fail(sql, job, at)
-    return
-  }
+  if (sql.exec<{ moved: number }>('SELECT changes() AS moved').one().moved === 0) return false
   const [site] = sql
     .exec<{ definition: string }>('SELECT definition FROM sites WHERE id = ?1', job.site)
     .toArray()
@@ -322,7 +328,24 @@ function ready(sql: SqlStorage, job: Job, at: string): void {
     event.payload,
     at,
   )
+  return true
+}
+
+function ready(sql: SqlStorage, job: Job, at: string): void {
+  if (!settled(sql, job, at, READY)) {
+    fail(sql, job, at)
+    return
+  }
   advance(sql, job, at, { copied: 0, cursor: READY, phase: 'finish' })
+}
+
+function abandon(sql: SqlStorage, job: Job, at: string, end: End): void {
+  if (!settled(sql, job, at, 'deleted')) {
+    fail(sql, job, at)
+    return
+  }
+  sql.exec('UPDATE jobs SET next_run_at = NULL WHERE id = ?1', job.id)
+  advance(sql, job, at, { copied: 0, cursor: end, phase: 'finish' })
 }
 
 const NO_LONGER = {
@@ -333,7 +356,7 @@ const NO_LONGER = {
 
 function fail(sql: SqlStorage, job: Job, at: string): void {
   sql.exec(
-    `UPDATE content_version_jobs SET state = 'failed', failure = ?2, updated_at = ?3 WHERE id = ?1`,
+    `UPDATE jobs SET state = 'failed', failure = ?2, updated_at = ?3 WHERE id = ?1`,
     job.id,
     NO_LONGER.message,
     at,
@@ -370,7 +393,31 @@ function step(sql: SqlStorage, job: Job, at: string): void {
   sql.exec('UPDATE sites SET operation_id = NULL WHERE id = ?1', job.site)
 }
 
-async function settle(storage: DurableObjectStorage, d1: D1Like, job: Job, at: string) {
+const ENDED = {
+  [READY]: {
+    state: 'done',
+    failure: null,
+    receipt: `state = 'succeeded', outcome = 'updated',
+      result = json_object('outcome', 'updated', 'version', (SELECT version FROM sites WHERE id = ?2))`,
+  },
+  cancelled: {
+    state: 'cancelled',
+    failure: null,
+    receipt: `state = 'failed', outcome = 'conflict', result = json_object('code', 'conflict',
+      'message', 'The copy was cancelled with cancel_operation: the version it was preparing is deleted.',
+      'fix', 'Create the version again with create_content_version when you want it.')`,
+  },
+  failed: {
+    state: 'failed',
+    failure: 'The copy failed at every attempt of one of its steps.',
+    receipt: `state = 'failed', outcome = 'internal', result = json_object('code', 'internal',
+      'message', 'The copy failed at every attempt of one of its steps: the version it was preparing is deleted.',
+      'fix', 'Create the version again with create_content_version; if it fails again, report it.')`,
+  },
+} as const
+
+async function close(storage: DurableObjectStorage, d1: D1Like, job: Job, at: string) {
+  const end = ENDED[job.cursor as keyof typeof ENDED]
   const [row] = storage.sql
     .exec<{ before: string; user: string | null; meta: string | null }>(
       `SELECT json_set(s.definition, ?1, 'preparing') AS before, o.actor_user_id AS user,
@@ -389,14 +436,14 @@ async function settle(storage: DurableObjectStorage, d1: D1Like, job: Job, at: s
   await mirror(d1, sqlStorageD1(storage), job.site, actor, at, row?.before ?? null, 'definition')
   storage.transactionSync(() => {
     storage.sql.exec(
-      `UPDATE content_version_jobs SET state = 'done', updated_at = ?2 WHERE id = ?1`,
+      'UPDATE jobs SET state = ?2, failure = ?3, updated_at = ?4 WHERE id = ?1',
       job.id,
+      end.state,
+      end.failure,
       at,
     )
     storage.sql.exec(
-      `UPDATE operations SET state = 'succeeded', outcome = 'updated',
-        result = json_object('outcome', 'updated', 'version', (SELECT version FROM sites WHERE id = ?2)),
-        updated_at = ?3
+      `UPDATE operations SET ${end.receipt}, updated_at = ?3
         WHERE id = ?1 AND site_id = ?2 AND state = 'running'`,
       job.operation,
       job.site,
@@ -408,15 +455,26 @@ async function settle(storage: DurableObjectStorage, d1: D1Like, job: Job, at: s
 export async function copyStep(
   storage: DurableObjectStorage,
   d1: D1Like,
+  id: string,
   now: Date,
-): Promise<boolean> {
+): Promise<void> {
   const at = now.toISOString()
-  const job = runningJob(storage.sql)
-  if (job === null) return false
-  if (job.phase === 'finish' && job.cursor === READY) {
-    await settle(storage, d1, job, at)
-    return runningJob(storage.sql) !== null
+  const job = jobNamed(storage.sql, id)
+  if (job === null) return
+  if (job.phase === 'finish' && job.cursor !== null && ENDS.has(job.cursor)) {
+    await close(storage, d1, job, at)
+    return
   }
-  storage.transactionSync(() => step(storage.sql, job, at))
-  return true
+  storage.transactionSync(() => {
+    if (job.cancelRequested) abandon(storage.sql, job, at, 'cancelled')
+    else step(storage.sql, job, at)
+  })
+}
+
+export function failCopy(sql: SqlStorage, id: string, now: Date): void {
+  const job = jobNamed(sql, id)
+  if (job === null || (job.phase === 'finish' && job.cursor !== null && ENDS.has(job.cursor))) {
+    return
+  }
+  abandon(sql, job, now.toISOString(), 'failed')
 }

@@ -91,9 +91,7 @@ export async function dueWork(
       .bind(site, at(OPERATION_RETENTION_DAYS * 86_400_000)),
     db
       .prepare(
-        exists(
-          "SELECT 1 FROM content_version_jobs WHERE site_id = ?1 AND state = 'running' AND updated_at <= ?2",
-        ),
+        exists("SELECT 1 FROM jobs WHERE site_id = ?1 AND state = 'running' AND updated_at <= ?2"),
       )
       .bind(site, at(COPY_STALE_MS)),
   ]

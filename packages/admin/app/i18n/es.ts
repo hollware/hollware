@@ -1800,6 +1800,7 @@ export const es: Messages = {
       delete_recipe: 'Borró una receta en un ChangeSet',
       set_layout: 'Cambió el diseño de una colección en un ChangeSet',
       revoke_grant: 'Revocó un permiso',
+      cancel_operation: 'Canceló una operación',
       create_site: 'Creó un sitio',
       delete_site: 'Movió un sitio a la papelera',
       restore_site: 'Restauró un sitio de la papelera',
@@ -1887,6 +1888,15 @@ export const es: Messages = {
       claimedBy: (issuer: string) => `Declarado por su cliente, sin verificar: ${issuer}`,
       inputDigest: 'Huella de la entrada',
       resultDigest: 'Huella del resultado',
+      progress: 'Avance',
+      progressOf: (phase: string, done: number, total: number | null) =>
+        total === null ? `${phase}: ${done}` : `${phase}: ${done} de ${total}`,
+      retries: (count: number) =>
+        `Su paso actual falló ${count} veces; falla del todo en la quinta.`,
+      cancel: 'Cancelar',
+      cancelAsked: 'Cancelación pedida: su próximo paso la detiene.',
+      cancelling: 'Su próximo paso la cancela',
+      notCancelled: 'No se canceló: terminó, o termina, de todos modos',
       states: {
         running: 'en curso',
         succeeded: 'hecha',

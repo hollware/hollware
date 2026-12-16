@@ -17,12 +17,13 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the eighty-two operations, sorted by name, as tools/list shows them', () => {
+  it('are the eighty-four operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
       'activate_changeset',
       'approve_review',
+      'cancel_operation',
       'comment_review',
       'compare_content_versions',
       'compare_translation',
@@ -324,6 +325,12 @@ describe('operation specs', () => {
         errors: ['not_found'],
       },
       list_grants: { effect: 'read', scopes: ['content:read'], outcomes: ['ok'], errors: [] },
+      cancel_operation: {
+        effect: 'destructive',
+        scopes: ['content:read'],
+        outcomes: ['cancelling', 'finished', 'not_cancellable', 'not_found'],
+        errors: ['not_cancellable', 'not_found'],
+      },
       get_operation: {
         effect: 'read',
         scopes: ['content:read'],
@@ -675,7 +682,7 @@ describe('operation specs', () => {
         operation.effect !== 'read',
       ]),
     )
-    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(53)
+    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(54)
   })
 
   it('take an idempotencyKey of 1 to 128 characters', () => {

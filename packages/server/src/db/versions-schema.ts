@@ -31,42 +31,46 @@ export const pageRelations = sqliteTable(
   ],
 )
 
-export const contentVersionJobs = sqliteTable(
-  'content_version_jobs',
+export const jobs = sqliteTable(
+  'jobs',
   {
     id: id('cvj'),
     siteId: siteId(),
+    kind: text('kind').notNull(),
     operationId: text('operation_id'),
     source: text('source'),
     target: text('target').notNull(),
     mode: text('mode').notNull(),
     phase: text('phase').notNull(),
     cursor: text('cursor'),
-    copied: integer('copied').notNull().default(0),
+    done: integer('done').notNull().default(0),
     total: integer('total'),
+    attempts: integer('attempts').notNull().default(0),
+    nextRunAt: text('next_run_at'),
+    lastError: text('last_error'),
+    cancelRequestedAt: text('cancel_requested_at'),
     failure: text('failure'),
     state: text('state').notNull(),
     ...timestamps(),
   },
   (t) => [
-    unique('content_version_jobs_id_site').on(t.id, t.siteId),
-    uniqueIndex('content_version_jobs_running')
-      .on(t.siteId, t.target)
+    unique('jobs_id_site').on(t.id, t.siteId),
+    uniqueIndex('jobs_running')
+      .on(t.siteId, t.kind, t.target)
       .where(sql`${t.state} = 'running'`),
-    index('content_version_jobs_due').on(t.siteId, t.state, t.updatedAt),
+    index('jobs_due').on(t.siteId, t.state, t.updatedAt),
+    index('jobs_operation').on(t.siteId, t.operationId),
     foreignKey({
-      name: 'content_version_jobs_site',
+      name: 'jobs_site',
       columns: [t.siteId],
       foreignColumns: [sites.id],
     }),
-    check('content_version_jobs_mode', sql`${t.mode} IN ('empty', 'published', 'drafts')`),
-    check(
-      'content_version_jobs_phase',
-      sql`${t.phase} IN ('ids', 'entries', 'redirects', 'links', 'finish')`,
-    ),
-    check('content_version_jobs_state', sql`${t.state} IN ('running', 'done', 'failed')`),
-    check('content_version_jobs_failed', sql`(${t.state} = 'failed') = (${t.failure} IS NOT NULL)`),
-    check('content_version_jobs_copied', sql`${t.copied} >= 0`),
+    check('jobs_kind', sql`${t.kind} IN ('content_version_copy')`),
+    check('jobs_mode', sql`${t.mode} IN ('empty', 'published', 'drafts')`),
+    check('jobs_phase', sql`${t.phase} IN ('ids', 'entries', 'redirects', 'links', 'finish')`),
+    check('jobs_state', sql`${t.state} IN ('running', 'done', 'failed', 'cancelled')`),
+    check('jobs_failed', sql`(${t.state} = 'failed') = (${t.failure} IS NOT NULL)`),
+    check('jobs_counts', sql`${t.done} >= 0 AND ${t.attempts} >= 0`),
   ],
 )
 

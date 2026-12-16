@@ -672,6 +672,12 @@ export function changesetSuite(): void {
           })
         )[0],
         (
+          await call('cancel_operation', {
+            id: String(field(opened, 'receipt', 'id')),
+            idempotencyKey: 'an-author-cancels',
+          })
+        )[0],
+        (
           await call('record_evidence', {
             idempotencyKey: 'an-author-checks',
             changeset: own,
@@ -722,6 +728,7 @@ export function changesetSuite(): void {
         'recorded',
         'blocked',
         'not_found',
+        'not_cancellable',
         'stale',
         'abandoned',
       ])

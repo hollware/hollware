@@ -1053,6 +1053,23 @@ const STRANGER: {
       ]),
     ).toEqual([{ outcome: 'not_found' }, { outcome: 'not_found' }])
   },
+  cancel_operation: async (pair) => {
+    const made = await run(
+      spec('create_changeset'),
+      { title: 'Theirs', idempotencyKey: 'theirs' },
+      { ...pair.ports.other, receipts: true },
+    )
+
+    await unchangedThere(pair, async () => {
+      expect(
+        await run(
+          spec('cancel_operation'),
+          { id: made.receipt?.id ?? '' },
+          { ...pair.ports.caller, receipts: true },
+        ),
+      ).toMatchObject({ outcome: 'not_found' })
+    })
+  },
   list_operations: async (pair) => {
     await run(
       spec('create_changeset'),

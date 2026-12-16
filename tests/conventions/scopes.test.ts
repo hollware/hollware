@@ -52,6 +52,7 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
   get_entry: ['content:read'],
   get_menu: ['content:read'],
   get_operation: ['content:read'],
+  cancel_operation: ['content:read'],
   get_recipe: ['content:read'],
   get_release: ['content:read'],
   get_review: ['review:read'],

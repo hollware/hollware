@@ -99,6 +99,7 @@ export const STORE: ContentStore = {
   listOperations: unused,
   settleOperation: unused,
   copyProgress: unused,
+  cancelJob: unused,
   recordGrant: unused,
   revokeGrant: unused,
   listGrants: unused,
@@ -952,6 +953,12 @@ export const CANNED: Canned = {
     },
     not_found: { outcome: 'not_found' },
   },
+  cancel_operation: {
+    cancelling: { outcome: 'cancelling', state: 'running' },
+    finished: { outcome: 'finished', state: 'succeeded' },
+    not_cancellable: { outcome: 'not_cancellable', state: 'succeeded' },
+    not_found: { outcome: 'not_found' },
+  },
   list_operations: {
     ok: { outcome: 'ok', operations: [{ ...OPERATION, claims: [] }], nextCursor: null },
   },
@@ -1393,6 +1400,7 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
     get_release: { id: 'rel_01JAB3XQ8ZK4M6N2P5R7S9T0VX' },
     get_operation: { key: 'launch' },
     list_operations: {},
+    cancel_operation: { id: 'opn_01JAB3XQ8ZK4M6N2P5R7S9T0VW', idempotencyKey: 'cancel-copy' },
     list_grants: {},
     revoke_grant: { id: 'agt_01JAB3XQ8ZK4M6N2P5R7S9T0VW', idempotencyKey: 'revoke-translator' },
     rollback_release: {
@@ -1672,6 +1680,11 @@ export function fakeHandlers(
       'get_operation',
       overrides.get_operation ??
         (async () => pick(CANNED.get_operation, outcomes.get_operation ?? 'ok')),
+    ),
+    cancel_operation: record(
+      'cancel_operation',
+      overrides.cancel_operation ??
+        (async () => pick(CANNED.cancel_operation, outcomes.cancel_operation ?? 'cancelling')),
     ),
     list_operations: record(
       'list_operations',

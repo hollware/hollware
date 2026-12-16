@@ -1762,6 +1762,7 @@ export const en = {
       delete_recipe: 'Deleted a recipe in a ChangeSet',
       set_layout: 'Changed the layout of a collection in a ChangeSet',
       revoke_grant: 'Revoked a grant',
+      cancel_operation: 'Cancelled an operation',
       create_site: 'Created a site',
       delete_site: 'Moved a site to the trash',
       restore_site: 'Restored a site from the trash',
@@ -1843,6 +1844,14 @@ export const en = {
       claimedBy: (issuer: string) => `Claimed by its client, not verified: ${issuer}`,
       inputDigest: 'Digest of the input',
       resultDigest: 'Digest of the result',
+      progress: 'Progress',
+      progressOf: (phase: string, done: number, total: number | null) =>
+        total === null ? `${phase}: ${done}` : `${phase}: ${done} of ${total}`,
+      retries: (count: number) => `Its current step failed ${count} times; it fails at the fifth.`,
+      cancel: 'Cancel',
+      cancelAsked: 'Cancellation asked: its next step stops it.',
+      cancelling: 'Its next step cancels it',
+      notCancelled: 'Not cancelled: it ended, or ends, anyway',
       states: {
         running: 'running',
         succeeded: 'succeeded',

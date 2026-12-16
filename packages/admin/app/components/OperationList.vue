@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
-import { useInfiniteQuery, useQuery } from '@pinia/colada'
+import { useToast } from '@nuxt/ui/composables'
+import { useInfiniteQuery, useQuery, useQueryCache } from '@pinia/colada'
 import { computed, ref } from 'vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { claimedModel } from '../lib/activity.ts'
-import type { Output } from '../lib/api.ts'
+import { ApiError, type Output } from '../lib/api.ts'
 import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
 import DataTable from './DataTable.vue'
@@ -16,6 +17,8 @@ const props = defineProps<{ names: ReadonlyMap<string, string | null> }>()
 const PAGE = 50
 
 const m = useMessages()
+const toast = useToast()
+const cache = useQueryCache()
 const columns = computed<TableColumn<Row>[]>(() => [
   { accessorKey: 'createdAt', header: m.value.activity.columns.when },
   { id: 'who', header: m.value.activity.columns.who },
@@ -56,6 +59,32 @@ const detail = computed(
   () =>
     (detailQuery.data.value?.outcome === 'ok' ? detailQuery.data.value.operation : null) ?? null,
 )
+
+const cancelling = ref(false)
+
+async function cancel(id: string) {
+  cancelling.value = true
+  try {
+    const answer = await api.call('cancel_operation', { id })
+    toast.add({
+      title:
+        answer.outcome === 'cancelling'
+          ? m.value.activity.operations.cancelling
+          : m.value.activity.operations.notCancelled,
+      color: answer.outcome === 'cancelling' ? 'success' : 'warning',
+    })
+    await cache.invalidateQueries({ key: ['op', 'get_operation'] })
+    await cache.invalidateQueries({ key: ['op', 'list_operations'] })
+  } catch (error) {
+    toast.add({
+      title: m.value.activity.operations.notCancelled,
+      description: error instanceof ApiError ? `${error.message} ${error.fix}` : String(error),
+      color: 'error',
+    })
+  } finally {
+    cancelling.value = false
+  }
+}
 
 const stateColor = {
   running: 'info',
@@ -178,6 +207,39 @@ const nameOf = (id: string) => props.names.get(id) ?? id
             <dt class="font-semibold">{{ m.activity.operations.resultDigest }}</dt>
             <dd class="font-mono text-xs break-all">
               {{ detail.resultDigest ?? m.activity.none }}
+            </dd>
+          </div>
+          <div v-if="detail.progress !== undefined">
+            <dt class="font-semibold">{{ m.activity.operations.progress }}</dt>
+            <dd>
+              {{
+                m.activity.operations.progressOf(
+                  detail.progress.phase,
+                  detail.progress.done,
+                  detail.progress.total,
+                )
+              }}
+              <span v-if="detail.progress.retries > 0" class="block text-xs text-muted">
+                {{ m.activity.operations.retries(detail.progress.retries) }}
+              </span>
+              <span
+                v-if="detail.progress.cancelRequestedAt !== null"
+                class="block text-xs text-muted"
+              >
+                {{ m.activity.operations.cancelAsked }}
+              </span>
+              <UButton
+                v-if="
+                  detail.progress.job === 'running' && detail.progress.cancelRequestedAt === null
+                "
+                class="mt-2"
+                :label="m.activity.operations.cancel"
+                color="error"
+                variant="outline"
+                size="xs"
+                :loading="cancelling"
+                @click="cancel(detail.id)"
+              />
             </dd>
           </div>
           <div>
