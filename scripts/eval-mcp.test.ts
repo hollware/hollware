@@ -886,6 +886,9 @@ describe('the plan and the limits of a run', () => {
 
   it('refuses a model named twice, a limit that is not finite and a task the benchmark lacks', () => {
     expect(() => commonOf(values({ models: 'm,m' }))).toThrow('--models names a model twice')
+    expect(() =>
+      commonOf(values({ models: 'm', prices: 'm=1/1/1/1', 'budget-usd': '1.001' })),
+    ).toThrow('--budget-usd takes dollars with at most two decimals')
     expect(() => commonOf(values({ 'max-minutes': 'Infinity' }))).toThrow(
       '--max-minutes takes a positive number',
     )

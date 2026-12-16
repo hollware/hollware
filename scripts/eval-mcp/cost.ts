@@ -9,7 +9,8 @@ export interface Price {
 
 export type Prices = Readonly<Record<string, Price>>
 
-const PRICE = /^([a-z0-9.-]+)=(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/
+const PRICE =
+  /^([a-z0-9.-]+)=(\d+(?:\.\d{1,3})?)\/(\d+(?:\.\d{1,3})?)\/(\d+(?:\.\d{1,3})?)\/(\d+(?:\.\d{1,3})?)$/
 
 export function pricesOf(text: string): Prices {
   const prices: Record<string, Price> = Object.create(null)
@@ -17,7 +18,7 @@ export function pricesOf(text: string): Prices {
     const match = PRICE.exec(one.trim())
     if (match === null) {
       throw new Usage(
-        '--prices takes model=input/output/cache-write/cache-read in USD per million tokens, comma-separated',
+        '--prices takes model=input/output/cache-write/cache-read in USD per million tokens with at most three decimals, comma-separated',
       )
     }
     const [, model = '', input, output, cacheCreation, cacheRead] = match

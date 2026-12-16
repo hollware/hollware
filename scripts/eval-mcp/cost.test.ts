@@ -12,8 +12,9 @@ describe('the cost of a run', () => {
     })
     expect(() => pricesOf('a=3/15/3.75/0.3,a=0/0/0/0')).toThrow('--prices names a twice')
     expect(pricesOf('a=3/15/3.75/0.3')['constructor']).toBeUndefined()
+    expect(() => pricesOf('a=1.4005/10/0/0')).toThrow('at most three decimals')
     expect(() => pricesOf('a=3/15')).toThrow(
-      '--prices takes model=input/output/cache-write/cache-read in USD per million tokens, comma-separated',
+      '--prices takes model=input/output/cache-write/cache-read in USD per million tokens with at most three decimals, comma-separated',
     )
     expect(() => pricesOf(`a=${'9'.repeat(400)}/1/1/1`)).toThrow(
       '--prices gives a a price that is not a finite number',

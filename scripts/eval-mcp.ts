@@ -1198,6 +1198,9 @@ export function commonOf(
   if (!(callsRegression >= 0)) throw new Usage('--calls-regression takes a share, 0 or more')
   const prices = values.prices === undefined ? null : pricesOf(values.prices)
   const budgetUsd = positive(values['budget-usd'], '--budget-usd')
+  if (budgetUsd !== null && !/^\d+(?:\.\d{1,2})?$/.test(values['budget-usd'] ?? '')) {
+    throw new Usage('--budget-usd takes dollars with at most two decimals')
+  }
   const models = values.models.split(',')
   if (new Set(models).size !== models.length) throw new Usage('--models names a model twice')
   if (budgetUsd !== null) {
