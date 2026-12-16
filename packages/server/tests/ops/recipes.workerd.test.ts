@@ -1619,6 +1619,46 @@ describe('the version a deleted one sends its pages to', () => {
     ])
   })
 
+  it('stays where its deletion sent it, whatever update_site says', async () => {
+    const w = await threeVersions()
+    await w.published('guide', null, '1.x')
+    await w.call('delete_content_version', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      redirectTo: '3.x',
+    })
+    const structure = await w.call('get_structure', {})
+    const pages = structure.definition.contentVersions['pages']
+    const deleted = pages?.versions['pages@2']
+    if (pages === undefined || deleted === undefined) throw new Error('no pages@2')
+
+    const answer = await w.call('update_site', {
+      version: structure.version ?? 0,
+      definition: {
+        ...structure.definition,
+        contentVersions: {
+          pages: {
+            ...pages,
+            versions: { ...pages.versions, 'pages@2': { ...deleted, redirectTo: '1.x' } },
+          },
+        },
+      },
+      confirm: true,
+    })
+
+    expect(answer).toEqual({
+      outcome: 'invalid',
+      problems: [
+        {
+          path: `sites.${w.key}.contentVersions.pages.versions.pages@2.redirectTo`,
+          message:
+            'is "3.x", where the redirects of the deleted version lead, which a change of the definition does not move',
+          fix: 'Keep it: delete the version it names toward another, and the redirects follow.',
+        },
+      ],
+    })
+  })
+
   it('stays seen by readers in a ChangeSet that deletes the other', async () => {
     const w = await threeVersions()
     const changeset = await w.opened()

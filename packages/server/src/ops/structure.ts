@@ -182,6 +182,22 @@ async function selectionsBroken(
   return { problems, scopes: delta.scopes, warnings: layoutWarningsOf(after, delta) }
 }
 
+function redirectsMoved(key: string, before: SiteDefinitionData, after: SiteDefinitionData) {
+  return Object.entries(after.contentVersions).flatMap(([family, { versions }]) =>
+    Object.entries(versions).flatMap(([name, one]) => {
+      const was = before.contentVersions[family]?.versions[name]
+      if (was?.redirectTo === undefined || was.redirectTo === one.redirectTo) return []
+      return [
+        {
+          path: `sites.${key}.contentVersions.${family}.versions.${name}.redirectTo`,
+          message: `is ${JSON.stringify(was.redirectTo)}, where the redirects of the deleted version lead, which a change of the definition does not move`,
+          fix: 'Keep it: delete the version it names toward another, and the redirects follow.',
+        },
+      ]
+    }),
+  )
+}
+
 export async function change(
   context: OperationContext,
   version: number,
@@ -196,6 +212,8 @@ export async function change(
     return { outcome: 'invalid' as const, problems: [...governed.problems] }
   }
   const next = siteDefinitionData.parse(governed.next)
+  const moved = redirectsMoved(context.site.key, current.definition, next)
+  if (moved.length > 0) return { outcome: 'invalid' as const, problems: moved }
   const problems = [...unmendedProblems(context.site.key, current.definition, next)]
   if (problems.length > 0) return { outcome: 'invalid' as const, problems }
   if (current.version !== version) return conflict(version, current.version)
