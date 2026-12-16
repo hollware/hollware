@@ -1,5 +1,5 @@
-import type { Hollware } from './hollware.ts'
-import { entriesOf } from './listing.ts'
+import { outOfReach, type Hollware, type ToolOutput } from './hollware.ts'
+import { readableEntriesOf } from './listing.ts'
 import { mapMemory, type Memory } from './memory.ts'
 import { list, number, record, text, type Json } from './read.ts'
 
@@ -121,7 +121,11 @@ export async function auditStep(
   for (const collection of list(site['collections'])) {
     const name = text(collection['name'])
     if (name === null || name === options.report.collection) continue
-    for (const entry of await entriesOf(deps.hollware, { collection: name, status: 'published' })) {
+    const entries = await readableEntriesOf(deps.hollware, {
+      collection: name,
+      status: 'published',
+    })
+    for (const entry of entries ?? []) {
       const locale = text(entry['locale'])
       const slug = text(entry['slug'])
       if (locale !== null && slug !== null) refs.push({ collection: name, locale, slug })
@@ -163,7 +167,12 @@ export async function writeReport(
 ): Promise<{ readonly findings: number }> {
   const staleDays = options.staleDays ?? 180
   const findings: Finding[] = []
-  const stats = await deps.hollware.call('content_stats', { days: 30, limit: 20 })
+  const stats: ToolOutput = await deps.hollware
+    .call('content_stats', { days: 30, limit: 20 })
+    .catch((error: unknown): ToolOutput => {
+      if (outOfReach(error)) return {}
+      throw error
+    })
   const cutoff = Date.parse(options.day) - staleDays * 86_400_000
   for (const page of list(stats['pages'])) {
     const entry = record(page['entry'])

@@ -1,7 +1,7 @@
 import type { Hollware, ToolOutput } from './hollware.ts'
 import type { Memory } from './memory.ts'
 import type { Model } from './model.ts'
-import { entriesOf } from './listing.ts'
+import { readableEntriesOf } from './listing.ts'
 import { list, number, record, text, type Json } from './read.ts'
 
 export const FIX_ROUNDS = 2
@@ -105,8 +105,10 @@ async function translatedCollections(
     const name = text(collection['name'])
     if (name === null || text(collection['translationGroupField']) === null) continue
     const byLocale = new Map<string, Json[]>()
-    for (const locale of locales)
-      byLocale.set(locale, await entriesOf(deps.hollware, { collection: name, locale }))
+    for (const locale of locales) {
+      const entries = await readableEntriesOf(deps.hollware, { collection: name, locale })
+      if (entries !== null) byLocale.set(locale, entries)
+    }
     collections.push({
       name,
       style: text(collection['styleGuide']) ?? text(site['styleGuide']) ?? '(none)',

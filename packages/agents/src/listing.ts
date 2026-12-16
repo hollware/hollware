@@ -1,4 +1,4 @@
-import type { Hollware } from './hollware.ts'
+import { outOfReach, type Hollware } from './hollware.ts'
 import { list, text, type Json } from './read.ts'
 
 export const MAX_PAGES = 3
@@ -20,4 +20,14 @@ export async function entriesOf(
     if (cursor === null) break
   }
   return entries
+}
+
+export async function readableEntriesOf(
+  hollware: Hollware,
+  query: { readonly collection: string; readonly locale?: string; readonly status?: string },
+): Promise<Json[] | null> {
+  return entriesOf(hollware, query).catch((error: unknown) => {
+    if (outOfReach(error)) return null
+    throw error
+  })
 }
