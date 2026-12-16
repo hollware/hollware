@@ -308,6 +308,28 @@ describe('the upgrade of a site of 2.1', () => {
     ])
   })
 
+  it('moves the generation of no ChangeSet whose menu deletion migration 36 takes the base from', () => {
+    const generations = (path: keyof typeof PATHS) => {
+      const db = migratedSite(RELEASED_IN_2_1)
+      for (const statement of [...SEED_2_1, ...SEED_LEGACY]) db.exec(statement)
+      for (const statements of PATHS[path].before) {
+        for (const statement of statements) db.exec(statement)
+      }
+      if (path === 'staging') for (const statement of OPENED_ON_STAGING) db.exec(statement)
+      const of = () =>
+        db.prepare("SELECT generation FROM changesets WHERE id = 'chs_menus'").get()?.['generation']
+      const before = of()
+      for (const statements of PATHS[path].after) {
+        for (const statement of statements) db.exec(statement)
+      }
+      return [before, of()]
+    }
+
+    const [before, after] = generations('staging')
+
+    expect([typeof before, after]).toEqual(['number', before])
+  })
+
   it('keeps an approval and a scheduled activation of 2.1 valid, read and run by the handlers of 2.2', async () => {
     const { context, store } = upgraded('release')
 

@@ -465,6 +465,124 @@ describe('the grant a change runs under, checked by its site store as the change
     })
   })
 
+  it('lets a grant end its own pending review of a ChangeSet only while the ChangeSet holds nothing outside it', async () => {
+    const seen = await inStore(
+      'grant-own-review-outside',
+      async (storage) => {
+        const write = writer(storage, 'grant-own-review-outside')
+        const seeded = await write(
+          `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, created_at, updated_at)
+          VALUES ('rvw_own', ?site, 'chs_clean', 0, 'h', 'pending', 'usr_agent', '${AT}', '${AT}')`,
+          null,
+        )
+        const clean = await write("UPDATE changeset_reviews SET note = 'kept' WHERE id = 'rvw_own'")
+        const taken = await write(
+          `INSERT INTO changeset_items (id, site_id, changeset_id, entry_id, version, slug, slug_path, base_slug_path, created_at, updated_at)
+          VALUES ('chi_based', ?site, 'chs_clean', 'ent_e', 1, NULL, NULL, 'other/e', '${AT}', '${AT}')`,
+          null,
+        )
+        return {
+          seeded,
+          clean,
+          taken,
+          cancel: await write(
+            "UPDATE changeset_reviews SET status = 'cancelled' WHERE id = 'rvw_own'",
+          ),
+        }
+      },
+      CLEAN,
+    )
+
+    expect(seen).toEqual({
+      seeded: 'ok',
+      clean: 'ok',
+      taken: 'ok',
+      cancel: 'hollware: outside_grant',
+    })
+  })
+
+  it("ends no review of a person's group that holds an entry outside the grant, and ends one that holds only its entries", async () => {
+    const seen = await inStore('grant-group-review', async (storage) => {
+      const write = writer(storage, 'grant-group-review')
+      const seeded = await write(
+        `INSERT INTO reviews (id, site_id, entry_id, revision_id, status, acknowledged, requested_by, created_at, updated_at) VALUES
+          ('rvw_group', ?site, 'ent_in', 'rev_in', 'pending', '[]', 'usr_owner', '${AT}', '${AT}'),
+          ('rvw_alone', ?site, 'ent_e', 'rev_in', 'pending', '[]', 'usr_owner', '${AT}', '${AT}')`,
+        null,
+      )
+      const items = await write(
+        `INSERT INTO review_items (id, site_id, review_id, entry_id, revision_id, action, active, created_at, updated_at) VALUES
+          ('rvi_1', ?site, 'rvw_group', 'ent_in', 'rev_in', 'publish', 1, '${AT}', '${AT}'),
+          ('rvi_2', ?site, 'rvw_group', 'ent_blog', 'rev_blog', 'publish', 1, '${AT}', '${AT}'),
+          ('rvi_3', ?site, 'rvw_alone', 'ent_e', 'rev_in', 'publish', 1, '${AT}', '${AT}')`,
+        null,
+      )
+      return {
+        seeded,
+        items,
+        group: await write("UPDATE reviews SET status = 'cancelled' WHERE id = 'rvw_group'"),
+        altered: await write("UPDATE reviews SET acknowledged = '[\"x\"]' WHERE id = 'rvw_group'"),
+        member: await write("UPDATE review_items SET active = 0 WHERE id = 'rvi_1'"),
+        alone: await write("UPDATE reviews SET status = 'cancelled' WHERE id = 'rvw_alone'"),
+        statuses: storage.sql
+          .exec("SELECT id, status FROM reviews WHERE id IN ('rvw_group', 'rvw_alone') ORDER BY id")
+          .toArray(),
+      }
+    })
+
+    expect(seen).toEqual({
+      seeded: 'ok',
+      items: 'ok',
+      group: 'hollware: outside_grant',
+      altered: 'hollware: outside_grant',
+      member: 'hollware: outside_grant',
+      alone: 'ok',
+      statuses: [
+        { id: 'rvw_alone', status: 'cancelled' },
+        { id: 'rvw_group', status: 'pending' },
+      ],
+    })
+  })
+
+  it("lets an event grant bound to nothing change a person's ChangeSet as in 2.1, and no other grant", async () => {
+    const seen = await inStore('grant-free-event', async (storage) => {
+      const write = writer(storage, 'grant-free-event')
+      const event: GrantRecord = {
+        ...GRANT,
+        id: 'agt_01M9PRVZEPNMS2XMNAQMBC5N62',
+        kind: 'event',
+        collections: null,
+        paths: null,
+      }
+      const item = (id: string) =>
+        `${ITEM} ('${id}', ?site, 'chs_empty', 'ent_e', 1, NULL, NULL, '${AT}', '${AT}')`
+      return {
+        free: await write(item('chi_free'), event),
+        bounded: await write(item('chi_bounded'), {
+          ...event,
+          id: 'agt_01M9PRVZEPNMS2XMNAQMBC5N63',
+          collections: ['guides'],
+        }),
+        delegated: await write(item('chi_delegated'), {
+          ...event,
+          id: 'agt_01M9PRVZEPNMS2XMNAQMBC5N64',
+          kind: 'delegation',
+        }),
+        retitle: await write(
+          "UPDATE changesets SET title = 'Retitled' WHERE id = 'chs_empty'",
+          event,
+        ),
+      }
+    })
+
+    expect(seen).toEqual({
+      free: 'ok',
+      bounded: 'hollware: outside_grant',
+      delegated: 'hollware: outside_grant',
+      retitle: 'ok',
+    })
+  })
+
   it('refuses every commit after a revocation or past the expiry, one of an operation that already wrote included', async () => {
     const seen = await inStore('grant-fence', async (storage) => {
       const write = writer(storage, 'grant-fence')

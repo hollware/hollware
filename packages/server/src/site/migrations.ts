@@ -191,16 +191,52 @@ const REVIEW_GRANT_TRIGGERS = [
 const COVERED_OUTSIDE = (changeset: string) =>
   `(EXISTS (SELECT 1 FROM \`changeset_items\` AS \`i\` JOIN \`entries\` AS \`e\` ON \`e\`.\`id\` = \`i\`.\`entry_id\` AND \`e\`.\`site_id\` = \`i\`.\`site_id\` WHERE \`i\`.\`site_id\` = \`s\`.\`id\` AND \`i\`.\`changeset_id\` = ${changeset} AND (NOT (${IN_GRANT('`e`.`collection`', '`e`.`slug_path`')}) OR (\`i\`.\`slug_path\` IS NOT NULL AND NOT ${IN_GRANT_PATHS('`i`.`slug_path`')}) OR (\`i\`.\`base_slug_path\` IS NOT NULL AND NOT ${IN_GRANT_PATHS('`i`.`base_slug_path`')}))) OR EXISTS (SELECT 1 FROM \`changeset_versions\` AS \`v\` WHERE \`v\`.\`site_id\` = \`s\`.\`id\` AND \`v\`.\`changeset_id\` = ${changeset}))`
 
+const FREE_EVENT = "(`g`.`kind` = 'event' AND `g`.`collections` IS NULL AND `g`.`paths` IS NULL)"
+
+const BOUND_BY = (row: 'NEW' | 'OLD', joins = '') =>
+  `${UNDER_GRANT(row, joins)} AND NOT ${FREE_EVENT}`
+
+const GROUP_OUTSIDE = (review: string) =>
+  `EXISTS (SELECT 1 FROM \`review_items\` AS \`ri\` JOIN \`entries\` AS \`re\` ON \`re\`.\`id\` = \`ri\`.\`entry_id\` AND \`re\`.\`site_id\` = \`ri\`.\`site_id\` WHERE \`ri\`.\`site_id\` = \`s\`.\`id\` AND \`ri\`.\`review_id\` = ${review} AND NOT (${IN_GRANT('`re`.`collection`', '`re`.`slug_path`')}))`
+
 const COVERED_REVIEW_TRIGGERS = [
   OUTSIDE_GRANT(
     'grant_changeset_reviews_insert',
     'BEFORE INSERT ON `changeset_reviews`',
-    `${UNDER_GRANT('NEW')} AND (${NOT_ITS_CHANGESET('NEW', 'NEW.`changeset_id`')} OR ${COVERED_OUTSIDE('NEW.`changeset_id`')})`,
+    `${BOUND_BY('NEW')} AND (${NOT_ITS_CHANGESET('NEW', 'NEW.`changeset_id`')} OR ${COVERED_OUTSIDE('NEW.`changeset_id`')})`,
   ),
   OUTSIDE_GRANT(
     'grant_changeset_reviews_update',
     'BEFORE UPDATE ON `changeset_reviews`',
-    `${UNDER_GRANT('NEW')} AND (${NOT_ITS_CHANGESET('NEW', 'OLD.`changeset_id`')} OR OLD.\`requested_by\` IS NOT \`o\`.\`actor_user_id\`)`,
+    `${BOUND_BY('NEW')} AND (${NOT_ITS_CHANGESET('NEW', 'OLD.`changeset_id`')} OR OLD.\`requested_by\` IS NOT \`o\`.\`actor_user_id\` OR ${COVERED_OUTSIDE('OLD.`changeset_id`')})`,
+  ),
+]
+
+const OWN_ITEM_TRIGGERS = [
+  OUTSIDE_GRANT(
+    'grant_changeset_items_insert',
+    'BEFORE INSERT ON `changeset_items`',
+    `${UNDER_GRANT('NEW', ENTRY_OF('NEW'))} AND (NOT (${IN_GRANT('`e`.`collection`', '`e`.`slug_path`')}) OR (NEW.\`slug_path\` IS NOT NULL AND NOT ${IN_GRANT_PATHS('NEW.`slug_path`')}) OR (NOT ${FREE_EVENT} AND ${NOT_ITS_CHANGESET('NEW', 'NEW.`changeset_id`')}))`,
+  ),
+  OUTSIDE_GRANT(
+    'grant_changeset_items_update',
+    'BEFORE UPDATE ON `changeset_items`',
+    `${UNDER_GRANT('NEW', ENTRY_OF('NEW'))} AND (NOT (${IN_GRANT('`e`.`collection`', '`e`.`slug_path`')}) OR (NEW.\`slug_path\` IS NOT NULL AND NOT ${IN_GRANT_PATHS('NEW.`slug_path`')}) OR (OLD.\`slug_path\` IS NOT NULL AND NOT ${IN_GRANT_PATHS('OLD.`slug_path`')}) OR (NOT ${FREE_EVENT} AND ${NOT_ITS_CHANGESET('NEW', 'NEW.`changeset_id`')}))`,
+  ),
+  OUTSIDE_GRANT(
+    'grant_changeset_items_delete',
+    'BEFORE DELETE ON `changeset_items`',
+    `${UNDER_GRANT('OLD', ENTRY_OF('OLD'))} AND (NOT (${IN_GRANT('`e`.`collection`', '`e`.`slug_path`')}) OR (OLD.\`slug_path\` IS NOT NULL AND NOT ${IN_GRANT_PATHS('OLD.`slug_path`')}) OR (NOT ${FREE_EVENT} AND ${NOT_ITS_CHANGESET('OLD', 'OLD.`changeset_id`')}))`,
+  ),
+  OUTSIDE_GRANT(
+    'grant_reviews_update',
+    'BEFORE UPDATE ON `reviews`',
+    `${UNDER_GRANT('NEW')} AND ${GROUP_OUTSIDE('OLD.`id`')}`,
+  ),
+  OUTSIDE_GRANT(
+    'grant_review_items_update',
+    'BEFORE UPDATE ON `review_items`',
+    `${UNDER_GRANT('NEW')} AND ${GROUP_OUTSIDE('OLD.`review_id`')}`,
   ),
 ]
 
@@ -725,21 +761,27 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     "CREATE TABLE `__legacy_changesets` AS SELECT `site_id`, `id` FROM `changesets` AS `c` WHERE NOT EXISTS (SELECT 1 FROM `changeset_contributors` AS `p` WHERE `p`.`site_id` = `c`.`site_id` AND `p`.`changeset_id` = `c`.`id` AND `p`.`operation` = 'create_changeset')",
     ...CONTRIBUTORS_BEFORE(LEGACY),
     'DROP TABLE `__legacy_changesets`',
+    'DROP TRIGGER `changeset_versions_generation_update`',
     MENU_DELETION_FOLLOWED,
+    GENERATION_ON_UPDATE,
     'DROP TRIGGER IF EXISTS `grant_changeset_reviews_insert`',
     'DROP TRIGGER IF EXISTS `grant_changeset_reviews_update`',
     ...COVERED_REVIEW_TRIGGERS,
+    'DROP TRIGGER `grant_changeset_items_insert`',
+    'DROP TRIGGER `grant_changeset_items_update`',
+    'DROP TRIGGER `grant_changeset_items_delete`',
+    ...OWN_ITEM_TRIGGERS,
     'DROP TRIGGER `grant_changesets_update`',
     'DROP TRIGGER `grant_changesets_delete`',
     OUTSIDE_GRANT(
       'grant_changesets_update',
       'BEFORE UPDATE ON `changesets`',
-      `${UNDER_GRANT('NEW')} AND (OLD.\`actor_user_id\` IS NOT \`o\`.\`actor_user_id\` OR (NOT (${KEPT(WHOLE_CHANGESET)}) AND ${COVERED_OUTSIDE('OLD.`id`')}))`,
+      `${BOUND_BY('NEW')} AND (OLD.\`actor_user_id\` IS NOT \`o\`.\`actor_user_id\` OR (NOT (${KEPT(WHOLE_CHANGESET)}) AND ${COVERED_OUTSIDE('OLD.`id`')}))`,
     ),
     OUTSIDE_GRANT(
       'grant_changesets_delete',
       'BEFORE DELETE ON `changesets`',
-      `${UNDER_GRANT('OLD')} AND (OLD.\`actor_user_id\` IS NOT \`o\`.\`actor_user_id\` OR ${COVERED_OUTSIDE('OLD.`id`')})`,
+      `${BOUND_BY('OLD')} AND (OLD.\`actor_user_id\` IS NOT \`o\`.\`actor_user_id\` OR ${COVERED_OUTSIDE('OLD.`id`')})`,
     ),
     'CREATE INDEX `changeset_evidence_producer_grant` ON `changeset_evidence` (`site_id`,`producer_grant_id`)',
   ],
