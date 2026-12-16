@@ -85,3 +85,21 @@ entries:
       - unknown-token-is-401-invalid-token
       - missing-scope-is-403-with-challenge
       - granted-scope-is-served
+  - claim: tasks
+    revisions: ['2026-07-28']
+    scenario: tasks-capability-negotiation
+    checks:
+      - tasks-extension-advertised
+      - sep-2663-tasks-methods-non-declaring
+  - claim: tasks
+    revisions: ['2026-07-28']
+    scenario: tasks-dispatch-and-envelope
+    checks:
+      - sep-2663-tasks-result-removed-method-not-found
+      - tasks-removed-tasks-list
+      - sep-2663-tasks-get-invalid-task-id-32602
+  - claim: tasks
+    revisions: ['2026-07-28']
+    scenario: tasks-request-headers
+    checks:
+      - tasks-headers-reject-mismatched-method

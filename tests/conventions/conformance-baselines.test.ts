@@ -24,6 +24,7 @@ const REQUIRED_CLAIMS = {
     'dns-rebinding',
     'authorization',
     'wire-schema',
+    'tasks',
   ],
   '2025-11-25': [
     'lifecycle',
@@ -73,6 +74,7 @@ describe('conformance baselines', () => {
       'dns-rebinding',
       'wire-schema',
       'authorization',
+      'tasks',
     ])
   })
 
