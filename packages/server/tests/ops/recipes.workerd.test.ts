@@ -392,6 +392,88 @@ describe('a recipe that entries name', () => {
   })
 })
 
+describe('two layouts the live site holds broken', () => {
+  const broken = (layout: { readonly default: string | null; readonly field: string | null }) => ({
+    ...PAGES,
+    collections: {
+      ...PAGES.collections,
+      posts: {
+        ...PAGES.collections.pages,
+        routes: { en: '/posts/:slug/', es: '/es/posts/:slug/' },
+      },
+    },
+    layouts: { pages: { revision: 1, ...layout }, posts: { revision: 1, ...layout } },
+  })
+
+  it('are repaired one set_layout at a time, and the ChangeSet goes to review only once both hold', async () => {
+    const w = await world(broken({ default: 'gone', field: null }))
+    const changeset = await w.opened()
+    const none = { changeset, revision: 1, default: null, field: null }
+
+    const first = await w.call('set_layout', { ...none, collection: 'pages' })
+    const early = await w.call('request_review', { changeset }).catch((error: unknown) => [
+      Reflect.get(Object(error), 'code'),
+      String(Reflect.get(Object(error), 'message'))
+        .split(': ')
+        .at(-1),
+    ])
+    const second = await w.call('set_layout', { ...none, collection: 'posts' })
+    const asked = await w.call('request_review', { changeset })
+
+    expect([first.outcome, early, second.outcome, asked.outcome]).toEqual([
+      'recorded',
+      [
+        'conflict',
+        `sites.${w.key}.layouts.posts.default is "gone", which is no recipe of the site.`,
+      ],
+      'recorded',
+      'pending_review',
+    ])
+  })
+
+  it('refuse an edit that adds a problem of its own while they stand', async () => {
+    const w = await world(broken({ default: 'gone', field: null }))
+    const changeset = await w.opened()
+
+    const answer = await w.call('set_layout', {
+      changeset,
+      collection: 'pages',
+      revision: 1,
+      default: null,
+      field: 'kind',
+    })
+
+    expect(answer.problems).toEqual([
+      {
+        path: `sites.${w.key}.layouts.pages.field`,
+        message: 'is "kind", which is no field of the collection',
+        fix: 'Change it with set_layout in a ChangeSet.',
+      },
+    ])
+  })
+
+  it('let the structure give one of them its field while the other stays broken', async () => {
+    const w = await world(broken({ default: null, field: 'kind' }))
+    const pages = PAGES.collections.pages
+    const kind = {
+      ...pages,
+      schema: {
+        ...pages.schema,
+        properties: { ...pages.schema.properties, kind: { type: 'string' } },
+      },
+    }
+
+    const answer = await w.call('set_collection', {
+      version: 1,
+      name: 'pages',
+      collection: kind,
+      confirm: false,
+    })
+
+    expect(answer).toEqual({ outcome: 'updated', version: 2 })
+  })
+})
+
 describe('the layout of a draft', () => {
   it('fails layout-exists when its field names a recipe neither the site nor its ChangeSet has', async () => {
     const w = await world()

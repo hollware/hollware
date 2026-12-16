@@ -13,7 +13,7 @@ import {
   type Violation,
 } from '@hollware/core'
 import type { ChangesetDefinition, HeldDefinition } from '../ports.ts'
-import { compileCandidate } from './candidate.ts'
+import { unmendedProblems, compileCandidate } from './candidate.ts'
 import { requireOpen } from './changeset-open.ts'
 import { applied, nextRevision, pendingAt, recordPending, valueAt } from './promotion.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -60,12 +60,9 @@ export function candidateProblems(
   path: Path,
   value: unknown,
 ): Problem[] {
-  const next = applied(definitionOf(held), [
-    ...held.changes,
-    { path, value: value === null ? null : canonicalJson(value) },
-  ])
-  const made = compileCandidate(context.site.key, next)
-  return 'problems' in made ? [...made.problems] : []
+  const base = applied(definitionOf(held), held.changes)
+  const next = applied(base, [{ path, value: value === null ? null : canonicalJson(value) }])
+  return [...unmendedProblems(context.site.key, base, next)]
 }
 
 export async function record(

@@ -8,7 +8,7 @@ import {
 } from '@hollware/core'
 import type { CopyJob, Structure, StructureActor } from '../ports.ts'
 import { actorOf } from './actor.ts'
-import { compileCandidate, governedKept } from './candidate.ts'
+import { unmendedProblems, compileCandidate, governedKept } from './candidate.ts'
 import { internalError } from './errors.ts'
 import { siteEventFor } from './event.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -164,7 +164,7 @@ export async function change(
     return { outcome: 'invalid' as const, problems: [...governed.problems] }
   }
   const next = siteDefinitionData.parse(governed.next)
-  const problems = problemsOf(context.site.key, next)
+  const problems = [...unmendedProblems(context.site.key, current.definition, next)]
   if (problems.length > 0) return { outcome: 'invalid' as const, problems }
   if (current.version !== version) return conflict(version, current.version)
   const members = await memberProblems(structure, context.site.key, next, current.definition)

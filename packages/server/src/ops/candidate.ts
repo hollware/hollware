@@ -80,6 +80,20 @@ export function compileCandidate(
   return { site }
 }
 
+export function unmendedProblems(key: string, before: unknown, after: unknown): readonly Problem[] {
+  const problemsIn = (definition: unknown) => {
+    const made = compileCandidate(key, definition)
+    return 'problems' in made ? made.problems : []
+  }
+  const found = problemsIn(after)
+  if (found.length === 0) return []
+  const held = problemsIn(before)
+  const had = new Set(held.map((one) => `${one.path} ${one.message}`))
+  const added = found.filter((one) => !had.has(`${one.path} ${one.message}`))
+  if (added.length > 0) return added
+  return found.length < held.length ? [] : found
+}
+
 export function invalidCandidate(what: string, problems: readonly Problem[]): HollwareError {
   const listed = problems.map((one) => `${one.path} ${one.message}`).join('; ')
   return new HollwareError(
