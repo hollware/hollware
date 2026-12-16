@@ -181,6 +181,24 @@ describe('a grant a person issues to an agent from the admin', () => {
     ])
   })
 
+  it('refuses a grant bounded by locales, which a grant has none of, and issues nothing', async () => {
+    const { worker, owner, agentNamed, issue } = await world()
+    const agent = await agentNamed()
+
+    const refused = await issue(owner.access, { agent, locales: ['es'] })
+    const listed = await op(worker, owner.token, 'list_grants', { state: 'all' })
+    const theirs = (Array.isArray(listed.body['grants']) ? listed.body['grants'] : []).filter(
+      (grant) => Reflect.get(grant, 'agentId') === agent,
+    )
+
+    expect([refused.status, refused.body['code'], refused.body['message'], theirs]).toEqual([
+      400,
+      'invalid_input',
+      'A grant reaches its collections and paths in every locale: it takes no locales.',
+      [],
+    ])
+  })
+
   it('writes the entries of its collections and paths in ChangeSets of its own agent, and nothing else, each answered as insufficient_scope', async () => {
     const { worker, owner, agentNamed, issue, tokenOf, docs, root, slug } = await world()
     const agent = tokenOf(

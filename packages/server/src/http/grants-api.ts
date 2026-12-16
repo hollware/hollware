@@ -168,6 +168,12 @@ export async function issueGrant(
       403,
     )
   }
+  if (body['locales'] !== undefined) {
+    return invalid(
+      'A grant reaches its collections and paths in every locale: it takes no locales.',
+      'Leave locales out, and bound the grant by collections or paths.',
+    )
+  }
   const collections = stringsOf(body['collections'])
   const known = new Set(
     [...(deps.site?.collections.keys() ?? [])].map((name) => name.split('@')[0]),
