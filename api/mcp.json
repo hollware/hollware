@@ -25689,7 +25689,7 @@
             "type": "string"
           },
           "collection": {
-            "description": "The collection, as describe_site names it.",
+            "description": "The collection, as describe_site names it; no contentVersion.",
             "minLength": 1,
             "type": "string"
           },
