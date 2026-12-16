@@ -41,6 +41,7 @@ export const ID_PREFIXES = {
   release: 'rel',
   revision: 'rev',
   revisionAsset: 'ras',
+  revisionBlock: 'rbk',
   revisionSection: 'rsc',
   revisionTag: 'tag',
   review: 'rvw',

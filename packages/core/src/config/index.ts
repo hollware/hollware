@@ -16,6 +16,8 @@ export type {
   ResolvedAudit,
   ResolvedBackups,
   CollectionDefinition,
+  BlockPlacement,
+  BlockSlotRule,
   ComponentDefinition,
   ContentVersionsDefinition,
   EditionDefinition,

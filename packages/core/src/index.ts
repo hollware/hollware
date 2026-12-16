@@ -37,6 +37,8 @@ export {
   type AutomaticField,
   type AutomaticKind,
   type CollectionDefinition,
+  type BlockPlacement,
+  type BlockSlotRule,
   type ComponentDefinition,
   type ConfigProblem,
   type ContentVersionsDefinition,
@@ -473,6 +475,33 @@ export {
   type StoredRecipe,
   type StoredRecipeNode,
 } from './recipes/stored.ts'
+export {
+  BLOCK_LIMITS,
+  blockAllowedIn,
+  blockLabel,
+  blockMigration,
+  blockProps,
+  blockSlot,
+  blockSlotName,
+  blockTypeName,
+  migratedProps,
+  storedBlockType,
+  type BlockMigration,
+  type BlockSlot,
+  type EntryBlock,
+  type StoredBlockType,
+} from './blocks/stored.ts'
+export { blockInstances, type BlockInstance } from './blocks/instances.ts'
+export { blockText, nodeAt, outlineBlocks, textOf, type OutlinedBlock } from './blocks/outline.ts'
+export {
+  blockId,
+  matchBlocks,
+  type BlockMatchProblem,
+  type BlockMatchResult,
+  type BlockPin,
+  type NextBlock,
+  type PriorBlock,
+} from './blocks/match.ts'
 export {
   agentDelivery,
   agentGrant,

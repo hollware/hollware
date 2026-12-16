@@ -45,6 +45,7 @@ import {
   distinctTags,
   insertPublishAtVersion,
   insertRevisionAtVersion,
+  insertBlocks,
   insertSections,
   insertTags,
   insertUnpublishIfPublished,
@@ -264,6 +265,7 @@ export async function createEntry(
     db.insert(revisions).values(row),
     ...insertTags(db, { site, revisionId, tags, now }),
     ...insertSections(db, { site, revisionId, sections: entry.revision.sections, now }),
+    ...insertBlocks(db, { site, revisionId, blocks: entry.revision.blocks, now }),
     ...treeGuards(db, site, [entry.tree]),
   ]
   const outcome = await guarded(
@@ -306,6 +308,7 @@ export async function appendRevision(
       insertRevisionAtVersion(db, row, write.expectedVersion),
       ...insertTags(db, { site, revisionId, tags, now }),
       ...insertSections(db, { site, revisionId, sections: write.revision.sections, now }),
+      ...insertBlocks(db, { site, revisionId, blocks: write.revision.blocks, now }),
       cancelPendingReview(db, site, write.entryId, write.expectedVersion, now),
       db
         .update(entries)

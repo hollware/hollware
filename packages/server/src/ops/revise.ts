@@ -1,9 +1,9 @@
-import type { HashedSection, SectionPin } from '@hollware/core'
+import type { BlockPin, HashedSection, OutlinedBlock, SectionPin } from '@hollware/core'
 import type { Actor, EntryView } from '../ports.ts'
 import { conflictAt, entrySummary, refusalVerdict, verdictView, violationOf } from './answers.ts'
 import { notOpen } from './changeset-open.ts'
 import { collectionOfEntry } from './collections.ts'
-import { formatFor, judge, revisionOf, translationGroupOf } from './draft.ts'
+import { formatFor, judge, revisionOf, translationGroupOf, typedBlocks } from './draft.ts'
 import { sectionsFor } from './sections.ts'
 import { sameSource, sourceFor, type TranslatedFrom } from './translation-source.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -18,6 +18,7 @@ export interface Revision {
   readonly changeset: string | undefined
   readonly strictSections?: boolean
   readonly pins?: (next: readonly HashedSection[]) => readonly SectionPin[]
+  readonly blockPins?: (next: readonly OutlinedBlock[]) => readonly BlockPin[]
   readonly translatedFrom?: TranslatedFrom | undefined
 }
 
@@ -90,6 +91,13 @@ export async function revise(context: OperationContext, input: Revision): Promis
       verdict,
       actor: input.actor,
       sections: sectioned.sections,
+      blocks: await typedBlocks(context, {
+        collection,
+        processed: processed.value,
+        entryId: entry.id,
+        sources: [revision],
+        ...(input.blockPins === undefined ? {} : { pins: input.blockPins }),
+      }),
       translatedFrom: await source(translationGroup),
     }),
   }

@@ -163,6 +163,7 @@ describe('resolveConfig', () => {
       menus: {},
       recipes: {},
       layouts: {},
+      blocks: {},
     })
   })
 
@@ -267,6 +268,7 @@ describe('resolveConfig', () => {
       menus: {},
       recipes: {},
       layouts: {},
+      blocks: {},
     })
   })
 

@@ -329,6 +329,12 @@ export const siteDefinitionData = z.strictObject({
     .record(z.string(), z.unknown())
     .optional()
     .describe('The recipe of each collection, by its name: set_layout changes it in a ChangeSet.'),
+  blocks: z
+    .record(z.string().regex(NAME), z.unknown())
+    .optional()
+    .describe(
+      'The block types of the site, by name: set_block_type and delete_block_type change them in a ChangeSet.',
+    ),
 })
 
 export type RuleDefinition = z.output<typeof ruleDefinition>

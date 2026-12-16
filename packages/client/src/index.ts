@@ -155,6 +155,8 @@ export interface EntryOptions extends ContentVersionOption {
   readonly outline?: boolean
   /** Also `layout`: the recipe of the entry, resolved for it; `null` when its collection has none. */
   readonly layout?: boolean
+  /** Also `blocks`: each block of the body, in order, with the id Hollware keeps for it. */
+  readonly blocks?: boolean
   /**
    * When the locale has no entry of the slug, the entry of the first locale it falls back to that
    * has one, with `fallbackFor`; `false` reads the locale alone. On by default.
@@ -379,6 +381,7 @@ function httpReader(
         sections: options?.sections?.join(','),
         outline: options?.outline === true ? 'true' : undefined,
         layout: options?.layout === true ? 'true' : undefined,
+        blocks: options?.blocks === true ? 'true' : undefined,
         fallback: fallbackOf(options?.fallback),
       }),
     listEntries: (_site: string, collection: string, options: ListOptions = {}) =>

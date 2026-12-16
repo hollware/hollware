@@ -440,6 +440,45 @@ export interface StoredSection {
   readonly nodeEnd: number
 }
 
+/** A block of the body of a revision, with the id Hollware holds for it beside the revision. */
+export interface StoredBlock {
+  /** Its id, kept from the revision before when it is the same block. */
+  readonly id: string
+  /** Its type. */
+  readonly name: string
+  /** The id of the block it is in, or `null` in the body itself. */
+  readonly parent: string | null
+  /** The slot of that block, `default` outside any `#slot`; `null` in the body itself. */
+  readonly slot: string | null
+  /** The SHA-256 of its name, props and content. */
+  readonly hash: string
+  /** The line of the file it starts at, or `null`. */
+  readonly line: number | null
+  /** The indexes that lead to its node in the document. */
+  readonly path: readonly number[]
+}
+
+/** An entry whose published revision holds blocks of the types asked for. */
+export interface BlockUse {
+  readonly entryId: string
+  readonly collection: string
+  /** The revision it publishes, when that revision holds those blocks; `null` otherwise. */
+  readonly revisionId: string | null
+  /** Whether it has a draft newer than what it publishes, or publishes nothing. */
+  readonly draft: boolean
+  /** The other open ChangeSets that change the entry. */
+  readonly pending: readonly string[]
+}
+
+/** A revision a block migration proposes for an entry, made from what it publishes. */
+export interface BlockMigrationItem {
+  readonly entryId: string
+  /** The revision it publishes, which the proposal was made from: written only while it still is. */
+  readonly published: string
+  readonly revision: NewRevision
+  readonly translationGroup: string | null
+}
+
 /** The release a site publishes, or `null` before its first activation, and the schema version of a revision, or `null` while it is not sectioned. */
 export interface PublishedStamp {
   readonly release: string | null
@@ -470,6 +509,8 @@ export interface NewRevision {
   /** The SHA-256 of the canonical JSON of each field of its frontmatter. */
   readonly fieldHashes: Readonly<Record<string, string>>
   readonly sections: readonly StoredSection[]
+  /** Its blocks in the order they are written; none when its collection has no block types. */
+  readonly blocks?: readonly StoredBlock[]
   /** What it translates, or `null` for a revision that is no translation. */
   readonly translatedFrom: TranslationSource | null
 }
@@ -805,6 +846,8 @@ export interface ChangesetEntryView extends EntryView {
   readonly basePlace: string | null
   /** A change `port_change` carried to the entry that waits for `resolve_item`, or `null`. */
   readonly port: PendingPort | null
+  /** The block type whose migration `migrate_blocks` proposed for the entry, or `null`. */
+  readonly blockMigration: string | null
 }
 
 export interface PendingPort {
@@ -1368,6 +1411,22 @@ export interface ContentStore {
   menuTargets(site: string, query: MenuTargetsQuery, view: View): Promise<readonly MenuTargetRow[]>
   /** The entries a view publishes whose layout field names a recipe, as the query asks. */
   layoutNames(site: string, query: LayoutNamesQuery, view: View): Promise<readonly LayoutNameRow[]>
+  /** The blocks of a revision in the order they are written. */
+  blocksOf(site: string, revisionId: string): Promise<readonly StoredBlock[]>
+  /**
+   * The entries whose published revision, newer draft or revision in another open ChangeSet holds
+   * a block of one of `names`, at most `limit`, but those `changeset` revises, with what else
+   * waits on each.
+   */
+  blockUses(
+    site: string,
+    query: {
+      readonly names: readonly string[]
+      readonly limit: number
+      readonly changeset: string
+      readonly entries?: readonly string[]
+    },
+  ): Promise<readonly BlockUse[]>
   /** The uses of an asset of the site, or `null` when the site has no such asset. */
   assetUsages(site: string, query: AssetUsagesQuery): Promise<AssetUsages | null>
   /** The published pages of `pages` that `collection` has too, by page key and locale, with its path. */
@@ -1740,6 +1799,28 @@ export interface ContentStore {
       readonly collections: readonly string[]
     },
   ): Promise<ReadonlyMap<string, string>>
+  /**
+   * Writes the revisions a block migration proposes in an open ChangeSet at `generation`, each
+   * marked as the migration of `block`, in one batch: only while each entry still publishes the
+   * revision it was made from, has no newer draft and is in no ChangeSet.
+   */
+  migrateBlocksIn(
+    site: string,
+    changeset: string,
+    write: {
+      readonly generation: number
+      readonly block: string
+      readonly items: readonly BlockMigrationItem[]
+    },
+  ): Promise<
+    | { readonly outcome: 'migrated' | 'conflict' | 'not_open' }
+    | {
+        readonly outcome: 'too_large'
+        readonly entryId: string
+        readonly bytes: number
+        readonly limit: number
+      }
+  >
   /**
    * Writes the entries `port_change` or `resolve_item` carries a change to in an open ChangeSet,
    * in one batch, only while the ChangeSet is at `generation`.

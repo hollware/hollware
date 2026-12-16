@@ -233,6 +233,7 @@ export function createRpc(
             'sections',
             'outline',
             'layout',
+            'blocks',
             'fallback',
           ]),
         }),

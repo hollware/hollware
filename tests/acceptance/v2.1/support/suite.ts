@@ -396,7 +396,11 @@ export function contentVersionsSuite(): void {
         field((await site.agent.call('get_operation', { id })).output, 'operation')
       const rpc = await site.rpc()
 
-      const stuck = await eventually(operation, (read) => field(read, 'progress', 'copied') === 50)
+      const stuck = await eventually(
+        operation,
+        (read) =>
+          field(read, 'progress', 'copied') === 50 && field(read, 'progress', 'retries') === 1,
+      )
       const hidden = [
         await refusal(async () =>
           rpc.getEntry(SITE_KEY, 'help', 'pagina-001', 'es', { contentVersion: '6.x' }),
@@ -447,7 +451,7 @@ export function contentVersionsSuite(): void {
           done: 50,
           total: 124,
           job: 'running',
-          retries: 0,
+          retries: 1,
           cancelRequestedAt: null,
         },
       ])

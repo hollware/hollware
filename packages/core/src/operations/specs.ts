@@ -56,6 +56,16 @@ import { menuName } from '../menus.ts'
 import { MENU_LIMITS, menuItemId, menuLabel, storedMenuItem } from '../menus/stored.ts'
 import { recipeName } from '../recipes.ts'
 import {
+  BLOCK_LIMITS,
+  blockAllowedIn,
+  blockLabel,
+  blockMigration,
+  blockProps,
+  blockSlot,
+  blockSlotName,
+  blockTypeName,
+} from '../blocks/stored.ts'
+import {
   RECIPE_LIMITS,
   recipeBind,
   recipeLabel,
@@ -2206,6 +2216,7 @@ export const getChangeset = defineOperation({
       .array(definitionChange)
       .optional()
       .describe('With ok: the collections whose layout it changes.'),
+    blocks: z.array(definitionChange).optional().describe('With ok: the block types it changes.'),
     versions: z
       .array(versionChange)
       .optional()
@@ -3269,6 +3280,175 @@ export const setLayout = defineOperation({
   },
 })
 
+const blockRevision = z
+  .number()
+  .int()
+  .min(0)
+  .describe('The revision of the block type you read with get_block_type; 0 for a new one.')
+
+const blockUse = z.object({
+  entry: entryId,
+  collection: z.string(),
+  revision: z
+    .string()
+    .nullable()
+    .describe('The revision it publishes with the blocks, to give migrate_blocks; null if none.'),
+  draft: z.boolean().describe('true when a draft newer than what it publishes waits.'),
+  pending: z.array(changesetId).describe('The other open ChangeSets that change it.'),
+})
+
+const blockAffected = z
+  .object({
+    entries: z
+      .array(blockUse)
+      .describe(
+        'The entries whose blocks the change breaks, up to 100: migrate_blocks proposes the migration of what each publishes, in the ChangeSet.',
+      ),
+    incompatible: z
+      .array(blockUse)
+      .describe(
+        'The entries whose draft or revision in another ChangeSet holds the blocks: nothing rewrites them, their authors do.',
+      ),
+    more: z.boolean().describe('true when more entries than these hold the blocks.'),
+  })
+  .describe('What holds blocks of the types the ChangeSet changes.')
+
+const blockTypeChange = z.object({
+  receipt: operationReceipt,
+  outcome: z.enum(['recorded', 'unchanged', 'invalid', 'conflict', 'blocked']),
+  revision: z.number().int().optional().describe('The revision the ChangeSet holds now.'),
+  currentRevision: z.number().int().optional().describe('With conflict: the revision to read.'),
+  problems: z.array(problem).optional().describe('With invalid: every problem, with its fix.'),
+  affected: blockAffected
+    .optional()
+    .describe(
+      'With recorded or blocked: the published entries the change breaks and the drafts that hold the blocks. A ChangeSet is put live only once each broken entry has its migration in it. blocked: more than 100 entries break, and nothing is recorded.',
+    ),
+})
+
+const storedBlockTypeView = z.object({
+  revision: z.number().int(),
+  label: blockLabel,
+  description: z.string().optional(),
+  props: blockProps,
+  slots: z.record(blockSlotName, blockSlot),
+  allowedIn: blockAllowedIn,
+})
+
+export const setBlockType = defineOperation({
+  name: 'set_block_type',
+  title: 'Set a block type',
+  description:
+    'Sets the block type name in an open ChangeSet, to go live with it: a component written in the body as ::name{props} with #slots, whose props follow a JSON Schema of an object with additionalProperties false. slots says what each slot holds: default for the content outside any #slot, blocks the types it takes ("*" for any), markdown whether it holds text, min and max how many blocks. allowedIn names the collections and whether the block stands in the body itself or only in slots. A draft of the ChangeSet may use it at once. Hollware keeps an id for every block of an entry beside it; get_entry with blocks reads them. Answers recorded with the revision and what the change breaks (affected), unchanged, invalid, conflict when the type moved since revision, or blocked when it breaks more than 100 published entries.',
+  input: z.strictObject({
+    idempotencyKey,
+    changeset: changesetId,
+    name: blockTypeName,
+    revision: blockRevision,
+    label: blockLabel.optional(),
+    description: z.string().trim().min(1).max(1000).optional(),
+    props: blockProps,
+    slots: z.record(blockSlotName, blockSlot).optional(),
+    allowedIn: blockAllowedIn,
+  }),
+  output: blockTypeChange,
+  scopes: ['layouts:manage'],
+  effect: 'write',
+  outcomes: {
+    recorded: { isError: false },
+    unchanged: { isError: false },
+    invalid: { isError: true },
+    conflict: { isError: true },
+    blocked: { isError: true },
+  },
+})
+
+export const deleteBlockType = defineOperation({
+  name: 'delete_block_type',
+  title: 'Delete a block type',
+  description:
+    'Deletes the block type name in an open ChangeSet, to go live with it. Answers recorded, not_found, conflict when the type moved since revision, or blocked while an entry the site publishes, a draft or another ChangeSet holds one of its blocks (affected).',
+  input: z.strictObject({
+    idempotencyKey,
+    changeset: changesetId,
+    name: blockTypeName,
+    revision: blockRevision,
+  }),
+  output: blockTypeChange.extend({
+    outcome: z.enum(['recorded', 'not_found', 'conflict', 'blocked']),
+  }),
+  scopes: ['layouts:manage'],
+  effect: 'destructive',
+  outcomes: {
+    recorded: { isError: false },
+    not_found: { isError: true },
+    conflict: { isError: true },
+    blocked: { isError: true },
+  },
+})
+
+export const getBlockType = defineOperation({
+  name: 'get_block_type',
+  title: 'Get a block type',
+  description:
+    'Gets the block type name as stored, to change it with set_block_type. With changeset, as that ChangeSet has it, with what holds its blocks and would break (affected).',
+  input: z.strictObject({ name: blockTypeName, changeset: changesetId.optional() }),
+  output: z.object({
+    outcome: z.enum(['ok', 'not_found']),
+    blockType: storedBlockTypeView.optional(),
+    affected: blockAffected.optional(),
+  }),
+  scopes: ['content:read'],
+  effect: 'read',
+  outcomes: { ok: { isError: false }, not_found: { isError: true } },
+})
+
+export const migrateBlocks = defineOperation({
+  name: 'migrate_blocks',
+  title: 'Propose a block migration',
+  description:
+    'Proposes, in an open ChangeSet that changes the block type name, the migration of its blocks in the entries given: from the exact revision each publishes, every block of the type gets its props renamed, filled and dropped, and keeps its id, and a person approves the ChangeSet before it goes live. It never rewrites a draft, a revision of another ChangeSet or what the ChangeSet already holds: such an entry answers in conflicts, and its author changes it. All or none: migrated when every entry was migrated, conflicts otherwise, writing nothing. Give each entry with the revision affected named.',
+  input: z.strictObject({
+    idempotencyKey,
+    changeset: changesetId,
+    name: blockTypeName,
+    migration: blockMigration,
+    entries: z
+      .array(
+        z.strictObject({
+          id: entryId,
+          revision: z.string().min(1).describe('The revision it publishes, as affected named it.'),
+        }),
+      )
+      .min(1)
+      .max(BLOCK_LIMITS.migrations),
+  }),
+  output: z.object({
+    receipt: operationReceipt,
+    outcome: z.enum(['migrated', 'conflicts', 'not_open']),
+    migrated: z.array(entryId).optional().describe('With migrated: the entries now in it.'),
+    conflicts: z
+      .array(
+        z.object({
+          entry: entryId,
+          reason: z.enum(['drifted', 'draft', 'pending', 'in_changeset', 'unchanged', 'invalid']),
+          problems: z.array(problem).optional(),
+        }),
+      )
+      .optional()
+      .describe(
+        'With conflicts: why each entry cannot be migrated. drifted: it publishes another revision now; draft: a newer draft waits; pending: another ChangeSet changes it; in_changeset: this ChangeSet holds it already; unchanged: it holds no block the migration changes; invalid: once migrated it still fails its contracts.',
+      ),
+  }),
+  scopes: ['layouts:manage', 'entries:write'],
+  effect: 'write',
+  outcomes: {
+    migrated: { isError: false },
+    conflicts: { isError: true },
+    not_open: { isError: true },
+  },
+})
+
 export const listGrants = defineOperation({
   name: 'list_grants',
   title: 'List the grants',
@@ -3322,6 +3502,7 @@ export const OPERATIONS = [
   createContentVersion,
   createDraft,
   createSite,
+  deleteBlockType,
   deleteContentVersion,
   deleteEntry,
   deleteMenu,
@@ -3333,6 +3514,7 @@ export const OPERATIONS = [
   enableContentVersions,
   getAnalytics,
   getAsset,
+  getBlockType,
   getChangeset,
   getEntry,
   getMenu,
@@ -3357,6 +3539,7 @@ export const OPERATIONS = [
   listReviews,
   listRevisions,
   makeWebhookSecret,
+  migrateBlocks,
   moveEntry,
   moveSection,
   portChange,
@@ -3378,6 +3561,7 @@ export const OPERATIONS = [
   rollbackRelease,
   scheduleUnpublish,
   search,
+  setBlockType,
   setCollection,
   setContentVersionAlias,
   setLayout,

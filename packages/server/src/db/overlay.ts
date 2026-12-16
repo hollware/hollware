@@ -3,6 +3,7 @@ import type { EntryRef } from '@hollware/core'
 import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type {
+  BlockMigrationItem,
   ChangesetEntryView,
   Clock,
   ContentStore,
@@ -20,7 +21,14 @@ import { seenIn } from './reads.ts'
 import { entryFields, revisionFields, tagsOf, toEntry, toRevision } from './rows.ts'
 import { changesetItems, changesets, entries, revisions } from './site-schema.ts'
 import { tooLarge } from './size.ts'
-import { distinctTags, insertSections, insertTags, revisionRow, valuesOf } from './statements.ts'
+import {
+  distinctTags,
+  insertBlocks,
+  insertSections,
+  insertTags,
+  revisionRow,
+  valuesOf,
+} from './statements.ts'
 import { guardOf } from './writes.ts'
 
 const viewSlug = sql<string>`coalesce(${changesetItems.slug}, ${entries.slug})`
@@ -51,6 +59,7 @@ function overlayQuery(
       unpublish: changesetItems.unpublish,
       portBase: changesetItems.portBaseRevisionId,
       portRevision: changesetItems.portRevisionId,
+      blockMigration: changesetItems.blockMigration,
       born: entries.changesetId,
       changedAt: changesetItems.updatedAt,
     })
@@ -115,6 +124,7 @@ function overlayView(row: OverlayRow): ChangesetEntryView {
     baseRevision: row.itemBase,
     basePlace: row.itemBasePlace,
     port: row.portRevision === null ? null : { base: row.portBase, revision: row.portRevision },
+    blockMigration: row.blockMigration,
   }
 }
 
@@ -202,6 +212,7 @@ function itemRow(input: {
     updatedAt: input.now,
     portBaseRevisionId: null,
     portRevisionId: null,
+    blockMigration: null,
   }
 }
 
@@ -328,6 +339,7 @@ export async function createEntryIn(
         ),
       ...insertTags(db, { site, revisionId, tags: distinctTags(entry.revision.tags), now }),
       ...insertSections(db, { site, revisionId, sections: entry.revision.sections, now }),
+      ...insertBlocks(db, { site, revisionId, blocks: entry.revision.blocks, now }),
       db
         .insert(changesetItems)
         .select(
@@ -391,6 +403,7 @@ export async function reviseIn(
       ),
     ...insertTags(db, { site, revisionId, tags: distinctTags(write.revision.tags), now }),
     ...insertSections(db, { site, revisionId, sections: write.revision.sections, now }),
+    ...insertBlocks(db, { site, revisionId, blocks: write.revision.blocks, now }),
     db
       .insert(changesetItems)
       .select(
@@ -562,6 +575,7 @@ function rebaseStatements(
     db.insert(revisions).values(row),
     ...insertTags(db, { site, revisionId, tags: distinctTags(item.revision.tags), now }),
     ...insertSections(db, { site, revisionId, sections: item.revision.sections, now }),
+    ...insertBlocks(db, { site, revisionId, blocks: item.revision.blocks, now }),
     db
       .update(changesetItems)
       .set({ ...based, revisionId, version: bumped })
@@ -685,6 +699,7 @@ function portStatements(
     db.insert(revisions).values(row),
     ...insertTags(db, { site, revisionId, tags: distinctTags(item.revision.tags), now }),
     ...insertSections(db, { site, revisionId, sections: item.revision.sections, now }),
+    ...insertBlocks(db, { site, revisionId, blocks: item.revision.blocks, now }),
     upsert(revisionId),
   ]
 }
@@ -739,4 +754,116 @@ export async function portIn(
     return { outcome: state?.status === 'open' ? 'conflict' : 'not_open' }
   }
   return { outcome: 'ported' }
+}
+
+function migrationStatements(
+  db: Db,
+  site: string,
+  changeset: string,
+  block: string,
+  item: BlockMigrationItem,
+  revisionId: string,
+  now: string,
+): BatchItem<'sqlite'>[] {
+  const elsewhere = sql`exists (select 1 from ${changesetItems} join ${changesets} on ${and(
+    eq(changesets.id, changesetItems.changesetId),
+    eq(changesets.siteId, changesetItems.siteId),
+  )} where ${and(
+    eq(changesetItems.siteId, site),
+    eq(changesetItems.entryId, item.entryId),
+    eq(changesets.status, 'open'),
+  )})`
+  const guard = guardOf(
+    db,
+    site,
+    sql`not exists (select 1 from ${entries} where ${and(
+      eq(entries.id, item.entryId),
+      eq(entries.siteId, site),
+      isNull(entries.deletedAt),
+      isNull(entries.changesetId),
+      eq(entries.publishedRev, item.published),
+      eq(entries.headRev, item.published),
+    )} and not ${elsewhere})`,
+  )
+  const row = {
+    ...revisionRow({
+      id: revisionId,
+      site,
+      entryId: item.entryId,
+      now,
+      revision: item.revision,
+      translationGroup: item.translationGroup,
+    }),
+    changesetId: changeset,
+  }
+  return [
+    guard,
+    db.insert(revisions).values(row),
+    ...insertTags(db, { site, revisionId, tags: distinctTags(item.revision.tags), now }),
+    ...insertSections(db, { site, revisionId, sections: item.revision.sections, now }),
+    ...insertBlocks(db, { site, revisionId, blocks: item.revision.blocks, now }),
+    db.insert(changesetItems).select(
+      sql`select ${valuesOf(changesetItems, {
+        ...itemRow({
+          site,
+          changeset,
+          entryId: item.entryId,
+          revisionId,
+          version: sql`${entries.version} + 1`,
+          now,
+        }),
+        blockMigration: block,
+      })} from ${entries} where ${and(eq(entries.id, item.entryId), eq(entries.siteId, site))}`,
+    ),
+  ]
+}
+
+export async function migrateBlocksIn(
+  db: Db,
+  clock: Clock,
+  site: string,
+  changeset: string,
+  write: Parameters<ContentStore['migrateBlocksIn']>[2],
+): ReturnType<ContentStore['migrateBlocksIn']> {
+  const now = clock.now().toISOString()
+  const statements: BatchItem<'sqlite'>[] = [
+    guardOf(
+      db,
+      site,
+      sql`not exists (select 1 from ${changesets} where ${and(
+        eq(changesets.id, changeset),
+        eq(changesets.siteId, site),
+        eq(changesets.status, 'open'),
+        eq(changesets.generation, write.generation),
+      )})`,
+    ),
+  ]
+  for (const item of write.items) {
+    const revisionId = newId('rev')
+    const refusal = tooLarge(
+      revisionRow({
+        id: revisionId,
+        site,
+        entryId: item.entryId,
+        now,
+        revision: item.revision,
+        translationGroup: item.translationGroup,
+      }),
+    )
+    if (refusal !== null) return { ...refusal, entryId: item.entryId }
+    statements.push(...migrationStatements(db, site, changeset, write.block, item, revisionId, now))
+  }
+  const [first, ...rest] = statements
+  if (first === undefined) throw new Error('A migration has no statements')
+  try {
+    await db.batch([first, ...rest])
+  } catch (error) {
+    if (!isGuardFailure(error)) throw error
+    const [state] = await db
+      .select({ status: changesets.status })
+      .from(changesets)
+      .where(and(eq(changesets.id, changeset), eq(changesets.siteId, site)))
+    return { outcome: state?.status === 'open' ? 'conflict' : 'not_open' }
+  }
+  return { outcome: 'migrated' }
 }

@@ -32,6 +32,8 @@ import { listEntries } from './list-entries.ts'
 import { deleteMenu, getMenu, setMenu } from './menus.ts'
 import { moveEntry } from './move.ts'
 import { deleteRecipe, getRecipe, setLayout, setRecipe } from './recipes.ts'
+import { deleteBlockType, getBlockType, setBlockType } from './block-types.ts'
+import { migrateBlocks } from './block-migrations.ts'
 import { getOperation, listOperations } from './operations.ts'
 import { listEvidence, recordEvidence } from './evidence.ts'
 import { listGrants, revokeGrant } from './grants.ts'
@@ -97,6 +99,7 @@ export const handlers = defineHandlers({
   get_entry: getEntry,
   get_menu: getMenu,
   get_recipe: getRecipe,
+  get_block_type: getBlockType,
   get_operation: getOperation,
   cancel_operation: cancelOperation,
   get_review: getReview,
@@ -144,6 +147,9 @@ export const handlers = defineHandlers({
   set_menu: setMenu,
   set_recipe: setRecipe,
   set_layout: setLayout,
+  set_block_type: setBlockType,
+  delete_block_type: deleteBlockType,
+  migrate_blocks: migrateBlocks,
   unpublish,
   update_site: updateSite,
   update_draft: updateDraft,

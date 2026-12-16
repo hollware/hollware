@@ -666,6 +666,24 @@ export function changesetSuite(): void {
         )[0],
         (await call('delete_recipe', { changeset: own, name: 'author', revision: 1 }))[0],
         (
+          await call('set_block_type', {
+            changeset: own,
+            name: 'author-note',
+            revision: 0,
+            props: { type: 'object', additionalProperties: false },
+            allowedIn: { collections: ['blog'], topLevel: true },
+          })
+        )[0],
+        (
+          await call('migrate_blocks', {
+            changeset: own,
+            name: 'author-note',
+            migration: { drop: ['old'] },
+            entries: [{ id: live.id, revision: String(publishedRevision) }],
+          })
+        )[0],
+        (await call('delete_block_type', { changeset: own, name: 'author-note', revision: 1 }))[0],
+        (
           await call('revoke_grant', {
             id: 'agt_01JZ0000000000000000000000',
             idempotencyKey: 'an-author-revokes',
@@ -727,6 +745,9 @@ export function changesetSuite(): void {
         'recorded',
         'recorded',
         'blocked',
+        'recorded',
+        'conflicts',
+        'recorded',
         'not_found',
         'not_cancellable',
         'stale',

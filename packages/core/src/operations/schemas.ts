@@ -535,6 +535,10 @@ export const siteDescription = z.object({
     .array(z.string())
     .optional()
     .describe('The names of its recipes, which get_recipe reads.'),
+  blocks: z
+    .array(z.string())
+    .optional()
+    .describe('The names of its block types, which get_block_type reads.'),
   layouts: z
     .record(
       z.string(),

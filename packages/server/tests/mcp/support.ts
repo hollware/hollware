@@ -55,6 +55,7 @@ export const SITE: ResolvedSite = {
   menus: {},
   recipes: {},
   layouts: {},
+  blocks: {},
 }
 
 const unused = (): never => {
@@ -87,6 +88,9 @@ export const STORE: ContentStore = {
   listRevisions: unused,
   findRevision: unused,
   unitsOf: unused,
+  blocksOf: unused,
+  blockUses: unused,
+  migrateBlocksIn: unused,
   moveEntry: unused,
   listRedirects: unused,
   createChangeset: unused,
@@ -1294,6 +1298,41 @@ export const CANNED: Canned = {
     invalid: { outcome: 'invalid', problems: [] },
     conflict: { outcome: 'conflict', currentRevision: 2 },
   },
+  set_block_type: {
+    recorded: {
+      outcome: 'recorded',
+      revision: 1,
+      affected: { entries: [], incompatible: [], more: false },
+    },
+    unchanged: { outcome: 'unchanged', revision: 1 },
+    invalid: { outcome: 'invalid', problems: [] },
+    conflict: { outcome: 'conflict', currentRevision: 2 },
+    blocked: { outcome: 'blocked', affected: { entries: [], incompatible: [], more: true } },
+  },
+  delete_block_type: {
+    recorded: { outcome: 'recorded' },
+    not_found: { outcome: 'not_found' },
+    conflict: { outcome: 'conflict', currentRevision: 2 },
+    blocked: { outcome: 'blocked', affected: { entries: [], incompatible: [], more: false } },
+  },
+  get_block_type: {
+    ok: {
+      outcome: 'ok',
+      blockType: {
+        revision: 1,
+        label: {},
+        props: { type: 'object', additionalProperties: false },
+        slots: {},
+        allowedIn: { collections: ['blog'], topLevel: true },
+      },
+    },
+    not_found: { outcome: 'not_found' },
+  },
+  migrate_blocks: {
+    migrated: { outcome: 'migrated', migrated: [ENTRY_ID] },
+    conflicts: { outcome: 'conflicts', conflicts: [{ entry: ENTRY_ID, reason: 'draft' }] },
+    not_open: { outcome: 'not_open' },
+  },
 }
 
 export function cannedOutput(tool: OperationName, outcome: string): unknown {
@@ -1389,6 +1428,21 @@ export const INPUTS: { readonly [Name in OperationName]: z.input<OperationByName
       revision: 0,
       default: 'landing',
       field: null,
+    },
+    set_block_type: {
+      changeset: CHANGESET_ID,
+      name: 'pricing',
+      revision: 0,
+      props: { type: 'object', additionalProperties: false },
+      allowedIn: { collections: ['blog'], topLevel: true },
+    },
+    delete_block_type: { changeset: CHANGESET_ID, name: 'pricing', revision: 1 },
+    get_block_type: { name: 'pricing' },
+    migrate_blocks: {
+      changeset: CHANGESET_ID,
+      name: 'pricing',
+      migration: { rename: { cost: 'price' } },
+      entries: [{ id: ENTRY_ID, revision: 'rev_01JAB3XQ8ZK4M6N2P5R7S9T0VX' }],
     },
     list_changesets: {},
     abandon_changeset: { id: CHANGESET_ID },
@@ -1870,6 +1924,26 @@ export function fakeHandlers(
       'set_layout',
       overrides.set_layout ??
         (async () => pick(CANNED.set_layout, outcomes.set_layout ?? 'recorded')),
+    ),
+    set_block_type: record(
+      'set_block_type',
+      overrides.set_block_type ??
+        (async () => pick(CANNED.set_block_type, outcomes.set_block_type ?? 'recorded')),
+    ),
+    delete_block_type: record(
+      'delete_block_type',
+      overrides.delete_block_type ??
+        (async () => pick(CANNED.delete_block_type, outcomes.delete_block_type ?? 'recorded')),
+    ),
+    get_block_type: record(
+      'get_block_type',
+      overrides.get_block_type ??
+        (async () => pick(CANNED.get_block_type, outcomes.get_block_type ?? 'ok')),
+    ),
+    migrate_blocks: record(
+      'migrate_blocks',
+      overrides.migrate_blocks ??
+        (async () => pick(CANNED.migrate_blocks, outcomes.migrate_blocks ?? 'migrated')),
     ),
   }
   return { handlers, seen }

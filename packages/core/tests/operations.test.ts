@@ -17,7 +17,7 @@ const jsonSchema = (schema: z.ZodType, io: 'input' | 'output') =>
   schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })
 
 describe('operation specs', () => {
-  it('are the eighty-four operations, sorted by name, as tools/list shows them', () => {
+  it('are the eighty-eight operations, sorted by name, as tools/list shows them', () => {
     const names = OPERATIONS.map((operation) => operation.name)
     expect(names).toEqual([
       'abandon_changeset',
@@ -34,6 +34,7 @@ describe('operation specs', () => {
       'create_content_version',
       'create_draft',
       'create_site',
+      'delete_block_type',
       'delete_content_version',
       'delete_entry',
       'delete_menu',
@@ -45,6 +46,7 @@ describe('operation specs', () => {
       'enable_content_versions',
       'get_analytics',
       'get_asset',
+      'get_block_type',
       'get_changeset',
       'get_entry',
       'get_menu',
@@ -69,6 +71,7 @@ describe('operation specs', () => {
       'list_reviews',
       'list_revisions',
       'make_webhook_secret',
+      'migrate_blocks',
       'move_entry',
       'move_section',
       'port_change',
@@ -90,6 +93,7 @@ describe('operation specs', () => {
       'rollback_release',
       'schedule_unpublish',
       'search',
+      'set_block_type',
       'set_collection',
       'set_content_version_alias',
       'set_layout',
@@ -297,6 +301,30 @@ describe('operation specs', () => {
         scopes: ['layouts:manage'],
         outcomes: ['recorded', 'unchanged', 'invalid', 'conflict'],
         errors: ['invalid', 'conflict'],
+      },
+      set_block_type: {
+        effect: 'write',
+        scopes: ['layouts:manage'],
+        outcomes: ['recorded', 'unchanged', 'invalid', 'conflict', 'blocked'],
+        errors: ['invalid', 'conflict', 'blocked'],
+      },
+      delete_block_type: {
+        effect: 'destructive',
+        scopes: ['layouts:manage'],
+        outcomes: ['recorded', 'not_found', 'conflict', 'blocked'],
+        errors: ['not_found', 'conflict', 'blocked'],
+      },
+      get_block_type: {
+        effect: 'read',
+        scopes: ['content:read'],
+        outcomes: ['ok', 'not_found'],
+        errors: ['not_found'],
+      },
+      migrate_blocks: {
+        effect: 'write',
+        scopes: ['layouts:manage', 'entries:write'],
+        outcomes: ['migrated', 'conflicts', 'not_open'],
+        errors: ['conflicts', 'not_open'],
       },
       get_entry: {
         effect: 'read',
@@ -682,7 +710,7 @@ describe('operation specs', () => {
         operation.effect !== 'read',
       ]),
     )
-    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(54)
+    expect(receipts.filter(([, keyed]) => keyed)).toHaveLength(57)
   })
 
   it('take an idempotencyKey of 1 to 128 characters', () => {

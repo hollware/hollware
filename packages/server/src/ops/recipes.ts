@@ -22,22 +22,22 @@ type Problem = { path: string; message: string; fix: string }
 
 type Path = readonly string[]
 
-function definitionOf(held: ChangesetDefinition): unknown {
+export function definitionOf(held: ChangesetDefinition): unknown {
   return held.definition === null ? null : JSON.parse(held.definition)
 }
 
-function heldValue(held: HeldDefinition, path: Path): unknown {
+export function heldValue(held: HeldDefinition, path: Path): unknown {
   const pending = pendingAt(held, path)
   const text = pending === undefined ? valueAt(definitionOf(held), path) : pending.value
   return text === null ? null : JSON.parse(text)
 }
 
-async function heldAt(context: OperationContext, changeset: string) {
+export async function heldAt(context: OperationContext, changeset: string) {
   await requireOpen(context, changeset)
   return context.store.changesetDefinition(context.site.key, changeset)
 }
 
-function issuesOf(at: string, issues: readonly { path: PropertyKey[]; message: string }[]) {
+export function issuesOf(at: string, issues: readonly { path: PropertyKey[]; message: string }[]) {
   return issues.map((issue) => ({
     path: `${at}${issue.path.map((part) => (typeof part === 'number' ? `[${part}]` : `.${String(part)}`)).join('')}`,
     message: issue.message,
@@ -45,7 +45,7 @@ function issuesOf(at: string, issues: readonly { path: PropertyKey[]; message: s
   }))
 }
 
-function conflict(currentRevision: number) {
+export function conflict(currentRevision: number) {
   return { outcome: 'conflict' as const, currentRevision }
 }
 
@@ -54,7 +54,7 @@ function revisionIn(value: unknown): number {
   return typeof revision === 'number' ? revision : 0
 }
 
-function candidateProblems(
+export function candidateProblems(
   context: OperationContext,
   held: HeldDefinition,
   path: Path,
@@ -68,7 +68,7 @@ function candidateProblems(
   return 'problems' in made ? [...made.problems] : []
 }
 
-async function record(
+export async function record(
   context: OperationContext,
   changeset: string,
   held: HeldDefinition,
@@ -80,7 +80,11 @@ async function record(
   return conflict(revisionIn(heldValue(await heldAt(context, changeset), path)))
 }
 
-function localeProblems(site: ResolvedSite, at: string, texts: Readonly<Record<string, string>>) {
+export function localeProblems(
+  site: ResolvedSite,
+  at: string,
+  texts: Readonly<Record<string, string>>,
+) {
   return Object.keys(texts)
     .filter((locale) => !site.locales.includes(locale))
     .map((locale) => ({

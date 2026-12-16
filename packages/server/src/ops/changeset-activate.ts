@@ -18,7 +18,7 @@ import { sortKeyOf } from './draft.ts'
 import { eventFor } from './event.ts'
 import { plannedPaths } from './move-plan.ts'
 import { brokenMenuLinks } from './menus.ts'
-import { unknownLayoutsOf } from './changeset-review.ts'
+import { brokenBlocksOf, unknownLayoutsOf } from './changeset-review.ts'
 import { definitionWrite, mirrored, withDeletions } from './promotion.ts'
 import { descendantsSnapshot, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -168,6 +168,15 @@ function replaced(view: ChangesetEntryView, production: EntryView | null): boole
   )
 }
 
+function drifted(view: ChangesetEntryView, production: EntryView | null): boolean {
+  const entry = production?.entry
+  return (
+    entry === undefined ||
+    entry.publishedRevision !== view.baseRevision ||
+    entry.headRevision !== entry.publishedRevision
+  )
+}
+
 type Answer = Awaited<ReturnType<OperationHandler<'activate_changeset'>>>
 
 type Prepared =
@@ -199,6 +208,8 @@ async function prepare(
   if (menuLinks.length > 0) return { answer: { outcome: 'blocked', changeset, menuLinks } }
   const layout = await unknownLayoutsOf(context, input.id, generation.definition)
   if (layout !== null) return { answer: { outcome: 'blocked', changeset, ...layout } }
+  const blocks = await brokenBlocksOf(context, input.id, generation.definition)
+  if (blocks !== null) return { answer: { outcome: 'blocked', changeset, ...blocks } }
   const last = await context.store.lastChangesetDecision(site, input.id)
   const approval = approvalOf(last, generation)
   if (last === null || approval === null) return { answer: { outcome: 'not_approved', changeset } }
@@ -246,6 +257,9 @@ async function prepare(
       ? null
       : await context.store.findEntryById(site, view.entry.id, 'head')
     if (!view.born && production === null) return { answer: { outcome: 'conflict', changeset } }
+    if (view.blockMigration !== null && drifted(view, production)) {
+      return { answer: { outcome: 'conflict', changeset } }
+    }
     if (replaced(view, production)) replacedDrafts.push(view.entry.id)
     items.push(
       await itemOf(context, view, verdicts.get(view.entry.id) ?? null, production, place, at),

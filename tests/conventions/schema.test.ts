@@ -119,6 +119,7 @@ describe('D1 schema and SiteStore schema', () => {
       'review_items',
       'reviews',
       'revision_assets',
+      'revision_blocks',
       'revision_sections',
       'revision_tags',
       'revisions',

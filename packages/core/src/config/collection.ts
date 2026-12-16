@@ -22,6 +22,7 @@ import {
   toJsonSchema,
 } from './json-schema.ts'
 import type {
+  BlockPlacement,
   ComponentDefinition,
   DescribedSchema,
   ResolvedCollection,
@@ -440,10 +441,12 @@ function readComponent(
   )
   const example = readOptionalString(keyPath(path, 'example'), raw['example'], textFix, problems)
   if (props === null) return null
+  const block: unknown = raw['block']
   return {
     props: props.schema,
     ...(description === null ? {} : { description }),
     ...(example === null ? {} : { example }),
+    ...(isRecord(block) ? { block: block as unknown as BlockPlacement } : {}),
   }
 }
 

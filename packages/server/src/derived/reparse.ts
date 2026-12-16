@@ -6,13 +6,15 @@ import {
   type ResolvedSite,
 } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
-import { processFor } from '../ops/draft.ts'
+import { blocksAgain } from './blocks.ts'
+import { isTyped, processFor } from '../ops/draft.ts'
 
 export const REPARSE_BATCH = 20
 
 interface Stale {
   readonly id: string
   readonly markdown: string
+  readonly document: string
   readonly collection: string
 }
 
@@ -62,7 +64,7 @@ export async function reparseRevisions(
 ): Promise<number> {
   const { results } = await db
     .prepare(
-      `SELECT r.id AS id, r.markdown AS markdown, e.collection AS collection
+      `SELECT r.id AS id, r.markdown AS markdown, r.document AS document, e.collection AS collection
          FROM revisions AS r JOIN entries AS e ON e.id = r.entry_id AND e.site_id = r.site_id
         WHERE r.site_id = ?1 AND (r.pipeline_version != ?2 OR r.comark_version != ?3)
         LIMIT ?4`,
@@ -92,6 +94,16 @@ export async function reparseRevisions(
       .bind(site.key, stale.id)
       .all<Range>()
     const next = await hashedSections(stale.markdown, value, collection.body.split)
+    const blocks = isTyped(collection)
+      ? await blocksAgain(db, {
+          site: site.key,
+          revisionId: stale.id,
+          collection,
+          before: stale.document,
+          processed: value,
+          now,
+        })
+      : []
     await db.batch([
       db
         .prepare(
@@ -110,6 +122,7 @@ export async function reparseRevisions(
           value.extracted.codeWords,
         ),
       ...sectionsAgain(db, site.key, stale.id, stored, next, now),
+      ...blocks,
     ])
   }
   return results.length

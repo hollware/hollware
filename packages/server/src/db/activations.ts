@@ -1,6 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { ActivationAnswer, ActivationItem, ActivationWrite, Clock } from '../ports.ts'
+import { revisionBlocks } from './blocks-schema.ts'
 import type { Db } from './d1.ts'
 import { definitionStatements } from './definitions.ts'
 import { isGuardFailure, isUniqueViolation } from './errors.ts'
@@ -44,6 +45,11 @@ function copyRevision(db: Db, site: string, from: string, id: string, now: strin
       .insert(revisionSections)
       .select(
         sql`select 'rsc_' || upper(hex(randomblob(13))), ${site}, ${id}, ${revisionSections.position}, ${revisionSections.sectionId}, ${revisionSections.heading}, ${revisionSections.level}, ${revisionSections.hash}, ${revisionSections.mdStart}, ${revisionSections.mdEnd}, ${revisionSections.nodeStart}, ${revisionSections.nodeEnd}, ${now}, ${now} from ${revisionSections} where ${and(eq(revisionSections.siteId, site), eq(revisionSections.revisionId, from))}`,
+      ),
+    db
+      .insert(revisionBlocks)
+      .select(
+        sql`select 'rbk_' || upper(hex(randomblob(13))), ${site}, ${id}, ${revisionBlocks.position}, ${revisionBlocks.blockId}, ${revisionBlocks.name}, ${revisionBlocks.parentBlockId}, ${revisionBlocks.slot}, ${revisionBlocks.hash}, ${revisionBlocks.line}, ${revisionBlocks.path}, ${now}, ${now} from ${revisionBlocks} where ${and(eq(revisionBlocks.siteId, site), eq(revisionBlocks.revisionId, from))} order by ${revisionBlocks.position}`,
       ),
   ]
 }

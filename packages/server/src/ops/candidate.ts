@@ -6,6 +6,7 @@ import {
   layoutProblems,
   storedLayout,
   storedMenu,
+  storedBlockType,
   storedRecipe,
   type ResolvedSite,
 } from '@hollware/core'
@@ -23,6 +24,7 @@ export const GOVERNED = {
   menus: { schema: storedMenu, operation: 'set_menu' },
   recipes: { schema: storedRecipe, operation: 'set_recipe' },
   layouts: { schema: storedLayout, operation: 'set_layout' },
+  blocks: { schema: storedBlockType, operation: 'set_block_type' },
 } as const
 
 export type GovernedRoot = keyof typeof GOVERNED
@@ -125,6 +127,8 @@ const DEFINES = new Set([
   'set_recipe',
   'delete_recipe',
   'set_layout',
+  'set_block_type',
+  'delete_block_type',
   'update_content_version',
   'set_content_version_alias',
   'delete_content_version',

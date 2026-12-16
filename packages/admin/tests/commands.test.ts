@@ -127,6 +127,7 @@ describe('the commands of ⌘K', () => {
       ['Settings: Redirects', '/settings/site/redirects'],
       ['Settings: Menus', '/settings/site/menus'],
       ['Settings: Recipes', '/settings/site/recipes'],
+      ['Settings: Block types', '/settings/site/blocks'],
       ['Settings: Danger zone', '/settings/site/danger'],
       ['Settings: People', '/settings/people'],
       ['Settings: Sign-in', '/settings/site/signin'],

@@ -305,6 +305,7 @@ function readSite(key: string, raw: unknown, problems: Problems): ResolvedSite |
     menus: isRecord(raw['menus']) ? raw['menus'] : {},
     recipes: isRecord(raw['recipes']) ? raw['recipes'] : {},
     layouts: isRecord(raw['layouts']) ? raw['layouts'] : {},
+    blocks: isRecord(raw['blocks']) ? raw['blocks'] : {},
   }
 }
 

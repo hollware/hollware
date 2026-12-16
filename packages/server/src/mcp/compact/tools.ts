@@ -280,7 +280,7 @@ function findingsOfItem(item: Json, blocking: Finding[], warnings: Finding[]): v
 }
 
 function findingsOfDefinitions(first: Json, blocking: Finding[]): void {
-  for (const key of ['menus', 'recipes', 'layouts']) {
+  for (const key of ['menus', 'recipes', 'layouts', 'blocks']) {
     const list = first[key]
     if (!Array.isArray(list)) continue
     for (const definition of list) {

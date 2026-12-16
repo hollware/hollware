@@ -45,6 +45,7 @@ export async function planPort(
       ours: await sideOf(context, target, view.entry.id, ours, place),
       theirs: await sourceSide(source.revision),
       prior: ours,
+      others: [source.revision],
       translatedFrom: view.revision.translatedFrom,
     },
     choices,

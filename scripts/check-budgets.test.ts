@@ -79,8 +79,8 @@ describe('budgets.json', () => {
       readFileSync(join(import.meta.dirname, '..', 'budgets.json'), 'utf8'),
     )
 
-    expect(budgets.main.gzipKiB).toBe(141)
-    expect(budgets.total.gzipKiB).toBe(630)
+    expect(budgets.main.gzipKiB).toBe(142.1)
+    expect(budgets.total.gzipKiB).toBe(642)
     expect(budgets.startup.ms).toBe(50)
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',
@@ -159,6 +159,16 @@ describe('budgets.json', () => {
       'packages/server/src/site/jobs.ts',
       'packages/server/src/ops/cancel.ts',
       'packages/server/src/mcp/tasks.ts',
+      'packages/server/src/ops/blocks.ts',
+      'packages/server/src/ops/block-types.ts',
+      'packages/server/src/ops/block-migrations.ts',
+      'packages/server/src/db/blocks.ts',
+      'packages/server/src/derived/blocks.ts',
+      'packages/core/src/blocks/stored.ts',
+      'packages/core/src/blocks/instances.ts',
+      'packages/core/src/blocks/placement.ts',
+      'packages/core/src/blocks/outline.ts',
+      'packages/core/src/blocks/match.ts',
     ])
   })
 

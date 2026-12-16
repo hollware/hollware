@@ -23,6 +23,7 @@ describe('the navigation of the settings', () => {
           'redirects',
           'menus',
           'recipes',
+          'blocks',
           'danger',
         ],
       ],
@@ -45,6 +46,7 @@ describe('the navigation of the settings', () => {
           'redirects',
           'menus',
           'recipes',
+          'blocks',
         ],
       ],
       ['access', ['people', 'signin', 'tokens', 'activity']],
@@ -62,6 +64,7 @@ describe('the navigation of the settings', () => {
           'redirects',
           'menus',
           'recipes',
+          'blocks',
         ],
       ],
       ['access', ['people', 'tokens']],
@@ -82,6 +85,7 @@ describe('the navigation of the settings', () => {
       ['/settings/site/redirects', false],
       ['/settings/site/menus', false],
       ['/settings/site/recipes', false],
+      ['/settings/site/blocks', false],
       ['/settings/site/danger', false],
     ])
   })

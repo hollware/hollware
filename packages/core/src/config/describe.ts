@@ -122,6 +122,7 @@ export function describeResolvedSite(
       menus: Object.keys(site.menus),
       ...(Object.keys(site.recipes).length === 0 ? {} : { recipes: Object.keys(site.recipes) }),
       ...(Object.keys(site.layouts).length === 0 ? {} : { layouts: layoutsOf(site.layouts) }),
+      ...(Object.keys(site.blocks).length === 0 ? {} : { blocks: Object.keys(site.blocks) }),
     })
     bySite.set(builtIn, description)
   }
