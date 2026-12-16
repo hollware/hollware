@@ -11,11 +11,9 @@ async function main(): Promise<void> {
       'skip-build': { type: 'boolean', default: false },
     },
   })
-  const { server, provision } = await bootLocal(!values['skip-build'])
+  const { server, listings } = await bootLocal(!values['skip-build'])
   try {
-    const key = { model: 'none', task: 'compat', run: 1, pair: 'compat' }
-    const full = await (await provision({ ...key, profile: 'full' })).mcp.list()
-    const editorial = await (await provision({ ...key, profile: 'editorial' })).mcp.list()
+    const { full, editorial } = await listings()
     const inventory = inventoryOf(full.tools, editorial.tools)
     writeFileSync(`${values.out}.json`, `${JSON.stringify(inventory, null, 2)}\n`)
     writeFileSync(`${values.out}.md`, markdownOf(inventory))

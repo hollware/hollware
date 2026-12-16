@@ -2085,7 +2085,7 @@ export const getChangeset = defineOperation({
     item: entryId
       .optional()
       .describe(
-        'Only this entry, whole: its published and proposed Markdown, the diff and the verdict.',
+        'Only this entry (ent_…), whole: its published and proposed Markdown, the diff and the verdict.',
       ),
     limit: z.number().int().min(1).max(100).default(50),
     cursor: z

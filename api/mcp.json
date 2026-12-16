@@ -1395,7 +1395,7 @@
                 "type": "object"
               },
               "item": {
-                "description": "Only this entry, whole: its published and proposed Markdown, the diff and the verdict.",
+                "description": "Only this entry (ent_…), whole: its published and proposed Markdown, the diff and the verdict.",
                 "type": "string"
               },
               "limit": {
@@ -9371,7 +9371,7 @@
             "type": "string"
           },
           "item": {
-            "description": "Only this entry, whole: its published and proposed Markdown, the diff and the verdict.",
+            "description": "Only this entry (ent_…), whole: its published and proposed Markdown, the diff and the verdict.",
             "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
             "type": "string"
           },

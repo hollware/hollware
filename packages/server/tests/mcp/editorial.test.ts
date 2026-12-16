@@ -906,14 +906,22 @@ describe('the input an editorial tool lists', () => {
     ]).toEqual([false, false, true, true])
   })
 
-  it('names the prefix of every id the listing drops the pattern of, the hexadecimal ids of assets too', () => {
+  it('names the prefix of every id the listing drops the pattern of, the hexadecimal ids of assets and the described item of get_change too', () => {
     const read = editorialTools().find((tool) => tool.name === 'read_site')
     const kinds = field(read?.inputSchema, 'properties', 'reads', 'items', 'oneOf')
     const asset = (Array.isArray(kinds) ? kinds : []).find(
       (kind) => field(kind, 'properties', 'kind', 'const') === 'asset',
     )
 
-    expect(field(asset, 'properties', 'id')).toEqual({ type: 'string', description: 'ast_…' })
+    const get = editorialTools().find((tool) => tool.name === 'get_change')
+
+    expect([
+      field(asset, 'properties', 'id'),
+      field(get?.inputSchema, 'properties', 'item', 'description'),
+    ]).toEqual([
+      { type: 'string', description: 'ast_…' },
+      'Only this entry (ent_…), whole: its published and proposed Markdown, the diff and the verdict.',
+    ])
   })
 
   it('lists apply_change without the descriptions of the fields of its patches', () => {

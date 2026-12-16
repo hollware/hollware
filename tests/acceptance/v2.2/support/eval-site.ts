@@ -110,7 +110,18 @@ export async function evalSites(server: TestHarness): Promise<Provision> {
   }
 }
 
-export async function bootEvalSites(): Promise<{ server: TestHarness; provision: Provision }> {
+export async function listingsOf(server: TestHarness) {
+  const token = await seedOwnerToken(server, [...SCOPES, 'site:owner'])
+  const listing = (profile: keyof typeof PROFILES) =>
+    mcpOver(
+      (url, init) => server.fetch(url, init),
+      `${HOLLWARE_URL}${PROFILES[profile]}`,
+      token,
+    ).list()
+  return { full: await listing('full'), editorial: await listing('editorial') }
+}
+
+export async function bootEvalSites() {
   const server = createPlaygroundHarness()
-  return { server, provision: await evalSites(server) }
+  return { server, provision: await evalSites(server), listings: () => listingsOf(server) }
 }

@@ -14,7 +14,7 @@ import type { EntryCheck, ItemCheck } from '../../../scripts/eval-mcp/judge.ts'
 import { Failed, type Conversation, type Model } from '../../../scripts/eval-mcp/provider.ts'
 import { createPlaygroundHarness } from '../v0.1/support/harness.ts'
 import { field, isRecord } from '../v2.0/support/site.ts'
-import { evalSites } from './support/eval-site.ts'
+import { evalSites, listingsOf } from './support/eval-site.ts'
 
 const server = createPlaygroundHarness()
 const TASKS = tasksOf()
@@ -1359,9 +1359,7 @@ describe('AC-2.2-35: eval-mcp scores both profiles offline, each trial on a site
 
 describe('AC-2.2-36: the compatibility inventory reads both live listings', () => {
   it('names, for each tool of /mcp, its editorial equivalent or that it is lost', async () => {
-    const key = { model: 'none', task: 'compat', run: 1, pair: 'compat' }
-    const full = await (await provision({ ...key, profile: 'full' })).mcp.list()
-    const editorial = await (await provision({ ...key, profile: 'editorial' })).mcp.list()
+    const { full, editorial } = await listingsOf(server)
     const inventory = inventoryOf(full.tools, editorial.tools)
 
     expect([
@@ -1370,7 +1368,7 @@ describe('AC-2.2-36: the compatibility inventory reads both live listings', () =
       inventory.same,
       inventory.equivalent,
       inventory.lost,
-    ]).toEqual([84, 9, 3, 28, 53])
+    ]).toEqual([88, 9, 3, 28, 57])
     expect(
       inventory.rows.filter((row) => row.kept !== 'lost').map((row) => [row.tool, row.via]),
     ).toEqual([
@@ -1417,11 +1415,13 @@ describe('AC-2.2-36: the compatibility inventory reads both live listings', () =
       'connect_analytics',
       'content_stats',
       'create_content_version',
+      'create_site',
       'delete_block_type',
       'delete_content_version',
       'delete_entry',
       'delete_menu',
       'delete_recipe',
+      'delete_site',
       'disconnect_analytics',
       'enable_content_versions',
       'get_analytics',
@@ -1431,6 +1431,7 @@ describe('AC-2.2-36: the compatibility inventory reads both live listings', () =
       'get_review',
       'get_revision',
       'get_structure',
+      'list_backups',
       'list_evidence',
       'list_grants',
       'list_operations',
@@ -1447,6 +1448,7 @@ describe('AC-2.2-36: the compatibility inventory reads both live listings', () =
       'restore_content_version',
       'restore_entry',
       'restore_revision',
+      'restore_site',
       'revoke_grant',
       'rollback_release',
       'schedule_unpublish',
@@ -1462,7 +1464,7 @@ describe('AC-2.2-36: the compatibility inventory reads both live listings', () =
       'validate',
     ])
     expect(tableOf(inventory).split('\n').slice(0, 5)).toEqual([
-      '84 tools on /mcp, 9 on /mcp/editorial: 3 the same, 28 with an editorial equivalent, 53 lost.',
+      '88 tools on /mcp, 9 on /mcp/editorial: 3 the same, 28 with an editorial equivalent, 57 lost.',
       '',
       '| Tool of /mcp | On /mcp/editorial | Route |',
       '| --- | --- | --- |',

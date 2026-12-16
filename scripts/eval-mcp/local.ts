@@ -18,6 +18,5 @@ export async function bootLocal(build: boolean) {
     root: ROOT,
     logLevel: 'error',
   })
-  const { server, provision } = await module.bootEvalSites()
-  return { server, provision, corpus: module.CORPUS }
+  return { ...(await module.bootEvalSites()), corpus: module.CORPUS }
 }
