@@ -9,6 +9,7 @@ import {
   type ToolOutput,
 } from '../src/hollware.ts'
 import { mapMemory } from '../src/memory.ts'
+import { record } from '../src/read.ts'
 
 const REFUSAL = {
   code: 'insufficient_scope',
@@ -89,8 +90,8 @@ describe('a credential Hollware refuses a read', () => {
       ],
     ])
     expect(markdown.split('\n## ').slice(1)).toEqual([
-      'Read a lot, updated long ago\n\nNot checked: this credential cannot read the statistics of the site.\n',
-      'Published, and failing the contracts now\n\nNothing in what this audit could read.\n',
+      'Read a lot, updated long ago\n\nNot checked: the site has connected no statistics, or this credential cannot read them.\n',
+      'Published, and failing the contracts now\n\nNothing in what this audit read.\n',
       'What this audit read\n\nChecked: no collection.\nNot checked, as this credential cannot read them: private.\n',
     ])
   })
@@ -178,6 +179,89 @@ describe('a credential Hollware refuses a read', () => {
     )
 
     expect(markdown.includes('Broken.')).toBe(false)
+  })
+
+  it('keeps what one credential found out of the report of another that shares its memory', async () => {
+    const memory = mapMemory()
+    const outputs: Record<string, ToolOutput> = {
+      describe_site: { site: { key: 'docs', collections: [{ name: 'blog' }] } },
+      list_entries: { entries: [{ locale: 'en', slug: 'page' }], nextCursor: null },
+      get_entry: { entry: { id: 'ent_1', markdown: '# One' } },
+      validate: {
+        verdict: { errors: [{ severity: 'error', contract: 'links', message: 'Broken.' }] },
+      },
+      content_stats: { outcome: 'ok', pages: [] },
+    }
+    const written: string[] = []
+    const as = (token: string) =>
+      mcpHollware({
+        url: 'https://cms.example.com',
+        token,
+        fetch: async (request) => {
+          const params = record(record(await request.json())['params'])
+          if (params['name'] === 'update_draft') written.push(JSON.stringify(params['arguments']))
+          return Response.json({
+            result: { structuredContent: outputs[String(params['name'])] ?? {} },
+          })
+        },
+      })
+    const report = { collection: 'reports', locale: 'en' }
+
+    await auditStep({ hollware: as('broad'), memory }, { report, now: '2026-12-14T00:00:00.000Z' })
+    await writeReport({ hollware: as('narrow'), memory }, { report, day: '2026-12-14' })
+    await writeReport({ hollware: as('broad'), memory }, { report, day: '2026-12-14' })
+
+    expect(written.map((markdown) => markdown.includes('Broken.'))).toEqual([false, true])
+  })
+
+  it('says how many of the entries it listed it read, and never Nothing for the rest', async () => {
+    const { calls, hollware } = refusing(
+      {
+        describe_site: { site: { key: 'docs', collections: [{ name: 'blog' }, { name: 'help' }] } },
+        list_entries: {
+          entries: [
+            { locale: 'en', slug: 'one' },
+            { locale: 'en', slug: 'two' },
+          ],
+          nextCursor: null,
+        },
+        get_entry: { entry: { id: 'ent_1', markdown: '# One' } },
+        validate: { verdict: { errors: [] } },
+        content_stats: { outcome: 'unavailable', fix: 'Connect one.' },
+      },
+      () => false,
+    )
+    const report = { collection: 'reports', locale: 'en' }
+    const memory = mapMemory()
+    const step = (now: string, perRun: number) =>
+      auditStep({ hollware, memory }, { report, now, perRun })
+    const sections = async (day: string) => {
+      await writeReport({ hollware, memory }, { report, day })
+      const call = calls.at(-1) ?? ''
+      const markdown = String(
+        Reflect.get(JSON.parse(call.slice('update_draft '.length)), 'markdown'),
+      )
+      return markdown.split('\n## ').slice(1)
+    }
+
+    await step('2026-12-14T00:00:00.000Z', 1)
+    const partial = await sections('2026-12-14')
+    await step('2026-12-20T00:00:00.000Z', 3)
+    const whole = await sections('2026-12-20')
+    const later = await sections('2026-12-24')
+
+    expect(partial).toEqual([
+      'Read a lot, updated long ago\n\nNot checked: the site has connected no statistics, or this credential cannot read them.\n',
+      'Published, and failing the contracts now\n\nNothing in what this audit read.\n',
+      'What this audit read\n\nChecked: blog (1 of the 2 entries listed), help (0 of the 2 entries listed).\n',
+    ])
+    expect(whole.slice(1)).toEqual([
+      'Published, and failing the contracts now\n\nNothing.\n',
+      'What this audit read\n\nChecked: blog (2 of the 2 entries listed), help (2 of the 2 entries listed).\n',
+    ])
+    expect(later[2]).toBe(
+      'What this audit read\n\nChecked: blog (1 of the 2 entries listed), help (2 of the 2 entries listed).\n',
+    )
   })
 
   it('still fails on a refusal of any other kind', async () => {

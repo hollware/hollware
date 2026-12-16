@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 
 import { credentialOf } from '../src/memory.ts'
 import {
@@ -27,7 +27,7 @@ describe('auditDue', () => {
   })
 })
 
-function fakeHollware() {
+function fakeHollware(broken: ReadonlySet<string> = new Set()) {
   const calls: { url: string; auth: string | null; tool: string }[] = []
   const outputs: Record<string, object> = {
     describe_site: { outcome: 'ok', site: { locales: ['es', 'en'], collections: [] } },
@@ -38,6 +38,7 @@ function fakeHollware() {
   }
   return {
     calls,
+    outputs,
     async fetch(request: Request) {
       const body: unknown = await request.json()
       const params: unknown =
@@ -45,6 +46,7 @@ function fakeHollware() {
       const tool =
         typeof params === 'object' && params !== null && 'name' in params ? String(params.name) : ''
       calls.push({ url: request.url, auth: request.headers.get('authorization'), tool })
+      if (broken.has(tool)) return new Response('upstream failed', { status: 500 })
       return Response.json({
         jsonrpc: '2.0',
         id: 1,
@@ -105,5 +107,65 @@ describe('createHollwareAgents', () => {
     expect(new Set(hollware.calls.map((call) => `${call.url} ${call.auth}`))).toEqual(
       new Set(['https://cms.example.com/mcp Bearer hw_pat_agents']),
     )
+  })
+
+  it('writes no report after a step that failed, nor takes a failed report for written: the next run does', async () => {
+    const broken = new Set(['describe_site'])
+    const hollware = fakeHollware(broken)
+    const env: AgentsEnv = {
+      HOLLWARE: hollware,
+      HOLLWARE_PUBLIC_URL: 'https://cms.example.com',
+      HOLLWARE_AGENT_TOKEN: 'hw_pat_agents',
+      AGENTS_KV: fakeKv(),
+    }
+    const agents = createHollwareAgents({
+      model: async () => '',
+      auditor: { collection: 'reports', locale: 'en' },
+      clock: () => new Date('2026-10-15T10:20:00Z'),
+    })
+    const toolsWith = async (...failing: string[]) => {
+      broken.clear()
+      for (const tool of failing) broken.add(tool)
+      const before = hollware.calls.length
+      await agents.run(env)
+      return hollware.calls.slice(before).map((call) => call.tool)
+    }
+    const report = ['describe_site', 'describe_site', 'content_stats', 'get_entry', 'create_draft']
+
+    expect([
+      await toolsWith('describe_site'),
+      await toolsWith('create_draft'),
+      await toolsWith(),
+      await toolsWith(),
+    ]).toEqual([['describe_site'], report, report, ['describe_site']])
+  })
+
+  it('logs a run that reached the limit of the day as stopped, and any other as failed', async () => {
+    const hollware = fakeHollware()
+    hollware.outputs['list_reviews'] = { reviews: [{ id: 'rvw_1', entry: {} }] }
+    hollware.outputs['get_entry'] = { entry: { markdown: '# One' } }
+    const env: AgentsEnv = {
+      HOLLWARE: hollware,
+      HOLLWARE_PUBLIC_URL: 'https://cms.example.com',
+      HOLLWARE_AGENT_TOKEN: 'hw_pat_agents',
+      AGENTS_KV: fakeKv(),
+    }
+    const logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const runWith = (dailyLimit: number) =>
+      createHollwareAgents({
+        model: () => Promise.reject(new Error('The model is down.')),
+        dailyLimit,
+        clock: () => new Date('2026-10-15T10:00:00Z'),
+      }).run(env)
+
+    await runWith(0)
+    await runWith(1)
+    const lines = logged.mock.calls.map(([line]) => Object.keys(JSON.parse(String(line))))
+    logged.mockRestore()
+
+    expect(lines).toEqual([
+      ['source', 'role', 'stopped'],
+      ['source', 'role', 'failed'],
+    ])
   })
 })

@@ -1,3 +1,5 @@
+import { credentialOf } from './memory.ts'
+
 export const ALLOWED_TOOLS = [
   'comment_review',
   'compare_translation',
@@ -21,6 +23,7 @@ export type ToolOutput = Readonly<Record<string, unknown>>
 
 /** Calls a tool of Hollware. */
 export interface Hollware {
+  readonly credential?: () => Promise<string>
   call(tool: AllowedTool, input: Readonly<Record<string, unknown>>): Promise<ToolOutput>
 }
 
@@ -84,7 +87,7 @@ export interface McpOptions {
  */
 export function mcpHollware(options: McpOptions): Hollware {
   const endpoint = `${withoutTrailingSlashes(options.url)}/mcp`
-  return allowOnly(async (tool, input) => {
+  const allowed = allowOnly(async (tool, input) => {
     const response = await options.fetch(
       new Request(endpoint, {
         method: 'POST',
@@ -124,12 +127,19 @@ export function mcpHollware(options: McpOptions): Hollware {
     const result = isRecord(message) ? message['result'] : undefined
     const refused = refusalOf(tool, result)
     if (refused !== null) throw refused
+    if (isRecord(message) && message['error'] === 'insufficient_scope') {
+      throw new Refused(
+        'insufficient_scope',
+        `Hollware refused ${tool} (insufficient_scope): ${String(message['error_description'])}`,
+      )
+    }
     const output = isRecord(result) ? result['structuredContent'] : undefined
     if (!isRecord(output)) {
       throw new Error(`Hollware answered ${tool} with ${response.status}: ${text.slice(0, 200)}`)
     }
     return output
   })
+  return { ...allowed, credential: () => credentialOf(options.token) }
 }
 
 function withoutTrailingSlashes(text: string): string {

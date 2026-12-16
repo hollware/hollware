@@ -2,7 +2,7 @@ import type { AgentGrant, HollwareEvent } from '@hollware/core'
 
 import { auditStep, writeReport, type ReportOptions } from './auditor.ts'
 import { grantHollware, mcpHollware } from './hollware.ts'
-import { credentialOf, kvMemory, partitioned, type Memory } from './memory.ts'
+import { credentialOf, kvMemory, type Memory } from './memory.ts'
 import { capped, DailyLimitReached, DEFAULT_MODEL, workersAiModel, type Model } from './model.ts'
 import { reviewById, reviewPending } from './reviewer.ts'
 import { refreshOutdated, translateMissing } from './translator.ts'
@@ -137,12 +137,9 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
       log({ role, ...(await work()) })
       return true
     } catch (error) {
-      if (error instanceof DailyLimitReached) {
-        log({ role, stopped: error.message })
-        return false
-      }
-      log({ role, failed: error instanceof Error ? error.message : String(error) })
-      return true
+      const said = error instanceof Error ? error.message : String(error)
+      log({ role, [error instanceof DailyLimitReached ? 'stopped' : 'failed']: said })
+      return false
     }
   }
 
@@ -175,17 +172,19 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
       return
     }
     if (auditor === false) return
-    const memory = partitioned(deps.memory, `grant:${await credentialOf(token)}:`)
-    await run('auditor', () =>
-      auditStep({ hollware: deps.hollware, memory }, { report: auditor, now: now.toISOString() }),
+    const { hollware, memory } = deps
+    const lastAudit = `grant:${await credentialOf(token)}:${LAST_AUDIT}`
+    const stepped = await run('auditor', () =>
+      auditStep({ hollware, memory }, { report: auditor, now: now.toISOString() }),
     )
+    if (!stepped) return
     const day = now.toISOString().slice(0, 10)
-    if (!auditDue(await memory.get(LAST_AUDIT), day, auditor.everyDays ?? 7)) return
+    if (!auditDue(await memory.get(lastAudit), day, auditor.everyDays ?? 7)) return
     const url = env.AGENTS_WEBHOOK_URL
     const done = await run('report', () =>
       writeReport(
         {
-          hollware: deps.hollware,
+          hollware,
           memory,
           webhook:
             url === undefined || url === ''
@@ -206,7 +205,7 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
         },
       ),
     )
-    if (done) await memory.put(LAST_AUDIT, day)
+    if (done) await memory.put(lastAudit, day)
   }
 
   const handle = async (event: HollwareEvent, grant: AgentGrant, env: AgentsEnv): Promise<void> => {
