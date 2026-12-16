@@ -327,6 +327,35 @@ describe('createHollware', () => {
     expect(none?.layout).toEqual(layout)
   })
 
+  it('reads the blocks of an entry with their ids when asked', async () => {
+    const { reader, calls } = fakeReader()
+    const blocks = [
+      {
+        id: 'blk_0123456789abcdef',
+        name: 'pricing',
+        parent: null,
+        slot: null,
+        path: [1],
+        hash: 'a'.repeat(64),
+      },
+    ]
+    const held: HollwareReader = {
+      ...reader,
+      async getEntry(...args) {
+        calls.push(['get', ...args])
+        return { outcome: 'ok', entry: entry(args[2]), blocks }
+      },
+    }
+    const hollware = createHollware({ site: 's', reader: held })
+
+    const read = await hollware.getEntry('pages', 'en', 'home', { blocks: true })
+
+    expect(calls).toEqual([
+      ['get', 's', 'pages', 'home', 'en', { formats: ['document'], blocks: true }],
+    ])
+    expect(read?.blocks).toEqual(blocks)
+  })
+
   it('says the locale an entry and a listing fell back from', async () => {
     const { reader } = fakeReader()
     const hollware = createHollware({ site: 's', reader })
