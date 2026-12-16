@@ -62,6 +62,38 @@ export function governedProblems(key: string, definition: unknown): Problem[] {
   })
 }
 
+function redirectProblems(key: string, site: ResolvedSite, definition: unknown): Problem[] {
+  return [...site.collections.values()].flatMap((collection) => {
+    const edition = collection.edition
+    if (edition?.state !== 'deleted') return []
+    const raw: unknown = Reflect.get(
+      Object(
+        Reflect.get(Object(Reflect.get(Object(definition), 'contentVersions')), edition.family),
+      ).versions,
+      collection.name,
+    )
+    const redirectTo: unknown = Reflect.get(Object(raw), 'redirectTo')
+    if (typeof redirectTo !== 'string' || redirectTo.startsWith('/')) return []
+    const target = (site.families.get(edition.family)?.versions ?? [])
+      .map((name) => site.collections.get(name)?.edition)
+      .find((one) => one?.key === redirectTo)
+    if (target?.state === 'ready' && target.visibility !== 'private') return []
+    const what =
+      target === undefined || target === null
+        ? 'no version'
+        : target.state === 'ready'
+          ? 'private'
+          : target.state
+    return [
+      {
+        path: `sites.${key}.contentVersions.${edition.family}.versions.${collection.name}.redirectTo`,
+        message: `sends the pages of ${JSON.stringify(edition.key)} to ${JSON.stringify(redirectTo)}, which is ${what}`,
+        fix: 'Keep the version it names ready and seen by readers, or point the deleted version at another one.',
+      },
+    ]
+  })
+}
+
 export interface Assessed {
   readonly site: ResolvedSite | null
   readonly problems: readonly Problem[]
@@ -78,7 +110,8 @@ export function assessCandidate(key: string, definition: unknown): Assessed {
     problems.push(...error.problems.map((one) => ({ ...one })))
   }
   problems.push(...governedProblems(key, definition))
-  if (site !== null) problems.push(...layoutProblems(site))
+  if (site !== null)
+    problems.push(...layoutProblems(site), ...redirectProblems(key, site, definition))
   return { site, problems }
 }
 

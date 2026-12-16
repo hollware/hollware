@@ -1529,6 +1529,92 @@ describe('an approval after a structure edit', () => {
   })
 })
 
+describe('the version a deleted one sends its pages to', () => {
+  async function threeVersions() {
+    const w = await world(VERSIONED_PAGES)
+    await w.published('guide', null, '2.x')
+    await crossed(
+      'create_content_version',
+      { collection: 'pages', key: '3.x', mode: 'empty' },
+      { ...w.context(), receipts: true },
+    )
+    await w.published('guide', null, '3.x')
+    return w
+  }
+  const hidden = (key: string) => ({
+    path: `sites.${key}.contentVersions.pages.versions.pages@2.redirectTo`,
+    message: 'sends the pages of "2.x" to "3.x", which is private',
+    fix: 'Keep the version it names ready and seen by readers, or point the deleted version at another one.',
+  })
+
+  it('stays seen by readers in a ChangeSet that deletes the other', async () => {
+    const w = await threeVersions()
+    const changeset = await w.opened()
+    await w.call('delete_content_version', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      redirectTo: '3.x',
+      changeset,
+    })
+
+    const answer = await w.call('update_content_version', {
+      collection: 'pages',
+      contentVersion: '3.x',
+      visibility: 'private',
+      changeset,
+    })
+
+    expect(answer).toEqual({ outcome: 'invalid', problems: [hidden(w.key)] })
+  })
+
+  it('stays seen by readers once the other is deleted', async () => {
+    const w = await threeVersions()
+    await w.call('delete_content_version', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      redirectTo: '3.x',
+    })
+
+    const answer = await w.call('update_content_version', {
+      collection: 'pages',
+      contentVersion: '3.x',
+      visibility: 'private',
+    })
+
+    expect(answer).toEqual({ outcome: 'invalid', problems: [hidden(w.key)] })
+  })
+
+  it('keeps a ChangeSet that deletes the other from review once it is private', async () => {
+    const w = await threeVersions()
+    const changeset = await w.opened()
+    await w.call('delete_content_version', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      redirectTo: '3.x',
+      changeset,
+    })
+    const made = await w.call('update_content_version', {
+      collection: 'pages',
+      contentVersion: '3.x',
+      visibility: 'private',
+    })
+
+    const asked = await w
+      .call('request_review', { changeset })
+      .catch((error: unknown) =>
+        error instanceof HollwareError ? [error.code, error.message] : error,
+      )
+
+    expect([made.outcome, asked]).toEqual([
+      'updated',
+      [
+        'conflict',
+        `The ChangeSet ${changeset} would leave a site whose definition does not hold: sites.${w.key}.contentVersions.pages.versions.pages@2.redirectTo sends the pages of "2.x" to "3.x", which is private.`,
+      ],
+    ])
+  })
+})
+
 describe('a version a copy prepares', () => {
   const refused = (error: unknown) =>
     error instanceof HollwareError ? [error.code, error.message] : error
