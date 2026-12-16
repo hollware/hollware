@@ -357,7 +357,8 @@ function settled(sql: SqlStorage, job: Job, at: string, state: string): void {
   const after = definitionHeld(sql, job.site)
   sql.exec(
     `UPDATE jobs SET mirror_version = (SELECT version FROM sites WHERE id = ?2), mirror_change = ?3,
-        mirror_at = ?4, mirror_before = ?5, mirror_after = ?6
+        mirror_at = ?4, mirror_before = ?5, mirror_after = ?6,
+        mirror_deleted_at = (SELECT deleted_at FROM sites WHERE id = ?2)
       WHERE id = ?1`,
     job.id,
     job.site,
@@ -528,6 +529,7 @@ type Owed = {
   readonly at: string
   readonly before: string | null
   readonly after: string | null
+  readonly deleted: string | null
   readonly user: string | null
   readonly meta: string | null
 }
@@ -538,7 +540,8 @@ function owedOf(sql: SqlStorage, job: OwedJob) {
   const [row] = sql
     .exec<Owed>(
       `SELECT j.mirror_version AS version, j.mirror_change AS change, j.mirror_at AS at,
-          j.mirror_before AS before, j.mirror_after AS after, o.actor_user_id AS user,
+          j.mirror_before AS before, j.mirror_after AS after, j.mirror_deleted_at AS deleted,
+          o.actor_user_id AS user,
           o.actor_meta AS meta
         FROM jobs AS j LEFT JOIN operations AS o ON o.id = j.operation_id AND o.site_id = j.site_id
         WHERE j.id = ?1 AND j.site_id = ?2`,
@@ -553,7 +556,7 @@ function owedOf(sql: SqlStorage, job: OwedJob) {
       : { userId: row.user, meta: row.meta === null ? null : JSON.parse(row.meta) }
   return {
     actor,
-    committed: { version: row.version, definition: row.after, deletedAt: null },
+    committed: { version: row.version, definition: row.after, deletedAt: row.deleted },
     change: { id: row.change, at: row.at, before: row.before, after: row.after },
   }
 }

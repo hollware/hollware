@@ -808,6 +808,38 @@ it('ends, as the site moves past 2.1, a copy that was running, and the version i
   ]).toEqual(['updated', 'succeeded', 'ready'])
 })
 
+it('keeps its site in the trash when the site is deleted while it copies, and its version ready once the site is restored', async () => {
+  const world = await setUp()
+  await library(world)
+  const answer = await copy(world, 'published')
+  await world.step()
+  const directory = () =>
+    env.DB.prepare(
+      `SELECT deleted_at IS NOT NULL AS trashed,
+        json_extract(definition, '$.contentVersions.docs.versions."docs@2".state') AS state
+        FROM sites WHERE id = ?1`,
+    )
+      .bind(world.key)
+      .first()
+
+  const context = world.context()
+  const trashed = await handlers.delete_site({ key: world.key, confirm: true }, context)
+  await untilDone(world)
+  const inTrash = await directory()
+  const restored = await handlers.restore_site({ key: world.key }, context)
+
+  expect([trashed.outcome, inTrash, restored.outcome, await directory()]).toEqual([
+    'trashed',
+    { trashed: 1, state: 'ready' },
+    'restored',
+    { trashed: 0, state: 'ready' },
+  ])
+  expect(
+    (await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())).operation
+      ?.state,
+  ).toBe('succeeded')
+})
+
 it('records each structure write at the version it committed, though their mirrors resume out of order', async () => {
   const world = await setUp()
   await library(world)

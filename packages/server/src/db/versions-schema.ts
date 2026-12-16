@@ -60,6 +60,7 @@ export const jobs = sqliteTable(
     mirrorAt: text('mirror_at'),
     mirrorBefore: text('mirror_before'),
     mirrorAfter: text('mirror_after'),
+    mirrorDeletedAt: text('mirror_deleted_at'),
   },
   (t) => [
     unique('jobs_id_site').on(t.id, t.siteId),

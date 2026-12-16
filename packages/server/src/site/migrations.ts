@@ -772,6 +772,7 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'ALTER TABLE `jobs` ADD `mirror_at` text',
     'ALTER TABLE `jobs` ADD `mirror_before` text',
     'ALTER TABLE `jobs` ADD `mirror_after` text',
+    'ALTER TABLE `jobs` ADD `mirror_deleted_at` text',
     'CREATE INDEX `jobs_mirror` ON `jobs` (`site_id`,`mirror_next_at`) WHERE "jobs"."mirror_next_at" IS NOT NULL',
     "UPDATE `operations` SET `state` = 'failed', `outcome` = 'conflict', `result` = json_object('code', 'conflict', 'message', 'The copy was running when the site moved past 2.1, which does not take it over: it ended, and the version it was preparing stays as it was.', 'fix', 'Delete the version with delete_content_version, then copy it again with create_content_version.'), `updated_at` = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE `state` = 'running' AND `id` IN (SELECT `operation_id` FROM `jobs` WHERE `kind` = 'content_version_copy' AND `state` = 'running')",
     "UPDATE `jobs` SET `state` = 'failed', `failure` = 'The copy was running when the site moved past 2.1, which does not take it over.', `updated_at` = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE `kind` = 'content_version_copy' AND `state` = 'running'",
