@@ -8,6 +8,7 @@ import {
 } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import { checkMoved } from '../site/moved.ts'
+import { compiledAtVersion } from './compiled-at.ts'
 
 export const POLL_MS = 1_000
 
@@ -62,12 +63,6 @@ async function moveConfig(
   if (statements.length > 0) await db.batch(statements)
 }
 
-const compiledAt = new WeakMap<ResolvedSite, number>()
-
-export function definitionVersionOf(site: ResolvedSite): number | undefined {
-  return compiledAt.get(site)
-}
-
 export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
   const pollMs = options.pollMs ?? POLL_MS
   const sites = new Map<string, ResolvedSite>()
@@ -120,7 +115,7 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
         const definition = withoutStaleIndexNow(row.id, JSON.parse(row.definition), options.log)
         const site = compileSites({ [row.id]: definition }).sites.get(row.id)
         if (site !== undefined) {
-          compiledAt.set(site, row.version)
+          compiledAtVersion(site, row.version)
           next.set(row.id, { version: row.version, site })
         }
       } catch (error) {

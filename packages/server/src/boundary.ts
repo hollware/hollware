@@ -8,7 +8,7 @@ import { changesetOf, inCandidate } from './ops/candidate.ts'
 import { invoke } from './ops/invoke.ts'
 import type { Handlers, OperationContext } from './ops/types.ts'
 import type { RunDeclaration } from './ports.ts'
-import { definitionVersionOf } from './structure/registry.ts'
+import { definitionVersionOf } from './structure/compiled-at.ts'
 
 export type Decision =
   | { readonly allowed: true }

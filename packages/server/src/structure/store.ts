@@ -1,7 +1,7 @@
 import { isGuardFailure } from '../db/errors.ts'
 import { FORMER_PERSON, newId } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
-import type { StructureActor, StructureStore } from '../ports.ts'
+import type { LayoutBreak, StructureActor, StructureStore } from '../ports.ts'
 
 function metaOf(actor: StructureActor): string | null {
   return actor.meta === null ? null : JSON.stringify(actor.meta)
@@ -36,6 +36,30 @@ function guardsOf(
       )
       .bind(site, collection, maxDepth),
   )
+}
+
+function layoutGuards(
+  db: D1Like,
+  site: string,
+  breaks: readonly LayoutBreak[],
+): D1PreparedStatement[] {
+  if (breaks.length === 0) return []
+  const named = `json_extract(r.frontmatter, '$."' || json_extract(b.value, '$.field') || '"')`
+  return [
+    db
+      .prepare(
+        `SELECT json('hollware: a published entry names a recipe its collection cannot lay out') FROM sites WHERE id = ?1 AND EXISTS (
+          SELECT 1 FROM entries AS e JOIN revisions AS r ON r.id = e.published_rev AND r.site_id = e.site_id
+            JOIN json_each(?2) AS b
+          WHERE e.site_id = ?1 AND e.status = 'published' AND e.deleted_at IS NULL
+            AND e.collection = json_extract(b.value, '$.collection')
+            AND json_type(r.frontmatter, '$."' || json_extract(b.value, '$.field') || '"') = 'text'
+            AND CASE WHEN json_type(b.value, '$.recipe') = 'text'
+              THEN ${named} = json_extract(b.value, '$.recipe')
+              ELSE ${named} <> '' AND ${named} NOT IN (SELECT value FROM json_each(b.value, '$.except')) END)`,
+      )
+      .bind(site, JSON.stringify(breaks)),
+  ]
 }
 
 function recordChange(
@@ -126,10 +150,7 @@ export function createStructureStore(
         .prepare('SELECT definition FROM sites WHERE id = ?1')
         .bind(site)
         .first<string | null>('definition')
-      const deeper = [
-        ...guardsOf(content, site, depths),
-        ...(await import('../db/recipes.ts')).layoutGuardStatements(content, site, layouts),
-      ]
+      const deeper = [...guardsOf(content, site, depths), ...layoutGuards(content, site, layouts)]
       let written
       try {
         written = await content.batch([
