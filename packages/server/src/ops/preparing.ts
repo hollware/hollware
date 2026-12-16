@@ -85,7 +85,7 @@ export async function preparingHeld(
       throw new HollwareError(
         'conflict',
         `${named} would be preparing again, and no copy would fill it.`,
-        'Create the version again with create_content_version.',
+        'Create the version again with create_content_version and another key.',
       )
     }
     if (operation !== undefined) {

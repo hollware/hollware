@@ -242,7 +242,8 @@ export async function unmatchedPages(
 
 export async function versionsHeld(db: Db, site: string, family: string): Promise<number> {
   const [row] = await db.all<{ held: number | null }>(sql`
-    select max(cast(substr("collection", ${family.length + 2}) as integer)) as "held" from "entries"
+    select max(cast(substr("collection", ${family.length + 2}) as integer)) as "held" from
+      (select "site_id", "collection" from "entries" union all select "site_id", "collection" from "redirects")
       where "site_id" = ${site} and "collection" glob ${`${family}@[0-9]*`}`)
   return row?.held ?? 1
 }

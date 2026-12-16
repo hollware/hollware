@@ -480,7 +480,7 @@ const ENDED = {
     failure: null,
     receipt: `state = 'failed', outcome = 'conflict', result = json_object('code', 'conflict',
       'message', 'The copy was cancelled with cancel_operation: the version it was preparing is deleted.',
-      'fix', 'Create the version again with create_content_version when you want it.')`,
+      'fix', 'Create the version again with create_content_version and another key when you want it.')`,
   },
   unbound: {
     state: 'failed',
@@ -496,7 +496,7 @@ const ENDED = {
       'The copy could not check the layouts of the new version: the definition of the site does not hold it.',
     receipt: `state = 'failed', outcome = 'conflict', result = json_object('code', 'conflict',
       'message', 'The copy could not ready the new version, as the definition of the site does not hold it, or its layouts would not: the version it was preparing is deleted.',
-      'fix', 'Read the structure with get_structure, mend what it names, and create the version again.')`,
+      'fix', 'Read the structure with get_structure, mend what it names, and create the version again with another key.')`,
   },
   stopped: {
     state: 'failed',
@@ -504,14 +504,14 @@ const ENDED = {
       'The copy failed at every attempt of one of its steps, and could not delete the version it was preparing.',
     receipt: `state = 'failed', outcome = 'internal', result = json_object('code', 'internal',
       'message', 'The copy failed at every attempt of one of its steps, and could not delete the version it was preparing: the version stays preparing, with no copy to fill it.',
-      'fix', 'Delete the version with delete_content_version, then create it again with create_content_version; if it fails again, report it.')`,
+      'fix', 'Delete the version with delete_content_version, then create it again with create_content_version and another key; if it fails again, report it.')`,
   },
   failed: {
     state: 'failed',
     failure: 'The copy failed at every attempt of one of its steps.',
     receipt: `state = 'failed', outcome = 'internal', result = json_object('code', 'internal',
       'message', 'The copy failed at every attempt of one of its steps: the version it was preparing is deleted.',
-      'fix', 'Create the version again with create_content_version; if it fails again, report it.')`,
+      'fix', 'Create the version again with create_content_version and another key; if it fails again, report it.')`,
   },
 } as const
 

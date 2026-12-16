@@ -236,6 +236,39 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
     ])
   })
 
+  it('stays stale when edited at its own revision, not at the one of the live menu', async () => {
+    const world = await setUp()
+    await world.define({ ...DEFINITION, menus: { main: LIVE } })
+    const changeset = await world.opened()
+    const writer = world.writer()
+    await writer.setMenu({ changeset, name: 'main', revision: 1, items: [] })
+    await world.define({ ...DEFINITION, menus: { main: { ...LIVE, revision: 5 } } })
+    const items = [{ depth: 0, label: { en: 'About' }, link: { path: '/about/' } }]
+
+    const set = await writer.setMenu({ changeset, name: 'main', revision: 2, items })
+
+    expect([set, (await writer.getChangeset({ id: changeset })).menus]).toEqual([
+      { outcome: 'recorded', revision: 6 },
+      [{ name: 'main', change: 'changed', revision: 6, liveRevision: 5, stale: true }],
+    ])
+  })
+
+  it('sets a menu again in one call once it and the live one were deleted', async () => {
+    const world = await setUp()
+    await world.define({ ...DEFINITION, menus: { main: LIVE } })
+    const changeset = await world.opened()
+    const writer = world.writer()
+    await writer.deleteMenu({ changeset, name: 'main', revision: 1 })
+    await world.define({ ...DEFINITION, menus: {} })
+
+    const set = await writer.setMenu({ changeset, name: 'main', revision: 0, items: [] })
+
+    expect(set).toEqual({ outcome: 'recorded', revision: 1 })
+    expect((await writer.getChangeset({ id: changeset })).menus).toEqual([
+      { name: 'main', change: 'created', revision: 1, liveRevision: null, stale: false },
+    ])
+  })
+
   it('keeps the menus of the site through update_site, and refuses other menus there', async () => {
     const world = await setUp()
     await world.define({ ...DEFINITION, menus: { main: LIVE } })

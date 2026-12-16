@@ -218,6 +218,40 @@ describe('getEntry with layout over RPC', () => {
     ])
   })
 
+  it('chooses the recipe by what the entry says, not by the date Hollware fills in its layout field', async () => {
+    const pages = PAGES.collections.pages
+    const properties = { ...pages.schema.properties, date: { type: 'string', format: 'date' } }
+    const w = await world({
+      ...PAGES,
+      collections: {
+        pages: {
+          ...pages,
+          schema: { ...pages.schema, properties },
+          automaticFields: { date: 'firstPublished' },
+        },
+      },
+    })
+    const changeset = await w.opened()
+    await w.call('set_recipe', { changeset, name: 'landing', revision: 0, nodes: LANDING })
+    await w.call('set_layout', {
+      changeset,
+      collection: 'pages',
+      revision: 0,
+      default: 'landing',
+      field: 'date',
+    })
+    await w.page('home', HOME, changeset)
+    await w.live(changeset)
+
+    const read = await w.read('home')
+
+    expect([
+      read.entry?.frontmatter['date'],
+      read.layout?.recipe,
+      Object.hasOwn(read, 'layoutFallback'),
+    ]).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), 'landing', false])
+  })
+
   it('answers the layout of a later version whose first version is deleted, not before its ChangeSet is live, in its preview and once live', async () => {
     const versions = VERSIONED_PAGES.contentVersions.pages
     const w = await world({

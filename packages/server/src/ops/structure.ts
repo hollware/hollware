@@ -186,13 +186,22 @@ function redirectsMoved(key: string, before: SiteDefinitionData, after: SiteDefi
   return Object.entries(after.contentVersions).flatMap(([family, { versions }]) =>
     Object.entries(versions).flatMap(([name, one]) => {
       const was = before.contentVersions[family]?.versions[name]
-      if (was?.redirectTo === undefined || was.redirectTo === one.redirectTo) return []
+      if (was?.state !== 'deleted' || one.state !== 'deleted') return []
+      if (was.redirectTo === one.redirectTo) return []
+      const path = `sites.${key}.contentVersions.${family}.versions.${name}.redirectTo`
       return [
-        {
-          path: `sites.${key}.contentVersions.${family}.versions.${name}.redirectTo`,
-          message: `is ${JSON.stringify(was.redirectTo)}, where the redirects of the deleted version lead, which a change of the definition does not move`,
-          fix: 'Keep it: delete the version it names toward another, and the redirects follow.',
-        },
+        was.redirectTo === undefined
+          ? {
+              path,
+              message:
+                'is given to a version deleted without one, and a change of the definition redirects no page',
+              fix: 'Leave it out.',
+            }
+          : {
+              path,
+              message: `is ${JSON.stringify(was.redirectTo)}, where the redirects of the deleted version lead, which a change of the definition does not move`,
+              fix: 'Keep it: delete the version it names toward another, and the redirects follow.',
+            },
       ]
     }),
   )

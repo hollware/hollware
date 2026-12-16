@@ -269,6 +269,37 @@ describe('delete_content_version', () => {
     )
   })
 
+  it('answers not_found, and says nothing of it, once the page it redirects to is of a version turned private', async () => {
+    const world = await setUp()
+    await handlers.create_content_version(
+      { collection: 'docs', key: '3.x', mode: 'empty' },
+      world.context(),
+    )
+    await world.publish('docs@3', 'secret')
+    await world.writer().deleteContentVersion({
+      collection: 'docs',
+      contentVersion: '2.x',
+      redirectTo: '/docs/3.x/secret/',
+    })
+    const before = await resolve(world, '/docs/2.x/intro/')
+
+    await handlers.update_content_version(
+      { collection: 'docs', contentVersion: '3.x', visibility: 'private' },
+      world.context(),
+    )
+
+    expect([before, await resolve(world, '/docs/2.x/intro/')]).toEqual([
+      {
+        outcome: 'redirect',
+        collection: 'docs@3',
+        locale: 'en',
+        slug: 'secret',
+        path: '/docs/3.x/secret/',
+      },
+      { outcome: 'not_found' },
+    ])
+  })
+
   it('refuses the default version, the last one, an alias, itself, a private one, a path to no page and a version that lacks its pages', async () => {
     const world = await setUp()
     const remove = (contentVersion: string, redirectTo: string) =>

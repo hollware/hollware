@@ -1,5 +1,6 @@
 import {
   boundFields,
+  canonicalJson,
   layoutOf,
   layoutViolation,
   storedRecipe,
@@ -51,16 +52,6 @@ function missingIn(collection: ResolvedCollection, bound: readonly string[]): st
   return bound.filter((field) => !Object.hasOwn(collection.fields, field))
 }
 
-function sameBound(one: Bound, other: Bound): boolean {
-  if (one.size !== other.size) return false
-  for (const [name, bound] of one) {
-    const was = other.get(name)
-    if (was === undefined || was.length !== bound.length) return false
-    if (bound.some((field, index) => was[index] !== field)) return false
-  }
-  return true
-}
-
 function sameKeys(
   one: Readonly<Record<string, unknown>>,
   other: Readonly<Record<string, unknown>>,
@@ -69,17 +60,15 @@ function sameKeys(
   return keys.length === Object.keys(other).length && keys.every((key) => Object.hasOwn(other, key))
 }
 
-function holding(collection: ResolvedCollection, recipes: Bound): string[] {
-  return [...recipes].flatMap(([name, bound]) =>
-    missingIn(collection, bound).length === 0 ? [name] : [],
-  )
+function lacking(collection: ResolvedCollection, recipes: Bound): number {
+  return [...recipes.values()].flatMap((bound) => missingIn(collection, bound)).length
 }
 
 export function layoutScopes(before: ResolvedSite | null, after: ResolvedSite): LayoutScope[] {
   if (before === after) return []
   const recipes = boundOf(after)
   const had: Bound = before === null ? new Map() : boundOf(before)
-  const kept = sameBound(recipes, had)
+  const kept = canonicalJson(before?.recipes ?? {}) === canonicalJson(after.recipes)
   const scopes: LayoutScope[] = []
   for (const collection of after.collections.values()) {
     if (!readable(collection)) continue
@@ -103,9 +92,8 @@ export function layoutScopes(before: ResolvedSite | null, after: ResolvedSite): 
       if (gone === null || missing.some((field) => !gone.has(field))) fresh.push(name)
     }
     if (was !== null) fresh.push(...[...had.keys()].filter((name) => !recipes.has(name)))
-    if (same && fresh.length === 0 && was !== null) {
-      const before = new Set(holding(was, had))
-      if (ok.length === before.size && ok.every((name) => before.has(name))) continue
+    if (same && kept && fresh.length === 0 && was !== null) {
+      if (lacking(collection, recipes) === lacking(was, had)) continue
     }
     scopes.push({ collection: collection.name, ...now, was: then, ok, fresh })
   }

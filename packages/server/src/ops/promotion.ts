@@ -218,13 +218,16 @@ export async function recordPending(
   const recorded = await context.store.recordDefinitionChanges(
     context.site.key,
     changeset,
-    changes.map(({ path, value }) => ({
-      path,
-      value,
-      base: baseAt(current, path),
-      expected: pendingAt(held, path)?.revision ?? 0,
-      ...(reconciled ? { reconciled } : {}),
-    })),
+    changes.map(({ path, value }) => {
+      const pending = pendingAt(held, path)
+      return {
+        path,
+        value,
+        base: baseAt(current, path),
+        expected: pending?.revision ?? 0,
+        reconciled: reconciled || pending?.value === valueAt(current, path),
+      }
+    }),
   )
   if (recorded === 'not_open') {
     const { notOpen } = await import('./changeset-open.ts')

@@ -18,6 +18,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import type { D1Like } from '../../src/db/d1.ts'
+import { structureOf } from '../../src/http/operation-context.ts'
 import { anonymizePerson } from '../../src/identity/anonymize.ts'
 import { removeMember } from '../../src/identity/people.ts'
 import { handlers } from '../../src/ops/index.ts'
@@ -693,7 +694,7 @@ it('fails with its receipt alone when it can record no ending, and its version c
       code: 'internal',
       message:
         'The copy failed at every attempt of one of its steps, and could not delete the version it was preparing: the version stays preparing, with no copy to fill it.',
-      fix: 'Delete the version with delete_content_version, then create it again with create_content_version; if it fails again, report it.',
+      fix: 'Delete the version with delete_content_version, then create it again with create_content_version and another key; if it fails again, report it.',
     },
     'preparing',
   ])
@@ -988,6 +989,27 @@ it('numbers the versions it enables again past the ones the store still holds', 
   expect([restored.outcome, after.definition.contentVersions['blog']?.next]).toEqual(['updated', 3])
 })
 
+it('never numbers a new version as one that redirects still lead from, though its entries are purged', async () => {
+  const world = await setUp()
+  const guide = await published(world, 'guide', page('Guide'))
+  const saved = await handlers.get_structure({}, world.context())
+  await world.rows(
+    `INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id, created_at, updated_at)
+      VALUES ('rdr_purged', ?1, 'docs@2', 'en', 'guide', 'guide', ?2, ?3, ?3)`,
+    world.key,
+    guide.id,
+    NOW.toISOString(),
+  )
+
+  await copy(world, 'empty')
+  const after = await handlers.get_structure({}, world.context())
+
+  expect([
+    saved.definition.contentVersions['docs']?.next,
+    Object.keys(after.definition.contentVersions['docs']?.versions ?? {}),
+  ]).toEqual([2, ['docs', 'docs@3']])
+})
+
 it('starts no copy for a creation that lost the race for the structure', async () => {
   const world = await setUp()
   await library(world)
@@ -1042,6 +1064,33 @@ it('runs the copy from the alarm its store arms, a step at a time, to its end', 
 
   expect(answer.outcome).toBe('preparing')
   expect(await world.rows('SELECT state, done FROM jobs')).toEqual([{ state: 'done', done: 4 }])
+})
+
+it('arms the alarm of its store at once, though the first try to wake it fails', async () => {
+  const world = await setUp()
+  let tries = 0
+  const SITES = new Proxy(env.SITES, {
+    get(target, property) {
+      if (property !== 'get') return Reflect.get(target, property).bind(target)
+      return (id: DurableObjectId) => {
+        tries += 1
+        if (tries === 1) return { wake: () => Promise.reject(new Error('the store was reset')) }
+        return target.get(id)
+      }
+    },
+  })
+  const { wake } = structureOf(
+    { clock: { now: () => NOW }, log: () => undefined },
+    { ...env, HOLLWARE_PUBLIC_URL: 'https://hollware.test', SITES },
+  )
+  await copy(world, 'published')
+
+  await wake?.(world.key)
+
+  const alarm = await runInDurableObject(world.stub, (_: SiteStore, state) =>
+    state.storage.getAlarm(),
+  )
+  expect([tries, typeof alarm]).toEqual([2, 'number'])
 })
 
 describe('a token of versions:manage alone', () => {
@@ -1254,7 +1303,10 @@ describe('the job of a copy', () => {
     expect(await operationOf(world, String(answer.receipt?.id))).toMatchObject({
       state: 'failed',
       outcome: 'internal',
-      answer: { code: 'internal' },
+      answer: {
+        code: 'internal',
+        fix: 'Create the version again with create_content_version and another key; if it fails again, report it.',
+      },
       progress: { job: 'failed', retries: 5, done: 0 },
     })
     expect(await versionState(world)).toBe('deleted')
@@ -1360,7 +1412,7 @@ describe('the job of a copy', () => {
         code: 'conflict',
         message:
           'The copy could not ready the new version, as the definition of the site does not hold it, or its layouts would not: the version it was preparing is deleted.',
-        fix: 'Read the structure with get_structure, mend what it names, and create the version again.',
+        fix: 'Read the structure with get_structure, mend what it names, and create the version again with another key.',
       },
     ])
   })
@@ -1408,7 +1460,7 @@ describe('the job of a copy', () => {
         code: 'conflict',
         message:
           'The copy could not ready the new version, as the definition of the site does not hold it, or its layouts would not: the version it was preparing is deleted.',
-        fix: 'Read the structure with get_structure, mend what it names, and create the version again.',
+        fix: 'Read the structure with get_structure, mend what it names, and create the version again with another key.',
       },
     ])
   })
@@ -1485,6 +1537,23 @@ describe('the job of a copy', () => {
       outcome: 'finished',
       state: 'failed',
     })
+  })
+
+  it('says once cancelled to create the version with another key, as its own stays taken', async () => {
+    const world = await setUp()
+    const id = String((await copy(world, 'published')).receipt?.id)
+    await handlers.cancel_operation({ id }, world.context())
+    await untilDone(world)
+
+    const told = (await operationOf(world, id))?.answer
+    const same = await copy(world, 'published')
+    const another = await copy(world, 'published', '3.x')
+
+    expect([Reflect.get(Object(told), 'fix'), same.outcome, another.outcome]).toEqual([
+      'Create the version again with create_content_version and another key when you want it.',
+      'invalid',
+      'preparing',
+    ])
   })
 
   it('is cancelled at its last step, before it readies its version', async () => {
