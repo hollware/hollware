@@ -80,8 +80,10 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
         "SELECT min(coalesce(next_run_at, '')) AS at FROM jobs WHERE state = 'running' HAVING count(*) > 0",
       )
       .toArray()
-    if (due === undefined) return
-    const at = Math.max(due.at === '' ? now : Date.parse(due.at), now)
+    const owed = (await import('../versions/copy.ts')).owedAt(this.ctx.storage, new Date(now))
+    const job = due === undefined ? null : Math.max(due.at === '' ? now : Date.parse(due.at), now)
+    const at = job === null ? owed : owed === null ? job : Math.min(job, owed)
+    if (at === null) return
     const armed = await this.ctx.storage.getAlarm()
     if (armed === null || armed > at) await this.ctx.storage.setAlarm(at)
   }

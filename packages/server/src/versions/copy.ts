@@ -1,3 +1,5 @@
+import { newId } from '@hollware/core'
+
 import type { D1Like } from '../db/d1.ts'
 import { claimsOf } from '../db/operations.ts'
 import { siteEventFor } from '../ops/event.ts'
@@ -429,8 +431,19 @@ const UNMIRRORED = {
   failure: 'The version is ready, but the directory of sites took it at no attempt.',
   receipt: `state = 'failed', outcome = 'unavailable', result = json_object('code', 'unavailable',
     'message', 'The version is ready, but the directory of sites took it at no attempt: reads do not serve it yet.',
-    'fix', 'Save a change to the structure of the site, such as update_content_version on the version: it carries the version to reads.')`,
+    'fix', 'Wait: the store of the site carries the version to the directory, and so to reads, as soon as it takes it.')`,
 } as const
+
+const OWED = 'unmirrored:'
+
+interface Owed {
+  readonly site: string
+  readonly actor: StructureActor | null
+  readonly before: string | null
+  readonly change: string
+  readonly attempts: number
+  readonly next: string
+}
 
 type Ending = (typeof ENDED)[keyof typeof ENDED] | typeof UNMIRRORED
 
@@ -451,9 +464,8 @@ function finish(sql: SqlStorage, job: Job, at: string, end: Ending): void {
   )
 }
 
-async function close(storage: DurableObjectStorage, d1: D1Like, job: Job, at: string) {
-  const end = ENDED[job.cursor as keyof typeof ENDED]
-  const [row] = storage.sql
+function closing(sql: SqlStorage, job: Job) {
+  const [row] = sql
     .exec<{ before: string; user: string | null; meta: string | null }>(
       `SELECT json_set(s.definition, ?1, 'preparing') AS before, o.actor_user_id AS user,
           o.actor_meta AS meta
@@ -468,8 +480,47 @@ async function close(storage: DurableObjectStorage, d1: D1Like, job: Job, at: st
     row?.user === null || row?.user === undefined
       ? null
       : { userId: row.user, meta: row.meta === null ? null : JSON.parse(row.meta) }
-  await mirror(d1, sqlStorageD1(storage), job.site, actor, at, row?.before ?? null, 'definition')
+  return { actor, before: row?.before ?? null }
+}
+
+async function close(storage: DurableObjectStorage, d1: D1Like, job: Job, at: string) {
+  const end = ENDED[job.cursor as keyof typeof ENDED]
+  const { actor, before } = closing(storage.sql, job)
+  await mirror(d1, sqlStorageD1(storage), job.site, actor, at, before, 'definition')
   storage.transactionSync(() => finish(storage.sql, job, at, end))
+}
+
+export async function settleMirrors(
+  storage: DurableObjectStorage,
+  d1: D1Like,
+  now: Date,
+  backoff: (attempts: number) => number,
+): Promise<void> {
+  for (const [key, owed] of Array.from(storage.kv.list<Owed>({ prefix: OWED }))) {
+    if (Date.parse(owed.next) > now.getTime()) continue
+    const at = now.toISOString()
+    try {
+      await mirror(
+        d1,
+        sqlStorageD1(storage),
+        owed.site,
+        owed.actor,
+        at,
+        owed.before,
+        'definition',
+        owed.change,
+      )
+      storage.kv.delete(key)
+    } catch {
+      const next = new Date(now.getTime() + backoff(owed.attempts)).toISOString()
+      storage.kv.put(key, { ...owed, attempts: owed.attempts + 1, next })
+    }
+  }
+}
+
+export function owedAt(storage: DurableObjectStorage, now: Date): number | null {
+  const due = [...storage.kv.list<Owed>({ prefix: OWED })].map(([, owed]) => Date.parse(owed.next))
+  return due.length === 0 ? null : Math.max(Math.min(...due), now.getTime())
 }
 
 export async function copyStep(
@@ -491,11 +542,15 @@ export async function copyStep(
   })
 }
 
-export function failCopy(sql: SqlStorage, id: string, now: Date): void {
+export function failCopy(storage: DurableObjectStorage, id: string, now: Date): void {
+  const { sql } = storage
   const job = jobNamed(sql, id)
   if (job === null) return
   const at = now.toISOString()
   if (job.phase === 'finish' && job.cursor !== null && ENDS.has(job.cursor)) {
+    const change = newId('sit')
+    const owed: Owed = { site: job.site, ...closing(sql, job), change, attempts: 0, next: at }
+    storage.kv.put(`${OWED}${change}`, owed)
     finish(sql, job, at, job.cursor === READY ? UNMIRRORED : ENDED[job.cursor as End])
     return
   }

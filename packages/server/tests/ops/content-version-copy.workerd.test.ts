@@ -872,19 +872,47 @@ describe('the job of a copy', () => {
         WHEN NEW.id = '${world.key}' BEGIN SELECT RAISE(ABORT, 'D1 is down'); END`,
     ).run()
 
+  const mirrorMends = async (world: World) =>
+    env.DB.prepare(`DROP TRIGGER mirror_breaks_${world.key.replaceAll('-', '_')}`).run()
+
   const stepsAtEnd = async (world: World) => {
     const seen: unknown[] = []
     let at = NOW
+    let ended = false
     for (let attempt = 1; attempt <= 5; attempt += 1) {
-      await world.step(at)
+      ended = await world.step(at)
       const [job] = await world.rows('SELECT attempts, next_run_at AS next, state FROM jobs')
       seen.push(job)
       if (typeof job?.['next'] === 'string') at = new Date(job['next'])
     }
-    return { seen, more: await world.step(at) }
+    return { seen, ended, more: await world.step(at) }
   }
 
-  it('ends failed at the fifth throw of its last step, keeping the version it readied, and says why reads miss it', async () => {
+  const states = async (world: World) => {
+    await world.registry.refresh(env.DB, { force: true })
+    const directory = await env.DB.prepare(
+      `SELECT json_extract(definition, '$.contentVersions.docs.versions."docs@2".state') AS state
+        FROM sites WHERE id = ?1`,
+    )
+      .bind(world.key)
+      .first<string>('state')
+    return {
+      store: await versionState(world),
+      directory,
+      served: world.registry.sites.get(world.key)?.collections.get('docs@2')?.edition?.state,
+    }
+  }
+
+  const mended = async (world: World) => {
+    const owed = await states(world)
+    await mirrorMends(world)
+    const early = await world.step(new Date('2026-12-14T12:02:39.000Z'))
+    const unmended = await states(world)
+    const more = await world.step(new Date('2026-12-14T12:02:40.000Z'))
+    return { owed, early, unmended, more, now: await states(world) }
+  }
+
+  it('ends failed at the fifth throw of its last step, keeping the version it readied, which reads serve once the directory takes it', async () => {
     const world = await setUp()
     await library(world)
     const answer = await copy(world, 'published')
@@ -895,8 +923,9 @@ describe('the job of a copy', () => {
     }
     await mirrorFails(world)
 
-    const { seen, more } = await stepsAtEnd(world)
+    const { seen, ended, more } = await stepsAtEnd(world)
 
+    expect(ended).toBe(true)
     expect(seen).toEqual([
       { attempts: 1, next: '2026-12-14T12:00:05.000Z', state: 'running' },
       { attempts: 2, next: '2026-12-14T12:00:15.000Z', state: 'running' },
@@ -904,17 +933,23 @@ describe('the job of a copy', () => {
       { attempts: 4, next: '2026-12-14T12:01:15.000Z', state: 'running' },
       { attempts: 5, next: '2026-12-14T12:02:35.000Z', state: 'failed' },
     ])
-    expect(more).toBe(false)
+    expect(more).toBe(true)
     expect(await operationOf(world, String(answer.receipt?.id))).toMatchObject({
       state: 'failed',
       outcome: 'unavailable',
       answer: { code: 'unavailable' },
       progress: { job: 'failed', retries: 5 },
     })
-    expect(await versionState(world)).toBe('ready')
+    expect(await mended(world)).toEqual({
+      owed: { store: 'ready', directory: 'preparing', served: 'preparing' },
+      early: true,
+      unmended: { store: 'ready', directory: 'preparing', served: 'preparing' },
+      more: false,
+      now: { store: 'ready', directory: 'ready', served: 'ready' },
+    })
   })
 
-  it('ends cancelled at the fifth throw of its last step once cancelled', async () => {
+  it('ends cancelled at the fifth throw of its last step once cancelled, and the directory deletes the version once it takes it', async () => {
     const world = await setUp()
     await library(world)
     const answer = await copy(world, 'published')
@@ -927,13 +962,37 @@ describe('the job of a copy', () => {
     const { seen, more } = await stepsAtEnd(world)
 
     expect(seen.at(-1)).toMatchObject({ attempts: 5, state: 'cancelled' })
-    expect(more).toBe(false)
+    expect(more).toBe(true)
     expect(await operationOf(world, id)).toMatchObject({
       state: 'failed',
       outcome: 'conflict',
       progress: { job: 'cancelled' },
     })
-    expect(await versionState(world)).toBe('deleted')
+    expect(await mended(world)).toEqual({
+      owed: { store: 'deleted', directory: 'preparing', served: 'preparing' },
+      early: true,
+      unmended: { store: 'deleted', directory: 'preparing', served: 'preparing' },
+      more: false,
+      now: { store: 'deleted', directory: 'deleted', served: 'deleted' },
+    })
+  })
+
+  it('arms the alarm of its store when woken while the directory has not taken how it ended', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    await world.step()
+    await handlers.cancel_operation({ id: String(answer.receipt?.id) }, world.context())
+    await world.step()
+    await mirrorFails(world)
+    await stepsAtEnd(world)
+    const alarm = () =>
+      runInDurableObject(world.stub, (_: SiteStore, state) => state.storage.getAlarm())
+    const before = await alarm()
+
+    await world.stub.wake(world.key)
+
+    expect([before, typeof (await alarm())]).toEqual([null, 'number'])
   })
 
   it('is cancelled only by who ran it, with the scopes it ran with, or by an owner of the site', async () => {
