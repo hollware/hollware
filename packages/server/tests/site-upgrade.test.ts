@@ -182,7 +182,7 @@ const grantTriggersOf = (db: DatabaseSync) =>
     .map((row) => row['name'])
 
 describe('the upgrade of a site of 2.1', () => {
-  it('ends in one schema and the same contributors, from 2.1 directly or through the migrations 32 and 33 that staging ran before they changed, and leaves a ChangeSet opened since with its own', () => {
+  it('ends in one schema and the same contributors, from 2.1 directly or through the migrations 32 and 33 that staging ran before they changed, and leaves a ChangeSet opened since with its own, each change of which moves the generation', () => {
     const release = upgraded('release')
     const staging = upgraded('staging')
 
@@ -213,6 +213,14 @@ describe('the upgrade of a site of 2.1', () => {
         db.prepare("SELECT generation FROM changesets WHERE id = 'chs_stable'").get(),
       ),
     ).toEqual([{ generation: 1 }, { generation: 2 }])
+    for (const db of [release.db, staging.db]) {
+      db.exec(`UPDATE changeset_versions SET value = '"1.x"' WHERE id = 'csv_stable'`)
+    }
+    expect(
+      [release.db, staging.db].map((db) =>
+        db.prepare("SELECT generation FROM changesets WHERE id = 'chs_stable'").get(),
+      ),
+    ).toEqual([{ generation: 2 }, { generation: 3 }])
   })
 
   it('keeps an approval and a scheduled activation of 2.1 valid, read and run by the handlers of 2.2', async () => {

@@ -355,67 +355,6 @@ it('bases each change of the definition a ChangeSet holds on the live value at i
   ])
 })
 
-it('keeps the generation of every ChangeSet as it backfills the bases at version 32, so an approval and a scheduled activation of 2.1 stay valid', () => {
-  const site = migratedSite(31)
-  site.exec('PRAGMA foreign_keys = OFF')
-  const at = '2026-12-15T00:00:00.000Z'
-  const definition = { locales: ['en'], menus: { main: { revision: 2, label: {}, items: [] } } }
-  site
-    .prepare(
-      `INSERT INTO sites (id, definition, version, created_at, updated_at) VALUES ('s', ?1, 1, ?2, ?2)`,
-    )
-    .run(JSON.stringify(definition), at)
-  for (const changeset of ['chs_approved', 'chs_scheduled']) {
-    site
-      .prepare(
-        `INSERT INTO changesets (id, site_id, title, status, actor_kind, actor_user_id, created_at, updated_at)
-          VALUES (?1, 's', ?1, 'open', 'user', 'usr_a', ?2, ?2)`,
-      )
-      .run(changeset, at)
-    site
-      .prepare(
-        `INSERT INTO changeset_versions (id, site_id, changeset_id, path, value, created_at, updated_at)
-          VALUES (?1, 's', ?2, '["menus","main"]', ?3, ?4, ?4)`,
-      )
-      .run(`csv_${changeset}`, changeset, JSON.stringify({ revision: 2, label: {}, items: [] }), at)
-  }
-  site.exec(
-    `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, decided_by, decided_at, decision, base_activation_seq, created_at, updated_at)
-      VALUES ('rvw_ok', 's', 'chs_approved', 1, 'h', 'approved', 'usr_a', 'usr_b', '${at}', 1, 0, '${at}', '${at}')`,
-  )
-  site.exec(
-    `INSERT INTO activation_jobs (id, site_id, changeset_id, run_at, state, write, actor_kind, actor_user_id, created_at, updated_at)
-      VALUES ('acj_due', 's', 'chs_scheduled', '${at}', 'scheduled', '{"generation":1,"hash":"h","review":"rvw_x","baseSeq":0}', 'user', 'usr_b', '${at}', '${at}')`,
-  )
-  const generations = () => site.prepare('SELECT id, generation FROM changesets ORDER BY id').all()
-  expect(generations()).toEqual([
-    { id: 'chs_approved', generation: 1 },
-    { id: 'chs_scheduled', generation: 1 },
-  ])
-
-  for (const statements of SITE_MIGRATIONS.slice(31)) {
-    for (const statement of statements) site.exec(statement)
-  }
-
-  expect(generations()).toEqual([
-    { id: 'chs_approved', generation: 1 },
-    { id: 'chs_scheduled', generation: 1 },
-  ])
-  expect(
-    site
-      .prepare(
-        `SELECT j.id FROM activation_jobs AS j JOIN changesets AS c ON c.id = j.changeset_id
-          WHERE json_extract(j.write, '$.generation') = c.generation`,
-      )
-      .all(),
-  ).toEqual([{ id: 'acj_due' }])
-  site.exec(`UPDATE changeset_versions SET value = NULL WHERE id = 'csv_chs_approved'`)
-  expect(generations()).toEqual([
-    { id: 'chs_approved', generation: 2 },
-    { id: 'chs_scheduled', generation: 1 },
-  ])
-})
-
 it('holds stale at version 32 a menu deletion recorded before the base of a change was kept, once another ChangeSet published a later revision, since what it deleted is unknown', () => {
   const site = migratedSite(31)
   site.exec('PRAGMA foreign_keys = OFF')
