@@ -116,7 +116,7 @@ describe('a credential Hollware refuses a read', () => {
           tool === 'list_entries' && !reachable.includes(String(input['collection'])),
       )
     const listing = (collection: string) => ({
-      entries: [{ id: 'ent_1', locale: 'en', slug: `${collection}-page` }],
+      entries: [{ locale: 'en', slug: `${collection}-page` }],
       nextCursor: null,
     })
     const broad = outputs(['blog', 'private'])
@@ -150,7 +150,7 @@ describe('a credential Hollware refuses a read', () => {
         {
           describe_site: { site: { key, collections: [{ name: 'blog' }] } },
           list_entries: {
-            entries: [{ id: 'ent_1', locale: 'en', slug: 'page' }],
+            entries: [{ locale: 'en', slug: 'page' }],
             nextCursor: null,
           },
           get_entry: { entry: { id: 'ent_1', markdown: '# One' } },
@@ -190,16 +190,17 @@ describe('a credential Hollware refuses a read', () => {
     const of = (stable: string) =>
       refusing(
         {
-          describe_site: { site: { key: 'docs', collections: [{ name: 'docs' }] } },
+          describe_site: {
+            site: {
+              key: 'docs',
+              collections: [{ name: 'docs', contentVersions: { aliases: { stable } } }],
+            },
+          },
           list_entries: {
-            entries: ['intro', 'setup'].map((slug) => ({
-              id: `ent_${stable}_${slug}`,
-              locale: 'en',
-              slug,
-            })),
+            entries: ['intro', 'setup'].map((slug) => ({ locale: 'en', slug })),
             nextCursor: null,
           },
-          get_entry: { entry: { id: `ent_${stable}_intro`, markdown: '# Intro' } },
+          get_entry: { entry: { id: 'ent_1', markdown: '# Intro' } },
           validate: {
             verdict: { errors: [{ severity: 'error', contract: 'links', message: 'Broken.' }] },
           },
@@ -209,10 +210,11 @@ describe('a credential Hollware refuses a read', () => {
         () => false,
       )
     const report = { collection: 'reports', locale: 'en' }
-    const reportFrom = async (stable: string, perRun: number) => {
+    const reportFrom = async (stable: string, perRun: number | null) => {
       const { calls, hollware } = of(stable)
       const deps = { hollware, memory }
-      await auditStep(deps, { report, now: '2026-12-14T00:00:00.000Z', perRun })
+      if (perRun !== null)
+        await auditStep(deps, { report, now: '2026-12-14T00:00:00.000Z', perRun })
       await writeReport(deps, { report, day: '2026-12-14' })
       const written = calls.find((call) => call.startsWith('update_draft')) ?? ''
       const { markdown } = JSON.parse(written.slice('update_draft '.length))
@@ -225,14 +227,17 @@ describe('a credential Hollware refuses a read', () => {
 
     expect(await reportFrom('one', 1)).toEqual([true, false, true])
     expect(await reportFrom('one', 0)).toEqual([true, false, true])
+    expect(await reportFrom('two', null)).toEqual([false, true, false])
+    expect(await reportFrom('one', null)).toEqual([true, false, true])
     expect(await reportFrom('two', 0)).toEqual([false, true, false])
+    expect(await reportFrom('one', null)).toEqual([false, true, false])
   })
 
   it('keeps what one credential found out of the report of another that shares its memory', async () => {
     const memory = mapMemory()
     const outputs: Record<string, ToolOutput> = {
       describe_site: { site: { key: 'docs', collections: [{ name: 'blog' }] } },
-      list_entries: { entries: [{ id: 'ent_1', locale: 'en', slug: 'page' }], nextCursor: null },
+      list_entries: { entries: [{ locale: 'en', slug: 'page' }], nextCursor: null },
       get_entry: { entry: { id: 'ent_1', markdown: '# One' } },
       validate: {
         verdict: { errors: [{ severity: 'error', contract: 'links', message: 'Broken.' }] },
@@ -268,8 +273,8 @@ describe('a credential Hollware refuses a read', () => {
         describe_site: { site: { key: 'docs', collections: [{ name: 'blog' }, { name: 'help' }] } },
         list_entries: {
           entries: [
-            { id: 'ent_1', locale: 'en', slug: 'one' },
-            { id: 'ent_1', locale: 'en', slug: 'two' },
+            { locale: 'en', slug: 'one' },
+            { locale: 'en', slug: 'two' },
           ],
           nextCursor: null,
         },
@@ -337,28 +342,33 @@ describe('a credential Hollware refuses a read', () => {
     ])
   })
 
-  it('says Nothing of a collection that publishes no entry', async () => {
-    const { calls, hollware } = refusing(
-      {
-        describe_site: { site: { key: 'docs', collections: [{ name: 'blog' }] } },
-        list_entries: { entries: [], nextCursor: null },
-        content_stats: { outcome: 'ok', pages: [] },
-        create_draft: { outcome: 'saved' },
+  it.each([
+    ['no entry', ['blog'], 'Nothing.'],
+    ['an entry no step checked, beside an empty one', ['blog', 'docs'], 'Not checked.'],
+  ])('says of collections that publish %s: %s', async (_, names, said) => {
+    const calls: string[] = []
+    const hollware: Hollware = {
+      call: async (tool, input) => {
+        calls.push(`${tool} ${JSON.stringify(input)}`)
+        if (tool === 'describe_site') {
+          return { site: { key: 'docs', collections: names.map((name) => ({ name })) } }
+        }
+        if (tool === 'list_entries' && input['collection'] === 'docs') {
+          return { entries: [{ locale: 'en', slug: 'one' }], nextCursor: null }
+        }
+        return tool === 'create_draft' ? { outcome: 'saved' } : {}
       },
-      () => false,
-    )
+    }
+    const deps = { hollware, memory: mapMemory() }
+    const report = { collection: 'reports', locale: 'en' }
 
-    await audit(
-      { hollware },
-      { report: { collection: 'reports', locale: 'en' }, day: '2026-12-14' },
-    )
+    await auditStep(deps, { report, now: '2026-12-14T00:00:00.000Z', perRun: 0 })
+    await writeReport(deps, { report, day: '2026-12-14' })
     const markdown = String(
       Reflect.get(JSON.parse((calls.at(-1) ?? '').slice('create_draft '.length)), 'markdown'),
     )
 
-    expect(markdown.split('\n## ')[2]).toBe(
-      'Published, and failing the contracts now\n\nNothing.\n',
-    )
+    expect(markdown.split('\n## ')[2]).toBe(`Published, and failing the contracts now\n\n${said}\n`)
   })
 
   it('says when it read all it lists of a collection that may hold more', async () => {

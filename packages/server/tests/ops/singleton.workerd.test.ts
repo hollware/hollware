@@ -120,6 +120,33 @@ describe('a singleton collection', () => {
     expect(english).toEqual({ outcome: 'not_found' })
   })
 
+  it('lists no redirect from a fixed path, its own after a rename or one that hides the old path of a page', async () => {
+    const world = await newSingletons('singleton-redirects')
+    const moves = [
+      ['home', 'inicio', 'bienvenida'],
+      ['pages', 'en', 'ingles'],
+      ['pages', 'precios', 'tarifas'],
+    ] as const
+    for (const [collection, slug, to] of moves) {
+      const { id, version } = await world.create(collection, 'es', slug)
+      const { entry } = await world.writer.publish({ id, version })
+      await world.writer.moveEntry({ id, version: entry?.version ?? 0, slug: to })
+    }
+    const pathsOf = async (context: Parameters<typeof agent>[0]) =>
+      (await agent(context).listRedirects({})).redirects
+        .map(({ fromPath, toPath }) => `${fromPath} ${toPath}`)
+        .sort()
+
+    expect(await resolvePath({ path: '/' }, world.reader)).toMatchObject({ outcome: 'ok' })
+    expect(await resolvePath({ path: '/en/' }, world.reader)).toEqual({ outcome: 'not_found' })
+    expect(await pathsOf(world.reader)).toEqual(['/precios/ /tarifas/'])
+    expect(await pathsOf({ ...world.reader, view: 'head' })).toEqual([
+      '/ /',
+      '/en/ /ingles/',
+      '/precios/ /tarifas/',
+    ])
+  })
+
   it('is found at the path of a locale without it, in the locale that locale falls back to', async () => {
     const world = await newSingletons('singleton-fallback')
     const home = await world.create('home', 'es', 'inicio')

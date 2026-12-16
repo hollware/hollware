@@ -2,4 +2,4 @@
 '@hollware/agents': patch
 ---
 
-The auditor drops what it found of an entry once another entry has its place, as when another content version becomes stable, and its report says Not checked while it has checked none.
+The report of the auditor leaves out what it found in a content version that is no longer stable, and says Not checked while it has checked no entry.
