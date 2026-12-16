@@ -174,7 +174,7 @@ describe('move_entry in a nested collection', () => {
       'cobros/pagos/reembolsos',
     ])
     expect(
-      (await world.writer.listRedirects()).redirects
+      (await agent(world.reader).listRedirects()).redirects
         .map((one) => [one.fromPath ?? '', one.toPath ?? ''])
         .sort(([a = ''], [b = '']) => a.localeCompare(b)),
     ).toEqual([

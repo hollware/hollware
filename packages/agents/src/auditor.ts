@@ -78,7 +78,7 @@ export function reportOf(
   lines.push(
     ...(failing.length === 0
       ? [
-          coverage.checked.length === 0
+          coverage.checked.every((one) => one.read === 0 && one.listed > 0)
             ? 'Not checked.'
             : coverage.unread.length === 0 &&
                 coverage.checked.every((one) => one.read === one.listed && one.listed < MAX_LISTED)
@@ -120,7 +120,10 @@ export interface AuditState {
   readonly listed: Readonly<Record<string, number>>
   readonly unread: readonly string[]
   readonly found: Readonly<
-    Record<string, { readonly problems: readonly string[]; readonly at: string }>
+    Record<
+      string,
+      { readonly id: string; readonly problems: readonly string[]; readonly at: string }
+    >
   >
 }
 
@@ -138,7 +141,7 @@ function stateOf(text_: string | null): AuditState {
         Object.entries(record(parsed['found'])).map(([key, value]) => {
           const one = record(value)
           const problems = Array.isArray(one['problems']) ? one['problems'].map(String) : []
-          return [key, { problems, at: text(one['at']) ?? '' }]
+          return [key, { id: text(one['id']) ?? '', problems, at: text(one['at']) ?? '' }]
         }),
       ),
     }
@@ -166,6 +169,7 @@ export async function auditStep(
   const site = record((await deps.hollware.call('describe_site', {}))['site'])
   const key = await stateKey(deps.hollware, site)
   const refs: { collection: string; locale: string; slug: string }[] = []
+  const ids = new Map<string, string>()
   const listed: Record<string, number> = {}
   const unread: string[] = []
   for (const collection of list(site['collections'])) {
@@ -183,13 +187,14 @@ export async function auditStep(
     for (const entry of entries) {
       const locale = text(entry['locale'])
       const slug = text(entry['slug'])
-      if (locale !== null && slug !== null) refs.push({ collection: name, locale, slug })
+      if (locale === null || slug === null) continue
+      refs.push({ collection: name, locale, slug })
+      ids.set(`${name}/${locale}/${slug}`, text(entry['id']) ?? '')
     }
   }
   const state = stateOf(await deps.memory.get(key))
-  const readable = new Set(refs.map((ref) => `${ref.collection}/${ref.locale}/${ref.slug}`))
   const found = Object.fromEntries(
-    Object.entries(state.found).filter(([where]) => readable.has(where)),
+    Object.entries(state.found).filter(([where, { id }]) => ids.get(where) === id),
   )
   const count = Math.min(perRun, refs.length)
   for (let step = 0; step < count; step++) {
@@ -205,6 +210,7 @@ export async function auditStep(
       (await deps.hollware.call('validate', { ...ref, markdown, id }))['verdict'],
     )
     found[`${ref.collection}/${ref.locale}/${ref.slug}`] = {
+      id,
       problems: problemsOf(verdict),
       at: options.now,
     }

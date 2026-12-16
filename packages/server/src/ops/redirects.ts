@@ -44,10 +44,20 @@ export function plannedRedirect(view: ChangesetEntryView): StoredRedirect | null
   }
 }
 
+async function servesSource(context: OperationContext, redirect: StoredRedirect): Promise<boolean> {
+  const { collection, locale, from: slug, fromSlugPath } = redirect
+  const ref = { collection, locale, slug }
+  const live = await context.store.findEntry(context.site.key, ref, context.view)
+  return live?.entry.status === 'published' && live.entry.slugPath === fromSlugPath
+}
+
 async function shows(context: OperationContext, redirect: StoredRedirect): Promise<boolean> {
   const { fromPath, toPath } = redirectView(context, redirect)
-  if (context.view !== 'head' && (fromPath === null || toPath === null)) return false
   const from = context.site.collections.get(redirect.collection)
+  if (context.view !== 'head') {
+    if (fromPath === null || toPath === null) return false
+    if (from?.edition?.state !== 'deleted' && (await servesSource(context, redirect))) return false
+  }
   const to = context.site.collections.get(redirect.toCollection)
   return (
     (from === undefined ||

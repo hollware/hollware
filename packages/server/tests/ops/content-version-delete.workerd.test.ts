@@ -615,7 +615,7 @@ describe('restore_content_version', () => {
     const deleted = await restore('person', '2.x')
 
     expect(fix).toBe(
-      'When a ChangeSet deleted it, roll back its release with rollback_release, which brings it back with its paths.',
+      'When a ChangeSet deleted it, roll the site back with rollback_release to the release before that one, which brings it back with its paths and undoes whatever went live since.',
     )
     expect([byToken, elsewhere, archived, deleted]).toEqual([
       'insufficient_scope',
