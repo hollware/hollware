@@ -300,6 +300,7 @@ export function layoutProblems(site: {
         readonly family: string
         readonly key: string
         readonly state: string
+        readonly visibility?: string
       } | null
     }
   >
@@ -325,7 +326,11 @@ export function layoutProblems(site: {
         ? name
         : edition.family
     const layout = storedLayout.safeParse(site.layouts[owner])
-    if (!layout.success || edition?.state === 'deleted') return []
+    const hidden =
+      edition !== undefined &&
+      edition !== null &&
+      (edition.state !== 'ready' || edition.visibility === 'private')
+    if (!layout.success || hidden) return []
     const at = `sites.${site.key}.layouts.${owner}`
     const of =
       owner === name || edition === undefined || edition === null

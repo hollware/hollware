@@ -1529,6 +1529,50 @@ describe('an approval after a structure edit', () => {
   })
 })
 
+describe('a family default over a private version', () => {
+  const hidden = {
+    ...VERSIONED_PAGES,
+    contentVersions: {
+      pages: {
+        ...VERSIONED_PAGES.contentVersions.pages,
+        versions: {
+          ...VERSIONED_PAGES.contentVersions.pages.versions,
+          'pages@2': { key: '2.x', order: 2, visibility: 'private' },
+        },
+      },
+    },
+  }
+
+  it('is set while the version is private, and holds the version back from readers', async () => {
+    const w = await world(hidden)
+    const first = await w.opened()
+    await w.landing(first, 0, COVERED)
+
+    const selected = await w.select(first, 0, 'landing')
+    await w.live(first)
+    const shown = await w.call('update_content_version', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      visibility: 'public',
+    })
+
+    expect([selected.outcome, shown]).toEqual([
+      'recorded',
+      {
+        outcome: 'invalid',
+        problems: [
+          {
+            path: `sites.${w.key}.layouts.pages.default`,
+            message:
+              'is "landing", which binds "cover", no field of the version "2.x" of the collection',
+            fix: 'Bind fields the collection has, or name another recipe.',
+          },
+        ],
+      },
+    ])
+  })
+})
+
 describe('the version a deleted one sends its pages to', () => {
   async function threeVersions() {
     const w = await world(VERSIONED_PAGES)
