@@ -44,4 +44,13 @@ describe('a read of what the site does not have', () => {
 
     await expect(refused).rejects.toMatchObject({ statusCode: 404, statusMessage })
   })
+
+  it('leaves any other error as it came', async () => {
+    const failed = Object.assign(new Error('D1 is down.'), { code: 'internal' })
+    const request = new IncomingMessage(new Socket())
+
+    await expect(
+      answer(createEvent(request, new ServerResponse(request)), () => Promise.reject(failed)),
+    ).rejects.toBe(failed)
+  })
 })

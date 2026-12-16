@@ -36,38 +36,10 @@ export interface EvidenceForm {
   readonly note: string
   readonly snapshot: string
   readonly coverage: readonly CoveredItem[]
-  readonly refused: boolean
 }
 
 export function evidenceForm(snapshot: string, items: readonly HeldItem[]): EvidenceForm {
-  return {
-    check: 'reviewer',
-    verdict: 'pass',
-    note: '',
-    snapshot,
-    coverage: coverageOf(items),
-    refused: false,
-  }
-}
-
-export function readAgain(
-  form: EvidenceForm,
-  snapshot: string,
-  items: readonly HeldItem[],
-): EvidenceForm {
-  return form.refused && form.snapshot !== snapshot
-    ? { ...form, snapshot, coverage: coverageOf(items), refused: false }
-    : form
-}
-
-export function refusedForm(
-  form: EvidenceForm,
-  answered: string | undefined,
-  snapshot: string,
-  items: readonly HeldItem[],
-): EvidenceForm {
-  const refused = { ...form, refused: true }
-  return answered === snapshot ? readAgain(refused, snapshot, items) : refused
+  return { check: 'reviewer', verdict: 'pass', note: '', snapshot, coverage: coverageOf(items) }
 }
 
 export function evidenceRequest(form: EvidenceForm, changeset: string, key: string) {

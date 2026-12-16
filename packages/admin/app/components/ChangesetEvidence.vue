@@ -2,18 +2,11 @@
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
 import { useClipboard } from '@vueuse/core'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { ApiError, type Output } from '../lib/api.ts'
 import type { AgentMember } from '../lib/agents.ts'
-import {
-  evidenceForm,
-  evidenceRequest,
-  readAgain,
-  refusedForm,
-  splitEvidence,
-  type EvidenceForm,
-} from '../lib/evidence.ts'
+import { evidenceForm, evidenceRequest, splitEvidence, type EvidenceForm } from '../lib/evidence.ts'
 import { me } from '../lib/me.ts'
 import { admin, operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
@@ -49,12 +42,6 @@ const form = ref<EvidenceForm | null>(null)
 const chosen = ref('')
 const issued = ref<string | null>(null)
 const busy = ref(false)
-watch(
-  () => props.snapshot,
-  (snapshot) => {
-    if (form.value !== null) form.value = readAgain(form.value, snapshot, props.items)
-  },
-)
 
 function report(error: unknown, heading: string) {
   const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
@@ -72,15 +59,14 @@ async function record() {
     )
     if (answer.outcome === 'recorded') {
       toast.add({ title: text.recorded, color: 'success' })
-      form.value = null
     } else {
       toast.add({
         title: text.notRecorded,
         description: text.outcome[answer.outcome],
         color: 'warning',
       })
-      form.value = refusedForm(form.value, answer.snapshot, props.snapshot, props.items)
     }
+    form.value = null
   } catch (error) {
     report(error, text.notRecorded)
   } finally {
@@ -199,7 +185,7 @@ async function copyToken() {
       />
     </div>
     <form
-      v-if="form !== null"
+      v-if="open && form !== null"
       class="space-y-3 rounded-lg border border-default p-4"
       @submit.prevent="record"
     >
@@ -225,12 +211,7 @@ async function copyToken() {
       </UFormField>
       <div class="flex gap-2">
         <UButton :label="m.common.cancel" variant="ghost" :disabled="busy" @click="form = null" />
-        <UButton
-          type="submit"
-          :label="m.changesets.evidence.save"
-          :loading="busy"
-          :disabled="form.refused || !open"
-        />
+        <UButton type="submit" :label="m.changesets.evidence.save" :loading="busy" />
       </div>
     </form>
     <UAlert

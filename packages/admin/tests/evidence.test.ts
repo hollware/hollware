@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import {
-  coverageOf,
-  evidenceForm,
-  evidenceRequest,
-  readAgain,
-  refusedForm,
-  splitEvidence,
-} from '../app/lib/evidence.ts'
+import { coverageOf, evidenceForm, evidenceRequest, splitEvidence } from '../app/lib/evidence.ts'
 
 const item = (id: string, changes: string[]) => ({
   entry: { id },
@@ -60,37 +53,5 @@ describe('the evidence of a ChangeSet in the admin', () => {
       coverage: [{ entry: 'ent_a', revision: 'rev_ent_a' }],
     })
     expect(evidenceRequest({ ...form, note: '  ' }, 'chs_1', 'k').findings).toEqual([])
-  })
-
-  it('keeps a refused form refused until the ChangeSet is read again, then records at what it holds now', () => {
-    const open = evidenceForm('v1.1.abc.2.0', [item('ent_a', ['edited'])])
-    const refused = { ...open, note: 'A broken link.', refused: true }
-    const now = [{ ...item('ent_a', ['edited']), revision: 'rev_new' }]
-
-    expect(readAgain(refused, 'v1.1.abc.2.0', now)).toEqual(refused)
-    expect(readAgain(refused, 'v1.2.def.2.0', now)).toEqual({
-      check: 'reviewer',
-      verdict: 'pass',
-      note: 'A broken link.',
-      snapshot: 'v1.2.def.2.0',
-      coverage: [{ entry: 'ent_a', revision: 'rev_new' }],
-      refused: false,
-    })
-    expect(readAgain(open, 'v1.2.def.2.0', now)).toEqual(open)
-  })
-
-  it('takes what is on the page at once only when it is what the refusal answered, and waits otherwise', () => {
-    const form = evidenceForm('v1.1.abc.2.0', [item('ent_a', ['edited'])])
-    const shown = [{ ...item('ent_a', ['edited']), revision: 'rev_new' }]
-    const after = (answered: string | undefined) => {
-      const { snapshot, coverage, refused } = refusedForm(form, answered, 'v1.2.def.2.0', shown)
-      return [snapshot, coverage[0]?.revision, refused]
-    }
-
-    expect([after('v1.2.def.2.0'), after('v1.3.fed.2.0'), after(undefined)]).toEqual([
-      ['v1.2.def.2.0', 'rev_new', false],
-      ['v1.1.abc.2.0', 'rev_ent_a', true],
-      ['v1.1.abc.2.0', 'rev_ent_a', true],
-    ])
   })
 })
