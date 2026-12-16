@@ -20,6 +20,30 @@ const inD1 = (id: string, definition: string | null) =>
     .bind(id, definition, T, LATER)
     .run()
 
+const under = (grant: string, expiresAt: string): OperationStamp => ({
+  id: `opn_${grant}`,
+  key: `key_${grant}`,
+  name: 'abandon_changeset',
+  argsHash: 'hash',
+  actor: { kind: 'token', userId: 'usr_agent', tokenId: grant, meta: null },
+  identity: { run: null, parent: null, onBehalfOf: null, agent: null },
+  at: T,
+  grant: {
+    id: grant,
+    kind: 'delegation',
+    agentUserId: 'usr_agent',
+    agent: 'translator',
+    issuedBy: 'usr_owner',
+    intent: null,
+    scopes: ['changesets:write'],
+    collections: null,
+    paths: null,
+    expiresAt,
+    budget: { operations: null, revisions: null, bytes: null },
+    issuedAt: T,
+  },
+})
+
 const heldBy = (stub: DurableObjectStub<SiteStore>) =>
   runInDurableObject(stub, (_: SiteStore, state) =>
     state.storage.sql
@@ -142,29 +166,6 @@ it('hands a refusal of its store to the caller as the HollwareError it was', asy
 it('fences a grant at the time the change commits, the time of the caller plus what passed since it sent the change, and keeps the time it was made', async () => {
   await inD1('object-fence', '{"collections":{}}')
   const stub = env.SITES.get(env.SITES.idFromName('object-fence'))
-  const under = (grant: string, expiresAt: string): OperationStamp => ({
-    id: `opn_${grant}`,
-    key: `key_${grant}`,
-    name: 'abandon_changeset',
-    argsHash: 'hash',
-    actor: { kind: 'token', userId: 'usr_agent', tokenId: grant, meta: null },
-    identity: { run: null, parent: null, onBehalfOf: null, agent: null },
-    at: T,
-    grant: {
-      id: grant,
-      kind: 'delegation',
-      agentUserId: 'usr_agent',
-      agent: 'translator',
-      issuedBy: 'usr_owner',
-      intent: null,
-      scopes: ['changesets:write'],
-      collections: null,
-      paths: null,
-      expiresAt,
-      budget: { operations: null, revisions: null, bytes: null },
-      issuedAt: T,
-    },
-  })
   const abandon = (operation: OperationStamp, sent: number) =>
     runInDurableObject(stub, async (store: SiteStore) => {
       const answer = await store.call(
@@ -192,4 +193,40 @@ it('fences a grant at the time the change commits, the time of the caller plus w
     atOnce: 'ok',
     made: [{ id: 'opn_agt_01M9PRVZEPNMS2XMNAQMBC5N81', created_at: T }],
   })
+})
+
+it('sends each change with the time it sent it, so a change delayed on its way is fenced as it commits', async () => {
+  await inD1('object-sent', '{"collections":{}}')
+  const delayed = new Proxy(env.SITES, {
+    get(target, property) {
+      if (property === 'idFromName') return (name: string) => target.idFromName(name)
+      if (property !== 'get') return undefined
+      return (id: DurableObjectId) =>
+        new Proxy(target.get(id), {
+          get(stub, name) {
+            if (name !== 'call') return undefined
+            return async (...args: Parameters<SiteStore['call']>) => {
+              await new Promise((resolve) => setTimeout(resolve, 1000))
+              return stub.call(...args)
+            }
+          },
+        })
+    },
+  })
+  const clock = { now: () => new Date(T) }
+  const HALF_A_SECOND_LATER = '2026-12-10T10:00:00.500Z'
+  const answer = (store: ReturnType<typeof remoteSiteStore>) =>
+    store.abandonChangeset('object-sent', 'chs_none').then(
+      () => 'ok',
+      (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+    )
+
+  const late = await answer(
+    remoteSiteStore(delayed, clock, under('agt_01M9PRVZEPNMS2XMNAQMBC5N90', HALF_A_SECOND_LATER)),
+  )
+  const prompt = await answer(
+    remoteSiteStore(env.SITES, clock, under('agt_01M9PRVZEPNMS2XMNAQMBC5N91', HALF_A_SECOND_LATER)),
+  )
+
+  expect({ late, prompt }).toEqual({ late: 'unauthorized', prompt: 'ok' })
 })

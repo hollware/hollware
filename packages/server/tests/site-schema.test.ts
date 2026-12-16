@@ -473,7 +473,7 @@ it('records at version 33 who is known to have written each ChangeSet before, an
   )
   site.exec(
     `INSERT INTO changesets (id, site_id, title, status, actor_kind, actor_user_id, actor_token_id, created_at, updated_at)
-      VALUES ('chs_old', 's', 'Old', 'open', 'token', 'usr_author', 'tok_a', '2026-12-01T00:00:00.000Z', '${at}')`,
+      VALUES ('chs_old', 's', 'Old', 'open', 'token', 'usr_author', 'tok_a', '2026-11-30T00:00:00.000Z', '${at}')`,
   )
   for (const [id, user, token] of [
     ['rev_1', 'usr_author', 'tok_a'],
@@ -512,7 +512,7 @@ it('records at version 33 who is known to have written each ChangeSet before, an
       actor_kind: 'token',
       actor_user_id: 'usr_author',
       actor_token_id: 'tok_a',
-      created_at: '2026-12-01T00:00:00.000Z',
+      created_at: '2026-11-30T00:00:00.000Z',
     },
     {
       operation_id: null,
