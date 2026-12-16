@@ -150,6 +150,8 @@ export interface EntryOptions {
    * document, and with `html` their HTML; `null` when its collection has no layout.
    */
   readonly layout?: boolean
+  /** Also `blocks`: each block of the body, in order, with the id Hollware keeps for it. */
+  readonly blocks?: boolean
   /**
    * When the locale has no entry of the slug, the entry of the first locale it falls back to that
    * has one, with `fallbackFor`; `false` reads the locale alone. On by default.
