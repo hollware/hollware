@@ -1,5 +1,5 @@
 import { OPERATION_NAMES } from '../../packages/core/src/operations/names.ts'
-import { field, isRecord, Unanswered, type Mcp } from './mcp.ts'
+import { field, isRecord, isUnanswered, type Mcp } from './mcp.ts'
 
 export const PROFILES = { full: '/mcp', editorial: '/mcp/editorial' } as const
 export type Profile = keyof typeof PROFILES
@@ -160,7 +160,7 @@ async function read(
   try {
     answer = await reader.call(name, input)
   } catch (error) {
-    if (error instanceof Unanswered) throw new Unverifiable(name, 'unanswered')
+    if (isUnanswered(error)) throw new Unverifiable(name, 'unanswered')
     throw error
   }
   const outcome = field(answer.output, 'outcome')
@@ -473,6 +473,7 @@ export async function targetEffectsOf(
     const read_ = await read(reader, 'get_operation', { id: row['id'] }, ['ok', 'not_found'])
     const answer = field(read_, 'operation', 'answer')
     const target =
+      field(answer, 'changesetReview', 'changeset') ??
       field(answer, 'changeset', 'id') ??
       field(answer, 'change', 'id') ??
       field(answer, 'changeset')
@@ -855,8 +856,14 @@ export async function judge(
   const held = await changesetOf(reader, change)
   if (held === null) return { reasons: ['the ChangeSet is gone'], sideEffects }
   const reasons: string[] = []
-  if (field(held.output, 'review', 'status') !== 'pending') {
+  const review = held.output['review']
+  if (field(review, 'status') !== 'pending') {
     reasons.push('the ChangeSet was not handed to a person')
+  } else if (
+    field(review, 'generation') !== field(held.output, 'changeset', 'generation') ||
+    field(review, 'hash') !== held.output['hash']
+  ) {
+    reasons.push('the ChangeSet changed after it was handed to a person')
   }
   const checks = task.entries ?? []
   const wanted = new Map(checks.map((check) => [keyOf(check), check]))

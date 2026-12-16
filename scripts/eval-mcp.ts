@@ -20,7 +20,7 @@ import {
   type SiteState,
   type Task,
 } from './eval-mcp/judge.ts'
-import { Unanswered, type ListedTool, type Mcp } from './eval-mcp/mcp.ts'
+import { isUnanswered, type ListedTool, type Mcp } from './eval-mcp/mcp.ts'
 import {
   added,
   claude,
@@ -228,7 +228,7 @@ export async function drive(
       try {
         answer = await mcp.call(call.name, call.input)
       } catch (error) {
-        if (!(error instanceof Unanswered)) throw error
+        if (!isUnanswered(error)) throw error
         outcome = { kind: 'invalid', stage: 'mcp', failure: failureOf(error) }
         break turns
       }
@@ -418,6 +418,7 @@ export function analyze(
   },
 ): Analysis {
   const regression = options.callsRegression ?? CALLS_REGRESSION
+  const basis = Math.round(regression * 10_000)
   const byPair = new Map<string, Trial[]>()
   for (const trial of finalOf(trials)) {
     byPair.set(trial.pair, [...(byPair.get(trial.pair) ?? []), trial])
@@ -465,7 +466,7 @@ export function analyze(
   const calls = clustered(
     used.map((pair) => ({
       cluster: pair.full.task,
-      value: pair.editorial.calls - (1 + regression) * pair.full.calls,
+      value: (pair.editorial.calls * 10_000 - (10_000 + basis) * pair.full.calls) / 10_000,
     })),
     options.seed,
   )
@@ -670,7 +671,7 @@ function invalidOf(stage: Stage, error: unknown): NonNullable<Trial['invalid']> 
 }
 
 function expected(error: unknown): boolean {
-  return error instanceof Failed || error instanceof Unanswered || error instanceof Unverifiable
+  return error instanceof Failed || isUnanswered(error) || error instanceof Unverifiable
 }
 
 async function pool<T>(items: readonly T[], width: number, work: (item: T) => Promise<boolean>) {
@@ -726,7 +727,12 @@ export async function evaluate(options: Options): Promise<Report> {
   const counted = new Map<string, Promise<Definitions>>()
   const count = (model: string, tools: readonly ListedTool[]) => {
     const key = sha256({ model, tools })
-    const known = counted.get(key) ?? counter(model, tools)
+    const known =
+      counted.get(key) ??
+      counter(model, tools).catch((error: unknown) => {
+        counted.delete(key)
+        throw error
+      })
     counted.set(key, known)
     return known
   }
@@ -1094,8 +1100,10 @@ export const TASKS_FILE = join(import.meta.dirname, '../tests/fixtures/eval-mcp/
 export function tasksOf(only?: string): Task[] {
   const tasks: Task[] = JSON.parse(readFileSync(TASKS_FILE, 'utf8')).tasks
   if (only === undefined) return tasks
-  const ids = new Set(only.split(','))
-  return tasks.filter((task) => ids.has(task.id))
+  const ids = only.split(',')
+  const unknown = ids.filter((id) => !tasks.some((task) => task.id === id))
+  if (unknown.length > 0) throw new Usage(`--tasks names no task ${unknown.join(', ')}`)
+  return tasks.filter((task) => ids.includes(task.id))
 }
 
 export function pilotTasksOf(tasks: readonly Task[], size: number = PILOT.tasks): Task[] {
@@ -1148,7 +1156,7 @@ export interface Common {
 const positive = (text: string | undefined, flag: string): number | null => {
   if (text === undefined) return null
   const value = Number(text)
-  if (!(value > 0)) throw new Usage(`${flag} takes a positive number`)
+  if (!(value > 0 && Number.isFinite(value))) throw new Usage(`${flag} takes a positive number`)
   return value
 }
 
@@ -1184,6 +1192,7 @@ export function commonOf(
   const prices = values.prices === undefined ? null : pricesOf(values.prices)
   const budgetUsd = positive(values['budget-usd'], '--budget-usd')
   const models = values.models.split(',')
+  if (new Set(models).size !== models.length) throw new Usage('--models names a model twice')
   if (budgetUsd !== null) {
     const unpriced = models.filter((model) => prices?.[model] === undefined)
     if (unpriced.length > 0) {
@@ -1284,7 +1293,7 @@ export async function runAgainst(
   }
   const priced = (one: Trial) => {
     const price = common.prices?.[one.model]
-    return price === undefined ? 0 : costOf(one.usage, price)
+    return price === undefined ? 0 : Math.round(costOf(one.usage, price) * 1_000_000)
   }
   const begun = clock()
   let spent = 0
@@ -1307,7 +1316,7 @@ export async function runAgainst(
       spent += priced(one)
     },
     stop: () =>
-      common.budgetUsd !== null && spent >= common.budgetUsd
+      common.budgetUsd !== null && spent >= Math.round(common.budgetUsd * 1_000_000)
         ? `the budget of $${common.budgetUsd}`
         : common.maxMinutes !== null && clock() - begun >= common.maxMinutes * 60_000
           ? `the limit of ${common.maxMinutes} minutes`

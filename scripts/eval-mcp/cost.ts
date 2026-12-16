@@ -46,6 +46,7 @@ export function costOf(tokens: Tokens, price: Price): number {
 }
 
 export interface Measured {
+  readonly pair: string
   readonly model: string
   readonly profile: string
   readonly usage: Tokens
@@ -81,8 +82,9 @@ export function projectionOf(
       unmeasured.push(`${plan.model} ${plan.profile}`)
       continue
     }
+    const trials = new Set(mine.map((one) => one.pair)).size
     const mean = (pick: (one: Measured) => number) =>
-      mine.reduce((total, one) => total + pick(one), 0) / mine.length
+      mine.reduce((total, one) => total + pick(one), 0) / trials
     const usage: Tokens = {
       input: mean((one) => one.usage.input),
       output: mean((one) => one.usage.output),

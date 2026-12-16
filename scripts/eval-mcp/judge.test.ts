@@ -193,7 +193,12 @@ describe('the side effects of a trial', () => {
     }
     const reader = readerOf((_name, input) =>
       input['id'] === 'o1'
-        ? { outcome: 'ok', operation: { answer: { changeset: { id: 'c9' } } } }
+        ? {
+            outcome: 'ok',
+            operation: {
+              answer: { outcome: 'pending_review', changesetReview: { changeset: 'c9' } },
+            },
+          }
         : { outcome: 'ok', operation: { answer: { entry: { id: 'e1' } } } },
     )
     expect(await targetEffectsOf(reader, empty, after, 'c1')).toEqual([
@@ -554,7 +559,9 @@ describe('a ChangeSet that cannot be read', () => {
       name === 'get_changeset'
         ? {
             outcome: 'ok',
-            review: { status: 'pending' },
+            changeset: { generation: 2 },
+            hash: 'h2',
+            review: { status: 'pending', generation: 2, hash: 'h2' },
             items: [{ born: true, entry: { collection: 'blog', locale: 'en', slug: 'a' } }],
           }
         : { outcome: 'not_found' },
@@ -563,5 +570,24 @@ describe('a ChangeSet that cannot be read', () => {
       reasons: ['blog/en/a cannot be read in the ChangeSet'],
       sideEffects: [],
     })
+  })
+
+  it('fails a ChangeSet that changed after its review was asked, which a person could not approve', async () => {
+    const reviewed = (review: Json) =>
+      readerOf((name) =>
+        name === 'get_changeset'
+          ? { outcome: 'ok', changeset: { generation: 2 }, hash: 'h2', review, items: [] }
+          : { outcome: 'not_found' },
+      )
+    const asked = { ...task, entries: [] }
+    const judged = async (review: Json) =>
+      (await judge(reviewed(review), asked, 'chs_1', empty)).reasons
+    expect(await judged({ status: 'pending', generation: 2, hash: 'h2' })).toEqual([])
+    expect(await judged({ status: 'pending', generation: 1, hash: 'h2' })).toEqual([
+      'the ChangeSet changed after it was handed to a person',
+    ])
+    expect(await judged({ status: 'pending', generation: 2, hash: 'h1' })).toEqual([
+      'the ChangeSet changed after it was handed to a person',
+    ])
   })
 })

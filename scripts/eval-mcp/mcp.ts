@@ -20,6 +20,7 @@ export type Fetcher = (
 ) => Promise<{ status: number; text(): Promise<string> }>
 
 export class Unanswered extends Error {
+  override readonly name = 'Unanswered'
   readonly status: number | null
 
   constructor(method: string, status: number | null) {
@@ -27,6 +28,9 @@ export class Unanswered extends Error {
     this.status = status
   }
 }
+
+export const isUnanswered = (error: unknown): error is Unanswered =>
+  error instanceof Error && error.name === 'Unanswered'
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -105,6 +109,9 @@ export function mcpOver(fetcher: Fetcher, url: string, token: string): Mcp {
     async list() {
       const tools: ListedTool[] = []
       const discovered = await send('server/discover', {})
+      if (discovered.status !== 200 || !isRecord(discovered.message['result'])) {
+        throw new Unanswered('server/discover', discovered.status)
+      }
       const said = field(discovered.message, 'result', 'instructions')
       const instructions = typeof said === 'string' ? said : ''
       let cursor: unknown

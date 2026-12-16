@@ -22,10 +22,10 @@ describe('the cost of a run', () => {
     expect(costOf(USAGE, { input: 3, output: 15, cacheCreation: 3.75, cacheRead: 0.3 })).toBe(9.3)
   })
 
-  it('projects the mean trial of a pilot over the trials planned, and names what it could not measure or price', () => {
+  it('projects what a trial of a pilot cost, its retries included, over the trials planned, and names what it could not measure or price', () => {
     const measured = [
-      { model: 'a', profile: 'full', usage: USAGE, elapsedMs: 30_000 },
-      { model: 'a', profile: 'full', usage: { ...USAGE, input: 0 }, elapsedMs: 90_000 },
+      { pair: 'p1', model: 'a', profile: 'full', usage: USAGE, elapsedMs: 30_000 },
+      { pair: 'p2', model: 'a', profile: 'full', usage: { ...USAGE, input: 0 }, elapsedMs: 90_000 },
     ]
     const price = { a: { input: 3, output: 15, cacheCreation: 3.75, cacheRead: 0.3 } }
     expect(projectionOf(measured, [{ model: 'a', profile: 'full', trials: 10 }], price, 2)).toEqual(
@@ -47,6 +47,13 @@ describe('the cost of a run', () => {
       minutes: 5,
       unmeasured: [],
       unpriced: ['a'],
+    })
+    const retried = measured.map((one) => ({ ...one, pair: 'p1' }))
+    expect(projectionOf(retried, [{ model: 'a', profile: 'full', trials: 10 }], price, 2)).toEqual({
+      usd: 126,
+      minutes: 10,
+      unmeasured: [],
+      unpriced: [],
     })
   })
 })

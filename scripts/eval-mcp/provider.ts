@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 
-import { isRecord, Unanswered, type ListedTool } from './mcp.ts'
+import { isRecord, isUnanswered, type ListedTool } from './mcp.ts'
 
 export interface ToolCall {
   readonly id: string
@@ -125,7 +125,7 @@ export function failureOf(error: unknown): Failure {
   if (error instanceof Failed) return error.failure
   if (error instanceof Refusal) return { category: 'refused', status: null }
   if (error instanceof Usage) return { category: 'usage', status: null }
-  if (error instanceof Unanswered) return { category: 'mcp_unanswered', status: error.status }
+  if (isUnanswered(error)) return { category: 'mcp_unanswered', status: error.status }
   const status = statusOf(error)
   if (status === 429) return { category: 'rate_limited', status }
   if (status === 529) return { category: 'overloaded', status }
@@ -270,7 +270,9 @@ export function claude(
       attempts,
       elapsedMs: clock() - started,
     }
-    if (response.stop_reason === 'refusal') throw new Refusal(accounted)
+    if (response.stop_reason === 'refusal' && sameModel(model, response.model)) {
+      throw new Refusal(accounted)
+    }
     return {
       calls: response.content.flatMap((block) =>
         block.type === 'tool_use' && isRecord(block.input)

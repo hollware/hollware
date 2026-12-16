@@ -101,7 +101,43 @@ describe('the answers of MCP that the evaluation reads', () => {
     const thrown = await mcp.call('get_entry', {}).catch((error: unknown) => error)
     expect([thrown instanceof Unanswered, String(thrown)]).toEqual([
       true,
-      'Error: tools/call got no answer',
+      'Unanswered: tools/call got no answer',
     ])
+  })
+
+  it('throws a listing whose discovery fails, rather than listing it with no instructions', async () => {
+    const mcp = mcpOver(
+      async () => ({
+        status: 200,
+        text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32601 } }),
+      }),
+      'http://localhost/mcp',
+      'hw_pat_x',
+    )
+
+    await expect(mcp.list()).rejects.toThrow(/^server\/discover answered 200$/)
+  })
+
+  it('takes an unanswered call thrown by another copy of this module as unanswered', async () => {
+    const driven = await drive(
+      {
+        list: async () => ({ tools: [], instructions: '' }),
+        call: async () => {
+          throw Object.assign(new Error('tools/call answered 502'), {
+            name: 'Unanswered',
+            status: 502,
+          })
+        },
+      },
+      async () => ({ calls: [{ id: 'c1', name: 'get_entry', input: {} }] }),
+      { system: 'S', prompt: 'P', tools: [] },
+      'm',
+    )
+
+    expect(driven.outcome).toEqual({
+      kind: 'invalid',
+      stage: 'mcp',
+      failure: { category: 'mcp_unanswered', status: 502 },
+    })
   })
 })

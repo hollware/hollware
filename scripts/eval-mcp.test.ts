@@ -25,7 +25,7 @@ import {
 } from './eval-mcp.ts'
 import type { ListedTool, Mcp } from './eval-mcp/mcp.ts'
 import { Unanswered } from './eval-mcp/mcp.ts'
-import { claude, NO_TOKENS, type Messaging } from './eval-mcp/provider.ts'
+import { claude, Failed, NO_TOKENS, type Messaging } from './eval-mcp/provider.ts'
 
 const SECRET = 'sk-ant-api03-SYNTHETIC0secret0value'
 
@@ -514,6 +514,29 @@ describe('an evaluation', () => {
     expect([report.tokens, report.models[0]?.full.definitionTokens]).toEqual([COUNTED, 200])
   })
 
+  it('counts a listing again after a count that failed, so one failure spoils one trial alone', async () => {
+    let asked = 0
+    const report = await evaluate({
+      tasks: [TASK],
+      benchmark: [TASK],
+      provision: provisioned().provision,
+      modelOf: () => async () => ({ calls: [] }),
+      models: ['a'],
+      runs: 1,
+      tag: 't',
+      profiles: ['full'],
+      counter: async () => {
+        asked += 1
+        if (asked === 1) throw new Failed({ category: 'overloaded', status: 529 })
+        return { tokens: 1, method: COUNTED }
+      },
+    })
+    expect(report.trials.map((one) => [one.attempt, one.invalid?.stage ?? null])).toEqual([
+      [1, 'setup'],
+      [2, null],
+    ])
+  })
+
   it('counts the tokens of a listing as what it adds to a message, by the token counting of the API', async () => {
     const asked: unknown[] = []
     const client = {
@@ -710,7 +733,7 @@ describe('the verdict of an evaluation', () => {
     ])
   })
 
-  it('gates calls at the regression it is given: editorial must stay under 1.1 times full', () => {
+  it('gates calls at the regression it is given, exactly: editorial must stay under 1.1 times full', () => {
     const calls = (full: number, editorial: number) =>
       pairs(many(80)).map((one) => ({ ...one, calls: one.profile === 'full' ? full : editorial }))
     expect(analyze('m', calls(10, 10), OPTIONS).gates).toEqual([])
@@ -718,6 +741,9 @@ describe('the verdict of an evaluation', () => {
       'editorial may make over 10% more calls than full: editorial − 1.10 × full reaches 0.00',
     ])
     expect(analyze('m', calls(10, 11), { ...OPTIONS, callsRegression: 0.2 }).gates).toEqual([])
+    expect(analyze('m', calls(50, 55), OPTIONS).gates).toEqual([
+      'editorial may make over 10% more calls than full: editorial − 1.10 × full reaches 0.00',
+    ])
   })
 
   it('prints no verdict when less than the whole benchmark runs, or at another margin, and says why', async () => {
@@ -858,14 +884,24 @@ describe('the plan and the limits of a run', () => {
     ).toBe(1)
   })
 
-  it('stops starting pairs once the trials it ran cost the budget, at the prices given', async () => {
+  it('refuses a model named twice, a limit that is not finite and a task the benchmark lacks', () => {
+    expect(() => commonOf(values({ models: 'm,m' }))).toThrow('--models names a model twice')
+    expect(() => commonOf(values({ 'max-minutes': 'Infinity' }))).toThrow(
+      '--max-minutes takes a positive number',
+    )
+    expect(() => commonOf(values({ tasks: 'one-post,no-such-task' }))).toThrow(
+      '--tasks names no task no-such-task',
+    )
+  })
+
+  it('stops starting pairs once the trials it ran cost the budget, counted exactly: ten of $0.10 reach $1', async () => {
     const client = {
       messages: {
         create: async () => ({
           model: 'm',
           stop_reason: 'end_turn',
           content: [],
-          usage: { input_tokens: 1_000_000, output_tokens: 0 },
+          usage: { input_tokens: 100_000, output_tokens: 0 },
         }),
         countTokens: async () => ({ input_tokens: 1 }),
       },
@@ -876,10 +912,10 @@ describe('the plan and the limits of a run', () => {
           values({
             models: 'm',
             runs: '1',
-            tasks: 'one-post,edit-section',
+            tasks: 'one-post,urgent-post,spanish-post,tagged-post,two-posts,two-help-pages',
             concurrency: '1',
-            prices: 'm=3/15/3.75/0.3',
-            'budget-usd': '5',
+            prices: 'm=1/0/0/0',
+            'budget-usd': '1',
           }),
         ),
         provision: provisioned().provision,
@@ -889,7 +925,7 @@ describe('the plan and the limits of a run', () => {
       () => {},
       client,
     )
-    expect([report.trials.length, report.stopped]).toEqual([2, 'the budget of $5'])
+    expect([report.trials.length, report.stopped]).toEqual([10, 'the budget of $1'])
   })
 })
 

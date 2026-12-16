@@ -189,7 +189,7 @@ describe('a model over the API', () => {
     })
   })
 
-  it('makes a trial invalid when another model served it, and failed when the model refused', async () => {
+  it('makes a trial invalid when another model served it, even a refusal, and failed when the model asked refused', async () => {
     const mcp = {
       list: async () => ({ tools: [], instructions: '' }),
       call: async () => ({ output: {}, isError: false }),
@@ -197,7 +197,7 @@ describe('a model over the API', () => {
     const received = { system: 'S', prompt: 'P', tools: [] }
     const other = await drive(
       mcp,
-      claude(clientOf('claude-sonnet-5-5').client, 'claude-opus-5-5'),
+      claude(clientOf('claude-sonnet-5-5', 'refusal').client, 'claude-opus-5-5'),
       received,
       'claude-opus-5-5',
     )
