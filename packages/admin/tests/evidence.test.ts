@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { coverageOf, evidenceForm, evidenceRequest, splitEvidence } from '../app/lib/evidence.ts'
+import {
+  coverageOf,
+  evidenceForm,
+  evidenceRequest,
+  readAgain,
+  splitEvidence,
+} from '../app/lib/evidence.ts'
 
 const item = (id: string, changes: string[]) => ({
   entry: { id },
@@ -53,5 +59,22 @@ describe('the evidence of a ChangeSet in the admin', () => {
       coverage: [{ entry: 'ent_a', revision: 'rev_ent_a' }],
     })
     expect(evidenceRequest({ ...form, note: '  ' }, 'chs_1', 'k').findings).toEqual([])
+  })
+
+  it('keeps a refused form refused until the ChangeSet is read again, then records at what it holds now', () => {
+    const open = evidenceForm('v1.1.abc.2.0', [item('ent_a', ['edited'])])
+    const refused = { ...open, note: 'A broken link.', refused: true }
+    const now = [{ ...item('ent_a', ['edited']), revision: 'rev_new' }]
+
+    expect(readAgain(refused, 'v1.1.abc.2.0', now)).toEqual(refused)
+    expect(readAgain(refused, 'v1.2.def.2.0', now)).toEqual({
+      check: 'reviewer',
+      verdict: 'pass',
+      note: 'A broken link.',
+      snapshot: 'v1.2.def.2.0',
+      coverage: [{ entry: 'ent_a', revision: 'rev_new' }],
+      refused: false,
+    })
+    expect(readAgain(open, 'v1.2.def.2.0', now)).toEqual(open)
   })
 })

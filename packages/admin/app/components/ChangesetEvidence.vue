@@ -2,14 +2,14 @@
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
 import { useClipboard } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { ApiError, type Output } from '../lib/api.ts'
 import type { AgentMember } from '../lib/agents.ts'
 import {
-  coverageOf,
   evidenceForm,
   evidenceRequest,
+  readAgain,
   splitEvidence,
   type EvidenceForm,
 } from '../lib/evidence.ts'
@@ -48,6 +48,12 @@ const form = ref<EvidenceForm | null>(null)
 const chosen = ref('')
 const issued = ref<string | null>(null)
 const busy = ref(false)
+watch(
+  () => props.snapshot,
+  (snapshot) => {
+    if (form.value !== null) form.value = readAgain(form.value, snapshot, props.items)
+  },
+)
 
 function report(error: unknown, heading: string) {
   const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
@@ -72,11 +78,7 @@ async function record() {
         description: text.outcome[answer.outcome],
         color: 'warning',
       })
-      form.value = {
-        ...form.value,
-        snapshot: props.snapshot,
-        coverage: coverageOf(props.items),
-      }
+      form.value = readAgain({ ...form.value, refused: true }, props.snapshot, props.items)
     }
   } catch (error) {
     report(error, text.notRecorded)
@@ -222,7 +224,12 @@ async function copyToken() {
       </UFormField>
       <div class="flex gap-2">
         <UButton :label="m.common.cancel" variant="ghost" :disabled="busy" @click="form = null" />
-        <UButton type="submit" :label="m.changesets.evidence.save" :loading="busy" />
+        <UButton
+          type="submit"
+          :label="m.changesets.evidence.save"
+          :loading="busy"
+          :disabled="form.refused"
+        />
       </div>
     </form>
     <UAlert
