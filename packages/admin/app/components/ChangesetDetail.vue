@@ -7,6 +7,7 @@ import ChangesetItem from './ChangesetItem.vue'
 import { ApiError } from '../lib/api.ts'
 import {
   actionsOf,
+  layoutWarningText,
   menuChangeText,
   scheduledInstant,
   versionChangeText,
@@ -82,6 +83,11 @@ function warn(title: string, description: string) {
   toast.add({ title, description, color: 'warning' })
 }
 
+function warnLayouts(answer: Parameters<typeof layoutWarningText>[0]) {
+  const shown = layoutWarningText(answer, m.value.changesets, props.nameOf)
+  if (shown !== null) warn(shown.title, shown.description)
+}
+
 async function activate(publishAt?: string | null) {
   const changeset = read.value?.changeset
   if (changeset === undefined) return
@@ -94,6 +100,7 @@ async function activate(publishAt?: string | null) {
     })
     if (answer.outcome === 'activated') {
       toast.add({ title: text.activated(answer.replacedDrafts?.length ?? 0), color: 'success' })
+      warnLayouts(answer)
     } else if (answer.outcome === 'scheduled' && answer.job) {
       toast.add({ title: text.scheduled(formatDateTime(answer.job.runAt)), color: 'success' })
     } else if (answer.outcome === 'cancelled') {
@@ -128,6 +135,7 @@ const handlers: Record<ChangesetAction, () => Promise<void> | void> = {
       const answer = await api.call('request_review', { changeset: props.id })
       if (answer.outcome === 'pending_review') {
         toast.add({ title: m.value.changesets.reviewAsked, color: 'success' })
+        warnLayouts(answer)
       } else {
         warn(m.value.changesets.notAsked, m.value.changesets.asked[answer.outcome])
       }

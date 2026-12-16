@@ -789,6 +789,15 @@ export const en = {
     scheduleTitle: 'Put it live at a time',
     note: 'A note for whoever wrote it',
     noteLabel: 'What to change',
+    layoutWarned: (count: number, more: boolean) =>
+      `${more ? `More than ${String(count)}` : String(count)} published ${count === 1 && !more ? 'entry keeps' : 'entries keep'} a layout that was already broken: readers get the default recipe, or none`,
+    layoutWarning: (
+      entry: string,
+      recipe: string,
+      field: string | null,
+      contentVersion: string | null,
+    ) =>
+      `${entry}${contentVersion === null ? '' : ` (${contentVersion})`} names ${recipe}, ${field === null ? 'which the site does not have' : `which binds ${field}, no field of its collection`}.`,
     reviewAsked: 'Sent for review',
     notAsked: 'No review was asked for',
     asked: {

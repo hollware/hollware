@@ -5,6 +5,7 @@ import type * as z from 'zod'
 import { cross } from '../../src/boundary.ts'
 import { compileCandidate } from '../../src/ops/candidate.ts'
 import { handlers } from '../../src/ops/index.ts'
+import { runDueActivations } from '../../src/schedule/run.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { setUp } from './definition-world.ts'
 import { LANDING, PAGES, type RecipeNodes, VERSIONED_PAGES } from './recipe-world.ts'
@@ -1469,5 +1470,73 @@ describe('a rollback and a restore raced by a structure edit', () => {
     })
 
     expect([restored.outcome, after.entry?.frontmatter['ctaUrl']]).toEqual(['conflict', '/later/'])
+  })
+})
+
+describe('entries the live site already holds broken, more than a warning lists', () => {
+  async function brokenMany(count: number) {
+    const w = await world()
+    const first = await w.opened()
+    await w.landing(first, 0, COVERED)
+    await w.select(first, 0, null)
+    await w.live(first)
+    const entries: string[] = []
+    for (let n = 0; n < count; n += 1) entries.push(await w.published(`page-${n}`, 'landing'))
+    const { definition, version } = await w.call('get_structure', {})
+    const pages = PAGES.collections.pages
+    const { cover: _cover, ...properties } = pages.schema.properties
+    await w.define(
+      {
+        ...definition,
+        collections: { pages: { ...pages, schema: { ...pages.schema, properties } } },
+      },
+      version + 1,
+    )
+    const changeset = await w.opened()
+    await w.call('set_recipe', { changeset, name: 'plain', revision: 0, nodes: LANDING })
+    return { w, entries, changeset }
+  }
+
+  it('lists 20 of them and says there are more', async () => {
+    const { w, changeset } = await brokenMany(21)
+
+    const asked = await w.call('request_review', { changeset })
+
+    expect([asked.outcome, asked.layoutWarnings?.length, asked.layoutWarningsTruncated]).toEqual([
+      'pending_review',
+      20,
+      true,
+    ])
+  })
+
+  it('records the warnings of an activation at a time in its audit line', async () => {
+    const { w, entries, changeset } = await brokenMany(1)
+    const generation = await w.approved(changeset)
+    await crossed(
+      'activate_changeset',
+      { id: changeset, generation, publishAt: '2026-12-15T13:00:00.000Z' },
+      w.context(w.person),
+    )
+    const lines: unknown[] = []
+    const audit = {
+      statement: () => Promise.reject(new Error('not written as a statement')),
+      write: async (_site: unknown, line: unknown) => {
+        lines.push(line)
+      },
+    }
+
+    const ran = await runDueActivations({
+      site: w.context().site,
+      store: w.store,
+      clock: { now: () => new Date('2026-12-15T13:00:01.000Z') },
+      activators: () => Promise.resolve([w.seeded.userId]),
+      log: () => undefined,
+      audit: () => audit,
+    })
+
+    expect([
+      ran,
+      Reflect.get(Object(Reflect.get(Object(lines[0]), 'detail')), 'layoutWarnings'),
+    ]).toEqual([1, [{ entry: entries[0], collection: 'pages', recipe: 'landing', field: 'cover' }]])
   })
 })

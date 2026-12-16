@@ -800,6 +800,15 @@ export const es: Messages = {
     scheduleTitle: 'Ponerlo en vivo a una hora',
     note: 'Una nota para quien lo escribió',
     noteLabel: 'Qué cambiar',
+    layoutWarned: (count: number, more: boolean) =>
+      `${more ? `Más de ${String(count)}` : String(count)} ${count === 1 && !more ? 'entrada publicada conserva' : 'entradas publicadas conservan'} un diseño que ya estaba roto: los lectores reciben la receta por defecto, o ninguna`,
+    layoutWarning: (
+      entry: string,
+      recipe: string,
+      field: string | null,
+      contentVersion: string | null,
+    ) =>
+      `${entry}${contentVersion === null ? '' : ` (${contentVersion})`} nombra ${recipe}, ${field === null ? 'que el sitio no tiene' : `que enlaza ${field}, que no es campo de su colección`}.`,
     reviewAsked: 'Enviado a revisión',
     notAsked: 'No se pidió la revisión',
     asked: {

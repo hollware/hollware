@@ -2,7 +2,8 @@ import { compileSites, type ResolvedSite } from '@hollware/core'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { scopeChunks } from '../../src/db/layout-scopes.ts'
-import { layoutScopes } from '../../src/ops/layout-breaks.ts'
+import { layoutScopes, layoutWarningsOf } from '../../src/ops/layout-breaks.ts'
+import { VERSIONED_PAGES } from './recipe-world.ts'
 
 const FIELDS = Array.from({ length: 150 }, (_, n) => `f${n}`)
 
@@ -111,5 +112,51 @@ describe('the layouts a change touches', () => {
       true,
     ])
     expect(sizes[0]).toBeLessThan(16_000)
+  })
+})
+
+describe('the warnings of entries left broken', () => {
+  it('name the collection and the version of an entry of a later version', () => {
+    const site = compiled(VERSIONED_PAGES)
+    const violation = {
+      contract: 'layout-exists',
+      severity: 'error' as const,
+      path: '/frontmatter/layout',
+      message: 'm',
+      fix: 'f',
+    }
+    const held = (collection: string) => ({
+      entry: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+      collection,
+      recipe: 'landing',
+      field: 'cover',
+      violation,
+    })
+
+    const warnings = layoutWarningsOf(site, {
+      scopes: [],
+      broken: null,
+      held: [held('pages@2'), held('pages')],
+      truncated: false,
+    })
+
+    expect(warnings).toEqual({
+      layoutWarnings: [
+        {
+          entry: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+          collection: 'pages',
+          contentVersion: '2.x',
+          recipe: 'landing',
+          field: 'cover',
+        },
+        {
+          entry: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+          collection: 'pages',
+          contentVersion: '1.x',
+          recipe: 'landing',
+          field: 'cover',
+        },
+      ],
+    })
   })
 })

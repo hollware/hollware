@@ -206,8 +206,16 @@ describe('getEntry with layout over RPC', () => {
     expect([
       fallen.layout?.recipe,
       fallen.layout?.nodes.map(({ kind, text }) => [kind, text]),
+      fallen.layoutFallback,
       none.layout,
-    ]).toEqual(['plain', [['heading', 'Home']], null])
+      none.layoutFallback,
+    ]).toEqual([
+      'plain',
+      [['heading', 'Home']],
+      { asked: 'landing', used: 'plain' },
+      null,
+      { asked: 'landing', used: null },
+    ])
   })
 
   it('answers the layout of a later version whose first version is deleted, not before its ChangeSet is live, in its preview and once live', async () => {
