@@ -517,14 +517,16 @@ describe('create_site, delete_site and restore_site', () => {
     expect(
       (
         await env.DB.prepare(
-          'SELECT version, after IS NULL AS trashed FROM site_changes WHERE site_id = ?1 ORDER BY version',
+          `SELECT version, after IS NULL AS trashed,
+            before = (SELECT definition FROM sites WHERE id = ?1) AS held
+            FROM site_changes WHERE site_id = ?1 ORDER BY version`,
         )
           .bind(key)
           .all()
       ).results,
     ).toEqual([
-      { version: 2, trashed: 1 },
-      { version: 3, trashed: 0 },
+      { version: 2, trashed: 1, held: 1 },
+      { version: 3, trashed: 0, held: null },
     ])
   })
 })

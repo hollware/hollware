@@ -241,10 +241,6 @@ export function createStructureStore(
     async trash(site, actor) {
       const content = contentOf(site)
       const at = now().toISOString()
-      const before = await content
-        .prepare('SELECT definition FROM sites WHERE id = ?1')
-        .bind(site)
-        .first<string | null>('definition')
       const moved = await content
         .prepare(
           'UPDATE sites SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL AND definition IS NOT NULL RETURNING version, definition',
@@ -258,7 +254,7 @@ export function createStructureStore(
         actor,
         at,
         { version: moved.version, definition: moved.definition, deletedAt: at },
-        { id: newId('sit'), at, before: before ?? null, after: null },
+        { id: newId('sit'), at, before: moved.definition, after: null },
       )
       return true
     },
