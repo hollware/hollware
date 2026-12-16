@@ -500,6 +500,7 @@ export const UNTOUCHED: ContentStore = {
   listOperations: () => touched('listOperations'),
   settleOperation: () => touched('settleOperation'),
   copyProgress: () => touched('copyProgress'),
+  copiesRunning: () => touched('copiesRunning'),
   cancelJob: () => touched('cancelJob'),
   recordGrant: () => touched('recordGrant'),
   revokeGrant: () => touched('revokeGrant'),

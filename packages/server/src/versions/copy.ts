@@ -36,21 +36,27 @@ export function startCopy(
   input: {
     readonly site: string
     readonly at: string
-    readonly version: number
+    readonly event: string
     readonly job: CopyJob
+    readonly owed: {
+      readonly version: number
+      readonly change: string
+      readonly before: string | null
+      readonly after: string
+    }
   },
 ): D1PreparedStatement[] {
-  const { site, at, version, job } = input
+  const { site, at, event, job, owed } = input
   const { operation } = job
   const { actor, identity } = operation
-  const written = 'EXISTS (SELECT 1 FROM sites WHERE id = ?1 AND version = ?2 AND updated_at = ?3)'
+  const written = 'EXISTS (SELECT 1 FROM outbox WHERE id = ?2 AND site_id = ?1)'
   return [
     content
       .prepare(
         `UPDATE operations SET retired_at = ?3 WHERE site_id = ?1 AND key = ?4 AND id <> ?5
           AND state IN ('refused', 'failed') AND retired_at IS NULL AND ${written}`,
       )
-      .bind(site, version, at, operation.key, operation.id),
+      .bind(site, event, at, operation.key, operation.id),
     content
       .prepare(
         `INSERT INTO operations (id, site_id, key, name, args_hash, state, actor_kind, actor_user_id,
@@ -61,7 +67,7 @@ export function startCopy(
       )
       .bind(
         site,
-        version,
+        event,
         at,
         operation.id,
         operation.key,
@@ -81,12 +87,26 @@ export function startCopy(
     content
       .prepare(
         `INSERT INTO jobs (id, site_id, kind, operation_id, source, target, mode, phase, cursor,
-          done, total, failure, state, created_at, updated_at)
+          done, total, failure, state, created_at, updated_at, mirror_version, mirror_change,
+          mirror_at, mirror_before, mirror_after, mirror_next_at)
           SELECT ?4, ?1, 'content_version_copy', ?5, ?6, ?7, ?8, 'entries', NULL, 0, NULL, NULL,
-            'running', ?3, ?3
+            'running', ?3, ?3, ?9, ?10, ?3, ?11, ?12, ?3
           WHERE ${written}`,
       )
-      .bind(site, version, at, job.id, operation.id, job.source, job.target, job.mode),
+      .bind(
+        site,
+        event,
+        at,
+        job.id,
+        operation.id,
+        job.source,
+        job.target,
+        job.mode,
+        owed.version,
+        owed.change,
+        owed.before,
+        owed.after,
+      ),
   ]
 }
 
@@ -325,19 +345,16 @@ function definitionHeld(sql: SqlStorage, site: string): string | null {
   return row?.definition ?? null
 }
 
-function settled(sql: SqlStorage, job: Job, at: string, state: string): boolean {
+function settled(sql: SqlStorage, job: Job, at: string, state: string): void {
   const before = definitionHeld(sql, job.site)
-  sql
-    .exec(
-      `UPDATE sites SET definition = json_set(definition, ?1, ?4), version = version + 1,
-        updated_at = ?2 WHERE id = ?3 AND json_extract(definition, ?1) = 'preparing'`,
-      stateAt(job.target),
-      at,
-      job.site,
-      state,
-    )
-    .toArray()
-  if (sql.exec<{ moved: number }>('SELECT changes() AS moved').one().moved === 0) return false
+  sql.exec(
+    `UPDATE sites SET definition = json_set(definition, ?1, ?4), version = version + 1,
+      updated_at = ?2 WHERE id = ?3`,
+    stateAt(job.target),
+    at,
+    job.site,
+    state,
+  )
   const after = definitionHeld(sql, job.site)
   sql.exec(
     `UPDATE jobs SET mirror_version = (SELECT version FROM sites WHERE id = ?2), mirror_change = ?3,
@@ -359,7 +376,6 @@ function settled(sql: SqlStorage, job: Job, at: string, state: string): boolean 
     event.payload,
     at,
   )
-  return true
 }
 
 type Layouts = 'held' | 'unbound' | 'invalid'
@@ -414,59 +430,17 @@ function ready(sql: SqlStorage, job: Job, at: string): void {
     abandon(sql, job, at, layouts)
     return
   }
-  if (!settled(sql, job, at, READY)) {
-    fail(sql, job, at)
-    return
-  }
+  settled(sql, job, at, READY)
   advance(sql, job, at, { copied: 0, cursor: READY, phase: 'finish' })
 }
 
 function abandon(sql: SqlStorage, job: Job, at: string, end: End): void {
-  if (!settled(sql, job, at, 'deleted')) {
-    fail(sql, job, at)
-    return
-  }
+  settled(sql, job, at, 'deleted')
   sql.exec('UPDATE jobs SET next_run_at = NULL WHERE id = ?1', job.id)
   advance(sql, job, at, { copied: 0, cursor: end, phase: 'finish' })
 }
 
-const NO_LONGER = {
-  message:
-    'The version the copy was filling is no longer preparing: the structure changed under it.',
-  fix: 'Read the versions with describe_site, and create the version again with create_content_version.',
-}
-
-function fail(sql: SqlStorage, job: Job, at: string): void {
-  sql.exec(
-    `UPDATE jobs SET state = 'failed', failure = ?2, updated_at = ?3 WHERE id = ?1`,
-    job.id,
-    NO_LONGER.message,
-    at,
-  )
-  sql.exec(
-    `UPDATE operations SET state = 'failed', outcome = 'conflict',
-      result = json_object('code', 'conflict', 'message', ?3, 'fix', ?4), updated_at = ?5
-      WHERE id = ?1 AND site_id = ?2 AND state = 'running'`,
-    job.operation,
-    job.site,
-    NO_LONGER.message,
-    NO_LONGER.fix,
-    at,
-  )
-}
-
 function step(sql: SqlStorage, job: Job, at: string): void {
-  const [held] = sql
-    .exec<{ state: string | null }>(
-      'SELECT json_extract(definition, ?1) AS state FROM sites WHERE id = ?2',
-      stateAt(job.target),
-      job.site,
-    )
-    .toArray()
-  if (job.phase !== 'finish' && (held?.state !== 'preparing' || job.source === null)) {
-    fail(sql, job, at)
-    return
-  }
   sql.exec('UPDATE sites SET operation_id = ?1 WHERE id = ?2', job.operation, job.site)
   const source = job.source ?? ''
   if (job.phase === 'entries') copyEntries(sql, job, source, at)
@@ -480,7 +454,7 @@ const ENDED = {
     state: 'done',
     failure: null,
     receipt: `state = 'succeeded', outcome = 'updated',
-      result = json_object('outcome', 'updated', 'version', (SELECT version FROM sites WHERE id = ?2))`,
+      result = json_object('outcome', 'updated', 'version', (SELECT mirror_version FROM jobs WHERE operation_id = ?1 AND site_id = ?2))`,
   },
   cancelled: {
     state: 'cancelled',
@@ -504,6 +478,14 @@ const ENDED = {
     receipt: `state = 'failed', outcome = 'conflict', result = json_object('code', 'conflict',
       'message', 'The copy could not check the layouts of the new version, as the definition of the site does not compile with it: the version it was preparing is deleted.',
       'fix', 'Read the structure with get_structure, mend what it names, and create the version again.')`,
+  },
+  stopped: {
+    state: 'failed',
+    failure:
+      'The copy failed at every attempt of one of its steps, and could not delete the version it was preparing.',
+    receipt: `state = 'failed', outcome = 'internal', result = json_object('code', 'internal',
+      'message', 'The copy failed at every attempt of one of its steps, and could not delete the version it was preparing: the version stays preparing, with no copy to fill it.',
+      'fix', 'Delete the version with delete_content_version, then create it again with create_content_version; if it fails again, report it.')`,
   },
   failed: {
     state: 'failed',
@@ -705,18 +687,29 @@ export async function copyStep(
   })
 }
 
+function endingOf(job: Job): Ending | null {
+  if (job.phase !== 'finish' || job.cursor === null || !ENDS.has(job.cursor)) return null
+  return job.cursor === READY ? UNMIRRORED : ENDED[job.cursor as End]
+}
+
+export function stopCopy(storage: DurableObjectStorage, id: string, now: Date): void {
+  const job = jobNamed(storage.sql, id)
+  if (job !== null) finish(storage.sql, job, now.toISOString(), endingOf(job) ?? ENDED.stopped)
+}
+
 export function failCopy(storage: DurableObjectStorage, id: string, now: Date): void {
   const { sql } = storage
   const job = jobNamed(sql, id)
   if (job === null) return
   const at = now.toISOString()
-  if (job.phase === 'finish' && job.cursor !== null && ENDS.has(job.cursor)) {
+  const ending = endingOf(job)
+  if (ending !== null) {
     sql.exec(
       'UPDATE jobs SET mirror_attempts = 0, mirror_next_at = ?2, mirror_error = NULL WHERE id = ?1',
       job.id,
       at,
     )
-    finish(sql, job, at, job.cursor === READY ? UNMIRRORED : ENDED[job.cursor as End])
+    finish(sql, job, at, ending)
     return
   }
   abandon(sql, job, at, 'failed')

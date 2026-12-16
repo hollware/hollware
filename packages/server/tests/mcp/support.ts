@@ -103,6 +103,7 @@ export const STORE: ContentStore = {
   listOperations: unused,
   settleOperation: unused,
   copyProgress: unused,
+  copiesRunning: unused,
   cancelJob: unused,
   recordGrant: unused,
   revokeGrant: unused,

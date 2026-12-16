@@ -1362,6 +1362,8 @@ export interface ContentStore {
   settleOperation(site: string, settled: SettledOperation): Promise<boolean>
   /** How far the copy of a content version an operation started went, or `null` when it started none. */
   copyProgress(site: string, operation: string): Promise<CopyProgress | null>
+  /** The copies that run, each with the version it fills and the operation that started it. */
+  copiesRunning(site: string): Promise<ReadonlyMap<string, string>>
   /**
    * Asks the job of an operation to stop at its next step: `requested`, `ended` when it ended or
    * readied what it made, `none` when the operation runs no job.

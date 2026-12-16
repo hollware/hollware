@@ -21,6 +21,7 @@ import { plannedPaths } from './move-plan.ts'
 import { brokenMenuLinks } from './menus.ts'
 import { brokenBlocksOf, brokenLayoutsOf, inGeneration } from './changeset-review.ts'
 import type { LayoutWarnings } from './layout-breaks.ts'
+import { preparingHeld } from './preparing.ts'
 import { definitionWrite, mirrored, withDeletions } from './promotion.ts'
 import { descendantsSnapshot, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -276,6 +277,13 @@ async function prepare(
   }
   const definition = definitionWrite(site, generation.definition, at)
   if (definition === 'broken') return { answer: { outcome: 'conflict', changeset } }
+  if (definition !== 'none') {
+    await preparingHeld(
+      context,
+      JSON.parse(definition.before),
+      JSON.parse(definition.write.definition),
+    )
+  }
   const written = definition === 'none' ? null : await withDeletions(context, definition)
   if (definition !== 'none' && written === null) {
     return { answer: { outcome: 'conflict', changeset } }

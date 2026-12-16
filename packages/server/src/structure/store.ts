@@ -150,6 +150,7 @@ export function createStructureStore(
       const content = contentOf(site)
       const at = now().toISOString()
       const change = newId('sit')
+      const after = JSON.stringify(definition)
       const before = await content
         .prepare('SELECT definition FROM sites WHERE id = ?1')
         .bind(site)
@@ -168,7 +169,7 @@ export function createStructureStore(
             .prepare(
               'UPDATE sites SET definition = ?1, version = version + 1, updated_at = ?2 WHERE id = ?3 AND version = ?4 AND deleted_at IS NULL',
             )
-            .bind(JSON.stringify(definition), at, site, expected),
+            .bind(after, at, site, expected),
           ...(event === undefined
             ? []
             : [
@@ -180,13 +181,14 @@ export function createStructureStore(
                   )
                   .bind(event.id, site, event.payload, at),
               ]),
-          ...(job === undefined
+          ...(job === undefined || event === undefined
             ? []
             : (await import('../versions/copy.ts')).startCopy(content, {
                 site,
                 at,
-                version: expected + 1,
+                event: event.id,
                 job,
+                owed: { version: expected + 1, change, before: before ?? null, after },
               })),
         ])
       } catch (error) {
@@ -195,7 +197,19 @@ export function createStructureStore(
       }
       const moved = written[deeper.length]
       if ((moved?.meta.changes ?? 0) !== 1) return 'conflict'
-      await mirror(db, content, site, actor, at, before ?? null, 'definition', change)
+      if (job === undefined) {
+        await mirror(db, content, site, actor, at, before ?? null, 'definition', change)
+        return 'written'
+      }
+      const origin = { version: expected + 1, at, after }
+      await mirror(db, content, site, actor, at, before ?? null, 'definition', change, origin).then(
+        () =>
+          content
+            .prepare('UPDATE jobs SET mirror_next_at = NULL WHERE id = ?1 AND mirror_change = ?2')
+            .bind(job.id, change)
+            .run(),
+        () => null,
+      )
       return 'written'
     },
 

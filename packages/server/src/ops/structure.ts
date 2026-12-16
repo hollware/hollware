@@ -10,6 +10,7 @@ import type { CopyJob, Structure, StructureActor } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import { assessCandidate, compileCandidate, governedKept, unmendedProblems } from './candidate.ts'
 import { internalError } from './errors.ts'
+import { preparingHeld } from './preparing.ts'
 import { siteEventFor } from './event.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -205,6 +206,7 @@ export async function change(
   if (canonicalJson(current.definition) === canonicalJson(next)) {
     return { outcome: 'unchanged' as const, version }
   }
+  await preparingHeld(context, current.definition, next, job?.target)
   const selections = await selectionsBroken(context, current.definition, next)
   if (selections.problems.length > 0) {
     return { outcome: 'invalid' as const, problems: selections.problems }

@@ -1137,24 +1137,8 @@ describe('the versions of a collection', () => {
       { collection: 'blog', key: '2.x', mode: 'empty' },
       context,
     )
-    const structure = await handlers.get_structure({}, context)
-    const family = structure.definition.contentVersions['blog']
-    const preparing = family?.versions['blog@2']
-    if (family === undefined || preparing === undefined) throw new Error('no blog@2')
-    await handlers.update_site(
-      {
-        version: structure.version,
-        definition: {
-          ...structure.definition,
-          contentVersions: {
-            blog: {
-              ...family,
-              versions: { ...family.versions, 'blog@2': { ...preparing, state: 'preparing' } },
-            },
-          },
-        },
-        confirm: false,
-      },
+    await handlers.delete_content_version(
+      { collection: 'blog', contentVersion: '2.x', redirectTo: '1.x' },
       context,
     )
 
@@ -1168,7 +1152,7 @@ describe('the versions of a collection', () => {
       problems: [
         {
           path: `sites.${key}.contentVersions.blog.aliases.next`,
-          message: 'cannot name "2.x", which is preparing',
+          message: 'cannot name "2.x", which is deleted',
           fix: 'Point it at a ready version.',
         },
       ],

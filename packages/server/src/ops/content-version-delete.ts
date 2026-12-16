@@ -17,6 +17,7 @@ import {
   versionNamed,
 } from './content-versions.ts'
 import { internalError } from './errors.ts'
+import { preparingHeld } from './preparing.ts'
 import { applied, definitionWrite, mirrored } from './promotion.ts'
 import { restoredEntries } from './releases.ts'
 import { resolvePath } from './resolve.ts'
@@ -176,6 +177,7 @@ export const deleteContentVersion: OperationHandler<'delete_content_version'> = 
   if (made === 'broken') {
     throw internalError(context, `The deletion of ${name} does not compile, past its checks.`)
   }
+  await preparingHeld(context, stored, JSON.parse(made.write.definition))
   const write = { ...made.write, deletions: [{ from: name, to: target.to }] }
   if ((await context.store.writeDefinition(site, write)) === 'conflict') {
     return conflict(held.version, (await context.store.changesetDefinition(site, null)).version)

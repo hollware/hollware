@@ -1,4 +1,7 @@
 import { OPERATIONS, type OperationByName, type OperationName } from '@hollware/core'
+import { HollwareError } from '@hollware/core'
+import { runInDurableObject } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type * as z from 'zod'
 
@@ -6,6 +9,8 @@ import { cross } from '../../src/boundary.ts'
 import { compileCandidate } from '../../src/ops/candidate.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { runDueActivations } from '../../src/schedule/run.ts'
+import { jobStep } from '../../src/site/jobs.ts'
+import type { SiteStore } from '../../src/site/object.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { setUp } from './definition-world.ts'
 import { LANDING, PAGES, type RecipeNodes, VERSIONED_PAGES } from './recipe-world.ts'
@@ -1472,6 +1477,75 @@ describe('a version that readers come to see', () => {
         },
       ],
     })
+  })
+})
+
+describe('a version a copy prepares', () => {
+  const refused = (error: unknown) =>
+    error instanceof HollwareError ? [error.code, error.message] : error
+
+  async function copying(w: Awaited<ReturnType<typeof world>>) {
+    const answer = await crossed(
+      'create_content_version',
+      { collection: 'pages', key: '3.x', from: '1.x', mode: 'published' },
+      { ...w.context(), receipts: true },
+    )
+    return String(answer.receipt?.id)
+  }
+
+  const store = (w: Awaited<ReturnType<typeof world>>) => env.SITES.get(env.SITES.idFromName(w.key))
+
+  it('takes no change of a ChangeSet to it while the copy runs', async () => {
+    const w = await world(VERSIONED_PAGES)
+    const copy = await copying(w)
+    const changeset = await w.opened()
+    await w.call('update_content_version', {
+      collection: 'pages',
+      contentVersion: '3.x',
+      changeset,
+      label: { en: 'Three' },
+    })
+
+    const activated = await w.live(changeset).catch(refused)
+
+    expect(activated).toEqual([
+      'conflict',
+      `The version "3.x" of "pages" is preparing: the copy of the operation ${copy} fills it, and only the copy changes it, to ready or deleted.`,
+    ])
+  })
+
+  it('is not brought back preparing by a rollback once its copy stopped and it was deleted', async () => {
+    const w = await world(VERSIONED_PAGES)
+    const first = await w.opened()
+    await w.landing(first)
+    const release = await w.live(first)
+    await copying(w)
+    await runInDurableObject(store(w), (_: SiteStore, state) => {
+      state.storage.sql.exec(
+        "CREATE TRIGGER no_ending BEFORE UPDATE OF mirror_before ON jobs BEGIN SELECT RAISE(ABORT, 'no room'); END",
+      )
+    })
+    for (let steps = 0, at = Date.parse('2026-12-14T12:00:00.000Z'); steps < 12; steps += 1) {
+      await runInDurableObject(store(w), (_: SiteStore, state) =>
+        jobStep(state.storage, env.DB, new Date(at + steps * 300_000)),
+      )
+    }
+    const deleted = await w.call('delete_content_version', {
+      collection: 'pages',
+      contentVersion: '3.x',
+      redirectTo: '1.x',
+    })
+    const { base } = await w.writer().listReleases({})
+
+    const back = await w.approver().rollbackRelease({ id: release.id, seen: base }).catch(refused)
+
+    expect([deleted.outcome, back]).toEqual([
+      'updated',
+      [
+        'conflict',
+        'The version "3.x" of "pages" would be preparing again, and no copy would fill it.',
+      ],
+    ])
   })
 })
 

@@ -153,7 +153,8 @@ export async function settleOperation(
             WHERE NOT EXISTS (SELECT 1 FROM operations WHERE site_id = ?2 AND key = ?3 AND id <> ?1
               AND retired_at IS NULL)
             ON CONFLICT (id) DO UPDATE SET state = ?6, outcome = ?7, result = ?8, result_hash = ?20,
-              updated_at = ?14`,
+              updated_at = ?14
+              WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE site_id = ?2 AND operation_id = ?1)`,
       )
       .bind(
         settled.id,
@@ -225,6 +226,20 @@ export async function copyProgress(
     retries: row.attempts,
     cancelRequestedAt: row.cancel_requested_at,
   }
+}
+
+export async function copiesRunning(
+  db: D1Like,
+  site: string,
+): Promise<ReadonlyMap<string, string>> {
+  const { results } = await db
+    .prepare(
+      `SELECT target, operation_id AS operation FROM jobs
+        WHERE site_id = ?1 AND kind = 'content_version_copy' AND state = 'running'`,
+    )
+    .bind(site)
+    .all<{ target: string; operation: string }>()
+  return new Map(results.map((row) => [row.target, row.operation]))
 }
 
 export async function cancelJob(
