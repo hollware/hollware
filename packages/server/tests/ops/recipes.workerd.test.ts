@@ -1356,3 +1356,43 @@ describe('the approval of a ChangeSet raced by a structure edit', () => {
     expect([decided.outcome, review?.status]).toEqual(['conflict', 'pending'])
   })
 })
+
+describe('a version of the content edited while another collection holds a broken default', () => {
+  const legacy = {
+    ...VERSIONED_PAGES,
+    collections: {
+      ...VERSIONED_PAGES.collections,
+      posts: {
+        ...PAGES.collections.pages,
+        routes: { en: '/posts/:slug/', es: '/es/posts/:slug/' },
+      },
+    },
+    layouts: { posts: { revision: 1, default: 'gone', field: null } },
+  }
+
+  it('records the edit in a ChangeSet', async () => {
+    const w = await world(legacy)
+    const changeset = await w.opened()
+
+    const answer = await w.call('update_content_version', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      changeset,
+      label: { en: 'Two' },
+    })
+
+    expect(answer.outcome).toBe('recorded')
+  })
+
+  it('deletes the version', async () => {
+    const w = await world(legacy)
+
+    const answer = await w.call('delete_content_version', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      redirectTo: '1.x',
+    })
+
+    expect(answer.outcome).toBe('updated')
+  })
+})

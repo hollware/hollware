@@ -20,7 +20,7 @@ import { internalError } from './errors.ts'
 import { applied, definitionWrite, mirrored } from './promotion.ts'
 import { restoredEntries } from './releases.ts'
 import { resolvePath } from './resolve.ts'
-import { conflict, problemsOf } from './structure.ts'
+import { conflict } from './structure.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type Family = SiteDefinitionData['contentVersions'][string]
@@ -164,7 +164,8 @@ export const deleteContentVersion: OperationHandler<'delete_content_version'> = 
     )
   }
   goesLive(context, true, IN_A_CHANGESET)
-  const problems = problemsOf(site, applied(stored, changes))
+  const { unmendedProblems } = await import('./candidate.ts')
+  const problems = [...unmendedProblems(site, stored, applied(stored, changes))]
   if (problems.length > 0) return { outcome: 'invalid', problems }
   const made = definitionWrite(
     site,
