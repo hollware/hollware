@@ -269,7 +269,11 @@ export async function mirrored(
   const { structure } = context
   if (structure === undefined) return
   const { userId, meta } = actorOf(context)
-  await structure.store.mirror(context.site.key, { userId, meta }, before)
+  await structure.store.mirror(
+    context.site.key,
+    { userId, meta },
+    { before, version: write.expected + 1, definition: write.definition },
+  )
   await structure.changed()
 }
 

@@ -2257,8 +2257,16 @@ export interface StructureStore {
     readonly definition: unknown
     readonly actor: StructureActor
   }): Promise<'created' | 'taken'>
-  /** Copies the definition the site's store holds to D1, as changed by `actor` from `before`. */
-  mirror(site: string, actor: StructureActor, before: string | null): Promise<void>
+  /** Copies to D1 the definition a write committed at its version, as changed by `actor` from `before`. */
+  mirror(
+    site: string,
+    actor: StructureActor,
+    written: {
+      readonly before: string | null
+      readonly version: number
+      readonly definition: string
+    },
+  ): Promise<void>
   /** Puts a site in the trash, or takes it out: `false` when it was not where it had to be. */
   trash(site: string, actor: StructureActor): Promise<boolean>
   restore(site: string, actor: StructureActor): Promise<boolean>

@@ -7,7 +7,6 @@ import { claimsOf } from '../db/operations.ts'
 import { siteEventFor } from '../ops/event.ts'
 import type { CopyJob, StructureActor } from '../ports.ts'
 import { JOB_ATTEMPTS, JOB_BACKOFF_MS } from '../site/jobs.ts'
-import { sqlStorageD1 } from '../site/sql.ts'
 import { withoutStaleIndexNow } from '../structure/compiling.ts'
 import { mirror } from '../structure/store.ts'
 
@@ -553,14 +552,22 @@ type Owed = {
 
 type OwedJob = { readonly id: string; readonly site: string; readonly target: string }
 
-function owedOf(sql: SqlStorage, job: OwedJob) {
+function owedOf(sql: SqlStorage, job: OwedJob, at: string) {
   const [row] = sql
-    .exec<Owed & { legacy: string | null }>(
+    .exec<
+      Owed & {
+        legacy: string | null
+        held: number
+        definition: string | null
+        deleted: string | null
+      }
+    >(
       `SELECT j.mirror_version AS version, j.mirror_change AS change, j.mirror_at AS at,
           j.mirror_before AS before, j.mirror_after AS after, o.actor_user_id AS user,
-          o.actor_meta AS meta,
-          (SELECT json_set(definition, ?3, 'preparing') FROM sites WHERE id = j.site_id) AS legacy
-        FROM jobs AS j LEFT JOIN operations AS o ON o.id = j.operation_id AND o.site_id = j.site_id
+          o.actor_meta AS meta, json_set(s.definition, ?3, 'preparing') AS legacy,
+          s.version AS held, s.definition AS definition, s.deleted_at AS deleted
+        FROM jobs AS j JOIN sites AS s ON s.id = j.site_id
+          LEFT JOIN operations AS o ON o.id = j.operation_id AND o.site_id = j.site_id
         WHERE j.id = ?1 AND j.site_id = ?2`,
       job.id,
       job.site,
@@ -573,29 +580,28 @@ function owedOf(sql: SqlStorage, job: OwedJob) {
       ? null
       : { userId: row.user, meta: row.meta === null ? null : JSON.parse(row.meta) }
   if (row.version === null || row.change === null || row.at === null) {
-    return { actor, change: newId('sit'), before: row.legacy, origin: undefined }
+    return {
+      actor,
+      committed: { version: row.held, definition: row.definition, deletedAt: row.deleted },
+      change: {
+        id: newId('sit'),
+        at,
+        before: row.legacy,
+        after: row.definition,
+        taken: 'kept' as const,
+      },
+    }
   }
   return {
     actor,
-    change: row.change,
-    before: row.before,
-    origin: { version: row.version, at: row.at, after: row.after },
+    committed: { version: row.version, definition: row.after, deletedAt: null },
+    change: { id: row.change, at: row.at, before: row.before, after: row.after },
   }
 }
 
 async function carried(storage: DurableObjectStorage, d1: D1Like, job: OwedJob, at: string) {
-  const owed = owedOf(storage.sql, job)
-  await mirror(
-    d1,
-    sqlStorageD1(storage),
-    job.site,
-    owed.actor,
-    at,
-    owed.before,
-    'definition',
-    owed.change,
-    owed.origin,
-  )
+  const owed = owedOf(storage.sql, job, at)
+  await mirror(d1, job.site, owed.actor, at, owed.committed, owed.change)
 }
 
 async function close(storage: DurableObjectStorage, d1: D1Like, job: Job, at: string) {

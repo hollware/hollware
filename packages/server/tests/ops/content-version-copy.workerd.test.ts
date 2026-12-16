@@ -17,6 +17,7 @@ import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
+import type { D1Like } from '../../src/db/d1.ts'
 import { anonymizePerson } from '../../src/identity/anonymize.ts'
 import { removeMember } from '../../src/identity/people.ts'
 import { handlers } from '../../src/ops/index.ts'
@@ -828,6 +829,84 @@ it('ends as it ended when it was readied under 2.1 and another change took the n
     (await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())).operation
       ?.state,
   ]).toEqual(['updated', [{ state: 'done' }], 'succeeded'])
+})
+
+it('records each structure write at the version it committed, though their mirrors resume out of order', async () => {
+  const world = await setUp()
+  await library(world)
+  if (CREATE === undefined) throw new Error('no create_content_version')
+  const opening = Promise.withResolvers<void>()
+  const open = () => opening.resolve()
+  const gate = opening.promise
+  let waiting = 0
+  const gated = (content: D1Like): D1Like => ({
+    prepare: (query) => content.prepare(query),
+    batch: async <T>(statements: D1PreparedStatement[]) => {
+      const written = await content.batch<T>(statements)
+      const writes = statements.some((one) =>
+        String(Reflect.get(Object(one), 'query')).startsWith('UPDATE sites SET definition'),
+      )
+      if (!writes) return written
+      waiting += 1
+      await gate
+      return written
+    },
+  })
+  const context = world.context()
+  const { structure } = context
+  if (structure === undefined) throw new Error('no structure')
+  const paused = {
+    ...context,
+    structure: {
+      ...structure,
+      store: createStructureStore(
+        env.DB,
+        () => NOW,
+        (site) => gated(siteDb(env, site)),
+      ),
+    },
+  }
+  const arrived = async (count: number) => {
+    while (waiting < count) await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+
+  const labelled = handlers.update_content_version(
+    { collection: 'docs', contentVersion: '1.x', label: { en: 'One' } },
+    paused,
+  )
+  await arrived(1)
+  const copying = invoke(
+    handlers,
+    CREATE,
+    CREATE.input.parse({ collection: 'docs', key: '2.x', from: '1.x', mode: 'published' }),
+    paused,
+  )
+  await arrived(2)
+  open()
+  await Promise.all([labelled, copying])
+  await untilDone(world)
+
+  expect([
+    (
+      await env.DB.prepare(
+        `SELECT version, json_extract(after, '$.contentVersions.docs.versions.docs.label.en') AS label,
+            json_extract(after, '$.contentVersions.docs.versions."docs@2".state') AS state
+          FROM site_changes WHERE site_id = ?1 AND version > 2 ORDER BY version`,
+      )
+        .bind(world.key)
+        .all()
+    ).results,
+    await world.rows(
+      'SELECT j.state AS job, o.state AS receipt, j.mirror_next_at AS owed FROM jobs AS j JOIN operations AS o ON o.id = j.operation_id',
+    ),
+  ]).toEqual([
+    [
+      { version: 3, label: 'One', state: null },
+      { version: 4, label: 'One', state: 'preparing' },
+      { version: 5, label: 'One', state: 'ready' },
+    ],
+    [{ job: 'done', receipt: 'succeeded', owed: null }],
+  ])
 })
 
 it('starts no copy for a creation that lost the race for the structure', async () => {

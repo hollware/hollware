@@ -514,6 +514,18 @@ describe('create_site, delete_site and restore_site', () => {
     expect(await handlers.restore_site({ key }, stranger)).toEqual({ outcome: 'not_found' })
     expect(await handlers.restore_site({ key }, context)).toEqual({ outcome: 'restored' })
     expect(registry.keys.has(key)).toBe(true)
+    expect(
+      (
+        await env.DB.prepare(
+          'SELECT version, after IS NULL AS trashed FROM site_changes WHERE site_id = ?1 ORDER BY version',
+        )
+          .bind(key)
+          .all()
+      ).results,
+    ).toEqual([
+      { version: 2, trashed: 1 },
+      { version: 3, trashed: 0 },
+    ])
   })
 })
 
