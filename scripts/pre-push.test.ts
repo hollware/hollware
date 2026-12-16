@@ -14,8 +14,10 @@ import { afterEach, describe, expect, it } from 'vite-plus/test'
 import {
   attestation,
   type Context,
+  type PushedRef,
   decide,
   localChecks,
+  checkAndSign,
   main,
   NAMESPACE,
   NOTES,
@@ -71,7 +73,7 @@ interface Setup {
   readonly root: string
   readonly remote: string
   readonly git: (...args: string[]) => string
-  readonly context: (check: readonly string[]) => Context
+  readonly context: (check: readonly string[], review?: Context['review']) => Context
   readonly pushOf: (sha: string) => string
 }
 
@@ -96,7 +98,13 @@ function setup(): Setup {
     root,
     remote,
     git,
-    context: (check) => ({ cwd: root, key, check, checks: localChecks() }),
+    context: (check, review = () => true) => ({
+      cwd: root,
+      key,
+      check,
+      checks: localChecks(),
+      review,
+    }),
     pushOf: (sha) => `refs/heads/main ${sha} refs/heads/main ${ZERO}\n`,
   }
 }
@@ -261,6 +269,47 @@ describe('the pre-push hook', () => {
     expect(main(['--attest', remote], context(['true']), '')).toBe(0)
     expect(remoteNotes(remote).sort()).toEqual([first, second].sort())
     expect(gitIn(remote, 'for-each-ref', '--format=%(refname)')).toBe(NOTES)
+  })
+
+  it('signs and sends nothing, on every path, until the Codex review of the commit pushed passes', () => {
+    const { root, remote, git, context } = setup()
+    const head = git('rev-parse', 'HEAD')
+    const asked: PushedRef[][] = []
+    const blocks: Context['review'] = (_cwd, refs) => {
+      asked.push([...refs])
+      return false
+    }
+    const push = `refs/heads/x ${head} refs/heads/feat/x ${ZERO}\n`
+    const ran = join(temporary('pre-push-ran-'), 'ran')
+    expect(main([remote], context(['touch', ran], blocks), push)).toBe(1)
+    expect(main(['--attest', remote], context(['touch', ran], blocks), '')).toBe(1)
+    expect(existsSync(ran)).toBe(false)
+    expect(git('notes', '--ref=local-checks', 'list')).toBe('')
+    expect(main(['--attest', remote], context(['true']), '')).toBe(0)
+    writeFileSync(join(root, 'b.txt'), 'two\n')
+    git('add', 'b.txt')
+    git('commit', '-q', '-m', 'feat: two')
+    const other = temporary('pre-push-other-')
+    gitIn(other, 'init', '-q', '--bare')
+    expect(main([other], context(['false'], blocks), push)).toBe(1)
+    git('checkout', '-q', head)
+    expect(main(['--attest', other], context(['false'], blocks), '')).toBe(1)
+    const release = `refs/heads/release ${head} refs/heads/release ${ZERO}\nrefs/heads/gone ${ZERO} refs/heads/gone ${head}\n`
+    expect(main([other], context(['false'], blocks), release)).toBe(1)
+    expect(
+      checkAndSign(context(['true']), other, [
+        { localSha: 'f'.repeat(40), remoteRef: 'refs/heads/x' },
+      ]),
+    ).toBe(1)
+    expect(remoteNotes(other)).toEqual([])
+    const pushed = { localSha: head, remoteRef: 'refs/heads/feat/x' }
+    expect(asked).toEqual([
+      [pushed],
+      [{ localSha: head, remoteRef: 'refs/heads/main' }],
+      [pushed],
+      [{ localSha: head, remoteRef: 'HEAD' }],
+      [{ localSha: head, remoteRef: 'refs/heads/release' }],
+    ])
   })
 
   it('attests nothing on a tree with changes, and needs a remote', () => {

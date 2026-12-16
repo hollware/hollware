@@ -20,7 +20,7 @@ a claim, the claim belongs in a test.
 | `vp run bench`                | Benchmark the Markdown pipeline: fails when a write takes over 3 ms of CPU at p95          |
 | `vp run check:budgets`        | Fails when the built Worker or its startup is over a ceiling of `budgets.json`             |
 | `vp run check:push`           | Check, test, bench, build, budgets, publint, types                                         |
-| `vp run check:local`          | Every check, on a clean tree; the pre-push hook signs the tree that passes, CI verifies it |
+| `vp run check:local`          | Every check, on a clean tree; the pre-push hook signs the tree it and `vp run review` pass |
 | `vp run test:conformance`     | MCP conformance: the suite against `wrangler dev`, for both revisions                      |
 | `vp run test:acceptance`      | The acceptance suite of the stage, against the built playground and example site           |
 | `vp run e2e:admin`            | Admin in Chromium, virtual passkey and axe (`playwright install chromium` once)            |
