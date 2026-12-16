@@ -1,7 +1,0 @@
----
-'@hollware/core': minor
-'@hollware/server': minor
-'@hollware/admin': minor
----
-
-Narrow grants for agents. A person issues a grant to an agent member of a site in the admin (`POST /v1/admin/grants`, the Agents page), never over MCP: it says what it is for, holds only entry scopes (`entries:write`, `changesets:write` and the reads they need) as far as the person, the agent's role and the ceiling of an agent allow, reaches the whole site within its scopes, expires after 24 hours unless asked, 30 days at most, and may carry a budget of changes, revisions and UTF-8 bytes of Markdown. The site store checks every write of a grant as it commits: a change to a ChangeSet another member made answers `insufficient_scope`; a revoked or expired grant writes nothing more, a change already running included; past its budget a change answers the new error `over_budget` (403) with what the grant used and has left. A grant holds on each use what the roles of its agent and of the person who issued it allow, and ends with the membership of either. Each receipt names its grant (`grant` in `get_operation` and `list_operations`), on behalf of the person who issued it, and a refused or failed attempt stays listed when a retry of its key runs again. `list_grants` reads the grants with what each used: an owner every one, a person those they issued, a grant itself; `revoke_grant` ends one, for an owner or its issuer.
