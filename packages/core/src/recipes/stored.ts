@@ -271,7 +271,6 @@ export function boundFields(recipe: StoredRecipe): string[] {
   ]
 }
 
-/** What a problem of a layout is about, whatever its message says: the same identity is the same problem. */
 export type LayoutProblemIdentity = readonly [
   rule: 'collection' | 'field' | 'binds' | 'recipe',
   collection: string,
@@ -279,7 +278,6 @@ export type LayoutProblemIdentity = readonly [
   field: string | null,
 ]
 
-/** A problem of a layout: where, what, how to fix it, and its identity. */
 export interface LayoutProblem {
   readonly path: string
   readonly message: string

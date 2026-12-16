@@ -2978,7 +2978,7 @@
           },
           "layoutWarningsTruncated": {
             "const": true,
-            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "description": "With layoutWarnings: more than the 20 listed.",
             "type": "boolean"
           },
           "menuLinks": {
@@ -5408,7 +5408,7 @@
           },
           "layoutWarningsTruncated": {
             "const": true,
-            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "description": "With layoutWarnings: more than the 20 listed.",
             "type": "boolean"
           },
           "message": {
@@ -7154,7 +7154,7 @@
           },
           "layoutWarningsTruncated": {
             "const": true,
-            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "description": "With layoutWarnings: more than the 20 listed.",
             "type": "boolean"
           },
           "message": {
@@ -9006,7 +9006,7 @@
           },
           "layoutWarningsTruncated": {
             "const": true,
-            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "description": "With layoutWarnings: more than the 20 listed.",
             "type": "boolean"
           },
           "message": {
@@ -11900,14 +11900,12 @@
           },
           "layoutFallback": {
             "additionalProperties": false,
-            "description": "When layout was asked for and the recipe of the entry cannot lay it out: what the read gave in its place.",
+            "description": "With layout: the recipe the entry gets, which cannot lay it out, and the one used.",
             "properties": {
               "asked": {
-                "description": "The recipe the entry names, or the default it gets.",
                 "type": "string"
               },
               "used": {
-                "description": "The default recipe laid out in its place; null: no layout.",
                 "type": ["string", "null"]
               }
             },
@@ -21692,7 +21690,7 @@
           },
           "layoutWarningsTruncated": {
             "const": true,
-            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "description": "With layoutWarnings: more than the 20 listed.",
             "type": "boolean"
           },
           "menuLinks": {
@@ -25631,7 +25629,7 @@
           },
           "layoutWarningsTruncated": {
             "const": true,
-            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "description": "With layoutWarnings: more than the 20 listed.",
             "type": "boolean"
           },
           "message": {
@@ -25865,7 +25863,7 @@
           },
           "layoutWarningsTruncated": {
             "const": true,
-            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "description": "With layoutWarnings: more than the 20 listed.",
             "type": "boolean"
           },
           "message": {
@@ -27640,7 +27638,7 @@
           },
           "layoutWarningsTruncated": {
             "const": true,
-            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "description": "With layoutWarnings: more than the 20 listed.",
             "type": "boolean"
           },
           "message": {
@@ -30036,7 +30034,7 @@
           },
           "layoutWarningsTruncated": {
             "const": true,
-            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "description": "With layoutWarnings: more than the 20 listed.",
             "type": "boolean"
           },
           "message": {

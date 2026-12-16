@@ -672,7 +672,7 @@ const layoutWarnings = z
 const layoutWarningsTruncated = z
   .literal(true)
   .optional()
-  .describe('With layoutWarnings: more entries than the 20 listed are left broken as they were.')
+  .describe('With layoutWarnings: more than the 20 listed.')
 
 const menuLinks = z
   .array(z.object({ menu: menuName, item: menuItemId, entry: entryId }))

@@ -416,16 +416,10 @@ export const getEntry = defineOperation({
         'When layout was asked for: the recipe of the entry resolved for it, each node in order with its depth; the nodes whose bind finds nothing it may show are left out with their subtree, in unresolved.',
       ),
     layoutFallback: z
-      .object({
-        asked: z.string().describe('The recipe the entry names, or the default it gets.'),
-        used: z
-          .string()
-          .nullable()
-          .describe('The default recipe laid out in its place; null: no layout.'),
-      })
+      .object({ asked: z.string(), used: z.string().nullable() })
       .optional()
       .describe(
-        'When layout was asked for and the recipe of the entry cannot lay it out: what the read gave in its place.',
+        'With layout: the recipe the entry gets, which cannot lay it out, and the one used.',
       ),
   }),
   scopes: ['content:read'],

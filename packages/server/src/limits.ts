@@ -17,7 +17,6 @@ export const MAX_ROW_BYTES = 1_900_000
 
 export const MAX_BOUND_PARAMETERS = 90
 
-/** The most bytes of layouts a change touches that one statement binds, as JSON. */
 export const LAYOUT_SCOPE_BYTES = 32_768
 
 export const MCP_MAX_BODY_BYTES = 4 * 1024 * 1024
