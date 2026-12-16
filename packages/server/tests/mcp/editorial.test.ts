@@ -463,12 +463,12 @@ describe('a batch under one idempotencyKey', () => {
     const { endpoint, seen } = endpointWith(
       {
         create_draft: async () => {
-          if (slow) await new Promise((resolve) => setTimeout(resolve, 60))
+          if (slow) await new Promise((resolve) => setTimeout(resolve, 600))
           slow = false
           return CANNED.create_draft.saved
         },
       },
-      { timeoutMs: 40 },
+      { timeoutMs: 400 },
     )
     const at = editorial(tokenPrincipal(), store)
     const batch = {
