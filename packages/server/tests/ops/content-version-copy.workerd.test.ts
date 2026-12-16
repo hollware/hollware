@@ -1328,6 +1328,57 @@ describe('the job of a copy', () => {
     ]).toMatchObject(['deleted', { code: 'conflict' }])
   })
 
+  it('deletes the version it prepared when readying it would leave the default recipe of its family binding a field it lacks', async () => {
+    const world = await setUp()
+    const answer = await copy(world, 'published')
+    const guide = {
+      revision: 1,
+      label: {},
+      nodes: [
+        { id: 'rcn_01JAB3XQ8ZK4M6N2P5R7S9T0VW', depth: 0, kind: 'image', bind: { field: 'cover' } },
+      ],
+    }
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition,
+          '$.collections.docs.schema.properties.cover', json('{"type":"string"}'),
+          '$.recipes', json(?2), '$.layouts', json(?3)) WHERE id = ?1`,
+      world.key,
+      JSON.stringify({ guide }),
+      JSON.stringify({ docs: { revision: 1, default: 'guide', field: null } }),
+    )
+
+    await untilDone(world)
+
+    expect([
+      await versionState(world),
+      await world.rows('SELECT state FROM jobs'),
+      (await operationOf(world, String(answer.receipt?.id)))?.answer,
+    ]).toEqual([
+      'deleted',
+      [{ state: 'failed' }],
+      {
+        code: 'conflict',
+        message:
+          'The copy could not ready the new version, as the definition of the site does not hold it, or its layouts would not: the version it was preparing is deleted.',
+        fix: 'Read the structure with get_structure, mend what it names, and create the version again.',
+      },
+    ])
+  })
+
+  it('readies its version though another collection holds a layout broken before it began', async () => {
+    const world = await setUp()
+    await copy(world, 'published')
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition, '$.layouts', json(?2)) WHERE id = ?1`,
+      world.key,
+      JSON.stringify({ blog: { revision: 1, default: null, field: 'missing' } }),
+    )
+
+    await untilDone(world)
+
+    expect(await versionState(world)).toBe('ready')
+  })
+
   it('deletes the version it prepared, saying why, when the definition no longer compiles at its end', async () => {
     const world = await setUp()
     await library(world)
@@ -1356,7 +1407,7 @@ describe('the job of a copy', () => {
       {
         code: 'conflict',
         message:
-          'The copy could not check the layouts of the new version, as the definition of the site does not compile with it: the version it was preparing is deleted.',
+          'The copy could not ready the new version, as the definition of the site does not hold it, or its layouts would not: the version it was preparing is deleted.',
         fix: 'Read the structure with get_structure, mend what it names, and create the version again.',
       },
     ])

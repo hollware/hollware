@@ -1,4 +1,11 @@
-import { boundFields, compileSites, layoutOf, newId, storedRecipe } from '@hollware/core'
+import {
+  boundFields,
+  compileSites,
+  layoutOf,
+  layoutProblems,
+  newId,
+  storedRecipe,
+} from '@hollware/core'
 
 import { SCOPES, scopeMatch } from '../db/layout-scopes.ts'
 
@@ -390,11 +397,23 @@ function compiledOf(site: string, definition: string) {
 }
 
 function laidOut(sql: SqlStorage, job: Job): Layouts {
-  if (job.mode !== 'published') return 'held'
-  const definition = definitionHeld(sql, job.site)
-  const site = definition === null ? null : compiledOf(job.site, definition)
+  const [held] = sql
+    .exec<{ definition: string; readied: string }>(
+      'SELECT definition, json_set(definition, ?2, ?3) AS readied FROM sites WHERE id = ?1',
+      job.site,
+      stateAt(job.target),
+      READY,
+    )
+    .toArray()
+  const site = held === undefined ? null : compiledOf(job.site, held.definition)
+  const readied = held === undefined ? null : compiledOf(job.site, held.readied)
   const target = site?.collections.get(job.target)
-  if (site === null || site === undefined || target === undefined) return 'invalid'
+  if (site === null || readied === null || target === undefined) return 'invalid'
+  const before = new Set(layoutProblems(site).map((one) => JSON.stringify(one.identity)))
+  if (layoutProblems(readied).some((one) => !before.has(JSON.stringify(one.identity)))) {
+    return 'invalid'
+  }
+  if (job.mode !== 'published') return 'held'
   const layout = layoutOf(site.layouts, job.target, target.edition?.family)
   if (layout === null || (layout.field === null && layout.default === null)) return 'held'
   const holding = Object.entries(site.recipes).flatMap(([name, raw]) => {
@@ -476,7 +495,7 @@ const ENDED = {
     failure:
       'The copy could not check the layouts of the new version: the definition of the site does not hold it.',
     receipt: `state = 'failed', outcome = 'conflict', result = json_object('code', 'conflict',
-      'message', 'The copy could not check the layouts of the new version, as the definition of the site does not compile with it: the version it was preparing is deleted.',
+      'message', 'The copy could not ready the new version, as the definition of the site does not hold it, or its layouts would not: the version it was preparing is deleted.',
       'fix', 'Read the structure with get_structure, mend what it names, and create the version again.')`,
   },
   stopped: {
