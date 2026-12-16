@@ -1,4 +1,4 @@
-import { collectionSchemaVersion, firstSectionIds, type ResolvedSite } from '@hollware/core'
+import { firstSectionIds, type ResolvedSite } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -57,7 +57,9 @@ describe('get_entry, to an agent', () => {
       tags: 'ec86dd1518aa855561b072793178860026b36b87b6cb3ef4a1c5f7aeae86ba64',
       translationGroup: 'b7ff5b4e5ce99d57c77aba0a4daf7eee739e1b1ca24dc738f1a7803b59dc110d',
     })
-    expect(read.entry?.schemaVersion).toBe(await collectionSchemaVersion(blog))
+    expect(read.entry?.schemaVersion).toBe(
+      'ded1a2941961c22f65e6abd6afc0df4a9988d406fd5cfc4d7876104a57664d5a',
+    )
   })
 
   it('gives none of them to a site, nor for a revision Hollware has not sectioned yet', async () => {

@@ -1,7 +1,6 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 
 import { createAuth, SignInError } from '../app/lib/auth.ts'
-import { challengeOf } from '../app/lib/pkce.ts'
 
 const CONFIG = {
   issuer: 'https://cms.example.com',
@@ -52,6 +51,11 @@ function world(tokenAnswers: Response[] = []) {
   }
 }
 
+const RFC_7636_OCTETS = new Uint8Array([
+  116, 24, 223, 180, 151, 153, 224, 37, 79, 250, 96, 125, 216, 173, 187, 186, 22, 212, 37, 77, 105,
+  214, 191, 240, 91, 88, 5, 88, 83, 132, 141, 121,
+])
+
 const tokens = (access: string, refresh = 'refresh-1') =>
   Response.json({ access_token: access, refresh_token: refresh, expires_in: 3600 })
 
@@ -66,6 +70,15 @@ async function signedIn(w: ReturnType<typeof world>) {
 
 describe('the sign-in of the admin', () => {
   it('goes to /authorize as the admin, with a state and an S256 challenge', async () => {
+    let draws = 0
+    const random = vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
+      draws += 1
+      if (array instanceof Uint8Array && draws <= 2) {
+        array.set(RFC_7636_OCTETS.slice(0, array.length))
+      }
+      return array
+    })
+    onTestFinished(() => random.mockRestore())
     const w = world([tokens('access-1')])
 
     const { sent, back } = await signedIn(w)
@@ -81,8 +94,9 @@ describe('the sign-in of the admin', () => {
     })
     const [post] = w.posts
     expect(post?.get('grant_type')).toBe('authorization_code')
+    expect(post?.get('code_verifier')).toBe('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk')
     expect(sent.searchParams.get('code_challenge')).toBe(
-      await challengeOf(post?.get('code_verifier') ?? ''),
+      'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
     )
     expect(back).toBe('/admin/reviews')
     expect(await w.auth.token()).toBe('access-1')

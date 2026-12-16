@@ -1,6 +1,5 @@
-import type { ESTree } from 'vite-plus'
 import { parseSync, Visitor } from 'vite-plus'
-import { importBindings } from '../support/ast.ts'
+import { chainRoot, memberName, testFunctionNames } from '../support/ast.ts'
 import { lineAt } from '../support/source.ts'
 import { isTestFile } from './test-projects.ts'
 import type { TextFile, Violation } from './types.ts'
@@ -34,33 +33,6 @@ const DISABLING_MEMBERS: ReadonlySet<string> = new Set(['skip', 'todo', 'only', 
 
 const X_PREFIXED_FUNCTIONS: ReadonlySet<string> = new Set(['xit', 'xtest', 'xdescribe'])
 
-function chainRoot(node: ESTree.Expression): ESTree.IdentifierReference | undefined {
-  switch (node.type) {
-    case 'Identifier':
-      return node
-    case 'MemberExpression':
-      return chainRoot(node.object)
-    case 'CallExpression':
-      return chainRoot(node.callee)
-    case 'ChainExpression':
-    case 'ParenthesizedExpression':
-    case 'TSNonNullExpression':
-    case 'TSAsExpression':
-    case 'TSSatisfiesExpression':
-      return chainRoot(node.expression)
-    default:
-      return undefined
-  }
-}
-
-function memberName(node: ESTree.MemberExpression): string | undefined {
-  if (!node.computed) return node.property.type === 'Identifier' ? node.property.name : undefined
-  const { property } = node
-  return property.type === 'Literal' && typeof property.value === 'string'
-    ? property.value
-    : undefined
-}
-
 export function checkDisabledTests(input: DisabledTestsInput): Violation[] {
   const violations: Violation[] = []
   for (const test of input.tests) {
@@ -72,28 +44,7 @@ export function checkDisabledTests(input: DisabledTestsInput): Violation[] {
         message: `the file does not parse (${error.message}), so nobody can tell whether it disables a test`,
       })
     }
-    const testFunctions = new Set(TEST_FUNCTIONS)
-    for (const binding of importBindings(test.path, test.text)) {
-      if (TEST_FUNCTIONS.has(binding.imported)) testFunctions.add(binding.local)
-    }
-    const derived: { name: string; from: ESTree.Expression }[] = []
-    new Visitor({
-      VariableDeclarator(node) {
-        if (node.id.type === 'Identifier' && node.init !== null) {
-          derived.push({ name: node.id.name, from: node.init })
-        }
-      },
-    }).visit(parsed.program)
-    for (let grew = true; grew;) {
-      grew = false
-      for (const { name, from } of derived) {
-        const root = chainRoot(from)
-        if (!testFunctions.has(name) && root !== undefined && testFunctions.has(root.name)) {
-          testFunctions.add(name)
-          grew = true
-        }
-      }
-    }
+    const testFunctions = testFunctionNames(test.path, test.text, parsed.program, TEST_FUNCTIONS)
     const reported = new Set<number>()
     const report = (at: number, form: string, member: string): void => {
       if (reported.has(at)) return

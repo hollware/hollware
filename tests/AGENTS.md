@@ -5,7 +5,7 @@ In `tests/`: the guards of what the repository claims, the tests of its CI scrip
 - `tests/guards/` holds the guards: pure functions, `check...(input): Violation[]`, of the repository's facts as arguments, with no exception list.
 - `tests/conventions/` tests one guard of a repository fact per file, `tests/meta/` one of the docs, tests and guards: on the repository and, in `describe('self-test: ...')`, on bad fixtures, asserting the exact violation.
 - `tests/support/` holds what guards stand on: the file list, readers of JSONC, Markdown, YAML, syntax trees and Vite+ tasks, fixtures.
-- `tests/ci/` runs the workflows' shell scripts.
+- `tests/ci/` runs the workflows' shell scripts (`tests/ci/AGENTS.md`).
 - `tests/acceptance/`: each stage's acceptance suite, named after its criteria (`tests/acceptance/AGENTS.md`).
 - `tests/conformance/`: the MCP conformance suite against `tests/conformance/worker`: runner, token proxy, probes, baselines, profile.
 - `tests/fixtures/` holds the tests' synthetic content (`tests/fixtures/README.md`).
@@ -68,6 +68,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/doc-refs.test.ts`: no file cites a removed document (ADR, design, brand book) or an unknown threat id, but `DOC_REF_FILES` and shipped migrations.
 - `tests/conventions/threats.test.ts`: each threat of `tests/security/threats.ts` cites existing tests or why it is accepted.
 - `tests/conventions/workerd-tests.test.ts`: `*.workerd.test.ts` names the tests importing `vitest` or `cloudflare:*`; no `fsModuleCache: true`.
+- `tests/conventions/mcp-directory.test.ts`: on `/mcp` and `/mcp/editorial`, but `MCP_DIRECTORY` (sizes `≤bytes`, the rest `×count`, each once): texts within 2 KiB; tools titled, hints as their effect has them but the test's; a description naming what it answers, or answering as a tool of its surface with that `outputSchema` or a part, not itself or a cycle; no name or title twice; no tool called that the surface lacks, but the test's references. Not caught: an unlisted name in prose with no call verb.
 - `tests/meta/agents-paths.test.ts`: backticked paths in `AGENTS.md` and `README.md` files exist.
 - `tests/meta/agents-commands.test.ts`: the `vp run`, `pnpm --filter` and `node` commands `AGENTS.md` cites exist.
 - `tests/meta/markdown-links.test.ts`: relative links and anchors in every Markdown file lead somewhere.
@@ -75,14 +76,10 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/meta/agents-size.test.ts`: every `AGENTS.md` stays within 12,000 characters.
 - `tests/meta/test-projects.test.ts`: every test file is in a project of `vp test`, or under its own runner, a root task `check:local` runs.
 - `tests/meta/disabled-tests.test.ts`: no test is skipped, postponed, focused or conditioned, with no exception.
+- `tests/meta/test-bar.test.ts`: imports the TypeScript checker resolves, or a failure; no test whose own assertions (or else its hooks') only check that a value exists or was called; no expected value computed by code the test does not exercise, via aliases, `length`/`size`, builtin wrappers and support helpers, but `DERIVED_EXPECTED` (per test and callee); no mock of a module here, by path, constant, alias, `import()`. Not caught: other properties of a result, a helper's arguments.
 - `tests/meta/contributing.test.ts`: `CONTRIBUTING.md` agrees on Node.js, pnpm and the commands table.
 - `tests/meta/exceptions.test.ts`: exception lists keep their recorded size; none lives outside `tests/guards/exceptions.ts`.
 - `tests/meta/patches.test.ts`: a dependency patch starts with `PATCHED (reason)` and a test mentions it.
 - `tests/meta/guards-registry.test.ts`: each guard file is cited here once with what it binds; the root `AGENTS.md` points here, repeating no line.
 - `tests/meta/self-tests.test.ts`: each exported `check...` of a guard runs, directly or via a helper, in a `self-test` with `expect(`.
 - `tests/meta/scanners.test.ts`: the JSONC, Markdown, source, comment, syntax-tree, Vite+ task and workspace readers.
-- `tests/ci/changeset-check.test.ts`: the changeset gate checks PRs, pushes and local runs, skipping only a branch creation, the Version Packages pull request of github-actions[bot] and commit; fails if the old tip is no ancestor.
-- `tests/ci/verify-local-checks.test.ts`: a tree passes only with a note on any commit signed by `.github/allowed_signers`, naming it and every check.
-- `tests/ci/promotion-check.test.ts`: the promotion gate refuses a commit not on `main`, a push that is no fast-forward or has no old tip (but a manual run), a pending changeset.
-- `tests/ci/verify-and-publish.test.ts`: `publish` verifies the plan and each tarball first, skips versions npm has, uses `--provenance`, refuses an answer for another version.
-- `tests/ci/finalize-release.test.ts`: `finalize-release.sh` waits for each version on npm with provenance, then tags and releases only the public packages the commit bumped, with the right Latest, prerelease and notes; fails on a later bump under an unknown title.

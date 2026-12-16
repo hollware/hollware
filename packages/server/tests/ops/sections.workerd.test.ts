@@ -1,4 +1,3 @@
-import { collectionSchemaVersion } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -95,7 +94,9 @@ describe('the sections of a draft', () => {
       },
     ])
     const columns = await revisionColumns(world, revision)
-    expect(columns?.schema_version).toBe(await collectionSchemaVersion(blog))
+    expect(columns?.schema_version).toBe(
+      'ded1a2941961c22f65e6abd6afc0df4a9988d406fd5cfc4d7876104a57664d5a',
+    )
     expect(JSON.parse(columns?.field_hashes ?? '')).toEqual({
       title: 'eb5a62480ad4e34d2d86d299b952727490a345cdac22028ccec8565b5bd9c115',
       description: '4934ba486c469c18b94834baed35f9bbc13de0d1bdff6fd45d62dcc8b9f6b3fe',

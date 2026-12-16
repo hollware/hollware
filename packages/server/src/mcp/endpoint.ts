@@ -256,6 +256,7 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
       handlers: options.handlers,
       serverInfo: options.serverInfo,
       timeoutMs,
+      openWorldTimeoutMs,
       maxBodyBytes,
       emit,
       callOf,

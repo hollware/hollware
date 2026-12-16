@@ -1,4 +1,3 @@
-import { collectionSchemaVersion } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -57,7 +56,9 @@ describe('the backfill of sections by the cron', () => {
     expect(await backfillSections(world.db, world.tenant.site, AT)).toBe(1)
 
     const stored = await columns(world, mine)
-    expect(stored?.schema_version).toBe(await collectionSchemaVersion(blog))
+    expect(stored?.schema_version).toBe(
+      'ded1a2941961c22f65e6abd6afc0df4a9988d406fd5cfc4d7876104a57664d5a',
+    )
     expect(JSON.parse(stored?.field_hashes ?? '')).toMatchObject({
       title: 'eb5a62480ad4e34d2d86d299b952727490a345cdac22028ccec8565b5bd9c115',
       translationGroup: '029f8f04314df372b0b132509418f568bce4b1702f63202eb9ac6126a1622626',

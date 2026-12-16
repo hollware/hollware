@@ -8,8 +8,22 @@ const ROOT = resolve(import.meta.dirname, '../..')
 
 describe('public API', () => {
   it('api/ is the public API of the code', { timeout: 60_000 }, async () => {
+    const parts = [
+      'agents.json',
+      'cli.json',
+      'events.json',
+      'exports.json',
+      'http.json',
+      'mcp.json',
+      'migrations.json',
+      'ops.json',
+      'preview.json',
+      'rpc.json',
+    ]
+
     expect(await staleParts(ROOT)).toEqual([])
-    expect(readdirSync(join(ROOT, 'api')).sort()).toEqual(Object.keys(await surfaceOf(ROOT)).sort())
+    expect(Object.keys(await surfaceOf(ROOT)).sort()).toEqual(parts)
+    expect(readdirSync(join(ROOT, 'api')).sort()).toEqual(parts)
   })
 
   it(

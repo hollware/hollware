@@ -1002,7 +1002,7 @@ export const connectAnalytics = defineOperation({
   name: 'connect_analytics',
   title: 'Connect the analytics of the site',
   description:
-    'Connects the site to the analytics it already has, so content_stats can say what readers read: Cloudflare Web Analytics, PostHog, Plausible or GA4. It asks the provider for the last 7 days with the credential first, and saves nothing unless the provider answers; the credential is then kept sealed and never shown again. A new connection replaces the old one. Prefer the admin (Site, Analytics) or `hollware analytics connect`, so the credential does not pass through an agent. refused when the provider turned the credential down, with the permission to give it; unreachable when it did not answer; unavailable when the deployment has no HOLLWARE_SECRET to seal it with.',
+    'Connects the site to the analytics it already has, so content_stats can say what readers read: Cloudflare Web Analytics, PostHog, Plausible or GA4. It asks the provider for the last 7 days with the credential first, and saves nothing unless the provider answers; the credential is then kept sealed and never shown again. A new connection replaces the old one. Prefer the admin (Site, Analytics) or `hollware analytics connect`, so the credential does not pass through an agent. Answers connected once it is saved; refused when the provider turned the credential down, with the permission to give it; unreachable when it did not answer; unavailable when the deployment has no HOLLWARE_SECRET to seal it with.',
   input: z.strictObject({
     idempotencyKey,
     provider: analyticsProvider,
@@ -1585,7 +1585,7 @@ export const makeWebhookSecret = defineOperation({
   name: 'make_webhook_secret',
   title: 'Make the secret of a webhook',
   description:
-    "Makes a new secret for a webhook of the site, or for an agent of the site delivered by webhook, that names no Worker secret of its own, keeps it sealed, and answers it once: give it to the receiver, which checks each delivery's signature with it. A new one replaces the old at once. unavailable when the deployment has no HOLLWARE_SECRET to seal it with.",
+    "Makes a new secret for a webhook of the site, or for an agent of the site delivered by webhook, that names no Worker secret of its own, keeps it sealed, and answers the secret once: give it to the receiver, which checks each delivery's signature with it. A new one replaces the old at once. unavailable when the deployment has no HOLLWARE_SECRET to seal it with.",
   input: z.strictObject({
     idempotencyKey,
     webhook: z
@@ -1670,7 +1670,7 @@ export const uploadAsset = defineOperation({
   name: 'upload_asset',
   title: 'Upload an image, a video or a PDF',
   description:
-    "Uploads a file to the site: an image (JPEG, PNG, WebP, AVIF, GIF or SVG, at most 10 MB), or a video (MP4, WebM) or a PDF, up to the site's media maxBytes (100 MB by default). Send it in base64 as data, at most about 3 MB over MCP, whose request carries 4 MiB at most, or name a public https url that Hollware downloads and streams to R2. A larger file goes up with request_upload, which answers a URL to PUT each part to, and complete_upload; from a computer with a personal token, PUT /v1/assets streams the request body, and POST /v1/uploads takes parts of 50 MiB. What it is comes from its bytes, never from its name. The site's media setting converts an image once (to WebP at 85 by default; PNG lossless; GIF with its frames; nothing wider than its maxWidth) and makes the narrower copies of its widths for srcset (640 and 1280 pixels by default), and an SVG is kept as it is when nothing in it can run, or refused with what to remove. A video or a PDF is kept as it came. The same file uploaded again answers exists with the same asset. Write its reference in content: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, or [text](asset:ast_…) for a link to a video or a PDF.",
+    "Uploads a file to the site: an image (JPEG, PNG, WebP, AVIF, GIF or SVG, at most 10 MB), or a video (MP4, WebM) or a PDF, up to the site's media maxBytes (100 MB by default). Send it in base64 as data, at most about 3 MB over MCP, whose request carries 4 MiB at most, or name a public https url that Hollware downloads and streams to R2. A larger file goes up with request_upload, which answers a URL to PUT each part to, and complete_upload; from a computer with a personal token, PUT /v1/assets streams the request body, and POST /v1/uploads starts one in parts of 50 MiB. What it is comes from its bytes, never from its name. The site's media setting converts an image once (to WebP at 85 by default; PNG lossless; GIF with its frames; nothing wider than its maxWidth) and makes the narrower copies of its widths for srcset (640 and 1280 pixels by default), and an SVG is kept as it is when nothing in it can run, or refused with what to remove. A video or a PDF is kept as it came. The same file uploaded again answers exists with the same asset. Write its reference in content: img: asset:ast_… in the frontmatter, ![alt](asset:ast_…) in Markdown for an image, or [text](asset:ast_…) for a link to a video or a PDF.",
   input: z.strictObject({
     idempotencyKey,
     filename: z.string().min(1).max(200).describe('Its name, such as continuum.png.'),
@@ -1687,7 +1687,7 @@ export const uploadAsset = defineOperation({
       .max(MAX_BASE64)
       .optional()
       .describe(
-        'The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes up with request_upload. Send data or url, not both.',
+        'The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes up as the description of the tool says. Send data or url, not both.',
       ),
     url: z
       .string()
@@ -2601,7 +2601,7 @@ export const restoreContentVersion = defineOperation({
   name: 'restore_content_version',
   title: 'Restore a version of the content to a release',
   description:
-    'Brings the entries of one version of a collection, and its redirects, back to how the site published them at a release: each page of it published, moved or taken off since goes back, and no other version or collection changes. Drafts stay, and no release is published. Only a person signed in to the admin restores. An archived version answers archived; a deleted one is refused, as rollback_release of the release that deleted it brings it back. unchanged: nothing of it changed since; taken: a slug or place it gives back is held by an entry it does not move; conflict: the site changed meanwhile.',
+    'Brings the entries of one version of a collection, and its redirects, back to how the site published them at a release: each page of it published, moved or taken off since goes back, and no other version or collection changes; it answers restored with the entries whose page went back. Drafts stay, and no release is published. Only a person signed in to the admin restores. An archived version answers archived; a deleted one is refused, as rollback_release of the release that deleted it brings it back. unchanged: nothing of it changed since; taken: a slug or place it gives back is held by an entry it does not move; conflict: the site changed meanwhile.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
@@ -2633,7 +2633,7 @@ export const previewChangeset = defineOperation({
   name: 'preview_changeset',
   title: 'Preview a ChangeSet',
   description:
-    "Makes a link to the site as it would be with an open ChangeSet: every page of it, the ChangeSet's changes over what the site publishes now. Give the link to the person who will look: it opens once, in their browser, within 15 minutes, and what it opens lasts an hour or until the ChangeSet changes, then they need a new link. path is the page it opens at, / when absent. The site must have its url and read previews through its HOLLWARE_PREVIEW binding.",
+    "Makes a link to the site as it would be with an open ChangeSet: every page of it, the ChangeSet's changes over what the site publishes now. It answers the url of the link. Give the link to the person who will look: it opens once, in their browser, within 15 minutes, and what it opens lasts an hour or until the ChangeSet changes, then they need a new link. path is the page it opens at, / when absent. The site must have its url and read previews through its HOLLWARE_PREVIEW binding.",
   input: z.strictObject({
     idempotencyKey,
     id: changesetId,
@@ -2670,7 +2670,7 @@ export const previewEntry = defineOperation({
   name: 'preview_entry',
   title: 'Preview the draft of an entry',
   description:
-    "Makes a link to the entry's page on the site with its latest revision, its draft, over what the site publishes now: the rest of the site as it is. Give the link to the person who will look: it opens once, in their browser, within 15 minutes, and what it opens lasts an hour or until the entry is deleted, showing each new revision of it. The site must have its url, the entry a page, and the site read previews through its HOLLWARE_PREVIEW binding.",
+    "Makes a link to the entry's page on the site with its latest revision, its draft, over what the site publishes now: the rest of the site as it is. It answers the url of the link. Give the link to the person who will look: it opens once, in their browser, within 15 minutes, and what it opens lasts an hour or until the entry is deleted, showing each new revision of it. The site must have its url, the entry a page, and the site read previews through its HOLLWARE_PREVIEW binding.",
   input: z.strictObject({ id: entryId, idempotencyKey }),
   output: z.object({
     receipt: operationReceipt,

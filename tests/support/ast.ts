@@ -180,3 +180,172 @@ export function indexCalls(path: string, text: string): CallIndex {
 
   return { directCalls, reachableCalls }
 }
+
+export function chainRoot(node: ESTree.Expression): ESTree.IdentifierReference | undefined {
+  switch (node.type) {
+    case 'Identifier':
+      return node
+    case 'MemberExpression':
+      return chainRoot(node.object)
+    case 'CallExpression':
+      return chainRoot(node.callee)
+    case 'TaggedTemplateExpression':
+      return chainRoot(node.tag)
+    case 'ChainExpression':
+    case 'ParenthesizedExpression':
+    case 'TSNonNullExpression':
+    case 'TSAsExpression':
+    case 'TSSatisfiesExpression':
+      return chainRoot(node.expression)
+    default:
+      return undefined
+  }
+}
+
+export function memberName(node: ESTree.MemberExpression): string | undefined {
+  if (!node.computed) return node.property.type === 'Identifier' ? node.property.name : undefined
+  const { property } = node
+  return property.type === 'Literal' && typeof property.value === 'string'
+    ? property.value
+    : undefined
+}
+
+export function testFunctionNames(
+  path: string,
+  text: string,
+  program: ESTree.Program,
+  base: ReadonlySet<string>,
+): Set<string> {
+  const names = new Set(base)
+  for (const binding of importBindings(path, text)) {
+    if (base.has(binding.imported)) names.add(binding.local)
+  }
+  const derived: { name: string; from: ESTree.Expression }[] = []
+  new Visitor({
+    VariableDeclarator(node) {
+      if (node.id.type === 'Identifier' && node.init !== null) {
+        derived.push({ name: node.id.name, from: node.init })
+      }
+    },
+  }).visit(program)
+  for (let grew = true; grew;) {
+    grew = false
+    for (const { name, from } of derived) {
+      const root = chainRoot(from)
+      if (!names.has(name) && root !== undefined && names.has(root.name)) {
+        names.add(name)
+        grew = true
+      }
+    }
+  }
+  return names
+}
+
+export function patternIdentifiers(node: ESTree.Node | null | undefined): ESTree.Node[] {
+  if (node === null || node === undefined) return []
+  switch (node.type) {
+    case 'Identifier':
+      return [node]
+    case 'ObjectPattern':
+      return node.properties.flatMap((property) =>
+        patternIdentifiers(property.type === 'RestElement' ? property.argument : property.value),
+      )
+    case 'ArrayPattern':
+      return node.elements.flatMap((element) => patternIdentifiers(element))
+    case 'RestElement':
+      return patternIdentifiers(node.argument)
+    case 'AssignmentPattern':
+      return patternIdentifiers(node.left)
+    case 'TSParameterProperty':
+      return patternIdentifiers(node.parameter)
+    default:
+      return []
+  }
+}
+
+export interface Reference {
+  name: string
+  start: number
+  end: number
+}
+
+export interface IdentifierRoles {
+  references: Reference[]
+  declared: Set<number>
+  shorthands: Set<number>
+}
+
+export function identifierRoles(program: ESTree.Program): IdentifierRoles {
+  const seen: Reference[] = []
+  const declared = new Set<number>()
+  const shorthands = new Set<number>()
+  const names = new Set<ESTree.Node>()
+  const declare = (node: ESTree.Node | null | undefined): void => {
+    for (const identifier of patternIdentifiers(node)) declared.add(identifier.start)
+  }
+  const declareParams = (node: ESTree.Function | ESTree.ArrowFunctionExpression): void => {
+    for (const param of node.params) declare(param)
+  }
+  const name = (node: ESTree.Node, computed: boolean): void => {
+    if (!computed) names.add(node)
+  }
+  new Visitor({
+    Identifier(node) {
+      if (!names.has(node)) seen.push(node)
+    },
+    MemberExpression(node) {
+      name(node.property, node.computed)
+    },
+    Property(node) {
+      name(node.key, node.computed || node.shorthand)
+      if (node.shorthand) shorthands.add(node.key.start)
+    },
+    MethodDefinition(node) {
+      name(node.key, node.computed)
+    },
+    PropertyDefinition(node) {
+      name(node.key, node.computed)
+    },
+    TSPropertySignature(node) {
+      name(node.key, node.computed)
+    },
+    ImportSpecifier(node) {
+      if (node.imported !== node.local) names.add(node.imported)
+      declare(node.local)
+    },
+    ImportDefaultSpecifier(node) {
+      declare(node.local)
+    },
+    ImportNamespaceSpecifier(node) {
+      declare(node.local)
+    },
+    ExportSpecifier(node) {
+      if (node.exported !== node.local) names.add(node.exported)
+    },
+    VariableDeclarator(node) {
+      declare(node.id)
+    },
+    FunctionDeclaration(node) {
+      declare(node.id)
+      declareParams(node)
+    },
+    FunctionExpression(node) {
+      declare(node.id)
+      declareParams(node)
+    },
+    ArrowFunctionExpression: declareParams,
+    ClassDeclaration(node) {
+      declare(node.id)
+    },
+    CatchClause(node) {
+      declare(node.param)
+    },
+  }).visit(program)
+  const starts = new Set<number>()
+  const references = seen.filter((node) => {
+    if (declared.has(node.start) || starts.has(node.start)) return false
+    starts.add(node.start)
+    return true
+  })
+  return { references, declared, shorthands }
+}

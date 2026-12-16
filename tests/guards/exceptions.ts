@@ -189,6 +189,147 @@ export const DOC_REF_FILES: ExceptionList = {
   ],
 }
 
+export const DERIVED_EXPECTED: ExceptionList = {
+  max: 9,
+  entries: [
+    {
+      value:
+        'packages/core/tests/markdown/format.test.ts > writes the bytes the editor writes > canonicalMarkdown \u00d71',
+      reason:
+        "formatMarkdown and canonicalMarkdown share one formatter, so this holds only the trees they hand it to each other: the pipeline's tree against the format parser's, over the whole corpus. The formatter's own bytes are pinned to literals in the same file.",
+    },
+    {
+      value:
+        'packages/server/tests/db/list-plans.workerd.test.ts > send the statement whose plan is read for $name > listEntriesQuery \u00d71',
+      reason:
+        "The store must send the very statement whose query plan this file reads: the planner's SQL is the reference, and its plan is pinned to literals in the same file.",
+    },
+    {
+      value:
+        'packages/server/tests/db/list-plans.workerd.test.ts > send the statement whose plan is read for the translations of a group in the %s view > listTranslationsQuery \u00d71',
+      reason:
+        "The store must send the very statement whose query plan this file reads: the planner's SQL is the reference, and its plan is pinned to literals in the same file.",
+    },
+    {
+      value:
+        'packages/server/tests/db/where-plan.workerd.test.ts > is the statement listEntries sends, after it checks the fields are ready > indexedListQuery \u00d71',
+      reason:
+        "The store must send the very statement whose query plan this file reads: the planner's SQL is the reference, and its plan is pinned to literals in the same file.",
+    },
+    {
+      value:
+        'packages/server/tests/ops/changeset-generations.workerd.test.ts > takes one more with each change in it, and hashes what the ChangeSet does > generationHash \u00d73',
+      reason:
+        'The generation of a ChangeSet must hash the items it holds, whose entry ids the run creates: generationHash is pinned to literals in packages/core/tests/generations.test.ts, and here it is the reference for items no literal can name.',
+    },
+    {
+      value:
+        'packages/server/tests/ops/changeset-generations.workerd.test.ts > hashes an entry born in the ChangeSet with its place > generationHash \u00d71',
+      reason:
+        'The generation of a ChangeSet must hash the items it holds, whose entry ids the run creates: generationHash is pinned to literals in packages/core/tests/generations.test.ts, and here it is the reference for items no literal can name.',
+    },
+    {
+      value:
+        'packages/server/tests/ops/changeset-generations.workerd.test.ts > reads again when a change lands while the items are read, and gives up after three > generationHash \u00d71',
+      reason:
+        'The generation of a ChangeSet must hash the items it holds, whose entry ids the run creates: generationHash is pinned to literals in packages/core/tests/generations.test.ts, and here it is the reference for items no literal can name.',
+    },
+    {
+      value:
+        'scripts/pre-push.test.ts > signs the tree once the checks pass, sends the note, and then pushes the tree with no check > localChecks \u00d71',
+      reason:
+        'The note must list exactly the checks of check:local, which localChecks reads from vite.config.ts: localChecks is pinned on a fixture config in the same file, and a literal here would copy the list of checks.',
+    },
+    {
+      value:
+        'tests/ci/verify-local-checks.test.ts > refuses an attestation that lacks a check of check:local, or adds one > localChecks \u00d71',
+      reason:
+        'The verifier must name the check of check:local a note lacks, which localChecks reads from vite.config.ts: a literal here would copy the list of checks.',
+    },
+  ],
+}
+
+export const MCP_DIRECTORY: ExceptionList = {
+  max: 15,
+  entries: [
+    {
+      value: '/mcp size instructions ≤3681',
+      reason:
+        'Written before the cap: 3,681 bytes on the whole workflow of /mcp, which may not grow, to be cut to 2,048 by moving detail into the descriptions of the tools.',
+    },
+    {
+      value: '/mcp returns comment_review ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+    {
+      value: '/mcp returns create_changeset ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+    {
+      value: '/mcp returns create_site ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+    {
+      value: '/mcp returns disconnect_analytics ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+    {
+      value: '/mcp returns port_change ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+    {
+      value: '/mcp returns record_evidence ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+    {
+      value: '/mcp returns reject_review ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+    {
+      value: '/mcp returns request_changes ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+    {
+      value: '/mcp returns restore_site ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+    {
+      value: '/mcp returns rollback_release ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+    {
+      value: '/mcp returns update_asset ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+    {
+      value: '/mcp returns validate ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+    {
+      value: '/mcp/editorial returns commit_change ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+    {
+      value: '/mcp/editorial returns open_change ×1',
+      reason:
+        'Written before the guard: the description says what the tool does but not what it answers; to be rewritten with what it answers.',
+    },
+  ],
+}
+
 function byValue(list: TestRunnerList): ExceptionList {
   return {
     max: list.max,
@@ -209,6 +350,8 @@ export const EXCEPTION_LISTS: Readonly<Record<string, ExceptionList>> = {
   OPERATIONS_WITHOUT_ADMIN,
   WORKERS_WITHOUT_EVENTS,
   DOC_REF_FILES,
+  DERIVED_EXPECTED,
+  MCP_DIRECTORY,
 }
 
 export function exceptionValues(list: ExceptionList): string[] {

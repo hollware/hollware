@@ -54,7 +54,10 @@ describe('matchBlocks', () => {
       [next('h1'), next('h1')],
       { seed: SEED },
     )
-    expect(changed.ok && changed.created).toStrictEqual([blockId(SEED, '0'), blockId(SEED, '1')])
+    expect(changed.ok && changed.created).toStrictEqual([
+      'blk_6a469f21cb868b69',
+      'blk_b82a426f7939f79c',
+    ])
   })
 
   it('keeps an edited block whose text is like one before, and no rival is as close', () => {
@@ -78,7 +81,7 @@ describe('matchBlocks', () => {
       [next('h3', { text: 'one two three five' })],
       { seed: SEED },
     )
-    expect(result.ok && result.ids).toStrictEqual([blockId(SEED, '0')])
+    expect(result.ok && result.ids).toStrictEqual(['blk_6a469f21cb868b69'])
   })
 
   it('matches only within the same parent and slot, but a hash unique to both bodies moves', () => {
@@ -106,14 +109,14 @@ describe('matchBlocks', () => {
       ],
       { seed: SEED },
     )
-    expect(edited.ok && edited.ids).toStrictEqual(['blk_p', 'blk_q', blockId(SEED, '2')])
+    expect(edited.ok && edited.ids).toStrictEqual(['blk_p', 'blk_q', 'blk_b64f558314fcb8fb'])
   })
 
   it('never gives an id to a block of another type', () => {
     const result = matchBlocks([prior('blk_a', 'h1')], [next('h1', { name: 'quote' })], {
       seed: SEED,
     })
-    expect(result.ok && result.ids).toStrictEqual([blockId(SEED, '0')])
+    expect(result.ok && result.ids).toStrictEqual(['blk_6a469f21cb868b69'])
   })
 
   it('keeps a pinned id, and refuses a pin of an unknown id or of another type', () => {
@@ -165,9 +168,9 @@ describe('matchBlocks', () => {
     const result = matchBlocks([prior(taken, 'h1')], [next('h2'), next('h3')], { seed: SEED })
     expect(result).toStrictEqual({
       ok: true,
-      ids: [blockId(SEED, '0:1'), blockId(SEED, '1')],
+      ids: ['blk_030b0a3983e87f63', 'blk_b82a426f7939f79c'],
       kept: [],
-      created: [blockId(SEED, '0:1'), blockId(SEED, '1')],
+      created: ['blk_030b0a3983e87f63', 'blk_b82a426f7939f79c'],
       deleted: [taken],
     })
     expect(blockId(SEED, '0')).toMatch(/^blk_[0-9a-f]{16}$/)
@@ -198,7 +201,7 @@ describe('matchBlocks, by hash and by text', () => {
       [next('h2', { text: 'enterprise contract with support' })],
       { seed: SEED },
     )
-    expect(result.ok && result.ids).toStrictEqual([blockId(SEED, '0')])
+    expect(result.ok && result.ids).toStrictEqual(['blk_6a469f21cb868b69'])
   })
 
   it('keeps a block by a hash unique in its group, though another block elsewhere has the same', () => {

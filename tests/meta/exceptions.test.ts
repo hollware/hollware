@@ -14,8 +14,10 @@ describe('exception lists', () => {
   it('every list is exactly as long as its recorded size, and each entry has a reason', () => {
     expect(Object.keys(EXCEPTION_LISTS).sort()).toEqual([
       'ADMIN_TEXT_LITERALS',
+      'DERIVED_EXPECTED',
       'DOC_REF_FILES',
       'INVISIBLE_CHARACTER_FILES',
+      'MCP_DIRECTORY',
       'MISSING_DOC_PATHS',
       'OPERATIONS_WITHOUT_ADMIN',
       'OTHER_TEST_RUNNERS',

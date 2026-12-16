@@ -2506,7 +2506,7 @@
                 "type": "string"
               },
               "data": {
-                "description": "The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes up with request_upload. Send data or url, not both.",
+                "description": "The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes up as the description of the tool says. Send data or url, not both.",
                 "maxLength": 13981016,
                 "minLength": 1,
                 "type": "string"
@@ -30415,7 +30415,7 @@
             "type": "string"
           },
           "data": {
-            "description": "The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes up with request_upload. Send data or url, not both.",
+            "description": "The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes up as the description of the tool says. Send data or url, not both.",
             "maxLength": 13981016,
             "minLength": 1,
             "type": "string"

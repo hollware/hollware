@@ -3,7 +3,7 @@ import type { ToolAnnotations } from '@modelcontextprotocol/server'
 import type * as z from 'zod'
 import { childKey, claimManifest } from '../../ops/batches.ts'
 import type { OperationContext } from '../../ops/types.ts'
-import { EFFECT_ANNOTATIONS } from '../annotations.ts'
+import { annotationsOf, EFFECT_ANNOTATIONS } from '../annotations.ts'
 import {
   applyInput,
   applyOutput,
@@ -386,15 +386,18 @@ async function commit(raw: unknown, runtime: Runtime): Promise<CompactAnswer> {
   }
 }
 
-function same(name: OperationName): CompactTool {
+function same(name: OperationName, retold: Readonly<Record<string, string>> = {}): CompactTool {
   const spec = operation(name)
+  let description = spec.description
+  for (const [said, instead] of Object.entries(retold))
+    description = description.replace(said, instead)
   return {
     name,
     title: spec.title,
-    description: spec.description,
+    description,
     input: spec.input,
     output: spec.output,
-    annotations: EFFECT_ANNOTATIONS[spec.effect],
+    annotations: annotationsOf(name, spec.effect),
     operations: [name],
     alternatives: [spec.scopes],
     run: async (input, runtime) => {
@@ -448,7 +451,7 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
     name: 'get_change',
     title: 'Read a ChangeSet',
     description:
-      'Reads a ChangeSet as get_changeset does: a page of its entries, or one entry whole with item, its diff and its verdict, or one block type, recipe or layout whole with definition.',
+      'Reads a ChangeSet and answers the result get_changeset gives on /mcp: a page of its entries, or one entry whole with item, its diff and its verdict, or one block type, recipe or layout whole with definition.',
     input: getInput,
     output: getOutput,
     annotations: READ_ONLY,
@@ -480,6 +483,9 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
     alternatives: [operation('get_entry').scopes],
     run: readSite,
   },
-  same('search'),
-  same('upload_asset'),
+  same('search', { 'read them with list_entries': 'read them with read_site, kind entries' }),
+  same('upload_asset', {
+    'A larger file goes up with request_upload, which answers a URL to PUT each part to, and complete_upload; from a computer with a personal token,':
+      'A larger file goes up from a computer with a personal token:',
+  }),
 ]
