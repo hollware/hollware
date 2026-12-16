@@ -98,6 +98,7 @@ export default defineConfig({
       },
       'eval:search': { command: 'node scripts/eval-search.ts', cache: false },
       'eval:mcp': { command: 'node scripts/eval-mcp.ts', cache: false },
+      review: { command: 'node scripts/review.ts', cache: false },
       'test:conformance': {
         command: [
           'vp test run --config tests/conformance/vitest.config.ts',

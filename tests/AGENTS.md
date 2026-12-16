@@ -17,7 +17,7 @@ Run the guards with `pnpm exec vp test --project repo`. Prove one can fail with 
 What each guard binds, one line per file of `tests/conventions/` and `tests/meta/`.
 
 - `tests/conventions/manifests.test.ts`: packages share one manifest shape and version; `exports`/`bin` point at the source, `publishConfig` at `dist`; apps and templates are private; `tsconfig.base.json` sets `erasableSyntaxOnly`.
-- `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose exact commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify first; `scripts/commit-subjects.test.ts`: Conventional Commits.
+- `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify, then the review; `scripts/commit-subjects.test.ts`: Conventional Commits.
 - `tests/conventions/build-order.test.ts`: `check:push` runs `vp check` and `vp test` before any build.
 - `tests/conventions/licenses.test.ts`: every package `LICENSE` is a byte copy of the root MIT one and its copyright line.
 - `tests/conventions/no-claude-md.test.ts`: no `CLAUDE.md`, tracked or not.

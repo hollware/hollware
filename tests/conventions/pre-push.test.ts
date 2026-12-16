@@ -9,6 +9,7 @@ import {
   requiredChecks,
   VERIFIER,
 } from '../guards/pre-push.ts'
+import { checkReviewGate, HOOK_SCRIPT } from '../guards/review-gate.ts'
 import { describeViolations } from '../guards/types.ts'
 import { file } from '../support/fixtures.ts'
 import { readBytesIfExists, readText } from '../support/repo.ts'
@@ -198,6 +199,48 @@ describe('pre-push', () => {
       ]) {
         expect(rules(checkPrePush(input({ ci })))).toEqual(['pre-push/ci-triggers'])
       }
+    })
+  })
+})
+
+const HOOK_TEXT =
+  "import { headRef, reviewPushed } from './review.ts'\n        review: reviewPushed,\n"
+const TASK = 'node scripts/review.ts'
+const ruled = (hook: string, reviewTask: unknown) =>
+  checkReviewGate({ hook, reviewTask }).map((violation) => violation.rule)
+
+describe('review gate', () => {
+  it('the hook reviews what it pushes with scripts/review.ts, and vp run review runs it', () => {
+    const task: unknown = rootConfig.run?.tasks?.['review']
+    const reviewTask = Object(task).command
+    expect(
+      describeViolations(checkReviewGate({ hook: readText(HOOK_SCRIPT), reviewTask })),
+    ).toEqual([])
+  })
+
+  describe('self-test: the guard fails on a bad fixture', () => {
+    it('reports a hook that gives the review no commit, and a task that runs something else', () => {
+      expect(ruled(HOOK_TEXT, TASK)).toEqual([])
+      expect(
+        ruled(HOOK_TEXT.replace('review: reviewPushed,', 'review: () => true,'), TASK),
+      ).toEqual(['review-gate/hook'])
+      expect(ruled(HOOK_TEXT.replace("'./review.ts'", "'./other.ts'"), TASK)).toEqual([
+        'review-gate/hook',
+      ])
+      expect(ruled(HOOK_TEXT, 'node scripts/other.ts')).toEqual(['review-gate/task'])
+      expect(checkReviewGate({ hook: '', reviewTask: undefined })).toEqual([
+        {
+          rule: 'review-gate/hook',
+          file: 'scripts/pre-push.ts',
+          message:
+            'the hook must import reviewPushed from ./review.ts and give it as the review of its context: a push would be signed and sent with no Codex review',
+        },
+        {
+          rule: 'review-gate/task',
+          file: 'vite.config.ts',
+          message: 'the task review must run "node scripts/review.ts", found undefined',
+        },
+      ])
     })
   })
 })
