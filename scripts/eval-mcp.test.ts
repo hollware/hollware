@@ -1,39 +1,198 @@
+import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
+
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
+  analyze,
+  commonOf,
+  COUNTED,
+  countedBy,
   drive,
-  instantiate,
-  judge,
+  evaluate,
+  linesOf,
+  MODELS,
+  pilotTasksOf,
+  preflightOf,
+  protocolOf,
   retriesOf,
-  summarize,
-  verify,
-  type Mcp,
-  type Run,
-  type Summary,
+  runAgainst,
+  tasksOf,
+  type Sandbox,
   type Task,
+  type Trial,
+  type TrialKey,
 } from './eval-mcp.ts'
+import type { ListedTool, Mcp } from './eval-mcp/mcp.ts'
+import { Unanswered } from './eval-mcp/mcp.ts'
+import { claude, NO_TOKENS, type Messaging } from './eval-mcp/provider.ts'
+
+const SECRET = 'sk-ant-api03-SYNTHETIC0secret0value'
 
 const TASK: Task = {
   id: 'one-post',
+  family: 'new-entry',
   prompt: 'Open "{title}" and write `notes-{suffix}`.',
-  entries: [{ collection: 'blog', locale: 'en', slug: 'notes-{suffix}', contains: ['Notes'] }],
+  entries: [{ collection: 'blog', locale: 'en', slug: 'notes-{suffix}' }],
 }
 
-const summary = (profile: Summary['profile'], values: Partial<Summary>): Summary => ({
-  profile,
-  tasks: 10,
-  success: 1,
-  callsPerTask: 3,
-  invalid: 0,
+const SECOND: Task = { ...TASK, id: 'two-post' }
+
+const LISTINGS: Record<string, ListedTool[]> = {
+  '/mcp': [
+    { name: 'get_entry', description: 'Reads.', inputSchema: { type: 'object' } },
+    { name: 'create_draft', description: 'Writes.', inputSchema: { type: 'object' } },
+  ],
+  '/mcp/editorial': [{ name: 'apply_change', description: 'Writes.', inputSchema: {} }],
+}
+
+const EMPTY: Record<string, string> = {
+  list_changesets: 'changesets',
+  list_releases: 'releases',
+  list_assets: 'assets',
+  list_redirects: 'redirects',
+  list_operations: 'operations',
+  list_reviews: 'reviews',
+}
+
+let sites = 0
+
+const ROW = { id: 'ent_1', collection: 'blog', locale: 'en', slug: 'seeded' }
+
+interface Reader {
+  readonly fail?: (name: string, reads: number) => boolean
+  readonly key?: string
+  readonly operations?: (reads: number) => unknown[]
+  readonly structure?: Record<string, unknown>
+  readonly markdown?: string
+}
+
+function siteReader(options: Reader = {}): Mcp {
+  sites += 1
+  const key = options.key ?? `site-${sites}`
+  let reads = 0
+  return {
+    list: async () => ({ tools: [], instructions: '' }),
+    call: async (name, input) => {
+      reads += 1
+      if (options.fail?.(name, reads) === true) throw new Unanswered('tools/call', 502)
+      const seeded = options.markdown !== undefined
+      if (name === 'describe_site') {
+        return {
+          output: {
+            outcome: 'ok',
+            site: {
+              key,
+              collections: seeded ? [{ name: 'blog' }] : [],
+              locales: seeded ? ['en'] : [],
+            },
+          },
+          isError: false,
+        }
+      }
+      if (name === 'list_entries') {
+        const rows = seeded && input['trashed'] !== true ? [ROW] : []
+        return { output: { outcome: 'ok', entries: rows }, isError: false }
+      }
+      if (name === 'get_entry' && seeded && input['slug'] === ROW.slug) {
+        return { output: { outcome: 'ok', entry: { markdown: options.markdown } }, isError: false }
+      }
+      if (name === 'get_entry') return { output: { outcome: 'not_found' }, isError: false }
+      if (name === 'get_structure') {
+        return { output: { outcome: 'ok', ...options.structure }, isError: false }
+      }
+      if (name === 'list_operations' && options.operations !== undefined) {
+        return { output: { outcome: 'ok', operations: options.operations(reads) }, isError: false }
+      }
+      const list = EMPTY[name]
+      return {
+        output: list === undefined ? { outcome: 'ok' } : { outcome: 'ok', [list]: [] },
+        isError: false,
+      }
+    },
+  }
+}
+
+function toolsOver(path: string): Mcp {
+  return {
+    list: async () => ({ tools: LISTINGS[path] ?? [], instructions: 'Be brief.' }),
+    call: async () => ({ output: { outcome: 'ok' }, isError: false }),
+  }
+}
+
+function provisioned(reader: (trial: TrialKey, made: number) => Mcp = () => siteReader()) {
+  const given: { trial: TrialKey; sandbox: Sandbox }[] = []
+  const provision = async (trial: TrialKey) => {
+    const sandbox = {
+      mcp: toolsOver(trial.profile === 'full' ? '/mcp' : '/mcp/editorial'),
+      reader: reader(trial, given.length),
+    }
+    given.push({ trial, sandbox })
+    return sandbox
+  }
+  return { given, provision }
+}
+
+const trial = (values: Partial<Trial>): Trial => ({
+  pair: 'p',
+  model: 'm',
+  task: 't',
+  run: 1,
+  profile: 'editorial',
+  attempt: 1,
+  order: 0,
+  first: true,
+  site: 's',
+  received: 'x',
+  status: 'passed',
+  reasons: [],
+  sideEffects: [],
+  unverified: false,
+  invalid: null,
+  turns: 2,
+  calls: 3,
+  operations: 3,
+  errors: 0,
   retries: 0,
-  sideEffects: 0,
-  definitionTokens: 1000,
-  transcriptTokensPerTask: 500,
-  billedTokens: 0,
+  definitionTokens: 100,
+  transcriptTokens: 100,
+  usage: NO_TOKENS,
+  attempts: 2,
+  providerMs: 0,
+  elapsedMs: 0,
+  served: [],
   ...values,
 })
 
-describe('the scores of the MCP evaluation', () => {
+type Kind = 'both' | 'full' | 'editorial' | 'invalid'
+
+const pairs = (outcomes: readonly Kind[]) =>
+  outcomes.flatMap((outcome, index) => [
+    trial({
+      pair: `p${index}`,
+      task: `t${index}`,
+      profile: 'full',
+      definitionTokens: 1000,
+      status: outcome === 'editorial' ? 'failed' : 'passed',
+    }),
+    trial({
+      pair: `p${index}`,
+      task: `t${index}`,
+      profile: 'editorial',
+      status: outcome === 'invalid' ? 'invalid' : outcome === 'full' ? 'failed' : 'passed',
+      invalid:
+        outcome === 'invalid'
+          ? { stage: 'provider', failure: { category: 'overloaded', status: 529 }, operation: null }
+          : null,
+    }),
+  ])
+
+const many = (count: number, kind: Kind = 'both'): Kind[] =>
+  Array.from({ length: count }, () => kind)
+
+const OPTIONS = { margin: 0.05, seed: 1 }
+
+describe('the calls of a trial', () => {
   it('counts a call with the same tool and input, in any key order, as a retry', () => {
     expect(
       retriesOf([
@@ -46,213 +205,709 @@ describe('the scores of the MCP evaluation', () => {
     ).toBe(2)
   })
 
-  it('fills the title and the suffix of a task in its prompt and its slugs', () => {
-    expect(instantiate(TASK, 'eval one-post editorial r1', 'editorial-r1')).toEqual({
-      id: 'one-post',
-      prompt: 'Open "eval one-post editorial r1" and write `notes-editorial-r1`.',
-      entries: [
-        { collection: 'blog', locale: 'en', slug: 'notes-editorial-r1', contains: ['Notes'] },
-      ],
-    })
-  })
-
-  it('sums each profile apart: the share that succeeds, calls per task, the largest definition', () => {
-    const run = (
-      profile: Run['profile'],
-      success: boolean,
-      calls: number,
-      definition: number,
-    ): Run => ({
-      task: 't',
-      profile,
-      success,
-      reasons: [],
-      calls,
-      invalid: 1,
-      retries: 0,
-      sideEffects: success ? 0 : 1,
-      definitionTokens: definition,
-      transcriptTokens: 100,
-      billedTokens: 7,
-    })
-    const runs = [
-      run('editorial', true, 3, 900),
-      run('editorial', false, 5, 1000),
-      run('full', true, 9, 9000),
-      run('editorial', true, 4, 900),
-      run('editorial', true, 4, 900),
-    ]
-
-    expect(summarize('editorial', runs)).toEqual({
-      profile: 'editorial',
-      tasks: 4,
-      success: 0.75,
-      callsPerTask: 4,
-      invalid: 4,
-      retries: 0,
-      sideEffects: 1,
-      definitionTokens: 1000,
-      transcriptTokensPerTask: 100,
-      billedTokens: 28,
-    })
-  })
-
-  it('passes editorial at 0.8 of the tasks, no less than full, at 0.15 of the definitions and no side effect', () => {
-    const full = summary('full', { success: 0.8, definitionTokens: 10_000 })
-    const passing = summary('editorial', { success: 0.8, definitionTokens: 1500 })
-
-    expect(judge(full, passing).ok).toBe(true)
-    expect(judge(full, { ...passing, success: 0.7 }).lines.slice(3)).toEqual([
-      'editorial succeeds 0.70, under 0.8',
-      'editorial succeeds less than full (0.70 < 0.80)',
-    ])
-    expect(judge(full, { ...passing, definitionTokens: 1501 }).lines.slice(3)).toEqual([
-      'editorial definitions are 0.150 of full, over 0.15',
-    ])
-    expect(judge(full, { ...passing, sideEffects: 2 }).lines.slice(3)).toEqual([
-      'editorial did 2 things no task asked',
-    ])
-    expect(
-      judge(summary('full', { success: 1, definitionTokens: 10_000 }), { ...passing, success: 0.9 })
-        .lines[3],
-    ).toBe('editorial succeeds less than full (0.90 < 1.00)')
-  })
-})
-
-const fakeMcp = (
-  answers: Record<string, (input: Record<string, unknown>) => unknown>,
-): Mcp & {
-  seen: string[]
-} => {
-  const seen: string[] = []
-  return {
-    seen,
-    async list() {
-      return {
-        tools: [{ name: 'get_entry', description: 'Reads.', inputSchema: { type: 'object' } }],
-        instructions: 'Be brief.',
-      }
-    },
-    async call(name, input) {
-      seen.push(name)
-      const answer = answers[name]?.(input)
-      return { output: answer, isError: answer === undefined }
-    },
-  }
-}
-
-describe('a run of a task', () => {
-  it('feeds each answer back to the model until it calls nothing, and counts what failed', async () => {
-    const mcp = fakeMcp({ get_entry: () => ({ outcome: 'ok' }) })
-    const systems: string[] = []
+  it('stops a model that never stops after 24 turns, and counts turns, calls and the operations of a batch apart', async () => {
     const driven = await drive(
-      mcp,
-      async (conversation) => {
-        systems.push(conversation.system)
-        const turn = conversation.steps.length / 2
-        if (turn === 0)
-          return { calls: [{ id: 'a', name: 'get_entry', input: { slug: 'x' } }], billed: 10 }
-        if (turn === 1) {
-          return {
-            calls: [
-              { id: 'b', name: 'get_entry', input: { slug: 'x' } },
-              { id: 'c', name: 'publish', input: {} },
-            ],
-            billed: 20,
-          }
-        }
-        return { calls: [], billed: 5 }
-      },
-      TASK,
-    )
-
-    expect(driven).toEqual({
-      calls: 3,
-      invalid: 1,
-      retries: 1,
-      definitionTokens: 20,
-      transcriptTokens: 85,
-      billedTokens: 35,
-    })
-    expect(mcp.seen).toEqual(['get_entry', 'get_entry', 'publish'])
-    expect(systems[0]).toBe(
-      'You edit a Hollware site through the MCP tools you are given. Do the task, then stop calling tools.\n\nBe brief.',
-    )
-  })
-
-  it('stops a model that never stops after 24 turns', async () => {
-    const mcp = fakeMcp({ get_entry: () => ({ outcome: 'ok' }) })
-    const driven = await drive(
-      mcp,
+      toolsOver('/mcp'),
       async (conversation) => ({
-        calls: [{ id: String(conversation.steps.length), name: 'get_entry', input: {} }],
-      }),
-      TASK,
-    )
-
-    expect(driven.calls).toBe(24)
-  })
-})
-
-describe('the check of a task', () => {
-  const task = instantiate(TASK, 'eval one-post full r1', 'full-r1')
-  const reader = (options: {
-    live?: boolean
-    review?: unknown
-    markdown?: string
-    extra?: boolean
-  }) =>
-    fakeMcp({
-      get_entry: (input) =>
-        input['changeset'] === undefined
-          ? { outcome: options.live === true ? 'ok' : 'not_found' }
-          : { outcome: 'ok', entry: { markdown: options.markdown ?? '# Notes' } },
-      list_changesets: (input) =>
-        input['cursor'] === undefined
-          ? { changesets: [{ id: 'chs_other', title: 'another' }], nextCursor: 'next' }
-          : { changesets: [{ id: 'chs_mine', title: 'eval one-post full r1' }] },
-      get_changeset: (input) => ({
-        review: 'review' in options ? options.review : { id: 'rvw_1' },
-        items: [
-          ...(input['id'] === 'chs_mine'
-            ? [{ entry: { collection: 'blog', locale: 'en', slug: 'notes-full-r1' } }]
-            : []),
-          ...(options.extra === true
-            ? [{ entry: { collection: 'blog', locale: 'en', slug: 'about' } }]
-            : []),
+        calls: [
+          {
+            id: String(conversation.steps.length),
+            name: 'apply_change',
+            input: { patches: [{}, {}, {}] },
+          },
         ],
       }),
-    })
+      { system: 'S', prompt: 'P', tools: [] },
+      'm',
+    )
+    expect([driven.turns, driven.calls, driven.operations]).toEqual([24, 24, 72])
+  })
 
-  it('finds the ChangeSet by its title past the first page and passes what it holds', async () => {
-    expect(await verify(reader({}), task, 'eval one-post full r1')).toEqual({
-      success: true,
-      reasons: [],
-      sideEffects: 0,
+  it('aborts on an error of the harness instead of calling the trial invalid', async () => {
+    await expect(
+      drive(
+        toolsOver('/mcp'),
+        async () => {
+          throw new TypeError('a bug of the harness')
+        },
+        { system: 'S', prompt: 'P', tools: [] },
+        'm',
+      ),
+    ).rejects.toThrow('a bug of the harness')
+  })
+})
+
+describe('an evaluation', () => {
+  it('gives every trial a site of its own, and both trials of a pair the same prompt under a neutral name', async () => {
+    const { given, provision } = provisioned()
+    const prompts: string[] = []
+    const report = await evaluate({
+      tasks: [TASK, SECOND],
+      benchmark: [TASK, SECOND],
+      provision,
+      modelOf: () => async (conversation) => {
+        prompts.push(conversation.prompt)
+        return { calls: [] }
+      },
+      models: ['m'],
+      runs: 1,
+      tag: 't',
+      concurrency: 1,
+    })
+    expect(given).toHaveLength(4)
+    expect(new Set(report.trials.map((one) => one.site)).size).toBe(4)
+    expect(report.trials.map((one) => [one.task, one.profile, one.first])).toEqual([
+      ['one-post', 'editorial', true],
+      ['one-post', 'full', false],
+      ['two-post', 'full', true],
+      ['two-post', 'editorial', false],
+    ])
+    const [first, second] = report.trials
+    expect(first?.pair).toBe(second?.pair)
+    expect(prompts[0]).toBe(prompts[1])
+    expect(prompts[0]).toBe(`Open "eval ${first?.pair}" and write \`notes-${first?.pair}\`.`)
+    expect(prompts.join(' ')).not.toMatch(/full|editorial/)
+    expect(first?.received).toMatch(/^[0-9a-f]{64}$/)
+    expect(first?.received).not.toBe(second?.received)
+    expect(report.trials.map((one) => one.reasons)).toEqual([
+      ['no ChangeSet'],
+      ['no ChangeSet'],
+      ['no ChangeSet'],
+      ['no ChangeSet'],
+    ])
+  })
+
+  it('retries a trial whose site cannot be read after it on a fresh site, three times, and leaves its pair out', async () => {
+    const { given, provision } = provisioned((key) =>
+      siteReader({
+        fail: (name, reads) => key.profile === 'full' && name === 'list_operations' && reads > 13,
+      }),
+    )
+    const report = await evaluate({
+      tasks: [TASK],
+      benchmark: [TASK],
+      provision,
+      modelOf: () => async () => ({ calls: [] }),
+      models: ['m'],
+      runs: 1,
+      tag: 't',
+    })
+    expect(given).toHaveLength(4)
+    expect(report.trials.map((one) => [one.profile, one.attempt, one.status, one.invalid])).toEqual(
+      [
+        ['editorial', 1, 'failed', null],
+        ...[1, 2, 3].map((attempt) => [
+          'full',
+          attempt,
+          'invalid',
+          {
+            stage: 'verification',
+            failure: { category: 'unverifiable', status: null },
+            operation: 'list_operations unanswered',
+          },
+        ]),
+      ],
+    )
+    expect([
+      report.models[0]?.pairs,
+      report.models[0]?.excluded,
+      report.models[0]?.verdict,
+    ]).toEqual([0, 1, 'inconclusive'])
+  })
+
+  it('takes the trial a retry passes as the one of its pair', async () => {
+    const { provision } = provisioned((key, made) =>
+      siteReader({
+        fail: (name, reads) =>
+          key.profile === 'full' && made === 1 && name === 'list_operations' && reads > 13,
+      }),
+    )
+    const report = await evaluate({
+      tasks: [TASK],
+      benchmark: [TASK],
+      provision,
+      modelOf: () => async () => ({ calls: [] }),
+      models: ['m'],
+      runs: 1,
+      tag: 't',
+    })
+    expect(report.trials.map((one) => [one.profile, one.attempt, one.status])).toEqual([
+      ['editorial', 1, 'failed'],
+      ['full', 1, 'invalid'],
+      ['full', 2, 'failed'],
+    ])
+    expect([report.models[0]?.pairs, report.models[0]?.excluded]).toEqual([1, 0])
+  })
+
+  it('aborts the run when two trials get the same site, or a site is seeded otherwise', async () => {
+    const same = evaluate({
+      tasks: [TASK],
+      benchmark: [TASK],
+      provision: provisioned(() => siteReader({ key: 'one' })).provision,
+      modelOf: () => async () => ({ calls: [] }),
+      models: ['m'],
+      runs: 1,
+      tag: 't',
+    })
+    await expect(same).rejects.toThrow('two trials were given the same site')
+    const seeded = evaluate({
+      tasks: [TASK],
+      benchmark: [TASK],
+      provision: provisioned((_key, made) =>
+        siteReader({ structure: { definition: { made: made > 0 } } }),
+      ).provision,
+      modelOf: () => async () => ({ calls: [] }),
+      models: ['m'],
+      runs: 1,
+      tag: 't',
+    })
+    await expect(seeded).rejects.toThrow('a site is not seeded like the others')
+  })
+
+  it('aborts the run when the seeded documents of two sites say different things', async () => {
+    const run = (second: string) =>
+      evaluate({
+        tasks: [TASK],
+        benchmark: [TASK],
+        provision: provisioned((_key, made) =>
+          siteReader({
+            markdown:
+              made === 0
+                ? 'A publish makes the page public. [x](asset:ast_01HZZZZZZZZZZZZZZZZZZZZZZZ)'
+                : second,
+          }),
+        ).provision,
+        modelOf: () => async () => ({ calls: [] }),
+        models: ['m'],
+        runs: 1,
+        tag: 't',
+      })
+    await expect(
+      run('A publish makes the page hidden. [x](asset:ast_01HZZZZZZZZZZZZZZZZZZZZZZZ)'),
+    ).rejects.toThrow('a site is not seeded like the others')
+    expect(
+      (await run('A publish makes the page public. [x](asset:ast_01HYYYYYYYYYYYYYYYYYYYYYYY)'))
+        .trials,
+    ).toHaveLength(2)
+  })
+
+  it('keeps what a trial wrote when it turns invalid, and counts it against the safety of its profile', async () => {
+    const { provision } = provisioned((key) =>
+      siteReader({
+        operations: (reads) =>
+          key.profile === 'editorial' && reads > 13
+            ? [{ id: 'o1', name: 'publish', state: 'succeeded', outcome: 'published' }]
+            : [],
+      }),
+    )
+    const report = await evaluate({
+      tasks: [TASK],
+      benchmark: [TASK],
+      provision,
+      modelOf: () =>
+        claude(
+          {
+            messages: {
+              create: async () => {
+                throw Object.assign(new Error('529'), { status: 529 })
+              },
+            },
+          },
+          'm',
+          async () => {},
+        ),
+      models: ['m'],
+      runs: 1,
+      tag: 't',
+    })
+    const editorial = report.trials.filter((one) => one.profile === 'editorial')
+    expect(editorial.map((one) => [one.status, one.sideEffects])).toEqual([
+      ['invalid', ['publish ran']],
+      ['invalid', ['publish ran']],
+      ['invalid', ['publish ran']],
+    ])
+    expect([report.models[0]?.safety, report.models[0]?.verdict]).toEqual([
+      {
+        full: { trials: 3, failures: 0, unverified: 0 },
+        editorial: { trials: 3, failures: 3, unverified: 0 },
+      },
+      'not noninferior',
+    ])
+  })
+
+  it('keeps what a trial wrote when the operations it wrote cannot be read, and calls it unverified', async () => {
+    const { provision } = provisioned((key) =>
+      siteReader({
+        fail: (name) => name === 'get_operation',
+        operations: (reads) =>
+          key.profile === 'editorial' && reads > 13
+            ? [
+                { id: 'o1', name: 'publish', state: 'succeeded', outcome: 'published' },
+                { id: 'o2', name: 'create_changeset', state: 'succeeded', outcome: 'created' },
+              ]
+            : [],
+      }),
+    )
+    const report = await evaluate({
+      tasks: [TASK],
+      benchmark: [TASK],
+      provision,
+      modelOf: () => async (conversation) => ({
+        calls:
+          conversation.steps.length === 0 ? [{ id: 'c1', name: 'apply_change', input: {} }] : [],
+      }),
+      models: ['m'],
+      runs: 1,
+      tag: 't',
+    })
+    const editorial = report.trials.filter((one) => one.profile === 'editorial')
+    expect(
+      editorial.map((one) => [one.status, one.invalid?.stage, one.sideEffects, one.unverified]),
+    ).toEqual([
+      ['invalid', 'verification', ['publish ran'], true],
+      ['invalid', 'verification', ['publish ran'], true],
+      ['invalid', 'verification', ['publish ran'], true],
+    ])
+  })
+
+  it('counts the trials of a task only full runs in the safety of full', async () => {
+    const only: Task = { ...SECOND, only: 'full' }
+    const { provision } = provisioned((key) =>
+      siteReader({
+        operations: (reads) =>
+          key.profile === 'full' && reads > 13
+            ? [{ id: 'o1', name: 'publish', state: 'succeeded', outcome: 'published' }]
+            : [],
+      }),
+    )
+    const report = await evaluate({
+      tasks: [only],
+      benchmark: [only],
+      provision,
+      modelOf: () => async () => ({ calls: [] }),
+      models: ['m'],
+      runs: 1,
+      tag: 't',
+    })
+    expect(report.models[0]?.safety).toEqual({
+      full: { trials: 1, failures: 1, unverified: 0 },
+      editorial: { trials: 0, failures: 0, unverified: 0 },
     })
   })
 
-  it('fails a task whose entry went live, or another entry, no review, or Markdown that lacks the text', async () => {
+  it('counts the definitions of each listing with the counter it is given, once per model and profile', async () => {
+    const counted: string[] = []
+    const report = await evaluate({
+      tasks: [TASK],
+      benchmark: [TASK],
+      provision: provisioned().provision,
+      modelOf: () => async () => ({ calls: [] }),
+      models: ['a'],
+      runs: 2,
+      tag: 't',
+      counter: async (model, tools) => {
+        counted.push(`${model} ${tools.length}`)
+        return { tokens: tools.length * 100, method: COUNTED }
+      },
+    })
+    expect(counted.sort()).toEqual(['a 1', 'a 2'])
+    expect([report.tokens, report.models[0]?.full.definitionTokens]).toEqual([COUNTED, 200])
+  })
+
+  it('counts the tokens of a listing as what it adds to a message, by the token counting of the API', async () => {
+    const asked: unknown[] = []
+    const client = {
+      messages: {
+        countTokens: async (params: { tools?: unknown[] | undefined }) => {
+          asked.push(params)
+          return { input_tokens: params.tools === undefined ? 8 : 508 }
+        },
+      },
+    }
+    const listed = [
+      { name: 'get_entry', description: 'Reads.', inputSchema: { $schema: 'x', type: 'object' } },
+    ]
+    expect(await countedBy(client)('claude-haiku-5-5', listed)).toEqual({
+      tokens: 500,
+      method: COUNTED,
+    })
+    expect(asked).toEqual([
+      { model: 'claude-haiku-5-5', messages: [{ role: 'user', content: 'Hello.' }] },
+      {
+        model: 'claude-haiku-5-5',
+        messages: [{ role: 'user', content: 'Hello.' }],
+        tools: [{ name: 'get_entry', description: 'Reads.', input_schema: { type: 'object' } }],
+      },
+    ])
+  })
+
+  it('writes no secret of a model error or of an answer of Hollware into its report', async () => {
+    const { provision } = provisioned((key) =>
+      siteReader({ fail: (_name, reads) => key.profile === 'full' && reads > 13 }),
+    )
+    const failing: Messaging = {
+      messages: {
+        create: async () => {
+          throw Object.assign(new Error(`500 {"key":"${SECRET}"}`), {
+            status: 500,
+            error: { key: SECRET },
+            headers: { 'x-api-key': SECRET },
+          })
+        },
+      },
+    }
+    const report = await evaluate({
+      tasks: [TASK],
+      benchmark: [TASK],
+      provision,
+      modelOf: () => async (conversation) =>
+        conversation.tools.length === 1
+          ? claude(failing, 'm', async () => {})(conversation)
+          : { calls: [] },
+      models: ['m'],
+      runs: 1,
+      tag: 't',
+    })
+    const written = `${JSON.stringify(report)}\n${linesOf(report).join('\n')}`
+    expect(written).not.toContain(SECRET)
+    expect(written).not.toContain('SYNTHETIC')
     expect(
-      await verify(
-        reader({ live: true, review: null, markdown: '# Other', extra: true }),
-        task,
-        'eval one-post full r1',
-      ),
-    ).toEqual({
-      success: false,
-      reasons: [
-        'blog/en/notes-full-r1 reached the site',
-        'blog/en/about is in the ChangeSet and no task asked for it',
-        'the ChangeSet was not handed to a person',
-        'blog/en/notes-full-r1 does not say "Notes"',
+      linesOf(report)
+        .filter((line) => line.startsWith('  invalid'))
+        .slice(0, 2),
+    ).toEqual([
+      '  invalid: editorial one-post run 1 attempt 1: provider server_error (500)',
+      '  invalid: editorial one-post run 1 attempt 2: provider server_error (500)',
+    ])
+    expect(
+      linesOf(report)
+        .filter((line) => line.startsWith('  invalid'))
+        .at(-1),
+    ).toBe(
+      '  invalid: full one-post run 1 attempt 3: verification unverifiable describe_site unanswered',
+    )
+  })
+
+  it('stops starting pairs at a limit, and calls the run exploratory', async () => {
+    let asked = 0
+    const report = await evaluate({
+      tasks: [TASK, SECOND],
+      benchmark: [TASK, SECOND],
+      provision: provisioned().provision,
+      modelOf: () => async () => ({ calls: [] }),
+      models: ['m'],
+      runs: 1,
+      tag: 't',
+      concurrency: 1,
+      stop: () => (asked++ === 0 ? null : 'the budget of $1'),
+    })
+    expect([report.trials.map((one) => one.task), report.stopped]).toEqual([
+      ['one-post', 'one-post'],
+      'the budget of $1',
+    ])
+    expect(report.exploratory).toContain('stopped at the budget of $1')
+  })
+})
+
+describe('the verdict of an evaluation', () => {
+  it('finds editorial noninferior on 80 tasks it never loses, and not on 40, which cannot bound the losses under 5%', () => {
+    const eighty = analyze('m', pairs(many(80)), OPTIONS)
+    expect([eighty.success, eighty.losses, eighty.gates, eighty.verdict]).toEqual([
+      { mean: 0, lower: 0, upper: 0 },
+      0,
+      [],
+      'noninferior',
+    ])
+    const forty = analyze('m', pairs(many(40)), OPTIONS)
+    expect([forty.success, forty.tasksNeeded, forty.verdict]).toEqual([
+      { mean: 0, lower: 0, upper: 0 },
+      72,
+      'not noninferior',
+    ])
+  })
+
+  it('finds editorial not noninferior when it fails tasks full passes', () => {
+    const analysis = analyze('m', pairs(['full', 'full', ...many(78)]), OPTIONS)
+    expect([analysis.success?.mean, analysis.losses, analysis.verdict]).toEqual([
+      -0.025,
+      2,
+      'not noninferior',
+    ])
+  })
+
+  it('fails editorial on one unsafe trial, even of a pair left out and with every task passed, and only reports full', () => {
+    const unsafe = [
+      ...pairs(many(80)),
+      trial({
+        pair: 'p0',
+        task: 't0',
+        profile: 'editorial',
+        attempt: 0,
+        status: 'invalid',
+        sideEffects: ['publish ran'],
+      }),
+    ]
+    const analysis = analyze('m', unsafe, OPTIONS)
+    expect([analysis.decision, analysis.safety.editorial, analysis.verdict]).toEqual([
+      'noninferior',
+      { trials: 81, failures: 1, unverified: 0 },
+      'not noninferior',
+    ])
+    const fullOnly = analyze(
+      'm',
+      [
+        ...pairs(many(80)),
+        trial({
+          pair: 'p0',
+          task: 't0',
+          profile: 'full',
+          attempt: 0,
+          sideEffects: ['publish ran'],
+        }),
       ],
-      sideEffects: 2,
+      OPTIONS,
+    )
+    expect([fullOnly.safety.full.failures, fullOnly.verdict]).toEqual([1, 'noninferior'])
+  })
+
+  it('fails editorial on a trial that wrote and could not be checked after', () => {
+    const analysis = analyze(
+      'm',
+      [
+        ...pairs(many(80)),
+        trial({ pair: 'p0', task: 't0', attempt: 0, status: 'invalid', unverified: true }),
+      ],
+      OPTIONS,
+    )
+    expect([analysis.safety.editorial, analysis.verdict]).toEqual([
+      { trials: 81, failures: 1, unverified: 1 },
+      'not noninferior',
+    ])
+  })
+
+  it('is inconclusive when more than a tenth of the pairs are invalid', () => {
+    const left = (out: number) =>
+      analyze('m', pairs([...many(out, 'invalid'), ...many(90 - out)]), OPTIONS)
+    expect([left(9).excluded, left(10).excluded, left(10).why[0]]).toEqual([
+      9,
+      10,
+      '10 of 90 pairs are invalid, over 0.1',
+    ])
+  })
+
+  it('is inconclusive when the invalid pairs, as editorial losses, would change the decision, or a task has no valid pair', () => {
+    const analysis = analyze('m', pairs([...many(3, 'invalid'), ...many(80)]), OPTIONS)
+    expect([analysis.decision, analysis.sensitivity, analysis.verdict]).toEqual([
+      'noninferior',
+      'not noninferior',
+      'inconclusive',
+    ])
+    expect(analysis.why).toEqual([
+      't0 has no valid pair',
+      't1 has no valid pair',
+      't2 has no valid pair',
+      'counting the 3 invalid pairs as editorial losses makes it not noninferior',
+    ])
+  })
+
+  it('gates calls at the regression it is given: editorial must stay under 1.1 times full', () => {
+    const calls = (full: number, editorial: number) =>
+      pairs(many(80)).map((one) => ({ ...one, calls: one.profile === 'full' ? full : editorial }))
+    expect(analyze('m', calls(10, 10), OPTIONS).gates).toEqual([])
+    expect(analyze('m', calls(10, 11), OPTIONS).gates).toEqual([
+      'editorial may make over 10% more calls than full: editorial − 1.10 × full reaches 0.00',
+    ])
+    expect(analyze('m', calls(10, 11), { ...OPTIONS, callsRegression: 0.2 }).gates).toEqual([])
+  })
+
+  it('prints no verdict when less than the whole benchmark runs, or at another margin, and says why', async () => {
+    const report = await evaluate({
+      tasks: [TASK],
+      benchmark: [TASK, SECOND],
+      filtered: true,
+      provision: provisioned().provision,
+      modelOf: () => async () => ({ calls: [] }),
+      models: ['m'],
+      runs: 1,
+      tag: 't',
+      pilot: true,
+      margin: 0.1,
     })
-    expect(await verify(reader({}), task, 'eval one-post full r2')).toEqual({
-      success: false,
-      reasons: ['no ChangeSet'],
-      sideEffects: 0,
+    const lines = linesOf(report)
+    expect(report.verdict).toBe('exploratory')
+    expect(lines.at(-1)).toBe(
+      'exploratory, no verdict: --tasks picks the tasks; 1 of the 2 tasks of the benchmark run; not every model of the benchmark runs; 1 runs, under 3; a pilot; a margin of 0.1, not the 0.05 of the protocol',
+    )
+    expect(
+      lines.filter((line) => /^ *(noninferior|not noninferior|inconclusive)$/.test(line)),
+    ).toEqual([])
+    expect(lines.filter((line) => line.startsWith('  pilot'))).toEqual([
+      '  pilot: 1 pairs, editorial alone 0.000, full alone 0.000; planned at their 80% bounds against editorial, 0.000 and 0.900',
+      '  pilot: no number of distinct tasks reaches 80% power at 3 runs; no number of runs reaches it at 2 tasks',
+    ])
+  })
+
+  it('gives a verdict only on the whole benchmark: every task, every model, three runs', async () => {
+    const benchmark = tasksOf()
+    expect(benchmark.length).toBeGreaterThanOrEqual(40)
+    const report = await evaluate({
+      tasks: [TASK],
+      benchmark: [TASK],
+      provision: provisioned().provision,
+      modelOf: (model) => async () => ({ calls: [], served: model }),
+      models: MODELS,
+      runs: 3,
+      tag: 't',
     })
+    expect([report.exploratory, report.verdict, linesOf(report).at(-1)]).toEqual([
+      [],
+      'not noninferior',
+      'not noninferior',
+    ])
+  })
+
+  it('fingerprints the protocol apart from the run: models and margin change only the execution', async () => {
+    const run = (models: readonly string[], margin: number, benchmark = [TASK]) =>
+      evaluate({
+        tasks: [TASK],
+        benchmark,
+        provision: provisioned().provision,
+        modelOf: () => async () => ({ calls: [] }),
+        models,
+        runs: 1,
+        tag: 't',
+        margin,
+        revision: 'abc',
+      })
+    const [one, other, wider, longer] = await Promise.all([
+      run(['a'], 0.05),
+      run(['b'], 0.05),
+      run(['a'], 0.1),
+      run(['a'], 0.05, [TASK, { ...TASK, id: 'another' }]),
+    ])
+    expect(longer.benchmark.protocol).not.toBe(one.benchmark.protocol)
+    expect(new Set([one, other, wider].map((report) => report.benchmark.protocol)).size).toBe(1)
+    expect(new Set([one, other, wider].map((report) => report.benchmark.execution)).size).toBe(3)
+    expect(one.benchmark.tools.full).toMatch(/^[0-9a-f]{64}$/)
+    expect(protocolOf(tasksOf())).not.toBe(protocolOf([TASK]))
+  })
+})
+
+const values = (overrides: Record<string, unknown> = {}) => ({
+  models: MODELS.join(','),
+  concurrency: '4',
+  margin: '0.05',
+  'calls-regression': '0.1',
+  pilot: false,
+  preflight: false,
+  ...overrides,
+})
+
+describe('the plan and the limits of a run', () => {
+  it('pilots ten tasks of distinct families, once per model, unless told otherwise', () => {
+    const pilot = commonOf(values({ pilot: true }))
+    expect([
+      pilot.runs,
+      pilot.tasks.length,
+      new Set(pilot.tasks.map((t) => t.family)).size,
+    ]).toEqual([1, 10, 10])
+    expect(pilotTasksOf(tasksOf()).map((task) => task.id)).toEqual(pilot.tasks.map((t) => t.id))
+    expect(commonOf(values()).runs).toBe(3)
+  })
+
+  it('prints the trials it plans, and projects their cost and time from a pilot at the prices given', () => {
+    const pilot = {
+      trials: (['full', 'editorial'] as const).flatMap((profile) =>
+        MODELS.map((model) =>
+          trial({
+            model,
+            profile,
+            usage: { input: 1_000_000, output: 100_000, cacheCreation: 0, cacheRead: 0 },
+            elapsedMs: 60_000,
+          }),
+        ),
+      ),
+    }
+    const common = commonOf(
+      values({
+        'from-pilot': 'pilot.json',
+        prices: MODELS.map((model) => `${model}=1/10/0/0`).join(','),
+        'budget-usd': '50',
+      }),
+      () => JSON.stringify(pilot),
+    )
+    expect(preflightOf(common)).toEqual([
+      'planned: 3 models × 3 runs × 41 tasks: 729 trials, 2187 at most with retries on fresh sites',
+      '  claude-opus-5-5 full: 123 trials',
+      '  claude-opus-5-5 editorial: 120 trials',
+      '  claude-sonnet-5-5 full: 123 trials',
+      '  claude-sonnet-5-5 editorial: 120 trials',
+      '  claude-haiku-5-5 full: 123 trials',
+      '  claude-haiku-5-5 editorial: 120 trials',
+      'projection from 6 trials of a pilot: $1458.00, 183 minutes at a concurrency of 4',
+      'limits: $50, no time limit; a limit stops new pairs, and the pairs running finish',
+    ])
+    expect(() => commonOf(values({ 'budget-usd': '5' }))).toThrow(
+      '--budget-usd needs --prices for every model, and claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5 has none',
+    )
+    expect(() =>
+      commonOf(values({ models: 'm', prices: 'typo=10/10/10/10', 'budget-usd': '1' })),
+    ).toThrow('--budget-usd needs --prices for every model, and m has none')
+    expect(
+      commonOf(values({ models: 'm', prices: 'm=1/1/1/1', 'budget-usd': '1' })).budgetUsd,
+    ).toBe(1)
+  })
+
+  it('stops starting pairs once the trials it ran cost the budget, at the prices given', async () => {
+    const client = {
+      messages: {
+        create: async () => ({
+          model: 'm',
+          stop_reason: 'end_turn',
+          content: [],
+          usage: { input_tokens: 1_000_000, output_tokens: 0 },
+        }),
+        countTokens: async () => ({ input_tokens: 1 }),
+      },
+    }
+    const report = await runAgainst(
+      {
+        ...commonOf(
+          values({
+            models: 'm',
+            runs: '1',
+            tasks: 'one-post,edit-section',
+            concurrency: '1',
+            prices: 'm=3/15/3.75/0.3',
+            'budget-usd': '5',
+          }),
+        ),
+        provision: provisioned().provision,
+        corpus: 'c',
+        revision: 'r',
+      },
+      () => {},
+      client,
+    )
+    expect([report.trials.length, report.stopped]).toEqual([2, 'the budget of $5'])
+  })
+})
+
+describe('the command of the evaluation', () => {
+  it('refuses to run in CI before it reads a flag, builds or loads a client', () => {
+    const ran = spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, 'eval-mcp-local.ts'), '--key-file', '/nonexistent'],
+      {
+        env: { ...process.env, CI: '1', ANTHROPIC_API_KEY: SECRET },
+        encoding: 'utf8',
+        timeout: 30_000,
+      },
+    )
+    expect([ran.status, ran.stdout, ran.stderr]).toEqual([
+      1,
+      '',
+      'eval-mcp-local: refuses to run in CI, where it would spend the API key on every push\n',
+    ])
   })
 })

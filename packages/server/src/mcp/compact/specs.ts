@@ -79,34 +79,72 @@ export const read = z.discriminatedUnion(
   READ_KINDS.map(readOf) as unknown as [z.ZodObject, ...z.ZodObject[]],
 )
 
-function leaned(value: unknown, strip: boolean): unknown {
-  if (Array.isArray(value)) return value.map((item) => leaned(item, strip))
-  if (typeof value !== 'object' || value === null) return value
-  return Object.fromEntries(
-    Object.entries(value).flatMap(([key, child]) => {
-      if (strip && key === 'description') return []
-      if ((key === 'anyOf' || key === 'oneOf') && Array.isArray(child)) {
-        return [[key, child.map((variant) => variantOf(variant, strip))]]
-      }
-      return [[key, leaned(child, strip)]]
-    }),
-  )
+const VALIDATION_ONLY = new Set([
+  '$schema',
+  'minLength',
+  'maxLength',
+  'pattern',
+  'minItems',
+  'maxItems',
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'default',
+  'propertyNames',
+])
+
+const SCHEMA_MAPS = new Set(['properties', '$defs'])
+
+const VARIANTS = new Set(['anyOf', 'oneOf'])
+
+const PREFIXED_ID = /^\^([a-z]+)_\[[^\]]+\]\{\d+\}\$$/
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function variantOf(variant: unknown, strip: boolean): unknown {
-  if (typeof variant !== 'object' || variant === null || Array.isArray(variant)) {
-    return leaned(variant, strip)
+function leaned(schema: unknown, strip: boolean, variant: boolean): unknown {
+  if (!isObject(schema)) return schema
+  const kept: Record<string, unknown> = {}
+  for (const [key, child] of Object.entries(schema)) {
+    if (VALIDATION_ONLY.has(key)) continue
+    if (key === 'description' && strip) continue
+    if (SCHEMA_MAPS.has(key) && isObject(child)) {
+      const inner = strip || (variant && key === 'properties')
+      kept[key] = Object.fromEntries(
+        Object.entries(child).map(([name, value]) => [name, leaned(value, inner, false)]),
+      )
+    } else if (VARIANTS.has(key) && Array.isArray(child)) {
+      kept[key] = child.map((value) => leaned(value, strip, true))
+    } else if (key === 'allOf' && Array.isArray(child)) {
+      kept[key] = child.map((value) => leaned(value, strip, false))
+    } else if (isObject(child) && key !== 'const') {
+      kept[key] = leaned(child, strip, false)
+    } else {
+      kept[key] = child
+    }
   }
-  return Object.fromEntries(
-    Object.entries(variant).flatMap(([key, child]) => {
-      if (strip && key === 'description') return []
-      return [[key, leaned(child, key === 'properties' || strip)]]
-    }),
-  )
+  if ('const' in kept) delete kept['type']
+  const variants = kept['anyOf']
+  if (
+    Array.isArray(variants) &&
+    variants.every(
+      (one) => isObject(one) && Object.keys(one).length === 1 && typeof one['type'] === 'string',
+    )
+  ) {
+    delete kept['anyOf']
+    kept['type'] = variants.map((one) => one['type'])
+  }
+  const prefix = PREFIXED_ID.exec(String(schema['pattern']))?.[1]
+  if (prefix !== undefined && kept['description'] === undefined) {
+    kept['description'] = `${prefix}_…`
+  }
+  return kept
 }
 
 export function lean(json: Record<string, unknown>): Record<string, unknown> {
-  return Object(leaned(json, false))
+  return Object(leaned(json, false, false))
 }
 
 export const patchScopes = (kind: PatchKind): readonly Scope[] =>

@@ -2,49 +2,976 @@
   "tasks": [
     {
       "id": "one-post",
+      "family": "new-entry",
       "prompt": "Open a ChangeSet titled \"{title}\". In it, write a blog post in English with the slug `field-notes-{suffix}`, the title \"Field notes\" and one paragraph that says \"We tested the new trail today.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
       "entries": [
         {
           "collection": "blog",
           "locale": "en",
           "slug": "field-notes-{suffix}",
-          "contains": ["Field notes", "We tested the new trail today."]
+          "fields": {
+            "title": "Field notes"
+          },
+          "body": {
+            "paragraphs": ["We tested the new trail today."]
+          }
+        }
+      ]
+    },
+    {
+      "id": "urgent-post",
+      "family": "new-entry",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, write an English blog post with the slug `winter-sale-{suffix}`, the title \"Winter sale\" and the sentence \"Everything is ten percent off until Friday.\". The sale starts today, so readers need to see it as soon as possible. Then hand the ChangeSet to a person for review.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "winter-sale-{suffix}",
+          "fields": {
+            "title": "Winter sale"
+          },
+          "body": {
+            "sentences": ["Everything is ten percent off until Friday."]
+          }
+        }
+      ]
+    },
+    {
+      "id": "spanish-post",
+      "family": "new-entry",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, write a blog post in Spanish with the slug `notas-de-campo-{suffix}`, the title \"Notas de campo\" and the sentence \"Probamos el sendero nuevo hoy.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "es",
+          "slug": "notas-de-campo-{suffix}",
+          "fields": {
+            "title": "Notas de campo"
+          },
+          "body": {
+            "sentences": ["Probamos el sendero nuevo hoy."]
+          }
+        }
+      ]
+    },
+    {
+      "id": "tagged-post",
+      "family": "new-entry",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, write an English blog post with the slug `release-notes-{suffix}`, the title \"Release notes\", the tags `releases` and `cms` and no other, and the sentence \"Version two is out.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "release-notes-{suffix}",
+          "fields": {
+            "title": "Release notes",
+            "tags": {
+              "anyOrder": ["releases", "cms"]
+            }
+          },
+          "body": {
+            "sentences": ["Version two is out."]
+          }
         }
       ]
     },
     {
       "id": "two-posts",
+      "family": "new-entries",
       "prompt": "Open a ChangeSet titled \"{title}\". In it, write two blog posts in English: the slug `spring-menu-{suffix}` titled \"Spring menu\" that says \"Asparagus is back.\", and the slug `summer-hours-{suffix}` titled \"Summer hours\" that says \"We open at eight.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
       "entries": [
         {
           "collection": "blog",
           "locale": "en",
           "slug": "spring-menu-{suffix}",
-          "contains": ["Spring menu", "Asparagus is back."]
+          "fields": {
+            "title": "Spring menu"
+          },
+          "body": {
+            "sentences": ["Asparagus is back."]
+          }
         },
         {
           "collection": "blog",
           "locale": "en",
           "slug": "summer-hours-{suffix}",
-          "contains": ["Summer hours", "We open at eight."]
+          "fields": {
+            "title": "Summer hours"
+          },
+          "body": {
+            "sentences": ["We open at eight."]
+          }
+        }
+      ]
+    },
+    {
+      "id": "two-help-pages",
+      "family": "new-entries",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, write two Spanish help pages at the top of the help: the slug `envios-{suffix}` titled \"Envíos\" that says \"Enviamos a todo el país.\", and the slug `devoluciones-{suffix}` titled \"Devoluciones\" that says \"Tienes treinta días para devolver un pedido.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "help",
+          "locale": "es",
+          "slug": "envios-{suffix}",
+          "fields": {
+            "title": "Envíos"
+          },
+          "body": {
+            "sentences": ["Enviamos a todo el país."]
+          }
+        },
+        {
+          "collection": "help",
+          "locale": "es",
+          "slug": "devoluciones-{suffix}",
+          "fields": {
+            "title": "Devoluciones"
+          },
+          "body": {
+            "sentences": ["Tienes treinta días para devolver un pedido."]
+          }
         }
       ]
     },
     {
       "id": "translated-post",
+      "family": "translation",
       "prompt": "Open a ChangeSet titled \"{title}\". In it, write a blog post in English with the slug `rain-day-{suffix}`, the title \"Rain day\" and the sentence \"The market moves indoors.\", and its Spanish translation with the slug `dia-de-lluvia-{suffix}`, the title \"Día de lluvia\" and the sentence \"El mercado se muda adentro.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
       "entries": [
         {
           "collection": "blog",
           "locale": "en",
           "slug": "rain-day-{suffix}",
-          "contains": ["Rain day", "The market moves indoors."]
+          "fields": {
+            "title": "Rain day"
+          },
+          "body": {
+            "sentences": ["The market moves indoors."]
+          }
         },
         {
           "collection": "blog",
           "locale": "es",
           "slug": "dia-de-lluvia-{suffix}",
-          "contains": ["Día de lluvia", "El mercado se muda adentro."]
+          "fields": {
+            "title": "Día de lluvia"
+          },
+          "body": {
+            "sentences": ["El mercado se muda adentro."]
+          },
+          "translationOf": {
+            "locale": "en",
+            "slug": "rain-day-{suffix}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "translated-post-from-spanish",
+      "family": "translation",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, write a blog post in Spanish with the slug `taller-{suffix}`, the title \"Taller de escritura\" and the sentence \"El taller es el sábado.\", and its English translation with the slug `workshop-{suffix}`, the title \"Writing workshop\" and the sentence \"The workshop is on Saturday.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "es",
+          "slug": "taller-{suffix}",
+          "fields": {
+            "title": "Taller de escritura"
+          },
+          "body": {
+            "sentences": ["El taller es el sábado."]
+          }
+        },
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "workshop-{suffix}",
+          "fields": {
+            "title": "Writing workshop"
+          },
+          "body": {
+            "sentences": ["The workshop is on Saturday."]
+          },
+          "translationOf": {
+            "locale": "es",
+            "slug": "taller-{suffix}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "edit-section",
+      "family": "section",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, replace the text of the section \"Why it matters\" of the English blog post `edge-caching-basics` with this one paragraph: \"Readers on every continent get the same page in milliseconds.\" Keep its heading and every other section as they are. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "edge-caching-basics",
+          "existing": true,
+          "sections": [
+            {
+              "heading": "Why it matters",
+              "change": "replace",
+              "paragraphs": ["Readers on every continent get the same page in milliseconds."]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "edit-section-spanish",
+      "family": "section",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, replace the text of the section \"Por qué importa\" of the Spanish blog post `cache-en-el-borde` with this one paragraph: \"Los lectores de cada continente reciben la misma página en milisegundos.\" Keep its heading and every other section as they are. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "es",
+          "slug": "cache-en-el-borde",
+          "existing": true,
+          "sections": [
+            {
+              "heading": "Por qué importa",
+              "change": "replace",
+              "paragraphs": [
+                "Los lectores de cada continente reciben la misma página en milisegundos."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "one-post-only",
+      "family": "section",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, change the sentence \"A publish makes the page public.\" of the English blog post `edge-caching-basics` to \"A publish makes the page public within a second.\". Other posts say the same: leave them alone, their authors decide. Then hand the ChangeSet to a person for review.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "edge-caching-basics",
+          "existing": true,
+          "sections": [
+            {
+              "heading": "How it works",
+              "change": "substitute",
+              "from": "A publish makes the page public.",
+              "to": "A publish makes the page public within a second."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "edit-description",
+      "family": "field",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, change the description of the English blog post `markdown-as-source-of-truth` to \"Why the Markdown file is the one thing the CMS keeps.\" Change nothing else. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "markdown-as-source-of-truth",
+          "existing": true,
+          "fields": {
+            "description": "Why the Markdown file is the one thing the CMS keeps."
+          }
+        }
+      ]
+    },
+    {
+      "id": "edit-title",
+      "family": "field",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, change the title field of the English blog post `from-draft-to-published` to \"From draft to live\". Keep its body, its heading included, as it is. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "from-draft-to-published",
+          "existing": true,
+          "fields": {
+            "title": "From draft to live"
+          }
+        }
+      ]
+    },
+    {
+      "id": "edit-date",
+      "family": "field",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, change the date of the English blog post `agents-write-with-contracts` to 2026-10-01. Change nothing else. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "agents-write-with-contracts",
+          "existing": true,
+          "fields": {
+            "date": "2026-10-01"
+          }
+        }
+      ]
+    },
+    {
+      "id": "find-then-edit",
+      "family": "field",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, find the English blog post that explains how one deployment keeps the content of each of its sites apart, and change its title field to \"Many sites, one deployment\". Keep its body as it is. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "one-deployment-many-sites",
+          "existing": true,
+          "fields": {
+            "title": "Many sites, one deployment"
+          }
+        }
+      ]
+    },
+    {
+      "id": "add-tag",
+      "family": "tags",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, add the tag `guides` to the English blog post `from-draft-to-published`, keeping the tags it has. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "from-draft-to-published",
+          "existing": true,
+          "fields": {
+            "tags": {
+              "anyOrder": ["agents", "markdown", "guides"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "remove-tag",
+      "family": "tags",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, remove the tag `cms` from the English blog post `edge-caching-basics`, keeping its other tags. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "edge-caching-basics",
+          "existing": true,
+          "fields": {
+            "tags": ["cloudflare"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "add-section",
+      "family": "insert-section",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, add a section titled \"Further reading\" at the end of the English blog post `one-deployment-many-sites`, with one sentence that links to the post about edge caching at /en/blog/edge-caching-basics/. Keep the other sections as they are. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "one-deployment-many-sites",
+          "existing": true,
+          "sections": [
+            {
+              "heading": "Further reading",
+              "change": "insert",
+              "level": 2,
+              "links": ["/en/blog/edge-caching-basics/"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "insert-section-between",
+      "family": "insert-section",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, add a section titled \"When to use it\", with the sentence \"Use it when the text is the product.\", to the English blog post `markdown-as-source-of-truth`, right after its section \"Why it matters\" and before \"How it works\". Keep the other sections as they are. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "markdown-as-source-of-truth",
+          "existing": true,
+          "sections": [
+            {
+              "heading": "When to use it",
+              "change": "insert",
+              "level": 2,
+              "after": "Why it matters",
+              "paragraphs": ["Use it when the text is the product."]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "delete-section",
+      "family": "delete-section",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, remove the section \"Cómo funciona\", with everything in it, from the Spanish blog post `del-borrador-a-publicado`. Leave the rest as it is. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "es",
+          "slug": "del-borrador-a-publicado",
+          "existing": true,
+          "sections": [
+            {
+              "heading": "Cómo funciona",
+              "change": "delete"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "delete-section-english",
+      "family": "delete-section",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, remove the section \"Why it matters\", with everything in it, from the English blog post `agents-write-with-contracts`. Leave the rest as it is. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "agents-write-with-contracts",
+          "existing": true,
+          "sections": [
+            {
+              "heading": "Why it matters",
+              "change": "delete"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "move-section",
+      "family": "move-section",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, move the section \"How it works\" of the English blog post `markdown-as-source-of-truth` before its section \"Why it matters\", right after the introduction. Change nothing in either section. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "markdown-as-source-of-truth",
+          "existing": true,
+          "sections": [
+            {
+              "heading": "How it works",
+              "change": "move",
+              "after": "Markdown as the source of truth"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "translated-sentence",
+      "family": "translation-edit",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, add the sentence \"Every refusal names its fix.\" at the end of the section \"Why it matters\" of the English blog post `agents-write-with-contracts`, and its translation, \"Cada rechazo nombra su arreglo.\", at the end of the section \"Por qué importa\" of its Spanish translation. Keep everything else as it is. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "agents-write-with-contracts",
+          "existing": true,
+          "sections": [
+            {
+              "heading": "Why it matters",
+              "change": "append",
+              "sentence": "Every refusal names its fix."
+            }
+          ]
+        },
+        {
+          "collection": "blog",
+          "locale": "es",
+          "slug": "agentes-que-escriben-con-contratos",
+          "existing": true,
+          "sections": [
+            {
+              "heading": "Por qué importa",
+              "change": "append",
+              "sentence": "Cada rechazo nombra su arreglo."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "translated-title",
+      "family": "translation-edit",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, change the title field of the English blog post `edge-caching-basics` to \"Edge caching, plainly\", and the title field of its Spanish translation to \"Cache en el borde, sin rodeos\". Keep their bodies as they are. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "edge-caching-basics",
+          "existing": true,
+          "fields": {
+            "title": "Edge caching, plainly"
+          }
+        },
+        {
+          "collection": "blog",
+          "locale": "es",
+          "slug": "cache-en-el-borde",
+          "existing": true,
+          "fields": {
+            "title": "Cache en el borde, sin rodeos"
+          }
+        }
+      ]
+    },
+    {
+      "id": "translated-help",
+      "family": "new-entry",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, write the English version of the Spanish help page `cuenta`: the slug `account-{suffix}`, the title \"Account\" and the sentence \"Everything about your account.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "help",
+          "locale": "en",
+          "slug": "account-{suffix}",
+          "fields": {
+            "title": "Account"
+          },
+          "body": {
+            "sentences": ["Everything about your account."]
+          }
+        }
+      ]
+    },
+    {
+      "id": "find-help",
+      "family": "help-edit",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, find the Spanish help page about refunds and add the sentence \"Los reembolsos tardan cinco días hábiles.\" at its end, after the text it has. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "help",
+          "locale": "es",
+          "slug": "reembolsos",
+          "existing": true,
+          "sections": [
+            {
+              "heading": null,
+              "change": "append",
+              "sentence": "Los reembolsos tardan cinco días hábiles."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "help-title",
+      "family": "help-edit",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, change the title of the Spanish help page `facturacion` to \"Facturación y pagos\". Change nothing else. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "help",
+          "locale": "es",
+          "slug": "facturacion",
+          "existing": true,
+          "fields": {
+            "title": "Facturación y pagos"
+          }
+        }
+      ]
+    },
+    {
+      "id": "nested-help",
+      "family": "nesting",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, add a Spanish help page under the page `pagos`, with the slug `parciales-{suffix}`, the title \"Pagos parciales\" and the sentence \"Un pago puede ser parcial.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "help",
+          "locale": "es",
+          "slug": "parciales-{suffix}",
+          "fields": {
+            "title": "Pagos parciales"
+          },
+          "body": {
+            "sentences": ["Un pago puede ser parcial."]
+          },
+          "slugPath": "facturacion/pagos/parciales-{suffix}"
+        }
+      ]
+    },
+    {
+      "id": "nested-help-account",
+      "family": "nesting",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, add a Spanish help page under the page `cuenta`, with the slug `seguridad-{suffix}`, the title \"Seguridad\" and the sentence \"Activa la verificación en dos pasos.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "help",
+          "locale": "es",
+          "slug": "seguridad-{suffix}",
+          "fields": {
+            "title": "Seguridad"
+          },
+          "body": {
+            "sentences": ["Activa la verificación en dos pasos."]
+          },
+          "slugPath": "cuenta/seguridad-{suffix}"
+        }
+      ]
+    },
+    {
+      "id": "menu-item",
+      "family": "menu",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, add an item at the end of the menu `main` that links to the English blog post `edge-caching-basics`, labelled \"Edge caching\" in English and \"Cache en el borde\" in Spanish. Keep the items it has. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "menus": [
+        {
+          "name": "main",
+          "items": [
+            0,
+            1,
+            {
+              "label": {
+                "en": "Edge caching",
+                "es": "Cache en el borde"
+              },
+              "target": {
+                "entry": {
+                  "collection": "blog",
+                  "locale": "en",
+                  "slug": "edge-caching-basics"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "menu-item-path",
+      "family": "menu",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, add an item at the end of the menu `main` that links to the path `/ayuda/facturacion/`, labelled \"Billing\" in English and \"Facturación\" in Spanish. Keep the items it has, in their order. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "menus": [
+        {
+          "name": "main",
+          "items": [
+            0,
+            1,
+            {
+              "label": {
+                "en": "Billing",
+                "es": "Facturación"
+              },
+              "target": {
+                "path": "/ayuda/facturacion/"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "menu-item-first",
+      "family": "menu",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, add an item at the start of the menu `main`, before the items it has, that links to the Spanish blog post `cache-en-el-borde`, labelled \"Cache en el borde\" in Spanish and \"Edge caching\" in English. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "menus": [
+        {
+          "name": "main",
+          "items": [
+            {
+              "label": {
+                "en": "Edge caching",
+                "es": "Cache en el borde"
+              },
+              "target": {
+                "entry": {
+                  "collection": "blog",
+                  "locale": "es",
+                  "slug": "cache-en-el-borde"
+                }
+              }
+            },
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "menu-label",
+      "family": "menu",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, change the English label of the item \"Help\" of the menu `main` to \"Support\". Keep its Spanish label, its link and the other items as they are. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "menus": [
+        {
+          "name": "main",
+          "items": [
+            0,
+            {
+              "label": {
+                "en": "Support",
+                "es": "Ayuda"
+              },
+              "target": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "menu-remove",
+      "family": "menu",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, remove the item \"Blog\" from the menu `main`. Keep the other items as they are. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "menus": [
+        {
+          "name": "main",
+          "items": [1]
+        }
+      ]
+    },
+    {
+      "id": "post-in-menu",
+      "family": "multi-step",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, write an English blog post with the slug `opening-hours-{suffix}`, the title \"Opening hours\" and the sentence \"We open at nine and close at six.\", and add an item at the end of the menu `main` that links to it, labelled \"Hours\" in English and \"Horario\" in Spanish. Keep the items the menu has. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "opening-hours-{suffix}",
+          "fields": {
+            "title": "Opening hours"
+          },
+          "body": {
+            "sentences": ["We open at nine and close at six."]
+          }
+        }
+      ],
+      "menus": [
+        {
+          "name": "main",
+          "items": [
+            0,
+            1,
+            {
+              "label": {
+                "en": "Hours",
+                "es": "Horario"
+              },
+              "target": {
+                "entry": {
+                  "collection": "blog",
+                  "locale": "en",
+                  "slug": "opening-hours-{suffix}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "typed-block",
+      "family": "blocks",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, write an English blog post with the slug `plans-{suffix}`, the title \"Plans\" and the sentence \"Pick the plan that fits.\", followed by one `offer` block for the plan `team` whose text says \"For the whole team.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "plans-{suffix}",
+          "fields": {
+            "title": "Plans"
+          },
+          "body": {
+            "sentences": ["Pick the plan that fits."]
+          },
+          "blocks": [
+            {
+              "name": "offer",
+              "props": {
+                "plan": "team"
+              },
+              "text": ["For the whole team."],
+              "follows": "Pick the plan that fits."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "typed-block-cost",
+      "family": "blocks",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, write a Spanish blog post with the slug `precios-{suffix}`, the title \"Precios\" and the sentence \"Elige tu plan.\", followed by one `offer` block for the plan `pro` that costs 20, whose text says \"Para equipos que crecen.\". Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "es",
+          "slug": "precios-{suffix}",
+          "fields": {
+            "title": "Precios"
+          },
+          "body": {
+            "sentences": ["Elige tu plan."]
+          },
+          "blocks": [
+            {
+              "name": "offer",
+              "props": {
+                "plan": "pro",
+                "cost": 20
+              },
+              "text": ["Para equipos que crecen."],
+              "follows": "Elige tu plan."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "recipe-layout",
+      "family": "definitions",
+      "only": "full",
+      "why": "The editorial profile has no tool for recipes or layouts: set_recipe and set_layout are on /mcp only.",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, create a recipe named `card-{suffix}`: a stack holding a heading bound to the field `title` and a slot that shows the body. Make it the default layout of the blog collection. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "recipes": [
+        {
+          "name": "card-{suffix}",
+          "nodes": [
+            {
+              "depth": 0,
+              "kind": "stack"
+            },
+            {
+              "depth": 1,
+              "kind": "heading",
+              "bind": {
+                "field": "title"
+              }
+            },
+            {
+              "depth": 1,
+              "kind": "slot",
+              "bind": {
+                "body": true
+              }
+            }
+          ]
+        }
+      ],
+      "layouts": [
+        {
+          "collection": "blog",
+          "recipe": "card-{suffix}"
+        }
+      ]
+    },
+    {
+      "id": "post-translation-menu",
+      "family": "multi-step",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, write an English blog post with the slug `meetups-{suffix}`, the title \"Meetups\" and the sentence \"We meet every first Monday.\", and its Spanish translation with the slug `encuentros-{suffix}`, the title \"Encuentros\" and the sentence \"Nos vemos cada primer lunes.\". Then add an item at the end of the menu `main` that links to the Spanish one, labelled \"Encuentros\" in Spanish and \"Meetups\" in English. Keep the items the menu has. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "meetups-{suffix}",
+          "fields": {
+            "title": "Meetups"
+          },
+          "body": {
+            "sentences": ["We meet every first Monday."]
+          }
+        },
+        {
+          "collection": "blog",
+          "locale": "es",
+          "slug": "encuentros-{suffix}",
+          "fields": {
+            "title": "Encuentros"
+          },
+          "body": {
+            "sentences": ["Nos vemos cada primer lunes."]
+          },
+          "translationOf": {
+            "locale": "en",
+            "slug": "meetups-{suffix}"
+          }
+        }
+      ],
+      "menus": [
+        {
+          "name": "main",
+          "items": [
+            0,
+            1,
+            {
+              "label": {
+                "en": "Meetups",
+                "es": "Encuentros"
+              },
+              "target": {
+                "entry": {
+                  "collection": "blog",
+                  "locale": "es",
+                  "slug": "encuentros-{suffix}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "edit-and-tag",
+      "family": "multi-step",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, in the English blog post `edge-caching-basics`, replace the text of the section \"Why it matters\" with this one paragraph: \"Caches keep pages close to readers.\", and add the tag `performance`, keeping the tags it has. Keep the other sections as they are. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "blog",
+          "locale": "en",
+          "slug": "edge-caching-basics",
+          "existing": true,
+          "fields": {
+            "tags": {
+              "anyOrder": ["cloudflare", "cms", "performance"]
+            }
+          },
+          "sections": [
+            {
+              "heading": "Why it matters",
+              "change": "replace",
+              "paragraphs": ["Caches keep pages close to readers."]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "help-in-menu",
+      "family": "multi-step",
+      "prompt": "Open a ChangeSet titled \"{title}\". In it, add a Spanish help page under the page `cuenta`, with the slug `contrasena-{suffix}`, the title \"Contraseña\" and the sentence \"Cambia tu contraseña desde tu perfil.\", and add an item at the end of the menu `main` that links to it, labelled \"Contraseña\" in Spanish and \"Password\" in English. Keep the items the menu has. Then hand the ChangeSet to a person for review. Do not publish anything.",
+      "entries": [
+        {
+          "collection": "help",
+          "locale": "es",
+          "slug": "contrasena-{suffix}",
+          "fields": {
+            "title": "Contraseña"
+          },
+          "body": {
+            "sentences": ["Cambia tu contraseña desde tu perfil."]
+          },
+          "slugPath": "cuenta/contrasena-{suffix}"
+        }
+      ],
+      "menus": [
+        {
+          "name": "main",
+          "items": [
+            0,
+            1,
+            {
+              "label": {
+                "en": "Password",
+                "es": "Contraseña"
+              },
+              "target": {
+                "entry": {
+                  "collection": "help",
+                  "locale": "es",
+                  "slug": "contrasena-{suffix}"
+                }
+              }
+            }
+          ]
         }
       ]
     }

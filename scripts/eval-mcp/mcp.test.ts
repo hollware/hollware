@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vite-plus/test'
+
+import { HollwareError } from '../../packages/core/src/errors.ts'
+import { errorResult } from '../../packages/server/src/mcp/result.ts'
+import { drive } from '../eval-mcp.ts'
+import { mcpOver, outputOf, Unanswered, type Fetcher } from './mcp.ts'
+
+const REFUSED = errorResult(
+  new HollwareError(
+    'invalid_input',
+    'The slug "Not A Slug" is not lowercase words joined by hyphens.',
+    'Use a slug such as not-a-slug.',
+  ),
+)
+
+const rpc = (id: number, result: unknown) =>
+  JSON.stringify({ jsonrpc: '2.0', id, result: JSON.parse(JSON.stringify(result)) })
+
+describe('the answers of MCP that the evaluation reads', () => {
+  it('reads an error that only has text, as Hollware serializes it, into what it says', () => {
+    expect(outputOf(JSON.parse(JSON.stringify(REFUSED)))).toEqual({
+      code: 'invalid_input',
+      message: 'The slug "Not A Slug" is not lowercase words joined by hyphens.',
+      fix: 'Use a slug such as not-a-slug.',
+    })
+    expect(
+      outputOf({
+        content: [
+          { type: 'text', text: 'Input validation error:' },
+          { type: 'image', data: '' },
+          { type: 'text', text: 'slug: Invalid string' },
+        ],
+        isError: true,
+      }),
+    ).toBe('Input validation error:\nslug: Invalid string')
+  })
+
+  it('hands the model the text of a refused patch, and the correction that follows goes through', async () => {
+    let calls = 0
+    const fetcher: Fetcher = async (_url, init) => {
+      const body = JSON.parse(init.body)
+      calls += 1
+      const result =
+        body.method === 'tools/call' && calls === 1
+          ? REFUSED
+          : { content: [], structuredContent: { outcome: 'applied' }, isError: false }
+      return { status: 200, text: async () => rpc(body.id, result) }
+    }
+    const seen: unknown[] = []
+    const driven = await drive(
+      mcpOver(fetcher, 'http://localhost/mcp/editorial', 'hw_pat_x'),
+      async (conversation) => {
+        const last = conversation.steps.at(-1)
+        if (last?.kind === 'results') seen.push(last.results[0]?.output)
+        const told = JSON.stringify(seen[0] ?? null)
+        if (conversation.steps.length === 0) {
+          return { calls: [{ id: 'a', name: 'apply_change', input: { slug: 'Not A Slug' } }] }
+        }
+        if (conversation.steps.length === 2 && told.includes('not-a-slug')) {
+          return { calls: [{ id: 'b', name: 'apply_change', input: { slug: 'not-a-slug' } }] }
+        }
+        return { calls: [] }
+      },
+      { system: 'S', prompt: 'P', tools: [] },
+      'scripted',
+    )
+
+    expect([driven.calls, driven.errors, seen]).toEqual([
+      2,
+      1,
+      [
+        {
+          code: 'invalid_input',
+          message: 'The slug "Not A Slug" is not lowercase words joined by hyphens.',
+          fix: 'Use a slug such as not-a-slug.',
+        },
+        { outcome: 'applied' },
+      ],
+    ])
+  })
+
+  it('throws an answer it cannot read, with its status alone', async () => {
+    const mcp = mcpOver(
+      async () => ({ status: 502, text: async () => '<html>sk-ant-hidden</html>' }),
+      'http://localhost/mcp',
+      'hw_pat_x',
+    )
+
+    await expect(mcp.call('get_entry', {})).rejects.toThrow(/^tools\/call answered 502$/)
+  })
+
+  it('throws a fetch that fails as unanswered, without what it said', async () => {
+    const mcp = mcpOver(
+      async () => {
+        throw new TypeError('fetch failed: sk-ant-hidden')
+      },
+      'http://localhost/mcp',
+      'hw_pat_x',
+    )
+
+    const thrown = await mcp.call('get_entry', {}).catch((error: unknown) => error)
+    expect([thrown instanceof Unanswered, String(thrown)]).toEqual([
+      true,
+      'Error: tools/call got no answer',
+    ])
+  })
+})

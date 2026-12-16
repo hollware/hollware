@@ -81,18 +81,14 @@
       "tools": [
         {
           "input": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
             "properties": {
               "change": {
                 "description": "The ChangeSet (chs_…) that open_change opened: every patch is written in it and nowhere else.",
-                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
               },
               "idempotencyKey": {
                 "description": "Names this batch. A retry with the same key and the same patches runs only what did not go through and answers the rest replayed; other patches under the key answer conflict.",
-                "maxLength": 120,
-                "minLength": 1,
                 "type": "string"
               },
               "patches": {
@@ -104,43 +100,34 @@
                       "description": "Create a draft: create_draft in the ChangeSet.",
                       "properties": {
                         "collection": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "contentVersion": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "kind": {
-                          "const": "create",
-                          "type": "string"
+                          "const": "create"
                         },
                         "locale": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "markdown": {
                           "type": "string"
                         },
                         "parent": {
-                          "maxLength": 200,
-                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
                           "type": "string"
                         },
                         "slug": {
-                          "maxLength": 200,
-                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
                           "type": "string"
                         },
                         "translatedFrom": {
                           "additionalProperties": false,
                           "properties": {
                             "locale": {
-                              "minLength": 1,
                               "type": "string"
                             },
                             "revision": {
-                              "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                              "description": "rev_…",
                               "type": "string"
                             }
                           },
@@ -156,12 +143,11 @@
                       "description": "Update a draft: update_draft in the ChangeSet.",
                       "properties": {
                         "id": {
-                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "ent_…",
                           "type": "string"
                         },
                         "kind": {
-                          "const": "draft",
-                          "type": "string"
+                          "const": "draft"
                         },
                         "markdown": {
                           "type": "string"
@@ -173,11 +159,10 @@
                           "additionalProperties": false,
                           "properties": {
                             "locale": {
-                              "minLength": 1,
                               "type": "string"
                             },
                             "revision": {
-                              "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                              "description": "rev_…",
                               "type": "string"
                             }
                           },
@@ -185,8 +170,6 @@
                           "type": "object"
                         },
                         "version": {
-                          "maximum": 9007199254740991,
-                          "minimum": 1,
                           "type": "integer"
                         }
                       },
@@ -198,19 +181,16 @@
                       "description": "Update a section: update_section in the ChangeSet.",
                       "properties": {
                         "hash": {
-                          "pattern": "^[0-9a-f]{64}$",
                           "type": "string"
                         },
                         "id": {
-                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "ent_…",
                           "type": "string"
                         },
                         "kind": {
-                          "const": "section",
-                          "type": "string"
+                          "const": "section"
                         },
                         "markdown": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "section": {
@@ -225,25 +205,16 @@
                       "description": "Insert a section: insert_section in the ChangeSet.",
                       "properties": {
                         "after": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                          "type": ["string", "null"]
                         },
                         "id": {
-                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "ent_…",
                           "type": "string"
                         },
                         "kind": {
-                          "const": "insert_section",
-                          "type": "string"
+                          "const": "insert_section"
                         },
                         "markdown": {
-                          "minLength": 1,
                           "type": "string"
                         }
                       },
@@ -255,26 +226,17 @@
                       "description": "Move a section: move_section in the ChangeSet.",
                       "properties": {
                         "after": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                          "type": ["string", "null"]
                         },
                         "hash": {
-                          "pattern": "^[0-9a-f]{64}$",
                           "type": "string"
                         },
                         "id": {
-                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "ent_…",
                           "type": "string"
                         },
                         "kind": {
-                          "const": "move_section",
-                          "type": "string"
+                          "const": "move_section"
                         },
                         "section": {
                           "type": "string"
@@ -288,16 +250,14 @@
                       "description": "Delete a section: delete_section in the ChangeSet.",
                       "properties": {
                         "hash": {
-                          "pattern": "^[0-9a-f]{64}$",
                           "type": "string"
                         },
                         "id": {
-                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "ent_…",
                           "type": "string"
                         },
                         "kind": {
-                          "const": "delete_section",
-                          "type": "string"
+                          "const": "delete_section"
                         },
                         "section": {
                           "type": "string"
@@ -315,34 +275,21 @@
                             "additionalProperties": false,
                             "properties": {
                               "hash": {
-                                "anyOf": [
-                                  {
-                                    "pattern": "^[0-9a-f]{64}$",
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
+                                "type": ["string", "null"]
                               },
                               "value": {}
                             },
                             "required": ["hash"],
                             "type": "object"
                           },
-                          "propertyNames": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
                           "type": "object"
                         },
                         "id": {
-                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "ent_…",
                           "type": "string"
                         },
                         "kind": {
-                          "const": "fields",
-                          "type": "string"
+                          "const": "fields"
                         }
                       },
                       "required": ["id", "fields", "kind"],
@@ -353,38 +300,22 @@
                       "description": "Move an entry: move_entry in the ChangeSet.",
                       "properties": {
                         "id": {
-                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "ent_…",
                           "type": "string"
                         },
                         "index": {
-                          "maximum": 9007199254740991,
-                          "minimum": 0,
                           "type": "integer"
                         },
                         "kind": {
-                          "const": "move",
-                          "type": "string"
+                          "const": "move"
                         },
                         "parent": {
-                          "anyOf": [
-                            {
-                              "maxLength": 200,
-                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                          "type": ["string", "null"]
                         },
                         "slug": {
-                          "maxLength": 200,
-                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
                           "type": "string"
                         },
                         "version": {
-                          "maximum": 9007199254740991,
-                          "minimum": 1,
                           "type": "integer"
                         }
                       },
@@ -400,22 +331,14 @@
                             "additionalProperties": false,
                             "properties": {
                               "depth": {
-                                "maximum": 3,
-                                "minimum": 0,
                                 "type": "integer"
                               },
                               "id": {
-                                "pattern": "^mni_[0-9A-HJKMNP-TV-Z]{26}$",
+                                "description": "mni_…",
                                 "type": "string"
                               },
                               "label": {
                                 "additionalProperties": {
-                                  "maxLength": 120,
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "propertyNames": {
-                                  "minLength": 1,
                                   "type": "string"
                                 },
                                 "type": "object"
@@ -428,11 +351,10 @@
                                         "additionalProperties": false,
                                         "properties": {
                                           "contentVersion": {
-                                            "minLength": 1,
                                             "type": "string"
                                           },
                                           "entry": {
-                                            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                                            "description": "ent_…",
                                             "type": "string"
                                           }
                                         },
@@ -464,39 +386,27 @@
                                   {
                                     "type": "null"
                                   }
-                                ],
-                                "default": null
+                                ]
                               }
                             },
                             "required": ["depth"],
                             "type": "object"
                           },
-                          "maxItems": 300,
                           "type": "array"
                         },
                         "kind": {
-                          "const": "menu",
-                          "type": "string"
+                          "const": "menu"
                         },
                         "label": {
                           "additionalProperties": {
-                            "maxLength": 120,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "propertyNames": {
-                            "minLength": 1,
                             "type": "string"
                           },
                           "type": "object"
                         },
                         "name": {
-                          "pattern": "^[a-z][a-z0-9-]{0,62}$",
                           "type": "string"
                         },
                         "revision": {
-                          "maximum": 9007199254740991,
-                          "minimum": 0,
                           "type": "integer"
                         }
                       },
@@ -508,8 +418,7 @@
                       "description": "Rebase a ChangeSet: rebase_changeset in the ChangeSet.",
                       "properties": {
                         "kind": {
-                          "const": "rebase",
-                          "type": "string"
+                          "const": "rebase"
                         }
                       },
                       "required": ["kind"],
@@ -520,29 +429,23 @@
                       "description": "Resolve an entry of a ChangeSet: resolve_item in the ChangeSet.",
                       "properties": {
                         "generation": {
-                          "maximum": 9007199254740991,
-                          "minimum": 0,
                           "type": "integer"
                         },
                         "item": {
-                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "ent_…",
                           "type": "string"
                         },
                         "kind": {
-                          "const": "resolve",
-                          "type": "string"
+                          "const": "resolve"
                         },
                         "resolutions": {
-                          "default": [],
                           "items": {
                             "additionalProperties": false,
                             "properties": {
                               "field": {
-                                "minLength": 1,
                                 "type": "string"
                               },
                               "id": {
-                                "minLength": 1,
                                 "type": "string"
                               },
                               "kind": {
@@ -561,7 +464,6 @@
                             "required": ["kind"],
                             "type": "object"
                           },
-                          "maxItems": 500,
                           "type": "array"
                         }
                       },
@@ -573,20 +475,16 @@
                       "description": "Port a change to other versions: port_change in the ChangeSet.",
                       "properties": {
                         "kind": {
-                          "const": "port",
-                          "type": "string"
+                          "const": "port"
                         },
                         "revision": {
-                          "pattern": "^rev_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "rev_…",
                           "type": "string"
                         },
                         "to": {
                           "items": {
-                            "minLength": 1,
                             "type": "string"
                           },
-                          "maxItems": 20,
-                          "minItems": 1,
                           "type": "array"
                         }
                       },
@@ -595,12 +493,9 @@
                     }
                   ]
                 },
-                "maxItems": 25,
-                "minItems": 1,
                 "type": "array"
               },
               "stopOnError": {
-                "default": true,
                 "description": "Skip the patches after the first that fails.",
                 "type": "boolean"
               }
@@ -819,12 +714,10 @@
         },
         {
           "input": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
             "properties": {
               "change": {
                 "description": "The ChangeSet (chs_…) that open_change opened: every patch is written in it and nowhere else.",
-                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
               }
             },
@@ -949,11 +842,9 @@
         },
         {
           "input": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
             "properties": {
               "acknowledgeWarnings": {
-                "default": [],
                 "description": "The warnings check_change or an earlier answer listed, to hand it on with them.",
                 "items": {
                   "properties": {
@@ -971,13 +862,10 @@
               },
               "change": {
                 "description": "The ChangeSet (chs_…) that open_change opened: every patch is written in it and nowhere else.",
-                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
               },
               "idempotencyKey": {
                 "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
-                "maxLength": 128,
-                "minLength": 1,
                 "type": "string"
               }
             },
@@ -1078,17 +966,14 @@
         },
         {
           "input": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
             "properties": {
               "collection": {
                 "description": "Describe this collection only, instead of every collection of the site.",
-                "minLength": 1,
                 "type": "string"
               },
               "contentVersion": {
                 "description": "A version of the content: its key, or on a read an alias; stable when absent.",
-                "minLength": 1,
                 "type": "string"
               }
             },
@@ -1474,36 +1359,28 @@
         },
         {
           "input": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
             "properties": {
               "change": {
                 "description": "The ChangeSet (chs_…) that open_change opened: every patch is written in it and nowhere else.",
-                "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
               },
               "conflicts": {
-                "default": false,
-                "description": "Also the conflicts of each stale entry of the page: what rebase_changeset would find with what the site publishes now.",
+                "description": "Also what rebase_changeset would find now in each stale entry of the page.",
                 "type": "boolean"
               },
               "cursor": {
-                "description": "The nextCursor of an answer: the next page of the same generation. Once the ChangeSet changed, the answer is conflict: read it again from the first page.",
-                "maxLength": 200,
-                "minLength": 1,
+                "description": "The nextCursor of an answer. Once the ChangeSet changed, the answer is conflict: read from the first page.",
                 "type": "string"
               },
               "definition": {
                 "additionalProperties": false,
-                "description": "Only this block type, recipe or layout, whole: what it becomes and what the site has live, at the generation and hash of the answer that listed it. Once the ChangeSet changed, the answer is conflict: read it again.",
+                "description": "One definition, whole, as listed. Once the ChangeSet changed, the answer is conflict.",
                 "properties": {
                   "generation": {
-                    "maximum": 9007199254740991,
-                    "minimum": 0,
                     "type": "integer"
                   },
                   "hash": {
-                    "pattern": "^[0-9a-f]{64}$",
                     "type": "string"
                   },
                   "kind": {
@@ -1511,8 +1388,6 @@
                     "type": "string"
                   },
                   "name": {
-                    "maxLength": 200,
-                    "minLength": 1,
                     "type": "string"
                   }
                 },
@@ -1521,13 +1396,9 @@
               },
               "item": {
                 "description": "Only this entry, whole: its published and proposed Markdown, the diff and the verdict.",
-                "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
                 "type": "string"
               },
               "limit": {
-                "default": 50,
-                "maximum": 100,
-                "minimum": 1,
                 "type": "integer"
               }
             },
@@ -1558,19 +1429,14 @@
         },
         {
           "input": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
             "properties": {
               "idempotencyKey": {
                 "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
-                "maxLength": 128,
-                "minLength": 1,
                 "type": "string"
               },
               "title": {
                 "description": "What the ChangeSet is for.",
-                "maxLength": 200,
-                "minLength": 1,
                 "type": "string"
               }
             },
@@ -1629,7 +1495,6 @@
         },
         {
           "input": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
             "properties": {
               "reads": {
@@ -1644,15 +1509,13 @@
                           "type": "boolean"
                         },
                         "changeset": {
-                          "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "chs_…",
                           "type": "string"
                         },
                         "collection": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "contentVersion": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "fallback": {
@@ -1660,61 +1523,45 @@
                         },
                         "fields": {
                           "items": {
-                            "minLength": 1,
                             "type": "string"
                           },
-                          "maxItems": 50,
-                          "minItems": 1,
                           "type": "array"
                         },
                         "formats": {
-                          "default": ["markdown"],
                           "items": {
                             "enum": ["markdown", "document", "html"],
                             "type": "string"
                           },
-                          "minItems": 1,
                           "type": "array"
                         },
                         "kind": {
-                          "const": "entry",
-                          "type": "string"
+                          "const": "entry"
                         },
                         "layout": {
-                          "default": false,
                           "type": "boolean"
                         },
                         "locale": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "outline": {
-                          "default": false,
                           "type": "boolean"
                         },
                         "published": {
-                          "default": false,
                           "type": "boolean"
                         },
                         "references": {
-                          "default": false,
                           "type": "boolean"
                         },
                         "related": {
-                          "default": false,
                           "type": "boolean"
                         },
                         "sections": {
                           "items": {
                             "type": "string"
                           },
-                          "maxItems": 50,
-                          "minItems": 1,
                           "type": "array"
                         },
                         "slug": {
-                          "maxLength": 200,
-                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
                           "type": "string"
                         }
                       },
@@ -1727,19 +1574,15 @@
                       "properties": {
                         "changedSince": {
                           "format": "date-time",
-                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
                           "type": "string"
                         },
                         "collection": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "contentVersion": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "cursor": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "fallback": {
@@ -1747,37 +1590,27 @@
                         },
                         "fields": {
                           "items": {
-                            "minLength": 1,
                             "type": "string"
                           },
-                          "maxItems": 50,
-                          "minItems": 1,
                           "type": "array"
                         },
                         "kind": {
-                          "const": "entries",
-                          "type": "string"
+                          "const": "entries"
                         },
                         "limit": {
-                          "default": 20,
-                          "maximum": 100,
-                          "minimum": 1,
                           "type": "integer"
                         },
                         "locale": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "orderBy": {
                           "additionalProperties": false,
                           "properties": {
                             "direction": {
-                              "default": "asc",
                               "enum": ["asc", "desc"],
                               "type": "string"
                             },
                             "field": {
-                              "minLength": 1,
                               "type": "string"
                             }
                           },
@@ -1792,7 +1625,6 @@
                           "type": "string"
                         },
                         "tag": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "trashed": {
@@ -1821,8 +1653,6 @@
                                 "items": {
                                   "type": ["string", "number", "boolean"]
                                 },
-                                "maxItems": 100,
-                                "minItems": 1,
                                 "type": "array"
                               },
                               "lt": {
@@ -1837,10 +1667,6 @@
                             },
                             "type": "object"
                           },
-                          "propertyNames": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
                           "type": "object"
                         }
                       },
@@ -1852,19 +1678,15 @@
                       "description": "Get the translations of an entry: get_translations.",
                       "properties": {
                         "collection": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "contentVersion": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "kind": {
-                          "const": "translations",
-                          "type": "string"
+                          "const": "translations"
                         },
                         "translationGroup": {
-                          "minLength": 1,
                           "type": "string"
                         }
                       },
@@ -1876,21 +1698,19 @@
                       "description": "Compare a translation with its source: compare_translation.",
                       "properties": {
                         "against": {
-                          "default": "published",
                           "enum": ["published", "head"],
                           "type": "string"
                         },
                         "changeset": {
-                          "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "chs_…",
                           "type": "string"
                         },
                         "id": {
-                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "ent_…",
                           "type": "string"
                         },
                         "kind": {
-                          "const": "translation_diff",
-                          "type": "string"
+                          "const": "translation_diff"
                         }
                       },
                       "required": ["id", "kind"],
@@ -1901,23 +1721,19 @@
                       "description": "Get a menu: get_menu.",
                       "properties": {
                         "changeset": {
-                          "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "chs_…",
                           "type": "string"
                         },
                         "contentVersion": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "kind": {
-                          "const": "menu",
-                          "type": "string"
+                          "const": "menu"
                         },
                         "locale": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "name": {
-                          "pattern": "^[a-z][a-z0-9-]{0,62}$",
                           "type": "string"
                         }
                       },
@@ -1929,17 +1745,12 @@
                       "description": "List the images, videos and PDFs of the site: list_assets.",
                       "properties": {
                         "cursor": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "kind": {
-                          "const": "assets",
-                          "type": "string"
+                          "const": "assets"
                         },
                         "limit": {
-                          "default": 20,
-                          "maximum": 100,
-                          "minimum": 1,
                           "type": "integer"
                         }
                       },
@@ -1951,12 +1762,11 @@
                       "description": "Get an image: get_asset.",
                       "properties": {
                         "id": {
-                          "pattern": "^ast_[0-9a-f]{26}$",
+                          "description": "ast_…",
                           "type": "string"
                         },
                         "kind": {
-                          "const": "asset",
-                          "type": "string"
+                          "const": "asset"
                         }
                       },
                       "required": ["id", "kind"],
@@ -1967,25 +1777,19 @@
                       "description": "List where an image is used: list_asset_usages.",
                       "properties": {
                         "cursor": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "id": {
-                          "pattern": "^ast_[0-9a-f]{26}$",
+                          "description": "ast_…",
                           "type": "string"
                         },
                         "kind": {
-                          "const": "asset_usages",
-                          "type": "string"
+                          "const": "asset_usages"
                         },
                         "limit": {
-                          "default": 20,
-                          "maximum": 100,
-                          "minimum": 1,
                           "type": "integer"
                         },
                         "locale": {
-                          "minLength": 1,
                           "type": "string"
                         }
                       },
@@ -1997,33 +1801,25 @@
                       "description": "List the redirects of the site: list_redirects.",
                       "properties": {
                         "changeset": {
-                          "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "chs_…",
                           "type": "string"
                         },
                         "collection": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "contentVersion": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "cursor": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "kind": {
-                          "const": "redirects",
-                          "type": "string"
+                          "const": "redirects"
                         },
                         "limit": {
-                          "default": 100,
-                          "maximum": 500,
-                          "minimum": 1,
                           "type": "integer"
                         },
                         "locale": {
-                          "minLength": 1,
                           "type": "string"
                         }
                       },
@@ -2035,21 +1831,16 @@
                       "description": "List the revisions of an entry: list_revisions.",
                       "properties": {
                         "cursor": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "id": {
-                          "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "ent_…",
                           "type": "string"
                         },
                         "kind": {
-                          "const": "revisions",
-                          "type": "string"
+                          "const": "revisions"
                         },
                         "limit": {
-                          "default": 20,
-                          "maximum": 100,
-                          "minimum": 1,
                           "type": "integer"
                         }
                       },
@@ -2061,21 +1852,15 @@
                       "description": "List the ChangeSets: list_changesets.",
                       "properties": {
                         "cursor": {
-                          "minLength": 1,
                           "type": "string"
                         },
                         "kind": {
-                          "const": "changes",
-                          "type": "string"
+                          "const": "changes"
                         },
                         "limit": {
-                          "default": 50,
-                          "maximum": 100,
-                          "minimum": 1,
                           "type": "integer"
                         },
                         "status": {
-                          "default": "open",
                           "enum": ["open", "abandoned", "activated"],
                           "type": "string"
                         }
@@ -2088,17 +1873,12 @@
                       "description": "List the releases: list_releases.",
                       "properties": {
                         "cursor": {
-                          "pattern": "^\\d+$",
                           "type": "string"
                         },
                         "kind": {
-                          "const": "releases",
-                          "type": "string"
+                          "const": "releases"
                         },
                         "limit": {
-                          "default": 50,
-                          "maximum": 100,
-                          "minimum": 1,
                           "type": "integer"
                         }
                       },
@@ -2110,17 +1890,14 @@
                       "description": "Read an operation: get_operation.",
                       "properties": {
                         "id": {
-                          "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "description": "opn_…",
                           "type": "string"
                         },
                         "key": {
-                          "maxLength": 128,
-                          "minLength": 1,
                           "type": "string"
                         },
                         "kind": {
-                          "const": "operation",
-                          "type": "string"
+                          "const": "operation"
                         }
                       },
                       "required": ["kind"],
@@ -2128,8 +1905,6 @@
                     }
                   ]
                 },
-                "maxItems": 10,
-                "minItems": 1,
                 "type": "array"
               }
             },
@@ -2211,17 +1986,14 @@
         },
         {
           "input": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
             "properties": {
               "collection": {
                 "description": "A collection of the site, as describe_site lists it.",
-                "minLength": 1,
                 "type": "string"
               },
               "contentVersion": {
                 "description": "A version of the content: its key, or on a read an alias; stable when absent.",
-                "minLength": 1,
                 "type": "string"
               },
               "fallback": {
@@ -2231,28 +2003,19 @@
               "fields": {
                 "description": "Answer only these fields of the frontmatter of each entry, to read less; every field when not given. A field an entry has not is left out.",
                 "items": {
-                  "minLength": 1,
                   "type": "string"
                 },
-                "maxItems": 50,
-                "minItems": 1,
                 "type": "array"
               },
               "limit": {
-                "default": 10,
-                "maximum": 50,
-                "minimum": 1,
                 "type": "integer"
               },
               "locale": {
                 "description": "A locale of the site, as describe_site lists it.",
-                "minLength": 1,
                 "type": "string"
               },
               "minScore": {
                 "description": "Leave out what matches by meaning less than this (0 to 1), so a question nothing answers finds nothing. Full text matches are kept.",
-                "maximum": 1,
-                "minimum": 0,
                 "type": "number"
               },
               "mode": {
@@ -2261,14 +2024,11 @@
                 "type": "string"
               },
               "passages": {
-                "default": false,
                 "description": "Also answer, for each result, the passage that matched: the whole section of the entry, with its heading, and the URL of the entry. What a model reads to answer with the content and cite it (retrieval-augmented generation).",
                 "type": "boolean"
               },
               "query": {
                 "description": "The words to find, or a question; punctuation is ignored by full text.",
-                "maxLength": 200,
-                "minLength": 1,
                 "type": "string"
               }
             },
@@ -2496,37 +2256,26 @@
         },
         {
           "input": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
             "properties": {
               "alt": {
                 "description": "What the image shows, for whoever cannot see it, or what the video or the PDF holds: required.",
-                "maxLength": 500,
-                "minLength": 1,
                 "type": "string"
               },
               "data": {
                 "description": "The file, in base64: at most about 3 MB over MCP, whose request carries 4 MiB at most. A larger file goes up as the description of the tool says. Send data or url, not both.",
-                "maxLength": 13981016,
-                "minLength": 1,
                 "type": "string"
               },
               "filename": {
                 "description": "Its name, such as continuum.png.",
-                "maxLength": 200,
-                "minLength": 1,
                 "type": "string"
               },
               "idempotencyKey": {
                 "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
-                "maxLength": 128,
-                "minLength": 1,
                 "type": "string"
               },
               "url": {
                 "description": "A public https URL of the file, which Hollware downloads. Send data or url, not both.",
-                "maxLength": 2048,
-                "minLength": 1,
                 "type": "string"
               }
             },
@@ -9581,18 +9330,18 @@
         "properties": {
           "conflicts": {
             "default": false,
-            "description": "Also the conflicts of each stale entry of the page: what rebase_changeset would find with what the site publishes now.",
+            "description": "Also what rebase_changeset would find now in each stale entry of the page.",
             "type": "boolean"
           },
           "cursor": {
-            "description": "The nextCursor of an answer: the next page of the same generation. Once the ChangeSet changed, the answer is conflict: read it again from the first page.",
+            "description": "The nextCursor of an answer. Once the ChangeSet changed, the answer is conflict: read from the first page.",
             "maxLength": 200,
             "minLength": 1,
             "type": "string"
           },
           "definition": {
             "additionalProperties": false,
-            "description": "Only this block type, recipe or layout, whole: what it becomes and what the site has live, at the generation and hash of the answer that listed it. Once the ChangeSet changed, the answer is conflict: read it again.",
+            "description": "One definition, whole, as listed. Once the ChangeSet changed, the answer is conflict.",
             "properties": {
               "generation": {
                 "maximum": 9007199254740991,

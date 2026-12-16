@@ -45,3 +45,5 @@ playwright-report
 packages/create-hollware/template/
 
 scripts/*.d.ts
+/eval-mcp-compat.json
+/eval-mcp-compat.md

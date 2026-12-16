@@ -151,7 +151,7 @@ export async function entryNamed(
   return { id, version }
 }
 
-async function publishCorpus(agent: Agent): Promise<void> {
+export async function publishCorpus(agent: Agent): Promise<void> {
   const drafts: { id: string; version: number }[] = []
   for (const locale of ['en', 'es'] as const) {
     for (const slug of BLOG[locale]) {

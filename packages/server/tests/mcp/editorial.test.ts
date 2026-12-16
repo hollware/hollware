@@ -1,9 +1,12 @@
+import { Validator } from '@cfworker/json-schema'
 import { getChangeset, type Scope } from '@hollware/core'
 import { describe, expect, it } from 'vite-plus/test'
+import * as z from 'zod'
 
 import type { Principal } from '../../src/auth/types.ts'
 import { editorialTools } from '../../src/mcp/compact/server.ts'
 import { lean } from '../../src/mcp/compact/specs.ts'
+import { COMPACT_TOOLS } from '../../src/mcp/compact/tools.ts'
 import type { McpCall } from '../../src/mcp/index.ts'
 import { createToolTable, listedTool } from '../../src/mcp/tools.ts'
 import type {
@@ -34,6 +37,12 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
     : undefined
 }
 
+function field(value: unknown, ...path: string[]): unknown {
+  let current = value
+  for (const key of path) current = recordOf(current)?.[key]
+  return current
+}
+
 const TOOLS = [
   'apply_change',
   'check_change',
@@ -45,6 +54,18 @@ const TOOLS = [
   'search',
   'upload_asset',
 ]
+
+const CEILINGS: Record<string, number> = {
+  apply_change: 6_600,
+  check_change: 600,
+  commit_change: 1_000,
+  describe_site: 700,
+  get_change: 1_300,
+  open_change: 550,
+  read_site: 5_600,
+  search: 2_200,
+  upload_asset: 2_200,
+}
 
 interface Row extends StoredOperation {
   retired: boolean
@@ -206,13 +227,29 @@ describe('the tools of the editorial profile', () => {
     )
   })
 
-  it('weigh under 64 KiB, under a seventh of every operation', () => {
+  it('weigh, as a model is given them, under 20,000 bytes, each under its ceiling, and under an eighth of every operation', () => {
+    const definition = (tool: { name: string; description?: string; inputSchema: unknown }) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+    })
     const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
-    const compact = bytes(editorialTools())
-    const full = bytes(createToolTable().map(listedTool))
+    const compact = editorialTools().map(definition)
+    const full = bytes(createToolTable().map(listedTool).map(definition))
 
-    expect(compact).toBeLessThan(65_536)
-    expect(compact / full).toBeLessThan(0.15)
+    const whole = bytes(editorialTools())
+
+    expect(whole).toBeLessThan(65_536)
+    expect(whole / bytes(createToolTable().map(listedTool))).toBeLessThan(0.15)
+    expect(bytes(compact)).toBeLessThan(20_000)
+    expect(bytes(compact) / full).toBeLessThan(0.125)
+    expect(
+      Object.fromEntries(
+        compact.flatMap((tool) =>
+          bytes(tool) > (CEILINGS[tool.name] ?? 0) ? [[tool.name, bytes(tool)]] : [],
+        ),
+      ),
+    ).toEqual({})
   })
 
   it('are listed whole to an app whatever its scopes, for any client to keep, and to a token for itself', async () => {
@@ -732,6 +769,7 @@ describe('the input an editorial tool lists', () => {
                 description: 'Update fields: update_fields in the ChangeSet.',
                 properties: {
                   id: { description: 'The id of an entry.', type: 'string' },
+                  description: { description: 'A field named description.', type: 'string' },
                   fields: {
                     additionalProperties: { description: 'One field.', type: 'object' },
                   },
@@ -755,6 +793,7 @@ describe('the input an editorial tool lists', () => {
                 description: 'Update fields: update_fields in the ChangeSet.',
                 properties: {
                   id: { type: 'string' },
+                  description: { type: 'string' },
                   fields: { additionalProperties: { type: 'object' } },
                 },
               },
@@ -766,11 +805,143 @@ describe('the input an editorial tool lists', () => {
     })
   })
 
+  it('drops what only validates, keeps the names of fields, what says a shape and a strict object, and names the prefix of an id it drops', () => {
+    const listed = lean({
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      additionalProperties: false,
+      propertyNames: { pattern: '^[a-z]+$' },
+      properties: {
+        pattern: { type: 'string', minLength: 1, maxLength: 120, pattern: '^[a-z]+$' },
+        default: { type: 'boolean', default: true },
+        entry: { type: 'string', pattern: '^ent_[0-9A-HJKMNP-TV-Z]{26}$' },
+        change: {
+          type: 'string',
+          pattern: '^chs_[0-9A-HJKMNP-TV-Z]{26}$',
+          description: 'The ChangeSet.',
+        },
+        at: { type: 'string', format: 'date-time', pattern: '^\\d{4}-.*$' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, exclusiveMaximum: 101 },
+        tags: { type: 'array', minItems: 1, maxItems: 25, items: { const: { default: 1 } } },
+        frontmatter: { type: 'object', additionalProperties: { type: 'string', maxLength: 9 } },
+        both: { allOf: [{ type: 'string', minLength: 1 }] },
+        tree: { $ref: '#/$defs/pattern' },
+        kind: { type: 'string', const: 'menu' },
+        after: { anyOf: [{ type: 'string', minLength: 1 }, { type: 'null' }] },
+        link: { anyOf: [{ type: 'object', additionalProperties: false }, { type: 'null' }] },
+      },
+      $defs: { pattern: { type: 'string', maxLength: 3 } },
+      required: ['pattern'],
+    })
+
+    expect(listed).toEqual({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        pattern: { type: 'string' },
+        default: { type: 'boolean' },
+        entry: { type: 'string', description: 'ent_…' },
+        change: { type: 'string', description: 'The ChangeSet.' },
+        at: { type: 'string', format: 'date-time' },
+        limit: { type: 'integer' },
+        tags: { type: 'array', items: { const: { default: 1 } } },
+        frontmatter: { type: 'object', additionalProperties: { type: 'string' } },
+        both: { allOf: [{ type: 'string' }] },
+        tree: { $ref: '#/$defs/pattern' },
+        kind: { const: 'menu' },
+        after: { type: ['string', 'null'] },
+        link: { anyOf: [{ type: 'object', additionalProperties: false }, { type: 'null' }] },
+      },
+      $defs: { pattern: { type: 'string' } },
+      required: ['pattern'],
+    })
+  })
+
+  it('keeps every strict object of an input strict, so what the listing accepts there validation accepts', () => {
+    const strict = (schema: unknown, at = ''): string[] => {
+      if (typeof schema !== 'object' || schema === null) return []
+      return [
+        ...(!Array.isArray(schema) && field(schema, 'additionalProperties') === false ? [at] : []),
+        ...Object.entries(schema).flatMap(([key, child]) => strict(child, `${at}/${key}`)),
+      ]
+    }
+    const listings = new Map(editorialTools().map((tool) => [tool.name, tool.inputSchema]))
+    const inputs = COMPACT_TOOLS.map(
+      (tool) => [tool.name, z.toJSONSchema(tool.input, { io: 'input' })] as const,
+    )
+
+    expect(inputs.map(([name]) => [name, strict(listings.get(name))])).toEqual(
+      inputs.map(([name, input]) => [name, strict(input)]),
+    )
+    expect(inputs.flatMap(([, input]) => strict(input)).length).toBeGreaterThan(40)
+  })
+
+  it('refuses in its listing the link a menu reads back with its collection, as the server refuses it', () => {
+    const apply = COMPACT_TOOLS.find((tool) => tool.name === 'apply_change')
+    const listing = new Validator(
+      Object(editorialTools().find((tool) => tool.name === 'apply_change')?.inputSchema),
+      '2020-12',
+      false,
+    )
+    const input = (link: Record<string, string>) => ({
+      change: 'chs_01HZZZZZZZZZZZZZZZZZZZZZZZ',
+      idempotencyKey: 'key',
+      patches: [
+        {
+          kind: 'menu',
+          name: 'main',
+          revision: 1,
+          items: [{ depth: 0, label: { en: 'A' }, link }],
+        },
+      ],
+    })
+    const read = input({ entry: 'ent_01HZZZZZZZZZZZZZZZZZZZZZZZ', collection: 'blog' })
+    const written = input({ entry: 'ent_01HZZZZZZZZZZZZZZZZZZZZZZZ' })
+
+    expect([
+      listing.validate(read).valid,
+      apply?.input.safeParse(read).success,
+      listing.validate(written).valid,
+      apply?.input.safeParse(written).success,
+    ]).toEqual([false, false, true, true])
+  })
+
+  it('names the prefix of every id the listing drops the pattern of, the hexadecimal ids of assets too', () => {
+    const read = editorialTools().find((tool) => tool.name === 'read_site')
+    const kinds = field(read?.inputSchema, 'properties', 'reads', 'items', 'oneOf')
+    const asset = (Array.isArray(kinds) ? kinds : []).find(
+      (kind) => field(kind, 'properties', 'kind', 'const') === 'asset',
+    )
+
+    expect(field(asset, 'properties', 'id')).toEqual({ type: 'string', description: 'ast_…' })
+  })
+
   it('lists apply_change without the descriptions of the fields of its patches', () => {
     const apply = editorialTools().find((tool) => tool.name === 'apply_change')
     const text = JSON.stringify(apply?.inputSchema)
 
     expect(text).toContain('Update fields: update_fields in the ChangeSet.')
     expect(text).not.toContain('The id of an entry (ent_…), as the other operations return it.')
+  })
+
+  it.each([
+    ['an idempotencyKey over 120 characters', { idempotencyKey: 'k'.repeat(121) }],
+    ['26 patches', { patches: Array.from({ length: 26 }, (_, index) => draft(`p-${index}`)) }],
+    ['no patch', { patches: [] }],
+    ['a change that is no ChangeSet id', { change: 'chs_lowercase' }],
+    ['a slug the pattern refuses', { patches: [draft('Not A Slug')] }],
+    ['a field no patch has', { patches: [{ ...draft('extra'), extra: true }] }],
+  ])('refuses %s, a limit it no longer lists, and runs nothing', async (_name, broken) => {
+    const { endpoint, seen } = endpointWith()
+
+    const answer = await call(endpoint, editorial(tokenPrincipal()), 'apply_change', {
+      change: CHANGE,
+      idempotencyKey: 'limits',
+      patches: [draft('within')],
+      ...broken,
+    })
+
+    expect([answer.isError, answer.output, seen]).toEqual([true, undefined, []])
+    expect(JSON.stringify(answer.text)).toContain('Input validation error')
   })
 })

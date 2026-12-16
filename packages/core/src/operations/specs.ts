@@ -2094,14 +2094,12 @@ export const getChangeset = defineOperation({
       .max(200)
       .optional()
       .describe(
-        'The nextCursor of an answer: the next page of the same generation. Once the ChangeSet changed, the answer is conflict: read it again from the first page.',
+        'The nextCursor of an answer. Once the ChangeSet changed, the answer is conflict: read from the first page.',
       ),
     conflicts: z
       .boolean()
       .default(false)
-      .describe(
-        'Also the conflicts of each stale entry of the page: what rebase_changeset would find with what the site publishes now.',
-      ),
+      .describe('Also what rebase_changeset would find now in each stale entry of the page.'),
     definition: z
       .strictObject({
         kind: definitionKind,
@@ -2111,7 +2109,7 @@ export const getChangeset = defineOperation({
       })
       .optional()
       .describe(
-        'Only this block type, recipe or layout, whole: what it becomes and what the site has live, at the generation and hash of the answer that listed it. Once the ChangeSet changed, the answer is conflict: read it again.',
+        'One definition, whole, as listed. Once the ChangeSet changed, the answer is conflict.',
       ),
   }),
   output: z.object({
