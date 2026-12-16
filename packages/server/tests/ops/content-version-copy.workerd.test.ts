@@ -24,6 +24,7 @@ import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { siteDb } from '../../src/site/content.ts'
+import { SITE_MIGRATIONS } from '../../src/site/migrations.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
 import { createStructureStore } from '../../src/structure/store.ts'
@@ -762,79 +763,49 @@ it('answers the version it readied, though the structure moved on before it clos
   ]).toEqual([[{ version: 4 }], { outcome: 'updated', version: 4 }])
 })
 
-const fromRelease21 = (world: World) =>
-  world.rows(
+it('ends, as the site moves past 2.1, a copy that was running, and the version it prepared can be deleted and copied again', async () => {
+  const world = await setUp()
+  await library(world)
+  const answer = await copy(world, 'published')
+  await world.step()
+  await world.rows(
     `UPDATE jobs SET mirror_version = NULL, mirror_change = NULL, mirror_at = NULL,
       mirror_before = NULL, mirror_after = NULL, mirror_next_at = NULL`,
   )
+  await runInDurableObject(world.stub, (_: SiteStore, state) => {
+    for (const statement of SITE_MIGRATIONS[36] ?? []) {
+      if (statement.startsWith('UPDATE')) state.storage.sql.exec(statement)
+    }
+  })
 
-it('fails, touching nothing, when it was taken over from 2.1 with its version deleted', async () => {
-  const world = await setUp()
-  await library(world)
-  const answer = await copy(world, 'published')
-  await fromRelease21(world)
-  await world.rows(
-    `UPDATE sites SET version = version + 1,
-      definition = json_set(definition, '$.contentVersions.docs.versions."docs@2".state', 'deleted')`,
+  const ended = await world.rows('SELECT state FROM jobs')
+  const receipt = await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())
+  const preparing = await stateOf(world)
+  const deleted = await handlers.delete_content_version(
+    { collection: 'docs', contentVersion: '2.x', redirectTo: '1.x' },
+    world.context(),
   )
-  const [before] = await world.rows('SELECT version FROM sites')
-
+  const again = await copy(world, 'published', '3.x')
   await untilDone(world)
 
-  expect([
-    await world.rows('SELECT version FROM sites'),
-    await stateOf(world),
-    await world.rows("SELECT count(*) AS entries FROM entries WHERE collection = 'docs@2'"),
-    await world.rows('SELECT state, failure FROM jobs'),
-    (await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())).operation
-      ?.answer,
-  ]).toEqual([
-    [before],
-    'deleted',
-    [{ entries: 0 }],
-    [
-      {
-        state: 'failed',
-        failure: 'The version the copy was filling is no longer preparing.',
-      },
-    ],
+  expect([ended, receipt.operation?.state, receipt.operation?.answer, preparing]).toEqual([
+    [{ state: 'failed' }],
+    'failed',
     {
       code: 'conflict',
       message:
-        'The version the copy was filling is no longer preparing, as a release before 2.2 let another change take it: the copy changed nothing more.',
-      fix: 'Read the versions with describe_site, and create the version again with create_content_version.',
+        'The copy was running when the site moved past 2.1, which does not take it over: it ended, and the version it was preparing stays as it was.',
+      fix: 'Delete the version with delete_content_version, then copy it again with create_content_version.',
     },
+    'preparing',
   ])
-})
-
-it('ends as it ended when it was readied under 2.1 and another change took the next version', async () => {
-  const world = await setUp()
-  await library(world)
-  const answer = await copy(world, 'published')
-  for (let steps = 0; steps < 10; steps += 1) {
-    const [job] = await world.rows('SELECT cursor FROM jobs')
-    if (job?.['cursor'] === 'ready') break
-    await world.step()
-  }
-  await fromRelease21(world)
-  await world.registry.refresh(env.DB, { force: true })
-  const edited = await handlers.update_content_version(
-    { collection: 'docs', contentVersion: '1.x', label: { en: 'One' } },
-    world.context(),
-  )
-
-  let at = NOW
-  for (let steps = 0; steps < 12; steps += 1) {
-    await world.step(at)
-    at = new Date(at.getTime() + 300_000)
-  }
-
   expect([
-    edited.outcome,
-    await world.rows('SELECT state FROM jobs'),
-    (await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())).operation
+    deleted.outcome,
+    (await handlers.get_operation({ id: String(again.receipt?.id) }, world.context())).operation
       ?.state,
-  ]).toEqual(['updated', [{ state: 'done' }], 'succeeded'])
+    (await handlers.get_structure({}, world.context())).definition.contentVersions['docs']
+      ?.versions['docs@3']?.state,
+  ]).toEqual(['updated', 'succeeded', 'ready'])
 })
 
 it('records each structure write at the version it committed, though their mirrors resume out of order', async () => {

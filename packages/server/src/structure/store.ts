@@ -46,7 +46,6 @@ export interface Change {
   readonly at: string
   readonly before: string | null
   readonly after: string | null
-  readonly taken?: 'kept'
 }
 
 function recordChange(
@@ -117,7 +116,7 @@ export async function mirror(
       .bind(site, committed.definition, committed.version, committed.deletedAt, at),
     recordChange(db, site, actor, committed.version, change),
   ])
-  if (change.taken !== 'kept') await heldChange(db, site, committed.version, change)
+  await heldChange(db, site, committed.version, change)
 }
 
 export function createStructureStore(
