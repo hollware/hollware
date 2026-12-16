@@ -20,4 +20,8 @@ The editorial profile of MCP: nine tools at `/mcp/editorial`, its own OAuth reso
 - No `unpublish` patch and no preview: the profile takes nothing off the site, and a preview
   makes a credential. `commit_change` asks a person and never activates.
 - A tool lists its input with `lean` (`specs.ts`): the fields inside a patch or a read kind lose
-  their descriptions, which `/mcp` keeps, so the definitions stay small (`vp run eval:mcp`).
+  their descriptions, which `/mcp` keeps, and every schema loses what only validates (lengths,
+  patterns, bounds, defaults); an id keeps its prefix (`ent_…`). A strict object keeps
+  `additionalProperties: false`, so the listing never accepts a field the server refuses.
+  Zod still checks every call against the whole schema. The definitions stay small
+  (`packages/server/tests/mcp/editorial.test.ts` holds their ceilings, `vp run eval:mcp` their effect).

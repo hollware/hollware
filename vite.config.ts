@@ -97,7 +97,8 @@ export default defineConfig({
         cache: false,
       },
       'eval:search': { command: 'node scripts/eval-search.ts', cache: false },
-      'eval:mcp': { command: 'node scripts/eval-mcp.ts', cache: false },
+      'eval:mcp': { command: 'node scripts/eval-mcp-local.ts', cache: false },
+      'eval:mcp:compat': { command: 'node scripts/eval-mcp-compat.ts', cache: false },
       review: { command: 'node scripts/review.ts', cache: false },
       'test:conformance': {
         command: [

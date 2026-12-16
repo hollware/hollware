@@ -414,7 +414,7 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
     name: 'apply_change',
     title: 'Apply changes to a ChangeSet',
     description:
-      'Writes up to 25 patches in one ChangeSet, in order: create, draft, section, insert_section, move_section, delete_section, fields, move, menu, rebase, resolve and port, each with the input of its operation but the ChangeSet, which change names. Each patch is checked with the scopes, grant and contracts of its operation, and answers its outcome, its receipt, the entry and how many errors and warnings its contracts find. A retry with the same idempotencyKey and patches runs only those that did not go through. Nothing reaches the site until a person puts the ChangeSet live.',
+      'Writes up to 25 patches in one ChangeSet, in order, each a kind and the input of the operation the kind names but the ChangeSet, which change names. Each patch is checked with the scopes, grant and contracts of its operation, and answers its outcome, its receipt, the entry and how many errors and warnings its contracts find. A retry with the same idempotencyKey and patches runs only those that did not go through. Nothing reaches the site until a person puts the ChangeSet live.',
     input: applyInput,
     output: applyOutput,
     annotations: { ...EFFECT_ANNOTATIONS.edit, idempotentHint: true },
@@ -475,7 +475,7 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
     name: 'read_site',
     title: 'Read the site',
     description:
-      'Runs up to 10 reads, each a kind and the input of its operation: entry (get_entry), entries (list_entries), translations, translation_diff, menu, assets, asset, asset_usages, redirects, revisions, changes (list_changesets), releases and operation. Each answers its outcome and its result.',
+      'Runs up to 10 reads, each a kind and the input of the operation the kind names. Each answers its outcome and its result.',
     input: readInput,
     output: readOutput,
     annotations: READ_ONLY,

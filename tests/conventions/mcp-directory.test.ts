@@ -33,7 +33,6 @@ const REFERENCES: Readonly<Record<string, readonly string[]>> = {
   '/mcp/editorial instructions': ['set_block_type', 'migrate_blocks'],
   '/mcp/editorial description:commit_change': ['request_review'],
   '/mcp/editorial description:get_change': ['get_changeset'],
-  '/mcp/editorial description:read_site': ['get_entry', 'list_entries', 'list_changesets'],
 }
 
 const RANK: readonly ToolEffect[] = ['read', 'edit', 'write', 'destructive']

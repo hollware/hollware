@@ -27,7 +27,7 @@ a claim, the claim belongs in a test.
 | `vp run e2e:install`          | `create-hollware` from this checkout, then MCP, publish and a read token                   |
 | `vp run e2e:upgrade`          | A project of 0.3.0 (`-- --from <version>`) from npm, moved in 1.15.0, then migrated here   |
 | `vp run e2e:integrations`     | The Nuxt, Astro and React Router examples over the built playground, previews too          |
-| `vp run eval:search`          | Search on a deployment (`-- --hollware <url>`); `vp run eval:mcp`: the two MCP profiles    |
+| `vp run eval:search`          | Search (`-- --hollware <url>`); MCP: `eval:mcp`, `eval:mcp:compat`                         |
 | `node scripts/api.ts --write` | Writes the public API, `api/`; `api-check.ts --against <ref>`: breaks                      |
 
 The mutation probe, `node scripts/break-line.ts --file <f> --find <s> --replace <s> -- <cmd>`,
