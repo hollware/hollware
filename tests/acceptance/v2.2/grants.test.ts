@@ -178,6 +178,15 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
       markdown: post('Hidden'),
       changeset: unrelated,
     })
+    const helping = await owned.call('create_changeset', { title: `Help of a person ${id}` })
+    const theirs = String(field(helping.output, 'changeset', 'id'))
+    await owned.call('create_draft', {
+      collection: 'help',
+      locale: 'en',
+      slug: `theirs-${id}`,
+      markdown: post('Theirs'),
+      changeset: theirs,
+    })
     const drafted = await owned.call('create_draft', {
       collection: 'blog',
       locale: 'en',
@@ -230,6 +239,7 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
           outcome(await agent.call('list_entries', { collection: 'blog' })),
           outcome(await agent.call('list_revisions', { id: draft })),
           outcome(await agent.call('get_changeset', { id: unrelated })),
+          outcome(await agent.call('get_changeset', { id: theirs })),
           outcome(await agent.call('get_changeset', { id: own })),
           outcome(await agent.call('list_assets', {})),
           outcome(await agent.call('preview_entry', { id: draft, idempotencyKey: `see-${id}` })),
@@ -261,6 +271,7 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
         'insufficient_scope',
         'insufficient_scope',
         'insufficient_scope',
+        'insufficient_scope',
         'ok',
         'insufficient_scope',
         'insufficient_scope',
@@ -272,7 +283,7 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
       ops: [403, 403, 403],
     })
     expect(unbounded).toEqual({
-      mcp: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'],
+      mcp: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'],
       changesets: [true, true],
       grants: true,
       found: 1,
