@@ -11,7 +11,7 @@ import type { HeldDefinition } from '../ports.ts'
 import { refusalVerdict } from './answers.ts'
 import { brokenBlocks } from './block-types.ts'
 
-export async function unknownLayoutsOf(
+export async function brokenLayoutsOf(
   context: OperationContext,
   changeset: string,
   held: HeldDefinition,
@@ -19,7 +19,7 @@ export async function unknownLayoutsOf(
   if (!held.changes.some(({ path: [root] }) => root === 'recipes' || root === 'layouts')) {
     return null
   }
-  const found = await (await import('./recipes.ts')).unknownLayouts(context, changeset, held)
+  const found = await (await import('./recipes.ts')).brokenLayouts(context, changeset, held)
   if (found === null) return null
   return { failedEntry: found.failedEntry, verdict: refusalVerdict('publish', [found.violation]) }
 }
@@ -69,7 +69,7 @@ export async function requestChangesetReview(context: OperationContext, id: stri
   }
   const menuLinks = await brokenMenuLinks(context, id, generation.definition)
   if (menuLinks.length > 0) return { outcome: 'blocked' as const, menuLinks }
-  const layout = await unknownLayoutsOf(context, id, generation.definition)
+  const layout = await brokenLayoutsOf(context, id, generation.definition)
   if (layout !== null) return { outcome: 'blocked' as const, ...layout }
   const blocks = await brokenBlocksOf(context, id, generation.definition)
   if (blocks !== null) return { outcome: 'blocked' as const, ...blocks }

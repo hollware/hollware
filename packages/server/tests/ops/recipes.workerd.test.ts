@@ -6,7 +6,7 @@ import { cross } from '../../src/boundary.ts'
 import { handlers } from '../../src/ops/index.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { setUp } from './definition-world.ts'
-import { LANDING, PAGES, type RecipeNodes } from './recipe-world.ts'
+import { LANDING, PAGES, type RecipeNodes, VERSIONED_PAGES } from './recipe-world.ts'
 import { warmUpComark } from './support.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -24,21 +24,27 @@ function crossed<Name extends OperationName>(
   return cross({ handlers, audit: null }, spec, input, context)
 }
 
-async function world() {
-  const base = await setUp(PAGES)
+async function world(definition: unknown = PAGES) {
+  const base = await setUp(definition)
   const call = <Name extends OperationName>(
     name: Name,
     input: z.input<OperationByName<Name>['input']>,
   ) => crossed(name, input, base.context())
   const page = (slug: string, layout: string | null, cta = '/start/') =>
     `---\ntitle: The ${slug}\nctaUrl: ${cta}\n${layout === null ? '' : `layout: ${layout}\n`}---\n\nLead.\n\n## Intro\n\nThe intro.\n`
-  const write = async (slug: string, layout: string | null, changeset?: string) => {
+  const write = async (
+    slug: string,
+    layout: string | null,
+    changeset?: string,
+    contentVersion?: string,
+  ) => {
     const answer = await call('create_draft', {
       collection: 'pages',
       locale: 'en',
       slug,
       markdown: page(slug, layout),
       ...(changeset === undefined ? {} : { changeset }),
+      ...(contentVersion === undefined ? {} : { contentVersion }),
     })
     if (answer.entry === undefined) throw new Error(JSON.stringify(answer))
     return answer
@@ -59,8 +65,16 @@ async function world() {
       default: recipe,
       field: 'layout',
     })
-  return { ...base, call, write, landing, select }
+  const published = async (slug: string, layout: string, contentVersion?: string) => {
+    const written = await write(slug, layout, undefined, contentVersion)
+    const id = written.entry?.id ?? ''
+    await call('publish', { id, version: written.entry?.version ?? 0 })
+    return id
+  }
+  return { ...base, call, write, published, landing, select }
 }
+
+const COVERED: RecipeNodes = [...LANDING, { depth: 0, kind: 'image', bind: { field: 'cover' } }]
 
 describe('set_recipe, get_recipe and set_layout in a ChangeSet', () => {
   it('records a recipe at revision 1 with an rcn_ id for each node, which only its ChangeSet reads', async () => {
@@ -244,6 +258,137 @@ describe('set_recipe, get_recipe and set_layout in a ChangeSet', () => {
       'invalid',
       'recorded',
     ])
+  })
+})
+
+describe('the layout of a collection with versions', () => {
+  it('is the layout of every version, set without contentVersion, and holds for the fields of each', async () => {
+    const w = await world(VERSIONED_PAGES)
+    const changeset = await w.opened()
+    await w.landing(changeset)
+    await w.call('set_recipe', { changeset, name: 'covered', revision: 0, nodes: COVERED })
+
+    const set = await w.select(changeset)
+    const lacking = await w.call('set_layout', {
+      changeset,
+      collection: 'pages',
+      revision: 1,
+      default: 'covered',
+      field: 'layout',
+    })
+    const internal = await w
+      .call('set_layout', {
+        changeset,
+        collection: 'pages@2',
+        revision: 0,
+        default: 'landing',
+        field: null,
+      })
+      .catch((error: unknown) => Reflect.get(Object(error), 'code'))
+    await w.live(changeset)
+    const described = await w.call('describe_site', {})
+
+    expect(set).toEqual({ outcome: 'recorded', revision: 1 })
+    expect(lacking.problems).toEqual([
+      {
+        path: `sites.${w.key}.layouts.pages.default`,
+        message:
+          'is "covered", which binds "cover", no field of the version "2.x" of the collection',
+        fix: 'Bind fields the collection has, or name another recipe.',
+      },
+    ])
+    expect(internal).toBe('unknown_collection')
+    expect(described.site?.layouts).toEqual({
+      pages: { revision: 1, default: 'landing', field: 'layout' },
+    })
+  })
+})
+
+describe('a recipe that entries name', () => {
+  async function changed(...published: ('1.x' | '2.x')[]) {
+    const w = await world(VERSIONED_PAGES)
+    const first = await w.opened()
+    await w.landing(first)
+    await w.select(first, 0, null)
+    await w.live(first)
+    const entries = []
+    for (const [index, version] of published.entries()) {
+      entries.push(await w.published(`page-${index}`, 'landing', version))
+    }
+    const second = await w.opened()
+    await w.landing(second, 1, COVERED)
+    return { entries, asked: await w.call('request_review', { changeset: second }) }
+  }
+
+  it('blocks the review of a ChangeSet whose recipe binds a field that the version of an entry naming it lacks', async () => {
+    const { entries, asked } = await changed('1.x', '2.x')
+
+    expect([
+      asked.outcome,
+      asked.failedEntry,
+      asked.verdict?.errors.map((error) => [error.contract, error.path, error.params]),
+    ]).toEqual([
+      'blocked',
+      entries[1],
+      [['layout-exists', '/frontmatter/layout', { recipe: 'landing', field: 'cover' }]],
+    ])
+  })
+
+  it('lets the review be asked when each entry naming it has the fields it binds', async () => {
+    const { asked } = await changed('1.x')
+
+    expect(asked.outcome).toBe('pending_review')
+  })
+
+  it('blocks the review of a ChangeSet whose layout lets an entry name a recipe its version cannot take', async () => {
+    const w = await world(VERSIONED_PAGES)
+    const first = await w.opened()
+    await w.landing(first)
+    await w.call('set_recipe', { changeset: first, name: 'covered', revision: 0, nodes: COVERED })
+    await w.live(first)
+    const entry = await w.published('home', 'covered', '2.x')
+    const second = await w.opened()
+    await w.select(second, 0, null)
+
+    const asked = await w.call('request_review', { changeset: second })
+
+    expect([asked.outcome, asked.failedEntry]).toEqual(['blocked', entry])
+  })
+
+  it('leaves a deleted version out, for the layout and for the entries naming the recipe', async () => {
+    const w = await world(VERSIONED_PAGES)
+    const first = await w.opened()
+    await w.landing(first)
+    await w.select(first, 0, null)
+    await w.live(first)
+    await w.published('home', 'landing', '2.x')
+    const versions = VERSIONED_PAGES.contentVersions.pages.versions
+    const { definition } = await w.call('get_structure', {})
+    await w.define(
+      {
+        ...definition,
+        contentVersions: {
+          pages: {
+            ...VERSIONED_PAGES.contentVersions.pages,
+            versions: { ...versions, 'pages@2': { ...versions['pages@2'], state: 'deleted' } },
+          },
+        },
+      },
+      2,
+    )
+    const second = await w.opened()
+    await w.landing(second, 1, COVERED)
+
+    const layout = await w.call('set_layout', {
+      changeset: second,
+      collection: 'pages',
+      revision: 1,
+      default: 'landing',
+      field: 'layout',
+    })
+    const asked = await w.call('request_review', { changeset: second })
+
+    expect([layout.outcome, asked.outcome]).toEqual(['recorded', 'pending_review'])
   })
 })
 

@@ -29,3 +29,29 @@ export const LANDING: RecipeNodes = [
   { depth: 1, kind: 'button', props: { variant: 'primary' }, bind: { field: 'ctaUrl' } },
   { depth: 2, kind: 'text', bind: { text: { en: 'Start now', es: 'Empieza' } } },
 ]
+
+const LEAN = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    ctaUrl: { type: 'string' },
+    layout: { type: 'string' },
+  },
+}
+
+const VERSIONED_ROUTES = { en: '/:contentVersion/:slug/', es: '/es/:contentVersion/:slug/' }
+
+export const VERSIONED_PAGES = {
+  ...PAGES,
+  collections: {
+    pages: { ...PAGES.collections.pages, routes: VERSIONED_ROUTES },
+    'pages@2': { schema: LEAN, routes: VERSIONED_ROUTES },
+  },
+  contentVersions: {
+    pages: {
+      next: 3,
+      aliases: { stable: '1.x' },
+      versions: { pages: { key: '1.x', order: 1 }, 'pages@2': { key: '2.x', order: 2 } },
+    },
+  },
+}

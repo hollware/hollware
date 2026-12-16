@@ -176,23 +176,33 @@ function layoutsIn(held: HeldDefinition) {
   })
 }
 
+function reach(context: OperationContext, held: HeldDefinition) {
+  const next = applied(definitionOf(held), held.changes)
+  const made = compileCandidate(context.site.key, next)
+  const site = 'site' in made ? made.site : context.site
+  const layouts: Record<string, unknown> = JSON.parse(valueAt(next, ['layouts']) ?? '{}')
+  const recipes: Record<string, unknown> = JSON.parse(valueAt(next, ['recipes']) ?? '{}')
+  const byField = new Map<string, ResolvedCollection[]>()
+  for (const collection of site.collections.values()) {
+    if (collection.edition?.state === 'deleted') continue
+    const field = layoutOf(layouts, collection.name, collection.edition?.family)?.field ?? null
+    if (field !== null) byField.set(field, [...(byField.get(field) ?? []), collection])
+  }
+  return { byField, recipes }
+}
+
 async function namingEntries(
   context: OperationContext,
   changeset: string,
-  held: HeldDefinition,
+  byField: ReadonlyMap<string, readonly ResolvedCollection[]>,
   query: { readonly named: string } | { readonly except: readonly string[] },
   limit: number,
 ) {
-  const byField = new Map<string, string[]>()
-  for (const { collection, layout } of layoutsIn(held)) {
-    if (layout.field === null) continue
-    byField.set(layout.field, [...(byField.get(layout.field) ?? []), collection])
-  }
   const found = []
   for (const [field, collections] of byField) {
     const rows = await context.store.layoutNames(
       context.site.key,
-      { collections, field, limit, ...query },
+      { collections: collections.map(({ name }) => name), field, limit, ...query },
       { changeset },
     )
     found.push(...rows)
@@ -211,7 +221,8 @@ export const deleteRecipe: OperationHandler<'delete_recipe'> = async (input, con
   const collections = layoutsIn(held)
     .filter(({ layout }) => layout.default === input.name)
     .map(({ collection }) => collection)
-  const entries = await namingEntries(context, input.changeset, held, { named: input.name }, 100)
+  const { byField } = reach(context, held)
+  const entries = await namingEntries(context, input.changeset, byField, { named: input.name }, 100)
   if (collections.length > 0 || entries.length > 0) {
     return { outcome: 'blocked', usedBy: { collections, entries: entries.map((row) => row.id) } }
   }
@@ -268,18 +279,47 @@ export const setLayout: OperationHandler<'set_layout'> = async (input, context) 
   )
 }
 
-export async function unknownLayouts(
+function unbound(name: string, layoutField: string | null, field: string): Violation {
+  return {
+    ...layoutViolation(name, layoutField),
+    message: `The recipe ${JSON.stringify(name)} binds ${JSON.stringify(field)}, which is no field of the collection.`,
+    fix: 'Name a recipe that binds fields of the collection.',
+    params: { recipe: name, field },
+  }
+}
+
+export async function brokenLayouts(
   context: OperationContext,
   changeset: string,
   held: HeldDefinition,
 ): Promise<{ readonly failedEntry: string; readonly violation: Violation } | null> {
-  const names = Object.keys(
-    JSON.parse(valueAt(applied(definitionOf(held), held.changes), ['recipes']) ?? '{}'),
-  )
-  const [row] = await namingEntries(context, changeset, held, { except: names }, 1)
-  return row === undefined
-    ? null
-    : { failedEntry: row.id, violation: layoutViolation(row.recipe, null) }
+  const { byField, recipes } = reach(context, held)
+  const names = Object.keys(recipes)
+  const [row] = await namingEntries(context, changeset, byField, { except: names }, 1)
+  if (row !== undefined)
+    return { failedEntry: row.id, violation: layoutViolation(row.recipe, null) }
+  for (const [field, collections] of byField) {
+    for (const [name, raw] of Object.entries(recipes)) {
+      const recipe = storedRecipe.safeParse(raw)
+      if (!recipe.success) continue
+      const bound = boundFields(recipe.data)
+      const lacking = collections.filter((collection) =>
+        bound.some((one) => !Object.hasOwn(collection.fields, one)),
+      )
+      if (lacking.length === 0) continue
+      const [found] = await context.store.layoutNames(
+        context.site.key,
+        { collections: lacking.map(({ name }) => name), field, named: name, limit: 1 },
+        { changeset },
+      )
+      const fields = lacking.find((collection) => collection.name === found?.collection)?.fields
+      const missing = bound.find((one) => fields !== undefined && !Object.hasOwn(fields, one))
+      if (found !== undefined && missing !== undefined) {
+        return { failedEntry: found.id, violation: unbound(name, field, missing) }
+      }
+    }
+  }
+  return null
 }
 
 export function layoutViolations(
@@ -294,10 +334,5 @@ export function layoutViolations(
   if (!parsed.success) return [layoutViolation(name, layout.field)]
   return boundFields(parsed.data)
     .filter((field) => !Object.hasOwn(collection.fields, field))
-    .map((field) => ({
-      ...layoutViolation(name, layout.field),
-      message: `The recipe ${JSON.stringify(name)} binds ${JSON.stringify(field)}, which is no field of the collection.`,
-      fix: 'Name a recipe that binds fields of the collection.',
-      params: { recipe: name, field },
-    }))
+    .map((field) => unbound(name, layout.field, field))
 }

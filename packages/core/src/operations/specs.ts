@@ -3246,11 +3246,14 @@ export const setLayout = defineOperation({
   name: 'set_layout',
   title: 'Set the layout of a collection',
   description:
-    'Sets which recipe lays out the entries of a collection, in an open ChangeSet, to go live with it: default, the recipe of an entry that names none, and field, the frontmatter field whose value names another recipe; null for none, and both null takes the layout away. describe_site gives the revision; 0 when the collection has none. Answers recorded with the revision, unchanged, invalid with the problems, or conflict when the layout moved since revision.',
+    'Sets which recipe lays out the entries of a collection, every version of it when it has versions, in an open ChangeSet, to go live with it: default, the recipe of an entry that names none, and field, the frontmatter field whose value names another recipe; null for none, and both null takes the layout away. describe_site gives the revision; 0 when the collection has none. Answers recorded with the revision, unchanged, invalid with the problems, or conflict when the layout moved since revision.',
   input: z.strictObject({
     idempotencyKey,
     changeset: changesetId,
-    collection: z.string().min(1).describe('The collection, as describe_site names it.'),
+    collection: z
+      .string()
+      .min(1)
+      .describe('The collection, as describe_site names it; no contentVersion.'),
     revision: z
       .number()
       .int()
