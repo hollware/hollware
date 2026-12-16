@@ -1282,6 +1282,8 @@ export async function revisionOf(): Promise<string> {
   return dirty ? `${head}+dirty` : head
 }
 
+const nanoUsd = (usd: number) => Math.round(usd * 1_000_000_000)
+
 export async function runAgainst(
   common: Common & {
     readonly provision: Provision
@@ -1324,7 +1326,7 @@ export async function runAgainst(
       used.set(model, added(used.get(model) ?? NO_TOKENS, usage))
     },
     stop: () =>
-      common.budgetUsd !== null && spent() >= common.budgetUsd
+      common.budgetUsd !== null && nanoUsd(spent()) >= nanoUsd(common.budgetUsd)
         ? `the budget of $${common.budgetUsd}`
         : common.maxMinutes !== null && clock() - begun >= common.maxMinutes * 60_000
           ? `the limit of ${common.maxMinutes} minutes`
