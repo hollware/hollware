@@ -25,6 +25,7 @@ import { installUploadUrls } from './upload-urls.ts'
 import { siteDb } from '../site/content.ts'
 import { operationContext, type OperationContextDeps } from './operation-context.ts'
 import { installReadApi } from './read-api.ts'
+import { refusedWholeSite } from './whole-site.ts'
 import type { Handlers } from '../ops/types.ts'
 import { installIdentity } from '../identity/routes.ts'
 import { installAuthorize } from '../oauth/authorize.ts'
@@ -472,9 +473,8 @@ export function createGateway(options: GatewayOptions): Gateway {
 
   app.get('/v1/assets/:id/original', (c) =>
     protectWrites(c, 'v1', async (principal) => {
-      if (missingScopes(principal, ['content:read']).length > 0) {
-        return insufficientScope(['content:read'], oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls.v1)
-      }
+      const refused = refusedWholeSite(principal, oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls.v1)
+      if (refused !== null) return refused
       const id = c.req.param('id')
       const media = mediaOfEnv(c.env, siteDb(c.env, principal.site))
       const row =

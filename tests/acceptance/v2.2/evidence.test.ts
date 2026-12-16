@@ -161,8 +161,14 @@ describe('AC-2.2-13: a person grants an agent the review of one ChangeSet, and n
   it('reads nothing of the site over the read API, which the owner reads', async () => {
     const { author, changeset, slug } = await waiting('Read over HTTP')
     await publishDirectly(author, `${slug}-live`, 'Live')
+    const uploaded = await author.call('upload_asset', {
+      filename: 'reviewed.pdf',
+      alt: 'Reviewed',
+      data: btoa('%PDF-1.7\n% reviewed\n%%EOF\n'),
+    })
     const { token } = await reviewGrant(changeset)
     const paths = [
+      `/v1/assets/${String(field(uploaded.output, 'asset', 'id'))}/original`,
       '/v1/site',
       '/v1/blog',
       `/v1/blog/en/${slug}-live`,
@@ -175,8 +181,8 @@ describe('AC-2.2-13: a person grants an agent the review of one ChangeSet, and n
     const reviewer = await Promise.all(paths.map((path) => readStatus(token, path)))
     const site = await Promise.all(paths.map((path) => readStatus(owner, path)))
 
-    expect(reviewer).toEqual([403, 403, 403, 403, 403, 403, 403])
-    expect(site).toEqual([200, 200, 200, 200, 200, 200, 200])
+    expect(reviewer).toEqual([403, 403, 403, 403, 403, 403, 403, 403])
+    expect(site).toEqual([200, 200, 200, 200, 200, 200, 200, 200])
   })
 })
 

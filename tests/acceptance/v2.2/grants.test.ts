@@ -176,7 +176,18 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
           headers: { authorization: `Bearer ${token}` },
         })
       ).status
-    const routes = ['/v1/site', '/v1/blog', '/v1/help', '/v1/search?q=launch']
+    const uploaded = await agentWith(server, owner).call('upload_asset', {
+      filename: 'launch.pdf',
+      alt: 'Launch',
+      data: btoa('%PDF-1.7\n% launch\n%%EOF\n'),
+    })
+    const routes = [
+      '/v1/site',
+      '/v1/blog',
+      '/v1/help',
+      '/v1/search?q=launch',
+      `/v1/assets/${String(field(uploaded.output, 'asset', 'id'))}/original`,
+    ]
     const readAll = (token: string) => Promise.all(routes.map((route) => read(token, route)))
 
     const answers = {
@@ -186,9 +197,9 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
     }
 
     expect(answers).toEqual({
-      collections: [403, 403, 403, 403],
-      paths: [403, 403, 403, 403],
-      unbound: [200, 200, 200, 200],
+      collections: [403, 403, 403, 403, 403],
+      paths: [403, 403, 403, 403, 403],
+      unbound: [200, 200, 200, 200, 200],
     })
   })
 
