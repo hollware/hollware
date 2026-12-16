@@ -163,70 +163,45 @@ it('hands a refusal of its store to the caller as the HollwareError it was', asy
   })
 })
 
-it('fences a grant at the time the change commits, the time of the caller plus what passed since it sent the change, and keeps the time it was made', async () => {
+it('fences a grant at the time of its site store as the change commits, whatever time the caller sends, and keeps the time of the operation', async () => {
   await inD1('object-fence', '{"collections":{}}')
   const stub = env.SITES.get(env.SITES.idFromName('object-fence'))
-  const abandon = (operation: OperationStamp, sent: number) =>
+  const EXPIRY = '2026-12-10T10:00:01.000Z'
+  const at = (clock: string) =>
+    runInDurableObject(stub, (store: SiteStore) => {
+      store.clock = { now: () => new Date(clock) }
+    })
+  const abandon = (grant: string, now: string) =>
     runInDurableObject(stub, async (store: SiteStore) => {
       const answer = await store.call(
         'abandonChangeset',
         ['object-fence', 'chs_none'],
-        T,
-        operation,
-        sent,
+        now,
+        under(grant, EXPIRY),
       )
       return answer.ok ? 'ok' : answer.refused.code
     })
-  const ASECOND_LATER = '2026-12-10T10:00:01.000Z'
+  const remote = (grant: string) =>
+    remoteSiteStore(env.SITES, { now: () => new Date(T) }, under(grant, EXPIRY))
+      .abandonChangeset('object-fence', 'chs_none')
+      .then(
+        () => 'ok',
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
 
-  const waited = await abandon(
-    under('agt_01M9PRVZEPNMS2XMNAQMBC5N80', ASECOND_LATER),
-    Date.now() - 60_000,
-  )
-  const atOnce = await abandon(under('agt_01M9PRVZEPNMS2XMNAQMBC5N81', ASECOND_LATER), Date.now())
+  await at('2026-12-10T10:00:02.000Z')
+  const late = await abandon('agt_01M9PRVZEPNMS2XMNAQMBC5N80', T)
+  const lateOverRpc = await remote('agt_01M9PRVZEPNMS2XMNAQMBC5N82')
+  await at(T)
+  const inTime = await abandon('agt_01M9PRVZEPNMS2XMNAQMBC5N81', '2026-12-11T10:00:00.000Z')
   const made = await runInDurableObject(stub, (_: SiteStore, state) =>
     state.storage.sql.exec('SELECT id, created_at FROM operations ORDER BY id').toArray(),
   )
 
-  expect({ waited, atOnce, made }).toEqual({
-    waited: 'unauthorized',
-    atOnce: 'ok',
+  expect({ late, lateOverRpc, inTime, made }).toEqual({
+    late: 'unauthorized',
+    lateOverRpc: 'unauthorized',
+    inTime: 'ok',
     made: [{ id: 'opn_agt_01M9PRVZEPNMS2XMNAQMBC5N81', created_at: T }],
   })
-})
-
-it('sends each change with the time it sent it, so a change delayed on its way is fenced as it commits', async () => {
-  await inD1('object-sent', '{"collections":{}}')
-  const delayed = new Proxy(env.SITES, {
-    get(target, property) {
-      if (property === 'idFromName') return (name: string) => target.idFromName(name)
-      if (property !== 'get') return undefined
-      return (id: DurableObjectId) =>
-        new Proxy(target.get(id), {
-          get(stub, name) {
-            if (name !== 'call') return undefined
-            return async (...args: Parameters<SiteStore['call']>) => {
-              await new Promise((resolve) => setTimeout(resolve, 1000))
-              return stub.call(...args)
-            }
-          },
-        })
-    },
-  })
-  const clock = { now: () => new Date(T) }
-  const HALF_A_SECOND_LATER = '2026-12-10T10:00:00.500Z'
-  const answer = (store: ReturnType<typeof remoteSiteStore>) =>
-    store.abandonChangeset('object-sent', 'chs_none').then(
-      () => 'ok',
-      (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
-    )
-
-  const late = await answer(
-    remoteSiteStore(delayed, clock, under('agt_01M9PRVZEPNMS2XMNAQMBC5N90', HALF_A_SECOND_LATER)),
-  )
-  const prompt = await answer(
-    remoteSiteStore(env.SITES, clock, under('agt_01M9PRVZEPNMS2XMNAQMBC5N91', HALF_A_SECOND_LATER)),
-  )
-
-  expect({ late, prompt }).toEqual({ late: 'unauthorized', prompt: 'ok' })
 })
