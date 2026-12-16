@@ -91,30 +91,23 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
     ])
   })
 
-  it('writes the entries of its collections and paths only, each receipt naming it on behalf of the person who issued it', async () => {
+  it('takes no collections or paths, writes any entry but no ChangeSet of another, and each receipt names it on behalf of the person who issued it', async () => {
     const owned = agentWith(server, owner)
-    await owned.call('create_draft', {
-      collection: 'help',
-      locale: 'en',
-      slug: 'launch',
-      markdown: post('Launch'),
-    })
-    const issued = await granted({ collections: ['help'], paths: ['launch'] })
+    const opened = await owned.call('create_changeset', { title: 'Of a person' })
+    const theirs = String(field(opened.output, 'changeset', 'id'))
+    const bounded = await Promise.all([
+      granted({ collections: ['help'] }),
+      granted({ paths: ['launch'] }),
+    ])
+    const issued = await granted({})
     const agent = agentWith(server, issued.token)
 
-    const inside = await agent.call('create_draft', {
+    const help = await agent.call('create_draft', {
       collection: 'help',
       locale: 'en',
       slug: 'checklist',
-      parent: 'launch',
       markdown: post('Checklist'),
       idempotencyKey: 'granted-checklist',
-    })
-    const elsewhere = await agent.call('create_draft', {
-      collection: 'help',
-      locale: 'en',
-      slug: 'launches',
-      markdown: post('Launches'),
     })
     const blog = await agent.call('create_draft', {
       collection: 'blog',
@@ -122,13 +115,16 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
       slug: 'granted-post',
       markdown: post('Granted'),
     })
+    const abandoned = await agent.call('abandon_changeset', { id: theirs })
     const receipt = await owned.call('get_operation', { key: 'granted-checklist' })
 
-    expect([issued.status, inside.output['outcome']]).toEqual([201, 'saved'])
-    expect([elsewhere.output['code'], blog.output['code']]).toEqual([
-      'insufficient_scope',
-      'insufficient_scope',
+    expect(bounded.map(({ status }) => status)).toEqual([400, 400])
+    expect([issued.status, help.output['outcome'], blog.output['outcome']]).toEqual([
+      201,
+      'saved',
+      'saved',
     ])
+    expect(abandoned.output['code']).toBe('insufficient_scope')
     expect(receipt.output['operation']).toMatchObject({
       grant: issued.grant,
       onBehalfOf: issued.admin.userId,
@@ -136,7 +132,7 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
   })
 
   it('answers over_budget past its revisions, with what it used, and list_grants shows the usage', async () => {
-    const issued = await granted({ collections: ['blog'], budget: { revisions: 2 } })
+    const issued = await granted({ budget: { revisions: 2 } })
     const agent = agentWith(server, issued.token)
     const write = (slug: string) =>
       agent.call('create_draft', {
@@ -167,7 +163,7 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
   })
 
   it('writes nothing once the person revokes it', async () => {
-    const issued = await granted({ collections: ['blog'] })
+    const issued = await granted({})
     const before = await statusOver(issued.token, 'create_draft', {
       collection: 'blog',
       locale: 'en',

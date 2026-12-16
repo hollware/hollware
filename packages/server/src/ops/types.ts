@@ -75,6 +75,14 @@ export interface OperationContext {
   readonly writes?: WriteLimiter | null
   /** The receipt this change runs under, where it takes one. */
   readonly receipt?: OperationStamp
+  /** The ChangeSet as its grant was checked against it: a read of it that moved since is refused. */
+  readonly pinned?: Pinned
+}
+
+export interface Pinned {
+  readonly changeset: string
+  readonly generation: number
+  readonly hash: string
 }
 
 /** The handler of one operation: its parsed input in, its output out. */

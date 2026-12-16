@@ -19,6 +19,7 @@ import { cursorOf, parseCursor } from './asset-reads.ts'
 import { hashedChanges, menuChanges, versionChanges } from './promotion.ts'
 import { planPort } from './port-plan.ts'
 import { planItem } from './rebase.ts'
+import { readAtTarget } from './review-target.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 export const createChangeset: OperationHandler<'create_changeset'> = async (input, context) => ({
@@ -49,6 +50,7 @@ function cursorOffset(cursor: string, generation: number, hash: string): number 
 export const getChangeset: OperationHandler<'get_changeset'> = async (input, context) => {
   const generation = await generationOf(context, input.id)
   if (generation === null) return { outcome: 'not_found' }
+  readAtTarget(context, generation)
   const { items, hash } = generation
   const offset =
     input.cursor === undefined
@@ -260,6 +262,14 @@ function generationItem(view: ChangesetEntryView): GenerationItem {
 
 const READS = 3
 
+export function movedSinceChecked(id: string): HollwareError {
+  return new HollwareError(
+    'conflict',
+    `The ChangeSet ${id} changed between the check of this grant and its read.`,
+    'Read it again: the grant is checked against the ChangeSet as it is then.',
+  )
+}
+
 export async function generationOf(
   context: OperationContext,
   id: string,
@@ -279,13 +289,16 @@ export async function generationOf(
     const definition = await context.store.changesetDefinition(site, id)
     const after = await context.store.findChangeset(site, id)
     if (after?.generation !== changeset.generation) continue
-    return {
-      changeset,
-      items,
-      definition,
-      hash: await generationHash(items.map(generationItem), hashedChanges(definition)),
-      base,
+    const hash = await generationHash(items.map(generationItem), hashedChanges(definition))
+    const { pinned } = context
+    if (
+      pinned !== undefined &&
+      pinned.changeset === id &&
+      (pinned.generation !== changeset.generation || pinned.hash !== hash)
+    ) {
+      throw movedSinceChecked(id)
     }
+    return { changeset, items, definition, hash, base }
   }
   throw new HollwareError(
     'unavailable',

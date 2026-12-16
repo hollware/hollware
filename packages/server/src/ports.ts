@@ -90,8 +90,6 @@ export interface GrantRecord {
   readonly issuedBy: string | null
   readonly intent: string | null
   readonly scopes: readonly string[]
-  readonly collections: readonly string[] | null
-  readonly paths: readonly string[] | null
   readonly expiresAt: string
   readonly budget: GrantBudget
   readonly issuedAt: string
@@ -186,6 +184,8 @@ export interface EvidenceQuery {
   readonly limit: number
   /** With a snapshot, only the evidence current at it, by the build that runs. */
   readonly current: EvidenceSnapshot | null
+  /** Only the evidence recorded at this generation and hash of the ChangeSet. */
+  readonly only?: Pick<EvidenceSnapshot, 'generation' | 'hash'>
 }
 
 /** One operation that changed a ChangeSet, and the credential that made it. */
@@ -1018,6 +1018,8 @@ export interface RecordedDefinitionChange extends DefinitionChange {
   /** The live value at its path as the writer read it: `[value]` or `[]` for none. */
   readonly base: string
   readonly expected: number
+  /** Whether a change that went stale takes `base` again, reconciled over the live value. */
+  readonly reconciled?: boolean
 }
 
 export interface DefinitionWrite {
@@ -1387,6 +1389,7 @@ export interface ContentStore {
     site: string,
     changeset: string,
     current: EvidenceSnapshot,
+    only?: Pick<EvidenceSnapshot, 'generation' | 'hash'>,
   ): Promise<{ readonly current: number; readonly stale: number }>
   /** Everyone whose credential changed a ChangeSet, by the operation they changed it with. */
   changesetContributors(site: string, changeset: string): Promise<ChangesetContributor[]>

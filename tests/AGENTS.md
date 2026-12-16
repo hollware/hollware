@@ -2,8 +2,8 @@
 
 In `tests/`: the guards of what the repository claims, the tests of its CI scripts and fixtures. A package's tests sit by its code.
 
-- `tests/guards/` holds the guards. A guard is a pure function, `check...(input): Violation[]`, taking the repository's facts as arguments, with no exception list.
-- `tests/conventions/` has one test per guard of a repository fact, `tests/meta/` one per guard of the docs, tests and guards. Each runs its guard on the repository and, in `describe('self-test: ...')`, on bad fixtures, asserting the exact violation.
+- `tests/guards/` holds the guards: pure functions, `check...(input): Violation[]`, of the repository's facts as arguments, with no exception list.
+- `tests/conventions/` tests one guard of a repository fact per file, `tests/meta/` one of the docs, tests and guards: on the repository and, in `describe('self-test: ...')`, on bad fixtures, asserting the exact violation.
 - `tests/support/` holds what guards stand on: the file list, readers of JSONC, Markdown, YAML, syntax trees and Vite+ tasks, fixtures.
 - `tests/ci/` runs the workflows' shell scripts.
 - `tests/acceptance/`: each stage's acceptance suite, named after its criteria (`tests/acceptance/AGENTS.md`).
@@ -18,7 +18,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 
 - `tests/conventions/manifests.test.ts`: packages share one manifest shape and version; `exports`/`bin` point at the source, `publishConfig` at `dist`; apps and templates are private; `tsconfig.base.json` sets `erasableSyntaxOnly`.
 - `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose exact commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify first; `scripts/commit-subjects.test.ts`: Conventional Commits.
-- `tests/conventions/build-order.test.ts`: `check:push` runs `vp check` and `vp test` before anything builds, proving no package needs another built.
+- `tests/conventions/build-order.test.ts`: `check:push` runs `vp check` and `vp test` before any build.
 - `tests/conventions/licenses.test.ts`: every package `LICENSE` is a byte copy of the root MIT one and its copyright line.
 - `tests/conventions/no-claude-md.test.ts`: no `CLAUDE.md`, tracked or not.
 - `tests/conventions/core-purity.test.ts`: `packages/core` has no Cloudflare or Node import, global or dependency; `src` type-checks against the web platform only; each test runs in Node and workerd.
@@ -27,7 +27,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/shipped-migrations.test.ts`: no migration of a `@hollware/server@*` tag is edited or removed, with the tags there to compare.
 - `tests/conventions/declared-imports.test.ts`: every bare import is declared by its package; `virtual:` only per `VIRTUAL_IMPORTS`.
 - `tests/conventions/brand.test.ts`: site and admin share one dark look (one theme block; same Nuxt UI colors, radius, width; no slot changed), text at 4.5:1; the sign-in pages its ground and accent; every logo and icon one mark; no `rounded-full`; the media kit in theme colors.
-- `tests/conventions/starter-template.test.ts`: create-hollware's template comes from `templates/starter` via `scripts/sync-starter.ts` on build or pack, never committed: its files, the catalog's exact versions, `HOLLWARE_VERSION`, a standalone tsconfig.
+- `tests/conventions/starter-template.test.ts`: create-hollware's template is `templates/starter`, synced by `scripts/sync-starter.ts` on build or pack, not committed: its files, the catalog's exact versions, `HOLLWARE_VERSION`, a standalone tsconfig.
 - `tests/conventions/install-tag.test.ts`: READMEs, hollware.com and the starter install with the tag of changesets' pre mode, none after.
 - `tests/conventions/catalog-deps.test.ts`: every dependency is `catalog:` or `workspace:*`, but a caret-range peer also a catalog dev dependency.
 - `tests/conventions/single-copies.test.ts`: each of `SINGLE_COPY_PACKAGES` has one version.
@@ -78,10 +78,10 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/meta/contributing.test.ts`: `CONTRIBUTING.md` agrees on Node.js, pnpm and the commands table.
 - `tests/meta/exceptions.test.ts`: exception lists keep their recorded size; none lives outside `tests/guards/exceptions.ts`.
 - `tests/meta/patches.test.ts`: a dependency patch starts with `PATCHED (reason)` and a test mentions it.
-- `tests/meta/guards-registry.test.ts`: every guard file is cited here once, with what it binds, and the root `AGENTS.md` points here, repeating no line.
-- `tests/meta/self-tests.test.ts`: every exported `check...` of a guard is called, directly or via a helper, in a `self-test` block asserting with `expect(`.
+- `tests/meta/guards-registry.test.ts`: each guard file is cited here once with what it binds; the root `AGENTS.md` points here, repeating no line.
+- `tests/meta/self-tests.test.ts`: each exported `check...` of a guard runs, directly or via a helper, in a `self-test` with `expect(`.
 - `tests/meta/scanners.test.ts`: the JSONC, Markdown, source, comment, syntax-tree, Vite+ task and workspace readers.
-- `tests/ci/changeset-check.test.ts`: the changeset gate checks pull requests, pushes and local runs, skipping only a branch creation, the Version Packages pull request of github-actions[bot] and commit; fails if the old tip is no ancestor.
+- `tests/ci/changeset-check.test.ts`: the changeset gate checks PRs, pushes and local runs, skipping only a branch creation, the Version Packages pull request of github-actions[bot] and commit; fails if the old tip is no ancestor.
 - `tests/ci/verify-local-checks.test.ts`: a tree passes only with a note on any commit signed by `.github/allowed_signers`, naming it and every check.
 - `tests/ci/promotion-check.test.ts`: the promotion gate refuses a commit not on `main`, a push that is no fast-forward or has no old tip (but a manual run), a pending changeset.
 - `tests/ci/verify-and-publish.test.ts`: `publish` verifies the plan and each tarball first, skips versions npm has, uses `--provenance`, refuses an answer for another version.

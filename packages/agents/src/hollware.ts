@@ -24,6 +24,35 @@ export interface Hollware {
   call(tool: AllowedTool, input: Readonly<Record<string, unknown>>): Promise<ToolOutput>
 }
 
+export class Refused extends Error {
+  readonly code: string
+
+  constructor(code: string, message: string) {
+    super(message)
+    this.name = 'Refused'
+    this.code = code
+  }
+}
+
+export function outOfReach(error: unknown): boolean {
+  return error instanceof Refused && error.code === 'insufficient_scope'
+}
+
+function refusalOf(tool: string, result: unknown): Refused | null {
+  if (!isRecord(result) || result['isError'] !== true) return null
+  const [first] = Array.isArray(result['content']) ? result['content'] : []
+  const body = isRecord(first) && typeof first['text'] === 'string' ? first['text'] : ''
+  let parsed: unknown = null
+  try {
+    parsed = JSON.parse(body)
+  } catch {
+    parsed = null
+  }
+  if (!isRecord(parsed) || typeof parsed['code'] !== 'string') return null
+  const message = typeof parsed['message'] === 'string' ? parsed['message'] : ''
+  return new Refused(parsed['code'], `Hollware refused ${tool} (${parsed['code']}): ${message}`)
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -93,6 +122,8 @@ export function mcpHollware(options: McpOptions): Hollware {
       message = null
     }
     const result = isRecord(message) ? message['result'] : undefined
+    const refused = refusalOf(tool, result)
+    if (refused !== null) throw refused
     const output = isRecord(result) ? result['structuredContent'] : undefined
     if (!isRecord(output)) {
       throw new Error(`Hollware answered ${tool} with ${response.status}: ${text.slice(0, 200)}`)

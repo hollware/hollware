@@ -117,6 +117,14 @@ export async function recordEvidence(
         JOIN operations AS o ON o.id = s.operation_id AND o.site_id = s.id
         WHERE c.site_id = ?2 AND c.id = ?3 AND c.status = 'open' AND c.generation = ?17
           AND s.activation_seq = ?5 AND s.version = ?6
+          AND (o.grant_id IS NULL OR EXISTS (SELECT 1 FROM grants AS g
+            WHERE g.id = o.grant_id AND g.site_id = o.site_id AND g.kind <> 'changeset_review')
+            OR EXISTS (SELECT 1 FROM grants AS g
+            JOIN changeset_reviews AS r ON r.id = g.review_id AND r.site_id = g.site_id
+            WHERE g.id = o.grant_id AND g.site_id = o.site_id AND g.kind = 'changeset_review'
+              AND g.changeset_id = c.id AND g.generation = c.generation AND g.changeset_hash = ?4
+              AND r.changeset_id = c.id AND r.status = 'pending' AND r.generation = c.generation
+              AND r.hash = ?4))
         RETURNING id`,
       )
       .bind(
@@ -159,9 +167,18 @@ export async function listEvidence(
       `SELECT ${SELECTED} ${FROM}
         WHERE e.site_id = ?1 AND e.changeset_id = ?2 AND (?8 IS NULL OR e.id < ?8)
           AND (?3 IS NULL OR (${CURRENT}))
+          AND (?10 IS NULL OR (e.generation = ?10 AND e.hash = ?11))
         ORDER BY e.id DESC LIMIT ?9`,
     )
-    .bind(site, query.changeset, ...current, query.cursor, query.limit)
+    .bind(
+      site,
+      query.changeset,
+      ...current,
+      query.cursor,
+      query.limit,
+      query.only?.generation ?? null,
+      query.only?.hash ?? null,
+    )
     .all<EvidenceRow>()
   return results.map(toEvidence)
 }
@@ -171,13 +188,15 @@ export async function evidenceTally(
   site: string,
   changeset: string,
   current: EvidenceSnapshot,
+  only?: Pick<EvidenceSnapshot, 'generation' | 'hash'>,
 ): Promise<{ readonly current: number; readonly stale: number }> {
   const row = await db
     .prepare(
       `SELECT count(*) AS total, coalesce(sum(CASE WHEN ${CURRENT} THEN 1 ELSE 0 END), 0) AS current
-        ${FROM} WHERE e.site_id = ?1 AND e.changeset_id = ?2`,
+        ${FROM} WHERE e.site_id = ?1 AND e.changeset_id = ?2
+          AND (?8 IS NULL OR (e.generation = ?8 AND e.hash = ?9))`,
     )
-    .bind(site, changeset, ...currentParams(current))
+    .bind(site, changeset, ...currentParams(current), only?.generation ?? null, only?.hash ?? null)
     .first<{ total: number; current: number }>()
   const total = row?.total ?? 0
   const fresh = row?.current ?? 0

@@ -7,9 +7,9 @@ const READ = /^\s*select\b/i
 export function grantInsert(site: string, grant: GrantRecord, conflict: string): Statement {
   return {
     query: `INSERT INTO grants (id, site_id, kind, agent_user_id, agent, issued_by, intent, scopes,
-      collections, paths, expires_at, max_operations, max_revisions, max_bytes, changeset_id,
-      review_id, generation, changeset_hash, created_at, updated_at)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?16, ?17, ?18, ?19, ?15, ?15)${conflict}`,
+      expires_at, max_operations, max_revisions, max_bytes, changeset_id, review_id, generation,
+      changeset_hash, created_at, updated_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?14, ?15, ?16, ?17, ?13, ?13)${conflict}`,
     params: [
       grant.id,
       site,
@@ -19,8 +19,6 @@ export function grantInsert(site: string, grant: GrantRecord, conflict: string):
       grant.issuedBy,
       grant.intent,
       JSON.stringify(grant.scopes),
-      grant.collections === null ? null : JSON.stringify(grant.collections),
-      grant.paths === null ? null : JSON.stringify(grant.paths),
       grant.expiresAt,
       grant.budget.operations,
       grant.budget.revisions,
@@ -53,10 +51,10 @@ export function stamped(
   execute: Execute,
   site: string,
   operation: OperationStamp,
-  now: string,
+  clock: () => string,
 ): Execute {
   const { id, key, name, argsHash, actor, identity, at, grant } = operation
-  const opening: readonly Statement[] = [
+  const opening = (now: string): readonly Statement[] => [
     ...(grant === undefined ? [] : grantOpening(site, id, grant, now)),
     {
       query: `UPDATE operations SET retired_at = ?4 WHERE site_id = ?1 AND key = ?2 AND id <> ?3
@@ -96,8 +94,9 @@ export function stamped(
   }
   return async (statements) => {
     if (statements.every(({ query }) => READ.test(query))) return execute(statements)
+    const opened = opening(clock())
     try {
-      return (await execute([...opening, ...statements, closing])).slice(opening.length, -1)
+      return (await execute([...opened, ...statements, closing])).slice(opened.length, -1)
     } catch (error) {
       throw keyHeldBy(error, key) ?? error
     }

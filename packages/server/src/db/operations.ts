@@ -190,7 +190,9 @@ export async function dropOperations(db: D1Like, site: string, now: Date): Promi
     db
       .prepare(
         `DELETE FROM grants WHERE site_id = ?1 AND expires_at < ?2
-          AND NOT EXISTS (SELECT 1 FROM operations WHERE site_id = ?1 AND grant_id = grants.id)`,
+          AND NOT EXISTS (SELECT 1 FROM operations WHERE site_id = ?1 AND grant_id = grants.id)
+          AND NOT EXISTS (SELECT 1 FROM changeset_evidence
+            WHERE site_id = ?1 AND producer_grant_id = grants.id)`,
       )
       .bind(site, now.toISOString()),
   ])

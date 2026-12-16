@@ -46,19 +46,22 @@ interface GrantRow {
 }
 
 interface GrantLimits {
-  readonly collections: readonly string[] | null
-  readonly paths: readonly string[] | null
+  readonly collections?: readonly string[] | null
+  readonly paths?: readonly string[] | null
   readonly budget: GrantBudget
 }
 
-const NO_LIMITS: GrantLimits = {
-  collections: null,
-  paths: null,
-  budget: { operations: null, revisions: null, bytes: null },
+const NO_LIMITS: GrantLimits = { budget: { operations: null, revisions: null, bytes: null } }
+
+function limitsOf(row: GrantRow): GrantLimits {
+  return row.limits === null ? NO_LIMITS : JSON.parse(row.limits)
 }
 
-function recordOf(row: GrantRow): GrantRecord {
-  const limits: GrantLimits = row.limits === null ? NO_LIMITS : JSON.parse(row.limits)
+function bounded(limits: GrantLimits): boolean {
+  return (limits.collections ?? null) !== null || (limits.paths ?? null) !== null
+}
+
+function recordOf(row: GrantRow, limits: GrantLimits): GrantRecord {
   return {
     id: row.grant_id,
     kind: row.kind,
@@ -67,8 +70,6 @@ function recordOf(row: GrantRow): GrantRecord {
     issuedBy: row.issued_by,
     intent: row.intent,
     scopes: parseTokenScopes(row.scopes),
-    collections: limits.collections,
-    paths: limits.paths,
     expiresAt: row.expires_at,
     budget: limits.budget,
     issuedAt: row.created_at,
@@ -115,6 +116,8 @@ export async function checkAgentGrant(
     return { ok: false, reason: 'unknown' }
   }
   if (row.revoked_at !== null) return { ok: false, reason: 'revoked' }
+  const limits = limitsOf(row)
+  if (bounded(limits)) return { ok: false, reason: 'revoked' }
   if (row.kind !== 'event' && row.issuer_role === null) return { ok: false, reason: 'revoked' }
   if (row.kind === 'changeset_review') {
     const bound = await options
@@ -148,7 +151,7 @@ export async function checkAgentGrant(
       agent: {
         name: row.agent,
         review: row.kind === 'changeset_review' ? null : row.review_id,
-        grant: recordOf(row),
+        grant: recordOf(row, limits),
       },
     },
     touch: null,

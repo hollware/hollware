@@ -10,7 +10,7 @@ import {
 import type { ChangesetDefinition, HeldDefinition, View } from '../ports.ts'
 import { requireOpen } from './changeset-open.ts'
 import { familyHas, resolveMenu } from './menu-read.ts'
-import { applied, nextRevision, pendingAt, recordPending, valueAt } from './promotion.ts'
+import { applied, isStale, nextRevision, pendingAt, recordPending, valueAt } from './promotion.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type Problem = { path: string; message: string; fix: string }
@@ -27,9 +27,17 @@ async function heldMenu(context: OperationContext, changeset: string, name: stri
   await requireOpen(context, changeset)
   const held = await context.store.changesetDefinition(context.site.key, changeset)
   const pending = pendingAt(held, ['menus', name])
-  const text = pending === undefined ? valueAt(definitionOf(held), ['menus', name]) : pending.value
-  const menu = menuOf(text)
-  return { held, menu, revision: menu?.revision ?? 0 }
+  const live = menuOf(valueAt(definitionOf(held), ['menus', name]))
+  const menu = pending === undefined ? live : menuOf(pending.value)
+  const stale = pending !== undefined && isStale(held, pending)
+  return { held, menu, revision: menu?.revision ?? 0, live, stale }
+}
+
+function reconciles(
+  held: { readonly live: StoredMenu | null; readonly stale: boolean },
+  revision: number,
+): boolean {
+  return held.stale && (held.live === null ? revision === 0 : held.live.revision === revision)
 }
 
 function conflict(currentRevision: number) {
@@ -42,9 +50,12 @@ async function record(
   held: HeldDefinition,
   name: string,
   value: unknown,
+  reconciled: boolean,
 ) {
   const changes = [{ path: ['menus', name], value: value === null ? null : canonicalJson(value) }]
-  if ((await recordPending(context, changeset, held, changes)) === 'recorded') return null
+  if ((await recordPending(context, changeset, held, changes, reconciled)) === 'recorded') {
+    return null
+  }
   return conflict((await heldMenu(context, changeset, name)).revision)
 }
 
@@ -84,8 +95,11 @@ function boundsProblems(held: ChangesetDefinition, name: string, value: unknown,
 
 export const setMenu: OperationHandler<'set_menu'> = async (input, context) => {
   const site = context.site
-  const { held, menu, revision } = await heldMenu(context, input.changeset, input.name)
-  if (input.revision !== revision) return conflict(revision)
+  const current = await heldMenu(context, input.changeset, input.name)
+  const { held, revision } = current
+  const reconciled = reconciles(current, input.revision)
+  if (input.revision !== revision && !reconciled) return conflict(revision)
+  const menu = reconciled ? current.live : current.menu
   const at = `sites.${site.key}.menus.${input.name}`
   const ids = new Set(menu?.items.map((item) => item.id))
   const linked = input.items.flatMap((item) =>
@@ -154,13 +168,14 @@ export const setMenu: OperationHandler<'set_menu'> = async (input, context) => {
   const bounds = boundsProblems(held, input.name, value, at)
   if (bounds.length > 0) return { outcome: 'invalid', problems: bounds }
   if (
+    !reconciled &&
     menu !== null &&
     canonicalJson({ ...menu, revision }) === canonicalJson({ ...value, revision })
   ) {
     return { outcome: 'unchanged', revision }
   }
   return (
-    (await record(context, input.changeset, held, input.name, value)) ?? {
+    (await record(context, input.changeset, held, input.name, value, reconciled)) ?? {
       outcome: 'recorded',
       revision: value.revision,
     }
@@ -168,10 +183,16 @@ export const setMenu: OperationHandler<'set_menu'> = async (input, context) => {
 }
 
 export const deleteMenu: OperationHandler<'delete_menu'> = async (input, context) => {
-  const { held, menu, revision } = await heldMenu(context, input.changeset, input.name)
-  if (menu === null) return { outcome: 'not_found' }
-  if (input.revision !== revision) return conflict(revision)
-  return (await record(context, input.changeset, held, input.name, null)) ?? { outcome: 'recorded' }
+  const found = await heldMenu(context, input.changeset, input.name)
+  const { held, menu, revision } = found
+  const reconciled = reconciles(found, input.revision)
+  if (menu === null && !reconciled) return { outcome: 'not_found' }
+  if (input.revision !== revision && !reconciled) return conflict(revision)
+  return (
+    (await record(context, input.changeset, held, input.name, null, reconciled)) ?? {
+      outcome: 'recorded',
+    }
+  )
 }
 
 export interface BrokenMenuLink {

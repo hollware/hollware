@@ -212,6 +212,7 @@ export async function recordPending(
   changeset: string,
   held: HeldDefinition,
   changes: readonly DefinitionChange[],
+  reconciled = false,
 ): Promise<'recorded' | 'conflict'> {
   const current = parsed(held.definition)
   const recorded = await context.store.recordDefinitionChanges(
@@ -222,6 +223,7 @@ export async function recordPending(
       value,
       base: baseAt(current, path),
       expected: pendingAt(held, path)?.revision ?? 0,
+      ...(reconciled ? { reconciled } : {}),
     })),
   )
   if (recorded === 'not_open') {

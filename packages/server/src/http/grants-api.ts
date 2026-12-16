@@ -8,7 +8,6 @@ import {
   isScope,
   newId,
   withImplied,
-  type ResolvedSite,
   type Scope,
 } from '@hollware/core'
 import type { Principal } from '../auth/types.ts'
@@ -21,7 +20,6 @@ export const GRANT_MAX_DAYS = 30
 export const INTENT_MAX = 500
 
 const HOUR_MS = 3_600_000
-const SEGMENT = /^[a-z0-9][a-z0-9._-]*$/
 const WRITES: readonly Scope[] = ['entries:write', 'changesets:write']
 
 const ASKED: readonly Scope[] = ['content:read', ...WRITES]
@@ -36,7 +34,6 @@ export interface GrantsNote {
 export interface GrantsDeps {
   readonly db: D1Database
   readonly store: ContentStore
-  readonly site: ResolvedSite | undefined
   readonly now: Date
 }
 
@@ -50,19 +47,6 @@ function refused(code: string, message: string, fix: string, status: number): Re
 
 function invalid(message: string, fix: string): Response {
   return refused('invalid_input', message, fix, 400)
-}
-
-function stringsOf(value: unknown): string[] | null | undefined {
-  if (value === undefined || value === null) return null
-  if (!Array.isArray(value) || value.length === 0) return undefined
-  return value.every((item) => typeof item === 'string') ? value : undefined
-}
-
-function pathOf(path: string): string | null {
-  const segments = path.split('/').filter((segment) => segment !== '')
-  return segments.length > 0 && segments.every((segment) => SEGMENT.test(segment))
-    ? segments.join('/')
-    : null
 }
 
 function budgetOf(value: unknown): GrantBudget | null {
@@ -168,22 +152,11 @@ export async function issueGrant(
       403,
     )
   }
-  const collections = stringsOf(body['collections'])
-  const known = new Set(
-    [...(deps.site?.collections.keys() ?? [])].map((name) => name.split('@')[0]),
-  )
-  if (collections === undefined || collections?.some((name) => !known.has(name)) === true) {
+  const bounds = ['collections', 'paths', 'locales'].filter((name) => body[name] !== undefined)
+  if (bounds.length > 0) {
     return invalid(
-      'A grant names collections of this site, or none for every one.',
-      `Name collections among ${[...known].join(', ')}.`,
-    )
-  }
-  const given = stringsOf(body['paths'])
-  const paths = given === null ? null : given?.map(pathOf)
-  if (paths === undefined || paths?.some((path) => path === null) === true) {
-    return invalid(
-      'A grant names paths such as /docs, or none for every one.',
-      'Send paths of lowercase segments joined by slashes.',
+      `A grant reaches the whole site within its scopes: it takes no ${bounds.join(', ')}.`,
+      `Leave ${bounds.join(', ')} out, and narrow the grant by its scopes, expiry and budget.`,
     )
   }
   const expiresAt = expiryOf(body['expiresAt'], now)
@@ -208,8 +181,6 @@ export async function issueGrant(
     issuedBy: person.userId,
     intent,
     scopes,
-    collections,
-    paths: paths === null ? null : paths.filter((path) => path !== null),
     expiresAt,
     budget,
     issuedAt: now.toISOString(),
@@ -227,7 +198,7 @@ export async function issueGrant(
     site,
     record,
     { member: agent.id, issuer: issuer.id },
-    JSON.stringify({ collections: record.collections, paths: record.paths, budget }),
+    JSON.stringify({ budget }),
   )
   const at = now.toISOString()
   note.target = { type: 'grant', id: record.id }
@@ -364,8 +335,6 @@ export async function issueReviewGrant(
     issuedBy: person.userId,
     intent: `Review the ChangeSet ${changesetId}`,
     scopes,
-    collections: null,
-    paths: null,
     expiresAt,
     budget,
     issuedAt: now.toISOString(),
@@ -382,7 +351,7 @@ export async function issueReviewGrant(
     site,
     record,
     { member: agent.id, issuer: issuer.id },
-    JSON.stringify({ collections: null, paths: null, budget }),
+    JSON.stringify({ budget }),
   )
   note.target = { type: 'grant', id: record.id }
   note.detail = { agent: agentId, changeset: changesetId, generation: review.generation }

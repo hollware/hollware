@@ -3048,7 +3048,7 @@ export const setMenu = defineOperation({
   name: 'set_menu',
   title: 'Set a menu',
   description:
-    'Sets the menu name in an open ChangeSet, to go live with it: a flat list of items, each at a depth at most one below the item before it, with a label per locale and a link to an entry, a path or a URL, or none for a heading. Keep the id of each item you read; a new item has none. Answers recorded with the revision, or conflict when the menu moved since revision.',
+    'Sets the menu name in an open ChangeSet, to go live with it: a flat list of items, each at a depth at most one below the item before it, with a label per locale and a link to an entry, a path or a URL, or none for a heading. Keep the id of each item you read; a new item has none. Answers recorded with the revision, or conflict when the menu moved since revision. A change get_changeset marks stale is made again over the live menu when set at the revision of the live menu.',
   input: z.strictObject({
     idempotencyKey,
     changeset: changesetId,
@@ -3091,7 +3091,7 @@ export const deleteMenu = defineOperation({
   name: 'delete_menu',
   title: 'Delete a menu',
   description:
-    'Deletes the menu name in an open ChangeSet, to go live with it. Answers recorded, not_found, or conflict when the menu moved since revision.',
+    'Deletes the menu name in an open ChangeSet, to go live with it. Answers recorded, not_found, or conflict when the menu moved since revision. A change get_changeset marks stale is made again over the live menu when deleted at the revision of the live menu.',
   input: z.strictObject({
     idempotencyKey,
     changeset: changesetId,

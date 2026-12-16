@@ -5,7 +5,7 @@ import type { D1Like } from '../db/d1.ts'
 import { archivedRefusal } from '../db/errors.ts'
 import { createSiteStore, type SiteContent } from '../db/store.ts'
 import type { GrantUsage } from '../db/refusals.ts'
-import type { OperationStamp } from '../ports.ts'
+import type { Clock, OperationStamp } from '../ports.ts'
 import { migrateSite } from './migrate.ts'
 import { d1Over, executeIn, sqlStorageD1, type Executed, type Statement } from './sql.ts'
 
@@ -29,8 +29,11 @@ export type Answer =
       readonly refused: { readonly code: ErrorCode; readonly message: string; readonly fix: string }
     }
 
+const systemClock: Clock = { now: () => new Date() }
+
 export class SiteStore extends DurableObject<SiteStoreEnv> {
   readonly #db: D1Like
+  clock: Clock = systemClock
 
   constructor(ctx: DurableObjectState, env: SiteStoreEnv) {
     super(ctx, env)
@@ -114,7 +117,7 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
               async (statements) => executeIn(this.ctx.storage, statements),
               site,
               operation,
-              now,
+              () => this.clock.now().toISOString(),
             ),
           )
     const store = createSiteStore(db, { clock: { now: () => new Date(now) } })

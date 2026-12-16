@@ -236,8 +236,8 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     recordEvidence: async (site, write) =>
       (await evidence()).recordEvidence(db, site, write, clock.now().toISOString()),
     listEvidence: async (site, query) => (await evidence()).listEvidence(db, site, query),
-    evidenceTally: async (site, changeset, current) =>
-      (await evidence()).evidenceTally(db, site, changeset, current),
+    evidenceTally: async (site, changeset, current, only) =>
+      (await evidence()).evidenceTally(db, site, changeset, current, only),
     changesetContributors: async (site, changeset) =>
       (await evidence()).changesetContributors(db, site, changeset),
   }

@@ -6,6 +6,7 @@ import {
   type HollwareConfig,
   type ResolvedSite,
 } from '@hollware/core'
+import { runInDurableObject } from 'cloudflare:test'
 import { env, exports, tracing } from 'cloudflare:workers'
 import * as z from 'zod'
 import { createHollwareWith, everyHandler } from '../../src/compose.ts'
@@ -13,6 +14,7 @@ import type { HollwareEnv, HollwareWorker } from '../../src/index.ts'
 import type { McpEndpoint } from '../../src/mcp/index.ts'
 import type { Handlers } from '../../src/ops/types.ts'
 import type { Clock } from '../../src/ports.ts'
+import type { SiteStore } from '../../src/site/object.ts'
 import { fakeHandlers, type Overrides, type Seen } from '../mcp/support.ts'
 import { siteSql } from '../support/store.ts'
 
@@ -238,6 +240,16 @@ export async function defineSites(db: D1Database, config: HollwareConfig, now: s
   }
 }
 
+async function storesOn(config: HollwareConfig, clock: Clock): Promise<void> {
+  await Promise.all(
+    Object.keys(config.sites ?? {}).map((key) =>
+      runInDurableObject(env.SITES.get(env.SITES.idFromName(key)), (store: SiteStore) => {
+        store.clock = clock
+      }),
+    ),
+  )
+}
+
 export function boot(options: BootOptions = {}) {
   const { handlers: fake, seen } = fakeHandlers(options.overrides, options.outcomes)
   const handlers = options.handlers ?? fake
@@ -254,7 +266,10 @@ export function boot(options: BootOptions = {}) {
     { clock },
   )
   let ready: Promise<void> | undefined
-  const prepare = () => (ready ??= defineSites(env.DB, config, clock.now().toISOString()))
+  const prepare = () =>
+    (ready ??= defineSites(env.DB, config, clock.now().toISOString()).then(() =>
+      storesOn(config, clock),
+    ))
   const watched = watchDb(env.DB)
   const db = options.db ?? watched.db
   const environment: HollwareEnv = {

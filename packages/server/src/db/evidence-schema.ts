@@ -74,6 +74,7 @@ export const changesetEvidence = sqliteTable(
   (t) => [
     unique('changeset_evidence_id_site').on(t.id, t.siteId),
     index('changeset_evidence_changeset').on(t.siteId, t.changesetId, t.id),
+    index('changeset_evidence_producer_grant').on(t.siteId, t.producerGrantId),
     foreignKey({
       name: 'changeset_evidence_site',
       columns: [t.siteId],

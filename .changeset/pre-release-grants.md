@@ -1,0 +1,6 @@
+---
+'@hollware/core': patch
+'@hollware/server': patch
+---
+
+Grants and the upgrade from 2.1 are closer. A grant reaches the whole site within its scopes: issuing one with `collections`, `paths` or `locales` answers `invalid_input`, and a grant stored with collections or paths by a prerelease of 2.2 is refused. A review grant reads nothing over the read API (`/v1/...`) or the original of an asset, which answer from the whole site (403 `insufficient_scope`); it reads its ChangeSet and evidence only at the generation and hash it was issued for, and records evidence only while the review it names is pending. `set_menu` or `delete_menu` at the revision of the live menu makes a stale menu change again over the live menu; once the live menu is gone, at revision 0. The upgrade keeps the generation of every ChangeSet, so an approval and a scheduled activation made with 2.1 stay valid; it holds stale a menu change whose base is unknown, and records who is known to have written each ChangeSet before, so no evidence counts as independent of an author it cannot see. The cleanup of operations keeps a grant that evidence was recorded under, and a site store checks the expiry of a grant by its own clock as a change commits.
