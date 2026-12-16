@@ -41,7 +41,7 @@ describe('move_entry', () => {
         entryId: entry.id,
       },
     ])
-    expect(moved.redirect?.fromPath).toBe('/en/blog/edge-caching/')
+    expect(moved.redirect).toEqual(redirects.redirects[0])
     const { results } = await world.db
       .prepare(
         "SELECT payload FROM outbox WHERE site_id = ?1 AND entry_id = ?2 AND kind = 'entry.published' ORDER BY created_at DESC, rowid DESC LIMIT 1",

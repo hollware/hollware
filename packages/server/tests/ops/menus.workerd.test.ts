@@ -275,13 +275,15 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
     const changeset = await world.opened()
     const writer = world.writer()
     const deleted = await writer.deleteMenu({ changeset, name: 'main', revision: 1 })
-    await world.define({ ...DEFINITION, menus: {} })
+    const other = await world.opened()
+    await writer.deleteMenu({ changeset: other, name: 'main', revision: 1 })
+    await world.live(other)
 
     const set = await writer.setMenu({ changeset, name: 'main', revision: 0, items: [] })
 
-    expect([deleted, set]).toEqual([{ outcome: 'recorded' }, { outcome: 'recorded', revision: 1 }])
+    expect([deleted, set]).toEqual([{ outcome: 'recorded' }, { outcome: 'recorded', revision: 2 }])
     expect((await writer.getChangeset({ id: changeset })).menus).toEqual([
-      { name: 'main', change: 'created', revision: 1, liveRevision: null, stale: false },
+      { name: 'main', change: 'created', revision: 2, liveRevision: null, stale: false },
     ])
   })
 

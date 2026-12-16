@@ -137,17 +137,6 @@ function walk(site: ResolvedSite, value: unknown): unknown {
   return answer
 }
 
-export function redirectsIn(context: Reading) {
-  return (redirect: { readonly collection: string; readonly toCollection: string }): boolean => {
-    const from = editionOf(context.site, redirect.collection)
-    const to = editionOf(context.site, redirect.toCollection)
-    return (
-      (from === null || from.state === 'deleted' || !hidden(context, from)) &&
-      (to === null || !hidden(context, to))
-    )
-  }
-}
-
 export function searchScope(context: Reading, contentVersion: string | undefined): string[] {
   const site = context.site
   const scope = [...site.collections]

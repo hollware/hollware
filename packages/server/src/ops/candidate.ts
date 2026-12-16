@@ -88,7 +88,7 @@ function redirectProblems(key: string, site: ResolvedSite, definition: unknown):
       {
         path: `sites.${key}.contentVersions.${edition.family}.versions.${collection.name}.redirectTo`,
         message: `sends the pages of ${JSON.stringify(edition.key)} to ${JSON.stringify(redirectTo)}, which is ${what}`,
-        fix: 'Keep the version it names ready and seen by readers, or point the deleted version at another one.',
+        fix: 'Keep the version it names ready and seen by readers, or delete it too with delete_content_version, which sends these pages on.',
       },
     ]
   })

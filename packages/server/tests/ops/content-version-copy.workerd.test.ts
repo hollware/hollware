@@ -927,12 +927,10 @@ it('never names a new version as one whose entries the store still holds', async
     world.context(),
   )
   const saved = await handlers.get_structure({}, world.context())
-  const answer = await copy(world, 'published')
-  await world.step()
-  await handlers.cancel_operation({ id: String(answer.receipt?.id) }, world.context())
+  await copy(world, 'published')
   await untilDone(world)
   const now = await handlers.get_structure({}, world.context())
-  await handlers.update_site(
+  const removed = await handlers.update_site(
     { version: now.version, definition: saved.definition, confirm: true },
     world.context(),
   )
@@ -941,12 +939,14 @@ it('never names a new version as one whose entries the store still holds', async
   const after = await handlers.get_structure({}, world.context())
 
   expect([
+    removed.outcome,
     empty.outcome,
     Object.entries(after.definition.contentVersions['docs']?.versions ?? {}).map(
       ([name, edition]) => [name, edition.key],
     ),
     after.definition.contentVersions['docs']?.next,
   ]).toEqual([
+    'updated',
     'updated',
     [
       ['docs', '1.x'],

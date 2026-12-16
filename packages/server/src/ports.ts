@@ -840,6 +840,8 @@ export interface StoredRedirect {
   readonly to: string
   /** The collection of the entry it goes to: another one once its version is deleted. */
   readonly toCollection: string
+  /** The locale of the entry it goes to: another one once its version is deleted toward a path. */
+  readonly toLocale: string
   /** The path of slugs it is a redirect from: the path the entry had. */
   readonly fromSlugPath: string
   /** The path of slugs of the entry it goes to: its slug alone in a flat collection. */
@@ -1667,7 +1669,7 @@ export interface ContentStore {
     | WriteRefusal
     | { readonly outcome: 'tree_changed' }
   >
-  /** The redirects of the site, newest first, a page after `cursor`. */
+  /** The redirects of the site to the entries `view` reads, newest first, a page after `cursor`. */
   listRedirects(
     site: string,
     query: {
@@ -1675,6 +1677,7 @@ export interface ContentStore {
       readonly locale?: string
       readonly limit: number
       readonly cursor: { readonly createdAt: string; readonly id: string } | null
+      readonly view: View
     },
   ): Promise<readonly StoredRedirect[]>
   /** Opens a ChangeSet. */

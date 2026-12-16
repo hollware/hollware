@@ -608,8 +608,15 @@ describe('restore_content_version', () => {
       contentVersion: '2.x',
       redirectTo: '/docs/intro/',
     })
+    const fix = await world
+      .approver()
+      .restoreContentVersion({ collection: 'docs', contentVersion: '2.x', release })
+      .catch((error: unknown) => Reflect.get(Object(error), 'fix'))
     const deleted = await restore('person', '2.x')
 
+    expect(fix).toBe(
+      'When a ChangeSet deleted it, roll back its release with rollback_release, which brings it back with its paths.',
+    )
     expect([byToken, elsewhere, archived, deleted]).toEqual([
       'insufficient_scope',
       'not_found',

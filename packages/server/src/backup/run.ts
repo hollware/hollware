@@ -164,7 +164,7 @@ async function redirectsOf(
 ): Promise<BackupRedirect[]> {
   const { results } = await db
     .prepare(
-      `SELECT r.collection AS collection, r.locale AS locale, r.from_slug AS "from", r.from_path AS fromSlugPath, e.slug AS "to", e.slug_path AS toSlugPath, e.collection AS toCollection, r.entry_id AS entryId
+      `SELECT r.collection AS collection, r.locale AS locale, r.from_slug AS "from", r.from_path AS fromSlugPath, e.slug AS "to", e.slug_path AS toSlugPath, e.collection AS toCollection, e.locale AS toLocale, r.entry_id AS entryId
          FROM redirects AS r JOIN entries AS e ON e.id = r.entry_id AND e.site_id = r.site_id
         WHERE r.site_id = ?1
         ORDER BY r.collection, r.locale, r.from_path`,
@@ -175,17 +175,18 @@ async function redirectsOf(
         readonly fromSlugPath: string
         readonly toSlugPath: string
         readonly toCollection: string
+        readonly toLocale: string
       }
     >()
-  return results.map(({ fromSlugPath, toSlugPath, toCollection, ...redirect }) => {
-    const path = (name: string, slugPath: string) => {
+  return results.map(({ fromSlugPath, toSlugPath, toCollection, toLocale, ...redirect }) => {
+    const path = (name: string, locale: string, slugPath: string) => {
       const collection = site.collections.get(name)
-      return collection === undefined ? null : entryPath(collection, redirect.locale, slugPath)
+      return collection === undefined ? null : entryPath(collection, locale, slugPath)
     }
     return {
       ...redirect,
-      fromPath: path(redirect.collection, fromSlugPath),
-      toPath: path(toCollection, toSlugPath),
+      fromPath: path(redirect.collection, redirect.locale, fromSlugPath),
+      toPath: path(toCollection, toLocale, toSlugPath),
     }
   })
 }

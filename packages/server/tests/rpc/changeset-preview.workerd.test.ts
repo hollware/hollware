@@ -296,6 +296,40 @@ describe('the preview of a ChangeSet', () => {
     ])
   })
 
+  it('lists a redirect to where the ChangeSet moves its page', async () => {
+    const { world, id, site, preview, published, ticketOf } =
+      await previewWorld('preview-redirects')
+    const move = async (slug: string, changeset?: string) => {
+      const at = changeset === undefined ? {} : { changeset }
+      const read = await world.writer.getEntry({
+        collection: 'help',
+        locale: 'es',
+        slug: changeset === undefined ? 'pagos' : 'cobros',
+        ...at,
+      })
+      const { id, version } = read.entry ?? { id: '', version: 0 }
+      return (await world.writer.moveEntry({ id, version, slug, ...at })).outcome
+    }
+    const moved = [await move('cobros'), await move('abonos', id)]
+    const opened = await preview.redeem(site, (await ticketOf()).ticket, ORIGIN)
+    const scope = { site, session: opened.session, origin: ORIGIN }
+
+    const paths = (answer: Awaited<ReturnType<typeof preview.listRedirects>>) =>
+      answer.redirects.map(({ to, fromPath, toPath }) => [to, fromPath, toPath])
+
+    expect(moved).toEqual(['moved', 'moved'])
+    expect(await preview.resolvePath(scope, '/ayuda/pagos/')).toMatchObject({
+      outcome: 'redirect',
+      path: '/ayuda/abonos/',
+    })
+    expect(paths(await preview.listRedirects(scope))).toEqual([
+      ['abonos', '/ayuda/pagos/', '/ayuda/abonos/'],
+    ])
+    expect(paths(await published.listRedirects(site))).toEqual([
+      ['cobros', '/ayuda/pagos/', '/ayuda/cobros/'],
+    ])
+  })
+
   it('checks the session on every read, and reads each in the candidate', async () => {
     const { site, preview, published, ticketOf } = await previewWorld('preview-every-read')
     const opened = await preview.redeem(site, (await ticketOf()).ticket, ORIGIN)
