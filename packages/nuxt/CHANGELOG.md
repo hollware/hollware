@@ -1,5 +1,14 @@
 # @hollware/nuxt
 
+## 2.2.1
+
+### Patch Changes
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A read of a content version the site does not have answers 404 over a service binding, as it does over HTTP, instead of 500.
+- Updated dependencies [[`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399), [`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399), [`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399)]:
+  - @hollware/core@2.2.1
+  - @hollware/client@2.2.1
+
 ## 2.2.0
 
 ### Minor Changes

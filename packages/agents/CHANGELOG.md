@@ -1,5 +1,21 @@
 # @hollware/agents
 
+## 2.2.1
+
+### Patch Changes
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The report of the auditor says how many of the entries it listed in each collection it checked in its last eight days, and when the collection may hold more than it lists, where it called a collection it only listed checked.
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The auditor writes no report after a run that failed. A report Hollware did not save is neither posted to the webhook nor taken for written: the next run tries again. A webhook that fails is logged, and the report it was for is not written twice.
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `audit`, `auditStep` and `writeReport` keep the memory of each credential apart when called directly with a client of `mcpHollware` or `grantHollware`, so a report never holds what another credential read.
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The report of the auditor says that the statistics were not checked when they are unavailable, and the same of the contracts when no run checked them, where it said "Nothing".
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The agents read a scope challenge that comes over HTTP (a 403) as a refusal for want of scope: the auditor then says what it could not check, where its run failed.
+- Updated dependencies [[`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399), [`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399), [`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399)]:
+  - @hollware/core@2.2.1
+
 ## 2.2.0
 
 ### Minor Changes

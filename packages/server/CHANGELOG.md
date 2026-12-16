@@ -1,5 +1,35 @@
 # @hollware/server
 
+## 2.2.1
+
+### Patch Changes
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A backup gives each redirect the path its page has in the version, the collection and the locale it leads to.
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A copy of a content version that failed or was cancelled says to create the version again with another key, as its own stays taken.
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A copy of a content version whose store could not be woken is tried again at once, instead of waiting for the cron.
+
+- [#256](https://github.com/hollware/hollware/pull/256) [`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399) Thanks [@sergioazoc](https://github.com/sergioazoc)! - On /mcp/editorial, search sends drafts to read_site and upload_asset sends a larger file over HTTP, as that profile lists neither list_entries nor request_upload; get_change says it answers the result get_changeset gives on /mcp.
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Editing a recipe that stays broken, or giving its collection only some of the fields it lacks, answers `layoutWarnings` for the entries still broken.
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - An entry's layout is chosen by what its frontmatter says, not by the value Hollware fills in an automatic field.
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A menu, recipe, layout or block type deleted both in a ChangeSet and on the site is set again in one call.
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `list_redirects` lists to a site only the redirects it follows: none to a page taken off the site, of a version readers do not see or of a collection that left the site. A preview lists where its ChangeSet moves each page. `toPath` is the path in the version, the collection and the locale of the page the redirect leads to.
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - An agent under a grant that asks for the review of its own ChangeSet, changed since a person asked for one, is told that its request cannot replace the one of a person, who has to ask again, where it was told that the ChangeSet was not its own.
+
+- [#256](https://github.com/hollware/hollware/pull/256) [`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `upload_asset` says it reaches the open web (`openWorldHint`), as it downloads the `url` it is given, and over MCP it has 30 s, like the other operations that do.
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A new content version never takes the number of one that redirects still lead from, even after its entries were purged.
+
+- [#258](https://github.com/hollware/hollware/pull/258) [`7de99cb`](https://github.com/hollware/hollware/commit/7de99cbb607f2cbf933626dc04b246dd4391a453) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A change of the definition, such as `update_site`, leaves a deleted content version as it is: it no longer deletes a version, brings a deleted one back, removes it, renames it or moves where its pages go, which renaming the version it redirects to would do. It answers `invalid`, as it moves no redirect. `delete_content_version` deletes a version, and a rollback of the release that deleted it brings it back. Deleting a version sends each path to where the page it served last goes, also when a page that left that path had a redirect there.
+- Updated dependencies [[`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399), [`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399), [`2e79690`](https://github.com/hollware/hollware/commit/2e796906d94eb7d0e5b5fed7b1ff44c3d69ab399)]:
+  - @hollware/core@2.2.1
+
 ## 2.2.0
 
 ### Minor Changes
