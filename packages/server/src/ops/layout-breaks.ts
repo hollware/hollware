@@ -32,9 +32,14 @@ function boundOf(site: ResolvedSite): Bound {
   )
 }
 
+function readable(collection: ResolvedCollection): boolean {
+  const edition = collection.edition
+  return edition === null || (edition.state === 'ready' && edition.visibility !== 'private')
+}
+
 export function servedIn(site: ResolvedSite | null, name: string): ResolvedCollection | null {
   const collection = site?.collections.get(name)
-  return collection === undefined || collection.edition?.state === 'deleted' ? null : collection
+  return collection === undefined || !readable(collection) ? null : collection
 }
 
 function selectionOf(site: ResolvedSite, collection: ResolvedCollection): Selection {
@@ -77,7 +82,7 @@ export function layoutScopes(before: ResolvedSite | null, after: ResolvedSite): 
   const kept = sameBound(recipes, had)
   const scopes: LayoutScope[] = []
   for (const collection of after.collections.values()) {
-    if (collection.edition?.state === 'deleted') continue
+    if (!readable(collection)) continue
     const now = selectionOf(after, collection)
     if (now.field === null && now.default === null) continue
     const was = before === null ? null : servedIn(before, collection.name)

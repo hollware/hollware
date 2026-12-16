@@ -1399,6 +1399,82 @@ describe('the approval of a ChangeSet raced by a structure edit', () => {
   })
 })
 
+describe('a version that readers come to see', () => {
+  const hidden = {
+    ...VERSIONED_PAGES,
+    collections: {
+      ...VERSIONED_PAGES.collections,
+      'pages@2': {
+        ...VERSIONED_PAGES.collections['pages@2'],
+        schema: PAGES.collections.pages.schema,
+      },
+    },
+    contentVersions: {
+      pages: {
+        ...VERSIONED_PAGES.contentVersions.pages,
+        versions: {
+          ...VERSIONED_PAGES.contentVersions.pages.versions,
+          'pages@2': { key: '2.x', order: 2, visibility: 'private' },
+        },
+      },
+    },
+  }
+
+  async function brokenWhileHidden() {
+    const w = await world(hidden)
+    const first = await w.opened()
+    await w.landing(first, 0, COVERED)
+    await w.select(first, 0, null)
+    await w.live(first)
+    const home = await w.published('home', 'landing', '2.x')
+    const { definition, version } = await w.call('get_structure', {})
+    await w.define(
+      {
+        ...definition,
+        collections: {
+          ...definition.collections,
+          'pages@2': VERSIONED_PAGES.collections['pages@2'],
+        },
+      },
+      version + 1,
+    )
+    return { w, home }
+  }
+
+  it('lets the structure change while it is private', async () => {
+    const { w } = await brokenWhileHidden()
+
+    const answer = await w.call('update_content_version', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      label: { en: 'Two' },
+    })
+
+    expect(answer).toEqual({ outcome: 'updated', version: 4 })
+  })
+
+  it('is refused public while a published entry of it names a recipe it cannot lay out', async () => {
+    const { w, home } = await brokenWhileHidden()
+
+    const answer = await w.call('update_content_version', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      visibility: 'public',
+    })
+
+    expect(answer).toEqual({
+      outcome: 'invalid',
+      problems: [
+        {
+          path: `sites.${w.key}.collections.pages@2`,
+          message: `would leave the published entry ${home} naming the recipe "landing", which binds "cover", no field of the collection then`,
+          fix: 'Keep the field, or name another recipe in the entry and publish it first.',
+        },
+      ],
+    })
+  })
+})
+
 describe('a version of the content edited while another collection holds a broken default', () => {
   const legacy = {
     ...VERSIONED_PAGES,
