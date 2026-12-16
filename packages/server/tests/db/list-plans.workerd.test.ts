@@ -2,7 +2,12 @@ import { beforeAll, describe, expect, it } from 'vitest'
 
 import { encodeCursor, type CursorPosition } from '../../src/db/cursor.ts'
 import { connect } from '../../src/db/d1.ts'
-import { listEntriesQuery, listTranslationsQuery, redirectsQuery } from '../../src/db/reads.ts'
+import {
+  listEntriesQuery,
+  listTranslationsQuery,
+  redirectsQuery,
+  servedPathsQuery,
+} from '../../src/db/reads.ts'
 import type { ListQuery } from '../../src/ports.ts'
 import { recordStatements, seedOwner, siteKey } from './support.ts'
 import { contentDb, sqlStore } from '../support/store.ts'
@@ -259,21 +264,57 @@ describe('ANALYZE', () => {
 })
 
 describe('the redirects a site lists', () => {
+  const query = { limit: 40, cursor: null }
+  const planOf = (statement: { toSQL(): { sql: string; params: unknown[] } }) => {
+    const { sql, params } = statement.toSQL()
+    return plan(sql, params)
+  }
+
+  beforeAll(async () => {
+    await content
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 30)
+        INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id,
+          created_at, updated_at)
+        SELECT printf('rdr_%02d', i), ?1, 'blog', 'en', 'slug-' || i, 'slug-' || i,
+          'blog_en_100_' || ?1, '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z'
+        FROM n`,
+      )
+      .bind(site)
+      .run()
+  })
+
   it.each(['published', 'head'] as const)(
     'are read without the items of any ChangeSet in the %s view',
     async (view) => {
-      const { sql, params } = redirectsQuery(connect(content), 'plans', {
-        view,
-        limit: 20,
-        cursor: null,
-      }).toSQL()
-      const { results } = await content
-        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
-        .bind(...params)
-        .all<{ detail: string }>()
-      const read = results.map((row) => row.detail)
+      const read = await planOf(redirectsQuery(connect(content), site, { ...query, view }))
       expect(read.filter((detail) => detail.includes('redirects'))).toHaveLength(1)
       expect(read.filter((detail) => detail.includes('changeset_items'))).toEqual([])
     },
   )
+
+  it('say whether a published entry has their path, which a statement reads for 28 of them from its index', async () => {
+    const { db, prepared } = recordStatements(content)
+    const rows = await sqlStore(db).listRedirects(site, { ...query, view: 'published' })
+    const read = await planOf(servedPathsQuery(connect(content), site, 'published', rows.slice(2)))
+
+    expect(rows.map((row) => [row.from, row.served]).slice(0, 4)).toEqual([
+      ['slug-30', true],
+      ['slug-29', false],
+      ['slug-28', true],
+      ['slug-27', false],
+    ])
+    expect([rows.length, prepared.length]).toEqual([30, 3])
+    expect(read.filter(readsEntries)).toEqual([
+      'SEARCH entries USING INDEX entries_slug_path (site_id=? AND collection=? AND locale=? AND slug_path=?)',
+    ])
+    expect(read.filter((detail) => detail.includes('changeset_items'))).toEqual([])
+  })
+
+  it('are read in one statement in the head view, which shows them all', async () => {
+    const { db, prepared } = recordStatements(content)
+    const rows = await sqlStore(db).listRedirects(site, { ...query, view: 'head' })
+
+    expect([rows.length, prepared.length]).toEqual([30, 1])
+  })
 })

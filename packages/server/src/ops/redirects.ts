@@ -1,10 +1,10 @@
-import type { OperationByName } from '@hollware/core'
+import { matchRoute, type OperationByName } from '@hollware/core'
 import type * as z from 'zod'
 import type { ChangesetEntryView, StoredRedirect } from '../ports.ts'
 import { cursorOf, parseCursor } from './asset-reads.ts'
 import { requireOpen } from './changeset-open.ts'
 import { entryPath } from './event.ts'
-import { hiddenFrom } from './resolve.ts'
+import { hiddenFrom, routesOf } from './resolve.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type RedirectView = z.output<OperationByName<'list_redirects'>['output']>['redirects'][number]
@@ -44,15 +44,29 @@ export function plannedRedirect(view: ChangesetEntryView): StoredRedirect | null
   }
 }
 
-async function shows(context: OperationContext, redirect: StoredRedirect): Promise<boolean> {
-  const { fromPath, toPath } = redirectView(context, redirect)
-  if (context.view !== 'head' && (fromPath === null || toPath === null)) return false
+async function shows(
+  context: OperationContext,
+  redirect: StoredRedirect,
+  routes: ReturnType<typeof routesOf>,
+): Promise<boolean> {
   const from = context.site.collections.get(redirect.collection)
+  const gone = from?.edition?.state === 'deleted'
+  if (context.view !== 'head') {
+    const { fromPath, toPath } = redirectView(context, redirect)
+    if (fromPath === null || toPath === null) return false
+    const { collection, locale, fromSlugPath } = redirect
+    const source = matchRoute(fromPath, routes)
+    const own =
+      source === undefined ||
+      (source.collection === collection &&
+        source.locale === locale &&
+        source.slugPath === fromSlugPath)
+    if (!own) return false
+    if (!gone && redirect.served === true) return false
+  }
   const to = context.site.collections.get(redirect.toCollection)
   return (
-    (from === undefined ||
-      from.edition?.state === 'deleted' ||
-      !(await hiddenFrom(context, from))) &&
+    (from === undefined || gone || !(await hiddenFrom(context, from))) &&
     (to === undefined || !(await hiddenFrom(context, to)))
   )
 }
@@ -89,9 +103,10 @@ export const listRedirects: OperationHandler<'list_redirects'> = async (input, c
   })
   const page = rows.slice(0, input.limit)
   const last = page.at(-1)
+  const routes = routesOf(context.site)
   const shown: RedirectView[] = []
   for (const redirect of page) {
-    if (await shows(context, redirect)) shown.push(redirectView(context, redirect))
+    if (await shows(context, redirect, routes)) shown.push(redirectView(context, redirect))
   }
   return {
     outcome: 'ok',

@@ -34,6 +34,22 @@ function singletonSite(key: string): ResolvedSite {
               routes: { es: '/', en: '/en/' },
             }),
             settings: defineCollection({ singleton: true, schema: page }),
+            shelf: defineCollection({
+              schema: page,
+              routes: { es: '/:slug/foo/', en: '/foo/:slug/' },
+            }),
+            notes: defineCollection({
+              schema: page,
+              routes: { es: '/notas/n-:slug.html', en: '/en/notes/n-:slug.html' },
+            }),
+            bars: defineCollection({
+              schema: page,
+              routes: { es: '/bar/:slug/', en: '/en/bar/:slug/' },
+            }),
+            tables: defineCollection({
+              schema: page,
+              routes: { es: '/:slug/bar/', en: '/en/:slug/bar/' },
+            }),
             pages: defineCollection({
               schema: page,
               routes: { es: '/:slug/', en: '/en/:slug/' },
@@ -118,6 +134,42 @@ describe('a singleton collection', () => {
       path: '/',
     })
     expect(english).toEqual({ outcome: 'not_found' })
+  })
+
+  it('lists no redirect from a fixed path, its own after a rename or a route that hides the old path of a page', async () => {
+    const world = await newSingletons('singleton-redirects')
+    const moves = [
+      ['home', 'inicio', 'bienvenida'],
+      ['pages', 'en', 'ingles'],
+      ['pages', 'precios', 'tarifas'],
+      ['shelf', 'foo', 'estante'],
+      ['tables', 'bar', 'mesa'],
+      ['notes', 'uno', 'dos'],
+    ] as const
+    for (const [collection, slug, to] of moves) {
+      const { id, version } = await world.create(collection, 'es', slug)
+      const { entry } = await world.writer.publish({ id, version })
+      await world.writer.moveEntry({ id, version: entry?.version ?? 0, slug: to })
+    }
+    const pathsOf = async (context: Parameters<typeof agent>[0]) =>
+      (await agent(context).listRedirects({})).redirects
+        .map(({ fromPath, toPath }) => `${fromPath} ${toPath}`)
+        .sort()
+
+    expect(await resolvePath({ path: '/' }, world.reader)).toMatchObject({ outcome: 'ok' })
+    expect(await resolvePath({ path: '/en/' }, world.reader)).toEqual({ outcome: 'not_found' })
+    expect(await pathsOf(world.reader)).toEqual([
+      '/notas/n-uno.html /notas/n-dos.html',
+      '/precios/ /tarifas/',
+    ])
+    expect(await pathsOf({ ...world.reader, view: 'head' })).toEqual([
+      '/ /',
+      '/bar/bar/ /mesa/bar/',
+      '/en/ /ingles/',
+      '/foo/foo/ /estante/foo/',
+      '/notas/n-uno.html /notas/n-dos.html',
+      '/precios/ /tarifas/',
+    ])
   })
 
   it('is found at the path of a locale without it, in the locale that locale falls back to', async () => {

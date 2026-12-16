@@ -1503,7 +1503,7 @@ export const deleteContentVersion = defineOperation({
   name: 'delete_content_version',
   title: 'Delete a version of the content',
   description:
-    'Deletes the version with the key contentVersion, which stable must not name: its entries stay stored, but no read serves them and search leaves them out, and each path it published redirects (301), the ones of other versions that led to its pages too. With redirectTo a key, each page goes to the page of that version with the same pageKey, or at the same path; with a path, every page goes to the page there. A page left with nowhere to go answers invalid, naming it, and nothing changes. The other aliases that name it go. With changeset, the deletion waits in that ChangeSet and goes live with it, whole, and answers recorded; a rollback of its release brings the version and its paths back. Without schema:admin, a change readers would see goes live only in a ChangeSet. Answers as update_site does.',
+    'Deletes the version with the key contentVersion, which stable must not name: its entries stay stored, but no read serves them and search leaves them out, and each path it published redirects (301), the ones of other versions that led to its pages too. With redirectTo a key, each page goes to the page of that version with the same pageKey, or at the same path; with a path, every page goes to the page there. A page left with nowhere to go answers invalid, naming it, and nothing changes. The other aliases that name it go. With changeset, the deletion waits in that ChangeSet and goes live with it, whole, and answers recorded; a rollback to the release before it brings the version and its paths back. Without schema:admin, a change readers would see goes live only in a ChangeSet. Answers as update_site does.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,
@@ -2601,7 +2601,7 @@ export const restoreContentVersion = defineOperation({
   name: 'restore_content_version',
   title: 'Restore a version of the content to a release',
   description:
-    'Brings the entries of one version of a collection, and its redirects, back to how the site published them at a release: each page of it published, moved or taken off since goes back, and no other version or collection changes; it answers restored with the entries whose page went back. Drafts stay, and no release is published. Only a person signed in to the admin restores. An archived version answers archived; a deleted one is refused, as rollback_release of the release that deleted it brings it back. unchanged: nothing of it changed since; taken: a slug or place it gives back is held by an entry it does not move; conflict: the site changed meanwhile.',
+    'Brings the entries of one version of a collection, and its redirects, back to how the site published them at a release: each page of it published, moved or taken off since goes back, and no other version or collection changes; it answers restored with the entries whose page went back. Drafts stay, and no release is published. Only a person signed in to the admin restores. An archived version answers archived; a deleted one is refused, as rollback_release to the release before its deletion brings it back. unchanged: nothing of it changed since; taken: a slug or place it gives back is held by an entry it does not move; conflict: the site changed meanwhile.',
   input: z.strictObject({
     idempotencyKey,
     collection: collectionName,

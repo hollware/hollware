@@ -230,7 +230,7 @@ export const restoreContentVersion: OperationHandler<'restore_content_version'> 
       'invalid_input',
       `The version ${JSON.stringify(edition.key)} of ${JSON.stringify(input.collection)} is ${edition.state}, so it has no entries to restore.`,
       edition.state === 'deleted'
-        ? 'When a ChangeSet deleted it, roll back its release with rollback_release, which brings it back with its paths.'
+        ? 'When a ChangeSet deleted it, roll the site back with rollback_release to the release before that one, which brings it back with its paths and undoes whatever went live since.'
         : 'Wait until its copy ends, then restore it.',
     )
   }

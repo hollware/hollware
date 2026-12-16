@@ -222,6 +222,26 @@ describe('hollware backup', () => {
     expect(existsSync(join(cwd, 'out'))).toBe(false)
   })
 
+  it('writes the entries of another content version in a directory of their own', async () => {
+    const stub = await servingBackup({
+      ...BACKUP,
+      entries: [
+        row({ collection: 'docs', slug: 'intro', markdown: '# One\n' }),
+        row({ collection: 'docs@2', slug: 'intro', markdown: '# Two\n' }),
+      ],
+      assets: [],
+    })
+    const cwd = temp.make()
+
+    const { code } = await runBackup(cwd, ['get', '2026-10-18', 'out', '--url', stub.url])
+
+    expect(code).toBe(0)
+    expect(filesOf(join(cwd, 'out')).filter((path) => path.endsWith('.md'))).toEqual([
+      'docs/en/intro.md',
+      'docs@2/en/intro.md',
+    ])
+  })
+
   it('refuses an entry that cannot be a file below the directory', async () => {
     const stub = await servingBackup({
       ...BACKUP,

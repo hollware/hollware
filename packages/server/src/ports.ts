@@ -848,6 +848,8 @@ export interface StoredRedirect {
   readonly toSlugPath: string
   readonly entryId: string
   readonly createdAt: string
+  /** Whether an entry the view publishes has the path it is a redirect from. */
+  readonly served?: boolean
 }
 
 /** An unpublication at a time, as the cron reads it. */

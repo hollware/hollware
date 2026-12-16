@@ -56,6 +56,8 @@ interface BackupAsset {
 
 const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/
 
+const EDITION = /@[1-9]\d{0,3}$/
+
 const listOf = (record: object, key: string): unknown[] => {
   const value: unknown = Reflect.get(record, key)
   return Array.isArray(value) ? value : []
@@ -183,7 +185,9 @@ export async function backup(argv: readonly string[], io: Io): Promise<number> {
     if (markdown === null) continue
     const slugPath = entry.slugPath ?? entry.slug
     if (
-      ![entry.collection, entry.locale].every((part) => SAFE_SEGMENT.test(part)) ||
+      ![entry.collection.replace(EDITION, ''), entry.locale].every((part) =>
+        SAFE_SEGMENT.test(part),
+      ) ||
       !slugPath.split('/').every((one) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(one))
     ) {
       throw new CliError(
