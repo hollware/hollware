@@ -34,6 +34,18 @@ function singletonSite(key: string): ResolvedSite {
               routes: { es: '/', en: '/en/' },
             }),
             settings: defineCollection({ singleton: true, schema: page }),
+            shelf: defineCollection({
+              schema: page,
+              routes: { es: '/:slug/foo/', en: '/foo/:slug/' },
+            }),
+            bars: defineCollection({
+              schema: page,
+              routes: { es: '/bar/:slug/', en: '/en/bar/:slug/' },
+            }),
+            tables: defineCollection({
+              schema: page,
+              routes: { es: '/:slug/bar/', en: '/en/:slug/bar/' },
+            }),
             pages: defineCollection({
               schema: page,
               routes: { es: '/:slug/', en: '/en/:slug/' },
@@ -120,12 +132,14 @@ describe('a singleton collection', () => {
     expect(english).toEqual({ outcome: 'not_found' })
   })
 
-  it('lists no redirect from a fixed path, its own after a rename or one that hides the old path of a page', async () => {
+  it('lists no redirect from a fixed path, its own after a rename or a route that hides the old path of a page', async () => {
     const world = await newSingletons('singleton-redirects')
     const moves = [
       ['home', 'inicio', 'bienvenida'],
       ['pages', 'en', 'ingles'],
       ['pages', 'precios', 'tarifas'],
+      ['shelf', 'foo', 'estante'],
+      ['tables', 'bar', 'mesa'],
     ] as const
     for (const [collection, slug, to] of moves) {
       const { id, version } = await world.create(collection, 'es', slug)
@@ -142,7 +156,9 @@ describe('a singleton collection', () => {
     expect(await pathsOf(world.reader)).toEqual(['/precios/ /tarifas/'])
     expect(await pathsOf({ ...world.reader, view: 'head' })).toEqual([
       '/ /',
+      '/bar/bar/ /mesa/bar/',
       '/en/ /ingles/',
+      '/foo/foo/ /estante/foo/',
       '/precios/ /tarifas/',
     ])
   })

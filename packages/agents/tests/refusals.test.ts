@@ -116,7 +116,7 @@ describe('a credential Hollware refuses a read', () => {
           tool === 'list_entries' && !reachable.includes(String(input['collection'])),
       )
     const listing = (collection: string) => ({
-      entries: [{ locale: 'en', slug: `${collection}-page` }],
+      entries: [{ id: 'ent_1', locale: 'en', slug: `${collection}-page` }],
       nextCursor: null,
     })
     const broad = outputs(['blog', 'private'])
@@ -150,7 +150,7 @@ describe('a credential Hollware refuses a read', () => {
         {
           describe_site: { site: { key, collections: [{ name: 'blog' }] } },
           list_entries: {
-            entries: [{ locale: 'en', slug: 'page' }],
+            entries: [{ id: 'ent_1', locale: 'en', slug: 'page' }],
             nextCursor: null,
           },
           get_entry: { entry: { id: 'ent_1', markdown: '# One' } },
@@ -185,9 +185,9 @@ describe('a credential Hollware refuses a read', () => {
     expect(markdown.includes('Broken.')).toBe(false)
   })
 
-  it('counts only the entries it checked, when a version made stable since has others in their places', async () => {
+  it('counts only the entries it checked, when others have their places since, in a new stable version or the same', async () => {
     const memory = mapMemory()
-    const of = (stable: string) =>
+    const of = (stable: string, own: string) =>
       refusing(
         {
           describe_site: {
@@ -197,10 +197,14 @@ describe('a credential Hollware refuses a read', () => {
             },
           },
           list_entries: {
-            entries: ['intro', 'setup'].map((slug) => ({ locale: 'en', slug })),
+            entries: ['intro', 'setup'].map((slug) => ({
+              id: `ent_${own}_${slug}`,
+              locale: 'en',
+              slug,
+            })),
             nextCursor: null,
           },
-          get_entry: { entry: { id: 'ent_1', markdown: '# Intro' } },
+          get_entry: { entry: { id: `ent_${own}_intro`, markdown: '# Intro' } },
           validate: {
             verdict: { errors: [{ severity: 'error', contract: 'links', message: 'Broken.' }] },
           },
@@ -210,8 +214,8 @@ describe('a credential Hollware refuses a read', () => {
         () => false,
       )
     const report = { collection: 'reports', locale: 'en' }
-    const reportFrom = async (stable: string, perRun: number | null) => {
-      const { calls, hollware } = of(stable)
+    const reportFrom = async (stable: string, perRun: number | null, own = stable) => {
+      const { calls, hollware } = of(stable, own)
       const deps = { hollware, memory }
       if (perRun !== null)
         await auditStep(deps, { report, now: '2026-12-14T00:00:00.000Z', perRun })
@@ -229,6 +233,8 @@ describe('a credential Hollware refuses a read', () => {
     expect(await reportFrom('one', 0)).toEqual([true, false, true])
     expect(await reportFrom('two', null)).toEqual([false, true, false])
     expect(await reportFrom('one', null)).toEqual([true, false, true])
+    expect(await reportFrom('one', 0, 'other')).toEqual([false, true, false])
+    expect(await reportFrom('one', 1)).toEqual([true, false, true])
     expect(await reportFrom('two', 0)).toEqual([false, true, false])
     expect(await reportFrom('one', null)).toEqual([false, true, false])
   })
@@ -237,7 +243,7 @@ describe('a credential Hollware refuses a read', () => {
     const memory = mapMemory()
     const outputs: Record<string, ToolOutput> = {
       describe_site: { site: { key: 'docs', collections: [{ name: 'blog' }] } },
-      list_entries: { entries: [{ locale: 'en', slug: 'page' }], nextCursor: null },
+      list_entries: { entries: [{ id: 'ent_1', locale: 'en', slug: 'page' }], nextCursor: null },
       get_entry: { entry: { id: 'ent_1', markdown: '# One' } },
       validate: {
         verdict: { errors: [{ severity: 'error', contract: 'links', message: 'Broken.' }] },
@@ -273,8 +279,8 @@ describe('a credential Hollware refuses a read', () => {
         describe_site: { site: { key: 'docs', collections: [{ name: 'blog' }, { name: 'help' }] } },
         list_entries: {
           entries: [
-            { locale: 'en', slug: 'one' },
-            { locale: 'en', slug: 'two' },
+            { id: 'ent_1', locale: 'en', slug: 'one' },
+            { id: 'ent_1', locale: 'en', slug: 'two' },
           ],
           nextCursor: null,
         },

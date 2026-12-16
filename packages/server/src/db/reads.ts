@@ -785,22 +785,13 @@ export function servedPathsQuery(
     .select({ collection: entries.collection, locale: entries.locale, path: slugPath })
     .from(entries)
     .$dynamic()
-  const each = (pick: (one: StoredRedirect) => string) => [...new Set(redirects.map(pick))]
+  const sources = redirects.map(
+    (one) => sql`(${one.collection}, ${one.locale}, ${one.fromSlugPath})`,
+  )
   return (changeset === null ? query : query.leftJoin(itemsOf(view), itemJoin(changeset))).where(
     viewWhere(view, [
       eq(entries.siteId, site),
-      inArray(
-        entries.collection,
-        each((one) => one.collection),
-      ),
-      inArray(
-        entries.locale,
-        each((one) => one.locale),
-      ),
-      inArray(
-        slugPath,
-        each((one) => one.fromSlugPath),
-      ),
+      sql`(${entries.collection}, ${entries.locale}, ${slugPath}) in (values ${sql.join(sources, sql`, `)})`,
     ]),
   )
 }
@@ -811,8 +802,9 @@ export async function listRedirects(
   query: Parameters<typeof redirectsQuery>[2],
 ): Promise<readonly StoredRedirect[]> {
   const rows: readonly StoredRedirect[] = await redirectsQuery(db, site, query)
+  if (query.view === 'head') return rows
   const served = new Set<string>()
-  for (const some of chunk(rows, 30)) {
+  for (const some of chunk(rows, rowsPerStatement(6, 3))) {
     for (const one of await servedPathsQuery(db, site, query.view, some)) served.add(placeOf(one))
   }
   return rows.map((row) => ({

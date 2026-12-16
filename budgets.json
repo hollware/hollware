@@ -24,6 +24,7 @@
   "lazySources": {
     "files": [
       "packages/server/src/ops/index.ts",
+      "packages/server/src/ops/redirects.ts",
       "packages/server/src/ops/publish.ts",
       "packages/server/src/rpc/ops-calls.ts",
       "packages/server/src/cron.ts",
