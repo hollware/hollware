@@ -157,10 +157,14 @@ async function selectionsBroken(
 ) {
   const key = context.site.key
   const after = assessCandidate(key, next).site
-  if (after === null) return { problems: [], breaks: [], layoutWarnings: [] }
-  const { layoutBreaks, layoutDelta, heldView } = await import('./layout-breaks.ts')
-  const breaks = layoutBreaks(assessCandidate(key, current).site, after)
-  const { broken, held } = await layoutDelta(context, breaks, 'published')
+  if (after === null) return { problems: [], scopes: [], warnings: {} }
+  const { layoutDelta, layoutWarningsOf } = await import('./layout-breaks.ts')
+  const delta = await layoutDelta(
+    context,
+    { before: assessCandidate(key, current).site, after },
+    'published',
+  )
+  const { broken } = delta
   const problems =
     broken === null
       ? []
@@ -174,7 +178,7 @@ async function selectionsBroken(
             fix: 'Keep the field, or name another recipe in the entry and publish it first.',
           },
         ]
-  return { problems, breaks: breaks.added, layoutWarnings: heldView(held) }
+  return { problems, scopes: delta.scopes, warnings: layoutWarningsOf(after, delta) }
 }
 
 export async function change(
@@ -227,7 +231,7 @@ export async function change(
     actor: actor(context),
     event,
     depths: lowered(current.definition, next),
-    layouts: selections.breaks,
+    layouts: selections.scopes,
     ...(job === undefined ? {} : { job }),
   })
   if (written === 'guarded') {
@@ -247,9 +251,7 @@ export async function change(
   return {
     outcome: 'updated' as const,
     version: version + 1,
-    ...(selections.layoutWarnings.length === 0
-      ? {}
-      : { layoutWarnings: selections.layoutWarnings }),
+    ...selections.warnings,
   }
 }
 

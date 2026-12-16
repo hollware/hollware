@@ -2954,6 +2954,9 @@
                 "collection": {
                   "type": "string"
                 },
+                "contentVersion": {
+                  "type": "string"
+                },
                 "entry": {
                   "description": "The id of an entry (ent_…), as the other operations return it.",
                   "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -2972,6 +2975,11 @@
             },
             "maxItems": 20,
             "type": "array"
+          },
+          "layoutWarningsTruncated": {
+            "const": true,
+            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "type": "boolean"
           },
           "menuLinks": {
             "description": "With blocked: the items of the menus the site would have that link to an entry the ChangeSet or the review does not publish. Set those menus again, or keep the entry published.",
@@ -5376,6 +5384,9 @@
                 "collection": {
                   "type": "string"
                 },
+                "contentVersion": {
+                  "type": "string"
+                },
                 "entry": {
                   "description": "The id of an entry (ent_…), as the other operations return it.",
                   "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -5394,6 +5405,11 @@
             },
             "maxItems": 20,
             "type": "array"
+          },
+          "layoutWarningsTruncated": {
+            "const": true,
+            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "type": "boolean"
           },
           "message": {
             "description": "With conflict: what happened.",
@@ -7114,6 +7130,9 @@
                 "collection": {
                   "type": "string"
                 },
+                "contentVersion": {
+                  "type": "string"
+                },
                 "entry": {
                   "description": "The id of an entry (ent_…), as the other operations return it.",
                   "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -7132,6 +7151,11 @@
             },
             "maxItems": 20,
             "type": "array"
+          },
+          "layoutWarningsTruncated": {
+            "const": true,
+            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "type": "boolean"
           },
           "message": {
             "description": "With conflict: what happened.",
@@ -8958,6 +8982,9 @@
                 "collection": {
                   "type": "string"
                 },
+                "contentVersion": {
+                  "type": "string"
+                },
                 "entry": {
                   "description": "The id of an entry (ent_…), as the other operations return it.",
                   "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -8976,6 +9003,11 @@
             },
             "maxItems": 20,
             "type": "array"
+          },
+          "layoutWarningsTruncated": {
+            "const": true,
+            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "type": "boolean"
           },
           "message": {
             "description": "With conflict: what happened.",
@@ -21620,6 +21652,9 @@
                 "collection": {
                   "type": "string"
                 },
+                "contentVersion": {
+                  "type": "string"
+                },
                 "entry": {
                   "description": "The id of an entry (ent_…), as the other operations return it.",
                   "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -21638,6 +21673,11 @@
             },
             "maxItems": 20,
             "type": "array"
+          },
+          "layoutWarningsTruncated": {
+            "const": true,
+            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "type": "boolean"
           },
           "menuLinks": {
             "description": "With blocked: the items of the menus the site would have that link to an entry the ChangeSet or the review does not publish. Set those menus again, or keep the entry published.",
@@ -25551,6 +25591,9 @@
                 "collection": {
                   "type": "string"
                 },
+                "contentVersion": {
+                  "type": "string"
+                },
                 "entry": {
                   "description": "The id of an entry (ent_…), as the other operations return it.",
                   "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -25569,6 +25612,11 @@
             },
             "maxItems": 20,
             "type": "array"
+          },
+          "layoutWarningsTruncated": {
+            "const": true,
+            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "type": "boolean"
           },
           "message": {
             "description": "With conflict: what happened.",
@@ -25777,6 +25825,9 @@
                 "collection": {
                   "type": "string"
                 },
+                "contentVersion": {
+                  "type": "string"
+                },
                 "entry": {
                   "description": "The id of an entry (ent_…), as the other operations return it.",
                   "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -25795,6 +25846,11 @@
             },
             "maxItems": 20,
             "type": "array"
+          },
+          "layoutWarningsTruncated": {
+            "const": true,
+            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "type": "boolean"
           },
           "message": {
             "description": "With conflict: what happened.",
@@ -27544,6 +27600,9 @@
                 "collection": {
                   "type": "string"
                 },
+                "contentVersion": {
+                  "type": "string"
+                },
                 "entry": {
                   "description": "The id of an entry (ent_…), as the other operations return it.",
                   "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -27562,6 +27621,11 @@
             },
             "maxItems": 20,
             "type": "array"
+          },
+          "layoutWarningsTruncated": {
+            "const": true,
+            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "type": "boolean"
           },
           "message": {
             "description": "With conflict: what happened.",
@@ -29932,6 +29996,9 @@
                 "collection": {
                   "type": "string"
                 },
+                "contentVersion": {
+                  "type": "string"
+                },
                 "entry": {
                   "description": "The id of an entry (ent_…), as the other operations return it.",
                   "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -29950,6 +30017,11 @@
             },
             "maxItems": 20,
             "type": "array"
+          },
+          "layoutWarningsTruncated": {
+            "const": true,
+            "description": "With layoutWarnings: more entries than the 20 listed are left broken as they were.",
+            "type": "boolean"
           },
           "message": {
             "description": "With conflict: what happened.",

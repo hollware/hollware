@@ -20,7 +20,7 @@ import { eventFor } from './event.ts'
 import { plannedPaths } from './move-plan.ts'
 import { brokenMenuLinks } from './menus.ts'
 import { brokenBlocksOf, brokenLayoutsOf, inGeneration } from './changeset-review.ts'
-import type { heldView } from './layout-breaks.ts'
+import type { LayoutWarnings } from './layout-breaks.ts'
 import { definitionWrite, mirrored, withDeletions } from './promotion.ts'
 import { descendantsSnapshot, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -181,15 +181,13 @@ function drifted(view: ChangesetEntryView, production: EntryView | null): boolea
 
 type Answer = Awaited<ReturnType<OperationHandler<'activate_changeset'>>>
 
-type LayoutWarning = ReturnType<typeof heldView>[number]
-
 type Prepared =
   | { readonly answer: Answer }
   | {
       readonly changeset: StoredChangeset
       readonly write: Omit<ActivationWrite, 'job'>
       readonly before: string | null
-      readonly layoutWarnings: readonly LayoutWarning[]
+      readonly warnings: LayoutWarnings
     }
 
 async function prepare(
@@ -285,7 +283,7 @@ async function prepare(
   return {
     changeset,
     before: definition === 'none' ? null : definition.before,
-    layoutWarnings: layout.layoutWarnings,
+    warnings: layout.warnings,
     write: {
       changeset: input.id,
       generation: changeset.generation,
@@ -380,9 +378,7 @@ export const activateChangeset: OperationHandler<'activate_changeset'> = async (
     ...(activated === null ? {} : { changeset: activated }),
     release: written.release,
     replacedDrafts: [...written.replacedDrafts],
-    ...(prepared.layoutWarnings.length === 0
-      ? {}
-      : { layoutWarnings: [...prepared.layoutWarnings] }),
+    ...prepared.warnings,
   }
 }
 
@@ -405,6 +401,7 @@ export async function runScheduledActivation(
   readonly release: string | null
   readonly failure: string | null
   readonly ran: boolean
+  readonly warnings?: LayoutWarnings
 }> {
   const site = context.site.key
   const candidate = await candidateOrRefusal(context, job.changeset)
@@ -426,7 +423,12 @@ export async function runScheduledActivation(
       })
       if (written.outcome === 'activated') {
         await settle(context, prepared)
-        return { release: written.release.id, failure: null, ran: true }
+        return {
+          release: written.release.id,
+          failure: null,
+          ran: true,
+          warnings: prepared.warnings,
+        }
       }
       failure = written.outcome
     }

@@ -16,11 +16,14 @@ export async function brokenLayoutsOf(
   changeset: string,
   held: HeldDefinition,
 ) {
-  if (held.changes.length === 0) return { blocked: null, layoutWarnings: [] }
-  const { layoutBreaks, layoutDelta, heldView } = await import('./layout-breaks.ts')
+  if (held.changes.length === 0) return { blocked: null, warnings: {} }
+  const { layoutDelta, layoutWarningsOf } = await import('./layout-breaks.ts')
   const live = held.definition === null ? null : JSON.parse(held.definition)
-  const breaks = layoutBreaks(assessCandidate(context.site.key, live).site, context.site)
-  const delta = await layoutDelta(context, breaks, { changeset })
+  const delta = await layoutDelta(
+    context,
+    { before: assessCandidate(context.site.key, live).site, after: context.site },
+    { changeset },
+  )
   return {
     blocked:
       delta.broken === null
@@ -29,7 +32,7 @@ export async function brokenLayoutsOf(
             failedEntry: delta.broken.entry,
             verdict: refusalVerdict('publish', [delta.broken.violation]),
           },
-    layoutWarnings: heldView(delta.held),
+    warnings: layoutWarningsOf(context.site, delta),
   }
 }
 
@@ -112,7 +115,7 @@ export async function requestChangesetReview(given: OperationContext, id: string
   return {
     outcome: asked.outcome === 'conflict' ? ('conflict' as const) : ('pending_review' as const),
     changesetReview: asked.review,
-    ...(layout.layoutWarnings.length === 0 ? {} : { layoutWarnings: layout.layoutWarnings }),
+    ...layout.warnings,
   }
 }
 

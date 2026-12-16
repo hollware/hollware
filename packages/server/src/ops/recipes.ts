@@ -283,6 +283,19 @@ function unbound(name: string, layoutField: string | null, field: string): Viola
   }
 }
 
+export function recipeViolations(
+  site: ResolvedSite,
+  collection: ResolvedCollection,
+  name: string,
+  layoutField: string | null,
+): Violation[] {
+  const parsed = storedRecipe.safeParse(site.recipes[name])
+  if (!parsed.success) return [layoutViolation(name, layoutField)]
+  return boundFields(parsed.data)
+    .filter((field) => !Object.hasOwn(collection.fields, field))
+    .map((field) => unbound(name, layoutField, field))
+}
+
 export function layoutViolations(
   site: ResolvedSite,
   collection: ResolvedCollection,
@@ -291,9 +304,5 @@ export function layoutViolations(
   const layout = layoutOf(site.layouts, collection.name, collection.edition?.family)
   const name = layoutRecipeName(layout, frontmatter)
   if (layout === null || name === null) return []
-  const parsed = storedRecipe.safeParse(site.recipes[name])
-  if (!parsed.success) return [layoutViolation(name, layout.field)]
-  return boundFields(parsed.data)
-    .filter((field) => !Object.hasOwn(collection.fields, field))
-    .map((field) => unbound(name, layout.field, field))
+  return recipeViolations(site, collection, name, layout.field)
 }

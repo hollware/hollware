@@ -656,6 +656,7 @@ const layoutWarnings = z
     z.object({
       entry: entryId,
       collection: z.string(),
+      contentVersion: servedVersion,
       recipe: z.string(),
       field: z
         .string()
@@ -667,6 +668,11 @@ const layoutWarnings = z
   .describe(
     'Entries the site already published whose layout field names a recipe their collection cannot lay out: the change leaves them as they were, and readers get the default recipe of the collection, or no layout. Name another recipe in each.',
   )
+
+const layoutWarningsTruncated = z
+  .literal(true)
+  .optional()
+  .describe('With layoutWarnings: more entries than the 20 listed are left broken as they were.')
 
 const menuLinks = z
   .array(z.object({ menu: menuName, item: menuItemId, entry: entryId }))
@@ -807,6 +813,7 @@ export const requestReview = defineOperation({
       ),
     menuLinks: menuLinks.optional(),
     layoutWarnings: layoutWarnings.optional(),
+    layoutWarningsTruncated,
   }),
   scopes: ['entries:write'],
   effect: 'write',
@@ -1139,6 +1146,7 @@ const structureChange = z.object({
   message: z.string().optional().describe('With conflict: what happened.'),
   fix: z.string().optional().describe('With conflict: what to do next.'),
   layoutWarnings: layoutWarnings.optional(),
+  layoutWarningsTruncated,
 })
 
 const STRUCTURE_OUTCOMES = {
@@ -2373,6 +2381,7 @@ export const activateChangeset = defineOperation({
     verdict: verdict.optional().describe('With blocked: the verdict of its contracts.'),
     menuLinks: menuLinks.optional(),
     layoutWarnings: layoutWarnings.optional(),
+    layoutWarningsTruncated,
   }),
   scopes: ['content:publish'],
   effect: 'write',

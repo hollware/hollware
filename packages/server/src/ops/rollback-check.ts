@@ -42,13 +42,24 @@ async function brokenLinks(context: OperationContext, plan: RollbackPlan, next: 
 
 const READS_AT_ONCE = 10
 
-function breakOf(violation: Violation | undefined): string | null {
-  return violation === undefined ? null : JSON.stringify([violation.path, violation.params ?? {}])
-}
-
 async function frontmatterOf(context: OperationContext, revision: string | null) {
   if (revision === null) return null
   return (await context.store.findRevision(context.site.key, revision))?.frontmatter ?? null
+}
+
+async function servedViolations(
+  context: OperationContext,
+  site: ResolvedSite,
+  name: string,
+  revision: string | null,
+): Promise<Violation[]> {
+  const { servedIn } = await import('./layout-breaks.ts')
+  const collection = servedIn(site, name)
+  if (collection === null) return []
+  const frontmatter = await frontmatterOf(context, revision)
+  if (frontmatter === null) return []
+  const { layoutViolations } = await import('./recipes.ts')
+  return layoutViolations(site, collection, frontmatter)
 }
 
 async function restoredBreak(
@@ -57,17 +68,23 @@ async function restoredBreak(
   after: ResolvedSite,
   entry: RollbackPlan['entries'][number],
 ) {
-  const collection = after.collections.get(entry.collection)
-  if (collection === undefined || entry.before.publishedRev === null) return null
   if (entry.before.publishedRev === entry.now.publishedRev && live === after) return null
-  const { layoutViolations } = await import('./recipes.ts')
-  const restored = await frontmatterOf(context, entry.before.publishedRev)
-  const [violation] = restored === null ? [] : layoutViolations(after, collection, restored)
-  if (violation === undefined) return null
-  const was = live.collections.get(entry.collection)
-  const current = was === undefined ? null : await frontmatterOf(context, entry.now.publishedRev)
-  const [held] = was === undefined || current === null ? [] : layoutViolations(live, was, current)
-  return breakOf(held) === breakOf(violation) ? null : { id: entry.id, violation }
+  const restored = await servedViolations(
+    context,
+    after,
+    entry.collection,
+    entry.before.publishedRev,
+  )
+  if (restored.length === 0) return null
+  const held = await servedViolations(
+    context,
+    live,
+    entry.collection,
+    entry.now.trashed ? null : entry.now.publishedRev,
+  )
+  const { addedViolations } = await import('./layout-breaks.ts')
+  const [violation] = addedViolations(held, restored)
+  return violation === undefined ? null : { id: entry.id, violation }
 }
 
 export async function layoutsHeld(
@@ -76,12 +93,15 @@ export async function layoutsHeld(
   live: ResolvedSite,
   after: ResolvedSite,
 ): Promise<void> {
-  const { layoutBreaks, entriesBreaking } = await import('./layout-breaks.ts')
-  const breaks = layoutBreaks(live, after).added
+  const { layoutScopes, entriesBreaking } = await import('./layout-breaks.ts')
+  const scopes = layoutScopes(live, after)
   const moving = new Set(planned.map(({ id }) => id))
-  const [kept] = (await entriesBreaking(context, breaks, 'published', moving.size + 1)).filter(
-    ({ entry }) => !moving.has(entry),
-  )
+  const [kept] = (
+    await entriesBreaking(context, { before: live, after }, scopes, 'published', {
+      limit: moving.size + 1,
+      held: false,
+    })
+  ).filter(({ entry }) => !moving.has(entry))
   if (kept !== undefined) {
     throw new HollwareError(
       'conflict',

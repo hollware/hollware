@@ -603,21 +603,30 @@ export interface MenuTargetsQuery {
   readonly links: readonly { readonly entry: string; readonly collection: string }[]
 }
 
-/** The entries of some collections whose layout field names a recipe: `named` it, or one not in `except`. */
-export type LayoutNamesQuery = {
-  readonly collections: readonly string[]
-  readonly field: string
-  readonly limit: number
-} & (
-  | { readonly named: string }
-  | { readonly except: readonly string[] }
-  | { readonly pairs: readonly (readonly [collection: string, recipe: string])[] }
-)
+/**
+ * The entries of some collections whose layout field names a recipe: `named` it, or one not in
+ * `except`; or, by `scopes`, the entries a change breaks a layout of, or with `held` those it
+ * leaves broken as they were.
+ */
+export type LayoutNamesQuery =
+  | ({
+      readonly collections: readonly string[]
+      readonly field: string
+      readonly limit: number
+    } & ({ readonly named: string } | { readonly except: readonly string[] }))
+  | {
+      readonly scopes: readonly LayoutScope[]
+      readonly held: boolean
+      readonly limit: number
+    }
 
 export interface LayoutNameRow {
   readonly id: string
   readonly collection: string
+  /** The recipe that lays the entry out, named by its field or the default of its collection. */
   readonly recipe: string
+  /** By `scopes`: the recipe that laid it out before the change; `null` when none did. */
+  readonly was?: string | null
 }
 
 /** The uses of an asset to list: in one locale or all, a page after `after`. */
@@ -964,18 +973,21 @@ export interface ActivationWrite {
 }
 
 /**
- * Entries of a collection that name, by the frontmatter field of its layout, a recipe it cannot
- * lay out: `recipe`, for the field it binds that the collection lacks (`null`: no such recipe), or
- * any recipe but those of `except`.
+ * A collection whose layout a change touches. Each entry gets the recipe its `field` names, or
+ * `default` when it names none (no string, or an empty one), after the change, and by `was` before
+ * it (`null`: the collection served nothing). The entry breaks when its recipe is none of `ok`,
+ * and the break is the change's when the recipe differs from the one before or is one of `fresh`.
  */
-export type LayoutBreak =
-  | {
-      readonly collection: string
-      readonly field: string
-      readonly recipe: string
-      readonly missing: string | null
-    }
-  | { readonly collection: string; readonly field: string; readonly except: readonly string[] }
+export interface LayoutScope {
+  readonly collection: string
+  readonly field: string | null
+  readonly default: string | null
+  readonly was: { readonly field: string | null; readonly default: string | null } | null
+  /** The recipes that lay out the collection after the change. */
+  readonly ok: readonly string[]
+  /** The recipes that break it in a way they did not before. */
+  readonly fresh: readonly string[]
+}
 
 export interface DefinitionChange {
   readonly path: readonly string[]
@@ -2230,8 +2242,8 @@ export interface StructureStore {
     readonly event?: OutboxEvent
     /** The levels each collection allows now: nothing is written while an entry is deeper. */
     readonly depths?: readonly { readonly collection: string; readonly maxDepth: number }[]
-    /** Selections of layouts it breaks: nothing is written while a published entry makes one. */
-    readonly layouts?: readonly LayoutBreak[]
+    /** The layouts it changes: nothing is written while a published entry breaks one of them. */
+    readonly layouts?: readonly LayoutScope[]
     /** A copy that starts with the definition, its receipt running, only when the definition is written. */
     readonly job?: CopyJob
   }): Promise<'written' | 'conflict' | 'guarded'>

@@ -66,7 +66,7 @@ async function world(definition: unknown = PAGES) {
       default: recipe,
       field: 'layout',
     })
-  const published = async (slug: string, layout: string, contentVersion?: string) => {
+  const published = async (slug: string, layout: string | null, contentVersion?: string) => {
     const written = await write(slug, layout, undefined, contentVersion)
     const id = written.entry?.id ?? ''
     await call('publish', { id, version: written.entry?.version ?? 0 })
@@ -438,12 +438,7 @@ describe('a recipe that entries name', () => {
       asked.failedEntry,
       asked.verdict?.errors.map((error) => error.params),
       calls,
-    ]).toEqual([
-      'blocked',
-      entry,
-      [{ recipe: 'r12', field: 'cover' }],
-      ['collections,field,limit,pairs'],
-    ])
+    ]).toEqual(['blocked', entry, [{ recipe: 'r12', field: 'cover' }], ['held,limit,scopes']])
   })
 
   it('blocks the activation of an approved ChangeSet once an entry its recipe cannot take names it', async () => {
@@ -1186,6 +1181,147 @@ describe('the approval of a review judged against a definition that changed sinc
         `The definition of the site changed while the approval of ${review} was written, so nothing was.`,
       ],
       3,
+    ])
+  })
+})
+
+describe('rollback_release over a version a ChangeSet deleted since', () => {
+  it('refuses to serve again a moved entry whose recipe binds a field the deleted version dropped meanwhile', async () => {
+    const versions = VERSIONED_PAGES.collections
+    const w = await world({
+      ...VERSIONED_PAGES,
+      collections: {
+        ...versions,
+        'pages@2': { ...versions['pages@2'], schema: PAGES.collections.pages.schema },
+      },
+    })
+    const first = await w.opened()
+    await w.call('set_recipe', { changeset: first, name: 'hero', revision: 0, nodes: COVERED })
+    await w.call('set_layout', {
+      changeset: first,
+      collection: 'pages',
+      revision: 0,
+      default: null,
+      field: 'layout',
+    })
+    await w.live(first)
+    const home = await w.published('home', 'hero', '2.x')
+    const second = await w.opened()
+    await w.landing(second)
+    const release = await w.live(second)
+    const read = await w.call('get_entry', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      locale: 'en',
+      slug: 'home',
+    })
+    const moved = await w.call('move_entry', {
+      id: home,
+      version: read.entry?.version ?? 0,
+      slug: 'start',
+    })
+    await w.published('start', 'hero', '1.x')
+    const third = await w.opened()
+    const deleted = await w.call('delete_content_version', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      redirectTo: '1.x',
+      changeset: third,
+    })
+    await w.live(third)
+    const { definition, version } = await w.call('get_structure', {})
+    const lean = definition.collections['pages@2']
+    if (lean === undefined) throw new Error('no pages@2')
+    const { cover: _cover, ...properties } = PAGES.collections.pages.schema.properties
+    const dropped = await w.call('update_site', {
+      version,
+      definition: {
+        ...definition,
+        collections: {
+          ...definition.collections,
+          'pages@2': { ...lean, schema: { ...PAGES.collections.pages.schema, properties } },
+        },
+      },
+      confirm: true,
+    })
+    const { base } = await w.writer().listReleases({})
+
+    const back = await crossed(
+      'rollback_release',
+      { id: release.id, seen: base },
+      w.context(w.person),
+    ).catch((error: unknown) => [
+      Reflect.get(Object(error), 'code'),
+      Reflect.get(Object(error), 'message'),
+    ])
+
+    expect([moved.outcome, deleted.outcome, dropped.outcome, back]).toEqual([
+      'moved',
+      'recorded',
+      'updated',
+      [
+        'conflict',
+        `The entry ${home} would go back to a revision whose layout does not hold: The recipe "hero" binds "cover", which is no field of the collection.`,
+      ],
+    ])
+  })
+})
+
+describe('a selection that moves entries onto a default the live site holds broken', () => {
+  async function selected() {
+    const w = await world()
+    const first = await w.opened()
+    await w.landing(first)
+    await w.call('set_recipe', { changeset: first, name: 'covered', revision: 0, nodes: COVERED })
+    await w.select(first)
+    await w.live(first)
+    const home = await w.published('home', 'landing')
+    const plain = await w.published('plain', null)
+    const { definition, version } = await w.call('get_structure', {})
+    const pages = PAGES.collections.pages
+    const { cover: _cover, ...properties } = pages.schema.properties
+    await w.define(
+      {
+        ...definition,
+        collections: { pages: { ...pages, schema: { ...pages.schema, properties } } },
+        layouts: { pages: { revision: 1, default: 'covered', field: 'layout' } },
+      },
+      version + 1,
+    )
+    return { w, home, plain }
+  }
+
+  it('blocks a ChangeSet that takes the field away, naming an entry that named a recipe that holds', async () => {
+    const { w, home } = await selected()
+    const changeset = await w.opened()
+    const unselected = await w.call('set_layout', {
+      changeset,
+      collection: 'pages',
+      revision: 1,
+      default: 'covered',
+      field: null,
+    })
+
+    const asked = await w.call('request_review', { changeset })
+
+    expect([
+      unselected.outcome,
+      asked.outcome,
+      asked.failedEntry,
+      asked.verdict?.errors.map((error) => error.params),
+    ]).toEqual(['recorded', 'blocked', home, [{ recipe: 'covered', field: 'cover' }]])
+  })
+
+  it('lets a ChangeSet that leaves every entry on the recipe it had be reviewed, warning of the one on the default', async () => {
+    const { w, plain } = await selected()
+    const changeset = await w.opened()
+    await w.call('set_recipe', { changeset, name: 'other', revision: 0, nodes: LANDING })
+
+    const asked = await w.call('request_review', { changeset })
+
+    expect([asked.outcome, asked.layoutWarnings]).toEqual([
+      'pending_review',
+      [{ entry: plain, collection: 'pages', recipe: 'covered', field: 'cover' }],
     ])
   })
 })
