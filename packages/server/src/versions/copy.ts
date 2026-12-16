@@ -8,7 +8,6 @@ import { siteEventFor } from '../ops/event.ts'
 import type { CopyJob, StructureActor } from '../ports.ts'
 import { JOB_ATTEMPTS, JOB_BACKOFF_MS } from '../site/jobs.ts'
 import { sqlStorageD1 } from '../site/sql.ts'
-import { withoutStaleIndexNow } from '../structure/registry.ts'
 import { mirror } from '../structure/store.ts'
 
 export const COPY_BATCH = 50
@@ -366,7 +365,11 @@ type Layouts = 'held' | 'unbound' | 'invalid'
 
 function compiledOf(site: string, definition: string) {
   try {
-    const raw = withoutStaleIndexNow(site, JSON.parse(definition), () => undefined)
+    const parsed: unknown = JSON.parse(definition)
+    const raw =
+      typeof parsed === 'object' && parsed !== null
+        ? Object.fromEntries(Object.entries(parsed).filter(([key]) => key !== 'events'))
+        : parsed
     return compileSites({ [site]: raw }).sites.get(site) ?? null
   } catch {
     return null

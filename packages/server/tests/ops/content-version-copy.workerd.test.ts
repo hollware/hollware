@@ -918,6 +918,23 @@ describe('the job of a copy', () => {
     ])
   })
 
+  it('checks the layouts of its version when the definition names a secret for IndexNow, not the key', async () => {
+    const world = await setUp()
+    await library(world)
+    await copy(world, 'published')
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition, '$.events', json('{"indexNow":{"key":"env:INDEXNOW_KEY"}}')) WHERE id = ?1`,
+      world.key,
+    )
+
+    await untilDone(world)
+
+    expect([await versionState(world), await world.rows('SELECT state FROM jobs')]).toEqual([
+      'ready',
+      [{ state: 'done' }],
+    ])
+  })
+
   it('is cancelled by its next step: the version it prepared is deleted and its receipt fails', async () => {
     const world = await setUp()
     await library(world)
