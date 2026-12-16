@@ -53,10 +53,10 @@ export function stamped(
   execute: Execute,
   site: string,
   operation: OperationStamp,
-  now: string,
+  clock: () => string,
 ): Execute {
   const { id, key, name, argsHash, actor, identity, at, grant } = operation
-  const opening: readonly Statement[] = [
+  const opening = (now: string): readonly Statement[] => [
     ...(grant === undefined ? [] : grantOpening(site, id, grant, now)),
     {
       query: `UPDATE operations SET retired_at = ?4 WHERE site_id = ?1 AND key = ?2 AND id <> ?3
@@ -96,8 +96,9 @@ export function stamped(
   }
   return async (statements) => {
     if (statements.every(({ query }) => READ.test(query))) return execute(statements)
+    const opened = opening(clock())
     try {
-      return (await execute([...opening, ...statements, closing])).slice(opening.length, -1)
+      return (await execute([...opened, ...statements, closing])).slice(opened.length, -1)
     } catch (error) {
       throw keyHeldBy(error, key) ?? error
     }

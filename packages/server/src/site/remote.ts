@@ -33,7 +33,7 @@ export function remoteSiteStore(
       valueOf(
         await namespace
           .get(namespace.idFromName(site))
-          .call(method, [site, ...rest], clock.now().toISOString(), operation),
+          .call(method, [site, ...rest], clock.now().toISOString(), operation, Date.now()),
       )
   const lookup = (site: string, changeset?: string | null) => ({
     lookupMany: (...rest: unknown[]) => call('lookup.lookupMany')(site, changeset ?? null, ...rest),

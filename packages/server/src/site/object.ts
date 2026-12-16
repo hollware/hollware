@@ -102,6 +102,7 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
     args: readonly unknown[],
     now: string,
     operation?: OperationStamp,
+    sent: number = Date.now(),
   ): Promise<Answer> {
     const site = await this.#hold(args[0])
     const db =
@@ -112,7 +113,7 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
               async (statements) => executeIn(this.ctx.storage, statements),
               site,
               operation,
-              now,
+              () => new Date(Date.parse(now) + Math.max(0, Date.now() - sent)).toISOString(),
             ),
           )
     const store = createSiteStore(db, { clock: { now: () => new Date(now) } })

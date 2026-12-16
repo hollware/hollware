@@ -91,7 +91,7 @@ function writer(storage: DurableObjectStorage, site: string) {
         async (statements) => executeIn(storage, statements),
         site,
         under(grant, id, name),
-        AT,
+        () => AT,
       ),
     )
     try {

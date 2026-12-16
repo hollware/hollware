@@ -3,6 +3,7 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
 
+import type { OperationStamp } from '../../src/ports.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { migrateSite } from '../../src/site/migrate.ts'
 import { remoteSiteStore } from '../../src/site/remote.ts'
@@ -135,5 +136,60 @@ it('hands a refusal of its store to the caller as the HollwareError it was', asy
     code: 'invalid_input',
     message: 'The cursor is not valid for this listing.',
     fix: 'Pass the nextCursor of the previous answer unchanged, to the same operation, or leave cursor out to start from the first page.',
+  })
+})
+
+it('fences a grant at the time the change commits, the time of the caller plus what passed since it sent the change, and keeps the time it was made', async () => {
+  await inD1('object-fence', '{"collections":{}}')
+  const stub = env.SITES.get(env.SITES.idFromName('object-fence'))
+  const under = (grant: string, expiresAt: string): OperationStamp => ({
+    id: `opn_${grant}`,
+    key: `key_${grant}`,
+    name: 'abandon_changeset',
+    argsHash: 'hash',
+    actor: { kind: 'token', userId: 'usr_agent', tokenId: grant, meta: null },
+    identity: { run: null, parent: null, onBehalfOf: null, agent: null },
+    at: T,
+    grant: {
+      id: grant,
+      kind: 'delegation',
+      agentUserId: 'usr_agent',
+      agent: 'translator',
+      issuedBy: 'usr_owner',
+      intent: null,
+      scopes: ['changesets:write'],
+      collections: null,
+      paths: null,
+      expiresAt,
+      budget: { operations: null, revisions: null, bytes: null },
+      issuedAt: T,
+    },
+  })
+  const abandon = (operation: OperationStamp, sent: number) =>
+    runInDurableObject(stub, async (store: SiteStore) => {
+      const answer = await store.call(
+        'abandonChangeset',
+        ['object-fence', 'chs_none'],
+        T,
+        operation,
+        sent,
+      )
+      return answer.ok ? 'ok' : answer.refused.code
+    })
+  const ASECOND_LATER = '2026-12-10T10:00:01.000Z'
+
+  const waited = await abandon(
+    under('agt_01M9PRVZEPNMS2XMNAQMBC5N80', ASECOND_LATER),
+    Date.now() - 60_000,
+  )
+  const atOnce = await abandon(under('agt_01M9PRVZEPNMS2XMNAQMBC5N81', ASECOND_LATER), Date.now())
+  const made = await runInDurableObject(stub, (_: SiteStore, state) =>
+    state.storage.sql.exec('SELECT id, created_at FROM operations ORDER BY id').toArray(),
+  )
+
+  expect({ waited, atOnce, made }).toEqual({
+    waited: 'unauthorized',
+    atOnce: 'ok',
+    made: [{ id: 'opn_agt_01M9PRVZEPNMS2XMNAQMBC5N81', created_at: T }],
   })
 })

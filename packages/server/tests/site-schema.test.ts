@@ -1,5 +1,7 @@
 import { expect, it } from 'vite-plus/test'
 
+import { independentOf } from '../src/ops/evidence.ts'
+import { menuChanges } from '../src/ops/promotion.ts'
 import { SITE_MIGRATIONS } from '../src/site/migrations.ts'
 import { SITE_TABLES } from './support/site-only.ts'
 import {
@@ -351,4 +353,201 @@ it('bases each change of the definition a ChangeSet holds on the live value at i
     { id: 'csv_new', base: '[]', revision: 1 },
     { id: 'csv_stale', base: null, revision: 1 },
   ])
+})
+
+it('keeps the generation of every ChangeSet as it backfills the bases at version 32, so an approval and a scheduled activation of 2.1 stay valid', () => {
+  const site = migratedSite(31)
+  site.exec('PRAGMA foreign_keys = OFF')
+  const at = '2026-12-15T00:00:00.000Z'
+  const definition = { locales: ['en'], menus: { main: { revision: 2, label: {}, items: [] } } }
+  site
+    .prepare(
+      `INSERT INTO sites (id, definition, version, created_at, updated_at) VALUES ('s', ?1, 1, ?2, ?2)`,
+    )
+    .run(JSON.stringify(definition), at)
+  for (const changeset of ['chs_approved', 'chs_scheduled']) {
+    site
+      .prepare(
+        `INSERT INTO changesets (id, site_id, title, status, actor_kind, actor_user_id, created_at, updated_at)
+          VALUES (?1, 's', ?1, 'open', 'user', 'usr_a', ?2, ?2)`,
+      )
+      .run(changeset, at)
+    site
+      .prepare(
+        `INSERT INTO changeset_versions (id, site_id, changeset_id, path, value, created_at, updated_at)
+          VALUES (?1, 's', ?2, '["menus","main"]', ?3, ?4, ?4)`,
+      )
+      .run(`csv_${changeset}`, changeset, JSON.stringify({ revision: 2, label: {}, items: [] }), at)
+  }
+  site.exec(
+    `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, decided_by, decided_at, decision, base_activation_seq, created_at, updated_at)
+      VALUES ('rvw_ok', 's', 'chs_approved', 1, 'h', 'approved', 'usr_a', 'usr_b', '${at}', 1, 0, '${at}', '${at}')`,
+  )
+  site.exec(
+    `INSERT INTO activation_jobs (id, site_id, changeset_id, run_at, state, write, actor_kind, actor_user_id, created_at, updated_at)
+      VALUES ('acj_due', 's', 'chs_scheduled', '${at}', 'scheduled', '{"generation":1,"hash":"h","review":"rvw_x","baseSeq":0}', 'user', 'usr_b', '${at}', '${at}')`,
+  )
+  const generations = () => site.prepare('SELECT id, generation FROM changesets ORDER BY id').all()
+  expect(generations()).toEqual([
+    { id: 'chs_approved', generation: 1 },
+    { id: 'chs_scheduled', generation: 1 },
+  ])
+
+  for (const statements of SITE_MIGRATIONS.slice(31)) {
+    for (const statement of statements) site.exec(statement)
+  }
+
+  expect(generations()).toEqual([
+    { id: 'chs_approved', generation: 1 },
+    { id: 'chs_scheduled', generation: 1 },
+  ])
+  expect(
+    site
+      .prepare(
+        `SELECT j.id FROM activation_jobs AS j JOIN changesets AS c ON c.id = j.changeset_id
+          WHERE json_extract(j.write, '$.generation') = c.generation`,
+      )
+      .all(),
+  ).toEqual([{ id: 'acj_due' }])
+  site.exec(`UPDATE changeset_versions SET value = NULL WHERE id = 'csv_chs_approved'`)
+  expect(generations()).toEqual([
+    { id: 'chs_approved', generation: 2 },
+    { id: 'chs_scheduled', generation: 1 },
+  ])
+})
+
+it('holds a menu deletion of 2.1 stale at version 32 once another ChangeSet published a later revision, since what it deleted is unknown', () => {
+  const site = migratedSite(31)
+  site.exec('PRAGMA foreign_keys = OFF')
+  const at = '2026-12-15T00:00:00.000Z'
+  const definition = {
+    locales: ['en'],
+    menus: { main: { revision: 2, label: {}, items: [] } },
+  }
+  site
+    .prepare(
+      `INSERT INTO sites (id, definition, version, created_at, updated_at) VALUES ('s', ?1, 1, ?2, ?2)`,
+    )
+    .run(JSON.stringify(definition), at)
+  for (const [id, path] of [
+    ['csv_drop', ['menus', 'main']],
+    ['csv_absent', ['menus', 'side']],
+  ] as const) {
+    site
+      .prepare(
+        `INSERT INTO changeset_versions (id, site_id, changeset_id, path, value, created_at, updated_at)
+          VALUES (?1, 's', 'chs_old', ?2, NULL, ?3, ?3)`,
+      )
+      .run(id, JSON.stringify(path), at)
+  }
+
+  for (const statement of SITE_MIGRATIONS[31] ?? []) site.exec(statement)
+
+  const changes = site
+    .prepare('SELECT id, path, value, base, revision FROM changeset_versions ORDER BY id')
+    .all()
+  expect(changes.map((change) => ({ id: change['id'], base: change['base'] }))).toEqual([
+    { id: 'csv_absent', base: null },
+    { id: 'csv_drop', base: null },
+  ])
+  expect(
+    menuChanges({
+      version: 1,
+      definition: JSON.stringify(definition),
+      changes: changes.map((change) => ({
+        path: JSON.parse(String(change['path'])),
+        value: null,
+        base: null,
+        revision: Number(change['revision']),
+      })),
+    }),
+  ).toEqual([{ name: 'main', change: 'deleted', revision: null, liveRevision: 2, stale: true }])
+})
+
+it('records at version 33 who is known to have written each ChangeSet before, and that the rest is unknown', () => {
+  const site = migratedSite(32)
+  site.exec('PRAGMA foreign_keys = OFF')
+  const at = '2026-12-15T00:00:00.000Z'
+  site.exec(
+    `INSERT INTO sites (id, definition, version, created_at, updated_at) VALUES ('s', '{}', 1, '${at}', '${at}')`,
+  )
+  site.exec(
+    `INSERT INTO changesets (id, site_id, title, status, actor_kind, actor_user_id, actor_token_id, created_at, updated_at)
+      VALUES ('chs_old', 's', 'Old', 'open', 'token', 'usr_author', 'tok_a', '2026-12-01T00:00:00.000Z', '${at}')`,
+  )
+  for (const [id, user, token] of [
+    ['rev_1', 'usr_author', 'tok_a'],
+    ['rev_2', 'usr_helper', null],
+    ['rev_3', 'usr_helper', null],
+  ] as const) {
+    site
+      .prepare(
+        `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document, comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id, actor_token_id, changeset_id, created_at, updated_at)
+          VALUES (?1, 's', 'ent_a', '', '{}', '{}', '1', '1', 0, '{}', ?2, ?3, ?4, 'chs_old', ?5, ?5)`,
+      )
+      .run(
+        id,
+        token === null ? 'user' : 'token',
+        user,
+        token,
+        `2026-12-0${id.at(-1)}T00:00:00.000Z`,
+      )
+  }
+  site.exec(
+    `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, created_at, updated_at)
+      VALUES ('rvw_old', 's', 'chs_old', 1, 'h', 'pending', 'usr_asker', '${at}', '${at}')`,
+  )
+
+  for (const statement of SITE_MIGRATIONS[32] ?? []) site.exec(statement)
+
+  const contributors = site
+    .prepare(
+      `SELECT operation_id, actor_kind, actor_user_id, actor_token_id, created_at FROM changeset_contributors
+        WHERE changeset_id = 'chs_old' ORDER BY rowid`,
+    )
+    .all()
+  expect(contributors).toEqual([
+    {
+      operation_id: null,
+      actor_kind: 'token',
+      actor_user_id: 'usr_author',
+      actor_token_id: 'tok_a',
+      created_at: '2026-12-01T00:00:00.000Z',
+    },
+    {
+      operation_id: null,
+      actor_kind: 'user',
+      actor_user_id: 'usr_helper',
+      actor_token_id: null,
+      created_at: '2026-12-02T00:00:00.000Z',
+    },
+    {
+      operation_id: null,
+      actor_kind: null,
+      actor_user_id: 'usr_asker',
+      actor_token_id: null,
+      created_at: at,
+    },
+    {
+      operation_id: null,
+      actor_kind: null,
+      actor_user_id: null,
+      actor_token_id: null,
+      created_at: at,
+    },
+  ])
+  expect(
+    independentOf(
+      contributors.map((row) => ({
+        operation: null,
+        actorKind: null,
+        userId: row['actor_user_id'] === null ? null : String(row['actor_user_id']),
+        tokenId: null,
+        grantId: null,
+        onBehalfOf: null,
+        agent: null,
+      })),
+      { userId: 'usr_stranger', onBehalfOf: null },
+    ),
+  ).toBe(false)
 })
