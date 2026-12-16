@@ -16,6 +16,7 @@ const SEO_TITLE: Contract<unknown> = {
 const CANONICAL =
   '{"components":{"callout":{"properties":{"type":{"enum":["info"]}},"type":"object"}},"contracts":[{"id":"components","phases":["write","publish"],"severity":"error"},{"id":"disallowed-attribute","phases":["write","publish"],"severity":"error"},{"id":"raw-html","phases":["write","publish"],"severity":"error"},{"id":"schema","phases":["write","publish"],"severity":"error"},{"id":"seo-title","phases":["write","publish"],"severity":"warning"},{"id":"unknown-component","phases":["write","publish"],"severity":"error"},{"id":"unsafe-url","phases":["write","publish"],"severity":"error"}],"frontmatter":{"properties":{"title":{"type":"string"}},"type":"object"}}'
 const HASH = 'e47e4a39b6b50cdd37e4da98f6cce358170ac58e754e9ac542d1882bac8e770c'
+const HASH_WITH_MAX = '4f9e935666da0f310cdd14f3fbe3b1a2b37b62600e8c44f4e0fe2551e1052d4a'
 
 function handMade(contractsOfCollection: readonly Contract<unknown>[] = [SEO_TITLE]) {
   return collectionOf({
@@ -58,11 +59,12 @@ describe('contractsHash', () => {
       handMade([{ ...SEO_TITLE, rule: { name: 'field-length', params } }])
 
     expect(await hashOf(ruled({}))).toBe(HASH)
-    expect(await hashOf(ruled({ max: 60 }))).toBe(
-      await sha256Hex(
-        CANONICAL.replace('{"id":"seo-title",', '{"id":"seo-title","params":{"max":60},'),
-      ),
+    const withMax = CANONICAL.replace(
+      '{"id":"seo-title",',
+      '{"id":"seo-title","params":{"max":60},',
     )
+    expect(await sha256Hex(withMax)).toBe(HASH_WITH_MAX)
+    expect(await hashOf(ruled({ max: 60 }))).toBe(HASH_WITH_MAX)
   })
 
   it('is the same for the same rules, whatever the content', async () => {

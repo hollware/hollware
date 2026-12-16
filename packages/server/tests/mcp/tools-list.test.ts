@@ -1,5 +1,6 @@
 import { createDraft, OPERATIONS, publish } from '@hollware/core'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import * as z from 'zod'
 
 import { createToolTable, memoizeJsonSchema } from '../../src/mcp/tools.ts'
 import {
@@ -237,7 +238,11 @@ const TOOLS = [
   { name: 'update_fields', title: 'Update fields', annotations: CHANGE },
   { name: 'update_section', title: 'Update a section', annotations: CHANGE },
   { name: 'update_site', title: 'Change the structure of the site', annotations: DESTROY },
-  { name: 'upload_asset', title: 'Upload an image, a video or a PDF', annotations: CHANGE },
+  {
+    name: 'upload_asset',
+    title: 'Upload an image, a video or a PDF',
+    annotations: CHANGE_ELSEWHERE,
+  },
   { name: 'validate', title: 'Validate a Markdown file', annotations: READ },
 ]
 
@@ -749,9 +754,9 @@ describe('the cached schemas', () => {
   })
 
   it('are converted again when the library is given options, which can change the result', () => {
-    const schema = publish.input['~standard']
-    const converter = vi.spyOn(schema.jsonSchema, 'input')
-    const memoized = memoizeJsonSchema(publish.input)['~standard'].jsonSchema
+    const schema = z.object({ id: z.string() })
+    const converter = vi.spyOn(schema['~standard'].jsonSchema, 'input')
+    const memoized = memoizeJsonSchema(schema)['~standard'].jsonSchema
 
     memoized.input({ target: 'draft-2020-12' })
     memoized.input({ target: 'draft-2020-12' })

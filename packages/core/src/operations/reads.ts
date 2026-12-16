@@ -450,7 +450,7 @@ export const listRedirects = defineOperation({
   name: 'list_redirects',
   title: 'List the redirects of the site',
   description:
-    "Lists the old paths of the site's entries that moved (move_entry) and where each goes now, newest first: what a site answers with a 301. Narrow it to a collection or a locale; pass the nextCursor of an answer as cursor for the next page.",
+    "Lists the redirects of the site's entries that moved (move_entry): each old path and where it goes now, newest first: what a site answers with a 301. Narrow it to a collection or a locale; pass the nextCursor of an answer as cursor for the next page.",
   input: z.strictObject({
     collection: collectionName.optional(),
     contentVersion,

@@ -197,6 +197,15 @@ describe('the tools of the editorial profile', () => {
     },
   )
 
+  it('send a large file nowhere but upload_asset, field descriptions included', () => {
+    const text = JSON.stringify(editorialTools())
+
+    expect(['request_upload', 'complete_upload'].filter((name) => text.includes(name))).toEqual([])
+    expect(text).toContain(
+      'PUT /v1/assets streams the request body, and POST /v1/uploads starts one in parts of 50 MiB',
+    )
+  })
+
   it('weigh under 64 KiB, under a seventh of every operation', () => {
     const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
     const compact = bytes(editorialTools())
@@ -454,6 +463,28 @@ describe('a batch under one idempotencyKey', () => {
     expect(again.text).toEqual([
       expect.objectContaining({ text: expect.stringContaining('another principal') }),
     ])
+  })
+
+  it('waits for an upload past the limit of the others, up to that of the open web', async () => {
+    const { store } = receiptsStore()
+    const { endpoint } = endpointWith(
+      {
+        upload_asset: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 60))
+          return CANNED.upload_asset.created
+        },
+      },
+      { timeoutMs: 15, openWorldTimeoutMs: 2000 },
+    )
+
+    const answer = await call(
+      endpoint,
+      editorial(tokenPrincipal(), store),
+      'upload_asset',
+      INPUTS.upload_asset,
+    )
+
+    expect(answer.output).toMatchObject({ outcome: 'created' })
   })
 
   it('starts no patch once its time is out, finishes the one it started, and resumes', async () => {

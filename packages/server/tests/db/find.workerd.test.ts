@@ -156,7 +156,8 @@ describe('findEntry and findEntryById', () => {
     })
     expect(published?.revision).toMatchObject({ id: id('rev_1'), markdown: 'live', tags: ['news'] })
     expect(published?.entry).toEqual(head?.entry)
-    expect(publishedById).toEqual(published)
+    expect(publishedById).toEqual({ entry: published?.entry, revision: published?.revision })
+    expect(Object.keys(published ?? {}).sort()).toEqual(['entry', 'revision'])
   })
 
   it('has no published view for an entry that is a draft', async () => {

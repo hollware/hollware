@@ -71,7 +71,8 @@ describe('REFUSAL_CONTRACT_IDS', () => {
   })
 
   it('include the contract that sizeLimitViolation makes, whatever the size it is for', () => {
-    expect(REFUSAL_CONTRACT_IDS).toContain(sizeLimitViolation(2, 1).contract)
+    expect(sizeLimitViolation(2, 1).contract).toBe('size-limit')
+    expect(REFUSAL_CONTRACT_IDS).toContain('size-limit')
   })
 })
 

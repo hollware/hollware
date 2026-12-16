@@ -26,6 +26,7 @@ export const EFFECT_ANNOTATIONS = {
 export const OPEN_WORLD: ReadonlySet<OperationName> = new Set([
   'connect_analytics',
   'content_stats',
+  'upload_asset',
 ])
 
 export function annotationsOf(name: OperationName, effect: Effect): ToolAnnotations {

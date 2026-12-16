@@ -15,6 +15,7 @@ import { OUTPUT_CAP_BYTES } from '../../limits.ts'
 import { declaredRun, RUN_META } from '../../ops/declared-run.ts'
 import type { Handlers, OperationContext } from '../../ops/types.ts'
 import type { RunDeclaration } from '../../ports.ts'
+import { OPEN_WORLD } from '../annotations.ts'
 import { declaredClient } from '../envelope.ts'
 import { describeError, internalError, timeoutError } from '../errors.ts'
 import { errorResult } from '../result.ts'
@@ -31,6 +32,7 @@ export interface EditorialOptions {
   readonly handlers: Handlers
   readonly serverInfo: Implementation
   readonly timeoutMs: number
+  readonly openWorldTimeoutMs: number
   readonly maxBodyBytes: number
   readonly emit: (entry: McpLogEntry) => void
   readonly callOf: (request: McpRequestContext) => McpCall
@@ -135,6 +137,7 @@ export function createEditorialHandler(options: EditorialOptions) {
         expired: () => performance.now() - started >= timeoutMs,
         cross: (name, input, given = {}) => {
           const spec = operation(name)
+          const limit = OPEN_WORLD.has(name) ? options.openWorldTimeoutMs : timeoutMs
           return cross(
             {
               handlers,
@@ -144,7 +147,7 @@ export function createEditorialHandler(options: EditorialOptions) {
                   ? declared
                   : { ...(declared ?? NO_RUN), parent: given.parent },
               ...(given.bounded === true
-                ? { deadline: { ms: timeoutMs, error: () => timeoutError(spec, timeoutMs) } }
+                ? { deadline: { ms: limit, error: () => timeoutError(spec, limit) } }
                 : {}),
             },
             spec,

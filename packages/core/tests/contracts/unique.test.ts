@@ -35,8 +35,11 @@ describe('the unique-slug and unique-translation violations', () => {
   })
 
   it('make the write refused', () => {
-    expect(REFUSAL_CONTRACT_IDS).toContain(uniqueSlugViolation('x').contract)
-    expect(REFUSAL_CONTRACT_IDS).toContain(uniqueTranslationViolation('x', 'group').contract)
+    expect(uniqueSlugViolation('x').contract).toBe('unique-slug')
+    expect(uniqueTranslationViolation('x', 'group').contract).toBe('unique-translation')
+    expect(REFUSAL_CONTRACT_IDS).toEqual(
+      expect.arrayContaining(['unique-slug', 'unique-translation']),
+    )
   })
 })
 

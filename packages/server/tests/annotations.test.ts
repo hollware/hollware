@@ -136,12 +136,12 @@ describe('MCP hints', () => {
     })
   })
 
-  it("are open-world for the tools that ask the site's analytics provider, and for no other", () => {
+  it('are open-world for the tools that ask an analytics provider or download a url, and for no other', () => {
     const open = OPERATIONS.filter(
       (operation) => annotationsOf(operation.name, operation.effect).openWorldHint,
     ).map((operation) => operation.name)
 
-    expect(open).toEqual(['connect_analytics', 'content_stats'])
+    expect(open).toEqual(['connect_analytics', 'content_stats', 'upload_asset'])
     expect(annotationsOf('content_stats', 'read')).toEqual({
       ...EFFECT_ANNOTATIONS.read,
       openWorldHint: true,
