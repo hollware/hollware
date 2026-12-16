@@ -1480,6 +1480,55 @@ describe('a version that readers come to see', () => {
   })
 })
 
+describe('an approval after a structure edit', () => {
+  it('is blocked when the edit leaves a recipe of the ChangeSet binding a field the collection lost', async () => {
+    const w = await world()
+    const first = await w.opened()
+    await w.landing(first)
+    await w.select(first, 0, null)
+    await w.live(first)
+    const home = await w.published('home', 'landing')
+    const changeset = await w.opened()
+    await w.landing(changeset, 1, COVERED)
+    const asked = await w.call('request_review', { changeset })
+    const read = await w.call('get_changeset', { id: changeset })
+    const { definition, version } = await w.call('get_structure', {})
+    const pages = PAGES.collections.pages
+    const { cover: _cover, ...properties } = pages.schema.properties
+    const lean = await w.call('update_site', {
+      version,
+      definition: {
+        ...definition,
+        collections: { pages: { ...pages, schema: { ...pages.schema, properties } } },
+      },
+      confirm: true,
+    })
+
+    const decided = await w.approver().approveReview({
+      id: asked.changesetReview?.id ?? '',
+      seen: {
+        generation: read.changeset?.generation ?? -1,
+        hash: read.hash ?? '',
+        base: read.base ?? { releaseId: null, activationSeq: -1 },
+      },
+    })
+
+    expect([
+      asked.outcome,
+      lean.outcome,
+      decided.outcome,
+      decided.failedEntry,
+      decided.verdict?.errors.map((one) => one.params),
+    ]).toEqual([
+      'pending_review',
+      'updated',
+      'blocked',
+      home,
+      [{ recipe: 'landing', field: 'cover' }],
+    ])
+  })
+})
+
 describe('a version a copy prepares', () => {
   const refused = (error: unknown) =>
     error instanceof HollwareError ? [error.code, error.message] : error

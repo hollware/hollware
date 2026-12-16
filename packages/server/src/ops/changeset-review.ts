@@ -158,6 +158,10 @@ export async function approveChangesetReview(
   if (failing !== null) {
     return { outcome: 'blocked' as const, changesetReview: review, ...failing }
   }
+  const layout = await brokenLayoutsOf(judged, review.changeset, generation.definition)
+  if (layout.blocked !== null) {
+    return { outcome: 'blocked' as const, changesetReview: review, ...layout.blocked }
+  }
   const decided = await context.store.decideChangesetReview(context.site.key, {
     id: review.id,
     status: 'approved',
