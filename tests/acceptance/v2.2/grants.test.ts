@@ -166,6 +166,32 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
     ])
   })
 
+  it('reads the site over the read API only when bound to no collection or path', async () => {
+    const collections = await granted({ collections: ['help'] })
+    const paths = await granted({ paths: ['launch'] })
+    const unbound = await granted({})
+    const read = async (token: string, route: string) =>
+      (
+        await server.fetch(`${HOLLWARE_URL}${route}`, {
+          headers: { authorization: `Bearer ${token}` },
+        })
+      ).status
+    const routes = ['/v1/site', '/v1/blog', '/v1/help', '/v1/search?q=launch']
+    const readAll = (token: string) => Promise.all(routes.map((route) => read(token, route)))
+
+    const answers = {
+      collections: await readAll(collections.token),
+      paths: await readAll(paths.token),
+      unbound: await readAll(unbound.token),
+    }
+
+    expect(answers).toEqual({
+      collections: [403, 403, 403, 403],
+      paths: [403, 403, 403, 403],
+      unbound: [200, 200, 200, 200],
+    })
+  })
+
   it('writes nothing once the person revokes it', async () => {
     const issued = await granted({ collections: ['blog'] })
     const before = await statusOver(issued.token, 'create_draft', {

@@ -1,6 +1,7 @@
 import { HollwareError, type FieldFilter } from '@hollware/core'
 import type { Context, Hono } from 'hono'
 import { insufficientScope } from '../auth/index.ts'
+import type { Principal } from '../auth/types.ts'
 import type { HollwareEnv, HollwarePreviewRpc, HollwareRpc } from '../index.ts'
 import type { Proceed } from '../oauth/server.ts'
 import { ERROR_STATUSES } from './error-statuses.ts'
@@ -20,6 +21,12 @@ const INDEX_PATHS: ReadonlySet<string> = new Set(['/v1', '/v1/'])
 const REDEEM_PATH = '/v1/preview/redeem'
 
 const PREFLIGHT_MAX_AGE = 600
+
+function readsWholeSite(principal: Principal): boolean {
+  const grant = principal.kind === 'token' ? principal.agent?.grant : undefined
+  if (grant === undefined) return true
+  return grant.kind !== 'changeset_review' && grant.collections === null && grant.paths === null
+}
 
 function crossOriginOf(c: Context<GatewayEnv>): string | null {
   const origin = c.req.header('origin')
@@ -153,6 +160,18 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
     const response = await options.protect(c, async (principal) => {
       if (!principal.scopes.includes('content:read')) {
         return insufficientScope(['content:read'], options.metadataUrl(c))
+      }
+      if (!readsWholeSite(principal)) {
+        return c.json(
+          {
+            code: 'insufficient_scope',
+            message:
+              'This grant reads only what it was issued for, and the read API answers from the whole site.',
+            fix: 'Read over MCP what the grant covers, or read the site with a read token.',
+          },
+          403,
+          { 'cache-control': 'no-store' },
+        )
       }
       c.set('site', principal.site)
       if (crossOrigin !== null && !options.corsOrigins(principal.site).includes(crossOrigin)) {
