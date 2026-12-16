@@ -721,5 +721,6 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
       'BEFORE DELETE ON `changesets`',
       `${UNDER_GRANT('OLD')} AND (OLD.\`actor_user_id\` IS NOT \`o\`.\`actor_user_id\` OR ${CHANGESET_OUTSIDE('OLD.`id`')})`,
     ),
+    'CREATE INDEX `changeset_evidence_producer_grant` ON `changeset_evidence` (`site_id`,`producer_grant_id`)',
   ],
 ]
