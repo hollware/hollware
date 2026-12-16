@@ -1,6 +1,10 @@
+import { IncomingMessage, ServerResponse } from 'node:http'
+import { Socket } from 'node:net'
+
+import { createEvent } from 'h3'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { forPage } from '../src/runtime/server/answer.ts'
+import { answer, forPage } from '../src/runtime/server/answer.ts'
 
 describe('an entry for a page', () => {
   it('keeps what a reader sees, its version and images included, and nothing of how it was checked', () => {
@@ -25,5 +29,19 @@ describe('an entry for a page', () => {
       document: { nodes: [] },
       images,
     })
+  })
+})
+
+describe('a read of what the site does not have', () => {
+  it.each([
+    ['unknown_section', 'No such section in Hollware'],
+    ['unknown_content_version', 'No such version in Hollware'],
+  ])('answers 404 to %s over a service binding', async (code, statusMessage) => {
+    const request = new IncomingMessage(new Socket())
+    const refused = answer(createEvent(request, new ServerResponse(request)), () =>
+      Promise.reject(Object.assign(new Error('The collection "docs" has no versions.'), { code })),
+    )
+
+    await expect(refused).rejects.toMatchObject({ statusCode: 404, statusMessage })
   })
 })
