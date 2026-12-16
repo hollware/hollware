@@ -639,4 +639,31 @@ describe('evidence under a grant', () => {
     expect([delegation, event, another, moved]).toEqual([handler, handler, handler, handler])
     expect((await listed()).evidence).toEqual([])
   })
+
+  it('reads its ChangeSet and its evidence only as it was issued for, the ChangeSet changing after the grant was checked', async () => {
+    const { owner, id, record, under, edit } = await granted('evidence-read-moved')
+    const reviewer = await under(record('changeset_review'))
+    const refused = async (attempt: Promise<{ readonly outcome: string }>) =>
+      attempt.then(
+        (answer) => answer.outcome,
+        (error: unknown) =>
+          error instanceof HollwareError ? `${error.code}: ${error.message}` : error,
+      )
+
+    const before = [
+      await refused(reviewer.getChangeset({ id })),
+      await refused(reviewer.listEvidence({ changeset: id })),
+    ]
+    await edit(owner, 'Con transferencia.')
+    const after = [
+      await refused(reviewer.getChangeset({ id })),
+      await refused(reviewer.listEvidence({ changeset: id })),
+    ]
+
+    const moved = `insufficient_scope: The ChangeSet ${id} changed since this grant was issued for its review, and the grant reads it no more.`
+    expect([before, after]).toEqual([
+      ['ok', 'ok'],
+      [moved, moved],
+    ])
+  })
 })

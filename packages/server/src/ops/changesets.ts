@@ -49,6 +49,7 @@ function cursorOffset(cursor: string, generation: number, hash: string): number 
 export const getChangeset: OperationHandler<'get_changeset'> = async (input, context) => {
   const generation = await generationOf(context, input.id)
   if (generation === null) return { outcome: 'not_found' }
+  asReviewed(context, generation)
   const { items, hash } = generation
   const offset =
     input.cursor === undefined
@@ -291,6 +292,28 @@ export async function generationOf(
     'unavailable',
     `The ChangeSet ${id} changed while it was read, ${READS} times.`,
     'Read it again in a moment.',
+  )
+}
+
+export function asReviewed(
+  context: OperationContext,
+  generation: { readonly changeset: StoredChangeset; readonly hash: string },
+): void {
+  const { principal } = context
+  const grant = principal.kind === 'token' ? principal.agent?.grant : undefined
+  if (grant?.kind !== 'changeset_review') return
+  const target = grant.target
+  if (
+    target?.changeset === generation.changeset.id &&
+    target.generation === generation.changeset.generation &&
+    target.hash === generation.hash
+  ) {
+    return
+  }
+  throw new HollwareError(
+    'insufficient_scope',
+    `The ChangeSet ${generation.changeset.id} changed since this grant was issued for its review, and the grant reads it no more.`,
+    'Ask a person of the admin to issue you a grant for the review of this ChangeSet as it is now.',
   )
 }
 

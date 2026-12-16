@@ -5,7 +5,7 @@ import type {
   GrantTarget,
   StoredEvidence,
 } from '../ports.ts'
-import { generationOf } from './changesets.ts'
+import { asReviewed, generationOf } from './changesets.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type Generation = NonNullable<Awaited<ReturnType<typeof generationOf>>>
@@ -224,6 +224,7 @@ export const listEvidence: OperationHandler<'list_evidence'> = async (input, con
   const site = context.site.key
   const generation = await generationOf(context, input.changeset)
   if (generation === null) return { outcome: 'not_found' }
+  asReviewed(context, generation)
   const current = snapshotOf(generation)
   const [rows, contributors] = await Promise.all([
     context.store.listEvidence(site, {
