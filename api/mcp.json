@@ -3797,6 +3797,69 @@
       "title": "Approve a review"
     },
     {
+      "effect": "destructive",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The id of the operation, as its receipt gave it.",
+            "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Names this change: a retry with the same key and input answers what the first answered, replayed, and runs nothing again; with another input, conflict.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      },
+      "name": "cancel_operation",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "enum": ["cancelling", "finished", "not_cancellable", "not_found"],
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "The receipt the site keeps of this change, which get_operation reads.",
+            "properties": {
+              "id": {
+                "description": "The id of an operation (opn_…), as the receipt of a change gives it.",
+                "pattern": "^opn_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "The idempotencyKey it ran under, given or made.",
+                "type": "string"
+              },
+              "replayed": {
+                "description": "true when the key had run it already: this is the answer it gave then.",
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "key", "replayed"],
+            "type": "object"
+          },
+          "state": {
+            "description": "The state of its receipt now; get_operation follows it.",
+            "enum": ["running", "succeeded", "refused", "failed"],
+            "type": "string"
+          }
+        },
+        "required": ["outcome"],
+        "type": "object"
+      },
+      "scopes": ["content:read"],
+      "title": "Cancel an operation"
+    },
+    {
       "effect": "write",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -11854,14 +11917,35 @@
                 "additionalProperties": false,
                 "description": "With a copy of create_content_version: its phase, and the entries copied of total.",
                 "properties": {
+                  "cancelRequestedAt": {
+                    "description": "When cancel_operation asked to cancel it; its next step does.",
+                    "type": ["string", "null"]
+                  },
                   "copied": {
                     "maximum": 9007199254740991,
                     "minimum": -9007199254740991,
                     "type": "integer"
                   },
+                  "done": {
+                    "description": "The entries copied, as copied counts them.",
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "job": {
+                    "description": "The steps: running until the last, then done, failed or cancelled.",
+                    "enum": ["running", "done", "failed", "cancelled"],
+                    "type": "string"
+                  },
                   "phase": {
                     "enum": ["entries", "redirects", "finish"],
                     "type": "string"
+                  },
+                  "retries": {
+                    "description": "How many times in a row its current step failed; it fails at the fifth.",
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
                   },
                   "total": {
                     "anyOf": [
@@ -11876,7 +11960,15 @@
                     ]
                   }
                 },
-                "required": ["phase", "copied", "total"],
+                "required": [
+                  "phase",
+                  "copied",
+                  "done",
+                  "total",
+                  "job",
+                  "retries",
+                  "cancelRequestedAt"
+                ],
                 "type": "object"
               },
               "resultDigest": {

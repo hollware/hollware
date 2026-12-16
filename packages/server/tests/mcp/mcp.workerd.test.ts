@@ -42,6 +42,7 @@ describe('the MCP endpoint in workerd', () => {
         'abandon_changeset',
         'activate_changeset',
         'approve_review',
+        'cancel_operation',
         'comment_review',
         'compare_content_versions',
         'compare_translation',

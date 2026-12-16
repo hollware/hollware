@@ -2912,7 +2912,19 @@ export const getOperation = defineOperation({
           .object({
             phase: z.enum(['entries', 'redirects', 'finish']),
             copied: z.number().int(),
+            done: z.number().int().describe('The entries copied, as copied counts them.'),
             total: z.number().int().nullable(),
+            job: z
+              .enum(['running', 'done', 'failed', 'cancelled'])
+              .describe('The steps: running until the last, then done, failed or cancelled.'),
+            retries: z
+              .number()
+              .int()
+              .describe('How many times in a row its current step failed; it fails at the fifth.'),
+            cancelRequestedAt: z
+              .string()
+              .nullable()
+              .describe('When cancel_operation asked to cancel it; its next step does.'),
           })
           .optional()
           .describe(
@@ -2924,6 +2936,33 @@ export const getOperation = defineOperation({
   scopes: ['content:read'],
   effect: 'read',
   outcomes: { ok: { isError: false }, not_found: { isError: true } },
+})
+
+export const cancelOperation = defineOperation({
+  name: 'cancel_operation',
+  title: 'Cancel an operation',
+  description:
+    'Cancels an operation that runs in steps, such as the copy of create_content_version: its next step stops it, deletes the version it was preparing and fails its receipt. Only who ran it may, with the scopes it ran with, or someone with site:owner. Answers cancelling, or finished when it ended, or ends, anyway.',
+  input: z.strictObject({
+    id: operationId.describe('The id of the operation, as its receipt gave it.'),
+    idempotencyKey,
+  }),
+  output: z.object({
+    receipt: operationReceipt,
+    outcome: z.enum(['cancelling', 'finished', 'not_cancellable', 'not_found']),
+    state: z
+      .enum(['running', 'succeeded', 'refused', 'failed'])
+      .optional()
+      .describe('The state of its receipt now; get_operation follows it.'),
+  }),
+  scopes: ['content:read'],
+  effect: 'destructive',
+  outcomes: {
+    cancelling: { isError: false },
+    finished: { isError: false },
+    not_cancellable: { isError: true },
+    not_found: { isError: true },
+  },
 })
 
 export const listOperations = defineOperation({
@@ -3272,6 +3311,7 @@ export const OPERATIONS = [
   abandonChangeset,
   activateChangeset,
   approveReview,
+  cancelOperation,
   commentReview,
   compareContentVersions,
   compareTranslation,

@@ -22,7 +22,7 @@ import { siteDb } from '../../src/site/content.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
 import { createStructureStore } from '../../src/structure/store.ts'
-import { copyStep } from '../../src/versions/copy.ts'
+import { jobStep } from '../../src/site/jobs.ts'
 import { seedSite } from '../support/sites.ts'
 import { siteSql, storeOf } from '../support/store.ts'
 
@@ -97,8 +97,10 @@ async function setUp(options: { readonly wakes?: boolean } = {}) {
   )
   const stub = env.SITES.get(env.SITES.idFromName(key))
   const sql = siteSql(key)
-  const step = () =>
-    runInDurableObject(stub, (_: SiteStore, state) => copyStep(state.storage, env.DB, NOW))
+  const step = async (at = NOW) =>
+    (await runInDurableObject(stub, (_: SiteStore, state) =>
+      jobStep(state.storage, env.DB, at),
+    )) !== null
   const rows = async (query: string, ...params: unknown[]) =>
     (
       await sql
@@ -175,9 +177,12 @@ async function copy(world: World, mode: 'published' | 'drafts', key = '2.x', fro
   return CREATE.output.parse(answer)
 }
 
-async function untilDone(world: World) {
+async function untilDone(world: World, at = NOW) {
   let steps = 0
-  while (await world.step()) steps += 1
+  while (await world.step(at)) {
+    steps += 1
+    if (steps > 100) throw new Error('the copy never ended')
+  }
   return steps + 1
 }
 
@@ -384,14 +389,30 @@ it('shows its progress in get_operation and settles its receipt when the copy en
   expect([started?.state, started?.answer, started?.progress]).toEqual([
     'running',
     null,
-    { phase: 'entries', copied: 0, total: null },
+    {
+      phase: 'entries',
+      copied: 0,
+      done: 0,
+      total: null,
+      job: 'running',
+      retries: 0,
+      cancelRequestedAt: null,
+    },
   ])
-  expect(copying?.progress).toEqual({ phase: 'redirects', copied: 4, total: 4 })
+  expect(copying?.progress).toMatchObject({ phase: 'redirects', copied: 4, done: 4, total: 4 })
   expect([ended?.state, ended?.outcome, ended?.answer, ended?.progress]).toEqual([
     'succeeded',
     'updated',
     { outcome: 'updated', version: 4 },
-    { phase: 'finish', copied: 4, total: 4 },
+    {
+      phase: 'finish',
+      copied: 4,
+      done: 4,
+      total: 4,
+      job: 'done',
+      retries: 0,
+      cancelRequestedAt: null,
+    },
   ])
   expect(
     (await handlers.get_structure({}, world.context())).definition.contentVersions['docs']
@@ -426,7 +447,7 @@ it('keeps on the receipt of its copy the model its client claimed, with the toke
   ])
 })
 
-it('resumes after a step that throws, from the batch it was copying, and copies each entry once', async () => {
+it('retries a step that throws 5 s later, from the batch it was copying, and copies each entry once', async () => {
   const world = await setUp()
   for (let index = 1; index <= 55; index += 1) {
     await published(world, `page-${String(index).padStart(2, '0')}`, page(`Page ${index}`))
@@ -439,19 +460,29 @@ it('resumes after a step that throws, from the batch it was copying, and copies 
       BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`,
   )
 
-  const broken = await world.step().then(
-    () => 'stepped',
-    (error: unknown) => String(error),
+  await world.step()
+  const waiting = await world.rows(
+    'SELECT attempts, next_run_at AS next, last_error AS error FROM jobs',
   )
+  await world.step(new Date(NOW.getTime() + 4_999))
   const before = await world.rows(
     "SELECT count(*) AS entries FROM entries WHERE site_id = ?1 AND collection = 'docs@2'",
     world.key,
   )
   await world.rows('DROP TRIGGER copy_breaks')
-  await untilDone(world)
+  await untilDone(world, new Date(NOW.getTime() + 5_000))
 
-  expect(broken).toContain('the disk is full')
+  expect(waiting).toEqual([
+    {
+      attempts: 1,
+      next: '2026-12-14T12:00:05.000Z',
+      error: expect.stringContaining('the disk is full'),
+    },
+  ])
   expect(before).toEqual([{ entries: 50 }])
+  expect(await world.rows('SELECT state, attempts, next_run_at AS next FROM jobs')).toEqual([
+    { state: 'done', attempts: 0, next: null },
+  ])
   expect(
     await world.rows(
       `SELECT count(*) AS entries, count(DISTINCT e.slug) AS slugs, count(DISTINCT r.id) AS revisions,
@@ -491,13 +522,12 @@ it('fails its receipt, and readies nothing, when the version is no longer prepar
   const more = await world.step()
 
   const after = await handlers.get_structure({}, world.context())
-  expect(more).toBe(true)
+  expect(more).toBe(false)
   expect(after.version).toBe(structure.version + 1)
   expect(after.definition.contentVersions['docs']?.versions['docs@2']).toBeUndefined()
   expect(
     (await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())).operation,
   ).toMatchObject({ state: 'failed', outcome: 'conflict', answer: { code: 'conflict' } })
-  expect(await world.step()).toBe(false)
 })
 
 it('stops at its next step when the version went away while it copies its entries', async () => {
@@ -526,9 +556,9 @@ it('stops at its next step when the version went away while it copies its entrie
 
   expect(
     await world.rows(
-      "SELECT state, copied, (SELECT count(*) FROM entries WHERE collection = 'docs@2') AS entries FROM content_version_jobs",
+      "SELECT state, done, (SELECT count(*) FROM entries WHERE collection = 'docs@2') AS entries FROM jobs",
     ),
-  ).toEqual([{ state: 'failed', copied: 0, entries: 0 }])
+  ).toEqual([{ state: 'failed', done: 0, entries: 0 }])
 })
 
 it('refuses to copy a version that is not ready', async () => {
@@ -556,16 +586,14 @@ it('runs the copy from the alarm its store arms, a step at a time, to its end', 
 
   const answer = await copy(world, 'published')
   for (let runs = 0; runs < 20; runs += 1) {
-    const [job] = await world.rows('SELECT state FROM content_version_jobs')
+    const [job] = await world.rows('SELECT state FROM jobs')
     if (job?.['state'] !== 'running') break
     await runDurableObjectAlarm(world.stub)
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
 
   expect(answer.outcome).toBe('preparing')
-  expect(await world.rows('SELECT state, copied FROM content_version_jobs')).toEqual([
-    { state: 'done', copied: 4 },
-  ])
+  expect(await world.rows('SELECT state, done FROM jobs')).toEqual([{ state: 'done', done: 4 }])
 })
 
 describe('a token of versions:manage alone', () => {
@@ -739,5 +767,209 @@ describe('a token of versions:manage alone', () => {
       '2.x': 'private',
       '3.x': 'private',
     })
+  })
+})
+
+describe('the job of a copy', () => {
+  const versionState = async (world: World) =>
+    (await handlers.get_structure({}, world.context())).definition.contentVersions['docs']
+      ?.versions['docs@2']?.state
+
+  const operationOf = async (world: World, id: string) =>
+    (await handlers.get_operation({ id }, world.context())).operation
+
+  it('fails, with its receipt and the version it prepared, at the fifth throw in a row, after 5, 10, 20 and 40 s', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    await world.rows(
+      `CREATE TRIGGER copy_breaks BEFORE INSERT ON entries WHEN NEW.collection = 'docs@2'
+        BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`,
+    )
+    const seen: unknown[] = []
+    let at = NOW
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      await world.step(at)
+      const [job] = await world.rows('SELECT attempts, next_run_at AS next, state FROM jobs')
+      seen.push(job)
+      if (typeof job?.['next'] === 'string') at = new Date(job['next'])
+    }
+    await untilDone(world, at)
+
+    expect(seen).toEqual([
+      { attempts: 1, next: '2026-12-14T12:00:05.000Z', state: 'running' },
+      { attempts: 2, next: '2026-12-14T12:00:15.000Z', state: 'running' },
+      { attempts: 3, next: '2026-12-14T12:00:35.000Z', state: 'running' },
+      { attempts: 4, next: '2026-12-14T12:01:15.000Z', state: 'running' },
+      { attempts: 5, next: null, state: 'running' },
+    ])
+    expect(await operationOf(world, String(answer.receipt?.id))).toMatchObject({
+      state: 'failed',
+      outcome: 'internal',
+      answer: { code: 'internal' },
+      progress: { job: 'failed', retries: 5, done: 0 },
+    })
+    expect(await versionState(world)).toBe('deleted')
+    expect(await world.step(at)).toBe(false)
+  })
+
+  it('is cancelled by its next step: the version it prepared is deleted and its receipt fails', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    const id = String(answer.receipt?.id)
+    await world.step()
+
+    const cancelled = await handlers.cancel_operation({ id }, world.context())
+    const asked = await operationOf(world, id)
+    await world.step()
+    const deleted = await versionState(world)
+    await untilDone(world)
+
+    expect(cancelled).toEqual({ outcome: 'cancelling', state: 'running' })
+    expect(asked?.progress).toMatchObject({
+      job: 'running',
+      cancelRequestedAt: NOW.toISOString(),
+    })
+    expect(deleted).toBe('deleted')
+    expect(await operationOf(world, id)).toMatchObject({
+      state: 'failed',
+      outcome: 'conflict',
+      answer: { code: 'conflict' },
+      progress: { job: 'cancelled', done: 4 },
+    })
+    expect(await handlers.cancel_operation({ id }, world.context())).toEqual({
+      outcome: 'finished',
+      state: 'failed',
+    })
+  })
+
+  it('is no longer cancelled once its version is ready: it ends as it would have', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    const id = String(answer.receipt?.id)
+    for (let steps = 0; steps < 10; steps += 1) {
+      const [job] = await world.rows('SELECT cursor FROM jobs')
+      if (job?.['cursor'] === 'ready') break
+      await world.step()
+    }
+
+    const late = await handlers.cancel_operation({ id }, world.context())
+    await untilDone(world)
+
+    expect(late).toEqual({ outcome: 'finished', state: 'running' })
+    expect(await versionState(world)).toBe('ready')
+    expect(await operationOf(world, id)).toMatchObject({
+      state: 'succeeded',
+      progress: { job: 'done', cancelRequestedAt: null },
+    })
+  })
+
+  it('is cancelled only by who ran it, with the scopes it ran with, or by an owner of the site', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    const id = String(answer.receipt?.id)
+    const as = (tokenId: string | null, scopes: readonly Scope[]): OperationContext => {
+      const context = world.context(scopes)
+      const { principal } = context
+      if (principal.kind !== 'token') throw new Error('not a token')
+      return { ...context, principal: { ...principal, tokenId: tokenId ?? principal.tokenId } }
+    }
+
+    const answers = {
+      anotherToken: await refusal(
+        handlers.cancel_operation({ id }, as('tok_another', ['schema:admin', 'content:read'])),
+      ),
+      withoutItsScopes: await refusal(
+        handlers.cancel_operation({ id }, as(null, ['content:read'])),
+      ),
+      unknown: await refusal(
+        handlers.cancel_operation({ id: 'opn_01JAB3XQ8ZK4M6N2P5R7S9T0VW' }, world.context()),
+      ),
+      owner: await refusal(
+        handlers.cancel_operation(
+          { id },
+          as('tok_owner', ['site:owner', 'schema:admin', 'content:read']),
+        ),
+      ),
+    }
+
+    expect(answers).toEqual({
+      anotherToken: { code: 'insufficient_scope' },
+      withoutItsScopes: { code: 'insufficient_scope' },
+      unknown: { answered: { outcome: 'not_found' } },
+      owner: { answered: { outcome: 'cancelling', state: 'running' } },
+    })
+  })
+
+  it('keeps the receipt of a cancelled copy when its key runs again, as get_operation reads it', async () => {
+    const world = await setUp()
+    await library(world)
+    if (CREATE === undefined) throw new Error('no create_content_version')
+    const start = async (key: string) =>
+      CREATE.output.parse(
+        await invoke(
+          handlers,
+          CREATE,
+          CREATE.input.parse({
+            collection: 'docs',
+            key,
+            from: '1.x',
+            mode: 'published',
+            idempotencyKey: 'copy-once',
+          }),
+          world.context(),
+        ),
+      )
+    const first = await start('2.x')
+    await handlers.cancel_operation({ id: String(first.receipt?.id) }, world.context())
+    await untilDone(world)
+
+    const second = await start('3.x')
+
+    expect(second.receipt?.id).not.toBe(first.receipt?.id)
+    expect(await operationOf(world, String(first.receipt?.id))).toMatchObject({
+      state: 'failed',
+      progress: { job: 'cancelled' },
+    })
+  })
+
+  it('answers not_cancellable for an operation that runs no job', async () => {
+    const world = await setUp()
+    if (CREATE === undefined) throw new Error('no create_content_version')
+    const empty = CREATE.output.parse(
+      await invoke(
+        handlers,
+        CREATE,
+        CREATE.input.parse({ collection: 'docs', key: '2.x', mode: 'empty' }),
+        world.context(),
+      ),
+    )
+
+    expect(
+      await handlers.cancel_operation({ id: String(empty.receipt?.id) }, world.context()),
+    ).toEqual({ outcome: 'not_cancellable', state: 'succeeded' })
+  })
+
+  it('arms its alarm now when cancelled while it waits to retry', async () => {
+    const world = await setUp({ wakes: true })
+    await library(world)
+    const answer = await copy(world, 'published')
+    await world.rows(
+      `CREATE TRIGGER copy_breaks BEFORE INSERT ON entries WHEN NEW.collection = 'docs@2'
+        BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`,
+    )
+    await runDurableObjectAlarm(world.stub)
+    const alarm = () =>
+      runInDurableObject(world.stub, (_: SiteStore, state) => state.storage.getAlarm())
+    const waiting = (await alarm()) ?? 0
+
+    await handlers.cancel_operation({ id: String(answer.receipt?.id) }, world.context())
+    const armed = (await alarm()) ?? Infinity
+
+    expect(waiting - Date.now()).toBeGreaterThan(3_000)
+    expect(armed).toBeLessThanOrEqual(Date.now())
   })
 })

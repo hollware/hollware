@@ -53,6 +53,7 @@ export const OPERATION_AUDIT_ACTIONS = [
   'complete_upload',
   'update_asset',
   'revoke_grant',
+  'cancel_operation',
 ] as const
 
 export const IDENTITY_AUDIT_ACTIONS = [

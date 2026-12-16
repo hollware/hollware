@@ -74,19 +74,22 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
 
   async wake(site: string): Promise<void> {
     await this.#hold(site)
-    const running = this.ctx.storage.sql
-      .exec("SELECT 1 FROM content_version_jobs WHERE state = 'running' LIMIT 1")
+    const now = Date.now()
+    const [due] = this.ctx.storage.sql
+      .exec<{ at: string }>(
+        "SELECT min(coalesce(next_run_at, '')) AS at FROM jobs WHERE state = 'running' HAVING count(*) > 0",
+      )
       .toArray()
-    if (running.length > 0 && (await this.ctx.storage.getAlarm()) === null) {
-      await this.ctx.storage.setAlarm(Date.now())
-    }
+    if (due === undefined) return
+    const at = Math.max(due.at === '' ? now : Date.parse(due.at), now)
+    const armed = await this.ctx.storage.getAlarm()
+    if (armed === null || armed > at) await this.ctx.storage.setAlarm(at)
   }
 
   override async alarm(): Promise<void> {
-    const { copyStep } = await import('../versions/copy.ts')
-    if (await copyStep(this.ctx.storage, this.env.DB, new Date())) {
-      await this.ctx.storage.setAlarm(Date.now())
-    }
+    const { jobStep } = await import('./jobs.ts')
+    const next = await jobStep(this.ctx.storage, this.env.DB, new Date())
+    if (next !== null) await this.ctx.storage.setAlarm(next)
   }
 
   async run(site: string, statements: readonly Statement[]): Promise<readonly Executed[]> {

@@ -3,6 +3,7 @@ import { connectAnalytics, disconnectAnalytics, getAnalytics } from './analytics
 import { listAssetUsages } from './asset-usages.ts'
 import { getAsset, listAssets, updateAsset, uploadAsset } from './assets.ts'
 import { completeUpload, requestUpload } from './uploads.ts'
+import { cancelOperation } from './cancel.ts'
 import { listBackups } from './backups.ts'
 import { activateChangeset } from './changeset-activate.ts'
 import { getRelease, listReleases, rollbackRelease } from './releases.ts'
@@ -97,6 +98,7 @@ export const handlers = defineHandlers({
   get_menu: getMenu,
   get_recipe: getRecipe,
   get_operation: getOperation,
+  cancel_operation: cancelOperation,
   get_review: getReview,
   get_revision: getRevision,
   get_structure: getStructure,

@@ -1278,6 +1278,11 @@ export interface ContentStore {
   settleOperation(site: string, settled: SettledOperation): Promise<boolean>
   /** How far the copy of a content version an operation started went, or `null` when it started none. */
   copyProgress(site: string, operation: string): Promise<CopyProgress | null>
+  /**
+   * Asks the job of an operation to stop at its next step: `requested`, `ended` when it ended or
+   * readied what it made, `none` when the operation runs no job.
+   */
+  cancelJob(site: string, operation: string, at: string): Promise<'requested' | 'ended' | 'none'>
   /** Records a grant as it was issued; refused with `limit_reached` past the grants of a site. */
   recordGrant(site: string, grant: GrantRecord): Promise<void>
   /** Ends a grant from `at`, and answers it as it was before, or `null` when the site has none. */
@@ -2070,7 +2075,14 @@ export interface StoredStructure {
 export interface CopyProgress {
   readonly phase: 'entries' | 'redirects' | 'finish'
   readonly copied: number
+  readonly done: number
   readonly total: number | null
+  /** The job: `running` until its last step, then `done`, `failed` or `cancelled`. */
+  readonly job: 'running' | 'done' | 'failed' | 'cancelled'
+  /** How many times in a row its current step failed; the job fails at the fifth. */
+  readonly retries: number
+  /** When a cancellation was asked for, which its next step settles; `null` for none. */
+  readonly cancelRequestedAt: string | null
 }
 
 /** A copy of the entries of one content version into a new one, which its site's alarm runs. */

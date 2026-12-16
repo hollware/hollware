@@ -20,7 +20,7 @@ import { siteDb } from '../../src/site/content.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
 import { createStructureStore } from '../../src/structure/store.ts'
-import { copyStep } from '../../src/versions/copy.ts'
+import { jobStep } from '../../src/site/jobs.ts'
 import { seedSite } from '../support/sites.ts'
 import { siteSql, storeOf } from '../support/store.ts'
 import { warmUpComark } from './support.ts'
@@ -141,9 +141,9 @@ it('lists the uses of an asset that an entry publishes, a draft, a content versi
     mode: 'published',
   })
   while (
-    await runInDurableObject(world.stub, (_: SiteStore, state) =>
-      copyStep(state.storage, env.DB, NOW),
-    )
+    (await runInDurableObject(world.stub, (_: SiteStore, state) =>
+      jobStep(state.storage, env.DB, NOW),
+    )) !== null
   );
   await world.registry.refresh(env.DB, { force: true })
   const open = await world.call('create_changeset', createChangeset.input.parse({ title: 'Plan' }))

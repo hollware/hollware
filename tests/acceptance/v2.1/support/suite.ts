@@ -406,8 +406,7 @@ export function contentVersionsSuite(): void {
       await inSiteStore(server, SITE_KEY, [
         { query: 'DROP TRIGGER copy_breaks', params: [] },
         {
-          query:
-            "UPDATE content_version_jobs SET updated_at = '2000-01-01T00:00:00.000Z' WHERE state = 'running'",
+          query: "UPDATE jobs SET updated_at = '2000-01-01T00:00:00.000Z' WHERE state = 'running'",
           params: [],
         },
       ])
@@ -420,7 +419,7 @@ export function contentVersionsSuite(): void {
                 IS (SELECT group_concat(section_id) FROM revision_sections WHERE revision_id = t.published_rev))
                 AS sections
             FROM entries s JOIN entries t ON t.site_id = s.site_id AND t.locale = s.locale
-              AND t.slug = s.slug AND t.collection = (SELECT target FROM content_version_jobs
+              AND t.slug = s.slug AND t.collection = (SELECT target FROM jobs
                 WHERE operation_id = ?1)
             WHERE s.site_id = ?2 AND s.collection = 'help' AND s.status = 'published'
               AND t.status = 'published'`,
@@ -442,7 +441,15 @@ export function contentVersionsSuite(): void {
 
       expect([field(stuck, 'state'), field(stuck, 'progress')]).toEqual([
         'running',
-        { phase: 'entries', copied: 50, total: 124 },
+        {
+          phase: 'entries',
+          copied: 50,
+          done: 50,
+          total: 124,
+          job: 'running',
+          retries: 0,
+          cancelRequestedAt: null,
+        },
       ])
       expect(hidden).toEqual([
         ['unknown_content_version', 'The collection "help" has no version "6.x".'],
@@ -450,7 +457,15 @@ export function contentVersionsSuite(): void {
       ])
       expect([field(ended, 'answer', 'outcome'), field(ended, 'progress')]).toEqual([
         'updated',
-        { phase: 'finish', copied: 124, total: 124 },
+        {
+          phase: 'finish',
+          copied: 124,
+          done: 124,
+          total: 124,
+          job: 'done',
+          retries: 0,
+          cancelRequestedAt: null,
+        },
       ])
       expect(kept).toEqual([{ pages: 124, keys: 124, sections: 124 }])
       expect(field(read, 'entry', 'contentVersion')).toBe('6.x')

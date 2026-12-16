@@ -202,11 +202,54 @@ export async function copyProgress(
 ): Promise<CopyProgress | null> {
   const row = await db
     .prepare(
-      'SELECT phase, copied, total FROM content_version_jobs WHERE site_id = ?1 AND operation_id = ?2',
+      `SELECT phase, done, total, state, attempts, cancel_requested_at FROM jobs
+        WHERE site_id = ?1 AND operation_id = ?2`,
     )
     .bind(site, operation)
-    .first<{ phase: string; copied: number; total: number | null }>()
+    .first<{
+      phase: string
+      done: number
+      total: number | null
+      state: CopyProgress['job']
+      attempts: number
+      cancel_requested_at: string | null
+    }>()
   if (row === null) return null
   const phase = row.phase === 'redirects' || row.phase === 'finish' ? row.phase : 'entries'
-  return { phase, copied: row.copied, total: row.total }
+  return {
+    phase,
+    copied: row.done,
+    done: row.done,
+    total: row.total,
+    job: row.state,
+    retries: row.attempts,
+    cancelRequestedAt: row.cancel_requested_at,
+  }
+}
+
+export async function cancelJob(
+  db: D1Like,
+  site: string,
+  operation: string,
+  at: string,
+): Promise<'requested' | 'ended' | 'none'> {
+  const [, read] = await db.batch<{ state: string; ending: number; asked: string | null }>([
+    db
+      .prepare(
+        `UPDATE jobs SET cancel_requested_at = coalesce(cancel_requested_at, ?3), next_run_at = NULL
+          WHERE site_id = ?1 AND operation_id = ?2 AND state = 'running'
+            AND NOT (phase = 'finish' AND cursor = 'ready')`,
+      )
+      .bind(site, operation, at),
+    db
+      .prepare(
+        `SELECT state, phase = 'finish' AND cursor = 'ready' AS ending,
+            cancel_requested_at AS asked
+          FROM jobs WHERE site_id = ?1 AND operation_id = ?2`,
+      )
+      .bind(site, operation),
+  ])
+  const job = read?.results[0]
+  if (job === undefined) return 'none'
+  return job.state === 'running' && job.ending === 0 && job.asked !== null ? 'requested' : 'ended'
 }

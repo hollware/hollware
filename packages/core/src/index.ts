@@ -253,6 +253,7 @@ export {
   getChangeset,
   getRelease,
   getEntry,
+  cancelOperation,
   getOperation,
   getReview,
   getRevision,

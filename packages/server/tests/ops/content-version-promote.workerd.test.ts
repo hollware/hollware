@@ -15,7 +15,7 @@ import { siteDb } from '../../src/site/content.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
 import { createStructureStore } from '../../src/structure/store.ts'
-import { copyStep } from '../../src/versions/copy.ts'
+import { jobStep } from '../../src/site/jobs.ts'
 import { seedSite } from '../support/sites.ts'
 import { siteSql, storeOf } from '../support/store.ts'
 import { agent, BINDING, warmUpComark } from './support.ts'
@@ -134,7 +134,9 @@ async function setUp(wrap: (store: ContentStore) => ContentStore = (store) => st
   )
   const stub = env.SITES.get(env.SITES.idFromName(key))
   while (
-    await runInDurableObject(stub, (_: SiteStore, state) => copyStep(state.storage, env.DB, NOW))
+    (await runInDurableObject(stub, (_: SiteStore, state) =>
+      jobStep(state.storage, env.DB, NOW),
+    )) !== null
   );
   await registry.refresh(env.DB, { force: true })
   const moved = await writer().moveEntry({ id: install, version: 2, slug: 'setup' })
