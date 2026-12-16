@@ -41,7 +41,14 @@ async function inStore<Result>(
 const rowsOf = (storage: DurableObjectStorage, query: string) => storage.sql.exec(query).toArray()
 
 const stampedDb = (storage: DurableObjectStorage, site: string, operation: OperationStamp) =>
-  d1Over(stamped(async (statements) => executeIn(storage, statements), site, operation, AT))
+  d1Over(
+    stamped(
+      async (statements) => executeIn(storage, statements),
+      site,
+      operation,
+      () => AT,
+    ),
+  )
 
 describe('the stamp of an operation on the batches of a site store', () => {
   it('writes the running receipt in the batch of the write, which sees it as the current operation', async () => {

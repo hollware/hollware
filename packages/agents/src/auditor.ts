@@ -1,5 +1,5 @@
-import type { Hollware } from './hollware.ts'
-import { entriesOf } from './listing.ts'
+import { outOfReach, type Hollware, type ToolOutput } from './hollware.ts'
+import { readableEntriesOf } from './listing.ts'
 import { mapMemory, type Memory } from './memory.ts'
 import { list, number, record, text, type Json } from './read.ts'
 
@@ -34,7 +34,20 @@ function yamlValue(value: string): string {
   return JSON.stringify(value)
 }
 
-export function reportOf(day: string, findings: readonly Finding[], report: ReportOptions): string {
+export interface Coverage {
+  readonly checked: readonly string[]
+  readonly unread: readonly string[]
+  readonly statistics: boolean
+}
+
+const EVERYTHING: Coverage = { checked: [], unread: [], statistics: true }
+
+export function reportOf(
+  day: string,
+  findings: readonly Finding[],
+  report: ReportOptions,
+  coverage: Coverage = EVERYTHING,
+): string {
   const frontmatter = report.frontmatter?.(day) ?? {
     title: `Content audit of ${day}`,
     description: `What the weekly audit of ${day} found: read but old, and failing contracts.`,
@@ -50,18 +63,30 @@ export function reportOf(day: string, findings: readonly Finding[], report: Repo
   const failing = findings.filter((finding) => finding.kind === 'contract')
   lines.push('## Read a lot, updated long ago', '')
   lines.push(
-    ...(stale.length === 0
-      ? ['Nothing.']
-      : stale.map((finding) => `- ${finding.where}: ${finding.what}`)),
+    ...(!coverage.statistics
+      ? ['Not checked: this credential cannot read the statistics of the site.']
+      : stale.length === 0
+        ? ['Nothing.']
+        : stale.map((finding) => `- ${finding.where}: ${finding.what}`)),
     '',
   )
   lines.push('## Published, and failing the contracts now', '')
   lines.push(
     ...(failing.length === 0
-      ? ['Nothing.']
+      ? [coverage.unread.length === 0 ? 'Nothing.' : 'Nothing in what this audit could read.']
       : failing.map((finding) => `- ${finding.where}: ${finding.what}`)),
     '',
   )
+  if (coverage.checked.length > 0 || coverage.unread.length > 0) {
+    lines.push('## What this audit read', '')
+    lines.push(
+      `Checked: ${coverage.checked.length === 0 ? 'no collection' : coverage.checked.join(', ')}.`,
+    )
+    if (coverage.unread.length > 0) {
+      lines.push(`Not checked, as this credential cannot read them: ${coverage.unread.join(', ')}.`)
+    }
+    lines.push('')
+  }
   return lines.join('\n')
 }
 
@@ -74,19 +99,27 @@ function problemsOf(verdict: Json): string[] {
 
 export const AUDIT_STATE = 'audit:state'
 
+function stateKey(site: Json): string {
+  return `${AUDIT_STATE}:${text(site['key']) ?? ''}`
+}
+
 export interface AuditState {
   readonly offset: number
+  readonly checked: readonly string[]
+  readonly unread: readonly string[]
   readonly found: Readonly<
     Record<string, { readonly problems: readonly string[]; readonly at: string }>
   >
 }
 
 function stateOf(text_: string | null): AuditState {
-  if (text_ === null) return { offset: 0, found: {} }
+  if (text_ === null) return { offset: 0, checked: [], unread: [], found: {} }
   try {
     const parsed = record(JSON.parse(text_))
     return {
       offset: number(parsed['offset']) ?? 0,
+      checked: Array.isArray(parsed['checked']) ? parsed['checked'].map(String) : [],
+      unread: Array.isArray(parsed['unread']) ? parsed['unread'].map(String) : [],
       found: Object.fromEntries(
         Object.entries(record(parsed['found'])).map(([key, value]) => {
           const one = record(value)
@@ -96,7 +129,7 @@ function stateOf(text_: string | null): AuditState {
       ),
     }
   } catch {
-    return { offset: 0, found: {} }
+    return { offset: 0, checked: [], unread: [], found: {} }
   }
 }
 
@@ -117,18 +150,33 @@ export async function auditStep(
 ): Promise<{ readonly checked: number }> {
   const perRun = options.perRun ?? 12
   const site = record((await deps.hollware.call('describe_site', {}))['site'])
+  const key = stateKey(site)
   const refs: { collection: string; locale: string; slug: string }[] = []
+  const checked: string[] = []
+  const unread: string[] = []
   for (const collection of list(site['collections'])) {
     const name = text(collection['name'])
     if (name === null || name === options.report.collection) continue
-    for (const entry of await entriesOf(deps.hollware, { collection: name, status: 'published' })) {
+    const entries = await readableEntriesOf(deps.hollware, {
+      collection: name,
+      status: 'published',
+    })
+    if (entries === null) {
+      unread.push(name)
+      continue
+    }
+    checked.push(name)
+    for (const entry of entries) {
       const locale = text(entry['locale'])
       const slug = text(entry['slug'])
       if (locale !== null && slug !== null) refs.push({ collection: name, locale, slug })
     }
   }
-  const state = stateOf(await deps.memory.get(AUDIT_STATE))
-  const found = { ...state.found }
+  const state = stateOf(await deps.memory.get(key))
+  const readable = new Set(refs.map((ref) => `${ref.collection}/${ref.locale}/${ref.slug}`))
+  const found = Object.fromEntries(
+    Object.entries(state.found).filter(([where]) => readable.has(where)),
+  )
   const count = Math.min(perRun, refs.length)
   for (let step = 0; step < count; step++) {
     const ref = refs[(state.offset + step) % refs.length]
@@ -148,7 +196,7 @@ export async function auditStep(
     }
   }
   const offset = refs.length === 0 ? 0 : (state.offset + count) % refs.length
-  await deps.memory.put(AUDIT_STATE, JSON.stringify({ offset, found }), 30 * 86_400)
+  await deps.memory.put(key, JSON.stringify({ offset, checked, unread, found }), 30 * 86_400)
   return { checked: count }
 }
 
@@ -163,9 +211,15 @@ export async function writeReport(
 ): Promise<{ readonly findings: number }> {
   const staleDays = options.staleDays ?? 180
   const findings: Finding[] = []
-  const stats = await deps.hollware.call('content_stats', { days: 30, limit: 20 })
+  const site = record((await deps.hollware.call('describe_site', {}))['site'])
+  const stats: ToolOutput | null = await deps.hollware
+    .call('content_stats', { days: 30, limit: 20 })
+    .catch((error: unknown) => {
+      if (outOfReach(error)) return null
+      throw error
+    })
   const cutoff = Date.parse(options.day) - staleDays * 86_400_000
-  for (const page of list(stats['pages'])) {
+  for (const page of list(stats?.['pages'])) {
     const entry = record(page['entry'])
     const updated = text(entry['updatedAt'])
     if (updated === null || Date.parse(updated) > cutoff) continue
@@ -176,14 +230,18 @@ export async function writeReport(
     })
   }
   const since = Date.parse(options.day) - 8 * 86_400_000
-  const state = stateOf(await deps.memory.get(AUDIT_STATE))
+  const state = stateOf(await deps.memory.get(stateKey(site)))
   for (const [where, { problems, at }] of Object.entries(state.found).sort(([a], [b]) =>
     a.localeCompare(b),
   )) {
     if (Date.parse(at) < since) continue
     for (const problem of problems) findings.push({ kind: 'contract', where, what: problem })
   }
-  const report = reportOf(options.day, findings, options.report)
+  const report = reportOf(options.day, findings, options.report, {
+    checked: state.checked,
+    unread: state.unread,
+    statistics: stats !== null,
+  })
   const slug = `audit-${options.day}`
   const where = { collection: options.report.collection, locale: options.report.locale, slug }
   const existing = record((await deps.hollware.call('get_entry', where))['entry'])

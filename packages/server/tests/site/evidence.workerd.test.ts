@@ -21,8 +21,6 @@ const REVIEW: GrantRecord = {
   issuedBy: 'usr_owner',
   intent: 'Review the ChangeSet',
   scopes: ['content:read', 'review:read', 'review:comment'],
-  collections: null,
-  paths: null,
   expiresAt: '2026-12-14T10:00:00.000Z',
   budget: { operations: null, revisions: null, bytes: null },
   issuedAt: AT,
@@ -91,7 +89,7 @@ function writer(storage: DurableObjectStorage, site: string) {
         async (statements) => executeIn(storage, statements),
         site,
         under(grant, id, name),
-        AT,
+        () => AT,
       ),
     )
     try {

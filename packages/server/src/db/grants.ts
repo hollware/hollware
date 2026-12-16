@@ -10,8 +10,6 @@ interface GrantRow {
   readonly issued_by: string | null
   readonly intent: string | null
   readonly scopes: string
-  readonly collections: string | null
-  readonly paths: string | null
   readonly expires_at: string
   readonly max_operations: number | null
   readonly max_revisions: number | null
@@ -27,13 +25,9 @@ interface GrantRow {
   readonly created_at: string
 }
 
-const COLUMNS = `id, kind, agent_user_id, agent, issued_by, intent, scopes, collections, paths,
+const COLUMNS = `id, kind, agent_user_id, agent, issued_by, intent, scopes,
   expires_at, max_operations, max_revisions, max_bytes, used_operations, used_revisions, used_bytes,
   revoked_at, changeset_id, review_id, generation, changeset_hash, created_at`
-
-function listOf(text: string | null): string[] | null {
-  return text === null ? null : JSON.parse(text)
-}
 
 function toGrant(row: GrantRow): StoredGrant {
   return {
@@ -44,8 +38,6 @@ function toGrant(row: GrantRow): StoredGrant {
     issuedBy: row.issued_by,
     intent: row.intent,
     scopes: JSON.parse(row.scopes),
-    collections: listOf(row.collections),
-    paths: listOf(row.paths),
     expiresAt: row.expires_at,
     budget: { operations: row.max_operations, revisions: row.max_revisions, bytes: row.max_bytes },
     issuedAt: row.created_at,

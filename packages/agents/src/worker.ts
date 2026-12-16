@@ -2,7 +2,7 @@ import type { AgentGrant, HollwareEvent } from '@hollware/core'
 
 import { auditStep, writeReport, type ReportOptions } from './auditor.ts'
 import { grantHollware, mcpHollware } from './hollware.ts'
-import { kvMemory, type Memory } from './memory.ts'
+import { credentialOf, kvMemory, partitioned, type Memory } from './memory.ts'
 import { capped, DailyLimitReached, DEFAULT_MODEL, workersAiModel, type Model } from './model.ts'
 import { reviewById, reviewPending } from './reviewer.ts'
 import { refreshOutdated, translateMissing } from './translator.ts'
@@ -175,15 +175,18 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
       return
     }
     if (auditor === false) return
-    await run('auditor', () => auditStep(deps, { report: auditor, now: now.toISOString() }))
+    const memory = partitioned(deps.memory, `grant:${await credentialOf(token)}:`)
+    await run('auditor', () =>
+      auditStep({ hollware: deps.hollware, memory }, { report: auditor, now: now.toISOString() }),
+    )
     const day = now.toISOString().slice(0, 10)
-    if (!auditDue(await deps.memory.get(LAST_AUDIT), day, auditor.everyDays ?? 7)) return
+    if (!auditDue(await memory.get(LAST_AUDIT), day, auditor.everyDays ?? 7)) return
     const url = env.AGENTS_WEBHOOK_URL
     const done = await run('report', () =>
       writeReport(
         {
           hollware: deps.hollware,
-          memory: deps.memory,
+          memory,
           webhook:
             url === undefined || url === ''
               ? undefined
@@ -203,7 +206,7 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
         },
       ),
     )
-    if (done) await deps.memory.put(LAST_AUDIT, day)
+    if (done) await memory.put(LAST_AUDIT, day)
   }
 
   const handle = async (event: HollwareEvent, grant: AgentGrant, env: AgentsEnv): Promise<void> => {

@@ -16,8 +16,6 @@ export function grantSummary(grant: StoredGrant, now: string) {
     issuedBy: grant.issuedBy,
     intent: grant.intent,
     scopes: [...grant.scopes],
-    collections: grant.collections === null ? null : [...grant.collections],
-    paths: grant.paths === null ? null : [...grant.paths],
     expiresAt: grant.expiresAt,
     revokedAt: grant.revokedAt,
     state:

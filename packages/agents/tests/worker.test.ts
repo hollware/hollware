@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
+import { credentialOf } from '../src/memory.ts'
 import {
   auditDue,
   createHollwareAgents,
@@ -95,10 +96,12 @@ describe('createHollwareAgents', () => {
     expect([reviewer, translator, auditor, auditorAgain]).toEqual([
       ['describe_site', 'list_reviews'],
       ['describe_site', 'describe_site'],
-      ['describe_site', 'content_stats', 'get_entry', 'create_draft'],
+      ['describe_site', 'describe_site', 'content_stats', 'get_entry', 'create_draft'],
       ['describe_site'],
     ])
-    expect(kv.values.get(LAST_AUDIT)).toBe('2026-10-15')
+    expect(kv.values.get(`grant:${await credentialOf('hw_pat_agents')}:${LAST_AUDIT}`)).toBe(
+      '2026-10-15',
+    )
     expect(new Set(hollware.calls.map((call) => `${call.url} ${call.auth}`))).toEqual(
       new Set(['https://cms.example.com/mcp Bearer hw_pat_agents']),
     )

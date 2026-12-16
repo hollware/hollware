@@ -45,8 +45,6 @@ describe('the hard limits of a site, in the database that holds the rows', () =>
       issuedBy: kind === 'event' ? null : owner.actor.userId,
       intent: null,
       scopes: ['entries:write'],
-      collections: null,
-      paths: null,
       expiresAt: '2026-12-15T10:00:00.000Z',
       budget: { operations: null, revisions: null, bytes: null },
       issuedAt: AT,

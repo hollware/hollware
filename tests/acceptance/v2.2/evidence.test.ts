@@ -8,7 +8,7 @@ import {
   migrate,
   seedOwnerToken,
 } from '../v0.1/support/harness.ts'
-import { field, post } from '../v2.0/support/site.ts'
+import { field, post, publishDirectly } from '../v2.0/support/site.ts'
 
 const server = createPlaygroundHarness()
 
@@ -114,6 +114,13 @@ async function statusOver(token: string, name: string, args: Record<string, unkn
   return response.status
 }
 
+async function readStatus(token: string, path: string) {
+  const response = await server.fetch(`${HOLLWARE_URL}${path}`, {
+    headers: { authorization: `Bearer ${token}` },
+  })
+  return response.status
+}
+
 describe('AC-2.2-13: a person grants an agent the review of one ChangeSet, and nothing else', () => {
   it('lists and reaches only the reads and evidence of that ChangeSet, and ends once the ChangeSet changes', async () => {
     const { author, changeset, entry, revision, slug } = await waiting('Reviewed alone')
@@ -149,6 +156,33 @@ describe('AC-2.2-13: a person grants an agent the review of one ChangeSet, and n
     ])
     expect(refused).toEqual([403, 403, 403, 403])
     expect(after).toBe(401)
+  })
+
+  it('reads nothing of the site over the read API, which the owner reads', async () => {
+    const { author, changeset, slug } = await waiting('Read over HTTP')
+    await publishDirectly(author, `${slug}-live`, 'Live')
+    const uploaded = await author.call('upload_asset', {
+      filename: 'reviewed.pdf',
+      alt: 'Reviewed',
+      data: btoa('%PDF-1.7\n% reviewed\n%%EOF\n'),
+    })
+    const { token } = await reviewGrant(changeset)
+    const paths = [
+      `/v1/assets/${String(field(uploaded.output, 'asset', 'id'))}/original`,
+      '/v1/site',
+      '/v1/blog',
+      `/v1/blog/en/${slug}-live`,
+      `/v1/resolve?path=/en/blog/${slug}-live/`,
+      '/v1/search?q=Live',
+      '/v1/blog/navigation',
+      '/v1/redirects',
+    ]
+
+    const reviewer = await Promise.all(paths.map((path) => readStatus(token, path)))
+    const site = await Promise.all(paths.map((path) => readStatus(owner, path)))
+
+    expect(reviewer).toEqual([403, 403, 403, 403, 403, 403, 403, 403])
+    expect(site).toEqual([200, 200, 200, 200, 200, 200, 200, 200])
   })
 })
 

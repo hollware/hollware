@@ -346,8 +346,6 @@ async function theirGrant(pair: Pair): Promise<string> {
     issuedBy: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
     intent: 'Translate the guides',
     scopes: ['entries:write'],
-    collections: null,
-    paths: null,
     expiresAt: '2099-01-01T00:00:00.000Z',
     budget: { operations: null, revisions: null, bytes: null },
     issuedAt: '2026-01-01T00:00:00.000Z',

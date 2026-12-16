@@ -4,7 +4,8 @@ import type { AuditLine, AuditLog, AuditSite } from './audit/log.ts'
 import { operationLine } from './audit/operations.ts'
 import type { Principal } from './auth/types.ts'
 import { within } from './mcp/timeout.ts'
-import { changesetOf, inCandidate } from './ops/candidate.ts'
+import { candidateOf, changesetOf, inCandidate } from './ops/candidate.ts'
+import { generationOf } from './ops/changesets.ts'
 import { invoke } from './ops/invoke.ts'
 import type { Handlers, OperationContext } from './ops/types.ts'
 import type { RunDeclaration } from './ports.ts'
@@ -82,6 +83,28 @@ async function written(
   if (line !== null) await audit?.write(site, line)
 }
 
+async function scopedTo(
+  context: OperationContext,
+  name: string,
+  input: unknown,
+): Promise<OperationContext> {
+  const named = changesetOf(name, input)
+  if (named === null) return context
+  if (confinedTo(context.principal) === null) return inCandidate(context, named)
+  const generation = await generationOf(context, named)
+  if (generation === null) return context
+  const pinned = {
+    ...context,
+    pinned: {
+      changeset: named,
+      generation: generation.changeset.generation,
+      hash: generation.hash,
+    },
+  }
+  if (generation.definition.changes.length === 0) return pinned
+  return { ...pinned, site: candidateOf(context.site.key, named, generation.definition) }
+}
+
 export async function cross<Spec extends Operation>(
   crossing: Crossing,
   spec: Spec,
@@ -135,8 +158,7 @@ export async function cross<Spec extends Operation>(
   }
   const work = (async () => {
     try {
-      const named = changesetOf(spec.name, parsed.data)
-      const scoped = named === null ? operating : await inCandidate(operating, named)
+      const scoped = await scopedTo(operating, spec.name, parsed.data)
       const output = checked(spec, await invoke(crossing.handlers, spec, parsed.data, scoped))
       await settle({ output })
       return output

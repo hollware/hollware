@@ -1,9 +1,9 @@
 import { HollwareError, type FieldFilter } from '@hollware/core'
 import type { Context, Hono } from 'hono'
-import { insufficientScope } from '../auth/index.ts'
 import type { HollwareEnv, HollwarePreviewRpc, HollwareRpc } from '../index.ts'
 import type { Proceed } from '../oauth/server.ts'
 import { ERROR_STATUSES } from './error-statuses.ts'
+import { refusedWholeSite } from './whole-site.ts'
 import type { GatewayEnv } from './types.ts'
 
 export interface ReadApiOptions {
@@ -151,9 +151,8 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
     }
     if (c.req.path === '/v1/openapi.json' || INDEX_PATHS.has(c.req.path)) return next()
     const response = await options.protect(c, async (principal) => {
-      if (!principal.scopes.includes('content:read')) {
-        return insufficientScope(['content:read'], options.metadataUrl(c))
-      }
+      const refused = refusedWholeSite(principal, options.metadataUrl(c))
+      if (refused !== null) return refused
       c.set('site', principal.site)
       if (crossOrigin !== null && !options.corsOrigins(principal.site).includes(crossOrigin)) {
         return c.json(

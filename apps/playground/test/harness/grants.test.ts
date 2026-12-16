@@ -24,7 +24,7 @@ function textAt(value: unknown, ...path: string[]): string {
 }
 
 describe('a grant issued in the admin of the built Worker', () => {
-  it('is issued by an editor who signed in, and lets its agent write drafts of its collections only', async () => {
+  it('is issued by an editor who signed in, and lets its agent write drafts across the site, while one bound to collections is refused', async () => {
     const owner = await signInToAdmin(server, 'owner')
     const editor = await signInToAdmin(server, 'editor')
     const agent = textAt(
@@ -32,10 +32,14 @@ describe('a grant issued in the admin of the built Worker', () => {
       'id',
     )
 
-    const response = await editor.call('/v1/admin/grants', {
+    const bounded = await editor.call('/v1/admin/grants', {
       agent,
       intent: 'Draft the harness post',
       collections: ['blog'],
+    })
+    const response = await editor.call('/v1/admin/grants', {
+      agent,
+      intent: 'Draft the harness post',
     })
     const issued: unknown = await response.json()
     const writer = agentWith(server, textAt(issued, 'token'))
@@ -49,11 +53,14 @@ describe('a grant issued in the admin of the built Worker', () => {
       collection: 'reports',
       locale: 'en',
       slug: 'reported-under-a-grant',
-      markdown: '---\ntitle: Reported\ndate: 2026-12-01\n---\n\nOutside the grant.\n',
+      markdown: '---\ntitle: Reported\ndate: 2026-12-01\n---\n\nAnywhere in the site.\n',
     })
 
+    expect([bounded.status, textAt(await bounded.json(), 'code')]).toEqual([400, 'invalid_input'])
     expect([response.status, textAt(issued, 'grant', 'issuedBy')]).toEqual([201, editor.userId])
-    expect(textAt(saved.output, 'outcome')).toBe('saved')
-    expect(elsewhere).toMatchObject({ isError: true, output: { code: 'insufficient_scope' } })
+    expect([textAt(saved.output, 'outcome'), textAt(elsewhere.output, 'outcome')]).toEqual([
+      'saved',
+      'saved',
+    ])
   })
 })

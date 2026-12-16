@@ -3,6 +3,7 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
 
+import type { OperationStamp } from '../../src/ports.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { migrateSite } from '../../src/site/migrate.ts'
 import { remoteSiteStore } from '../../src/site/remote.ts'
@@ -18,6 +19,28 @@ const inD1 = (id: string, definition: string | null) =>
   )
     .bind(id, definition, T, LATER)
     .run()
+
+const under = (grant: string, expiresAt: string): OperationStamp => ({
+  id: `opn_${grant}`,
+  key: `key_${grant}`,
+  name: 'abandon_changeset',
+  argsHash: 'hash',
+  actor: { kind: 'token', userId: 'usr_agent', tokenId: grant, meta: null },
+  identity: { run: null, parent: null, onBehalfOf: null, agent: null },
+  at: T,
+  grant: {
+    id: grant,
+    kind: 'delegation',
+    agentUserId: 'usr_agent',
+    agent: 'translator',
+    issuedBy: 'usr_owner',
+    intent: null,
+    scopes: ['changesets:write'],
+    expiresAt,
+    budget: { operations: null, revisions: null, bytes: null },
+    issuedAt: T,
+  },
+})
 
 const heldBy = (stub: DurableObjectStub<SiteStore>) =>
   runInDurableObject(stub, (_: SiteStore, state) =>
@@ -115,7 +138,7 @@ it('builds the schema of a site once, however often it starts', async () => {
     return state.storage.sql.exec('SELECT version FROM site_schema').toArray()
   })
   expect(versions).toEqual(SITE_MIGRATIONS.map((_, index) => ({ version: index + 1 })))
-  expect(versions).toHaveLength(35)
+  expect(versions).toHaveLength(36)
 })
 
 it('hands a refusal of its store to the caller as the HollwareError it was', async () => {
@@ -135,5 +158,48 @@ it('hands a refusal of its store to the caller as the HollwareError it was', asy
     code: 'invalid_input',
     message: 'The cursor is not valid for this listing.',
     fix: 'Pass the nextCursor of the previous answer unchanged, to the same operation, or leave cursor out to start from the first page.',
+  })
+})
+
+it('fences a grant at the time of its site store as the change commits, whatever time the caller sends, and keeps the time of the operation', async () => {
+  await inD1('object-fence', '{"collections":{}}')
+  const stub = env.SITES.get(env.SITES.idFromName('object-fence'))
+  const EXPIRY = '2026-12-10T10:00:01.000Z'
+  const at = (clock: string) =>
+    runInDurableObject(stub, (store: SiteStore) => {
+      store.clock = { now: () => new Date(clock) }
+    })
+  const abandon = (grant: string, now: string) =>
+    runInDurableObject(stub, async (store: SiteStore) => {
+      const answer = await store.call(
+        'abandonChangeset',
+        ['object-fence', 'chs_none'],
+        now,
+        under(grant, EXPIRY),
+      )
+      return answer.ok ? 'ok' : answer.refused.code
+    })
+  const remote = (grant: string) =>
+    remoteSiteStore(env.SITES, { now: () => new Date(T) }, under(grant, EXPIRY))
+      .abandonChangeset('object-fence', 'chs_none')
+      .then(
+        () => 'ok',
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
+
+  await at('2026-12-10T10:00:02.000Z')
+  const late = await abandon('agt_01M9PRVZEPNMS2XMNAQMBC5N80', T)
+  const lateOverRpc = await remote('agt_01M9PRVZEPNMS2XMNAQMBC5N82')
+  await at(T)
+  const inTime = await abandon('agt_01M9PRVZEPNMS2XMNAQMBC5N81', '2026-12-11T10:00:00.000Z')
+  const made = await runInDurableObject(stub, (_: SiteStore, state) =>
+    state.storage.sql.exec('SELECT id, created_at FROM operations ORDER BY id').toArray(),
+  )
+
+  expect({ late, lateOverRpc, inTime, made }).toEqual({
+    late: 'unauthorized',
+    lateOverRpc: 'unauthorized',
+    inTime: 'ok',
+    made: [{ id: 'opn_agt_01M9PRVZEPNMS2XMNAQMBC5N81', created_at: T }],
   })
 })

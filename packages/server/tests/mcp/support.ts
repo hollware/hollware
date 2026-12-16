@@ -444,8 +444,6 @@ const GRANT = {
   issuedBy: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
   intent: 'Translate the guides into Spanish',
   scopes: ['entries:write'],
-  collections: ['guides'],
-  paths: ['guides'],
   expiresAt: '2026-12-14T10:00:00.000Z',
   revokedAt: null,
   state: 'active' as const,

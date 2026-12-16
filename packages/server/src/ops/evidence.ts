@@ -1,11 +1,7 @@
 import { HollwareError, newId } from '@hollware/core'
-import type {
-  ChangesetContributor,
-  EvidenceSnapshot,
-  GrantTarget,
-  StoredEvidence,
-} from '../ports.ts'
+import type { ChangesetContributor, EvidenceSnapshot, StoredEvidence } from '../ports.ts'
 import { generationOf } from './changesets.ts'
+import { atTarget, readAtTarget, targetOf } from './review-target.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type Generation = NonNullable<Awaited<ReturnType<typeof generationOf>>>
@@ -21,15 +17,6 @@ export function snapshotOf(generation: Generation): EvidenceSnapshot {
 
 export function snapshotText(snapshot: EvidenceSnapshot): string {
   return `v1.${snapshot.generation}.${snapshot.hash}.${snapshot.activationSeq}.${snapshot.definitionVersion}`
-}
-
-function targetOf(context: OperationContext): GrantTarget | null | undefined {
-  const { principal } = context
-  const grant = principal.kind === 'token' ? principal.agent?.grant : undefined
-  if (principal.kind === 'token' && principal.agent !== undefined && grant === undefined)
-    return null
-  if (grant === undefined) return undefined
-  return grant.kind === 'changeset_review' ? (grant.target ?? null) : null
 }
 
 function refusedTarget(changeset: string): HollwareError {
@@ -159,12 +146,20 @@ function contributorsOf(contributors: readonly ChangesetContributor[]) {
   return [...byCredential.values()]
 }
 
+function reviewedOnly(context: OperationContext) {
+  const target = targetOf(context)
+  return target === undefined || target === null
+    ? {}
+    : { only: { generation: target.generation, hash: target.hash } }
+}
+
 export async function evidenceSummary(context: OperationContext, generation: Generation) {
   const snapshot = snapshotOf(generation)
   const tally = await context.store.evidenceTally(
     context.site.key,
     generation.changeset.id,
     snapshot,
+    reviewedOnly(context).only,
   )
   return { snapshot: snapshotText(snapshot), ...tally }
 }
@@ -177,16 +172,11 @@ export const recordEvidence: OperationHandler<'record_evidence'> = async (input,
   const site = context.site.key
   const generation = await generationOf(context, input.changeset)
   if (generation === null) return { outcome: 'not_found' }
+  if (target !== undefined && !atTarget(target, generation)) throw refusedTarget(input.changeset)
   if (generation.changeset.status !== 'open') return { outcome: 'not_open' }
   const snapshot = snapshotOf(generation)
   const now = snapshotText(snapshot)
   if (input.snapshot !== now) return { outcome: 'stale', snapshot: now }
-  if (
-    target !== undefined &&
-    (target.generation !== snapshot.generation || target.hash !== snapshot.hash)
-  ) {
-    throw refusedTarget(input.changeset)
-  }
   const held = new Map(
     generation.items.map((view) => [view.entry.id, view.revised ? view.revision.id : null]),
   )
@@ -207,6 +197,7 @@ export const recordEvidence: OperationHandler<'record_evidence'> = async (input,
     producerKind: await producerKind(context),
   })
   if (stored === null) {
+    if (target !== undefined) throw refusedTarget(input.changeset)
     const moved = await generationOf(context, input.changeset)
     return {
       outcome: 'stale',
@@ -224,6 +215,7 @@ export const listEvidence: OperationHandler<'list_evidence'> = async (input, con
   const site = context.site.key
   const generation = await generationOf(context, input.changeset)
   if (generation === null) return { outcome: 'not_found' }
+  readAtTarget(context, generation)
   const current = snapshotOf(generation)
   const [rows, contributors] = await Promise.all([
     context.store.listEvidence(site, {
@@ -231,6 +223,7 @@ export const listEvidence: OperationHandler<'list_evidence'> = async (input, con
       cursor: input.cursor ?? null,
       limit: input.limit + 1,
       current: input.includeStale ? null : current,
+      ...reviewedOnly(context),
     }),
     context.store.changesetContributors(site, input.changeset),
   ])

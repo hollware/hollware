@@ -144,6 +144,7 @@ export async function recordDefinitionChanges(
           target: [changesetVersions.siteId, changesetVersions.changesetId, changesetVersions.path],
           set: {
             value: change.value,
+            ...(change.reconciled === true ? { base: change.base } : {}),
             revision: sql`${changesetVersions.revision} + 1`,
             updatedAt: now,
           },
