@@ -3,7 +3,7 @@ import {
   matchBlocks,
   nodeAt,
   outlineBlocks,
-  textOf,
+  blockText,
   type BlockMatchProblem,
   type BlockPin,
   type OutlinedBlock,
@@ -62,7 +62,7 @@ async function priorOf(
         parent: block.parent,
         slot: block.slot,
         hash: block.hash,
-        text: () => textOf(nodeAt(nodes, block.path)),
+        text: () => blockText(nodeAt(nodes, block.path)),
       }))
     }),
   )

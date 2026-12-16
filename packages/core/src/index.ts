@@ -492,7 +492,7 @@ export {
   type StoredBlockType,
 } from './blocks/stored.ts'
 export { blockInstances, type BlockInstance } from './blocks/instances.ts'
-export { nodeAt, outlineBlocks, textOf, type OutlinedBlock } from './blocks/outline.ts'
+export { blockText, nodeAt, outlineBlocks, textOf, type OutlinedBlock } from './blocks/outline.ts'
 export {
   blockId,
   matchBlocks,

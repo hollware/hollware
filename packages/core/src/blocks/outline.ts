@@ -27,6 +27,12 @@ export function textOf(node: unknown, depth = 0): string {
   return text
 }
 
+/** The text the matcher compares a block by: the attributes of its node and the text it holds. */
+export function blockText(node: unknown): string {
+  const attributes = Array.isArray(node) ? node[1] : undefined
+  return `${canonicalJson(attributes ?? {})} ${textOf(node)}`
+}
+
 /** The blocks of a body, each with its hash and text, in the order they are written. */
 export async function outlineBlocks(
   nodes: readonly unknown[],
@@ -41,7 +47,7 @@ export async function outlineBlocks(
       return {
         ...instance,
         hash: await sha256Hex(canonicalJson([instance.name, instance.props, children])),
-        text: `${canonicalJson(instance.props)} ${textOf(node)}`,
+        text: blockText(node),
       }
     }),
   )

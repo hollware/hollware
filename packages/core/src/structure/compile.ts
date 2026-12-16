@@ -155,12 +155,23 @@ function mergeBlocks(
   path: string,
   blocks: Readonly<Record<string, unknown>>,
   collections: Record<string, CollectionDefinition>,
+  families: SiteDefinitionData['contentVersions'],
   problems: Problems,
 ): void {
   for (const [name, raw] of Object.entries(blocks)) {
     const made = blockComponent(raw)
     if (made === null) continue
-    for (const collection of made.collections) {
+    const named = made.collections.flatMap((collection) =>
+      typeof collection === 'string'
+        ? [
+            collection,
+            ...Object.keys(families[collection]?.versions ?? {}).filter(
+              (version) => version !== collection && collections[version] !== undefined,
+            ),
+          ]
+        : [collection],
+    )
+    for (const collection of named) {
       const into = typeof collection === 'string' ? collections[collection] : undefined
       if (into === undefined) {
         problems.add(
@@ -196,7 +207,7 @@ function compileSite(path: string, site: SiteDefinitionData, problems: Problems)
     )
   }
   if (site.blocks !== undefined) {
-    mergeBlocks(keyPath(path, 'blocks'), site.blocks, collections, problems)
+    mergeBlocks(keyPath(path, 'blocks'), site.blocks, collections, site.contentVersions, problems)
   }
   const [first, ...rest] = site.locales
   return {

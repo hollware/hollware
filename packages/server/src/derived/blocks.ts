@@ -3,7 +3,7 @@ import {
   newId,
   nodeAt,
   outlineBlocks,
-  textOf,
+  blockText,
   type ProcessedMarkdown,
   type ResolvedCollection,
 } from '@hollware/core'
@@ -51,7 +51,7 @@ export async function blocksAgain(
       parent: block.parent,
       slot: block.slot,
       hash: block.hash,
-      text: () => textOf(nodeAt(nodes, JSON.parse(block.path) as number[])),
+      text: () => blockText(nodeAt(nodes, JSON.parse(block.path) as number[])),
     })),
     next,
     {
