@@ -1,13 +1,13 @@
 import {
   compileSites,
   ConfigError,
-  INDEXNOW_KEY,
   newId,
   type ResolvedSite,
   type SiteDefinitionInput,
 } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import { checkMoved } from '../site/moved.ts'
+import { withoutStaleIndexNow } from './indexnow.ts'
 import { compiledAtVersion } from './compiled-at.ts'
 
 export const POLL_MS = 1_000
@@ -159,20 +159,4 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
   }
 
   return { sites, keys, refresh, readTag }
-}
-
-export function withoutStaleIndexNow(
-  site: string,
-  definition: unknown,
-  log: (entry: object) => void,
-): unknown {
-  if (typeof definition !== 'object' || definition === null) return definition
-  const events: unknown = Reflect.get(definition, 'events')
-  if (typeof events !== 'object' || events === null) return definition
-  const indexNow: unknown = Reflect.get(events, 'indexNow')
-  if (typeof indexNow !== 'object' || indexNow === null) return definition
-  const key: unknown = Reflect.get(indexNow, 'key')
-  if (typeof key === 'string' && INDEXNOW_KEY.test(key)) return definition
-  log({ kind: 'indexnow_off', site, reason: 'the definition names a secret, not the key itself' })
-  return { ...definition, events: { ...events, indexNow: null } }
 }

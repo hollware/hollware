@@ -935,6 +935,32 @@ describe('the job of a copy', () => {
     ])
   })
 
+  it('deletes the version it prepared when the rest of the events of the definition does not compile', async () => {
+    const world = await setUp()
+    await library(world)
+    await copy(world, 'published')
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition, '$.events', json('{"webhooks":[{"name":"ping","url":"invalid"}]}')) WHERE id = ?1`,
+      world.key,
+    )
+
+    await untilDone(world)
+
+    expect([
+      await versionState(world),
+      await world.rows('SELECT state, failure FROM jobs'),
+    ]).toEqual([
+      'deleted',
+      [
+        {
+          state: 'failed',
+          failure:
+            'The copy could not check the layouts of the new version: the definition of the site does not hold it.',
+        },
+      ],
+    ])
+  })
+
   it('is cancelled by its next step: the version it prepared is deleted and its receipt fails', async () => {
     const world = await setUp()
     await library(world)
