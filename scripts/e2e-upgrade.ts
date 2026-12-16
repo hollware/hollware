@@ -258,8 +258,12 @@ async function main(): Promise<void> {
     const held = atLeast(from, '1.5.0')
       ? OPERATIONS
       : OPERATIONS.filter((spec) => !spec.scopes.some((scope) => scope === 'site:owner'))
-    if (!Array.isArray(listed['tools']) || listed['tools'].length !== held.length) {
-      fail(`the old token listed ${JSON.stringify(listed['tools'])}`)
+    const names = Array.isArray(listed['tools'])
+      ? listed['tools'].map((tool: { name?: unknown }) => String(tool.name)).toSorted()
+      : []
+    const expected = held.map((spec) => spec.name).toSorted()
+    if (names.join() !== expected.join()) {
+      fail(`the old token listed ${names.join(', ')} instead of ${expected.join(', ')}`)
     }
     if ((await readPublished(token, 'published-before-the-upgrade')) !== 200) {
       fail('the post published before the upgrade does not read as published')
