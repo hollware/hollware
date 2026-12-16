@@ -334,6 +334,48 @@ describe('a recipe that entries name', () => {
     ])
   })
 
+  it('reads the entries naming twelve changed recipes in two store calls a field, and finds the last', async () => {
+    const w = await world(VERSIONED_PAGES)
+    const names = Array.from({ length: 12 }, (_, n) => `r${String(n + 1).padStart(2, '0')}`)
+    const set = async (changeset: string, revision: number, nodes: RecipeNodes) => {
+      for (const name of names) {
+        await w.call('set_recipe', { changeset, name, revision, nodes })
+      }
+    }
+    const first = await w.opened()
+    await set(first, 0, LANDING)
+    await w.select(first, 0, null)
+    await w.live(first)
+    const entry = await w.published('home', 'r12', '2.x')
+    const second = await w.opened()
+    await set(second, 1, COVERED)
+    const context = w.context()
+    const calls: string[] = []
+    const store = new Proxy(context.store, {
+      get(target, property, receiver) {
+        if (property !== 'layoutNames') return Reflect.get(target, property, receiver)
+        return (...args: Parameters<OperationContext['store']['layoutNames']>) => {
+          calls.push(Object.keys(args[1]).join(','))
+          return target.layoutNames(...args)
+        }
+      },
+    })
+
+    const asked = await crossed('request_review', { changeset: second }, { ...context, store })
+
+    expect([
+      asked.outcome,
+      asked.failedEntry,
+      asked.verdict?.errors.map((error) => error.params),
+      calls,
+    ]).toEqual([
+      'blocked',
+      entry,
+      [{ recipe: 'r12', field: 'cover' }],
+      ['collections,field,limit,except', 'collections,field,pairs,limit'],
+    ])
+  })
+
   it('lets the review be asked when each entry naming it has the fields it binds', async () => {
     const { asked } = await changed('1.x')
 

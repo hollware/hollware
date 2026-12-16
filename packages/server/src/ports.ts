@@ -608,7 +608,11 @@ export type LayoutNamesQuery = {
   readonly collections: readonly string[]
   readonly field: string
   readonly limit: number
-} & ({ readonly named: string } | { readonly except: readonly string[] })
+} & (
+  | { readonly named: string }
+  | { readonly except: readonly string[] }
+  | { readonly pairs: readonly (readonly [collection: string, recipe: string])[] }
+)
 
 export interface LayoutNameRow {
   readonly id: string

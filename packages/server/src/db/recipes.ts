@@ -21,7 +21,9 @@ export async function layoutNames(
     sql`${named} <> ''`,
     'named' in query
       ? eq(named, query.named)
-      : sql`${named} not in (select value from json_each(${JSON.stringify(query.except)}))`,
+      : 'pairs' in query
+        ? sql`(${entries.collection}, ${named}) in (select json_extract(value, '$[0]'), json_extract(value, '$[1]') from json_each(${JSON.stringify(query.pairs)}))`
+        : sql`${named} not in (select value from json_each(${JSON.stringify(query.except)}))`,
   ]).limit(query.limit)
   return rows.map((row) => ({
     id: row.entry.id,

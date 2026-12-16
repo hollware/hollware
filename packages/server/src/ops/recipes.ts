@@ -295,25 +295,29 @@ export async function brokenLayouts(
   const [row] = await namingEntries(context, changeset, byField, { except: names }, 1)
   if (row !== undefined)
     return { failedEntry: row.id, violation: layoutViolation(row.recipe, null) }
+  const parsed = Object.entries(recipes).flatMap(([name, raw]) => {
+    const recipe = storedRecipe.safeParse(raw)
+    return recipe.success ? [{ name, bound: boundFields(recipe.data) }] : []
+  })
   for (const [field, collections] of byField) {
-    for (const [name, raw] of Object.entries(recipes)) {
-      const recipe = storedRecipe.safeParse(raw)
-      if (!recipe.success) continue
-      const bound = boundFields(recipe.data)
-      const lacking = collections.filter((collection) =>
-        bound.some((one) => !Object.hasOwn(collection.fields, one)),
-      )
-      if (lacking.length === 0) continue
-      const [found] = await context.store.layoutNames(
-        context.site.key,
-        { collections: lacking.map(({ name }) => name), field, named: name, limit: 1 },
-        { changeset },
-      )
-      const fields = lacking.find((collection) => collection.name === found?.collection)?.fields
-      const missing = bound.find((one) => fields !== undefined && !Object.hasOwn(fields, one))
-      if (found !== undefined && missing !== undefined) {
-        return { failedEntry: found.id, violation: unbound(name, field, missing) }
-      }
+    const pairs = collections.flatMap((collection) =>
+      parsed
+        .filter(({ bound }) => bound.some((one) => !Object.hasOwn(collection.fields, one)))
+        .map(({ name }) => [collection.name, name] as const),
+    )
+    if (pairs.length === 0) continue
+    const [found] = await context.store.layoutNames(
+      context.site.key,
+      { collections: [...new Set(pairs.map(([name]) => name))], field, pairs, limit: 1 },
+      { changeset },
+    )
+    if (found === undefined) continue
+    const fields = collections.find(({ name }) => name === found.collection)?.fields ?? {}
+    const missing = parsed
+      .find(({ name }) => name === found.recipe)
+      ?.bound.find((one) => !Object.hasOwn(fields, one))
+    if (missing !== undefined) {
+      return { failedEntry: found.id, violation: unbound(found.recipe, field, missing) }
     }
   }
   return null
