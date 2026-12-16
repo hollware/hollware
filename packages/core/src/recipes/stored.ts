@@ -323,15 +323,7 @@ export function layoutProblems(site: {
     const named = layout.data.default
     if (named === null) return problems
     const recipe = storedRecipe.safeParse(site.recipes[named])
-    if (!recipe.success) {
-      if (owner !== name) return problems
-      problems.push({
-        path: `${at}.default`,
-        message: `is ${JSON.stringify(named)}, which is no recipe of the site`,
-        fix: 'Set the recipe with set_recipe first, or name another.',
-      })
-      return problems
-    }
+    if (!recipe.success) return problems
     for (const field of boundFields(recipe.data)) {
       if (!Object.hasOwn(fields, field)) {
         problems.push({
@@ -343,5 +335,18 @@ export function layoutProblems(site: {
     }
     return problems
   })
-  return [...unknown, ...reached]
+  const missing = Object.entries(site.layouts).flatMap(([collection, raw]) => {
+    const layout = storedLayout.safeParse(raw)
+    if (!layout.success || !site.collections.has(collection)) return []
+    const named = layout.data.default
+    if (named === null || storedRecipe.safeParse(site.recipes[named]).success) return []
+    return [
+      {
+        path: `sites.${site.key}.layouts.${collection}.default`,
+        message: `is ${JSON.stringify(named)}, which is no recipe of the site`,
+        fix: 'Set the recipe with set_recipe first, or name another.',
+      },
+    ]
+  })
+  return [...unknown, ...reached, ...missing]
 }
