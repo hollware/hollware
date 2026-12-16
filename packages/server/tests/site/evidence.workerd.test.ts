@@ -24,7 +24,13 @@ const REVIEW: GrantRecord = {
   expiresAt: '2026-12-14T10:00:00.000Z',
   budget: { operations: null, revisions: null, bytes: null },
   issuedAt: AT,
-  target: { changeset: 'chs_open', review: 'rvw_open', generation: 1, hash: HASH },
+  target: {
+    changeset: 'chs_open',
+    review: 'rvw_open',
+    generation: 1,
+    hash: HASH,
+    snapshot: HASH,
+  },
 }
 
 let made = 0
@@ -181,6 +187,7 @@ describe('the evidence a site store records on a ChangeSet', () => {
       await write(ITEM('chi_1', 'chs_open'))
       const before = {
         verdict: sql("UPDATE changeset_evidence SET verdict = 'fail'"),
+        digest: sql(`UPDATE changeset_evidence SET digest = '${'d'.repeat(64)}'`),
         producer: sql("UPDATE changeset_evidence SET producer_user_id = 'usr_someone'"),
         evidence: sql('DELETE FROM changeset_evidence'),
         actor: sql("UPDATE changeset_contributors SET actor_user_id = 'usr_someone'"),
@@ -220,6 +227,7 @@ describe('the evidence a site store records on a ChangeSet', () => {
     expect(seen).toEqual({
       before: {
         verdict: 'append-only: evidence is never changed',
+        digest: 'append-only: evidence is never changed',
         producer: 'append-only: evidence is never changed',
         evidence: 'append-only: evidence is never deleted',
         actor: 'append-only: who changed a ChangeSet is never changed',

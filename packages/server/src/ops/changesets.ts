@@ -10,17 +10,23 @@ import { itemsAnswer } from './changeset-items.ts'
 import type {
   HeldDefinition,
   ChangesetEntryView,
+  ContentStore,
   ProductionBase,
   ReviewedItem,
   StoredChangeset,
   StoredChangesetReview,
 } from '../ports.ts'
 import { cursorOf, parseCursor } from './asset-reads.ts'
-import { hashedChanges, menuChanges, versionChanges } from './promotion.ts'
+import {
+  definitionChanges,
+  definitionWhole,
+  hashedChanges,
+  menuChanges,
+  versionChanges,
+} from './promotion.ts'
 import { planPort } from './port-plan.ts'
 import { planItem } from './rebase.ts'
-import { readAtTarget } from './review-target.ts'
-import type { OperationContext, OperationHandler } from './types.ts'
+import type { OperationContext, OperationHandler, Pinned } from './types.ts'
 
 export const createChangeset: OperationHandler<'create_changeset'> = async (input, context) => ({
   outcome: 'created',
@@ -50,13 +56,29 @@ function cursorOffset(cursor: string, generation: number, hash: string): number 
 export const getChangeset: OperationHandler<'get_changeset'> = async (input, context) => {
   const generation = await generationOf(context, input.id)
   if (generation === null) return { outcome: 'not_found' }
-  readAtTarget(context, generation)
   const { items, hash } = generation
   const offset =
     input.cursor === undefined
       ? 0
       : cursorOffset(input.cursor, generation.changeset.generation, hash)
   if (offset === null) return { outcome: 'conflict' }
+  if (input.definition !== undefined) {
+    const { kind, name } = input.definition
+    if (
+      input.definition.generation !== generation.changeset.generation ||
+      input.definition.hash !== hash
+    ) {
+      return { outcome: 'conflict' }
+    }
+    return {
+      outcome: 'ok',
+      changeset: generation.changeset,
+      hash,
+      base: generation.base,
+      digest: await (await import('./review-target.ts')).reviewDigest(generation),
+      definition: await definitionWhole(generation.definition, kind, name),
+    }
+  }
   const page =
     input.item === undefined
       ? items.slice(offset, offset + input.limit)
@@ -64,7 +86,9 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
   const next = offset + input.limit
   const first = input.item === undefined && offset === 0
   const last = await context.store.lastChangesetDecision(context.site.key, input.id)
-  const approval = approvalOf(last, generation)
+  const approval = (await import('./review-target.ts')).underReviewGrant(context)
+    ? null
+    : approvalOf(last, generation)
   const reviewed =
     approval === null || approval.generation === generation.changeset.generation
       ? null
@@ -79,6 +103,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
     changeset: generation.changeset,
     hash,
     base: generation.base,
+    digest: await (await import('./review-target.ts')).reviewDigest(generation),
     review: await context.store.pendingChangesetReview(context.site.key, input.id),
     approval:
       approval === null || approved === null
@@ -118,9 +143,9 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
       }),
     ),
     menus: menuChanges(generation.definition),
-    recipes: menuChanges(generation.definition, 'recipes'),
-    layouts: menuChanges(generation.definition, 'layouts'),
-    blocks: menuChanges(generation.definition, 'blocks'),
+    recipes: await definitionChanges(generation.definition, 'recipes'),
+    layouts: await definitionChanges(generation.definition, 'layouts'),
+    blocks: await definitionChanges(generation.definition, 'blocks'),
     versions: versionChanges(generation.definition),
     evidence: await (await import('./evidence.ts')).evidenceSummary(context, generation),
     total: items.length,
@@ -271,7 +296,11 @@ export function movedSinceChecked(id: string): HollwareError {
 }
 
 export async function generationOf(
-  context: OperationContext,
+  context: {
+    readonly store: ContentStore
+    readonly site: { readonly key: string }
+    readonly pinned?: Pinned
+  },
   id: string,
 ): Promise<{
   readonly changeset: StoredChangeset

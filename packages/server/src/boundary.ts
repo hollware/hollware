@@ -7,6 +7,7 @@ import { within } from './mcp/timeout.ts'
 import { candidateOf, changesetOf, inCandidate } from './ops/candidate.ts'
 import { generationOf } from './ops/changesets.ts'
 import { invoke } from './ops/invoke.ts'
+import { asReviewed } from './ops/review-target.ts'
 import type { Handlers, OperationContext } from './ops/types.ts'
 import type { RunDeclaration } from './ports.ts'
 import { definitionVersionOf } from './structure/compiling.ts'
@@ -92,18 +93,20 @@ async function scopedTo(
   const named = changesetOf(name, input)
   if (named === null) return context
   if (confinedTo(context.principal) === null) return inCandidate(context, named)
-  const generation = await generationOf(context, named)
-  if (generation === null) return context
-  const pinned = {
-    ...context,
-    pinned: {
-      changeset: named,
-      generation: generation.changeset.generation,
-      hash: generation.hash,
-    },
-  }
-  if (generation.definition.changes.length === 0) return pinned
-  return { ...pinned, site: candidateOf(context.site.key, named, generation.definition) }
+  return asReviewed(context, async () => {
+    const generation = await generationOf(context, named)
+    if (generation === null) return context
+    const pinned = {
+      ...context,
+      pinned: {
+        changeset: named,
+        generation: generation.changeset.generation,
+        hash: generation.hash,
+      },
+    }
+    if (generation.definition.changes.length === 0) return pinned
+    return { ...pinned, site: candidateOf(context.site.key, named, generation.definition) }
+  })
 }
 
 export async function cross<Spec extends Operation>(

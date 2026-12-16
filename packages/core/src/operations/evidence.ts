@@ -13,8 +13,10 @@ export const EVIDENCE_LIMITS = { findings: 50, message: 1000, check: 64, page: 5
 
 const evidenceSnapshot = z
   .string()
-  .regex(/^v1\.\d+\.[0-9a-f]{64}\.\d+\.\d+$/)
-  .describe('The evidence.snapshot get_changeset gave: the ChangeSet and the site you checked.')
+  .regex(/^v1\.\d+\.[0-9a-f]{64}\.\d+\.\d+\.[0-9a-f]{64}$/)
+  .describe(
+    'The evidence.snapshot get_changeset gave: the ChangeSet and the site you checked, ending with the digest of what get_changeset read.',
+  )
 
 const checkName = z
   .string()

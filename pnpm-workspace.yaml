@@ -63,6 +63,7 @@ catalog:
   drizzle-kit: 0.31.11
   drizzle-orm: 0.45.4
   h3: 1.15.11
+  happy-dom: 21.0.4
   hono: 5.0.0-rc.1
   js-yaml: 5.5.0
   nitropack: 2.14.0

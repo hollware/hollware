@@ -57,10 +57,14 @@ path names. An entry answers its `contentVersion`, with `alternates`, the same p
 versions, for a version selector, and `useHollwareSite()` lists each collection's
 `contentVersions`, whose `stable` alias tells a page of an older version to show a banner.
 
-`useHollwareEntry` and `useHollwarePage` take `{ fields, sections, outline }` before it, in a
+`useHollwareEntry` and `useHollwarePage` take `{ fields, sections, outline, blocks }` before it, in a
 preview too. With `outline`, `data.sections` holds the `{ id, heading, level, anchor }` of each section of
 the body, for a table of contents; with `sections`, those ids, the document holds those sections
-alone, and `<HollwareContent>` renders them; a section the entry has not is a 404.
+alone, and `<HollwareContent>` renders them; a section the entry has not is a 404. With
+`blocks: true`, `data.blocks` holds the id of each block of the body: `<HollwareContent :blocks block-ids>`
+renders each block with `data-hw-block`, its id, on the plain tag or falling through to the root of
+your component; a component with `inheritAttrs: false` or several roots leaves it unmarked unless it
+binds `$attrs`.
 
 ```vue
 <script setup lang="ts">

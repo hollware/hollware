@@ -1493,6 +1493,32 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "definition": {
+                "additionalProperties": false,
+                "description": "Only this block type, recipe or layout, whole: what it becomes and what the site has live, at the generation and hash of the answer that listed it. Once the ChangeSet changed, the answer is conflict: read it again.",
+                "properties": {
+                  "generation": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "hash": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": ["blocks", "recipes", "layouts"],
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "name", "generation", "hash"],
+                "type": "object"
+              },
               "item": {
                 "description": "Only this entry, whole: its published and proposed Markdown, the diff and the verdict.",
                 "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -9564,6 +9590,32 @@
             "minLength": 1,
             "type": "string"
           },
+          "definition": {
+            "additionalProperties": false,
+            "description": "Only this block type, recipe or layout, whole: what it becomes and what the site has live, at the generation and hash of the answer that listed it. Once the ChangeSet changed, the answer is conflict: read it again.",
+            "properties": {
+              "generation": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "hash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "kind": {
+                "enum": ["blocks", "recipes", "layouts"],
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["kind", "name", "generation", "hash"],
+            "type": "object"
+          },
           "id": {
             "description": "The id of a ChangeSet (chs_…), as create_changeset and list_changesets return it.",
             "pattern": "^chs_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -9699,7 +9751,7 @@
             "type": "object"
           },
           "blocks": {
-            "description": "With ok: the block types it changes.",
+            "description": "With ok: the block types it changes. Read one whole with definition, by kind and name.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -9739,9 +9791,69 @@
                 "stale": {
                   "description": "true when the live one moved since: set it again.",
                   "type": "boolean"
+                },
+                "valueBytes": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The bytes of what it becomes, as stored; null deleted."
+                },
+                "valueHash": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The SHA-256 of what it becomes, as stored; null deleted."
+                },
+                "wasBytes": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The bytes of what the site has live, as stored; null if none."
+                },
+                "wasHash": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The SHA-256 of what the site has live, as stored; null if none."
                 }
               },
-              "required": ["name", "change", "revision", "liveRevision", "stale"],
+              "required": [
+                "name",
+                "change",
+                "revision",
+                "liveRevision",
+                "stale",
+                "valueBytes",
+                "valueHash",
+                "wasBytes",
+                "wasHash"
+              ],
               "type": "object"
             },
             "type": "array"
@@ -9805,6 +9917,136 @@
             ],
             "type": "object"
           },
+          "definition": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "change": {
+                    "enum": ["created", "changed", "deleted"],
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": ["blocks", "recipes", "layouts"],
+                    "type": "string"
+                  },
+                  "liveRevision": {
+                    "anyOf": [
+                      {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The revision live; null if none."
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "anyOf": [
+                      {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The revision it holds; null deleted."
+                  },
+                  "stale": {
+                    "description": "true when the live one moved since: set it again.",
+                    "type": "boolean"
+                  },
+                  "value": {
+                    "description": "What it becomes, as stored; null deleted."
+                  },
+                  "valueBytes": {
+                    "anyOf": [
+                      {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The bytes of what it becomes, as stored; null deleted."
+                  },
+                  "valueHash": {
+                    "anyOf": [
+                      {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The SHA-256 of what it becomes, as stored; null deleted."
+                  },
+                  "was": {
+                    "description": "What the site has live, as stored; null if none."
+                  },
+                  "wasBytes": {
+                    "anyOf": [
+                      {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The bytes of what the site has live, as stored; null if none."
+                  },
+                  "wasHash": {
+                    "anyOf": [
+                      {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The SHA-256 of what the site has live, as stored; null if none."
+                  }
+                },
+                "required": [
+                  "name",
+                  "change",
+                  "revision",
+                  "liveRevision",
+                  "stale",
+                  "valueBytes",
+                  "valueHash",
+                  "wasBytes",
+                  "wasHash",
+                  "kind",
+                  "value",
+                  "was"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With definition: that block type, recipe or layout whole, or null when the ChangeSet does not change it."
+          },
+          "digest": {
+            "description": "With ok: the SHA-256 of what a review of the ChangeSet reads, its generation and hash, the draft under each entry it holds, what the site publishes and its definition. A grant for its review answers only while it is the one the grant was issued at.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
           "evidence": {
             "additionalProperties": false,
             "description": "With ok: the snapshot to record evidence against, and how many pieces of evidence are current or stale. Evidence informs the person who decides; it never approves or activates anything.",
@@ -9815,8 +10057,8 @@
                 "type": "integer"
               },
               "snapshot": {
-                "description": "The evidence.snapshot get_changeset gave: the ChangeSet and the site you checked.",
-                "pattern": "^v1\\.\\d+\\.[0-9a-f]{64}\\.\\d+\\.\\d+$",
+                "description": "The evidence.snapshot get_changeset gave: the ChangeSet and the site you checked, ending with the digest of what get_changeset read.",
+                "pattern": "^v1\\.\\d+\\.[0-9a-f]{64}\\.\\d+\\.\\d+\\.[0-9a-f]{64}$",
                 "type": "string"
               },
               "stale": {
@@ -10443,9 +10685,69 @@
                 "stale": {
                   "description": "true when the live one moved since: set it again.",
                   "type": "boolean"
+                },
+                "valueBytes": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The bytes of what it becomes, as stored; null deleted."
+                },
+                "valueHash": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The SHA-256 of what it becomes, as stored; null deleted."
+                },
+                "wasBytes": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The bytes of what the site has live, as stored; null if none."
+                },
+                "wasHash": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The SHA-256 of what the site has live, as stored; null if none."
                 }
               },
-              "required": ["name", "change", "revision", "liveRevision", "stale"],
+              "required": [
+                "name",
+                "change",
+                "revision",
+                "liveRevision",
+                "stale",
+                "valueBytes",
+                "valueHash",
+                "wasBytes",
+                "wasHash"
+              ],
               "type": "object"
             },
             "type": "array"
@@ -10547,15 +10849,75 @@
                 "stale": {
                   "description": "true when the live one moved since: set it again.",
                   "type": "boolean"
+                },
+                "valueBytes": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The bytes of what it becomes, as stored; null deleted."
+                },
+                "valueHash": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The SHA-256 of what it becomes, as stored; null deleted."
+                },
+                "wasBytes": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The bytes of what the site has live, as stored; null if none."
+                },
+                "wasHash": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The SHA-256 of what the site has live, as stored; null if none."
                 }
               },
-              "required": ["name", "change", "revision", "liveRevision", "stale"],
+              "required": [
+                "name",
+                "change",
+                "revision",
+                "liveRevision",
+                "stale",
+                "valueBytes",
+                "valueHash",
+                "wasBytes",
+                "wasHash"
+              ],
               "type": "object"
             },
             "type": "array"
           },
           "referrers": {
-            "description": "With ok, on the first page: the published entries outside the ChangeSet that its unpublishes, or the slugs its moves give up, would leave with a broken link or reference. An error among them blocks its activation; a moved entry keeps its old path as a redirect, so only a reference by slug breaks when it moves.",
+            "description": "With ok, on the first page: the published entries outside the ChangeSet that its unpublishes, or the slugs its moves give up, would leave with a broken link or reference. An error among them blocks its activation; a moved entry keeps its old path as a redirect, so only a reference by slug breaks when it moves. To a grant for its review each holds only what the site publishes: version 1, hasUnpublishedChanges false and updatedAt when its published revision was written.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -16346,8 +16708,8 @@
             "type": "string"
           },
           "snapshot": {
-            "description": "The evidence.snapshot get_changeset gave: the ChangeSet and the site you checked.",
-            "pattern": "^v1\\.\\d+\\.[0-9a-f]{64}\\.\\d+\\.\\d+$",
+            "description": "The evidence.snapshot get_changeset gave: the ChangeSet and the site you checked, ending with the digest of what get_changeset read.",
+            "pattern": "^v1\\.\\d+\\.[0-9a-f]{64}\\.\\d+\\.\\d+\\.[0-9a-f]{64}$",
             "type": "string"
           }
         },
@@ -20493,8 +20855,8 @@
             "type": "string"
           },
           "snapshot": {
-            "description": "The evidence.snapshot get_changeset gave: the ChangeSet and the site you checked.",
-            "pattern": "^v1\\.\\d+\\.[0-9a-f]{64}\\.\\d+\\.\\d+$",
+            "description": "The evidence.snapshot get_changeset gave: the ChangeSet and the site you checked, ending with the digest of what get_changeset read.",
+            "pattern": "^v1\\.\\d+\\.[0-9a-f]{64}\\.\\d+\\.\\d+\\.[0-9a-f]{64}$",
             "type": "string"
           },
           "tool": {
@@ -20768,7 +21130,7 @@
           },
           "snapshot": {
             "description": "With stale: the snapshot to check again.",
-            "pattern": "^v1\\.\\d+\\.[0-9a-f]{64}\\.\\d+\\.\\d+$",
+            "pattern": "^v1\\.\\d+\\.[0-9a-f]{64}\\.\\d+\\.\\d+\\.[0-9a-f]{64}$",
             "type": "string"
           },
           "uncovered": {

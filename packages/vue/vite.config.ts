@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite-plus'
 
 export default defineConfig({
+  test: { exclude: ['**/node_modules/**', '**/dist/**', 'tests/**/*.dom.test.*'] },
   pack: {
     entry: ['src/index.ts'],
     dts: { generator: 'tsgo' },

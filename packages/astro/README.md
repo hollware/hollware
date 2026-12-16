@@ -80,6 +80,10 @@ validate it) and its rendered HTML the one Hollware made, so `render(entry)` wor
 document hold them, by the ids `hollwareOutline` gives, for a table of contents; `fields` narrows
 `data` to those fields. An id the entry has not is an error of the entry.
 
+With `blocks: true`, a loader keeps the id Hollware keeps for each block of an entry's body, and
+`@hollware/astro/HollwareContent.astro` renders each block with `data-hw-block`, its id: on the
+plain tag, or as a prop of your component.
+
 The token stays on the server: the loaders run in the build or in a request, and nothing here
 reaches the browser.
 

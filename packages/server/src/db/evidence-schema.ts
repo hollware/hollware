@@ -53,6 +53,7 @@ export const changesetEvidence = sqliteTable(
     hash: text('hash').notNull(),
     activationSeq: integer('activation_seq').notNull(),
     definitionVersion: integer('definition_version').notNull(),
+    digest: text('digest'),
     build: text('build').notNull(),
     check: text('check').notNull(),
     verdict: text('verdict').notNull(),

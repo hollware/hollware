@@ -18,6 +18,7 @@ import {
   definitionOf,
   heldAt,
   heldValue,
+  revisionsAt,
   issuesOf,
   localeProblems,
   record,
@@ -160,10 +161,21 @@ function affectedView(affected: Affected) {
 export const setBlockType: OperationHandler<'set_block_type'> = async (input, context) => {
   const path = ['blocks', input.name]
   const held = await heldAt(context, input.changeset)
-  const current = storedBlockType.safeParse(heldValue(held, path))
-  const block = current.success ? current.data : null
-  const revision = block?.revision ?? 0
-  if (input.revision !== revision) return conflict(revision)
+  const {
+    value: block,
+    revision,
+    reconciled,
+    refused,
+  } = revisionsAt(
+    held,
+    path,
+    (raw) => {
+      const parsed = storedBlockType.safeParse(raw)
+      return parsed.success ? parsed.data : null
+    },
+    input.revision,
+  )
+  if (refused) return conflict(revision)
   const at = `sites.${context.site.key}.blocks.${input.name}`
   const labels = localeProblems(context.site, `${at}.label`, input.label ?? {})
   if (labels.length > 0) return { outcome: 'invalid', problems: labels }
@@ -178,6 +190,7 @@ export const setBlockType: OperationHandler<'set_block_type'> = async (input, co
   if (!parsed.success) return { outcome: 'invalid', problems: issuesOf(at, parsed.error.issues) }
   const value = parsed.data
   if (
+    !reconciled &&
     block !== null &&
     canonicalJson({ ...block, revision }) === canonicalJson({ ...value, revision })
   ) {
@@ -190,7 +203,7 @@ export const setBlockType: OperationHandler<'set_block_type'> = async (input, co
   const affected = await affectedBy(context, made.site, input.changeset, [input.name])
   if (affected.more) return { outcome: 'blocked', affected: affectedView(affected) }
   return (
-    (await record(context, input.changeset, held, path, value)) ?? {
+    (await record(context, input.changeset, held, path, value, reconciled)) ?? {
       outcome: 'recorded',
       revision: value.revision,
       affected: affectedView(affected),

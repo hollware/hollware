@@ -1414,6 +1414,126 @@ test('the owner reviews a ChangeSet an agent wrote, approves it with their passk
   }
 })
 
+test('the owner may approve a ChangeSet only once every entry of it is on the page, below what it changes', async () => {
+  await owner.goto('/admin/settings/tokens')
+  await owner.getByRole('textbox', { name: 'Label', exact: true }).fill('paged agent')
+  await owner.getByRole('button', { name: 'Make a token' }).click()
+  const secret = ((await owner.getByText(/^hw_pat_/).textContent()) ?? '').trim()
+  const agent = await connectAgent(target().url, secret, { era: '2026' })
+  try {
+    const opened = await agent.call('create_changeset', { title: 'Fifty-one posts' })
+    const id = String(Reflect.get(Object(opened.output['changeset']), 'id'))
+    for (let index = 0; index < 51; index += 1) {
+      const slug = `paged-${String(index).padStart(2, '0')}`
+      const draft = await agent.call('create_draft', {
+        collection: 'blog',
+        locale: 'en',
+        slug,
+        markdown: post(`Paged ${index}`, slug),
+        changeset: id,
+      })
+      expect(draft.output['outcome']).toBe('saved')
+    }
+    expect((await agent.call('request_review', { changeset: id })).output['outcome']).toBe(
+      'pending_review',
+    )
+
+    await owner.goto(`/admin/changesets?id=${id}`)
+    const changeset = owner.getByRole('article', { name: 'The ChangeSet' })
+    const approve = changeset.getByRole('button', { name: 'Approve' })
+    await expect(approve).toBeDisabled()
+    await expect(
+      changeset.getByText('Load every entry first: approve only what you have seen.'),
+    ).toBeVisible()
+    await expect(
+      changeset
+        .locator('section[aria-label]')
+        .evaluateAll((sections) => sections.map((one) => one.getAttribute('aria-label'))),
+    ).resolves.toEqual(['Review', 'Evidence', 'What it changes', 'What you may do'])
+    await expectAccessible(owner)
+    await changeset.getByRole('button', { name: 'Show more' }).click()
+    await expect(changeset.getByRole('button', { name: 'Show more' })).toHaveCount(0)
+    await expect(approve).toBeEnabled()
+    await expect(
+      changeset.getByText('Load every entry first: approve only what you have seen.'),
+    ).toHaveCount(0)
+    await owner.getByRole('link', { name: 'All ChangeSets' }).click()
+    await owner.getByRole('link', { name: /Fifty-one posts/ }).click()
+    await expect(approve).toBeDisabled()
+    await expect(
+      changeset.getByText('Load every entry first: approve only what you have seen.'),
+    ).toBeVisible()
+    await expect(changeset.getByRole('button', { name: 'Show more' })).toHaveCount(1)
+    const abandoned = await agent.call('abandon_changeset', { id })
+    expect(abandoned.output['outcome']).toBe('abandoned')
+  } finally {
+    await agent.close()
+  }
+})
+
+test('the owner sees what a recipe becomes as the ChangeSet has it now, even when an earlier answer arrives late', async () => {
+  await owner.goto('/admin/settings/tokens')
+  await owner.getByRole('textbox', { name: 'Label', exact: true }).fill('recipe agent')
+  await owner.getByRole('button', { name: 'Make a token' }).click()
+  const secret = ((await owner.getByText(/^hw_pat_/).textContent()) ?? '').trim()
+  const agent = await connectAgent(target().url, secret, { era: '2026' })
+  const card = (revision: number, size: string) =>
+    agent.call('set_recipe', {
+      changeset: id,
+      name: 'card',
+      revision,
+      label: { en: 'Card' },
+      nodes: [{ depth: 0, kind: 'spacer', props: { size } }],
+    })
+  const opened = await agent.call('create_changeset', { title: 'A card that moves' })
+  const id = String(Reflect.get(Object(opened.output['changeset']), 'id'))
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let answered = () => {}
+  const late = new Promise<void>((resolve) => {
+    answered = resolve
+  })
+  let first = true
+  try {
+    expect((await card(0, 'xl')).output['outcome']).toBe('recorded')
+    await owner.goto(`/admin/changesets?id=${id}`)
+    const changeset = owner.getByRole('article', { name: 'The ChangeSet' })
+    const definitions = changeset.getByRole('region', { name: 'Block types, recipes and layouts' })
+    await expect(definitions.getByRole('listitem')).toContainText('at revision 1')
+    await owner.route('**/v1/ops/get_changeset', async (route) => {
+      if (!first || !(route.request().postData() ?? '').includes('"definition"')) {
+        return route.fallback()
+      }
+      first = false
+      const response = await route.fetch()
+      await held
+      await route.fulfill({ response })
+      answered()
+    })
+    await definitions.getByText('What it holds').click()
+    expect((await card(1, 'sm')).output['outcome']).toBe('recorded')
+    await changeset.getByRole('button', { name: 'Ask for a review' }).click()
+    await expect(owner.getByText('Sent for review').first()).toBeVisible()
+    await expect(definitions.getByRole('listitem')).toContainText('at revision 2')
+    release()
+    await late
+    await expect(definitions.getByRole('figure')).toHaveCount(0)
+    await expect(definitions.getByText('"xl"')).toHaveCount(0)
+    await definitions.getByText('What it holds').click()
+    await expect(
+      definitions.getByRole('figure').filter({ hasText: 'What it becomes' }),
+    ).toContainText('"sm"')
+    await expect(definitions.getByText('"xl"')).toHaveCount(0)
+  } finally {
+    release()
+    await owner.unroute('**/v1/ops/get_changeset')
+    await agent.call('abandon_changeset', { id })
+    await agent.close()
+  }
+})
+
 test('the owner nests a menu in a new ChangeSet, and finds it in the ChangeSet', async () => {
   await owner.goto('/admin/settings/site/menus')
   await expect(owner.getByRole('heading', { name: 'Menus', level: 1 })).toBeVisible()
@@ -1472,6 +1592,139 @@ test('the owner nests a menu in a new ChangeSet, and finds it in the ChangeSet',
   await owner.goto(`/admin/changesets?id=${id}`)
   await changeset.getByRole('button', { name: 'Abandon' }).click()
   await expect(owner.getByText('Abandoned: nothing of it reaches the site').first()).toBeVisible()
+})
+
+test('the owner defines a block type in a ChangeSet, then proposes the migration of the entry a change breaks, whose block keeps its id', async () => {
+  const definition = (props: Record<string, unknown>) =>
+    JSON.stringify({
+      props: { type: 'object', properties: props, additionalProperties: false },
+      slots: { default: { markdown: true } },
+      allowedIn: { collections: ['blog'], topLevel: true },
+    })
+  const putLive = async (id: string, change: string, becomes: RegExp, was: RegExp | null) => {
+    await owner.goto(`/admin/changesets?id=${id}`)
+    const changeset = owner.getByRole('article', { name: 'The ChangeSet' })
+    const definitions = changeset.getByRole('region', { name: 'Block types, recipes and layouts' })
+    await expect(definitions.getByRole('listitem')).toHaveCount(1)
+    await expect(
+      changeset
+        .locator('section[aria-label]')
+        .evaluateAll((sections) => sections.map((one) => one.getAttribute('aria-label'))),
+    ).resolves.toEqual([
+      'Review',
+      'Evidence',
+      'Block types, recipes and layouts',
+      'What it changes',
+      'What you may do',
+    ])
+    await expect(definitions.getByRole('listitem')).toContainText(change)
+    await definitions.getByText('What it holds').click()
+    const figures = definitions.getByRole('figure')
+    await expect(figures.filter({ hasText: 'What it becomes' })).toContainText(becomes)
+    if (was === null) await expect(figures).toHaveCount(1)
+    else await expect(figures.filter({ hasText: 'What the site has now' })).toContainText(was)
+    await expectAccessible(owner)
+    await changeset.getByRole('button', { name: 'Ask for a review' }).click()
+    await expect(owner.getByText('Sent for review').first()).toBeVisible()
+    await changeset.getByRole('button', { name: 'Approve' }).click()
+    await expect(owner.getByText('Approved: it may go live now').first()).toBeVisible()
+    await changeset.getByRole('button', { name: 'Put it live now' }).click()
+    await expect(owner.getByText('Live: the site has it now').first()).toBeVisible()
+  }
+  const changesetOf = () => new URL(owner.url()).searchParams.get('changeset') ?? ''
+
+  await owner.goto('/admin/settings/site/blocks')
+  await expect(owner.getByRole('heading', { name: 'Block types', level: 1 })).toBeVisible()
+  await expect(
+    owner.getByText('The site has no block type yet: name one to create it.'),
+  ).toBeVisible()
+  await owner.getByRole('textbox', { name: 'Name of a new block type' }).fill('offer')
+  await owner.getByRole('button', { name: 'New block type' }).click()
+  const editor = owner.getByRole('region', { name: 'The block type offer' })
+  await editor
+    .getByRole('textbox', { name: 'Definition' })
+    .fill(definition({ plan: { type: 'string' } }))
+  await expectAccessible(owner)
+  await shot(owner, 'block-types')
+  await editor.getByRole('button', { name: 'Save to ChangeSet' }).click()
+  await expect(
+    owner.getByText('Saved to the ChangeSet. It goes live with it.').first(),
+  ).toBeVisible()
+  await expect(owner).toHaveURL(/changeset=chs_/)
+  await putLive(changesetOf(), 'The block type offer: new, at revision 1', /"plan"/, null)
+
+  await owner.goto('/admin/entries/new')
+  await owner.getByRole('combobox', { name: 'Locale' }).click()
+  await owner.getByRole('option', { name: 'en' }).click()
+  await owner.getByLabel('Title').fill('Offers')
+  await owner.getByLabel('Slug').fill('offers')
+  await owner.getByRole('button', { name: 'Create the draft' }).click()
+  await expect(owner.getByRole('button', { name: 'Publish', exact: true })).toBeVisible()
+  await writeMarkdown(owner, `${post('Offers', 'offers')}\n::offer{plan="pro"}\nFor teams.\n::\n`)
+  await saveNow(owner)
+  await owner.getByRole('button', { name: 'Publish', exact: true }).click()
+  await owner
+    .getByRole('dialog', { name: 'Publish with these warnings?' })
+    .getByRole('button', { name: 'Publish anyway' })
+    .click()
+  await expect(owner.getByText('Published', { exact: true }).first()).toBeVisible()
+
+  await owner.goto('/admin/settings/tokens')
+  await owner.getByRole('textbox', { name: 'Label', exact: true }).fill('blocks agent')
+  await owner.getByRole('button', { name: 'Make a token' }).click()
+  const secret = ((await owner.getByText(/^hw_pat_/).textContent()) ?? '').trim()
+  const agent = await connectAgent(target().url, secret, { era: '2026' })
+  const published = async () => {
+    const read = await agent.call('get_entry', {
+      collection: 'blog',
+      locale: 'en',
+      slug: 'offers',
+      published: true,
+      formats: ['markdown'],
+      blocks: true,
+    })
+    const blocks: unknown = read.output['blocks']
+    return {
+      markdown: String(Reflect.get(Object(read.output['entry']), 'markdown')),
+      ids: Array.isArray(blocks) ? blocks.map((block) => Reflect.get(Object(block), 'id')) : [],
+    }
+  }
+  try {
+    const before = await published()
+    expect(before.ids).toEqual([expect.stringMatching(/^blk_/)])
+
+    await owner.goto('/admin/settings/site/blocks?block=offer')
+    await expect(editor.getByRole('textbox', { name: 'Definition' })).toHaveValue(/"plan"/)
+    await editor
+      .getByRole('textbox', { name: 'Definition' })
+      .fill(definition({ tier: { type: 'string' } }))
+    await editor.getByRole('button', { name: 'Save to ChangeSet' }).click()
+    await expect(
+      owner.getByText('Saved to the ChangeSet. It goes live with it.').first(),
+    ).toBeVisible()
+    await expect(owner).toHaveURL(/changeset=chs_/)
+    const breaks = owner.getByRole('region', { name: 'What the change breaks' })
+    await expect(breaks.getByRole('listitem')).toHaveText([/^blog · ent_/])
+    await breaks
+      .getByRole('textbox', { name: 'Migration' })
+      .fill('{ "rename": { "plan": "tier" } }')
+    await expectAccessible(owner)
+    await shot(owner, 'block-types-migration')
+    await breaks.getByRole('button', { name: 'Propose the migration' }).click()
+    await expect(
+      owner
+        .getByText('The migration is in the ChangeSet. A person approves it before it goes live.')
+        .first(),
+    ).toBeVisible()
+    expect((await published()).markdown).toContain('::offer{plan="pro"}')
+
+    await putLive(changesetOf(), 'The block type offer: changed, at revision 2', /"tier"/, /"plan"/)
+    const after = await published()
+    expect(after.markdown).toContain('::offer{tier="pro"}')
+    expect(after.ids).toEqual(before.ids)
+  } finally {
+    await agent.close()
+  }
 })
 
 test('the owner settles a ChangeSet behind the site part by part, reviews what changed since the approval and puts it live', async () => {
@@ -1650,15 +1903,19 @@ test('the owner settles a ChangeSet behind the site part by part, reviews what c
     await expectAccessible(owner)
     await changed.getByRole('button', { name: 'Read it again' }).click()
     await expect(changed).toHaveCount(0)
-    await expect(settling.getByText('2 parts left to settle.')).toBeVisible()
+    await expect(settling.getByText('1 part left to settle.')).toBeVisible()
     await expect(unit).toContainText('Words the ChangeSet wrote again.')
-    await field.getByRole('radio', { name: 'Take the site’s' }).check()
+    await expect(field.getByRole('radio', { name: 'Take the site’s' })).toBeChecked()
     await unit.getByRole('radio', { name: 'Write it yourself' }).check()
     await expect(markdown).toHaveValue('## In short\n\nWords the ChangeSet wrote again.\n')
     await markdown.fill('## In short\n\nWords of the ChangeSet and of the site.\n')
     await expect(settling.getByText('Every part is settled.')).toBeVisible()
     await expectAccessible(owner)
     await shot(owner, 'changeset-settle')
+    await owner.route('**/v1/ops/get_changeset', (route) => route.abort())
+    await settling.getByRole('button', { name: 'Settle it' }).click()
+    await expect(owner.getByText('It was not brought up to date').first()).toBeVisible()
+    await owner.unroute('**/v1/ops/get_changeset')
     await settling.getByRole('button', { name: 'Settle it' }).click()
     await expect(owner.getByText('Brought up to date with the site').first()).toBeVisible()
 

@@ -22,12 +22,13 @@ interface GrantRow {
   readonly review_id: string | null
   readonly generation: number | null
   readonly changeset_hash: string | null
+  readonly snapshot: string | null
   readonly created_at: string
 }
 
 const COLUMNS = `id, kind, agent_user_id, agent, issued_by, intent, scopes,
   expires_at, max_operations, max_revisions, max_bytes, used_operations, used_revisions, used_bytes,
-  revoked_at, changeset_id, review_id, generation, changeset_hash, created_at`
+  revoked_at, changeset_id, review_id, generation, changeset_hash, snapshot, created_at`
 
 function toGrant(row: GrantRow): StoredGrant {
   return {
@@ -44,7 +45,8 @@ function toGrant(row: GrantRow): StoredGrant {
     ...(row.changeset_id === null ||
     row.review_id === null ||
     row.generation === null ||
-    row.changeset_hash === null
+    row.changeset_hash === null ||
+    row.snapshot === null
       ? {}
       : {
           target: {
@@ -52,6 +54,7 @@ function toGrant(row: GrantRow): StoredGrant {
             review: row.review_id,
             generation: row.generation,
             hash: row.changeset_hash,
+            snapshot: row.snapshot,
           },
         }),
     revokedAt: row.revoked_at,

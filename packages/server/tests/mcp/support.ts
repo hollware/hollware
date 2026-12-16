@@ -457,7 +457,7 @@ const GRANT = {
   createdAt: '2026-12-13T10:00:00.000Z',
 }
 
-const SNAPSHOT = `v1.1.${'a'.repeat(64)}.4.0`
+const SNAPSHOT = `v1.1.${'a'.repeat(64)}.4.0.${'b'.repeat(64)}`
 
 const EVIDENCE = {
   id: 'evd_01JAB3XQ8ZK4M6N2P5R7S9T0VX',

@@ -53,14 +53,40 @@ describe('set_block_type, get_block_type and delete_block_type in a ChangeSet', 
     await w.live(theirs)
 
     const read = await w.call('get_changeset', { id: mine })
+    const whole = await w.call('get_changeset', {
+      id: mine,
+      definition: {
+        kind: 'blocks',
+        name: 'feature',
+        generation: read.changeset?.generation ?? -1,
+        hash: read.hash ?? '',
+      },
+    })
     const asked = await w.call('request_review', { changeset: mine })
     const { base } = await w.writer().listReleases({})
     const back = await w.approver().rollbackRelease({ id: release.id, seen: base })
     const restored = await w.call('get_block_type', { name: 'feature' })
 
-    expect(read.blocks).toEqual([
-      { name: 'feature', change: 'changed', revision: 2, liveRevision: 3, stale: true },
-    ])
+    const stored = { ...FEATURE, slots: { default: { blocks: [], markdown: true } }, label: {} }
+    const summary = {
+      name: 'feature',
+      change: 'changed',
+      revision: 2,
+      liveRevision: 3,
+      stale: true,
+      valueBytes: 247,
+      valueHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      wasBytes: 249,
+      wasHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+    }
+    expect(read.blocks).toEqual([summary])
+    expect(read.blocks?.[0]?.valueHash).not.toBe(read.blocks?.[0]?.wasHash)
+    expect(whole.definition).toEqual({
+      ...read.blocks?.[0],
+      kind: 'blocks',
+      value: { ...stored, description: 'Mine.', revision: 2 },
+      was: { ...stored, description: 'Theirs.', revision: 3 },
+    })
     expect(asked.outcome).toBe('conflict')
     expect(back.outcome).toBe('rolled_back')
     expect(restored.blockType).toEqual({
@@ -396,5 +422,32 @@ describe('a change of a block type and the migration of its blocks', () => {
       (await w.read('plans')).entry?.id,
     ])
     expect(unused).toEqual({ outcome: 'recorded' })
+  })
+})
+
+describe('a block type written again at the revision that is live', () => {
+  it('takes what is live as its base, the same value as live included, so the ChangeSet is no more stale', async () => {
+    const w = await blockWorld()
+    await w.typesLive()
+    const at = (await w.call('get_block_type', { name: 'pricing' })).blockType?.revision ?? -1
+    const mine = await w.opened()
+    const theirs = await w.opened()
+    const described = { ...PRICING, description: 'The plans.' }
+    await w.define(mine, 'pricing', PRICED, at)
+    await w.define(theirs, 'pricing', described, at)
+    await w.live(theirs)
+    const stale = await w.call('get_changeset', { id: mine })
+    const live = (await w.call('get_block_type', { name: 'pricing' })).blockType?.revision ?? -1
+
+    const written = await w.define(mine, 'pricing', described, live)
+    const read = await w.call('get_changeset', { id: mine })
+    const asked = await w.call('request_review', { changeset: mine })
+
+    expect([
+      stale.blocks?.map((one) => one.stale),
+      written.outcome,
+      read.blocks?.map((one) => one.stale),
+      asked.outcome,
+    ]).toEqual([[true], 'recorded', [false], 'pending_review'])
   })
 })

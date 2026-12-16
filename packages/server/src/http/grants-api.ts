@@ -12,7 +12,9 @@ import {
 } from '@hollware/core'
 import type { Principal } from '../auth/types.ts'
 import { isRole, ROLE_SCOPES } from '../auth/roles.ts'
+import { generationOf } from '../ops/changesets.ts'
 import { grantSummary } from '../ops/grants.ts'
+import { reviewDigest, staleAtIssue } from '../ops/review-target.ts'
 import type { ContentStore, GrantBudget, GrantRecord } from '../ports.ts'
 
 export const GRANT_DEFAULT_HOURS = 24
@@ -224,8 +226,8 @@ async function insertGrant(
       .prepare(
         `INSERT INTO agent_grants (id, site_id, user_id, agent, review_id, hash, scopes, expires_at,
           kind, member_id, issued_by, issuer_member_id, intent, limits, changeset_id, generation,
-          changeset_hash, created_at, updated_at)
-          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?18)`,
+          changeset_hash, snapshot, created_at, updated_at)
+          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?19, ?18, ?18)`,
       )
       .bind(
         record.id,
@@ -246,6 +248,7 @@ async function insertGrant(
         record.target?.generation ?? null,
         record.target?.hash ?? null,
         at,
+        record.target?.snapshot ?? null,
       )
       .run()
   } catch (error) {
@@ -306,6 +309,15 @@ export async function issueReviewGrant(
       404,
     )
   }
+  const held = await generationOf({ store: deps.store, site: { key: site } }, changesetId)
+  if (
+    held === null ||
+    held.changeset.generation !== review.generation ||
+    held.hash !== review.hash
+  ) {
+    const stale = staleAtIssue(changesetId)
+    return refused(stale.code, stale.message, stale.fix, 409)
+  }
   const role = isRole(agent.role) ? ROLE_SCOPES[agent.role] : []
   const ceiling = withImplied(AGENT_SCOPE_CEILING)
   const scopes = CHANGESET_REVIEW_SCOPES.filter(
@@ -343,6 +355,7 @@ export async function issueReviewGrant(
       review: review.id,
       generation: review.generation,
       hash: review.hash,
+      snapshot: await reviewDigest(held),
     },
   }
   await deps.store.recordGrant(site, record)

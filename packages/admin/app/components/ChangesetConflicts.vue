@@ -13,13 +13,13 @@ import {
   plainText,
   sectionTitle,
   settle,
-  takingAll,
   textOf,
   unitKey,
   valueText,
   type UnitPick,
   type Side,
 } from '../lib/conflicts.ts'
+import { forget, heldFor, keptPicks, picked, settlementKey } from '../lib/settlements.ts'
 import { useMessages } from '../i18n/index.ts'
 import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
@@ -28,8 +28,6 @@ const props = defineProps<{ changeset: string; item: string; title: string; port
 const m = useMessages()
 const toast = useToast()
 const busy = ref(false)
-const picks = ref<Record<string, UnitPick>>({})
-const texts = ref<Record<string, string>>({})
 const notice = ref<{ readonly text: string; readonly reload: boolean } | null>(null)
 const readQuery = useQuery(() =>
   operation('get_changeset', {
@@ -61,7 +59,11 @@ const texts_ = computed(() => {
       }
 })
 const generation = computed(() => readQuery.data.value?.changeset?.generation ?? null)
-const settlement = computed(() => settle(conflicts.value, choicesFrom(picks.value, texts.value)))
+const key = computed(() => settlementKey(props.changeset, props.item, props.port === true))
+const kept = computed(() => keptPicks(heldFor(key.value), conflicts.value))
+const settlement = computed(() =>
+  settle(conflicts.value, choicesFrom(kept.value.picks, kept.value.texts)),
+)
 const left = computed(() => settlement.value.missing.length + settlement.value.invalid.length)
 const SIDES = ['base', 'ours', 'theirs'] as const
 
@@ -93,15 +95,17 @@ function options(conflict: ItemConflict) {
 }
 
 function choose(conflict: ItemConflict, pick: UnitPick) {
-  const key = unitKey(conflict)
-  picks.value = { ...picks.value, [key]: pick }
-  if (pick === 'edit' && texts.value[key] === undefined) {
-    texts.value = { ...texts.value, [key]: textOf(conflict, 'ours') }
-  }
+  picked(key.value, conflict, pick)
+}
+
+function write(conflict: ItemConflict, text: string) {
+  picked(key.value, conflict, 'edit', text)
 }
 
 function fill(take: Side) {
-  picks.value = takingAll(conflicts.value, take)
+  for (const conflict of conflicts.value) {
+    picked(key.value, conflict, conflict.kind === 'dependency' ? 'ours' : take)
+  }
 }
 
 function invalid(conflict: ItemConflict): string | undefined {
@@ -112,18 +116,21 @@ function invalid(conflict: ItemConflict): string | undefined {
 
 async function reload() {
   notice.value = null
-  picks.value = {}
-  texts.value = {}
   await readQuery.refetch()
 }
 
 async function submit() {
   const text = m.value.changesets
-  const at = generation.value
-  if (at === null || left.value > 0) return
+  if (generation.value === null || left.value > 0) return
   busy.value = true
   notice.value = null
   try {
+    await readQuery.refetch(true)
+    const at = generation.value
+    if (at === null || left.value > 0) {
+      notice.value = { text: text.resolve.conflict, reload: true }
+      return
+    }
     const answer = await api.call('resolve_item', {
       id: props.changeset,
       item: props.item,
@@ -131,6 +138,7 @@ async function submit() {
       resolutions: [...settlement.value.resolutions],
     })
     if (answer.outcome === 'resolved') {
+      forget(key.value)
       toast.add({ title: text.resolved, color: 'success' })
     } else {
       notice.value = { text: text.resolve[answer.outcome], reload: answer.outcome === 'conflict' }
@@ -202,14 +210,14 @@ async function submit() {
           </div>
         </dl>
         <URadioGroup
-          :model-value="picks[unitKey(conflict)]"
+          :model-value="kept.picks[unitKey(conflict)]"
           :items="options(conflict)"
           :legend="m.changesets.whatStays"
           orientation="horizontal"
           @update:model-value="(pick) => choose(conflict, pick as UnitPick)"
         />
         <UFormField
-          v-if="picks[unitKey(conflict)] === 'edit'"
+          v-if="kept.picks[unitKey(conflict)] === 'edit'"
           :label="conflict.kind === 'section' ? m.changesets.editSection : m.changesets.editField"
           :help="
             conflict.kind === 'section'
@@ -221,7 +229,8 @@ async function submit() {
           :error="invalid(conflict)"
         >
           <UTextarea
-            v-model="texts[unitKey(conflict)]"
+            :model-value="kept.texts[unitKey(conflict)]"
+            @update:model-value="(text) => write(conflict, String(text))"
             class="w-full font-mono"
             :rows="conflict.kind === 'section' ? 8 : 3"
             autoresize

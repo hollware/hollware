@@ -2,17 +2,29 @@
 import { useQuery } from '@pinia/colada'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref, watch } from 'vue'
+import ChangesetDefinition from './ChangesetDefinition.vue'
 import ChangesetEvidence from './ChangesetEvidence.vue'
 import ChangesetItem from './ChangesetItem.vue'
 import { ApiError } from '../lib/api.ts'
 import {
   actionsOf,
+  definitionChangeText,
+  definitionChanges,
+  definitionKey,
+  definitionList,
+  everyItemRead,
   layoutWarningText,
   menuChangeText,
+  pagedItems,
+  pagesOf,
+  readKey,
+  withPage,
   scheduledInstant,
+  untilRead,
   versionChangeText,
   type ChangesetAction,
-  type ChangesetItemSummary,
+  type DefinitionKind,
+  type Pages,
 } from '../lib/changesets.ts'
 import { shownItems, sinceApprovalCount } from '../lib/conflicts.ts'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
@@ -26,13 +38,12 @@ const toast = useToast()
 const busy = ref(false)
 const readQuery = useQuery(() => operation('get_changeset', { id: props.id }))
 const read = computed(() => readQuery.data.value ?? null)
-const more = ref<ChangesetItemSummary[]>([])
-const nextCursor = ref<string | null>(null)
+const pages = ref<Pages>(pagesOf(null, read.value))
 watch(read, (now) => {
-  more.value = []
-  nextCursor.value = now?.nextCursor ?? null
+  pages.value = pagesOf(pages.value, now)
 })
-const items = computed(() => [...(read.value?.items ?? []), ...more.value])
+const nextCursor = computed(() => pages.value.cursor)
+const items = computed(() => pagedItems(read.value?.items ?? [], pages.value))
 const since = computed(() => sinceApprovalCount(items.value))
 const onlyChanged = ref(true)
 const shown = computed(() => shownItems(items.value, since.value !== null && onlyChanged.value))
@@ -41,7 +52,10 @@ const person = computed(() => ({
   signIn: me.value?.signIn ?? null,
   decideWith: me.value?.decideWith ?? null,
 }))
-const allowed = computed(() => (read.value === null ? [] : actionsOf(read.value, person.value)))
+const loaded = computed(() => everyItemRead(items.value, pages.value, read.value?.total ?? 0))
+const allowed = computed(() =>
+  read.value === null ? [] : untilRead(actionsOf(read.value, person.value), loaded.value),
+)
 const previewUrl = ref<string | null>(null)
 const noteOpen = ref(false)
 const note = ref('')
@@ -51,6 +65,13 @@ const whenError = computed(() => {
   const at = scheduledInstant(when.value)
   return at !== null && Date.parse(at) > Date.now() ? null : m.value.changesets.whenPast
 })
+
+const definitions = computed(() => (read.value === null ? [] : definitionList(read.value)))
+const DEFINITION_ICON: Record<DefinitionKind, string> = {
+  blocks: 'i-lucide-blocks',
+  recipes: 'i-lucide-layout-template',
+  layouts: 'i-lucide-panels-top-left',
+}
 
 const ICON: Record<ChangesetAction, string> = {
   rebase: 'i-lucide-git-merge',
@@ -206,17 +227,21 @@ async function sendBack() {
   })
 }
 
+async function reread() {
+  await readQuery.refetch()
+}
+
 async function loadMore() {
-  const cursor = nextCursor.value
+  const cursor = pages.value.cursor
   if (cursor === null) return
+  const asked = { at: pages.value.at, cursor }
   await run(m.value.changesets.more, async () => {
     const answer = await api.call('get_changeset', { id: props.id, cursor })
     if (answer.outcome === 'conflict') {
       await readQuery.refetch()
       return
     }
-    more.value = [...more.value, ...(answer.items ?? [])]
-    nextCursor.value = answer.nextCursor ?? null
+    pages.value = withPage(pages.value, asked, answer)
   })
 }
 
@@ -325,56 +350,6 @@ async function preview() {
       :name-of="nameOf"
     />
 
-    <section v-if="allowed.length > 0" class="space-y-2" :aria-label="m.changesets.actions">
-      <h3 class="font-semibold">{{ m.changesets.actions }}</h3>
-      <ul class="space-y-2">
-        <li
-          v-for="{ action, off } in allowed"
-          :key="action"
-          class="flex flex-wrap items-center gap-2"
-        >
-          <UButton
-            :label="m.changesets.action[action]"
-            :icon="ICON[action]"
-            :color="
-              action === 'abandon' ? 'error' : action === 'activate' ? 'secondary' : 'primary'
-            "
-            :variant="action === 'activate' ? 'solid' : 'soft'"
-            :disabled="off !== null"
-            :loading="busy"
-            :aria-describedby="off === null ? undefined : `off-${action}`"
-            @click="handlers[action]()"
-          />
-          <span v-if="off !== null" :id="`off-${action}`" class="text-sm text-muted">
-            {{
-              off === 'signIn'
-                ? m.changesets.signInToDecide((person.decideWith ?? []).join(', '))
-                : m.changesets.off[off]
-            }}
-          </span>
-        </li>
-      </ul>
-      <div v-if="read.changeset.status === 'open'" class="flex flex-wrap items-center gap-2">
-        <UButton
-          :label="m.changesets.preview"
-          icon="i-lucide-eye"
-          variant="ghost"
-          :loading="busy"
-          @click="preview"
-        />
-        <a
-          v-if="previewUrl !== null"
-          :href="previewUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="text-sm text-primary underline"
-          @click="previewUrl = null"
-        >
-          {{ m.changesets.openPreview }}
-        </a>
-      </div>
-    </section>
-
     <section
       v-if="(read.menus?.length ?? 0) > 0"
       class="space-y-2"
@@ -427,23 +402,53 @@ async function preview() {
       </ul>
     </section>
 
+    <section
+      v-if="definitions.length > 0"
+      class="space-y-2"
+      :aria-label="m.changesets.definitionChanges"
+    >
+      <h3 class="font-semibold">{{ m.changesets.definitionChanges }}</h3>
+      <ul class="space-y-2 text-sm">
+        <li
+          v-for="change in definitions"
+          :key="definitionKey(readKey(read) ?? '', change)"
+          class="space-y-1"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <UIcon :name="DEFINITION_ICON[change.kind]" class="align-middle" />
+            <span>{{ definitionChangeText(change, m.changesets) }}</span>
+            <UBadge
+              v-if="change.stale"
+              :label="m.changesets.menuStale"
+              color="warning"
+              variant="subtle"
+              size="sm"
+            />
+          </div>
+          <ChangesetDefinition
+            v-if="read.hash !== undefined"
+            :changeset="read.changeset.id"
+            :generation="read.changeset.generation"
+            :hash="read.hash"
+            :change="change"
+            @moved="reread"
+          />
+        </li>
+      </ul>
+    </section>
+
     <section class="space-y-4" :aria-label="m.changesets.items">
       <h3 class="font-semibold">{{ m.changesets.items }}</h3>
-      <p
-        v-if="
-          items.length === 0 &&
-          (read.versions?.length ?? 0) === 0 &&
-          (read.menus?.length ?? 0) === 0
-        "
-        class="text-sm text-muted"
-      >
+      <p v-if="items.length === 0 && definitionChanges(read) === 0" class="text-sm text-muted">
         {{ m.changesets.noItems }}
       </p>
       <ChangesetItem
         v-for="item in shown"
         :key="item.entry.id"
         :changeset="read.changeset.id"
+        :at="readKey(read) ?? ''"
         :item="item"
+        @moved="reread"
       />
       <UButton
         v-if="nextCursor !== null"
@@ -453,6 +458,56 @@ async function preview() {
         :loading="busy"
         @click="loadMore"
       />
+    </section>
+
+    <section v-if="allowed.length > 0" class="space-y-2" :aria-label="m.changesets.actions">
+      <h3 class="font-semibold">{{ m.changesets.actions }}</h3>
+      <ul class="space-y-2">
+        <li
+          v-for="{ action, off } in allowed"
+          :key="action"
+          class="flex flex-wrap items-center gap-2"
+        >
+          <UButton
+            :label="m.changesets.action[action]"
+            :icon="ICON[action]"
+            :color="
+              action === 'abandon' ? 'error' : action === 'activate' ? 'secondary' : 'primary'
+            "
+            :variant="action === 'activate' ? 'solid' : 'soft'"
+            :disabled="off !== null"
+            :loading="busy"
+            :aria-describedby="off === null ? undefined : `off-${action}`"
+            @click="handlers[action]()"
+          />
+          <span v-if="off !== null" :id="`off-${action}`" class="text-sm text-muted">
+            {{
+              off === 'signIn'
+                ? m.changesets.signInToDecide((person.decideWith ?? []).join(', '))
+                : m.changesets.off[off]
+            }}
+          </span>
+        </li>
+      </ul>
+      <div v-if="read.changeset.status === 'open'" class="flex flex-wrap items-center gap-2">
+        <UButton
+          :label="m.changesets.preview"
+          icon="i-lucide-eye"
+          variant="ghost"
+          :loading="busy"
+          @click="preview"
+        />
+        <a
+          v-if="previewUrl !== null"
+          :href="previewUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="text-sm text-primary underline"
+          @click="previewUrl = null"
+        >
+          {{ m.changesets.openPreview }}
+        </a>
+      </div>
     </section>
 
     <UModal v-model:open="noteOpen" :title="m.changesets.note">

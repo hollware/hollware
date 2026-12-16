@@ -214,7 +214,17 @@ describe('AC-2.2-21: a recipe another ChangeSet changed first is stale, and a ro
 
     expect(field(changed, 'nodes')).toEqual(LAID_OUT(2, 'Edge caching basics').nodes.slice(0, 4))
     expect(recipes).toEqual([
-      { name: 'article', change: 'changed', revision: 3, liveRevision: 2, stale: true },
+      {
+        name: 'article',
+        change: 'changed',
+        revision: 3,
+        liveRevision: 2,
+        stale: true,
+        valueBytes: expect.any(Number),
+        valueHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        wasBytes: expect.any(Number),
+        wasHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      },
     ])
     expect([asked.output['outcome'], back['outcome']]).toEqual(['conflict', 'rolled_back'])
     expect(after).toEqual(LAID_OUT(4, 'Edge caching basics'))
@@ -306,5 +316,144 @@ describe('AC-2.2-23: a token of layouts:manage alone changes recipes, layouts an
 
     expect(set.output['outcome']).toBe('recorded')
     expect(refused).toEqual(Object.fromEntries(others.map((name) => [name, 'insufficient_scope'])))
+  })
+})
+
+describe('AC-2.2-24: a ChangeSet whose block type and recipe are near their limits reads over both profiles of MCP', () => {
+  const props = (letter: string) => ({
+    type: 'object',
+    additionalProperties: false,
+    properties: Object.fromEntries(
+      Array.from({ length: 230 }, (_, index) => [
+        `p${String(index).padStart(3, '0')}`,
+        { type: 'string', description: letter.repeat(1000) },
+      ]),
+    ),
+  })
+  const links = (letter: string) =>
+    Array.from({ length: 115 }, () => ({
+      depth: 0,
+      kind: 'link',
+      bind: { url: `/${letter.repeat(2000)}` },
+    }))
+  const wide = (changeset: string, revision: number, letter: string) => [
+    site.agent.call('set_block_type', {
+      changeset,
+      name: 'wide',
+      revision,
+      props: props(letter),
+      allowedIn: { collections: ['blog'], topLevel: true },
+    }),
+    site.agent.call('set_recipe', { changeset, name: 'wide', revision, nodes: links(letter) }),
+  ]
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+  const summary = (value: unknown) =>
+    Array.isArray(value) ? value.map((one: unknown) => Object.keys(Object(one)).toSorted()) : value
+  const BLOCK_HASH = '1112b404158bfe4f333ec5882c76d8119bcb51dc85153ed68cd79e17534cfa3b'
+  const BLOCK_WAS_HASH = '43ca98616be3139e94c73f5a817b319ffcdeab35e02c9d6f97fc554d5f0a9dc6'
+  const KEYS = [
+    'change',
+    'liveRevision',
+    'name',
+    'revision',
+    'stale',
+    'valueBytes',
+    'valueHash',
+    'wasBytes',
+    'wasHash',
+  ]
+  const whole = (definition: unknown) => {
+    const value = field(definition, 'value')
+    const was = field(definition, 'was')
+    const first = (one: unknown) =>
+      field(one, 'props', 'properties', 'p000', 'description') ??
+      field(Object(field(one, 'nodes'))[0], 'bind', 'url')
+    return [
+      field(definition, 'kind'),
+      String(first(value)).slice(-1),
+      String(first(was)).slice(-1),
+      field(definition, 'valueBytes'),
+      bytes(value) > 200_000,
+    ]
+  }
+
+  it('lists what each becomes by size and hash, and gives each whole by name, at the generation it was listed', async () => {
+    const first = await openChangeset('Wide, live')
+    for (const set of wide(first, 0, 'a')) expectOutcome(await set, 'recorded')
+    await live(first)
+    const proposed = await openChangeset('Wide, proposed')
+    for (const set of wide(proposed, 1, 'b')) expectOutcome(await set, 'recorded')
+    const editorial = agentWith(server, await seedOwnerToken(server), '/mcp/editorial')
+
+    const full = expectOutcome(await site.agent.call('get_changeset', { id: proposed }), 'ok')
+    const compact = expectOutcome(await editorial.call('get_change', { change: proposed }), 'ok')
+    const read = field(compact.output, 'result')
+    const at = {
+      generation: field(full.output, 'changeset', 'generation'),
+      hash: full.output['hash'],
+    }
+    const one = async (kind: string) => [
+      field(
+        (
+          await site.agent.call('get_changeset', {
+            id: proposed,
+            definition: { kind, name: 'wide', ...at },
+          })
+        ).output,
+        'definition',
+      ),
+      field(
+        (
+          await editorial.call('get_change', {
+            change: proposed,
+            definition: { kind, name: 'wide', ...at },
+          })
+        ).output,
+        'result',
+        'definition',
+      ),
+    ]
+    const blocks = await one('blocks')
+    const recipes = await one('recipes')
+
+    const listed = (value: unknown) =>
+      Array.isArray(value)
+        ? value.map((one: unknown) => [
+            field(one, 'valueBytes'),
+            field(one, 'valueHash'),
+            field(one, 'wasBytes'),
+            field(one, 'wasHash'),
+          ])
+        : value
+    const recipeHash = field(Object(full.output['recipes'])[0], 'valueHash')
+    const recipeWas = field(Object(full.output['recipes'])[0], 'wasHash')
+
+    expect([bytes(full.output) < 16_384, bytes(read) < 16_384]).toEqual([true, true])
+    expect([
+      summary(full.output['blocks']),
+      summary(full.output['recipes']),
+      summary(field(read, 'blocks')),
+      summary(field(read, 'recipes')),
+    ]).toEqual([[KEYS], [KEYS], [KEYS], [KEYS]])
+    expect([
+      listed(full.output['blocks']),
+      listed(field(read, 'blocks')),
+      listed(full.output['recipes']),
+      listed(field(read, 'recipes')),
+    ]).toEqual([
+      [[239_819, BLOCK_HASH, 239_819, BLOCK_WAS_HASH]],
+      [[239_819, BLOCK_HASH, 239_819, BLOCK_WAS_HASH]],
+      [[240_845, recipeHash, 240_845, recipeWas]],
+      [[240_845, recipeHash, 240_845, recipeWas]],
+    ])
+    expect([typeof recipeHash, recipeHash === recipeWas]).toEqual(['string', false])
+    expect(blocks.map(whole)).toEqual([
+      ['blocks', 'b', 'a', 239_819, true],
+      ['blocks', 'b', 'a', 239_819, true],
+    ])
+    expect(recipes.map(whole)).toEqual([
+      ['recipes', 'b', 'a', 240_845, true],
+      ['recipes', 'b', 'a', 240_845, true],
+    ])
   })
 })

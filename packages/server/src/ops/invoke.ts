@@ -1,5 +1,6 @@
 import type { Operation } from '@hollware/core'
 import { withReceipt } from './receipts.ts'
+import { asReviewed } from './review-target.ts'
 import type { Handlers, OperationContext } from './types.ts'
 
 export async function invoke(
@@ -16,11 +17,13 @@ export async function invoke(
     spec.effect === 'read' || context.receipts !== true
       ? handler(given, context)
       : withReceipt(spec, Object(given), context, (operating) => handler(given, operating))
-  if (
-    context.site.families.size === 0 &&
-    Reflect.get(Object(input), 'contentVersion') === undefined
-  )
-    return call(input)
-  const versions = await import('./versions.ts')
-  return versions.toPublic(context.site, await call(versions.toInternal(context, spec, input)))
+  return asReviewed(context, async () => {
+    if (
+      context.site.families.size === 0 &&
+      Reflect.get(Object(input), 'contentVersion') === undefined
+    )
+      return call(input)
+    const versions = await import('./versions.ts')
+    return versions.toPublic(context.site, await call(versions.toInternal(context, spec, input)))
+  })
 }

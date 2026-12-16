@@ -1,6 +1,7 @@
 import { OPERATIONS } from '@hollware/core'
 import { describe, expect, it } from 'vite-plus/test'
 
+import { EDITORIAL_INSTRUCTIONS } from '../../src/mcp/compact/instructions.ts'
 import { INSTRUCTIONS } from '../../src/mcp/instructions.ts'
 import { endpointWith, rpc } from './support.ts'
 
@@ -56,6 +57,18 @@ describe('the instructions of the server', () => {
     )
   })
 
+  it('lead an agent to change a block type in a ChangeSet, to migrate what it breaks as a proposal, and to leave block ids to the server', () => {
+    const line = INSTRUCTIONS.split('\n')[11]
+
+    expect(line).toContain('set_block_type changes one in a ChangeSet')
+    expect(line).toContain(
+      'migrate_blocks proposes their migration in that ChangeSet, which goes live only once a person approves it',
+    )
+    expect(line).toContain(
+      'Hollware keeps the id of each block across writes and migrations: never write one',
+    )
+  })
+
   it('name only the tools the server has and the outcomes they answer', () => {
     const known = new Set(
       OPERATIONS.flatMap((operation) => [operation.name, ...Object.keys(operation.outcomes)]),
@@ -88,6 +101,19 @@ describe('the instructions of the server', () => {
       'request_upload',
       'complete_upload',
       'list_entries',
+      'set_block_type',
+      'migrate_blocks',
     ])
+  })
+})
+
+describe('the instructions of the editorial profile', () => {
+  it('leave block ids to the server, and send a change of a block type to /mcp', () => {
+    const line = EDITORIAL_INSTRUCTIONS.split('\n')[6]
+
+    expect(line).toContain('Hollware keeps the id of each block across writes: never write one')
+    expect(line).toContain(
+      'Block types change outside this profile, on /mcp: set_block_type in a ChangeSet, and migrate_blocks proposes the migration',
+    )
   })
 })

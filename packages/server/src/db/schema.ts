@@ -332,6 +332,7 @@ export const agentGrants = sqliteTable(
     changesetId: text('changeset_id'),
     generation: integer('generation'),
     changesetHash: text('changeset_hash'),
+    snapshot: text('snapshot'),
     ...timestamps(),
   },
   (t) => [

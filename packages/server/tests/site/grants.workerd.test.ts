@@ -344,6 +344,30 @@ describe('the grant a change runs under, checked by its site store as the change
     })
   })
 
+  it('keeps the snapshot a grant was issued with, as what else it was issued with', async () => {
+    const seen = await inStore('grant-snapshot', async (storage) => {
+      const write = writer(storage, 'grant-snapshot')
+      await write(REVISION('rev_1', 'ent_in', '# 1'), GRANT, AT)
+      const sql = (query: string) => {
+        try {
+          storage.sql.exec(query, GRANT.id)
+          return 'ok'
+        } catch (error) {
+          return /append-only: [\w ,]+/.exec(String(error))?.[0] ?? String(error)
+        }
+      }
+      return {
+        snapshot: sql(`UPDATE grants SET snapshot = '${'c'.repeat(64)}' WHERE id = ?1`),
+        revoked: sql(`UPDATE grants SET revoked_at = '${AT}' WHERE id = ?1`),
+      }
+    })
+
+    expect(seen).toEqual({
+      snapshot: 'append-only: a grant keeps what it was issued with',
+      revoked: 'ok',
+    })
+  })
+
   it('refuses every commit after a revocation or past the expiry, one of an operation that already wrote included', async () => {
     const seen = await inStore('grant-fence', async (storage) => {
       const write = writer(storage, 'grant-fence')

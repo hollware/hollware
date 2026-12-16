@@ -5,6 +5,60 @@ import type { EntryLayout } from '@hollware/client'
 
 import { HollwareLayout } from '../src/index.ts'
 
+const scoped = {
+  nodes: [['group', { plan: 'pro' }, ['panel', {}, ['offer', { ':tier': 'props.plan' }, 'Deal']]]],
+  frontmatter: {},
+  meta: {},
+}
+const scopedBlocks = [
+  { id: 'blk_group', name: 'group', parent: null, slot: null, path: [0], hash: 'h' },
+  { id: 'blk_panel', name: 'panel', parent: 'blk_group', slot: 'default', path: [0, 2], hash: 'h' },
+  {
+    id: 'blk_offer',
+    name: 'offer',
+    parent: 'blk_panel',
+    slot: 'default',
+    path: [0, 2, 2],
+    hash: 'h',
+  },
+]
+const SCOPED_HTML =
+  '<group plan="pro" data-hw-block="blk_group"><panel data-hw-block="blk_panel"><offer tier="pro" data-hw-block="blk_offer">Deal</offer></panel></group>'
+
+const bound = {
+  nodes: [['group', { plan: 'pro' }, ['settings-probe', { ':settings': 'props' }]]],
+  frontmatter: {},
+  meta: {},
+}
+const boundBlocks = [
+  { id: 'blk_test', name: 'group', parent: null, slot: null, path: [0], hash: 'h' },
+  {
+    id: 'blk_probe',
+    name: 'settings-probe',
+    parent: 'blk_test',
+    slot: 'default',
+    path: [0, 2],
+    hash: 'h',
+  },
+]
+const boundLayout: EntryLayout = {
+  recipe: 'offer',
+  revision: 1,
+  nodes: [
+    {
+      id: 'rcn_1',
+      depth: 0,
+      kind: 'slot',
+      props: { name: 'offer' },
+      slot: { name: 'offer', section: 'sec_a', nodes: [0, 1] },
+    },
+  ],
+  unresolved: [],
+  tags: ['site'],
+}
+const BOUND_HTML =
+  '<group plan="pro" data-hw-block="blk_test"><output data-id="blk_probe"></output></group>'
+
 const document = {
   nodes: [
     ['p', {}, 'Before'],
@@ -57,6 +111,65 @@ const layout: EntryLayout = {
 }
 
 describe('<HollwareLayout>', () => {
+  it('binds the whole props of a block in a slot alike with its id and without, and gives the id to its component', () => {
+    const seen: unknown[] = []
+    function SettingsProbe(props: {
+      readonly settings?: unknown
+      readonly 'data-hw-block'?: string
+    }) {
+      seen.push(props.settings)
+      return <output data-id={props['data-hw-block']} />
+    }
+    const entry = { document: bound }
+    const layout = boundLayout
+
+    renderToString(<HollwareLayout entry={entry} layout={layout} components={{ SettingsProbe }} />)
+    const html = renderToString(
+      <HollwareLayout
+        entry={entry}
+        layout={layout}
+        components={{ SettingsProbe }}
+        blocks={boundBlocks}
+        blockIds
+      />,
+    )
+
+    expect(seen).toEqual([
+      { plan: 'pro', key: 0 },
+      { plan: 'pro', 'data-hw-block': 'blk_test', key: 0 },
+    ])
+    expect(html).toContain(BOUND_HTML)
+  })
+
+  it('keeps the props a block in a slot passes on to the bindings inside it, its id rendered too', () => {
+    const scopedLayout: EntryLayout = {
+      recipe: 'offer',
+      revision: 1,
+      nodes: [
+        {
+          id: 'rcn_1',
+          depth: 0,
+          kind: 'slot',
+          props: { name: 'offer' },
+          slot: { name: 'offer', section: 'sec_a', nodes: [0, 1] },
+        },
+      ],
+      unresolved: [],
+      tags: ['site'],
+    }
+
+    expect(
+      renderToString(
+        <HollwareLayout
+          entry={{ document: scoped }}
+          layout={scopedLayout}
+          blocks={scopedBlocks}
+          blockIds
+        />,
+      ),
+    ).toContain(SCOPED_HTML)
+  })
+
   it('renders the nodes nested, the text as text, a slot as its part of the document and one the site fills', () => {
     const html = renderToString(
       <HollwareLayout
@@ -77,6 +190,18 @@ describe('<HollwareLayout>', () => {
         '</div></div>',
       ].join(''),
     )
+  })
+
+  it('renders a block in a slot with data-hw-block, its id', () => {
+    const blocks = [
+      { id: 'blk_strong', name: 'strong', parent: null, slot: null, path: [2, 3], hash: 'h' },
+    ]
+
+    expect(
+      renderToString(
+        <HollwareLayout entry={{ document }} layout={layout} blocks={blocks} blockIds />,
+      ),
+    ).toContain('<p>Inside <strong data-hw-block="blk_strong">the intro</strong></p>')
   })
 
   it('renders nothing for an entry without a layout', () => {

@@ -96,3 +96,10 @@ plain tag. The page needs no Markdown parser: the document is already parsed.
 `{ layout: true, formats: ['document'] }`: its recipe's nodes as elements with `data-hw` and
 `data-hw-*` attributes your CSS styles, each slot as its part of the document, and a slot the site
 fills as the Vue slot of its name.
+
+Both take `:blocks`, `answer.blocks` of an entry read with `{ blocks: true }`, and `block-ids`: the
+element of each block then has `data-hw-block`, the id Hollware keeps for it across revisions, on the
+plain tag, or as an attribute that falls through to the root of your component. A component with
+`inheritAttrs: false` or several roots shows it only where it binds `$attrs`, or leaves the block
+unmarked. Bindings inside a block with attributes of its own see it in `props`. Nothing else
+changes: without `block-ids` they render as they do without blocks.

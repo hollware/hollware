@@ -237,29 +237,75 @@ export async function nextRevision(context: OperationContext, path: Path): Promi
   return (await context.store.definitionCeiling(context.site.key, path)) + 1
 }
 
-export function menuChanges(held: HeldDefinition, of = 'menus') {
+function changesAt(held: HeldDefinition, of: string, only?: string) {
   const current = parsed(held.definition)
   return held.changes.flatMap((change) => {
     const [root, name, ...rest] = change.path
     if (root !== of || name === undefined || rest.length > 0) return []
-    const revision = revisionOf(parsed(change.value))
-    const liveRevision = revisionOf(parsed(valueAt(current, change.path)))
+    if (only !== undefined && name !== only) return []
+    const value = parsed(change.value)
+    const was = parsed(valueAt(current, change.path))
+    const revision = revisionOf(value)
+    const liveRevision = revisionOf(was)
     if (revision === null && liveRevision === null) return []
     return [
       {
-        name,
-        change:
-          revision === null
-            ? ('deleted' as const)
-            : liveRevision === null
-              ? ('created' as const)
-              : ('changed' as const),
-        revision,
-        liveRevision,
-        stale: isStale(held, change),
+        summary: {
+          name,
+          change:
+            revision === null
+              ? ('deleted' as const)
+              : liveRevision === null
+                ? ('created' as const)
+                : ('changed' as const),
+          revision,
+          liveRevision,
+          stale: isStale(held, change),
+        },
+        value,
+        was,
       },
     ]
   })
+}
+
+export function menuChanges(held: HeldDefinition) {
+  return changesAt(held, 'menus').map(({ summary }) => summary)
+}
+
+export type DefinitionKind = 'recipes' | 'layouts' | 'blocks'
+
+const encoder = new TextEncoder()
+
+async function weighed(value: unknown) {
+  if (value === null) return { bytes: null, hash: null }
+  const bytes = encoder.encode(canonicalJson(value))
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  return {
+    bytes: bytes.length,
+    hash: Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join(''),
+  }
+}
+
+async function weighedChange({ summary, value, was }: ReturnType<typeof changesAt>[number]) {
+  const [now, live] = await Promise.all([weighed(value), weighed(was)])
+  return {
+    ...summary,
+    valueBytes: now.bytes,
+    valueHash: now.hash,
+    wasBytes: live.bytes,
+    wasHash: live.hash,
+  }
+}
+
+export function definitionChanges(held: HeldDefinition, of: DefinitionKind) {
+  return Promise.all(changesAt(held, of).map(weighedChange))
+}
+
+export async function definitionWhole(held: HeldDefinition, kind: DefinitionKind, name: string) {
+  const [whole] = changesAt(held, kind, name)
+  if (whole === undefined) return null
+  return { ...(await weighedChange(whole)), kind, value: whole.value, was: whole.was }
 }
 
 export async function mirrored(

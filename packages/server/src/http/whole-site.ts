@@ -22,3 +22,25 @@ export function refusedWholeSite(principal: Principal, metadataUrl: string): Res
     { status: 403, headers: { 'cache-control': 'no-store' } },
   )
 }
+
+const OPERATION = /^\/v1\/ops\/[a-z_]+$/
+
+export function refusedReviewRoute(
+  principal: Principal,
+  resource: 'mcp' | 'editorial' | 'v1',
+  request: Request,
+): Response | null {
+  const grant = principal.kind === 'token' ? principal.agent?.grant : undefined
+  if (grant?.kind !== 'changeset_review') return null
+  if (resource !== 'v1') return null
+  if (request.method === 'POST' && OPERATION.test(new URL(request.url).pathname)) return null
+  return Response.json(
+    {
+      code: 'insufficient_scope',
+      message:
+        'This grant reviews one ChangeSet over MCP or /v1/ops: get_changeset, list_evidence and record_evidence, and no other route.',
+      fix: 'Call those operations with the ChangeSet the grant was issued for.',
+    },
+    { status: 403, headers: { 'cache-control': 'no-store' } },
+  )
+}

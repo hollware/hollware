@@ -1,24 +1,31 @@
 <script setup lang="ts">
 import { useQuery } from '@pinia/colada'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import ChangesetConflicts from './ChangesetConflicts.vue'
 import DiffView from './DiffView.vue'
 import VerdictList from './VerdictList.vue'
-import type { ChangesetItemSummary } from '../lib/changesets.ts'
+import { itemAt, readKey, type ChangesetItemSummary } from '../lib/changesets.ts'
 import { titleOf } from '../lib/entries.ts'
 import { useMessages } from '../i18n/index.ts'
 import { operation } from '../lib/queries.ts'
 
-const props = defineProps<{ changeset: string; item: ChangesetItemSummary }>()
+const props = defineProps<{ changeset: string; at: string; item: ChangesetItemSummary }>()
+const emit = defineEmits<{ moved: [] }>()
 const m = useMessages()
 const open = ref(false)
 const settling = ref(false)
 const porting = ref(false)
-const wholeQuery = useQuery(() => ({
-  ...operation('get_changeset', { id: props.changeset, item: props.item.entry.id }),
-  enabled: open.value,
-}))
-const whole = computed(() => wholeQuery.data.value?.items?.[0] ?? null)
+const wholeQuery = useQuery(() => {
+  const read = operation('get_changeset', { id: props.changeset, item: props.item.entry.id })
+  return { ...read, key: [...read.key, props.at], enabled: open.value }
+})
+const whole = computed(() => itemAt(wholeQuery.data.value, props.at))
+watch(
+  () => wholeQuery.data.value,
+  (answer) => {
+    if (answer !== undefined && readKey(answer) !== props.at) emit('moved')
+  },
+)
 </script>
 
 <template>

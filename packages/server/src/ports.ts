@@ -75,6 +75,8 @@ export interface GrantTarget {
   readonly review: string
   readonly generation: number
   readonly hash: string
+  /** The drafts, what the site publishes and its definition the review read, as one digest. */
+  readonly snapshot: string
 }
 
 /**
@@ -125,6 +127,11 @@ export interface EvidenceSnapshot {
   readonly hash: string
   readonly activationSeq: number
   readonly definitionVersion: number
+  /**
+   * The digest of the ChangeSet as a review reads it, its drafts and what the site publishes
+   * included; `null` on evidence recorded before it was kept, which is never current.
+   */
+  readonly digest: string | null
 }
 
 /** The build of Hollware that took evidence. */
@@ -184,8 +191,8 @@ export interface EvidenceQuery {
   readonly limit: number
   /** With a snapshot, only the evidence current at it, by the build that runs. */
   readonly current: EvidenceSnapshot | null
-  /** Only the evidence recorded at this generation and hash of the ChangeSet. */
-  readonly only?: Pick<EvidenceSnapshot, 'generation' | 'hash'>
+  /** Only the evidence recorded at this digest of the ChangeSet, as a review grant reads it. */
+  readonly only?: string
 }
 
 /** One operation that changed a ChangeSet, and the credential that made it. */
@@ -1389,7 +1396,7 @@ export interface ContentStore {
     site: string,
     changeset: string,
     current: EvidenceSnapshot,
-    only?: Pick<EvidenceSnapshot, 'generation' | 'hash'>,
+    only?: string,
   ): Promise<{ readonly current: number; readonly stale: number }>
   /** Everyone whose credential changed a ChangeSet, by the operation they changed it with. */
   changesetContributors(site: string, changeset: string): Promise<ChangesetContributor[]>

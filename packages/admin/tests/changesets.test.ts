@@ -4,13 +4,25 @@ import { es } from '../app/i18n/es.ts'
 import {
   actionsOf,
   changeText,
+  definitionChangeText,
+  definitionKey,
+  definitionList,
+  everyItemRead,
+  pagedItems,
+  pagesOf,
+  itemAt,
+  readKey,
+  withPage,
+  definitionSource,
   layoutWarningText,
   menuChangeText,
   scheduledInstant,
   undoneBy,
+  untilRead,
   versionChangeText,
   type ChangesetRead,
 } from '../app/lib/changesets.ts'
+import { forget, heldFor, keptPicks, picked, settlementKey } from '../app/lib/settlements.ts'
 
 const HASH = 'a'.repeat(64)
 const BASE = { releaseId: null, activationSeq: 4 }
@@ -141,6 +153,22 @@ describe('what a person may do with a ChangeSet', () => {
       { action: 'requestReview', off: null },
       { action: 'abandon', off: null },
     ])
+    const definition = {
+      name: 'offer',
+      change: 'created' as const,
+      revision: 1,
+      liveRevision: null,
+      stale: false,
+    }
+    expect(
+      ['recipes', 'layouts', 'blocks'].map(
+        (kind) => actionsOf(read({ items: [], total: 0, [kind]: [definition] }), AUTHOR)[0],
+      ),
+    ).toEqual([
+      { action: 'requestReview', off: null },
+      { action: 'requestReview', off: null },
+      { action: 'requestReview', off: null },
+    ])
     expect(actionsOf(read({}), { ...OWNER, scopes: ['content:read'] })).toEqual([
       { action: 'requestReview', off: 'scope' },
       { action: 'abandon', off: 'scope' },
@@ -164,6 +192,22 @@ describe('what a person may do with a ChangeSet', () => {
       { action: 'approve', off: 'scope' },
       { action: 'requestChanges', off: 'scope' },
     ])
+  })
+
+  it('approves only once every entry is read, and leaves the other actions and other reasons as they are', () => {
+    const pending = actionsOf(read({ review: PENDING }), OWNER)
+    expect([untilRead(pending, false), untilRead(pending, true)]).toEqual([
+      [
+        { action: 'approve', off: 'unread' },
+        { action: 'requestChanges', off: null },
+        { action: 'abandon', off: null },
+      ],
+      pending,
+    ])
+    expect(untilRead(actionsOf(read({ review: PENDING }), AUTHOR), false)[0]).toEqual({
+      action: 'approve',
+      off: 'scope',
+    })
   })
 
   it('puts an approved ChangeSet live now or at a time, signed in a way the installation asks for, and asks again once void', () => {
@@ -348,6 +392,228 @@ describe('the menus a ChangeSet changes', () => {
       'El menú footer: cambia, en la revisión 4',
       'El menú docs: se elimina',
     ])
+  })
+})
+
+describe('the block types, recipes and layouts a ChangeSet changes', () => {
+  const change = (name: string, revision: number | null, value: unknown) => ({
+    name,
+    change: revision === null ? ('deleted' as const) : ('created' as const),
+    revision,
+    liveRevision: revision === null ? 2 : null,
+    stale: false,
+    valueBytes: value === null ? null : 12,
+    valueHash: value === null ? null : 'a'.repeat(64),
+    wasBytes: revision === null ? 14 : null,
+    wasHash: revision === null ? 'b'.repeat(64) : null,
+  })
+
+  it('lists each of them with its kind, block types first, and says what it does in each language', () => {
+    const listed = definitionList({
+      outcome: 'ok',
+      recipes: [change('card', 1, 'card')],
+      layouts: [change('blog', null, null)],
+      blocks: [change('offer', 3, 'offer')],
+    })
+
+    expect(listed.map(({ kind, name }) => [kind, name])).toEqual([
+      ['blocks', 'offer'],
+      ['recipes', 'card'],
+      ['layouts', 'blog'],
+    ])
+    expect(listed.map((one) => definitionChangeText(one, en.changesets))).toEqual([
+      'The block type offer: new, at revision 3',
+      'The recipe card: new, at revision 1',
+      'The layout of blog: deleted',
+    ])
+    expect(listed.map((one) => definitionChangeText(one, es.changesets))).toEqual([
+      'El tipo de bloque offer: nuevo, en la revisión 3',
+      'La receta card: nuevo, en la revisión 1',
+      'El diseño de blog: se elimina',
+    ])
+    expect(definitionSource({ revision: 3, props: {} })).toBe(
+      '{\n  "revision": 3,\n  "props": {}\n}',
+    )
+  })
+})
+
+describe('what a ChangeSet shows as it moves while it is open', () => {
+  const DIGEST = 'd'.repeat(64)
+  const at = (generation: number, hash: string, digest = DIGEST) => ({
+    changeset: { ...OPEN, generation },
+    hash,
+    digest,
+  })
+  const item = (id: string) => ({ ...ITEM, entry: { ...ITEM.entry, id } })
+  const OLD = 'b'.repeat(64)
+
+  it('keys what it reads by the ChangeSet, its generation, its hash and its digest, and each definition by its kind and name too', () => {
+    expect([
+      readKey(at(3, HASH)),
+      readKey({ changeset: OPEN, hash: HASH }),
+      readKey(null),
+      definitionKey(`${OPEN.id}:3:${HASH}:${DIGEST}`, { kind: 'recipes', name: 'card' }),
+    ]).toEqual([
+      `${OPEN.id}:3:${HASH}:${DIGEST}`,
+      null,
+      null,
+      `${OPEN.id}:3:${HASH}:${DIGEST}:recipes:card`,
+    ])
+  })
+
+  it('starts its pages again once what the site publishes moves under the same generation and hash', () => {
+    const loaded = withPage(
+      pagesOf(null, { ...at(3, HASH), nextCursor: '3.aaaa.50' }),
+      { at: `${OPEN.id}:3:${HASH}:${DIGEST}`, cursor: '3.aaaa.50' },
+      { ...at(3, HASH), items: [item('ent_b')], nextCursor: null },
+    )
+    const moved = pagesOf(loaded, { ...at(3, HASH, OLD), nextCursor: '3.aaaa.50' })
+
+    expect([
+      everyItemRead(pagedItems([item('ent_a')], loaded), loaded, 2),
+      moved,
+      everyItemRead(pagedItems([item('ent_a')], moved), moved, 2),
+    ]).toEqual([true, { at: `${OPEN.id}:3:${HASH}:${OLD}`, cursor: '3.aaaa.50', more: [] }, false])
+  })
+
+  it('keeps the settlement of an entry on a later page while the digest moves, but no part whose conflict changed', () => {
+    const title = { kind: 'field' as const, field: 'title', base: 'A', ours: 'B', theirs: 'C' }
+    const section = {
+      kind: 'section' as const,
+      id: 'sec_1',
+      base: 'Uno\n',
+      ours: 'Dos\n',
+      theirs: 'Tres\n',
+    }
+    const moved = { ...section, theirs: 'Cuatro\n' }
+    const key = settlementKey(OPEN.id, 'ent_b', false)
+    const first = `${OPEN.id}:3:${HASH}:${DIGEST}`
+    const loaded = withPage(
+      pagesOf(null, { ...at(3, HASH), nextCursor: '3.aaaa.50' }),
+      { at: first, cursor: '3.aaaa.50' },
+      { ...at(3, HASH), items: [item('ent_b')], nextCursor: null },
+    )
+    picked(key, title, 'theirs')
+    picked(key, section, 'edit', 'Mía\n')
+    const reset = pagesOf(loaded, { ...at(3, HASH, OLD), nextCursor: '3.aaaa.50' })
+    const again = withPage(
+      reset,
+      { at: reset.at, cursor: '3.aaaa.50' },
+      { ...at(3, HASH, OLD), items: [item('ent_b')], nextCursor: null },
+    )
+    const ids = (pages: typeof loaded) =>
+      pagedItems([item('ent_a')], pages).map((one) => one.entry.id)
+    const shown = [
+      ids(loaded),
+      ids(reset),
+      ids(again),
+      keptPicks(heldFor(key), [title, section]),
+      keptPicks(heldFor(key), [title, moved]),
+      keptPicks(heldFor(settlementKey(OPEN.id, 'ent_b', true)), [title]),
+    ]
+    forget(key)
+
+    expect([...shown, keptPicks(heldFor(key), [title, section])]).toEqual([
+      ['ent_a', 'ent_b'],
+      ['ent_a'],
+      ['ent_a', 'ent_b'],
+      {
+        picks: { 'field:title': 'theirs', 'section:sec_1': 'edit' },
+        texts: { 'section:sec_1': 'Mía\n' },
+      },
+      { picks: { 'field:title': 'theirs' }, texts: {} },
+      { picks: {}, texts: {} },
+      { picks: {}, texts: {} },
+    ])
+  })
+
+  it("starts an edit from the ChangeSet's side and keeps what was written through other picks, until the conflict changes", () => {
+    const section = {
+      kind: 'section' as const,
+      id: 'sec_2',
+      base: 'Uno\n',
+      ours: 'Dos\n',
+      theirs: 'Tres\n',
+    }
+    const moved = { ...section, ours: 'Cinco\n' }
+    const key = settlementKey(OPEN.id, 'ent_c', false)
+    const texts = (conflict: typeof section) => keptPicks(heldFor(key), [conflict]).texts
+
+    picked(key, section, 'edit')
+    const started = texts(section)
+    picked(key, section, 'edit', 'Mía\n')
+    picked(key, section, 'theirs')
+    picked(key, section, 'edit')
+    const kept = texts(section)
+    picked(key, moved, 'edit')
+    const fresh = texts(moved)
+    forget(key)
+
+    expect([started, kept, fresh]).toEqual([
+      { 'section:sec_2': 'Dos\n' },
+      { 'section:sec_2': 'Mía\n' },
+      { 'section:sec_2': 'Cinco\n' },
+    ])
+  })
+
+  it('shows an entry whole only from an answer at the read it is shown in', () => {
+    const answer = { ...at(3, HASH), items: [item('ent_a')] }
+
+    expect([
+      itemAt(answer, `${OPEN.id}:3:${HASH}:${DIGEST}`)?.entry.id,
+      itemAt(answer, `${OPEN.id}:3:${HASH}:${OLD}`),
+      itemAt({ ...answer, digest: undefined }, `${OPEN.id}:3:${HASH}:${DIGEST}`),
+      itemAt(undefined, `${OPEN.id}:3:${HASH}:${DIGEST}`),
+    ]).toEqual(['ent_a', null, null, null])
+  })
+
+  it('starts its pages from a read it already had, and keeps the pages it loaded while the read is the same', () => {
+    const cached = pagesOf(null, { ...at(3, HASH), nextCursor: '3.aaaa.50' })
+    const loaded = withPage(
+      cached,
+      { at: cached.at, cursor: '3.aaaa.50' },
+      { ...at(3, HASH), items: [item('ent_b')], nextCursor: null },
+    )
+
+    expect(cached).toEqual({
+      at: `${OPEN.id}:3:${HASH}:${DIGEST}`,
+      cursor: '3.aaaa.50',
+      more: [],
+    })
+    expect(pagesOf(loaded, { ...at(3, HASH), nextCursor: '3.aaaa.50' })).toBe(loaded)
+    expect(pagesOf(loaded, { ...at(4, OLD), nextCursor: null })).toEqual({
+      at: `${OPEN.id}:4:${OLD}:${DIGEST}`,
+      cursor: null,
+      more: [],
+    })
+  })
+
+  it('drops a page that arrives for another read, another cursor or another generation', () => {
+    const now = pagesOf(null, { ...at(4, HASH), nextCursor: '4.aaaa.50' })
+    const page = { ...at(4, HASH), items: [item('ent_b')], nextCursor: null }
+
+    expect([
+      withPage(now, { at: `${OPEN.id}:3:${OLD}:${DIGEST}`, cursor: '4.aaaa.50' }, page),
+      withPage(now, { at: now.at, cursor: '4.aaaa.100' }, page),
+      withPage(now, { at: now.at, cursor: '4.aaaa.50' }, { ...page, ...at(3, OLD) }),
+      withPage(now, { at: now.at, cursor: '4.aaaa.50' }, page).more.map((one) => one.entry.id),
+    ]).toEqual([now, now, now, ['ent_b']])
+  })
+
+  it('counts each entry once, and is read whole only once no page is left and every entry is on it', () => {
+    const pages = {
+      at: `${OPEN.id}:3:${HASH}`,
+      cursor: null,
+      more: [item('ent_a'), item('ent_b')],
+    }
+    const items = pagedItems([item('ent_a')], pages)
+
+    expect(items.map((one) => one.entry.id)).toEqual(['ent_a', 'ent_b'])
+    expect([
+      everyItemRead(items, pages, 2),
+      everyItemRead(items, pages, 3),
+      everyItemRead(items, { ...pages, cursor: '3.aaaa.50' }, 2),
+    ]).toEqual([true, false, false])
   })
 })
 

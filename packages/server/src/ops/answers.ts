@@ -61,6 +61,15 @@ export function entrySummary(view: EntrySummaryView): EntrySummary {
   }
 }
 
+export function publishedSummary(view: EntrySummaryView): EntrySummary {
+  return {
+    ...entrySummary(view),
+    version: 1,
+    hasUnpublishedChanges: false,
+    updatedAt: view.revision.createdAt,
+  }
+}
+
 export function verdictView(verdict: Verdict): VerdictOutput {
   return {
     ok: verdict.ok,
