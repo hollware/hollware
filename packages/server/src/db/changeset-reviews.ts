@@ -1,6 +1,6 @@
 import { newId } from '@hollware/core'
 import { and, desc, eq, isNotNull, ne, sql } from 'drizzle-orm'
-import type { Clock, ReviewedItem, StoredChangesetReview } from '../ports.ts'
+import type { Clock, DefinitionBasis, ReviewedItem, StoredChangesetReview } from '../ports.ts'
 import type { Db } from './d1.ts'
 import { isUniqueViolation } from './errors.ts'
 import { changesetReviews, changesets, sites } from './site-schema.ts'
@@ -169,6 +169,7 @@ export async function decideChangesetReview(
       readonly releaseId: string | null
       readonly activationSeq: number
     } | null
+    readonly basis?: DefinitionBasis
   },
 ): Promise<
   | {
@@ -215,6 +216,7 @@ export async function decideChangesetReview(
               sql`exists (select 1 from ${sites} where ${and(
                 eq(sites.id, site),
                 eq(sites.activationSeq, base.activationSeq),
+                write.basis === undefined ? undefined : eq(sites.version, write.basis.version),
               )})`,
             ),
       ),

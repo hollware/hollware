@@ -1768,7 +1768,8 @@ export interface ContentStore {
   }>
   /**
    * Decides a pending review of a ChangeSet. An approval names the generation and the activation it
-   * read, and answers `changed` unless the review, the ChangeSet and the site are still at them.
+   * read, and the definition it was judged against, and answers `changed` unless the review, the
+   * ChangeSet and the site are still at them.
    */
   decideChangesetReview(
     site: string,
@@ -1778,6 +1779,7 @@ export interface ContentStore {
       readonly userId: string
       readonly note: string | null
       readonly base: (ProductionBase & { readonly generation: number }) | null
+      readonly basis?: DefinitionBasis
     },
   ): Promise<
     | {

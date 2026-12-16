@@ -1,7 +1,7 @@
 import { HollwareError } from '@hollware/core'
 import type { ProductionBase, StoredChangesetReview } from '../ports.ts'
 import { actorOf, personInTheLoop } from './actor.ts'
-import { assessCandidate, candidateOf, inCandidate, staleGoverned } from './candidate.ts'
+import { assessCandidate, candidateOf, staleGoverned } from './candidate.ts'
 import { itemsAnswer } from './changeset-items.ts'
 import { generationOf, reviewedOf } from './changesets.ts'
 import { notOpen } from './changeset-open.ts'
@@ -153,11 +153,8 @@ export async function approveChangesetReview(
   ) {
     return { outcome: 'conflict' as const, changesetReview: review }
   }
-  const failing = await failingItem(
-    await inCandidate(context, review.changeset),
-    review.changeset,
-    generation,
-  )
+  const judged = inGeneration(context, review.changeset, generation.definition)
+  const failing = await failingItem(judged, review.changeset, generation)
   if (failing !== null) {
     return { outcome: 'blocked' as const, changesetReview: review, ...failing }
   }
@@ -167,6 +164,7 @@ export async function approveChangesetReview(
     userId: actorOf(context).userId,
     note: null,
     base: { generation: review.generation, ...seen.base },
+    basis: { version: generation.definition.version },
   })
   if (decided.outcome === 'not_found') return { outcome: 'not_found' as const }
   if (decided.outcome === 'decided') {

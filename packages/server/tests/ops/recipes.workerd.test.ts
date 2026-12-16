@@ -1325,3 +1325,34 @@ describe('a selection that moves entries onto a default the live site holds brok
     ])
   })
 })
+
+describe('the approval of a ChangeSet raced by a structure edit', () => {
+  it('answers conflict, and the review waits for a decision still', async () => {
+    const w = await world()
+    const changeset = await w.opened()
+    await w.landing(changeset)
+    const asked = await w.call('request_review', { changeset })
+    const read = await w.call('get_changeset', { id: changeset })
+    const seen = {
+      generation: read.changeset?.generation ?? -1,
+      hash: read.hash ?? '',
+      base: read.base ?? { releaseId: null, activationSeq: -1 },
+    }
+    const context = w.context(w.person)
+    const store = new Proxy(context.store, {
+      get(target, property, receiver) {
+        if (property !== 'decideChangesetReview') return Reflect.get(target, property, receiver)
+        return async (...args: Parameters<typeof target.decideChangesetReview>) => {
+          await widen(w, 'kind')
+          return target.decideChangesetReview(...args)
+        }
+      },
+    })
+    const id = asked.changesetReview?.id ?? ''
+
+    const decided = await crossed('approve_review', { id, seen }, { ...context, store })
+    const review = await context.store.findChangesetReview(w.key, id)
+
+    expect([decided.outcome, review?.status]).toEqual(['conflict', 'pending'])
+  })
+})
