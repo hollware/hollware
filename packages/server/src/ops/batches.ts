@@ -13,13 +13,6 @@ export interface Manifest {
 export const MANIFEST_OUTCOME = 'accepted'
 
 function heldBy(prior: StoredOperation, stamp: OperationStamp): HollwareError | null {
-  if (prior.state === 'running') {
-    return new HollwareError(
-      'conflict',
-      `The idempotencyKey ${stamp.key} names a change that is still running.`,
-      'Use a new idempotencyKey for the batch, or repeat it once that change answered.',
-    )
-  }
   if (
     authorityOf(prior.actor) !== authorityOf(stamp.actor) ||
     prior.grant !== (stamp.grant?.id ?? null)

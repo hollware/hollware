@@ -6,7 +6,12 @@ import { editorialTools } from '../../src/mcp/compact/server.ts'
 import { lean } from '../../src/mcp/compact/specs.ts'
 import type { McpCall } from '../../src/mcp/index.ts'
 import { createToolTable, listedTool } from '../../src/mcp/tools.ts'
-import type { ContentStore, SettledOperation, StoredOperation } from '../../src/ports.ts'
+import type {
+  ContentStore,
+  GrantRecord,
+  SettledOperation,
+  StoredOperation,
+} from '../../src/ports.ts'
 import {
   CANNED,
   CLOCK,
@@ -90,6 +95,37 @@ function receiptsStore() {
     },
   }
   return { rows, store }
+}
+
+function withGrant(kind: GrantRecord['kind'], id = 'grt_01JAB3XQ8ZK4M6N2P5R7S9T0VA'): Principal {
+  const token = tokenPrincipal()
+  const grant: GrantRecord = {
+    id,
+    kind,
+    agentUserId: 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VA',
+    agent: 'reviewer',
+    issuedBy: null,
+    intent: null,
+    scopes: ['content:read', 'entries:write'],
+    collections: null,
+    paths: null,
+    expiresAt: '2027-01-01T00:00:00.000Z',
+    budget: { operations: null, revisions: null, bytes: null },
+    issuedAt: '2026-12-01T00:00:00.000Z',
+    ...(kind === 'changeset_review'
+      ? {
+          target: {
+            changeset: CHANGE,
+            review: 'rvw_01JAB3XQ8ZK4M6N2P5R7S9T0VA',
+            generation: 1,
+            hash: '0'.repeat(64),
+          },
+        }
+      : {}),
+  }
+  return token.kind === 'token'
+    ? { ...token, agent: { name: 'reviewer', review: null, grant } }
+    : token
 }
 
 const READS_ONLY: ContentStore = {
@@ -182,6 +218,12 @@ describe('the tools of the editorial profile', () => {
     ])
   })
 
+  it('are listed to a token confined to the review of one ChangeSet only when it may run every operation of each', async () => {
+    const confined = await listed(withGrant('changeset_review'))
+
+    expect(confined.names).toEqual(['check_change', 'get_change'])
+  })
+
   it('refuse apply_change to a token with no scope of its patches with 403 and the challenge', async () => {
     const { endpoint, seen } = endpointWith()
 
@@ -246,6 +288,29 @@ describe('apply_change', () => {
       expect.objectContaining({ changeset: CHANGE, idempotencyKey: `${receipt.id}/0` }),
       { id: CHANGE, idempotencyKey: `${receipt.id}/1` },
     ])
+  })
+
+  it('fails a patch whose operation answers for another ChangeSet', async () => {
+    const { store } = receiptsStore()
+    const { changeset } = CANNED.rebase_changeset.rebased
+    const { endpoint } = endpointWith({
+      rebase_changeset: async () => ({
+        outcome: 'rebased',
+        rebased: [],
+        ...(changeset === undefined
+          ? {}
+          : { changeset: { ...changeset, id: 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VZ' } }),
+      }),
+    })
+
+    const answer = await call(endpoint, editorial(tokenPrincipal(), store), 'apply_change', {
+      change: CHANGE,
+      idempotencyKey: 'elsewhere',
+      patches: [{ kind: 'rebase' }],
+    })
+
+    expect(answer.isError).toBe(true)
+    expect(answer.output).toBeUndefined()
   })
 
   it.each([
@@ -349,6 +414,33 @@ describe('a batch under one idempotencyKey', () => {
     ])
   })
 
+  it.each([
+    ['another token', tokenPrincipal(), { tokenId: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VC' }],
+    ['another grant', withGrant('delegation'), { agent: undefined }],
+  ])(
+    'answers conflict to %s under the key of a batch none of whose patches went through',
+    async (_name, first, changed) => {
+      const { store } = receiptsStore()
+      const { endpoint, seen } = endpointWith({}, { outcomes: { create_draft: 'refused' } })
+      const batch = {
+        change: CHANGE,
+        idempotencyKey: 'refused',
+        stopOnError: false,
+        patches: [draft('a')],
+      }
+      await call(endpoint, editorial(first, store), 'apply_change', batch)
+      const other: Principal = first.kind === 'token' ? { ...first, ...changed } : first
+      seen.length = 0
+
+      const again = await call(endpoint, editorial(other, store), 'apply_change', batch)
+
+      expect(again.text).toEqual([
+        expect.objectContaining({ text: expect.stringContaining('another principal') }),
+      ])
+      expect(seen.map(({ tool }) => tool)).toEqual(['get_changeset'])
+    },
+  )
+
   it('answers conflict to another token under the key', async () => {
     const { store } = receiptsStore()
     const { endpoint } = endpointWith()
@@ -413,7 +505,7 @@ describe('a batch under one idempotencyKey', () => {
       change: CHANGE,
       idempotencyKey: 'running',
       stopOnError: false,
-      patches: [draft('a'), draft('b')],
+      patches: [draft('a'), draft('b'), draft('c')],
     }
     await call(endpoint, at, 'apply_change', batch)
     const [abandoned, running] = rows.filter((row) => row.name === 'create_draft')
@@ -439,6 +531,7 @@ describe('a batch under one idempotencyKey', () => {
       results: [
         { outcome: 'committed', isError: false, receipt: { id: abandoned?.id } },
         { outcome: 'in_flight', isError: true },
+        { outcome: 'skipped', reason: 'in_flight' },
       ],
     })
     expect(seen.map(({ tool }) => tool)).toEqual(['get_changeset', 'get_changeset'])
