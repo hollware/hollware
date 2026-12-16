@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Principal } from '../../src/auth/types.ts'
+import { backupKey, backUpSite, type Backup } from '../../src/backup/run.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
@@ -294,6 +295,15 @@ describe('delete_content_version', () => {
       '/docs/2.x/install/ /docs/install/ true',
       '/docs/2.x/intro/ /docs/intro/ false',
       '/docs/2.x/setup/ /docs/setup/ false',
+    ])
+    await backUpSite(siteSql(world.key), env.BACKUPS, world.context().site, NOW)
+    const object = await env.BACKUPS.get(backupKey(world.key, '2026-12-14'))
+    const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
+    expect(backup.redirects.map(({ fromPath, toPath }) => `${fromPath} ${toPath}`)).toEqual([
+      '/docs/install/ /docs/setup/',
+      '/docs/2.x/install/ /docs/install/',
+      '/docs/2.x/intro/ /docs/intro/',
+      '/docs/2.x/setup/ /docs/setup/',
     ])
   })
 
