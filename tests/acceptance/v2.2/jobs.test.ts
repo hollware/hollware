@@ -3,7 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import {
   agentWith,
   createPlaygroundHarness,
+  HOLLWARE_URL,
   inSiteStore,
+  seedOwnerToken,
   seedToken,
   SITE_KEY,
 } from '../v0.1/support/harness.ts'
@@ -167,5 +169,94 @@ describe('AC-2.2-41: a copy is cancelled by who ran it, or by an owner in the ad
     expect(cancelled.output).toMatchObject({ outcome: 'cancelling', state: 'running' })
     expect(ended).toMatchObject({ state: 'failed', progress: { job: 'cancelled' } })
     expect(field(await versionState('9.x'), 'state')).toBe('deleted')
+  })
+})
+
+const TASKS = { extensions: { 'io.modelcontextprotocol/tasks': {} } }
+
+interface Answered {
+  readonly status: number
+  readonly message: Record<string, unknown>
+}
+
+async function raw(
+  token: string,
+  method: string,
+  name: string,
+  params: Record<string, unknown>,
+  capabilities: object = TASKS,
+): Promise<Answered> {
+  const response = await server.fetch(`${HOLLWARE_URL}/mcp`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': '2026-07-28',
+      'mcp-method': method,
+      'mcp-name': name,
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method,
+      params: {
+        ...params,
+        _meta: {
+          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+          'io.modelcontextprotocol/clientInfo': { name: 'tasks-client', version: '0.0.0' },
+          'io.modelcontextprotocol/clientCapabilities': capabilities,
+        },
+      },
+    }),
+  })
+  const message: unknown = await response.json()
+  return { status: response.status, message: isRecord(message) ? message : {} }
+}
+
+const taskOf = (token: string, taskId: string, capabilities: object = TASKS) =>
+  raw(token, 'tasks/get', taskId, { taskId }, capabilities)
+
+describe('AC-2.2-42: a client that declares tasks follows a copy as a task, and one that does not reads its receipt', () => {
+  it('answers a task that shows its retries, refuses another token, and is cancelled with tasks/cancel', async () => {
+    const token = await seedOwnerToken(server)
+    const started = await raw(token, 'tools/call', 'create_content_version', {
+      name: 'create_content_version',
+      arguments: { collection: 'help', key: '10.x', from: '1.x', mode: 'published' },
+    })
+    const taskId = String(field(started.message, 'result', 'taskId'))
+    const retrying = await eventually(
+      () => taskOf(token, taskId),
+      (read) => String(field(read.message, 'result', 'statusMessage')).startsWith('Retrying'),
+    )
+    const stranger = await taskOf(
+      await seedToken(server, { scopes: ['content:read', 'schema:admin'] }),
+      taskId,
+    )
+    const undeclared = await taskOf(token, taskId, {})
+
+    const cancelled = await raw(token, 'tasks/cancel', taskId, { taskId })
+    const ended = await eventually(
+      () => taskOf(token, taskId),
+      (read) => field(read.message, 'result', 'status') !== 'working',
+    )
+
+    expect(taskId).toMatch(/^opn_/)
+    expect(field(started.message, 'result')).toMatchObject({
+      resultType: 'task',
+      status: 'working',
+      ttlMs: 7_776_000_000,
+      pollIntervalMs: 2_000,
+    })
+    expect(field(retrying.message, 'result')).toMatchObject({
+      taskId,
+      status: 'working',
+      statusMessage: 'Retrying after 1 failed steps (entries: 0).',
+    })
+    expect(field(stranger.message, 'error', 'code')).toBe(-32602)
+    expect([undeclared.status, field(undeclared.message, 'error', 'code')]).toEqual([400, -32021])
+    expect(field(cancelled.message, 'result', 'resultType')).toBe('complete')
+    expect(field(ended.message, 'result', 'status')).toBe('cancelled')
+    expect(field(await versionState('10.x'), 'state')).toBe('deleted')
   })
 })
