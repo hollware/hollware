@@ -489,6 +489,7 @@
       "blockProps": "value",
       "blockSlot": "value",
       "blockSlotName": "value",
+      "blockText": "value",
       "blockTypeName": "value",
       "boundFields": "value",
       "buildMenuTree": "value",

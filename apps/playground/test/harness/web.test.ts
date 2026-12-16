@@ -370,7 +370,7 @@ describe('hollware.com', () => {
     expect(home).toContain('<link rel="canonical" href="https://hollware.com/">')
     expect(home).toContain('Install Hollware following https://hollware.com/install.md')
     expect(home).toContain('create_draft blog/en/launch')
-    expect(home).toMatch(/>84(?:<!--[^>]*-->)*<\/span>(?:<!--[^>]*-->)* tools/)
+    expect(home).toMatch(/>88(?:<!--[^>]*-->)*<\/span>(?:<!--[^>]*-->)* tools/)
     expect(home).toContain('"@type":"FAQPage"')
     expect(home).toContain('"name":"Is it open source?"')
     expect(tools).toContain('<meta property="og:title" content="MCP tools · Hollware">')
