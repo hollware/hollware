@@ -2,7 +2,6 @@ import { describeSite } from './describe-site.ts'
 import { getEntry } from './get-entry.ts'
 import { getTranslations } from './get-translations.ts'
 import { listEntries } from './list-entries.ts'
-import { listRedirects } from './redirects.ts'
 import { search } from './search.ts'
 import type { Handlers } from './types.ts'
 
@@ -16,6 +15,7 @@ export const readHandlers: ReadHandlers = {
   get_entry: getEntry,
   get_translations: getTranslations,
   list_entries: listEntries,
-  list_redirects: listRedirects,
+  list_redirects: async (input, context) =>
+    (await import('./redirects.ts')).listRedirects(input, context),
   search,
 }
