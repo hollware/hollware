@@ -149,6 +149,12 @@ export const deleteContentVersion: OperationHandler<'delete_content_version'> = 
   const changes: DefinitionChange[] = [
     { path: [...path, 'state'], value: canonicalJson('deleted') },
     { path: [...path, 'redirectTo'], value: canonicalJson(input.redirectTo) },
+    ...Object.entries(family.versions)
+      .filter(([, one]) => one.redirectTo === edition.key)
+      .map(([other]) => ({
+        path: ['contentVersions', input.collection, 'versions', other, 'redirectTo'],
+        value: canonicalJson(input.redirectTo),
+      })),
     ...Object.entries(family.aliases)
       .filter(([alias, key]) => alias !== 'stable' && key === edition.key)
       .map(([alias]) => ({

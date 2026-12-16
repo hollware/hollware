@@ -1591,6 +1591,34 @@ describe('the version a deleted one sends its pages to', () => {
     fix: 'Keep the version it names ready and seen by readers, or point the deleted version at another one.',
   })
 
+  it('follows on when the version it sends pages to is deleted in turn, toward another', async () => {
+    const w = await threeVersions()
+    await w.published('guide', null, '1.x')
+    await w.call('delete_content_version', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      redirectTo: '3.x',
+    })
+
+    const answer = await w.call('delete_content_version', {
+      collection: 'pages',
+      contentVersion: '3.x',
+      redirectTo: '1.x',
+    })
+    const structure = await w.call('get_structure', {})
+
+    expect([answer, structure]).toMatchObject([
+      { outcome: 'updated' },
+      {
+        definition: {
+          contentVersions: {
+            pages: { versions: { 'pages@2': { state: 'deleted', redirectTo: '1.x' } } },
+          },
+        },
+      },
+    ])
+  })
+
   it('stays seen by readers in a ChangeSet that deletes the other', async () => {
     const w = await threeVersions()
     const changeset = await w.opened()
