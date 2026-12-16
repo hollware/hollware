@@ -7,8 +7,7 @@ import {
 } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import { checkMoved } from '../site/moved.ts'
-import { withoutStaleIndexNow } from './indexnow.ts'
-import { compiledAtVersion } from './compiled-at.ts'
+import { compiledAtVersion, withoutStaleIndexNow } from './compiling.ts'
 
 export const POLL_MS = 1_000
 

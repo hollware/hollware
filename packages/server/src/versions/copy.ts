@@ -8,7 +8,7 @@ import { siteEventFor } from '../ops/event.ts'
 import type { CopyJob, StructureActor } from '../ports.ts'
 import { JOB_ATTEMPTS, JOB_BACKOFF_MS } from '../site/jobs.ts'
 import { sqlStorageD1 } from '../site/sql.ts'
-import { withoutStaleIndexNow } from '../structure/indexnow.ts'
+import { withoutStaleIndexNow } from '../structure/compiling.ts'
 import { mirror } from '../structure/store.ts'
 
 export const COPY_BATCH = 50
