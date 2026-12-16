@@ -68,9 +68,9 @@ async function targetFor(
 ) {
   const at = `${input.collection}.versions.${name}.redirectTo`
   if (input.redirectTo.startsWith('/')) {
-    const { compileCandidate, invalidCandidate } = await import('./candidate.ts')
-    const made = compileCandidate(context.site.key, view)
-    if ('problems' in made) throw invalidCandidate('The deletion', made.problems)
+    const { assessCandidate, invalidCandidate } = await import('./candidate.ts')
+    const made = assessCandidate(context.site.key, view)
+    if (made.site === null) throw invalidCandidate('The deletion', made.problems)
     const site = made.site
     const to = await deletionTarget(context, site, name, input.redirectTo)
     if (to !== null) return { to }

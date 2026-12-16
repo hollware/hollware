@@ -1396,6 +1396,19 @@ describe('a version of the content edited while another collection holds a broke
 
     expect(answer.outcome).toBe('updated')
   })
+
+  it('deletes the version with its pages redirected to a path', async () => {
+    const w = await world(legacy)
+    await w.published('home', null, '1.x')
+
+    const answer = await w.call('delete_content_version', {
+      collection: 'pages',
+      contentVersion: '2.x',
+      redirectTo: '/home/',
+    })
+
+    expect(answer.outcome).toBe('updated')
+  })
 })
 
 describe('a rollback and a restore raced by a structure edit', () => {
