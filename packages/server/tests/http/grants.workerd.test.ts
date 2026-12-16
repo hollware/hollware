@@ -123,8 +123,6 @@ describe('a grant a person issues to an agent from the admin', () => {
     const issued = await issue(editor.access, {
       agent,
       scopes: ['content:read', 'entries:write'],
-      collections: ['guides'],
-      paths: ['/docs/'],
       budget: { revisions: 20 },
     })
     const refusals = await Promise.all([
@@ -135,8 +133,6 @@ describe('a grant a person issues to an agent from the admin', () => {
       issue(owner.access, { agent: owner.userId }),
       issue(owner.access, { agent, intent: 'x'.repeat(501) }),
       issue(owner.access, { agent, intent: '   ' }),
-      issue(owner.access, { agent, collections: ['recipes'] }),
-      issue(owner.access, { agent, paths: ['/Docs x/'] }),
       issue(owner.access, { agent, expiresAt: '2026-11-12T12:00:00.001Z' }),
       issue(owner.access, { agent, expiresAt: NOW }),
       issue(owner.access, { agent, budget: { bytes: 0 } }),
@@ -151,8 +147,6 @@ describe('a grant a person issues to an agent from the admin', () => {
       issuedBy: editor.userId,
       intent: 'Translate the docs of the guides',
       scopes: ['content:read', 'review:read', 'entries:write'],
-      collections: ['guides'],
-      paths: ['docs'],
       expiresAt: '2026-10-14T12:00:00.000Z',
       state: 'active',
       usage: {
@@ -172,8 +166,6 @@ describe('a grant a person issues to an agent from the admin', () => {
       [400, 'invalid_input'],
       [400, 'invalid_input'],
       [400, 'invalid_input'],
-      [400, 'invalid_input'],
-      [400, 'invalid_input'],
     ])
     expect([longest.status, Reflect.get(Object(longest.body['grant']), 'expiresAt')]).toEqual([
       201,
@@ -181,86 +173,114 @@ describe('a grant a person issues to an agent from the admin', () => {
     ])
   })
 
-  it('refuses a grant bounded by locales, which a grant has none of, and issues nothing', async () => {
+  it('refuses a grant bounded by collections, paths or locales, as it reaches the whole site, and issues nothing', async () => {
     const { worker, owner, agentNamed, issue } = await world()
     const agent = await agentNamed()
 
-    const refused = await issue(owner.access, { agent, locales: ['es'] })
+    const refused = await Promise.all([
+      issue(owner.access, { agent, collections: ['guides'] }),
+      issue(owner.access, { agent, paths: ['docs'] }),
+      issue(owner.access, { agent, collections: ['blog'], locales: ['es'] }),
+    ])
     const listed = await op(worker, owner.token, 'list_grants', { state: 'all' })
     const theirs = (Array.isArray(listed.body['grants']) ? listed.body['grants'] : []).filter(
       (grant) => Reflect.get(grant, 'agentId') === agent,
     )
 
-    expect([refused.status, refused.body['code'], refused.body['message'], theirs]).toEqual([
-      400,
-      'invalid_input',
-      'A grant reaches its collections and paths in every locale: it takes no locales.',
+    expect([
+      refused.map(({ status, body }) => [status, body['code'], body['message']]),
+      theirs,
+    ]).toEqual([
+      [
+        [
+          400,
+          'invalid_input',
+          'A grant reaches the whole site within its scopes: it takes no collections.',
+        ],
+        [
+          400,
+          'invalid_input',
+          'A grant reaches the whole site within its scopes: it takes no paths.',
+        ],
+        [
+          400,
+          'invalid_input',
+          'A grant reaches the whole site within its scopes: it takes no collections, locales.',
+        ],
+      ],
       [],
     ])
   })
 
-  it('writes the entries of its collections and paths in ChangeSets of its own agent, and answers what is outside as missing', async () => {
+  it('refuses a grant a prerelease of 2.2 stored with collections or paths, and takes one whose bounds are null', async () => {
+    const { worker, owner, agentNamed, issue, tokenOf, grantOf } = await world()
+    const issued = await Promise.all([
+      issue(owner.access, { agent: await agentNamed() }),
+      issue(owner.access, { agent: await agentNamed() }),
+      issue(owner.access, { agent: await agentNamed() }),
+    ])
+    const stored = [
+      { collections: ['guides'], paths: null },
+      { collections: null, paths: ['docs'] },
+      { collections: null, paths: null },
+    ]
+    await Promise.all(
+      issued.map((one, at) =>
+        env.DB.prepare('UPDATE agent_grants SET limits = ?1 WHERE id = ?2')
+          .bind(
+            JSON.stringify({
+              ...stored[at],
+              budget: { operations: null, revisions: null, bytes: null },
+            }),
+            grantOf(one),
+          )
+          .run(),
+      ),
+    )
+
+    const answers = await Promise.all(
+      issued.map((one) => op(worker, tokenOf(one), 'list_grants', {})),
+    )
+
+    expect(answers.map(({ status, body }) => [status, body['code'] ?? 'ok'])).toEqual([
+      [401, 'unauthorized'],
+      [401, 'unauthorized'],
+      [200, 'ok'],
+    ])
+  })
+
+  it('writes any entry of the site in ChangeSets of its own agent, and no ChangeSet of another', async () => {
     const { worker, owner, agentNamed, issue, tokenOf, docs, root, slug } = await world()
-    const agent = tokenOf(
-      await issue(owner.access, {
-        agent: await agentNamed(),
-        collections: ['guides'],
-        paths: [root],
-      }),
-    )
-    const outside = idOf(
-      await op(worker, owner.token, 'create_draft', {
-        collection: 'guides',
-        locale: 'en',
-        slug: slug('docsx'),
-        markdown: markdown('Next door'),
-      }),
-    )
+    const agent = tokenOf(await issue(owner.access, { agent: await agentNamed() }))
     const theirs = await op(worker, owner.token, 'create_changeset', { title: 'Theirs' })
 
-    const child = await op(worker, agent, 'create_draft', {
-      collection: 'guides',
-      locale: 'en',
-      slug: slug('a'),
-      parent: root,
-      markdown: markdown('A'),
-    })
-    const written = idOf(child)
-    const attempts = await Promise.all([
-      op(worker, agent, 'create_draft', {
-        collection: 'guides',
-        locale: 'en',
-        slug: slug('b'),
-        markdown: markdown('B'),
-      }),
+    const written = await Promise.all([
       op(worker, agent, 'create_draft', {
         collection: 'blog',
         locale: 'en',
-        slug: slug('docs'),
+        slug: slug('elsewhere'),
         markdown: markdown('Blog'),
       }),
-      op(worker, agent, 'update_draft', { ...outside, markdown: markdown('Next door', 'Mine.') }),
-      op(worker, agent, 'move_entry', { ...written, parent: null }),
-      op(worker, agent, 'move_entry', { ...outside, parent: root }),
-      op(worker, agent, 'abandon_changeset', {
-        id: Reflect.get(Object(theirs.body['changeset']), 'id'),
+      op(worker, agent, 'create_draft', {
+        collection: 'guides',
+        locale: 'en',
+        slug: slug('a'),
+        parent: root,
+        markdown: markdown('A'),
       }),
+      op(worker, agent, 'update_draft', { ...docs, markdown: markdown('Docs', 'Mine.') }),
     ])
-    const edited = await op(worker, agent, 'update_draft', {
-      ...written,
-      markdown: markdown('A', 'Again.'),
+    const abandoned = await op(worker, agent, 'abandon_changeset', {
+      id: Reflect.get(Object(theirs.body['changeset']), 'id'),
     })
 
-    expect([child.status, edited.status]).toEqual([200, 200])
-    expect(attempts.map(({ status, body }) => [status, body['code'] ?? body['outcome']])).toEqual([
+    expect([
+      written.map(({ status }) => status),
+      [abandoned.status, abandoned.body['code']],
+    ]).toEqual([
+      [200, 200, 200],
       [403, 'insufficient_scope'],
-      [403, 'insufficient_scope'],
-      [200, 'not_found'],
-      [403, 'insufficient_scope'],
-      [200, 'not_found'],
-      [200, 'not_found'],
     ])
-    expect(docs.version).toBe(1)
   })
 
   it('holds on each use what the roles of its agent and of the person who issued it allow now, and ends with the membership of either', async () => {

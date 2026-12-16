@@ -4,7 +4,7 @@ import type { Principal } from '../auth/types.ts'
 function readsWholeSite(principal: Principal): boolean {
   const grant = principal.kind === 'token' ? principal.agent?.grant : undefined
   if (grant === undefined) return true
-  return grant.kind !== 'changeset_review' && grant.collections === null && grant.paths === null
+  return grant.kind !== 'changeset_review'
 }
 
 export function refusedWholeSite(principal: Principal, metadataUrl: string): Response | null {

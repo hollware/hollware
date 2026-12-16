@@ -25,8 +25,6 @@ function under(kind: GrantRecord['kind'], target?: GrantTarget): { principal: Pr
     issuedBy: 'usr_01M9PRVZEPNMS2XMNAQMBC5N64',
     intent: null,
     scopes: ['review:read'],
-    collections: null,
-    paths: null,
     expiresAt: '2030-01-01T00:00:00.000Z',
     budget: { operations: null, revisions: null, bytes: null },
     issuedAt: '2026-10-13T10:00:00.000Z',

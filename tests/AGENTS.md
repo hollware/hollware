@@ -48,7 +48,6 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/reserved-collections.test.ts`: the `/v1/` segments of routes are the reserved collection names.
 - `tests/conventions/error-statuses.test.ts`: each error code's status is in `ERROR_STATUSES` alone; 500 is `internal`'s.
 - `tests/conventions/scopes.test.ts`: pinned scopes per tool; broad scopes imply only their own fine ones.
-- `tests/conventions/bounded-grants.test.ts`: each operation and store method's bounded-grant rule; `validate` shows linked paths exist.
 - `tests/conventions/dispatch.test.ts`: a write's handler is reached only through `boundary.ts`.
 - `tests/conventions/admin-parity.test.ts`: the admin calls every MCP operation, or says why not.
 - `tests/conventions/voice.test.ts`: no word Hollware never says; no price in public copy.

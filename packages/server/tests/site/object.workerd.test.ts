@@ -36,8 +36,6 @@ const under = (grant: string, expiresAt: string): OperationStamp => ({
     issuedBy: 'usr_owner',
     intent: null,
     scopes: ['changesets:write'],
-    collections: null,
-    paths: null,
     expiresAt,
     budget: { operations: null, revisions: null, bytes: null },
     issuedAt: T,

@@ -16239,20 +16239,6 @@
                   "description": "With changeset_review: the ChangeSet it records evidence on.",
                   "type": "string"
                 },
-                "collections": {
-                  "anyOf": [
-                    {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "The collections it writes; null for any."
-                },
                 "createdAt": {
                   "type": "string"
                 },
@@ -16276,20 +16262,6 @@
                   "description": "delegation: a person issued it; event: the delivery of an event made it; changeset_review: a person issued it to record evidence on one ChangeSet.",
                   "enum": ["delegation", "event", "changeset_review"],
                   "type": "string"
-                },
-                "paths": {
-                  "anyOf": [
-                    {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "The path prefixes it writes, a whole segment at a time; null for any."
                 },
                 "revokedAt": {
                   "type": ["string", "null"]
@@ -16399,8 +16371,6 @@
                 "issuedBy",
                 "intent",
                 "scopes",
-                "collections",
-                "paths",
                 "expiresAt",
                 "revokedAt",
                 "state",
@@ -23370,20 +23340,6 @@
                 "description": "With changeset_review: the ChangeSet it records evidence on.",
                 "type": "string"
               },
-              "collections": {
-                "anyOf": [
-                  {
-                    "items": {
-                      "type": "string"
-                    },
-                    "type": "array"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "description": "The collections it writes; null for any."
-              },
               "createdAt": {
                 "type": "string"
               },
@@ -23407,20 +23363,6 @@
                 "description": "delegation: a person issued it; event: the delivery of an event made it; changeset_review: a person issued it to record evidence on one ChangeSet.",
                 "enum": ["delegation", "event", "changeset_review"],
                 "type": "string"
-              },
-              "paths": {
-                "anyOf": [
-                  {
-                    "items": {
-                      "type": "string"
-                    },
-                    "type": "array"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "description": "The path prefixes it writes, a whole segment at a time; null for any."
               },
               "revokedAt": {
                 "type": ["string", "null"]
@@ -23530,8 +23472,6 @@
               "issuedBy",
               "intent",
               "scopes",
-              "collections",
-              "paths",
               "expiresAt",
               "revokedAt",
               "state",

@@ -1096,10 +1096,9 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
     ),
   )
 
-  const delegation = (c: Context<GatewayEnv>, site: string): delegations.GrantsDeps => ({
+  const delegation = (c: Context<GatewayEnv>): delegations.GrantsDeps => ({
     db: c.env.DB,
     store: contentStore(c.env, { clock: options.clock }),
-    site: options.site(site),
     now: options.clock.now(),
   })
 
@@ -1107,8 +1106,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
     '/v1/admin/grants',
     admin(
       'grant.issue',
-      async (c, person, note) =>
-        delegations.issueGrant(delegation(c, person.site), person, await body(c), note),
+      async (c, person, note) => delegations.issueGrant(delegation(c), person, await body(c), note),
       { anyone: true },
     ),
   )
@@ -1119,7 +1117,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
       'grant.issue',
       async (c, person, note) =>
         delegations.issueReviewGrant(
-          delegation(c, person.site),
+          delegation(c),
           person,
           c.req.param('id') ?? '',
           await body(c),

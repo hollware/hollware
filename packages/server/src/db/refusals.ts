@@ -79,8 +79,8 @@ function overBudget(
 const GRANT_REFUSALS: Readonly<Record<string, HollwareError>> = {
   outside_grant: new HollwareError(
     'insufficient_scope',
-    'This change writes outside the collections, paths or ChangeSets of the grant it runs under.',
-    'Change only the entries the grant names, in ChangeSets its agent made, or ask its issuer for a grant that holds them.',
+    'The grant this change runs under changes only the ChangeSets its agent opened.',
+    'Make the change in a ChangeSet the agent opened with create_changeset.',
   ),
   grant_revoked: new HollwareError(
     'unauthorized',

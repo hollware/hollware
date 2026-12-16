@@ -24,8 +24,6 @@ const GRANT: GrantRecord = {
   issuedBy: 'usr_owner',
   intent: 'Translate the docs of the guides',
   scopes: ['entries:write', 'changesets:write'],
-  collections: ['guides'],
-  paths: ['docs'],
   expiresAt: LATER,
   budget: { operations: null, revisions: null, bytes: null },
   issuedAt: AT,
@@ -132,80 +130,15 @@ const REVISION = (id: string, entry: string, markdown: string) =>
   VALUES ('${id}', ?site, '${entry}', '${markdown}', '{}', '{}', '0.7.0', '1', 1, '{}', 'token', 'usr_agent', '${AT}', '${AT}')`
 
 describe('the grant a change runs under, checked by its site store as the change commits', () => {
-  it('lets a grant write only entries of its collections, in any of their versions, under its paths a whole segment at a time', async () => {
-    const seen = await inStore('grant-entries', async (storage) => {
-      const write = writer(storage, 'grant-entries')
-      return {
-        inside: await write(
-          `${ENTRY} ('ent_1', ?site, 'guides', 'en', 'n', 'docs/n', 'draft', 1, 'rev_1', '${AT}', '${AT}')`,
-        ),
-        root: await write(
-          `${ENTRY} ('ent_2', ?site, 'guides', 'en', 'docs', 'docs', 'draft', 1, 'rev_2', '${AT}', '${AT}')`,
-        ),
-        version: await write(
-          `${ENTRY} ('ent_3', ?site, 'guides@v2', 'es', 'n', 'docs/n', 'draft', 1, 'rev_3', '${AT}', '${AT}')`,
-        ),
-        prefix: await write(
-          `${ENTRY} ('ent_4', ?site, 'guides', 'en', 'n', 'docsx/n', 'draft', 1, 'rev_4', '${AT}', '${AT}')`,
-        ),
-        collection: await write(
-          `${ENTRY} ('ent_5', ?site, 'blog', 'en', 'n', 'docs/n', 'draft', 1, 'rev_5', '${AT}', '${AT}')`,
-        ),
-        person: await write(
-          `${ENTRY} ('ent_6', ?site, 'blog', 'en', 'p', 'p', 'draft', 1, 'rev_6', '${AT}', '${AT}')`,
-          null,
-        ),
-        unbounded: await write(
-          `${ENTRY} ('ent_7', ?site, 'blog', 'en', 'q', 'q', 'draft', 1, 'rev_7', '${AT}', '${AT}')`,
-          { ...GRANT, id: 'agt_01M9PRVZEPNMS2XMNAQMBC5N61', collections: null, paths: null },
-        ),
-      }
-    })
-
-    expect(seen).toEqual({
-      inside: 'ok',
-      root: 'ok',
-      version: 'ok',
-      prefix: 'hollware: outside_grant',
-      collection: 'hollware: outside_grant',
-      person: 'ok',
-      unbounded: 'ok',
-    })
-  })
-
-  it('checks both ends of a move, the entry a revision is of and the restore of an entry from the trash', async () => {
-    const seen = await inStore('grant-moves', async (storage) => {
-      const write = writer(storage, 'grant-moves')
-      return {
-        within: await write(
-          "UPDATE entries SET slug = 'a2', slug_path = 'docs/a2' WHERE id = 'ent_in'",
-        ),
-        out: await write("UPDATE entries SET slug_path = 'other/a' WHERE id = 'ent_in'"),
-        into: await write("UPDATE entries SET slug_path = 'docs/b' WHERE id = 'ent_next'"),
-        restore: await write("UPDATE entries SET deleted_at = NULL WHERE id = 'ent_blog'"),
-        revision: await write(REVISION('rev_a', 'ent_in', '# A again')),
-        theirs: await write(REVISION('rev_c', 'ent_blog', '# C again')),
-        slugs: storage.sql
-          .exec("SELECT slug_path FROM entries WHERE id IN ('ent_in', 'ent_next') ORDER BY id")
-          .toArray(),
-      }
-    })
-
-    expect(seen).toEqual({
-      within: 'ok',
-      out: 'hollware: outside_grant',
-      into: 'hollware: outside_grant',
-      restore: 'hollware: outside_grant',
-      revision: 'ok',
-      theirs: 'hollware: outside_grant',
-      slugs: [{ slug_path: 'docs/a2' }, { slug_path: 'docsx/b' }],
-    })
-  })
-
-  it("keeps a grant to the items of its agent's ChangeSets, at both ends of a move, and away from the ChangeSets of others", async () => {
+  it("keeps a grant to its agent's ChangeSets, and lets it write any entry of the site", async () => {
     const seen = await inStore('grant-items', async (storage) => {
       const write = writer(storage, 'grant-items')
       return {
+        entry: await write(
+          `${ENTRY} ('ent_1', ?site, 'blog', 'en', 'n', 'other/n', 'draft', 1, 'rev_1', '${AT}', '${AT}')`,
+        ),
+        move: await write("UPDATE entries SET slug_path = 'other/a' WHERE id = 'ent_in'"),
+        revision: await write(REVISION('rev_c', 'ent_blog', '# C again')),
         item: await write(
           `${ITEM} ('chi_1', ?site, 'chs_mine', 'ent_e', 1, NULL, NULL, '${AT}', '${AT}')`,
         ),
@@ -249,87 +182,28 @@ describe('the grant a change runs under, checked by its site store as the change
     })
 
     expect(seen).toEqual({
+      entry: 'ok',
+      move: 'ok',
+      revision: 'ok',
       item: 'ok',
       theirs: 'hollware: outside_grant',
-      movedOut: 'hollware: outside_grant',
-      notTheirs: 'hollware: outside_grant',
+      movedOut: 'ok',
+      notTheirs: 'ok',
       moveWithin: 'ok',
-      moveOut: 'hollware: outside_grant',
-      moveBack: 'hollware: outside_grant',
+      moveOut: 'ok',
+      moveBack: 'ok',
       editTheirs: 'hollware: outside_grant',
       dropTheirs: 'hollware: outside_grant',
       dropMine: 'ok',
       abandonTheirs: 'hollware: outside_grant',
       deleteTheirs: 'hollware: outside_grant',
-      abandonMine: 'hollware: outside_grant',
-      review: 'hollware: outside_grant',
+      abandonMine: 'ok',
+      review: 'ok',
       reviewOwn: 'ok',
     })
   })
 
-  it('lets the same agent under two disjoint grants abandon or delete only the ChangeSets that hold nothing outside the grant, and keep writing in its own', async () => {
-    const BLOG: GrantRecord = {
-      ...GRANT,
-      id: 'agt_01M9PRVZEPNMS2XMNAQMBC5N61',
-      collections: ['blog'],
-      paths: null,
-    }
-    const seen = await inStore('grant-abandon', async (storage) => {
-      const write = writer(storage, 'grant-abandon')
-      const abandon = (changeset: string, grant: GrantRecord) =>
-        write(
-          `UPDATE changesets SET status = 'abandoned', abandoned_at = '${AT}' WHERE id = '${changeset}'`,
-          grant,
-        )
-      const seeded = await write(
-        `INSERT INTO changesets (id, site_id, title, status, actor_kind, actor_user_id, created_at, updated_at) VALUES
-          ('chs_guides', ?site, 'Guides', 'open', 'token', 'usr_agent', '${AT}', '${AT}'),
-          ('chs_kept', ?site, 'Kept', 'open', 'token', 'usr_agent', '${AT}', '${AT}')`,
-        null,
-      )
-      const items = await write(
-        `${ITEM} ('chi_guides', ?site, 'chs_guides', 'ent_e', 1, NULL, NULL, '${AT}', '${AT}'),
-          ('chi_kept', ?site, 'chs_kept', 'ent_f', 1, NULL, NULL, '${AT}', '${AT}')`,
-        null,
-      )
-      return {
-        seeded: [seeded, items],
-        renameByBlog: await write(
-          "UPDATE changesets SET title = 'Taken' WHERE id = 'chs_guides'",
-          BLOG,
-        ),
-        abandonByBlog: await abandon('chs_guides', BLOG),
-        deleteByBlog: await write("DELETE FROM changesets WHERE id = 'chs_kept'", BLOG),
-        nextByBlog: await write(
-          "UPDATE changesets SET generation = generation + 1 WHERE id = 'chs_kept'",
-          BLOG,
-        ),
-        abandonByGuides: await abandon('chs_guides', GRANT),
-        changesets: storage.sql
-          .exec(
-            'SELECT id, title, status FROM changesets WHERE id IN (?1, ?2) ORDER BY id',
-            'chs_guides',
-            'chs_kept',
-          )
-          .toArray(),
-      }
-    })
-
-    expect(seen).toEqual({
-      seeded: ['ok', 'ok'],
-      renameByBlog: 'hollware: outside_grant',
-      abandonByBlog: 'hollware: outside_grant',
-      deleteByBlog: 'hollware: outside_grant',
-      nextByBlog: 'ok',
-      abandonByGuides: 'ok',
-      changesets: [
-        { id: 'chs_guides', title: 'Guides', status: 'abandoned' },
-        { id: 'chs_kept', title: 'Kept', status: 'open' },
-      ],
-    })
-  })
-
-  it("lets a grant ask for the review only of its agent's own ChangeSets that hold nothing outside it, and end no one else's review", async () => {
+  it("lets a grant ask for the review only of its agent's own ChangeSets, and end no one else's review", async () => {
     const REVIEW = (id: string, changeset: string) =>
       `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, created_at, updated_at)
         VALUES ('${id}', ?site, '${changeset}', 0, 'h', 'pending', 'usr_agent', '${AT}', '${AT}')`
@@ -380,12 +254,15 @@ describe('the grant a change runs under, checked by its site store as the change
       seeded: ['ok', 'ok', 'ok', 'ok'],
       own: 'ok',
       theirs: 'hollware: outside_grant',
-      outside: 'hollware: outside_grant',
-      collection: 'hollware: outside_grant',
-      definition: 'hollware: outside_grant',
+      outside: 'ok',
+      collection: 'ok',
+      definition: 'ok',
       supersedeTheirs: 'hollware: outside_grant',
       supersedeOwn: 'ok',
       reviews: [
+        { id: 'rvw_3', status: 'pending' },
+        { id: 'rvw_4', status: 'pending' },
+        { id: 'rvw_5', status: 'pending' },
         { id: 'rvw_own', status: 'cancelled' },
         { id: 'rvw_theirs', status: 'pending' },
       ],
@@ -436,133 +313,18 @@ describe('the grant a change runs under, checked by its site store as the change
     expect(seen).toEqual({ seeded: 'ok', person: 'hollware: outside_grant' })
   })
 
-  it('counts as outside the grant an entry the ChangeSet took at a path the grant does not cover', async () => {
-    const seen = await inStore(
-      'grant-base-place',
-      async (storage) => {
-        const write = writer(storage, 'grant-base-place')
-        const seeded = await write(
-          `INSERT INTO changeset_items (id, site_id, changeset_id, entry_id, version, slug, slug_path, base_slug_path, created_at, updated_at)
-          VALUES ('chi_based', ?site, 'chs_clean', 'ent_e', 1, NULL, NULL, 'other/e', '${AT}', '${AT}')`,
-          null,
-        )
-        return {
-          seeded,
-          review: await write(
-            `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, created_at, updated_at)
-            VALUES ('rvw_based', ?site, 'chs_clean', 0, 'h', 'pending', 'usr_agent', '${AT}', '${AT}')`,
-          ),
-          abandon: await write("UPDATE changesets SET status = 'abandoned' WHERE id = 'chs_clean'"),
-        }
-      },
-      CLEAN,
-    )
-
-    expect(seen).toEqual({
-      seeded: 'ok',
-      review: 'hollware: outside_grant',
-      abandon: 'hollware: outside_grant',
-    })
-  })
-
-  it('lets a grant end its own pending review of a ChangeSet only while the ChangeSet holds nothing outside it', async () => {
-    const seen = await inStore(
-      'grant-own-review-outside',
-      async (storage) => {
-        const write = writer(storage, 'grant-own-review-outside')
-        const seeded = await write(
-          `INSERT INTO changeset_reviews (id, site_id, changeset_id, generation, hash, status, requested_by, created_at, updated_at)
-          VALUES ('rvw_own', ?site, 'chs_clean', 0, 'h', 'pending', 'usr_agent', '${AT}', '${AT}')`,
-          null,
-        )
-        const clean = await write("UPDATE changeset_reviews SET note = 'kept' WHERE id = 'rvw_own'")
-        const taken = await write(
-          `INSERT INTO changeset_items (id, site_id, changeset_id, entry_id, version, slug, slug_path, base_slug_path, created_at, updated_at)
-          VALUES ('chi_based', ?site, 'chs_clean', 'ent_e', 1, NULL, NULL, 'other/e', '${AT}', '${AT}')`,
-          null,
-        )
-        return {
-          seeded,
-          clean,
-          taken,
-          cancel: await write(
-            "UPDATE changeset_reviews SET status = 'cancelled' WHERE id = 'rvw_own'",
-          ),
-        }
-      },
-      CLEAN,
-    )
-
-    expect(seen).toEqual({
-      seeded: 'ok',
-      clean: 'ok',
-      taken: 'ok',
-      cancel: 'hollware: outside_grant',
-    })
-  })
-
-  it("ends no review of a person's group that holds an entry outside the grant, and ends one that holds only its entries", async () => {
-    const seen = await inStore('grant-group-review', async (storage) => {
-      const write = writer(storage, 'grant-group-review')
-      const seeded = await write(
-        `INSERT INTO reviews (id, site_id, entry_id, revision_id, status, acknowledged, requested_by, created_at, updated_at) VALUES
-          ('rvw_group', ?site, 'ent_in', 'rev_in', 'pending', '[]', 'usr_owner', '${AT}', '${AT}'),
-          ('rvw_alone', ?site, 'ent_e', 'rev_in', 'pending', '[]', 'usr_owner', '${AT}', '${AT}')`,
-        null,
-      )
-      const items = await write(
-        `INSERT INTO review_items (id, site_id, review_id, entry_id, revision_id, action, active, created_at, updated_at) VALUES
-          ('rvi_1', ?site, 'rvw_group', 'ent_in', 'rev_in', 'publish', 1, '${AT}', '${AT}'),
-          ('rvi_2', ?site, 'rvw_group', 'ent_blog', 'rev_blog', 'publish', 1, '${AT}', '${AT}'),
-          ('rvi_3', ?site, 'rvw_alone', 'ent_e', 'rev_in', 'publish', 1, '${AT}', '${AT}')`,
-        null,
-      )
-      return {
-        seeded,
-        items,
-        group: await write("UPDATE reviews SET status = 'cancelled' WHERE id = 'rvw_group'"),
-        altered: await write("UPDATE reviews SET acknowledged = '[\"x\"]' WHERE id = 'rvw_group'"),
-        member: await write("UPDATE review_items SET active = 0 WHERE id = 'rvi_1'"),
-        alone: await write("UPDATE reviews SET status = 'cancelled' WHERE id = 'rvw_alone'"),
-        statuses: storage.sql
-          .exec("SELECT id, status FROM reviews WHERE id IN ('rvw_group', 'rvw_alone') ORDER BY id")
-          .toArray(),
-      }
-    })
-
-    expect(seen).toEqual({
-      seeded: 'ok',
-      items: 'ok',
-      group: 'hollware: outside_grant',
-      altered: 'hollware: outside_grant',
-      member: 'hollware: outside_grant',
-      alone: 'ok',
-      statuses: [
-        { id: 'rvw_alone', status: 'cancelled' },
-        { id: 'rvw_group', status: 'pending' },
-      ],
-    })
-  })
-
-  it("lets an event grant bound to nothing change a person's ChangeSet as in 2.1, and no other grant", async () => {
+  it("lets an event grant change a person's ChangeSet as in 2.1, and no other grant", async () => {
     const seen = await inStore('grant-free-event', async (storage) => {
       const write = writer(storage, 'grant-free-event')
       const event: GrantRecord = {
         ...GRANT,
         id: 'agt_01M9PRVZEPNMS2XMNAQMBC5N62',
         kind: 'event',
-        collections: null,
-        paths: null,
       }
       const item = (id: string) =>
         `${ITEM} ('${id}', ?site, 'chs_empty', 'ent_e', 1, NULL, NULL, '${AT}', '${AT}')`
       return {
         free: await write(item('chi_free'), event),
-        bounded: await write(item('chi_bounded'), {
-          ...event,
-          id: 'agt_01M9PRVZEPNMS2XMNAQMBC5N63',
-          collections: ['guides'],
-        }),
         delegated: await write(item('chi_delegated'), {
           ...event,
           id: 'agt_01M9PRVZEPNMS2XMNAQMBC5N64',
@@ -577,7 +339,6 @@ describe('the grant a change runs under, checked by its site store as the change
 
     expect(seen).toEqual({
       free: 'ok',
-      bounded: 'hollware: outside_grant',
       delegated: 'hollware: outside_grant',
       retitle: 'ok',
     })

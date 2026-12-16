@@ -3,8 +3,6 @@ import type * as z from 'zod'
 import type { AuditLine, AuditLog, AuditSite } from './audit/log.ts'
 import { operationLine } from './audit/operations.ts'
 import type { Principal } from './auth/types.ts'
-import { boundOf, outsideBound, policyOf, projected, type Bound } from './bounds.ts'
-import { confine } from './confined.ts'
 import { within } from './mcp/timeout.ts'
 import { candidateOf, changesetOf, inCandidate } from './ops/candidate.ts'
 import { generationOf } from './ops/changesets.ts'
@@ -85,17 +83,6 @@ async function written(
   if (line !== null) await audit?.write(site, line)
 }
 
-function confinedBy(bound: Bound, context: OperationContext) {
-  const store = confine(context.store, bound)
-  return (given: OperationContext): OperationContext => ({
-    ...given,
-    store: given.receipt === undefined ? store : store.within(given.receipt),
-    semantic: null,
-    analytics: null,
-    previews: null,
-  })
-}
-
 async function scopedTo(
   context: OperationContext,
   name: string,
@@ -116,25 +103,6 @@ async function scopedTo(
   }
   if (generation.definition.changes.length === 0) return pinned
   return { ...pinned, site: candidateOf(context.site.key, named, generation.definition) }
-}
-
-async function confinedAnswer(
-  crossing: Crossing,
-  spec: Operation,
-  input: unknown,
-  context: OperationContext,
-  bound: Bound,
-): Promise<unknown> {
-  const confining = confinedBy(bound, context)
-  const scoped = await scopedTo(confining(context), spec.name, input)
-  const output = await invoke(
-    crossing.handlers,
-    spec,
-    input,
-    { ...context, site: scoped.site },
-    confining,
-  )
-  return projected(bound, spec.name, output)
 }
 
 export async function cross<Spec extends Operation>(
@@ -180,11 +148,6 @@ export async function cross<Spec extends Operation>(
       'Send the input of the operation as its input schema describes it.',
     )
   }
-  const bound = boundOf(context.principal)
-  if (bound !== null && policyOf(spec.name) === 'deny') {
-    await written(audit, site, refusalLine(spec, site.key))
-    throw outsideBound(bound)
-  }
   const run = crossing.declared?.()
   const operating = run === undefined ? context : { ...context, run }
   let answered = false
@@ -195,16 +158,8 @@ export async function cross<Spec extends Operation>(
   }
   const work = (async () => {
     try {
-      const answer =
-        bound === null
-          ? await invoke(
-              crossing.handlers,
-              spec,
-              parsed.data,
-              await scopedTo(operating, spec.name, parsed.data),
-            )
-          : await confinedAnswer(crossing, spec, parsed.data, operating, bound)
-      const output = checked(spec, answer)
+      const scoped = await scopedTo(operating, spec.name, parsed.data)
+      const output = checked(spec, await invoke(crossing.handlers, spec, parsed.data, scoped))
       await settle({ output })
       return output
     } catch (error) {

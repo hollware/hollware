@@ -22,8 +22,6 @@ export const grants = sqliteTable(
     issuedBy: text('issued_by'),
     intent: text('intent'),
     scopes: text('scopes').notNull(),
-    collections: text('collections'),
-    paths: text('paths'),
     expiresAt: text('expires_at').notNull(),
     maxOperations: integer('max_operations'),
     maxRevisions: integer('max_revisions'),
@@ -47,10 +45,7 @@ export const grants = sqliteTable(
       'grants_kind',
       sql`${t.kind} IN ('event', 'delegation', 'changeset_review') AND (${t.kind} = 'changeset_review') = (${t.changesetId} IS NOT NULL AND ${t.reviewId} IS NOT NULL AND ${t.generation} IS NOT NULL AND ${t.changesetHash} IS NOT NULL)`,
     ),
-    check(
-      'grants_json',
-      sql`json_valid(${t.scopes}) AND (${t.collections} IS NULL OR json_valid(${t.collections})) AND (${t.paths} IS NULL OR json_valid(${t.paths}))`,
-    ),
+    check('grants_json', sql`json_valid(${t.scopes})`),
     check(
       'grants_used',
       sql`${t.usedOperations} >= 0 AND ${t.usedRevisions} >= 0 AND ${t.usedBytes} >= 0`,

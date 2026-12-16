@@ -515,8 +515,6 @@ describe('evidence under a grant', () => {
       issuedBy: set.world.tenant.userId,
       intent: 'Review the ChangeSet',
       scopes: [...CHANGESET_REVIEW_SCOPES],
-      collections: null,
-      paths: null,
       expiresAt: '2030-01-01T00:00:00.000Z',
       budget: { operations: null, revisions: null, bytes: null },
       issuedAt: START,
