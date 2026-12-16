@@ -1,4 +1,5 @@
 ---
+'@hollware/core': patch
 '@hollware/server': patch
 ---
 
