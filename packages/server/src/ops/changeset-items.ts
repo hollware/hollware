@@ -1,6 +1,6 @@
 import { unifiedDiff } from '@hollware/core'
 import type { ChangesetEntryView } from '../ports.ts'
-import { entrySummary, refusalVerdict, verdictView } from './answers.ts'
+import { entrySummary, refusalVerdict, type VerdictOutput, verdictView } from './answers.ts'
 import { judge, processFor } from './draft.ts'
 import type { OperationContext } from './types.ts'
 
@@ -40,6 +40,22 @@ async function verdictOf(
   return verdictView(verdict)
 }
 
+function layoutsHeld(verdict: VerdictOutput | null): VerdictOutput | null {
+  if (verdict === null) return null
+  const held = verdict.errors.filter((one) => one.contract === 'layout-exists')
+  if (held.length === 0) return verdict
+  const errors = verdict.errors.filter((one) => one.contract !== 'layout-exists')
+  return {
+    ...verdict,
+    ok: errors.length === 0,
+    errors,
+    warnings: [
+      ...verdict.warnings,
+      ...held.map((one) => ({ ...one, severity: 'warning' as const })),
+    ],
+  }
+}
+
 function checksOf(
   verdict: { readonly errors: readonly unknown[]; readonly warnings: readonly unknown[] } | null,
 ) {
@@ -72,10 +88,11 @@ export async function itemsAnswer(
       const published = revision === undefined ? null : (markdown.get(revision) ?? null)
       const proposed = item.revised ? item.revision.markdown : null
       const live = proposed ?? published ?? item.revision.markdown
-      const verdict =
+      const judged =
         item.unpublish || !(item.revised || published !== null)
           ? null
           : await verdictOf(context, changeset, item, live)
+      const verdict = item.born || item.revised ? judged : layoutsHeld(judged)
       return {
         entry: entrySummary(item),
         revision: item.revision.id,

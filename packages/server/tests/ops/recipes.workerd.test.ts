@@ -867,6 +867,47 @@ describe('an entry the live site already holds broken', () => {
     ]).toEqual(['pending_review', [warning], 'approved', 'activated', [warning]])
   })
 
+  it('lets a ChangeSet that only moves it be reviewed, naming its layout as a warning', async () => {
+    const { w, home } = await brokenHome()
+    const changeset = await w.opened()
+    const moved = await w.call('move_entry', { id: home, version: 2, slug: 'start', changeset })
+
+    const asked = await w.call('request_review', { changeset })
+    const read = await w.call('get_changeset', { id: changeset, item: home })
+
+    expect([
+      moved.outcome,
+      asked.outcome,
+      read.items?.[0]?.verdict?.errors,
+      read.items?.[0]?.verdict?.warnings.map((one) => [one.contract, one.severity, one.params]),
+    ]).toEqual([
+      'moved',
+      'pending_review',
+      [],
+      [['layout-exists', 'warning', { recipe: 'landing', field: 'cover' }]],
+    ])
+  })
+
+  it('blocks a ChangeSet that moves it and edits it with the same layout', async () => {
+    const { w, home } = await brokenHome()
+    const changeset = await w.opened()
+    const moved = await w.call('move_entry', { id: home, version: 2, slug: 'start', changeset })
+    await w.call('update_draft', {
+      id: home,
+      version: moved.entry?.version ?? 0,
+      changeset,
+      markdown: w.page('start', 'landing', '/later/'),
+    })
+
+    const asked = await w.call('request_review', { changeset })
+
+    expect([
+      asked.outcome,
+      asked.failedEntry,
+      asked.verdict?.errors.map((one) => one.params),
+    ]).toEqual(['blocked', home, [{ recipe: 'landing', field: 'cover' }]])
+  })
+
   it('blocks a ChangeSet that adds a break of its own to it', async () => {
     const { w, home } = await brokenHome()
     const changeset = await w.opened()
