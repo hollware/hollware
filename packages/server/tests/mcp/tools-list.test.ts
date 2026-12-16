@@ -574,6 +574,7 @@ describe('tools/list', () => {
     expect(discover.result.capabilities).toEqual({
       tools: { listChanged: false },
       prompts: { listChanged: false },
+      extensions: { 'io.modelcontextprotocol/tasks': {} },
     })
     expect(initialize.result.capabilities).toEqual({
       tools: { listChanged: false },

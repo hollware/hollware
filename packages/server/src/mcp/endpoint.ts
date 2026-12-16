@@ -24,6 +24,7 @@ import type { McpCall, McpEndpoint, McpEndpointOptions, McpLogEntry } from './ty
 import { REFRESH_CONTENT, refreshContentText } from './prompts.ts'
 import { declaredRun, RUN_META } from '../ops/declared-run.ts'
 import { lazily } from '../lazily.ts'
+import { serveTasks, TASKS_EXTENSION } from './tasks.ts'
 
 const TOOLS_LIST_CACHE_HINT = { ttlMs: 300_000, cacheScope: 'public' } as const
 const OWN_TOOLS_LIST_CACHE_HINT = { ttlMs: 300_000, cacheScope: 'private' } as const
@@ -65,6 +66,7 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
     }
   }
   const tools = createToolTable()
+  const specs = tools.map((tool) => tool.spec)
   const calls = new WeakMap<AuthInfo, McpCall>()
 
   const emit = (entry: McpLogEntry) => logIgnoringLoggerFailure(options.log, entry)
@@ -169,8 +171,13 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
   const buildServer = (request: McpRequestContext): McpServer => {
     const call = callOf(request)
     const personal = call.principal.kind === 'token'
+    const modern = request.era === 'modern'
     const server = new McpServer(options.serverInfo, {
-      capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
+      capabilities: {
+        tools: { listChanged: false },
+        prompts: { listChanged: false },
+        ...(modern ? { extensions: { [TASKS_EXTENSION]: {} } } : {}),
+      },
       instructions: INSTRUCTIONS,
       cacheHints: { 'tools/list': personal ? OWN_TOOLS_LIST_CACHE_HINT : TOOLS_LIST_CACHE_HINT },
     })
@@ -202,6 +209,13 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
         },
         (input, mcp) => runTool(tool.spec, input, mcp, call, request.era),
       )
+    }
+    if (modern) {
+      serveTasks(server, call, {
+        specs,
+        run: (spec, input, mcp) => runTool(spec, input, mcp, call, request.era),
+        complete: (spec, output) => answerResult(spec, answerOf(spec, output)),
+      })
     }
     if (personal) {
       const listed = toolsFor(tools, call.principal.scopes)
