@@ -1,4 +1,4 @@
-import { eq, inArray, notInArray, sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 
 import type { LayoutNamesQuery, LayoutNameRow, View } from '../ports.ts'
 import type { Db } from './d1.ts'
@@ -16,10 +16,12 @@ export async function layoutNames(
   const named = sql<string>`json_extract(${revisions.frontmatter}, ${field})`
   const rows = await summaryQuery(db, view, [
     eq(entries.siteId, site),
-    inArray(entries.collection, [...query.collections]),
+    sql`${entries.collection} in (select value from json_each(${JSON.stringify(query.collections)}))`,
     sql`json_type(${revisions.frontmatter}, ${field}) = 'text'`,
     sql`${named} <> ''`,
-    'named' in query ? eq(named, query.named) : notInArray(named, [...query.except, '']),
+    'named' in query
+      ? eq(named, query.named)
+      : sql`${named} not in (select value from json_each(${JSON.stringify(query.except)}))`,
   ]).limit(query.limit)
   return rows.map((row) => ({
     id: row.entry.id,
