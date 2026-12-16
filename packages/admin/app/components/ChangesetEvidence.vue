@@ -10,6 +10,7 @@ import {
   evidenceForm,
   evidenceRequest,
   readAgain,
+  refusedForm,
   splitEvidence,
   type EvidenceForm,
 } from '../lib/evidence.ts'
@@ -78,7 +79,7 @@ async function record() {
         description: text.outcome[answer.outcome],
         color: 'warning',
       })
-      form.value = readAgain({ ...form.value, refused: true }, props.snapshot, props.items)
+      form.value = refusedForm(form.value, answer.snapshot, props.snapshot, props.items)
     }
   } catch (error) {
     report(error, text.notRecorded)
@@ -228,7 +229,7 @@ async function copyToken() {
           type="submit"
           :label="m.changesets.evidence.save"
           :loading="busy"
-          :disabled="form.refused"
+          :disabled="form.refused || !open"
         />
       </div>
     </form>

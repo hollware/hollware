@@ -60,6 +60,16 @@ export function readAgain(
     : form
 }
 
+export function refusedForm(
+  form: EvidenceForm,
+  answered: string | undefined,
+  snapshot: string,
+  items: readonly HeldItem[],
+): EvidenceForm {
+  const refused = { ...form, refused: true }
+  return answered === snapshot ? readAgain(refused, snapshot, items) : refused
+}
+
 export function evidenceRequest(form: EvidenceForm, changeset: string, key: string) {
   const note = form.note.trim()
   return {
