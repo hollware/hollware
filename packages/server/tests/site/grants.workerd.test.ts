@@ -255,9 +255,71 @@ describe('the grant a change runs under, checked by its site store as the change
       dropMine: 'ok',
       abandonTheirs: 'hollware: outside_grant',
       deleteTheirs: 'hollware: outside_grant',
-      abandonMine: 'ok',
+      abandonMine: 'hollware: outside_grant',
       review: 'hollware: outside_grant',
       reviewOwn: 'ok',
+    })
+  })
+
+  it('lets the same agent under two disjoint grants abandon or delete only the ChangeSets that hold nothing outside the grant, and keep writing in its own', async () => {
+    const BLOG: GrantRecord = {
+      ...GRANT,
+      id: 'agt_01M9PRVZEPNMS2XMNAQMBC5N61',
+      collections: ['blog'],
+      paths: null,
+    }
+    const seen = await inStore('grant-abandon', async (storage) => {
+      const write = writer(storage, 'grant-abandon')
+      const abandon = (changeset: string, grant: GrantRecord) =>
+        write(
+          `UPDATE changesets SET status = 'abandoned', abandoned_at = '${AT}' WHERE id = '${changeset}'`,
+          grant,
+        )
+      const seeded = await write(
+        `INSERT INTO changesets (id, site_id, title, status, actor_kind, actor_user_id, created_at, updated_at) VALUES
+          ('chs_guides', ?site, 'Guides', 'open', 'token', 'usr_agent', '${AT}', '${AT}'),
+          ('chs_kept', ?site, 'Kept', 'open', 'token', 'usr_agent', '${AT}', '${AT}')`,
+        null,
+      )
+      const items = await write(
+        `${ITEM} ('chi_guides', ?site, 'chs_guides', 'ent_e', 1, NULL, NULL, '${AT}', '${AT}'),
+          ('chi_kept', ?site, 'chs_kept', 'ent_f', 1, NULL, NULL, '${AT}', '${AT}')`,
+        null,
+      )
+      return {
+        seeded: [seeded, items],
+        renameByBlog: await write(
+          "UPDATE changesets SET title = 'Taken' WHERE id = 'chs_guides'",
+          BLOG,
+        ),
+        abandonByBlog: await abandon('chs_guides', BLOG),
+        deleteByBlog: await write("DELETE FROM changesets WHERE id = 'chs_kept'", BLOG),
+        nextByBlog: await write(
+          "UPDATE changesets SET generation = generation + 1 WHERE id = 'chs_kept'",
+          BLOG,
+        ),
+        abandonByGuides: await abandon('chs_guides', GRANT),
+        changesets: storage.sql
+          .exec(
+            'SELECT id, title, status FROM changesets WHERE id IN (?1, ?2) ORDER BY id',
+            'chs_guides',
+            'chs_kept',
+          )
+          .toArray(),
+      }
+    })
+
+    expect(seen).toEqual({
+      seeded: ['ok', 'ok'],
+      renameByBlog: 'hollware: outside_grant',
+      abandonByBlog: 'hollware: outside_grant',
+      deleteByBlog: 'hollware: outside_grant',
+      nextByBlog: 'ok',
+      abandonByGuides: 'ok',
+      changesets: [
+        { id: 'chs_guides', title: 'Guides', status: 'abandoned' },
+        { id: 'chs_kept', title: 'Kept', status: 'open' },
+      ],
     })
   })
 

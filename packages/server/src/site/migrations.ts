@@ -188,6 +188,21 @@ const REVIEW_GRANT_TRIGGERS = [
   ),
 ]
 
+const WHOLE_CHANGESET = [
+  'id',
+  'site_id',
+  'title',
+  'status',
+  'actor_kind',
+  'actor_user_id',
+  'actor_token_id',
+  'actor_meta',
+  'abandoned_at',
+  'activated_at',
+  'release_id',
+  'created_at',
+]
+
 const UNCONTRIBUTED =
   ' AND EXISTS (SELECT 1 FROM `__uncontributed` AS `u` WHERE `u`.`site_id` = `k`.`site_id` AND `u`.`id` = `k`.`changeset_id`)'
 
@@ -694,5 +709,17 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'DROP TRIGGER IF EXISTS `grant_changeset_reviews_insert`',
     'DROP TRIGGER IF EXISTS `grant_changeset_reviews_update`',
     ...REVIEW_GRANT_TRIGGERS,
+    'DROP TRIGGER `grant_changesets_update`',
+    'DROP TRIGGER `grant_changesets_delete`',
+    OUTSIDE_GRANT(
+      'grant_changesets_update',
+      'BEFORE UPDATE ON `changesets`',
+      `${UNDER_GRANT('NEW')} AND (OLD.\`actor_user_id\` IS NOT \`o\`.\`actor_user_id\` OR (NOT (${KEPT(WHOLE_CHANGESET)}) AND ${CHANGESET_OUTSIDE('OLD.`id`')}))`,
+    ),
+    OUTSIDE_GRANT(
+      'grant_changesets_delete',
+      'BEFORE DELETE ON `changesets`',
+      `${UNDER_GRANT('OLD')} AND (OLD.\`actor_user_id\` IS NOT \`o\`.\`actor_user_id\` OR ${CHANGESET_OUTSIDE('OLD.`id`')})`,
+    ),
   ],
 ]
