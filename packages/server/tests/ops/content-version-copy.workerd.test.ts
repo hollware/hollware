@@ -866,6 +866,76 @@ describe('the job of a copy', () => {
     })
   })
 
+  const mirrorFails = async (world: World) =>
+    env.DB.prepare(
+      `CREATE TRIGGER mirror_breaks_${world.key.replaceAll('-', '_')} BEFORE UPDATE ON sites
+        WHEN NEW.id = '${world.key}' BEGIN SELECT RAISE(ABORT, 'D1 is down'); END`,
+    ).run()
+
+  const stepsAtEnd = async (world: World) => {
+    const seen: unknown[] = []
+    let at = NOW
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      await world.step(at)
+      const [job] = await world.rows('SELECT attempts, next_run_at AS next, state FROM jobs')
+      seen.push(job)
+      if (typeof job?.['next'] === 'string') at = new Date(job['next'])
+    }
+    return { seen, more: await world.step(at) }
+  }
+
+  it('ends failed at the fifth throw of its last step, keeping the version it readied, and says why reads miss it', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    for (let steps = 0; steps < 10; steps += 1) {
+      const [job] = await world.rows('SELECT cursor FROM jobs')
+      if (job?.['cursor'] === 'ready') break
+      await world.step()
+    }
+    await mirrorFails(world)
+
+    const { seen, more } = await stepsAtEnd(world)
+
+    expect(seen).toEqual([
+      { attempts: 1, next: '2026-12-14T12:00:05.000Z', state: 'running' },
+      { attempts: 2, next: '2026-12-14T12:00:15.000Z', state: 'running' },
+      { attempts: 3, next: '2026-12-14T12:00:35.000Z', state: 'running' },
+      { attempts: 4, next: '2026-12-14T12:01:15.000Z', state: 'running' },
+      { attempts: 5, next: '2026-12-14T12:02:35.000Z', state: 'failed' },
+    ])
+    expect(more).toBe(false)
+    expect(await operationOf(world, String(answer.receipt?.id))).toMatchObject({
+      state: 'failed',
+      outcome: 'unavailable',
+      answer: { code: 'unavailable' },
+      progress: { job: 'failed', retries: 5 },
+    })
+    expect(await versionState(world)).toBe('ready')
+  })
+
+  it('ends cancelled at the fifth throw of its last step once cancelled', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    const id = String(answer.receipt?.id)
+    await world.step()
+    await handlers.cancel_operation({ id }, world.context())
+    await world.step()
+    await mirrorFails(world)
+
+    const { seen, more } = await stepsAtEnd(world)
+
+    expect(seen.at(-1)).toMatchObject({ attempts: 5, state: 'cancelled' })
+    expect(more).toBe(false)
+    expect(await operationOf(world, id)).toMatchObject({
+      state: 'failed',
+      outcome: 'conflict',
+      progress: { job: 'cancelled' },
+    })
+    expect(await versionState(world)).toBe('deleted')
+  })
+
   it('is cancelled only by who ran it, with the scopes it ran with, or by an owner of the site', async () => {
     const world = await setUp()
     await library(world)

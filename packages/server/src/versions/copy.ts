@@ -424,6 +424,33 @@ const ENDED = {
   },
 } as const
 
+const UNMIRRORED = {
+  state: 'failed',
+  failure: 'The version is ready, but the directory of sites took it at no attempt.',
+  receipt: `state = 'failed', outcome = 'unavailable', result = json_object('code', 'unavailable',
+    'message', 'The version is ready, but the directory of sites took it at no attempt: reads do not serve it yet.',
+    'fix', 'Save a change to the structure of the site, such as update_content_version on the version: it carries the version to reads.')`,
+} as const
+
+type Ending = (typeof ENDED)[keyof typeof ENDED] | typeof UNMIRRORED
+
+function finish(sql: SqlStorage, job: Job, at: string, end: Ending): void {
+  sql.exec(
+    'UPDATE jobs SET state = ?2, failure = ?3, updated_at = ?4 WHERE id = ?1',
+    job.id,
+    end.state,
+    end.failure,
+    at,
+  )
+  sql.exec(
+    `UPDATE operations SET ${end.receipt}, updated_at = ?3
+      WHERE id = ?1 AND site_id = ?2 AND state = 'running'`,
+    job.operation,
+    job.site,
+    at,
+  )
+}
+
 async function close(storage: DurableObjectStorage, d1: D1Like, job: Job, at: string) {
   const end = ENDED[job.cursor as keyof typeof ENDED]
   const [row] = storage.sql
@@ -442,22 +469,7 @@ async function close(storage: DurableObjectStorage, d1: D1Like, job: Job, at: st
       ? null
       : { userId: row.user, meta: row.meta === null ? null : JSON.parse(row.meta) }
   await mirror(d1, sqlStorageD1(storage), job.site, actor, at, row?.before ?? null, 'definition')
-  storage.transactionSync(() => {
-    storage.sql.exec(
-      'UPDATE jobs SET state = ?2, failure = ?3, updated_at = ?4 WHERE id = ?1',
-      job.id,
-      end.state,
-      end.failure,
-      at,
-    )
-    storage.sql.exec(
-      `UPDATE operations SET ${end.receipt}, updated_at = ?3
-        WHERE id = ?1 AND site_id = ?2 AND state = 'running'`,
-      job.operation,
-      job.site,
-      at,
-    )
-  })
+  storage.transactionSync(() => finish(storage.sql, job, at, end))
 }
 
 export async function copyStep(
@@ -481,8 +493,11 @@ export async function copyStep(
 
 export function failCopy(sql: SqlStorage, id: string, now: Date): void {
   const job = jobNamed(sql, id)
-  if (job === null || (job.phase === 'finish' && job.cursor !== null && ENDS.has(job.cursor))) {
+  if (job === null) return
+  const at = now.toISOString()
+  if (job.phase === 'finish' && job.cursor !== null && ENDS.has(job.cursor)) {
+    finish(sql, job, at, job.cursor === READY ? UNMIRRORED : ENDED[job.cursor as End])
     return
   }
-  abandon(sql, job, now.toISOString(), 'failed')
+  abandon(sql, job, at, 'failed')
 }
