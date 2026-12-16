@@ -201,13 +201,17 @@ export const recordEvidence: OperationHandler<'record_evidence'> = async (input,
     toolVersion: input.toolVersion ?? null,
     producerKind: await producerKind(context),
   })
-  const after = await generationOf(context, input.changeset)
-  const current = after === null ? snapshot : await snapshotOf(after)
-  if (stored === null) return { outcome: 'stale', snapshot: snapshotText(current) }
+  if (stored === null) {
+    const moved = await generationOf(context, input.changeset)
+    return {
+      outcome: 'stale',
+      ...(moved === null ? {} : { snapshot: snapshotText(await snapshotOf(moved)) }),
+    }
+  }
   const contributors = await context.store.changesetContributors(site, input.changeset)
   return {
     outcome: 'recorded',
-    evidence: viewOf(stored, contributors, current),
+    evidence: viewOf(stored, contributors, snapshot),
   }
 }
 

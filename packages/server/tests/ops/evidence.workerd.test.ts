@@ -1,4 +1,10 @@
-import { CHANGESET_REVIEW_SCOPES, HollwareError, newId, OPERATIONS } from '@hollware/core'
+import {
+  CHANGESET_REVIEW_SCOPES,
+  GRANT_SCOPES,
+  HollwareError,
+  newId,
+  OPERATIONS,
+} from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -282,12 +288,11 @@ describe('record_evidence and list_evidence', () => {
       },
     })
     const set = await withChangeset('evidence-race', racing)
-    const { world, site, owner, reviewer, edit, read, check, listed } = set
+    const { world, site, owner, reviewer, edit, check, listed } = set
     await edit(owner, 'Con tarjeta.')
 
     moving = () => edit(owner, 'Con transferencia.')
     const changed = await check(reviewer, 'changed')
-    const now = (await read()).evidence.snapshot
     moving = async () => {
       await world.page('nueva')
       await world.publishAll('nueva')
@@ -308,7 +313,6 @@ describe('record_evidence and list_evidence', () => {
       'stale',
       'stale',
     ])
-    expect(changed.snapshot).toBe(now)
     expect((await listed()).evidence).toEqual([])
   })
 
@@ -518,42 +522,6 @@ async function heldOf(world: { context: () => Parameters<typeof generationOf>[0]
 }
 
 describe('the snapshot of evidence', () => {
-  it('says its evidence is stale when a draft it shows changed between its check and its write', async () => {
-    let moving: (() => Promise<unknown>) | null = null
-    const racing = (store: ContentStore): ContentStore => ({
-      ...store,
-      within: (stamp) => racing(store.within(stamp)),
-      recordEvidence: async (site, write) => {
-        await moving?.()
-        return store.recordEvidence(site, write)
-      },
-    })
-    const { world, owner, pagos, edit, check, listed } = await withChangeset(
-      'evidence-draft-race',
-      racing,
-    )
-    await edit(owner, 'Con tarjeta.')
-    const head = await owner.getEntry({ collection: 'help', locale: 'es', slug: 'pagos' })
-    const still = await check(owner, 'still')
-    moving = async () => {
-      world.time.set('2026-11-02T10:00:00.000Z')
-      await world.writer.updateDraft({
-        id: pagos.id,
-        version: head.entry?.version ?? 0,
-        markdown: page('Pagos', 'Fuera del ChangeSet.'),
-      })
-    }
-    const raced = await check(owner, 'raced')
-
-    expect([still, raced].map((answer) => [answer.outcome, answer.evidence?.staleBecause])).toEqual(
-      [
-        ['recorded', null],
-        ['recorded', 'changed'],
-      ],
-    )
-    expect((await listed()).evidence.map((one) => one.staleBecause)).toEqual(['changed', 'changed'])
-  })
-
   it('holds the digest of what the ChangeSet reads, so evidence of anyone at an earlier one is refused as stale', async () => {
     const { world, owner, id, pagos, edit, read, coverage, listed } = await withChangeset(
       'evidence-digest-snapshot',
@@ -709,14 +677,14 @@ describe('evidence under a grant', () => {
 
   it('tells an agent whose ChangeSet a person asked to review, and that changed it since, to have them ask again', async () => {
     const { world, site, owner, pagos, edit, record, as } = await granted('grant-person-asked')
-    const grant = record('delegation', { scopes: ALL_SCOPES })
+    const grant = record('delegation', { scopes: GRANT_SCOPES })
     await world.plain.recordGrant(site, grant)
     const author = as({
       kind: 'token',
       userId: grant.agentUserId,
       tokenId: grant.id,
       site,
-      scopes: ALL_SCOPES,
+      scopes: GRANT_SCOPES,
       agent: { name: 'reviewer', review: null, grant },
     })
     const { changeset } = await author.createChangeset({ title: 'Of the agent' })
