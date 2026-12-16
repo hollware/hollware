@@ -1,5 +1,6 @@
 import * as z from 'zod'
 import { NAME } from './config/constants.ts'
+import { assetIdIn } from './media/index.ts'
 import {
   isSafeHref,
   RECIPE_LIMITS,
@@ -114,7 +115,7 @@ function hrefOf(value: unknown): Resolved {
 function isImageSource(value: string): boolean {
   if (value.length > RECIPE_LIMITS.url || /\s/.test(value)) return false
   if (value.startsWith('/')) return !value.startsWith('//') && !value.startsWith('/\\')
-  if (/^asset:ast_[0-9A-HJKMNP-TV-Z]{26}$/.test(value)) return true
+  if (assetIdIn(value) !== null) return true
   return URL.canParse(value) && ['http:', 'https:'].includes(new URL(value).protocol)
 }
 

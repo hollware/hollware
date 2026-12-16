@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
+import { assetIdOf } from '../../src/media/index.ts'
+
 import {
   layoutOf,
   layoutRecipeName,
@@ -251,6 +253,25 @@ describe('resolveLayout', () => {
       { src: '/c.png', alt: 'Own', width: 10, height: 5 },
       { name: null, section: null, nodes: [0, 9] },
     ])
+  })
+})
+
+describe('the image of a layout', () => {
+  it('shows an asset the media writer stored, by its asset: reference, and no other id', async () => {
+    const recipe = storedRecipe.parse({
+      revision: 1,
+      nodes: [node(1, 0, 'image', { bind: { field: 'cover' } })],
+    })
+    const stored = `asset:${await assetIdOf('blog', 'a'.repeat(64))}`
+    const shown = resolveLayout(input({ recipe, frontmatter: { cover: stored } }))
+    const other = resolveLayout(
+      input({ recipe, frontmatter: { cover: 'asset:ast_01JAB3XQ8ZK4M6N2P5R7S9T0VW' } }),
+    )
+
+    expect(shown.nodes.map((one) => one.image)).toEqual([
+      { src: 'asset:ast_e146556d820cda0ffcf9d85c30', alt: '' },
+    ])
+    expect(other.unresolved).toEqual([{ node: id(1), reason: 'unsafe' }])
   })
 })
 
