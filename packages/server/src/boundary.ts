@@ -3,9 +3,10 @@ import type * as z from 'zod'
 import type { AuditLine, AuditLog, AuditSite } from './audit/log.ts'
 import { operationLine } from './audit/operations.ts'
 import type { Principal } from './auth/types.ts'
-import { boundOf, checkBound, confineOutput } from './bounds.ts'
+import { boundOf, checkBound, confined, type Checked } from './bounds.ts'
 import { within } from './mcp/timeout.ts'
-import { changesetOf, inCandidate } from './ops/candidate.ts'
+import { candidateOf, changesetOf, inCandidate } from './ops/candidate.ts'
+import { generationOf } from './ops/changesets.ts'
 import { invoke } from './ops/invoke.ts'
 import type { Handlers, OperationContext } from './ops/types.ts'
 import type { RunDeclaration } from './ports.ts'
@@ -83,6 +84,37 @@ async function written(
   if (line !== null) await audit?.write(site, line)
 }
 
+async function scopedTo(
+  context: OperationContext,
+  name: string,
+  input: unknown,
+  bound: ReturnType<typeof boundOf>,
+  checked: Checked,
+): Promise<OperationContext> {
+  if (bound !== null) {
+    return {
+      ...context,
+      within: bound,
+      ...(checked.pinned === undefined ? {} : { pinned: checked.pinned }),
+    }
+  }
+  const named = changesetOf(name, input)
+  if (named === null) return context
+  if (confinedTo(context.principal) === null) return inCandidate(context, named)
+  const generation = await generationOf(context, named)
+  if (generation === null) return context
+  const pinned = {
+    ...context,
+    pinned: {
+      changeset: named,
+      generation: generation.changeset.generation,
+      hash: generation.hash,
+    },
+  }
+  if (generation.definition.changes.length === 0) return pinned
+  return { ...pinned, site: candidateOf(context.site.key, named, generation.definition) }
+}
+
 export async function cross<Spec extends Operation>(
   crossing: Crossing,
   spec: Spec,
@@ -127,9 +159,10 @@ export async function cross<Spec extends Operation>(
     )
   }
   const bound = boundOf(context.principal)
+  let confinement: Checked = {}
   if (bound !== null) {
     try {
-      await checkBound(bound, spec.name, spec.effect, parsed.data, context)
+      confinement = await checkBound(bound, spec.name, parsed.data, context)
     } catch (error) {
       if (error instanceof HollwareError && error.code === 'insufficient_scope') {
         await written(audit, site, refusalLine(spec, site.key))
@@ -139,6 +172,8 @@ export async function cross<Spec extends Operation>(
   }
   const run = crossing.declared?.()
   const operating = run === undefined ? context : { ...context, run }
+  const project = async (output: unknown, given: OperationContext) =>
+    bound === null ? output : confined(bound, spec.name, output, given, confinement)
   let answered = false
   const settle = async (result: { output: unknown } | { errorCode: string }) => {
     if (answered) return
@@ -147,12 +182,10 @@ export async function cross<Spec extends Operation>(
   }
   const work = (async () => {
     try {
-      const named = changesetOf(spec.name, parsed.data)
-      const scoped = named === null ? operating : await inCandidate(operating, named)
-      const answered = await invoke(crossing.handlers, spec, parsed.data, scoped)
+      const scoped = await scopedTo(operating, spec.name, parsed.data, bound, confinement)
       const output = checked(
         spec,
-        bound === null ? answered : await confineOutput(bound, spec.name, answered, scoped),
+        await invoke(crossing.handlers, spec, parsed.data, scoped, project),
       )
       await settle({ output })
       return output

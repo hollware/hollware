@@ -252,6 +252,19 @@ export interface ListOrder {
   readonly ascending?: boolean
 }
 
+export function underPaths(
+  paths: readonly string[] | undefined,
+  path: SQL | typeof entries.slugPath,
+): SQL | undefined {
+  if (paths === undefined) return undefined
+  if (paths.length === 0) return sql`0`
+  return or(
+    ...paths.map(
+      (one) => sql`(${path} = ${one} or (${path} >= ${`${one}/`} and ${path} < ${`${one}0`}))`,
+    ),
+  )
+}
+
 export function listEntriesQuery(
   db: Db,
   site: string,
@@ -280,6 +293,10 @@ export function listEntriesQuery(
         : query.view === 'head'
           ? gte(entries.updatedAt, query.changedSince)
           : sql`+${entries.updatedAt} >= ${query.changedSince}`,
+      underPaths(query.paths, entries.slugPath),
+      changesetOf(query.view) === null
+        ? undefined
+        : underPaths(query.paths, columnsOf(query.view).slugPath),
       cursor === null
         ? undefined
         : sql`(${sortKey}, ${id}) ${sql.raw(order.ascending === true ? '>' : '<')} (${cursor.key}, ${cursor.id})`,
@@ -314,6 +331,7 @@ export async function searchEntries(
       ${query.collections === undefined ? sql`` : sql`and collection in ${query.collections}`}
       ${query.locale === undefined ? sql`` : sql`and locale = ${query.locale}`}
       ${query.locales === undefined ? sql`` : sql`and locale in ${query.locales}`}
+      ${query.paths === undefined ? sql`` : sql`and entry_id in (select ${entries.id} from ${entries} where ${entries.siteId} = ${site} and ${underPaths(query.paths, entries.slugPath)})`}
     order by rank
     limit ${query.limit}
   `)

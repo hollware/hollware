@@ -186,6 +186,8 @@ export interface EvidenceQuery {
   readonly limit: number
   /** With a snapshot, only the evidence current at it, by the build that runs. */
   readonly current: EvidenceSnapshot | null
+  /** Only the evidence recorded at this generation and hash of the ChangeSet. */
+  readonly only?: Pick<EvidenceSnapshot, 'generation' | 'hash'>
 }
 
 /** One operation that changed a ChangeSet, and the credential that made it. */
@@ -544,6 +546,8 @@ export interface ListQuery {
    * when an earlier locale has its translation, by its translation group, or else by its path.
    */
   readonly fallbacks?: readonly string[]
+  /** Only the entries at one of these paths or under it, before the order and the limit. */
+  readonly paths?: readonly string[]
 }
 
 /** The column of the index of fields a field is kept in: its strings, or its numbers and booleans. */
@@ -585,6 +589,8 @@ export interface SearchQuery {
   readonly limit: number
   /** The least score a match by meaning must reach (0 to 1); full text ignores it. */
   readonly minScore?: number
+  /** Only the entries at one of these paths or under it, before ranking. */
+  readonly paths?: readonly string[]
 }
 
 /** Which page to find in other versions of its content. */
@@ -1314,6 +1320,8 @@ export interface ContentStore {
       readonly cursor: string | null
       readonly name: string | null
       readonly run: string | null
+      /** Only the receipts of this grant, before the limit. */
+      readonly grant?: string
     },
   ): Promise<OperationRecord[]>
   /**
@@ -1346,6 +1354,7 @@ export interface ContentStore {
     site: string,
     changeset: string,
     current: EvidenceSnapshot,
+    only?: Pick<EvidenceSnapshot, 'generation' | 'hash'>,
   ): Promise<{ readonly current: number; readonly stale: number }>
   /** Everyone whose credential changed a ChangeSet, by the operation they changed it with. */
   changesetContributors(site: string, changeset: string): Promise<ChangesetContributor[]>
@@ -1637,6 +1646,15 @@ export interface ContentStore {
       readonly status: StoredChangeset['status']
       readonly limit: number
       readonly cursor: { readonly createdAt: string; readonly id: string } | null
+      /**
+       * Only the ChangeSets this agent opened that change no definition and hold no entry outside
+       * these collections and paths, before the limit.
+       */
+      readonly covered?: {
+        readonly agent: string
+        readonly collections: readonly string[] | null
+        readonly paths: readonly string[] | null
+      }
     },
   ): Promise<readonly StoredChangeset[]>
   /**

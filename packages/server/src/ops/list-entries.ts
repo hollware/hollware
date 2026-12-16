@@ -31,6 +31,7 @@ export const listEntries: OperationHandler<'list_entries'> = async (input, given
     sortField: collection.sortByField,
     limit: input.limit,
     cursor: input.cursor,
+    ...(context.within?.paths == null ? {} : { paths: context.within.paths }),
   })
   const outdated = await translationOutdated(context, page.entries)
   const summaries = page.entries.map((view) => withFields(summaryFor(context, view), input.fields))

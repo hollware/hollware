@@ -640,6 +640,113 @@ describe('evidence under a grant', () => {
     expect((await listed()).evidence).toEqual([])
   })
 
+  it('gives a grant whose ChangeSet moved no snapshot of it, refused before the snapshot it sent is compared', async () => {
+    const { owner, id, record, under, edit, read, coverage } = await granted('evidence-no-snapshot')
+    const earlier = await under(record('changeset_review'))
+    const sent = (await read()).evidence.snapshot
+    await edit(owner, 'Con transferencia.')
+
+    const answer = await earlier
+      .recordEvidence({
+        idempotencyKey: 'old-snapshot',
+        changeset: id,
+        snapshot: sent,
+        check: 'links',
+        verdict: 'pass',
+        coverage: await coverage(),
+      })
+      .then(
+        (output) => JSON.stringify(output),
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
+
+    expect(answer).toBe('insufficient_scope')
+  })
+
+  it('records evidence under a review grant only while the review it names is pending at its generation', async () => {
+    const { id, review, record, under, read, coverage, listed } =
+      await granted('evidence-pending-review')
+    const ghost = await under(
+      record('changeset_review', {
+        target: {
+          changeset: id,
+          review: 'rvw_01M9PRVZEPNMS2XMNAQMBC5N69',
+          generation: review.generation,
+          hash: review.hash,
+        },
+      }),
+    )
+
+    const answer = await ghost
+      .recordEvidence({
+        idempotencyKey: 'ghost',
+        changeset: id,
+        snapshot: (await read()).evidence.snapshot,
+        check: 'links',
+        verdict: 'pass',
+        coverage: await coverage(),
+      })
+      .then(
+        (output) => output.outcome,
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
+
+    expect([answer, (await listed()).evidence]).toEqual(['insufficient_scope', []])
+  })
+
+  it('records no evidence under a review grant once the review it names is no longer pending', async () => {
+    const { site, id, review, record, under, read, coverage, listed } = await granted(
+      'evidence-cancelled-review',
+    )
+    const reviewer = await under(record('changeset_review'))
+    await routed(env.DB, site)
+      .prepare("UPDATE changeset_reviews SET status = 'cancelled' WHERE site_id = ?1 AND id = ?2")
+      .bind(site, review.id)
+      .run()
+
+    const answer = await reviewer
+      .recordEvidence({
+        idempotencyKey: 'cancelled',
+        changeset: id,
+        snapshot: (await read()).evidence.snapshot,
+        check: 'links',
+        verdict: 'pass',
+        coverage: await coverage(),
+      })
+      .then(
+        (output) => output.outcome,
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
+
+    expect([answer, (await listed()).evidence]).toEqual(['insufficient_scope', []])
+  })
+
+  it('lists to a review grant only the evidence of the generation it reviews, stale evidence of an earlier one left out', async () => {
+    const { owner, id, record, under, edit, check, listed } = await granted('evidence-generation')
+    const earlier = await check(owner, 'earlier')
+    await edit(owner, 'Con transferencia.')
+    const asked = await owner.requestReview({ changeset: id })
+    const now = asked.changesetReview
+    if (now === undefined) throw new Error(`not asked: ${JSON.stringify(asked)}`)
+    const reviewer = await under(
+      record('changeset_review', {
+        target: { changeset: id, review: now.id, generation: now.generation, hash: now.hash },
+      }),
+    )
+    const current = await check(reviewer, 'current')
+
+    const byGrant = await reviewer.listEvidence({ changeset: id, includeStale: true })
+    const byOwner = await listed()
+    const tally = (await reviewer.getChangeset({ id })).evidence
+
+    expect([
+      byGrant.evidence?.map((one) => one.id),
+      byOwner.evidence.map((one) => one.id),
+      tally?.current,
+      tally?.stale,
+    ]).toEqual([[current.evidence?.id], [current.evidence?.id, earlier.evidence?.id], 1, 0])
+  })
+
   it('reads its ChangeSet and its evidence only as it was issued for, the ChangeSet changing after the grant was checked', async () => {
     const { owner, id, record, under, edit } = await granted('evidence-read-moved')
     const reviewer = await under(record('changeset_review'))
@@ -660,7 +767,7 @@ describe('evidence under a grant', () => {
       await refused(reviewer.listEvidence({ changeset: id })),
     ]
 
-    const moved = `insufficient_scope: The ChangeSet ${id} changed since this grant was issued for its review, and the grant reads it no more.`
+    const moved = `insufficient_scope: This grant reads the ChangeSet ${id} only as it was reviewed, and it is not that ChangeSet as it was: what it holds or what it changes moved since, or the grant names another.`
     expect([before, after]).toEqual([
       ['ok', 'ok'],
       [moved, moved],

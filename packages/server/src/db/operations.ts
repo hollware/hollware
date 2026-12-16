@@ -116,15 +116,24 @@ export async function listOperations(
     readonly cursor: string | null
     readonly name: string | null
     readonly run: string | null
+    readonly grant?: string
   },
 ): Promise<OperationRecord[]> {
   const { run } = query
+  const grant = query.grant ?? null
   const { results } = await db
     .prepare(
-      `SELECT ${RECORD} FROM operations WHERE site_id = ?1 ${run === null ? '' : 'AND run = ?5 '}AND
+      `SELECT ${RECORD} FROM operations WHERE site_id = ?1 ${run === null ? '' : 'AND run = ?5 '}${grant === null ? '' : 'AND grant_id = ?6 '}AND
         (?2 IS NULL OR id < ?2) AND (?3 IS NULL OR name = ?3) ORDER BY id DESC LIMIT ?4`,
     )
-    .bind(site, query.cursor, query.name, query.limit, ...(run === null ? [] : [run]))
+    .bind(
+      site,
+      query.cursor,
+      query.name,
+      query.limit,
+      ...(run === null && grant === null ? [] : [run]),
+      ...(grant === null ? [] : [grant]),
+    )
     .all<RecordRow>()
   return results.map(toRecord)
 }

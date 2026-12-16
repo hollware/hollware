@@ -60,6 +60,7 @@ export const listOperations: OperationHandler<'list_operations'> = async (input,
     cursor: input.cursor ?? null,
     name: input.name ?? null,
     run: input.run ?? null,
+    ...(context.within === undefined ? {} : { grant: context.within.grant }),
   })
   const page = rows.slice(0, input.limit)
   const last = page.at(-1)

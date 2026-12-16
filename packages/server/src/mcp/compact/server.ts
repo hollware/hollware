@@ -11,6 +11,7 @@ import {
   type Tool as ListedTool,
 } from '@modelcontextprotocol/server'
 import { authorize, cross, refusalLine, withinConfinement } from '../../boundary.ts'
+import { boundOf, outsideBound } from '../../bounds.ts'
 import { OUTPUT_CAP_BYTES } from '../../limits.ts'
 import { declaredRun, RUN_META } from '../../ops/declared-run.ts'
 import type { Handlers, OperationContext } from '../../ops/types.ts'
@@ -118,6 +119,8 @@ export function createEditorialHandler(options: EditorialOptions) {
     let failure: HollwareError | null = null
     let result: CallToolResult
     try {
+      const bound = boundOf(call.principal)
+      if (bound !== null && tool.bounded === 'deny') throw outsideBound(bound)
       const declared = declaredRun('_meta', (field) =>
         typeof meta === 'object' && meta !== null ? Reflect.get(meta, RUN_META[field]) : undefined,
       )

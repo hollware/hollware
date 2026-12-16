@@ -19,6 +19,7 @@ import { cursorOf, parseCursor } from './asset-reads.ts'
 import { hashedChanges, menuChanges, versionChanges } from './promotion.ts'
 import { planPort } from './port-plan.ts'
 import { planItem } from './rebase.ts'
+import { readAtTarget } from './review-target.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 export const createChangeset: OperationHandler<'create_changeset'> = async (input, context) => ({
@@ -49,7 +50,7 @@ function cursorOffset(cursor: string, generation: number, hash: string): number 
 export const getChangeset: OperationHandler<'get_changeset'> = async (input, context) => {
   const generation = await generationOf(context, input.id)
   if (generation === null) return { outcome: 'not_found' }
-  asReviewed(context, generation)
+  readAtTarget(context, generation)
   const { items, hash } = generation
   const offset =
     input.cursor === undefined
@@ -261,6 +262,14 @@ function generationItem(view: ChangesetEntryView): GenerationItem {
 
 const READS = 3
 
+export function movedSinceChecked(id: string): HollwareError {
+  return new HollwareError(
+    'conflict',
+    `The ChangeSet ${id} changed between the check of this grant and its read.`,
+    'Read it again: the grant is checked against the ChangeSet as it is then.',
+  )
+}
+
 export async function generationOf(
   context: OperationContext,
   id: string,
@@ -280,40 +289,21 @@ export async function generationOf(
     const definition = await context.store.changesetDefinition(site, id)
     const after = await context.store.findChangeset(site, id)
     if (after?.generation !== changeset.generation) continue
-    return {
-      changeset,
-      items,
-      definition,
-      hash: await generationHash(items.map(generationItem), hashedChanges(definition)),
-      base,
+    const hash = await generationHash(items.map(generationItem), hashedChanges(definition))
+    const { pinned } = context
+    if (
+      pinned !== undefined &&
+      pinned.changeset === id &&
+      (pinned.generation !== changeset.generation || pinned.hash !== hash)
+    ) {
+      throw movedSinceChecked(id)
     }
+    return { changeset, items, definition, hash, base }
   }
   throw new HollwareError(
     'unavailable',
     `The ChangeSet ${id} changed while it was read, ${READS} times.`,
     'Read it again in a moment.',
-  )
-}
-
-export function asReviewed(
-  context: OperationContext,
-  generation: { readonly changeset: StoredChangeset; readonly hash: string },
-): void {
-  const { principal } = context
-  const grant = principal.kind === 'token' ? principal.agent?.grant : undefined
-  if (grant?.kind !== 'changeset_review') return
-  const target = grant.target
-  if (
-    target?.changeset === generation.changeset.id &&
-    target.generation === generation.changeset.generation &&
-    target.hash === generation.hash
-  ) {
-    return
-  }
-  throw new HollwareError(
-    'insufficient_scope',
-    `The ChangeSet ${generation.changeset.id} changed since this grant was issued for its review, and the grant reads it no more.`,
-    'Ask a person of the admin to issue you a grant for the review of this ChangeSet as it is now.',
   )
 }
 
@@ -326,6 +316,7 @@ export const listChangesets: OperationHandler<'list_changesets'> = async (input,
     status: input.status,
     limit: input.limit + 1,
     cursor: parseCursor(input.cursor),
+    ...(context.within === undefined ? {} : { covered: context.within }),
   })
   const page = rows.slice(0, input.limit)
   const last = page.at(-1)
