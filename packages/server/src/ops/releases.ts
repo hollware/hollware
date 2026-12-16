@@ -115,6 +115,7 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
     redirects: plan.redirects,
     trees,
     definition: restores === null ? null : { ...restores.write, promotions: [], fresh: true },
+    basis: { version: plan.definition.version },
   })
   if (written.outcome !== 'rolled_back') return { outcome: written.outcome }
   const events = entries.flatMap(({ event }) => (event === null ? [] : [event.id]))

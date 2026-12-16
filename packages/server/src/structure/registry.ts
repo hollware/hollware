@@ -62,6 +62,12 @@ async function moveConfig(
   if (statements.length > 0) await db.batch(statements)
 }
 
+const compiledAt = new WeakMap<ResolvedSite, number>()
+
+export function definitionVersionOf(site: ResolvedSite): number | undefined {
+  return compiledAt.get(site)
+}
+
 export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
   const pollMs = options.pollMs ?? POLL_MS
   const sites = new Map<string, ResolvedSite>()
@@ -113,7 +119,10 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
       try {
         const definition = withoutStaleIndexNow(row.id, JSON.parse(row.definition), options.log)
         const site = compileSites({ [row.id]: definition }).sites.get(row.id)
-        if (site !== undefined) next.set(row.id, { version: row.version, site })
+        if (site !== undefined) {
+          compiledAt.set(site, row.version)
+          next.set(row.id, { version: row.version, site })
+        }
       } catch (error) {
         options.log({
           kind: 'site_definition_invalid',

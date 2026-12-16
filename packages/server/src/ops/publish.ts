@@ -18,7 +18,7 @@ import {
 } from './changeset.ts'
 import { collectionOfEntry } from './collections.ts'
 import { judge, processFor, sortKeyOf } from './draft.ts'
-import { layoutBasis } from './layout-basis.ts'
+import { definitionChanged, judgedBasis, withLiveDefinition } from './layout-basis.ts'
 import { unexpectedAnswer } from './errors.ts'
 import { TREE_ATTEMPTS, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -54,6 +54,7 @@ async function publishAttempt(
     return askForReview({ ...input, unpublish: [] }, context)
   if (input.group.length > 0) return publishGroup(input, context, attempts)
   const actor = actorOf(context)
+  const basis = await judgedBasis(context)
   const found = await context.store.findEntryById(context.site.key, input.id, 'head')
   if (found === null) return { outcome: 'not_found' }
   const { entry, revision } = found
@@ -168,13 +169,17 @@ async function publishAttempt(
       entry.publishedAt ??
       context.clock.now().toISOString(),
     tree: treeOf(context.site, entry.collection, entry.locale),
-    basis: layoutBasis(context.site, collection, processed.value.frontmatter),
+    basis,
   })
   switch (written.outcome) {
     case 'tree_changed':
       return attempts > 1
         ? publishAttempt(input, context, attempts - 1)
         : stillChanging(context, entry.id)
+    case 'definition_changed':
+      if (attempts > 1)
+        return publishAttempt(input, await withLiveDefinition(context), attempts - 1)
+      throw definitionChanged(`the publication of ${entry.id}`)
     case 'published':
       context.notify?.([event.id])
       return {
@@ -275,6 +280,10 @@ async function publishGroup(input: PublishInput, context: PublishContext, attemp
       return attempts > 1
         ? publishAttempt(input, context, attempts - 1)
         : stillChanging(context, input.id, input.id)
+    case 'definition_changed':
+      if (attempts > 1)
+        return publishAttempt(input, await withLiveDefinition(context), attempts - 1)
+      throw definitionChanged(`the publication of ${input.id}`)
     case 'published': {
       const [view] = written.views
       if (view === undefined) throw unexpectedAnswer(context, 'publish', written)

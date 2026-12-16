@@ -6,6 +6,7 @@ import type {
   ChangesetEntryView,
   DueActivation,
   EntryView,
+  HeldDefinition,
   StoredChangeset,
   TreeScope,
 } from '../ports.ts'
@@ -18,7 +19,8 @@ import { sortKeyOf } from './draft.ts'
 import { eventFor } from './event.ts'
 import { plannedPaths } from './move-plan.ts'
 import { brokenMenuLinks } from './menus.ts'
-import { brokenBlocksOf, brokenLayoutsOf } from './changeset-review.ts'
+import { brokenBlocksOf, brokenLayoutsOf, inGeneration } from './changeset-review.ts'
+import type { heldView } from './layout-breaks.ts'
 import { definitionWrite, mirrored, withDeletions } from './promotion.ts'
 import { descendantsSnapshot, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -179,21 +181,24 @@ function drifted(view: ChangesetEntryView, production: EntryView | null): boolea
 
 type Answer = Awaited<ReturnType<OperationHandler<'activate_changeset'>>>
 
+type LayoutWarning = ReturnType<typeof heldView>[number]
+
 type Prepared =
   | { readonly answer: Answer }
   | {
       readonly changeset: StoredChangeset
       readonly write: Omit<ActivationWrite, 'job'>
       readonly before: string | null
+      readonly layoutWarnings: readonly LayoutWarning[]
     }
 
 async function prepare(
-  context: OperationContext,
+  given: OperationContext,
   input: { readonly id: string; readonly generation: number },
   at: string,
 ): Promise<Prepared> {
-  const site = context.site.key
-  const generation = await generationOf(context, input.id)
+  const site = given.site.key
+  const generation = await generationOf(given, input.id)
   if (generation === null) return { answer: { outcome: 'not_found' } }
   const { changeset } = generation
   if (changeset.status !== 'open') return { answer: { outcome: 'not_open', changeset } }
@@ -204,10 +209,14 @@ async function prepare(
   if (staleGoverned(generation.definition)) {
     return { answer: { outcome: 'conflict', changeset } }
   }
+  const context = candidateOrConflict(given, input.id, generation.definition)
+  if (context === null) return { answer: { outcome: 'conflict', changeset } }
   const menuLinks = await brokenMenuLinks(context, input.id, generation.definition)
   if (menuLinks.length > 0) return { answer: { outcome: 'blocked', changeset, menuLinks } }
   const layout = await brokenLayoutsOf(context, input.id, generation.definition)
-  if (layout !== null) return { answer: { outcome: 'blocked', changeset, ...layout } }
+  if (layout.blocked !== null) {
+    return { answer: { outcome: 'blocked', changeset, ...layout.blocked } }
+  }
   const blocks = await brokenBlocksOf(context, input.id, generation.definition)
   if (blocks !== null) return { answer: { outcome: 'blocked', changeset, ...blocks } }
   const last = await context.store.lastChangesetDecision(site, input.id)
@@ -276,6 +285,7 @@ async function prepare(
   return {
     changeset,
     before: definition === 'none' ? null : definition.before,
+    layoutWarnings: layout.layoutWarnings,
     write: {
       changeset: input.id,
       generation: changeset.generation,
@@ -289,7 +299,21 @@ async function prepare(
       items,
       trees: [...trees.values()],
       definition: written,
+      basis: { version: generation.definition.version },
     },
+  }
+}
+
+function candidateOrConflict(
+  context: OperationContext,
+  changeset: string,
+  held: HeldDefinition,
+): OperationContext | null {
+  try {
+    return inGeneration(context, changeset, held)
+  } catch (error) {
+    if (error instanceof HollwareError) return null
+    throw error
   }
 }
 
@@ -356,6 +380,9 @@ export const activateChangeset: OperationHandler<'activate_changeset'> = async (
     ...(activated === null ? {} : { changeset: activated }),
     release: written.release,
     replacedDrafts: [...written.replacedDrafts],
+    ...(prepared.layoutWarnings.length === 0
+      ? {}
+      : { layoutWarnings: [...prepared.layoutWarnings] }),
   }
 }
 

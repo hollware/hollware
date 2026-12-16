@@ -957,9 +957,25 @@ export interface ActivationWrite {
   readonly trees: readonly TreeScope[]
   /** The definition it puts live with its entries, or `null` when it changes none. */
   readonly definition: DefinitionWrite | null
+  /** The definition it was checked against: nothing is written once the site holds another. */
+  readonly basis: DefinitionBasis
   /** The scheduled job that runs it: it is written only while the job is still scheduled. */
   readonly job?: string
 }
+
+/**
+ * Entries of a collection that name, by the frontmatter field of its layout, a recipe it cannot
+ * lay out: `recipe`, for the field it binds that the collection lacks (`null`: no such recipe), or
+ * any recipe but those of `except`.
+ */
+export type LayoutBreak =
+  | {
+      readonly collection: string
+      readonly field: string
+      readonly recipe: string
+      readonly missing: string | null
+    }
+  | { readonly collection: string; readonly field: string; readonly except: readonly string[] }
 
 export interface DefinitionChange {
   readonly path: readonly string[]
@@ -1195,6 +1211,8 @@ export interface RollbackWrite {
   readonly redirects: RollbackPlan['redirects']
   readonly trees: readonly TreeScope[]
   readonly definition: DefinitionWrite | null
+  /** The definition it was checked against: nothing is written once the site holds another. */
+  readonly basis: DefinitionBasis
 }
 
 export type RollbackAnswer =
@@ -1206,7 +1224,7 @@ export type RollbackAnswer =
 
 export type EditionRestore = Pick<
   RollbackWrite,
-  'base' | 'actor' | 'entries' | 'redirects' | 'trees'
+  'base' | 'actor' | 'entries' | 'redirects' | 'trees' | 'basis'
 >
 
 export interface NotOpen {
@@ -1267,10 +1285,9 @@ export interface Backups {
   list(site: string): Promise<readonly { readonly date: string; readonly bytes: number }[]>
 }
 
-/** A value of the site's definition a write was judged against: `null` when it had none. */
+/** The definition a write was judged against, by the version of the site's store that holds it. */
 export interface DefinitionBasis {
-  readonly path: readonly string[]
-  readonly value: string | null
+  readonly version: number
 }
 
 /** One entry of a publication: what `publish` and `publishGroup` write for it. */
@@ -1285,8 +1302,8 @@ export interface PublishWrite {
   /** The event of the publication, written to the outbox in the same batch. */
   readonly event?: OutboxEvent | null
   readonly tree?: TreeScope | null
-  /** What of the definition its verdict read: the publication is refused if any of it changed. */
-  readonly basis?: readonly DefinitionBasis[]
+  /** The definition its verdict read: the publication is refused once the site holds another. */
+  readonly basis?: DefinitionBasis
 }
 
 /** An event for the outbox: its id and what subscribers get, as JSON. */
@@ -1546,8 +1563,9 @@ export interface ContentStore {
     },
   ): Promise<{ readonly outcome: 'saved'; readonly view: EntryView } | WriteRefusal>
   /**
-   * Publishes the head revision, if the entry is still at `expectedVersion`, and appends the
-   * publication with its verdict and acknowledged warnings. A pending review of the entry is
+   * Publishes the head revision, if the entry is still at `expectedVersion` and the site at the
+   * definition of its `basis` (`definition_changed`), and appends the publication with its verdict
+   * and acknowledged warnings. A pending review of the entry is
    * approved by the actor in the same batch: what it asked for is published.
    */
   publish(
@@ -1556,7 +1574,7 @@ export interface ContentStore {
   ): Promise<
     | { readonly outcome: 'published'; readonly view: EntryView }
     | WriteRefusal
-    | { readonly outcome: 'tree_changed' }
+    | { readonly outcome: 'tree_changed' | 'definition_changed' }
   >
   /**
    * Publishes the head revisions of a group of entries in one batch, all or none: every
@@ -1568,7 +1586,7 @@ export interface ContentStore {
   ): Promise<
     | { readonly outcome: 'published'; readonly views: readonly EntryView[] }
     | (WriteRefusal & { readonly entryId: string })
-    | { readonly outcome: 'tree_changed' }
+    | { readonly outcome: 'tree_changed' | 'definition_changed' }
   >
   /**
    * Schedules the publication of an entry that is not published, if it is still at
@@ -1950,7 +1968,7 @@ export interface ContentStore {
   ): Promise<
     | { readonly outcome: 'approved' | 'not_pending'; readonly review: StoredReview }
     | { readonly outcome: 'not_found' }
-    | { readonly outcome: 'tree_changed' }
+    | { readonly outcome: 'tree_changed' | 'definition_changed' }
     | (WriteRefusal & { readonly entryId: string })
   >
   /** A review of the site, by its id, or `null`. */
@@ -2200,8 +2218,9 @@ export interface StructureActor {
 export interface StructureStore {
   read(site: string): Promise<StoredStructure | null>
   /**
-   * A new definition, if the version is still `expected`: `conflict` when it moved. Its `event`,
-   * a `site.changed`, goes to the outbox in the same batch, and only when the definition does.
+   * A new definition, if the version is still `expected`: `conflict` when it moved, `guarded` when
+   * an entry broke `depths` or `layouts`. Its `event`, a `site.changed`, goes to the outbox in the
+   * same batch, and only when the definition does.
    */
   write(input: {
     readonly site: string
@@ -2211,9 +2230,11 @@ export interface StructureStore {
     readonly event?: OutboxEvent
     /** The levels each collection allows now: nothing is written while an entry is deeper. */
     readonly depths?: readonly { readonly collection: string; readonly maxDepth: number }[]
+    /** Selections of layouts it breaks: nothing is written while a published entry makes one. */
+    readonly layouts?: readonly LayoutBreak[]
     /** A copy that starts with the definition, its receipt running, only when the definition is written. */
     readonly job?: CopyJob
-  }): Promise<'written' | 'conflict' | 'too_deep'>
+  }): Promise<'written' | 'conflict' | 'guarded'>
   /** A new site with its definition, and its maker as owner: `taken` when the key exists, trashed or not. */
   create(input: {
     readonly site: string

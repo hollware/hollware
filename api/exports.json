@@ -831,6 +831,7 @@
       "ImageInfo": "type",
       "InTrash": "type",
       "IndexColumn": "type",
+      "LayoutBreak": "type",
       "LayoutNameRow": "type",
       "LayoutNamesQuery": "type",
       "LinkedPage": "type",

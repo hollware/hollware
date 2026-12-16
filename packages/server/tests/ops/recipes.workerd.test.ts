@@ -75,6 +75,22 @@ async function world(definition: unknown = PAGES) {
   return { ...base, call, write, published, landing, select, page }
 }
 
+async function widen(w: Awaited<ReturnType<typeof world>>, field: string) {
+  const { definition, version } = await w.call('get_structure', {})
+  const pages = definition.collections['pages'] ?? PAGES.collections.pages
+  const schema = { ...PAGES.collections.pages.schema, ...pages.schema }
+  const answer = await w.call('set_collection', {
+    version,
+    name: 'pages',
+    collection: {
+      ...pages,
+      schema: { ...schema, properties: { ...schema.properties, [field]: { type: 'string' } } },
+    },
+    confirm: false,
+  })
+  if (answer.outcome !== 'updated') throw new Error(JSON.stringify(answer))
+}
+
 const COVERED: RecipeNodes = [...LANDING, { depth: 0, kind: 'image', bind: { field: 'cover' } }]
 
 describe('set_recipe, get_recipe and set_layout in a ChangeSet', () => {
@@ -216,7 +232,7 @@ describe('set_recipe, get_recipe and set_layout in a ChangeSet', () => {
     expect(after.site?.recipes).toEqual(['landing'])
   })
 
-  it('changes the recipes and layouts of a ChangeSet the live site left uncompilable, to mend it', async () => {
+  it('records an edit of a ChangeSet the live site left uncompilable that adds no problem, and the edit that mends it', async () => {
     const w = await world()
     const changeset = await w.opened()
     await w.landing(changeset)
@@ -256,7 +272,7 @@ describe('set_recipe, get_recipe and set_layout in a ChangeSet', () => {
 
     expect([deleted.outcome, selected.outcome, mended.outcome]).toEqual([
       'blocked',
-      'invalid',
+      'recorded',
       'recorded',
     ])
   })
@@ -388,7 +404,7 @@ describe('a recipe that entries name', () => {
     ])
   })
 
-  it('reads the entries naming twelve changed recipes in two store calls a field, and finds the last', async () => {
+  it('reads the entries naming twelve changed recipes in one store call a field, and finds the last', async () => {
     const w = await world(VERSIONED_PAGES)
     const names = Array.from({ length: 12 }, (_, n) => `r${String(n + 1).padStart(2, '0')}`)
     const set = async (changeset: string, revision: number, nodes: RecipeNodes) => {
@@ -409,7 +425,7 @@ describe('a recipe that entries name', () => {
       get(target, property, receiver) {
         if (property !== 'layoutNames') return Reflect.get(target, property, receiver)
         return (...args: Parameters<OperationContext['store']['layoutNames']>) => {
-          calls.push(Object.keys(args[1]).join(','))
+          calls.push(Object.keys(args[1]).sort().join(','))
           return target.layoutNames(...args)
         }
       },
@@ -426,7 +442,7 @@ describe('a recipe that entries name', () => {
       'blocked',
       entry,
       [{ recipe: 'r12', field: 'cover' }],
-      ['collections,field,limit,except', 'collections,field,pairs,limit'],
+      ['collections,field,limit,pairs'],
     ])
   })
 
@@ -509,7 +525,7 @@ describe('a recipe that entries name', () => {
 })
 
 describe('a publication judged against a recipe a ChangeSet changes meanwhile', () => {
-  it('is refused as a conflict, and judged again against the recipe now live', async () => {
+  it('is judged again against the recipe now live, and blocked by it', async () => {
     const w = await world(VERSIONED_PAGES)
     const first = await w.opened()
     await w.landing(first)
@@ -537,8 +553,8 @@ describe('a publication judged against a recipe a ChangeSet changes meanwhile', 
 
     expect([updated.outcome, staleGroup.outcome, stale.outcome, fresh.outcome]).toEqual([
       'saved',
-      'conflict',
-      'conflict',
+      'blocked',
+      'blocked',
       'blocked',
     ])
   })
@@ -598,30 +614,15 @@ describe('two layouts the live site holds broken', () => {
     layouts: { pages: { revision: 1, ...layout }, posts: { revision: 1, ...layout } },
   })
 
-  it('are repaired one set_layout at a time, and the ChangeSet goes to review only once both hold', async () => {
+  it('let a ChangeSet that repairs one of them go to review while the other stays broken', async () => {
     const w = await world(broken({ default: 'gone', field: null }))
     const changeset = await w.opened()
     const none = { changeset, revision: 1, default: null, field: null }
 
     const first = await w.call('set_layout', { ...none, collection: 'pages' })
-    const early = await w.call('request_review', { changeset }).catch((error: unknown) => [
-      Reflect.get(Object(error), 'code'),
-      String(Reflect.get(Object(error), 'message'))
-        .split(': ')
-        .at(-1),
-    ])
-    const second = await w.call('set_layout', { ...none, collection: 'posts' })
     const asked = await w.call('request_review', { changeset })
 
-    expect([first.outcome, early, second.outcome, asked.outcome]).toEqual([
-      'recorded',
-      [
-        'conflict',
-        `sites.${w.key}.layouts.posts.default is "gone", which is no recipe of the site.`,
-      ],
-      'recorded',
-      'pending_review',
-    ])
+    expect([first.outcome, asked.outcome]).toEqual(['recorded', 'pending_review'])
   })
 
   it('refuse an edit that adds a problem of its own while they stand', async () => {
@@ -819,5 +820,372 @@ describe('a recipe another ChangeSet put live first', () => {
       LANDING.map((node) => node.kind),
     )
     expect(restored.recipe?.revision).toBe(4)
+  })
+})
+
+describe('an entry the live site already holds broken', () => {
+  async function brokenHome() {
+    const w = await world()
+    const first = await w.opened()
+    await w.landing(first, 0, COVERED)
+    await w.select(first, 0, null)
+    await w.live(first)
+    const home = await w.published('home', 'landing')
+    const { definition, version } = await w.call('get_structure', {})
+    const pages = PAGES.collections.pages
+    const { cover: _cover, ...properties } = pages.schema.properties
+    await w.define(
+      {
+        ...definition,
+        collections: { pages: { ...pages, schema: { ...pages.schema, properties } } },
+      },
+      version + 1,
+    )
+    return { w, home }
+  }
+
+  it('lets a ChangeSet that breaks no other entry be reviewed and activated, and names it as a warning', async () => {
+    const { w, home } = await brokenHome()
+    const changeset = await w.opened()
+    await w.call('set_recipe', { changeset, name: 'plain', revision: 0, nodes: LANDING })
+    const warning = { entry: home, collection: 'pages', recipe: 'landing', field: 'cover' }
+
+    const asked = await w.call('request_review', { changeset })
+    const read = await w.call('get_changeset', { id: changeset })
+    const seen = {
+      generation: read.changeset?.generation ?? -1,
+      hash: read.hash ?? '',
+      base: read.base ?? { releaseId: null, activationSeq: -1 },
+    }
+    const decided = await w.approver().approveReview({ id: asked.changesetReview?.id ?? '', seen })
+    const activated = await w
+      .approver()
+      .activateChangeset({ id: changeset, generation: seen.generation })
+
+    expect([
+      asked.outcome,
+      asked.layoutWarnings,
+      decided.outcome,
+      activated.outcome,
+      activated.layoutWarnings,
+    ]).toEqual(['pending_review', [warning], 'approved', 'activated', [warning]])
+  })
+
+  it('blocks a ChangeSet that adds a break of its own to it', async () => {
+    const { w, home } = await brokenHome()
+    const changeset = await w.opened()
+    await w.landing(changeset, 1, [
+      ...COVERED,
+      { depth: 0, kind: 'image', bind: { field: 'gone' } },
+    ])
+
+    const asked = await w.call('request_review', { changeset })
+
+    expect([
+      asked.outcome,
+      asked.failedEntry,
+      asked.verdict?.errors.map((error) => error.params),
+    ]).toEqual(['blocked', home, [{ recipe: 'landing', field: 'gone' }]])
+  })
+})
+
+describe('a structure edit under a published layout', () => {
+  async function landed() {
+    const w = await world()
+    const first = await w.opened()
+    await w.landing(first)
+    await w.select(first, 0, null)
+    await w.live(first)
+    const { version } = await w.call('get_structure', {})
+    const pages = PAGES.collections.pages
+    const { ctaUrl: _ctaUrl, ...properties } = pages.schema.properties
+    const lean = { ...pages, schema: { ...pages.schema, properties } }
+    return { w, version, lean }
+  }
+
+  it('is invalid when it drops a field the recipe of a published entry binds, before it asks to confirm', async () => {
+    const { w, version, lean } = await landed()
+    const home = await w.published('home', 'landing')
+    const strict = {
+      ...lean,
+      schema: {
+        ...lean.schema,
+        properties: { ...lean.schema.properties, kind: { type: 'string' } },
+        required: ['kind'],
+      },
+    }
+
+    const answer = await w.call('set_collection', {
+      version,
+      name: 'pages',
+      collection: strict,
+      confirm: false,
+    })
+
+    expect(answer).toEqual({
+      outcome: 'invalid',
+      problems: [
+        {
+          path: `sites.${w.key}.collections.pages`,
+          message: `would leave the published entry ${home} naming the recipe "landing", which binds "ctaUrl", no field of the collection then`,
+          fix: 'Keep the field, or name another recipe in the entry and publish it first.',
+        },
+      ],
+    })
+  })
+
+  it('is invalid when an entry naming that recipe is published while it is written', async () => {
+    const { w, version, lean } = await landed()
+    const written = await w.write('home', 'landing')
+    const context = w.context()
+    const structure = context.structure
+    if (structure === undefined) throw new Error('no structure')
+    const store = new Proxy(structure.store, {
+      get(target, property, receiver) {
+        if (property !== 'write') return Reflect.get(target, property, receiver)
+        return async (...args: Parameters<typeof target.write>) => {
+          await w.call('publish', {
+            id: written.entry?.id ?? '',
+            version: written.entry?.version ?? 0,
+          })
+          return target.write(...args)
+        }
+      },
+    })
+
+    const answer = await crossed(
+      'set_collection',
+      { version, name: 'pages', collection: lean, confirm: true },
+      { ...context, structure: { ...structure, store } },
+    )
+    const after = await w.call('get_structure', {})
+
+    expect([answer.outcome, after.version]).toEqual(['invalid', version])
+  })
+})
+
+describe('an activation raced by a write it was not judged against', () => {
+  async function racing(
+    w: Awaited<ReturnType<typeof world>>,
+    changeset: string,
+    meanwhile: () => Promise<unknown>,
+  ) {
+    const generation = await w.approved(changeset)
+    const context = w.context(w.person)
+    const store = new Proxy(context.store, {
+      get(target, property, receiver) {
+        if (property !== 'activateChangeset') return Reflect.get(target, property, receiver)
+        return async (...args: Parameters<typeof target.activateChangeset>) => {
+          await meanwhile()
+          return target.activateChangeset(...args)
+        }
+      },
+    })
+    return crossed('activate_changeset', { id: changeset, generation }, { ...context, store })
+  }
+  it('answers conflict when the definition changed meanwhile, for a ChangeSet of recipes', async () => {
+    const w = await world()
+    const changeset = await w.opened()
+    await w.landing(changeset)
+
+    const activated = await racing(w, changeset, () => widen(w, 'kind'))
+
+    expect(activated.outcome).toBe('conflict')
+  })
+
+  it('answers conflict when the definition changed meanwhile, for a ChangeSet of content', async () => {
+    const w = await world()
+    const changeset = await w.opened()
+    await w.write('home', null, changeset)
+
+    const activated = await racing(w, changeset, () => widen(w, 'kind'))
+
+    expect(activated.outcome).toBe('conflict')
+  })
+
+  it('answers conflict when an entry its recipe cannot take is published meanwhile', async () => {
+    const w = await world(VERSIONED_PAGES)
+    const first = await w.opened()
+    await w.landing(first)
+    await w.select(first, 0, null)
+    await w.live(first)
+    const changeset = await w.opened()
+    await w.landing(changeset, 1, COVERED)
+
+    const written = await w.write('home', null, undefined, '2.x')
+    const home = written.entry?.id ?? ''
+    const initial = await w.call('publish', { id: home, version: written.entry?.version ?? 0 })
+    const renamed = async () => {
+      const read = await w.call('get_entry', {
+        collection: 'pages',
+        contentVersion: '2.x',
+        locale: 'en',
+        slug: 'home',
+      })
+      const updated = await w.call('update_draft', {
+        id: home,
+        version: read.entry?.version ?? 0,
+        markdown: w.page('home', 'landing'),
+      })
+      const published = await w.call('publish', { id: home, version: updated.entry?.version ?? 0 })
+      if (published.outcome !== 'published') throw new Error(JSON.stringify(published))
+    }
+
+    const activated = await racing(w, changeset, renamed)
+    const landing = await w.call('get_recipe', { name: 'landing' })
+
+    expect([initial.outcome, activated.outcome, landing.recipe?.revision]).toEqual([
+      'published',
+      'conflict',
+      1,
+    ])
+  })
+})
+
+describe('rollback_release over a recipe an unchanged entry names', () => {
+  it('refuses to bring back a recipe that binds a field the collection dropped since', async () => {
+    const w = await world()
+    const first = await w.opened()
+    await w.landing(first, 0, COVERED)
+    await w.select(first, 0, null)
+    const home = (await w.write('home', 'landing', first)).entry?.id
+    const covered = await w.live(first)
+    const second = await w.opened()
+    await w.landing(second, 1)
+    await w.live(second)
+    const { version } = await w.call('get_structure', {})
+    const pages = PAGES.collections.pages
+    const { cover: _cover, ...properties } = pages.schema.properties
+    const dropped = await w.call('set_collection', {
+      version,
+      name: 'pages',
+      collection: { ...pages, schema: { ...pages.schema, properties } },
+      confirm: true,
+    })
+    const { base } = await w.writer().listReleases({})
+
+    const back = await crossed(
+      'rollback_release',
+      { id: covered.id, seen: base },
+      w.context(w.person),
+    ).catch((error: unknown) => [
+      Reflect.get(Object(error), 'code'),
+      Reflect.get(Object(error), 'message'),
+    ])
+
+    expect([dropped.outcome, back]).toEqual([
+      'updated',
+      [
+        'conflict',
+        `The entry ${home} would stay published with a layout that does not hold: The recipe "landing" binds "cover", which is no field of the collection.`,
+      ],
+    ])
+  })
+})
+
+describe('a publication judged against a definition that changed since', () => {
+  it('is judged again against the definition now live, and published', async () => {
+    const w = await world()
+    const written = await w.write('home', null)
+    const judged = w.context()
+    await widen(w, 'kind')
+
+    const answer = await crossed(
+      'publish',
+      { id: written.entry?.id ?? '', version: written.entry?.version ?? 0 },
+      judged,
+    )
+
+    expect(answer.outcome).toBe('published')
+  })
+
+  it('answers conflict, naming the definition, when it changes at every try', async () => {
+    const w = await world()
+    const written = await w.write('home', null)
+    const context = w.context()
+    let tries = 0
+    const store = new Proxy(context.store, {
+      get(target, property, receiver) {
+        if (property !== 'publish') return Reflect.get(target, property, receiver)
+        return async (...args: Parameters<typeof target.publish>) => {
+          tries += 1
+          await widen(w, `kind${tries}`)
+          return target.publish(...args)
+        }
+      },
+    })
+    const id = written.entry?.id ?? ''
+
+    const answer = await crossed(
+      'publish',
+      { id, version: written.entry?.version ?? 0 },
+      { ...context, store },
+    ).catch((error: unknown) => [
+      Reflect.get(Object(error), 'code'),
+      Reflect.get(Object(error), 'message'),
+    ])
+
+    expect([answer, tries]).toEqual([
+      [
+        'conflict',
+        `The definition of the site changed while the publication of ${id} was written, so nothing was.`,
+      ],
+      3,
+    ])
+  })
+})
+
+describe('the approval of a review judged against a definition that changed since', () => {
+  async function asked() {
+    const w = await world()
+    const home = (await w.write('home', null)).entry
+    const about = (await w.write('about', null)).entry
+    const review = await w.call('request_review', {
+      id: home?.id ?? '',
+      version: home?.version ?? 0,
+      group: [{ id: about?.id ?? '', version: about?.version ?? 0 }],
+    })
+    return { w, review: review.review?.id ?? '' }
+  }
+
+  it('is judged again against the definition now live, and publishes both', async () => {
+    const { w, review } = await asked()
+    const judged = w.context(w.person)
+    await widen(w, 'kind')
+
+    const approved = await crossed('approve_review', { id: review }, judged)
+
+    expect(approved.outcome).toBe('published')
+  })
+
+  it('answers conflict, naming the definition, when it changes at every try', async () => {
+    const { w, review } = await asked()
+    const context = w.context(w.person)
+    let tries = 0
+    const store = new Proxy(context.store, {
+      get(target, property, receiver) {
+        if (property !== 'approveReview') return Reflect.get(target, property, receiver)
+        return async (...args: Parameters<typeof target.approveReview>) => {
+          tries += 1
+          await widen(w, `kind${tries}`)
+          return target.approveReview(...args)
+        }
+      },
+    })
+
+    const answer = await crossed('approve_review', { id: review }, { ...context, store }).catch(
+      (error: unknown) => [
+        Reflect.get(Object(error), 'code'),
+        Reflect.get(Object(error), 'message'),
+      ],
+    )
+
+    expect([answer, tries]).toEqual([
+      [
+        'conflict',
+        `The definition of the site changed while the approval of ${review} was written, so nothing was.`,
+      ],
+      3,
+    ])
   })
 })

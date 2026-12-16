@@ -8,7 +8,7 @@ import {
 } from '@hollware/core'
 import type { CopyJob, Structure, StructureActor } from '../ports.ts'
 import { actorOf } from './actor.ts'
-import { unmendedProblems, compileCandidate, governedKept } from './candidate.ts'
+import { assessCandidate, compileCandidate, governedKept, unmendedProblems } from './candidate.ts'
 import { internalError } from './errors.ts'
 import { siteEventFor } from './event.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -150,6 +150,33 @@ async function nestingProblems(
   return problems
 }
 
+async function selectionsBroken(
+  context: OperationContext,
+  current: SiteDefinitionData,
+  next: SiteDefinitionData,
+) {
+  const key = context.site.key
+  const after = assessCandidate(key, next).site
+  if (after === null) return { problems: [], breaks: [], layoutWarnings: [] }
+  const { layoutBreaks, layoutDelta, heldView } = await import('./layout-breaks.ts')
+  const breaks = layoutBreaks(assessCandidate(key, current).site, after)
+  const { broken, held } = await layoutDelta(context, breaks, 'published')
+  const problems =
+    broken === null
+      ? []
+      : [
+          {
+            path: `sites.${key}.collections.${broken.collection}`,
+            message:
+              broken.field === null
+                ? `would leave the published entry ${broken.entry} naming the recipe ${JSON.stringify(broken.recipe)}, which the site does not have`
+                : `would leave the published entry ${broken.entry} naming the recipe ${JSON.stringify(broken.recipe)}, which binds ${JSON.stringify(broken.field)}, no field of the collection then`,
+            fix: 'Keep the field, or name another recipe in the entry and publish it first.',
+          },
+        ]
+  return { problems, breaks: breaks.added, layoutWarnings: heldView(held) }
+}
+
 export async function change(
   context: OperationContext,
   version: number,
@@ -174,6 +201,10 @@ export async function change(
   if (canonicalJson(current.definition) === canonicalJson(next)) {
     return { outcome: 'unchanged' as const, version }
   }
+  const selections = await selectionsBroken(context, current.definition, next)
+  if (selections.problems.length > 0) {
+    return { outcome: 'invalid' as const, problems: selections.problems }
+  }
   const impact = await impactOf(context, structure.store, current.definition, next)
   const touches =
     impact.removedCollections.length + impact.removedLocales.length + impact.refused.length
@@ -196,10 +227,14 @@ export async function change(
     actor: actor(context),
     event,
     depths: lowered(current.definition, next),
+    layouts: selections.breaks,
     ...(job === undefined ? {} : { job }),
   })
-  if (written === 'too_deep') {
-    const problems = await nestingProblems(context, current.definition, next)
+  if (written === 'guarded') {
+    const problems = [
+      ...(await nestingProblems(context, current.definition, next)),
+      ...(await selectionsBroken(context, current.definition, next)).problems,
+    ]
     return problems.length > 0
       ? { outcome: 'invalid' as const, problems }
       : conflict(version, (await currentOf(context)).version)
@@ -209,7 +244,13 @@ export async function change(
   }
   context.notify?.([event.id])
   await structure.changed()
-  return { outcome: 'updated' as const, version: version + 1 }
+  return {
+    outcome: 'updated' as const,
+    version: version + 1,
+    ...(selections.layoutWarnings.length === 0
+      ? {}
+      : { layoutWarnings: selections.layoutWarnings }),
+  }
 }
 
 function originOnly(url: string): string {

@@ -5,6 +5,7 @@ import { conflictAt, entrySummary, reviewView } from './answers.ts'
 import { checkChangeset } from './changeset.ts'
 import { approveChangesetReview } from './changeset-review.ts'
 import { unexpectedAnswer } from './errors.ts'
+import { definitionChanged, withLiveDefinition } from './layout-basis.ts'
 import { publish } from './publish.ts'
 import { requiredAgents } from './review-agents.ts'
 import { TREE_ATTEMPTS } from './tree.ts'
@@ -132,6 +133,11 @@ async function approveChangeset(
       if (attempts > 1) return approveChangeset(input, context, review, items, attempts - 1)
       const now = (await context.store.findReview(context.site.key, review.id)) ?? review
       return { outcome: 'not_pending' as const, review: reviewView(now) }
+    }
+    case 'definition_changed': {
+      if (attempts === 1) throw definitionChanged(`the approval of ${review.id}`)
+      const live = await withLiveDefinition(context)
+      return approveChangeset(input, live, review, items, attempts - 1)
     }
     case 'approved': {
       context.notify?.([

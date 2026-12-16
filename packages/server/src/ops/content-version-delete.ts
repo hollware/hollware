@@ -6,7 +6,7 @@ import {
   siteDefinitionData,
   type SiteDefinitionData,
 } from '@hollware/core'
-import type { DefinitionChange, EditionDeletion, RollbackPlan } from '../ports.ts'
+import type { DefinitionChange, EditionDeletion } from '../ports.ts'
 import { actorOf, personInTheLoop } from './actor.ts'
 import {
   familyOf,
@@ -207,41 +207,6 @@ function editionNamed(
   )
 }
 
-const READS_AT_ONCE = 10
-
-async function refuseUnboundLayouts(
-  context: OperationContext,
-  name: string,
-  planned: RollbackPlan['entries'],
-) {
-  const collection = context.site.collections.get(name)
-  if (collection === undefined) return
-  const { layoutViolations } = await import('./recipes.ts')
-  const revisions = planned.flatMap(({ id, before, now }) =>
-    before.publishedRev === null || before.publishedRev === now.publishedRev
-      ? []
-      : [{ id, revision: before.publishedRev }],
-  )
-  for (let start = 0; start < revisions.length; start += READS_AT_ONCE) {
-    const read = await Promise.all(
-      revisions.slice(start, start + READS_AT_ONCE).map(async ({ id, revision }) => ({
-        id,
-        found: await context.store.findRevision(context.site.key, revision),
-      })),
-    )
-    for (const { id, found } of read) {
-      const [violation] =
-        found === null ? [] : layoutViolations(context.site, collection, found.frontmatter)
-      if (violation === undefined) continue
-      throw new HollwareError(
-        'conflict',
-        `The entry ${id} would go back to a revision whose layout does not hold: ${violation.message}`,
-        violation.fix,
-      )
-    }
-  }
-}
-
 export const restoreContentVersion: OperationHandler<'restore_content_version'> = async (
   input,
   context,
@@ -273,7 +238,9 @@ export const restoreContentVersion: OperationHandler<'restore_content_version'> 
     ({ before, now }) => before?.collection === name || now?.collection === name,
   )
   if (planned.length === 0 && redirects.length === 0) return { outcome: 'unchanged' }
-  await refuseUnboundLayouts(context, name, planned)
+  const { layoutsHeld, liveSite } = await import('./rollback-check.ts')
+  const live = liveSite(context, plan.definition.definition)
+  await layoutsHeld(context, planned, live, live)
   const { entries, trees } = restoredEntries(context, planned, context.clock.now().toISOString())
   const written = await context.store.restoreEdition(site, {
     base: plan.base,
@@ -281,6 +248,7 @@ export const restoreContentVersion: OperationHandler<'restore_content_version'> 
     entries,
     redirects,
     trees,
+    basis: { version: plan.definition.version },
   })
   if (written.outcome !== 'restored') return { outcome: written.outcome }
   const events = entries.flatMap(({ event }) => (event === null ? [] : [event.id]))

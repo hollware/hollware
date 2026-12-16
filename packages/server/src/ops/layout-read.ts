@@ -1,4 +1,5 @@
 import {
+  boundFields,
   layoutOf,
   layoutRecipeName,
   resolveLayout,
@@ -47,16 +48,17 @@ export async function readLayout(
   const layout = layoutOf(site.layouts, read.collection.name, read.collection.edition?.family)
   const name = layoutRecipeName(layout, read.frontmatter)
   if (name === null) return null
-  const parsed = storedRecipe.safeParse(site.recipes[name])
-  const fallback = layout?.default ?? null
-  const chosen = parsed.success
-    ? { name, recipe: parsed.data }
-    : fallback === null || fallback === name
-      ? null
-      : (() => {
-          const other = storedRecipe.safeParse(site.recipes[fallback])
-          return other.success ? { name: fallback, recipe: other.data } : null
-        })()
+  const chosen =
+    [name, layout?.default ?? null]
+      .flatMap((one) =>
+        one === null ? [] : [{ name: one, parsed: storedRecipe.safeParse(site.recipes[one]) }],
+      )
+      .flatMap(({ name: one, parsed }) =>
+        parsed.success ? [{ name: one, recipe: parsed.data }] : [],
+      )
+      .find(({ recipe }) =>
+        boundFields(recipe).every((field) => Object.hasOwn(read.collection.fields, field)),
+      ) ?? null
   if (chosen === null) return null
   const units =
     read.units ??

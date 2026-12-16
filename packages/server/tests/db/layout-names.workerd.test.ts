@@ -17,7 +17,7 @@ const NOW = '2026-12-16T10:00:00.000Z'
 const pad = (n: number) => String(n).padStart(2, '0')
 
 describe('layoutNames', () => {
-  it('reads 60 collections, 50 recipes or pairs of both in one statement of 7 bound values', async () => {
+  it('reads 60 collections, 50 recipes or pairs of both in one statement of 7 bound values, 8 in the view of a ChangeSet', async () => {
     const owner = await seedOwner(content, siteKey('layout-names'))
     const id = idFactory()
     const collections = Array.from({ length: 60 }, (_, n) => `pages@${pad(n + 1)}`)
@@ -72,12 +72,18 @@ describe('layoutNames', () => {
       },
       'head',
     )
+    const proposed = await store.layoutNames(
+      owner.site,
+      { collections, field: 'layout', except: recipes, limit: 10 },
+      { changeset: 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW' },
+    )
 
-    expect([named, unknown, paired]).toEqual([
+    expect([named, unknown, paired, proposed]).toEqual([
       [{ id: id('ent_known'), collection: 'pages@60', recipe: 'recipe-50' }],
       [{ id: id('ent_gone'), collection: 'pages@60', recipe: 'gone' }],
       [{ id: id('ent_gone'), collection: 'pages@60', recipe: 'gone' }],
+      [],
     ])
-    expect(prepared.map(placeholders)).toEqual([7, 7, 7])
+    expect(prepared.map(placeholders)).toEqual([7, 7, 7, 8])
   })
 })

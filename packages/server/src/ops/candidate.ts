@@ -18,6 +18,7 @@ export interface Problem {
   readonly path: string
   readonly message: string
   readonly fix: string
+  readonly identity?: readonly unknown[]
 }
 
 export const GOVERNED = {
@@ -61,37 +62,61 @@ export function governedProblems(key: string, definition: unknown): Problem[] {
   })
 }
 
+export interface Assessed {
+  readonly site: ResolvedSite | null
+  readonly problems: readonly Problem[]
+}
+
+export function assessCandidate(key: string, definition: unknown): Assessed {
+  const problems: Problem[] = []
+  let site: ResolvedSite | null = null
+  try {
+    site = compileSites({ [key]: definition }).sites.get(key) ?? null
+    if (site === null) throw new Error(`The site ${key} compiled to no site`)
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error
+    problems.push(...error.problems.map((one) => ({ ...one })))
+  }
+  problems.push(...governedProblems(key, definition))
+  if (site !== null) problems.push(...layoutProblems(site))
+  return { site, problems }
+}
+
 export function compileCandidate(
   key: string,
   definition: unknown,
 ): { readonly site: ResolvedSite } | { readonly problems: readonly Problem[] } {
-  let site: ResolvedSite | undefined
-  try {
-    site = compileSites({ [key]: definition }).sites.get(key)
-  } catch (error) {
-    if (error instanceof ConfigError) return { problems: error.problems.map((one) => ({ ...one })) }
-    throw error
-  }
-  const problems = governedProblems(key, definition)
-  if (problems.length > 0) return { problems }
-  if (site === undefined) throw new Error(`The site ${key} compiled to no site`)
-  const layouts = layoutProblems(site)
-  if (layouts.length > 0) return { problems: layouts }
+  const { site, problems } = assessCandidate(key, definition)
+  if (problems.length > 0 || site === null) return { problems: problems.map(shown) }
   return { site }
 }
 
+function shown({ path, message, fix }: Problem): Problem {
+  return { path, message, fix }
+}
+
+function identityOf(problem: Problem): string {
+  return JSON.stringify(problem.identity ?? [problem.path, problem.message])
+}
+
+export function addedProblems(
+  before: readonly Problem[],
+  after: readonly Problem[],
+): readonly Problem[] {
+  const held = new Map<string, number>()
+  for (const one of before) held.set(identityOf(one), (held.get(identityOf(one)) ?? 0) + 1)
+  return after.flatMap((one) => {
+    const left = held.get(identityOf(one)) ?? 0
+    if (left === 0) return [shown(one)]
+    held.set(identityOf(one), left - 1)
+    return []
+  })
+}
+
 export function unmendedProblems(key: string, before: unknown, after: unknown): readonly Problem[] {
-  const problemsIn = (definition: unknown) => {
-    const made = compileCandidate(key, definition)
-    return 'problems' in made ? made.problems : []
-  }
-  const found = problemsIn(after)
-  if (found.length === 0) return []
-  const held = problemsIn(before)
-  const had = new Set(held.map((one) => `${one.path} ${one.message}`))
-  const added = found.filter((one) => !had.has(`${one.path} ${one.message}`))
-  if (added.length > 0) return added
-  return found.length < held.length ? [] : found
+  const found = assessCandidate(key, after)
+  if (found.problems.length === 0) return []
+  return addedProblems(assessCandidate(key, before).problems, found.problems)
 }
 
 export function invalidCandidate(what: string, problems: readonly Problem[]): HollwareError {
@@ -105,8 +130,16 @@ export function invalidCandidate(what: string, problems: readonly Problem[]): Ho
 
 export function candidateOf(key: string, changeset: string, held: ChangesetDefinition) {
   const live: unknown = held.definition === null ? null : JSON.parse(held.definition)
-  const made = compileCandidate(key, applied(live, held.changes))
-  if ('problems' in made) throw invalidCandidate(`The ChangeSet ${changeset}`, made.problems)
+  const next = applied(live, held.changes)
+  const made = assessCandidate(key, next)
+  const added =
+    made.problems.length === 0
+      ? []
+      : addedProblems(assessCandidate(key, live).problems, made.problems)
+  if (added.length > 0) throw invalidCandidate(`The ChangeSet ${changeset}`, added)
+  if (made.site === null) {
+    throw invalidCandidate(`The ChangeSet ${changeset}`, made.problems.map(shown))
+  }
   return made.site
 }
 

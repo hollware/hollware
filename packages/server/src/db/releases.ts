@@ -25,7 +25,7 @@ import {
   sites,
 } from './site-schema.ts'
 import { publicationRow, valuesOf } from './statements.ts'
-import { guardOf, insertEventWhere, treeGuards } from './writes.ts'
+import { basisGuards, guardOf, insertEventWhere, treeGuards } from './writes.ts'
 
 const RECORD = {
   id: releases.id,
@@ -401,6 +401,7 @@ export async function rollbackRelease(
       site,
       sql`(${sites.activationSeq} <> ${write.base.activationSeq} or ${sites.releaseId} is not ${write.base.releaseId})`,
     ),
+    ...basisGuards(db, site, [write.basis]),
     ...(archives ? [] : definition),
     ...redirectStatements(db, site, write, now),
     ...entryStatements(db, site, write, now),
@@ -422,11 +423,17 @@ export async function rollbackRelease(
     if (!unique && !isGuardFailure(error)) throw error
     if (unique) return { outcome: 'taken' }
     const [now] = await db
-      .select({ releaseId: sites.releaseId, activationSeq: sites.activationSeq })
+      .select({
+        releaseId: sites.releaseId,
+        activationSeq: sites.activationSeq,
+        version: sites.version,
+      })
       .from(sites)
       .where(atSite)
     const moved =
-      now?.releaseId !== write.base.releaseId || now.activationSeq !== write.base.activationSeq
+      now?.releaseId !== write.base.releaseId ||
+      now.activationSeq !== write.base.activationSeq ||
+      now.version !== write.basis.version
     return { outcome: moved ? 'conflict' : 'taken' }
   }
   const [release] = await db
@@ -450,6 +457,7 @@ export async function restoreEdition(
       site,
       sql`(${sites.activationSeq} <> ${write.base.activationSeq} or ${sites.releaseId} is not ${write.base.releaseId})`,
     ),
+    ...basisGuards(db, site, [write.basis]),
     ...redirectStatements(db, site, write, now),
     ...entryStatements(db, site, write, now),
     ...treeGuards(db, site, write.trees),
@@ -462,11 +470,17 @@ export async function restoreEdition(
     if (isUniqueViolation(error)) return { outcome: 'taken' }
     if (!isGuardFailure(error)) throw error
     const [now] = await db
-      .select({ releaseId: sites.releaseId, activationSeq: sites.activationSeq })
+      .select({
+        releaseId: sites.releaseId,
+        activationSeq: sites.activationSeq,
+        version: sites.version,
+      })
       .from(sites)
       .where(eq(sites.id, site))
     const moved =
-      now?.releaseId !== write.base.releaseId || now.activationSeq !== write.base.activationSeq
+      now?.releaseId !== write.base.releaseId ||
+      now.activationSeq !== write.base.activationSeq ||
+      now.version !== write.basis.version
     return { outcome: moved ? 'conflict' : 'taken' }
   }
   return { outcome: 'restored' }

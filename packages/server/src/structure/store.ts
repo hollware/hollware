@@ -82,7 +82,7 @@ export function createStructureStore(
       }
     },
 
-    async write({ site, expected, definition, actor, event, depths = [], job }) {
+    async write({ site, expected, definition, actor, event, depths = [], layouts = [], job }) {
       const content = contentOf(site)
       const at = now().toISOString()
       const change = newId('sit')
@@ -90,7 +90,10 @@ export function createStructureStore(
         .prepare('SELECT definition FROM sites WHERE id = ?1')
         .bind(site)
         .first<string | null>('definition')
-      const deeper = guardsOf(content, site, depths)
+      const deeper = [
+        ...guardsOf(content, site, depths),
+        ...(await import('../db/recipes.ts')).layoutGuardStatements(content, site, layouts),
+      ]
       let written
       try {
         written = await content.batch([
@@ -121,7 +124,7 @@ export function createStructureStore(
               })),
         ])
       } catch (error) {
-        if (deeper.length > 0 && isGuardFailure(error)) return 'too_deep'
+        if (deeper.length > 0 && isGuardFailure(error)) return 'guarded'
         throw error
       }
       const moved = written[deeper.length]

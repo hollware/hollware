@@ -75,6 +75,13 @@ serve them. Boundary rules for this package:
   asks for a review (`src/db/reviews.ts`). Its entries are `review_items`, active while it is
   pending, one active per entry. A new revision of one cancels the review whole, in its batch.
   `approve_review` publishes one entry through `publish`, several in one batch.
+- Layouts are judged by delta: a change is refused only for a broken (collection, recipe, field,
+  entry) it adds, compared as a multiset; those already broken come back as `layoutWarnings`, and
+  readers fall back to the default recipe, or no layout (`tests/ops/recipes.workerd.test.ts`).
+- A publication, an approval, an activation, a rollback and a restore are written only at the
+  `sites.version` they were judged against (`basisGuards`); the `activation_seq` triggers already
+  refuse an activation, rollback or restore that a publication overtook. A change of the structure
+  guards the published entries its layouts would break in its own batch.
 - Agents: `src/events/agents.ts` delivers a site's `agents` their events with an hour's grant
   (`hw_agt_`, `src/auth/grant.ts`); an owner may also give an agent member a lasting personal
   token, an author's scopes at most.
