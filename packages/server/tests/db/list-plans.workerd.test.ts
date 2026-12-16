@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 
 import { encodeCursor, type CursorPosition } from '../../src/db/cursor.ts'
 import { connect } from '../../src/db/d1.ts'
-import { listEntriesQuery, listTranslationsQuery } from '../../src/db/reads.ts'
+import { listEntriesQuery, listTranslationsQuery, redirectsQuery } from '../../src/db/reads.ts'
 import type { ListQuery } from '../../src/ports.ts'
 import { recordStatements, seedOwner, siteKey } from './support.ts'
 import { contentDb, sqlStore } from '../support/store.ts'
@@ -256,4 +256,24 @@ describe('ANALYZE', () => {
   })
 
   describePlans('after ANALYZE')
+})
+
+describe('the redirects a site lists', () => {
+  it.each(['published', 'head'] as const)(
+    'are read without the items of any ChangeSet in the %s view',
+    async (view) => {
+      const { sql, params } = redirectsQuery(connect(content), 'plans', {
+        view,
+        limit: 20,
+        cursor: null,
+      }).toSQL()
+      const { results } = await content
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .bind(...params)
+        .all<{ detail: string }>()
+      const read = results.map((row) => row.detail)
+      expect(read.filter((detail) => detail.includes('redirects'))).toHaveLength(1)
+      expect(read.filter((detail) => detail.includes('changeset_items'))).toEqual([])
+    },
+  )
 })

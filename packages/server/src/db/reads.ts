@@ -713,7 +713,7 @@ export async function referrers(
   return [...found].map(([id, markdown]) => ({ id, markdown }))
 }
 
-export async function listRedirects(
+export function redirectsQuery(
   db: Db,
   site: string,
   query: {
@@ -723,9 +723,10 @@ export async function listRedirects(
     readonly cursor: { readonly createdAt: string; readonly id: string } | null
     readonly view: View
   },
-): Promise<readonly StoredRedirect[]> {
+) {
   const { slug, slugPath } = columnsOf(query.view)
-  const rows = await db
+  const changeset = changesetOf(query.view)
+  const rows = db
     .select({
       id: redirects.id,
       collection: redirects.collection,
@@ -744,7 +745,8 @@ export async function listRedirects(
       entries,
       and(eq(entries.id, redirects.entryId), eq(entries.siteId, redirects.siteId)),
     )
-    .leftJoin(itemsOf(query.view), itemJoin(changesetOf(query.view)))
+    .$dynamic()
+  return (changeset === null ? rows : rows.leftJoin(itemsOf(query.view), itemJoin(changeset)))
     .where(
       viewWhere(query.view, [
         eq(redirects.siteId, site),
@@ -763,5 +765,10 @@ export async function listRedirects(
     )
     .orderBy(desc(redirects.createdAt), desc(redirects.id))
     .limit(query.limit)
-  return rows
+}
+
+export async function listRedirects(
+  ...of: Parameters<typeof redirectsQuery>
+): Promise<readonly StoredRedirect[]> {
+  return redirectsQuery(...of)
 }
