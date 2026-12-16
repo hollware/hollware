@@ -60,9 +60,8 @@ function recordChange(
   db: D1Like,
   site: string,
   actor: StructureActor | null,
-  at: string,
   before: string | null,
-  origin: { readonly version: number; readonly after: string | null },
+  origin: Origin,
   id: string,
 ): D1PreparedStatement {
   return db
@@ -81,8 +80,36 @@ function recordChange(
       before,
       origin.after,
       FORMER_PERSON,
-      at,
+      origin.at,
     )
+}
+
+type Origin = { readonly version: number; readonly at: string; readonly after: string | null }
+
+async function heldChange(
+  db: D1Like,
+  site: string,
+  before: string | null,
+  origin: Origin,
+  id: string,
+): Promise<void> {
+  const { results } = await db
+    .prepare(
+      'SELECT id, version, before, after FROM site_changes WHERE site_id = ?1 AND (id = ?2 OR version = ?3)',
+    )
+    .bind(site, id, origin.version)
+    .all<{ id: string; version: number; before: string | null; after: string | null }>()
+  const same = results.filter(
+    (row) =>
+      row.id === id &&
+      row.version === origin.version &&
+      row.before === before &&
+      row.after === origin.after,
+  )
+  if (same.length === 1 && results.length === 1) return
+  throw new Error(
+    `The history of ${site} holds another change at version ${origin.version}, so the change ${id} is not recorded`,
+  )
 }
 
 export async function mirror(
@@ -94,7 +121,7 @@ export async function mirror(
   before: string | null,
   after: 'definition' | 'null',
   change: string = newId('sit'),
-  origin?: { readonly version: number; readonly after: string | null },
+  origin?: Origin,
 ): Promise<void> {
   const held = await content
     .prepare('SELECT definition, version, deleted_at FROM sites WHERE id = ?1')
@@ -106,7 +133,7 @@ export async function mirror(
       ? actor === null
         ? []
         : [appendChange(db, site, actor, at, before, after, change)]
-      : [recordChange(db, site, actor, at, before, origin, change)]
+      : [recordChange(db, site, actor, before, origin, change)]
   await db.batch([
     db
       .prepare(
@@ -115,6 +142,7 @@ export async function mirror(
       .bind(site, held.definition, held.version, held.deleted_at, at),
     ...history,
   ])
+  if (origin !== undefined) await heldChange(db, site, before, origin, change)
 }
 
 export function createStructureStore(

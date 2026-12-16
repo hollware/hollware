@@ -1,5 +1,7 @@
 import {
   createChangeset,
+  FORMER_PERSON,
+  newId,
   createDraft,
   deleteEntry,
   getEntry,
@@ -15,6 +17,8 @@ import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
+import { anonymizePerson } from '../../src/identity/anonymize.ts'
+import { removeMember } from '../../src/identity/people.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
@@ -852,6 +856,68 @@ describe('the job of a copy', () => {
     ])
   })
 
+  it('deletes the version it prepared when the default recipe of its layout binds a field the new version lacks', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    const guide = {
+      revision: 1,
+      label: {},
+      nodes: [
+        { id: 'rcn_01JAB3XQ8ZK4M6N2P5R7S9T0VW', depth: 0, kind: 'image', bind: { field: 'cover' } },
+      ],
+    }
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition,
+          '$.collections.docs.schema.properties.cover', json('{"type":"string"}'),
+          '$.recipes', json(?2), '$.layouts', json(?3)) WHERE id = ?1`,
+      world.key,
+      JSON.stringify({ guide }),
+      JSON.stringify({ docs: { revision: 1, default: 'guide', field: null } }),
+    )
+
+    await untilDone(world)
+
+    expect([
+      await versionState(world),
+      (await operationOf(world, String(answer.receipt?.id)))?.answer,
+    ]).toMatchObject(['deleted', { code: 'conflict' }])
+  })
+
+  it('deletes the version it prepared, saying why, when the definition no longer compiles at its end', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    await world.rows(
+      `UPDATE sites SET definition = json_set(definition, '$.defaultLocale', 'fr') WHERE id = ?1`,
+      world.key,
+    )
+
+    await untilDone(world)
+    const [job] = await world.rows('SELECT state, failure FROM jobs')
+
+    expect([
+      await world.rows(
+        `SELECT json_extract(definition, '$.contentVersions.docs.versions."docs@2".state') AS state FROM sites`,
+      ),
+      job,
+      (await operationOf(world, String(answer.receipt?.id)))?.answer,
+    ]).toEqual([
+      [{ state: 'deleted' }],
+      {
+        state: 'failed',
+        failure:
+          'The copy could not check the layouts of the new version: the definition of the site does not hold it.',
+      },
+      {
+        code: 'conflict',
+        message:
+          'The copy could not check the layouts of the new version, as the definition of the site does not compile with it: the version it was preparing is deleted.',
+        fix: 'Read the structure with get_structure, mend what it names, and create the version again.',
+      },
+    ])
+  })
+
   it('is cancelled by its next step: the version it prepared is deleted and its receipt fails', async () => {
     const world = await setUp()
     await library(world)
@@ -1141,6 +1207,183 @@ describe('the job of a copy', () => {
 
     expect(changes.results).toEqual([
       { version: job?.['version'], actor: null, meta: null, before: 'preparing', after: 'ready' },
+    ])
+  })
+
+  const changesAt = (world: World) =>
+    env.DB.prepare(
+      `SELECT version, created_at AS at,
+          json_extract(before, '$.contentVersions.docs.versions."docs@2".state') AS before,
+          json_extract(after, '$.contentVersions.docs.versions."docs@2".state') AS after,
+          json_type(after, '$.collections.blog.schema.properties.summary') AS summary
+        FROM site_changes WHERE site_id = ?1 ORDER BY version DESC LIMIT 2`,
+    )
+      .bind(world.key)
+      .all()
+
+  it('records how it ended as it ended, at its version, though the structure changed before the directory took it', async () => {
+    const { world } = await unmirrored()
+    await mirrorMends(world)
+    const [owed] = await world.rows('SELECT mirror_version AS version, mirror_at AS at FROM jobs')
+    const { definition, version } = await handlers.get_structure({}, world.context())
+    const blog = definition.collections['blog']
+    if (blog === undefined) throw new Error('no blog')
+    const edited = await handlers.set_collection(
+      {
+        version,
+        name: 'blog',
+        collection: {
+          ...blog,
+          schema: {
+            ...blog.schema,
+            properties: { ...Object(blog.schema['properties']), summary: { type: 'string' } },
+          },
+        },
+        confirm: false,
+      },
+      world.context(),
+    )
+
+    await world.step(new Date('2026-12-14T13:00:00.000Z'))
+    const directory = await env.DB.prepare(
+      `SELECT version, json_extract(definition, '$.contentVersions.docs.versions."docs@2".state') AS state,
+          json_type(definition, '$.collections.blog.schema.properties.summary') AS summary
+        FROM sites WHERE id = ?1`,
+    )
+      .bind(world.key)
+      .first()
+
+    expect([edited.outcome, (await changesAt(world)).results, directory]).toEqual([
+      'updated',
+      [
+        {
+          version: Number(owed?.['version']) + 1,
+          at: NOW.toISOString(),
+          before: 'ready',
+          after: 'ready',
+          summary: 'object',
+        },
+        {
+          version: owed?.['version'],
+          at: owed?.['at'],
+          before: 'preparing',
+          after: 'ready',
+          summary: null,
+        },
+      ],
+      { version: Number(owed?.['version']) + 1, state: 'ready', summary: 'object' },
+    ])
+  })
+
+  it('stays owed, saying so, when the directory holds another change at the version it ended at', async () => {
+    const { world } = await unmirrored()
+    await mirrorMends(world)
+    const [owed] = await world.rows('SELECT mirror_version AS version FROM jobs')
+    await env.DB.prepare(
+      `INSERT INTO site_changes (id, site_id, version, actor_user_id, actor_meta, before, after, created_at, updated_at)
+        VALUES ('sit_01JAB3XQ8ZK4M6N2P5R7S9T0VW', ?1, ?2, NULL, NULL, NULL, '{}', ?3, ?3)`,
+    )
+      .bind(world.key, owed?.['version'], NOW.toISOString())
+      .run()
+
+    await world.step(new Date('2026-12-14T13:00:00.000Z'))
+    const [row] = await world.rows(
+      'SELECT mirror_attempts AS attempts, mirror_next_at IS NOT NULL AS owed, mirror_error AS error FROM jobs',
+    )
+
+    expect(row).toEqual({
+      attempts: 2,
+      owed: 1,
+      error: `Error: The history of ${world.key} holds another change at version ${String(owed?.['version'])}, so the change ${String((await world.rows('SELECT mirror_change AS c FROM jobs'))[0]?.['c'])} is not recorded`,
+    })
+  })
+
+  it('takes the ending it owes once, however often it is tried after the directory took it', async () => {
+    const { world } = await unmirrored()
+    await mirrorMends(world)
+    await world.step(new Date('2026-12-14T13:00:00.000Z'))
+    await world.rows("UPDATE jobs SET mirror_next_at = '2026-12-14T13:00:00.000Z'")
+
+    await world.step(new Date('2026-12-14T13:00:01.000Z'))
+    const [row] = await world.rows('SELECT mirror_next_at AS next, mirror_error AS error FROM jobs')
+
+    expect([row, (await changesAt(world)).results.length]).toEqual([{ next: null, error: null }, 2])
+  })
+
+  it('takes the other endings it owes when one of them cannot be read', async () => {
+    const { world } = await unmirrored()
+    const columns = (await world.rows("SELECT name FROM pragma_table_info('jobs')")).map((row) =>
+      String(row['name']),
+    )
+    const [job] = await world.rows('SELECT id FROM jobs')
+    await world.rows(
+      `INSERT INTO jobs (${columns.join(', ')}) SELECT ${columns
+        .map((column) =>
+          column === 'id'
+            ? "'job_broken'"
+            : column === 'target'
+              ? "'docs@\"'"
+              : column === 'mirror_version'
+                ? 'NULL'
+                : column === 'mirror_next_at'
+                  ? "'2026-12-14T12:00:00.000Z'"
+                  : column,
+        )
+        .join(', ')} FROM jobs WHERE id = ?1`,
+      job?.['id'],
+    )
+    await mirrorMends(world)
+
+    await world.step(new Date('2026-12-14T13:00:00.000Z'))
+    const rows = await world.rows(
+      'SELECT id, mirror_next_at IS NOT NULL AS owed, mirror_error IS NOT NULL AS failed FROM jobs ORDER BY id',
+    )
+
+    expect(rows).toEqual([
+      { id: job?.['id'], owed: 0, failed: 0 },
+      { id: 'job_broken', owed: 1, failed: 1 },
+    ])
+  })
+
+  it('records the change under the former person once the one who ran the copy is anonymized', async () => {
+    const { world } = await unmirrored()
+    await mirrorMends(world)
+    const [ran] = await world.rows('SELECT actor_user_id AS user FROM operations')
+    const user = String(ran?.['user'])
+    const other = newId('usr')
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO users (id, name, role, created_at, updated_at) VALUES (?1, 'Other', 'reviewer', ?2, ?2)",
+      ).bind(other, NOW.toISOString()),
+      env.DB.prepare(
+        "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, 'owner', ?4, ?4)",
+      ).bind(newId('mbr'), world.key, other, NOW.toISOString()),
+    ])
+    const removed = await removeMember(env.DB, { site: world.key, userId: user, owners: true })
+    await env.DB.prepare(
+      `INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, actor_user_id, target_type, target_id, created_at, updated_at)
+        VALUES (?1, ?2, 'member.remove', 'ok', 'user', ?3, 'user', ?4, ?5, ?5)`,
+    )
+      .bind(newId('aud'), world.key, other, user, NOW.toISOString())
+      .run()
+    const anonymized = await anonymizePerson(env, {
+      site: world.key,
+      userId: user,
+      now: NOW.toISOString(),
+    })
+    const [job] = await world.rows('SELECT mirror_version AS version FROM jobs')
+
+    await world.step(new Date('2026-12-14T13:00:00.000Z'))
+    const change = await env.DB.prepare(
+      'SELECT actor_user_id AS actor, actor_meta AS meta FROM site_changes WHERE site_id = ?1 AND version = ?2',
+    )
+      .bind(world.key, job?.['version'])
+      .first()
+
+    expect([removed, anonymized, change]).toEqual([
+      'changed',
+      'gone',
+      { actor: FORMER_PERSON, meta: null },
     ])
   })
 

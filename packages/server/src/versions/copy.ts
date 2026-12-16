@@ -1,19 +1,22 @@
 import { boundFields, compileSites, layoutOf, newId, storedRecipe } from '@hollware/core'
 
+import { SCOPES, scopeMatch } from '../db/layout-scopes.ts'
+
 import type { D1Like } from '../db/d1.ts'
 import { claimsOf } from '../db/operations.ts'
 import { siteEventFor } from '../ops/event.ts'
 import type { CopyJob, StructureActor } from '../ports.ts'
 import { JOB_ATTEMPTS, JOB_BACKOFF_MS } from '../site/jobs.ts'
 import { sqlStorageD1 } from '../site/sql.ts'
+import { withoutStaleIndexNow } from '../structure/registry.ts'
 import { mirror } from '../structure/store.ts'
 
 export const COPY_BATCH = 50
 
 const READY = 'ready'
-const ENDS = new Set([READY, 'cancelled', 'failed', 'unbound'])
+const ENDS = new Set([READY, 'cancelled', 'failed', 'unbound', 'invalid'])
 
-type End = 'cancelled' | 'failed' | 'unbound'
+type End = 'cancelled' | 'failed' | 'unbound' | 'invalid'
 
 interface Job {
   readonly id: string
@@ -315,7 +318,15 @@ function namesOf(definition: string): { collections: string[]; locales: string[]
   }
 }
 
+function definitionHeld(sql: SqlStorage, site: string): string | null {
+  const [row] = sql
+    .exec<{ definition: string | null }>('SELECT definition FROM sites WHERE id = ?1', site)
+    .toArray()
+  return row?.definition ?? null
+}
+
 function settled(sql: SqlStorage, job: Job, at: string, state: string): boolean {
+  const before = definitionHeld(sql, job.site)
   sql
     .exec(
       `UPDATE sites SET definition = json_set(definition, ?1, ?4), version = version + 1,
@@ -327,10 +338,19 @@ function settled(sql: SqlStorage, job: Job, at: string, state: string): boolean 
     )
     .toArray()
   if (sql.exec<{ moved: number }>('SELECT changes() AS moved').one().moved === 0) return false
-  const [site] = sql
-    .exec<{ definition: string }>('SELECT definition FROM sites WHERE id = ?1', job.site)
-    .toArray()
-  const event = siteEventFor({ site: job.site, at, ...namesOf(site?.definition ?? '{}') })
+  const after = definitionHeld(sql, job.site)
+  sql.exec(
+    `UPDATE jobs SET mirror_version = (SELECT version FROM sites WHERE id = ?2), mirror_change = ?3,
+        mirror_at = ?4, mirror_before = ?5, mirror_after = ?6
+      WHERE id = ?1`,
+    job.id,
+    job.site,
+    newId('sit'),
+    at,
+    before,
+    after,
+  )
+  const event = siteEventFor({ site: job.site, at, ...namesOf(after ?? '{}') })
   sql.exec(
     `INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at)
       VALUES (?1, ?2, 'site.changed', NULL, ?3, NULL, ?4, ?4)`,
@@ -342,48 +362,56 @@ function settled(sql: SqlStorage, job: Job, at: string, state: string): boolean 
   return true
 }
 
-function laidOut(sql: SqlStorage, job: Job): boolean {
-  if (job.mode !== 'published') return true
-  const [row] = sql
-    .exec<{ definition: string | null }>('SELECT definition FROM sites WHERE id = ?1', job.site)
-    .toArray()
-  if (row?.definition === null || row?.definition === undefined) return true
-  let site
+type Layouts = 'held' | 'unbound' | 'invalid'
+
+function compiledOf(site: string, definition: string) {
   try {
-    site = compileSites({ [job.site]: JSON.parse(row.definition) }).sites.get(job.site)
+    const raw = withoutStaleIndexNow(site, JSON.parse(definition), () => undefined)
+    return compileSites({ [site]: raw }).sites.get(site) ?? null
   } catch {
-    return true
+    return null
   }
+}
+
+function laidOut(sql: SqlStorage, job: Job): Layouts {
+  if (job.mode !== 'published') return 'held'
+  const definition = definitionHeld(sql, job.site)
+  const site = definition === null ? null : compiledOf(job.site, definition)
   const target = site?.collections.get(job.target)
-  if (site === undefined || target === undefined) return true
-  const field = layoutOf(site.layouts, job.target, target.edition?.family)?.field ?? null
-  if (field === null) return true
+  if (site === null || site === undefined || target === undefined) return 'invalid'
+  const layout = layoutOf(site.layouts, job.target, target.edition?.family)
+  if (layout === null || (layout.field === null && layout.default === null)) return 'held'
   const holding = Object.entries(site.recipes).flatMap(([name, raw]) => {
     const parsed = storedRecipe.safeParse(raw)
     if (!parsed.success) return []
     return boundFields(parsed.data).every((one) => Object.hasOwn(target.fields, one)) ? [name] : []
   })
-  const named = 'json_extract(r.frontmatter, ?3)'
+  const scope = {
+    collection: job.target,
+    field: layout.field,
+    default: layout.default,
+    was: null,
+    ok: holding,
+    fresh: [],
+  }
   const [found] = sql
     .exec(
       `SELECT e.id FROM entries AS e
         JOIN revisions AS r ON r.id = e.published_rev AND r.site_id = e.site_id
-        WHERE e.site_id = ?1 AND e.collection = ?2 AND e.status = 'published'
-          AND json_type(r.frontmatter, ?3) = 'text' AND ${named} <> ''
-          AND ${named} NOT IN (SELECT value FROM json_each(?4))
+        WHERE e.site_id = ?1 AND e.status = 'published' AND e.deleted_at IS NULL
+          AND ${scopeMatch('r.frontmatter', 'e.collection', false).replace(SCOPES, '?2')}
         LIMIT 1`,
       job.site,
-      job.target,
-      `$."${field}"`,
-      JSON.stringify(holding),
+      JSON.stringify([scope]),
     )
     .toArray()
-  return found === undefined
+  return found === undefined ? 'held' : 'unbound'
 }
 
 function ready(sql: SqlStorage, job: Job, at: string): void {
-  if (!laidOut(sql, job)) {
-    abandon(sql, job, at, 'unbound')
+  const layouts = laidOut(sql, job)
+  if (layouts !== 'held') {
+    abandon(sql, job, at, layouts)
     return
   }
   if (!settled(sql, job, at, READY)) {
@@ -469,6 +497,14 @@ const ENDED = {
       'message', 'The copy would publish an entry whose layout names a recipe the new version cannot lay out: the version it was preparing is deleted.',
       'fix', 'Name a recipe the new version lays out in each published entry of the version you copy, or copy it with mode drafts.')`,
   },
+  invalid: {
+    state: 'failed',
+    failure:
+      'The copy could not check the layouts of the new version: the definition of the site does not hold it.',
+    receipt: `state = 'failed', outcome = 'conflict', result = json_object('code', 'conflict',
+      'message', 'The copy could not check the layouts of the new version, as the definition of the site does not compile with it: the version it was preparing is deleted.',
+      'fix', 'Read the structure with get_structure, mend what it names, and create the version again.')`,
+  },
   failed: {
     state: 'failed',
     failure: 'The copy failed at every attempt of one of its steps.',
@@ -505,29 +541,79 @@ function finish(sql: SqlStorage, job: Job, at: string, end: Ending): void {
   )
 }
 
-function closing(sql: SqlStorage, job: Job) {
+type Owed = {
+  readonly version: number | null
+  readonly change: string | null
+  readonly at: string | null
+  readonly before: string | null
+  readonly after: string | null
+  readonly user: string | null
+  readonly meta: string | null
+}
+
+type OwedJob = { readonly id: string; readonly site: string; readonly target: string }
+
+function recorded(sql: SqlStorage, job: OwedJob, at: string): void {
+  sql.exec(
+    `UPDATE jobs SET mirror_version = (SELECT version FROM sites WHERE id = ?2), mirror_change = ?3,
+        mirror_at = ?4,
+        mirror_before = (SELECT json_set(definition, ?5, 'preparing') FROM sites WHERE id = ?2),
+        mirror_after = (SELECT definition FROM sites WHERE id = ?2)
+      WHERE id = ?1 AND mirror_version IS NULL`,
+    job.id,
+    job.site,
+    newId('sit'),
+    at,
+    stateAt(job.target),
+  )
+}
+
+function owedOf(sql: SqlStorage, job: OwedJob, at: string) {
+  recorded(sql, job, at)
   const [row] = sql
-    .exec<{ before: string; user: string | null; meta: string | null }>(
-      `SELECT json_set(s.definition, ?1, 'preparing') AS before, o.actor_user_id AS user,
+    .exec<Owed>(
+      `SELECT j.mirror_version AS version, j.mirror_change AS change, j.mirror_at AS at,
+          j.mirror_before AS before, j.mirror_after AS after, o.actor_user_id AS user,
           o.actor_meta AS meta
-        FROM sites AS s LEFT JOIN operations AS o ON o.id = ?2 AND o.site_id = s.id
-        WHERE s.id = ?3`,
-      stateAt(job.target),
-      job.operation,
+        FROM jobs AS j LEFT JOIN operations AS o ON o.id = j.operation_id AND o.site_id = j.site_id
+        WHERE j.id = ?1 AND j.site_id = ?2`,
+      job.id,
       job.site,
     )
     .toArray()
+  if (row === undefined || row.version === null || row.change === null || row.at === null) {
+    throw new Error(`The store holds no ending of the copy ${job.id}`)
+  }
   const actor: StructureActor | null =
-    row?.user === null || row?.user === undefined
+    row.user === null
       ? null
       : { userId: row.user, meta: row.meta === null ? null : JSON.parse(row.meta) }
-  return { actor, before: row?.before ?? null }
+  return {
+    actor,
+    change: row.change,
+    before: row.before,
+    origin: { version: row.version, at: row.at, after: row.after },
+  }
+}
+
+async function carried(storage: DurableObjectStorage, d1: D1Like, job: OwedJob, at: string) {
+  const owed = owedOf(storage.sql, job, at)
+  await mirror(
+    d1,
+    sqlStorageD1(storage),
+    job.site,
+    owed.actor,
+    at,
+    owed.before,
+    'definition',
+    owed.change,
+    owed.origin,
+  )
 }
 
 async function close(storage: DurableObjectStorage, d1: D1Like, job: Job, at: string) {
   const end = ENDED[job.cursor as keyof typeof ENDED]
-  const { actor, before } = closing(storage.sql, job)
-  await mirror(d1, sqlStorageD1(storage), job.site, actor, at, before, 'definition')
+  await carried(storage, d1, job, at)
   storage.transactionSync(() => finish(storage.sql, job, at, end))
 }
 
@@ -539,39 +625,7 @@ export function mirrorBackoff(attempts: number): number {
   return Math.min(JOB_BACKOFF_MS * 2 ** Math.min(attempts - 1, 32), MIRROR_BACKOFF_CEILING_MS)
 }
 
-type OwedRow = {
-  readonly id: string
-  readonly site: string
-  readonly operation: string | null
-  readonly target: string
-  readonly cursor: string | null
-  readonly version: number
-  readonly change: string
-  readonly attempts: number
-}
-
-function owedChange(sql: SqlStorage, owed: OwedRow) {
-  const [row] = sql
-    .exec<{ before: string; after: string; user: string | null; meta: string | null }>(
-      `SELECT json_set(s.definition, ?1, 'preparing') AS before, json_set(s.definition, ?1, ?2) AS after,
-          o.actor_user_id AS user, o.actor_meta AS meta
-        FROM sites AS s LEFT JOIN operations AS o ON o.id = ?3 AND o.site_id = s.id
-        WHERE s.id = ?4`,
-      stateAt(owed.target),
-      owed.cursor === READY ? READY : 'deleted',
-      owed.operation,
-      owed.site,
-    )
-    .toArray()
-  return {
-    actor:
-      row?.user === null || row?.user === undefined
-        ? null
-        : { userId: row.user, meta: row.meta === null ? null : JSON.parse(row.meta) },
-    before: row?.before ?? null,
-    after: row?.after ?? null,
-  }
-}
+type OwedRow = OwedJob & { readonly operation: string | null; readonly attempts: number }
 
 function owing(sql: SqlStorage, owed: OwedRow, at: string, error: unknown): void {
   const attempts = owed.attempts + 1
@@ -603,30 +657,15 @@ export async function settleMirrors(
   const at = now.toISOString()
   const due = storage.sql
     .exec<OwedRow>(
-      `SELECT id, site_id AS site, operation_id AS operation, target, cursor,
-          mirror_version AS version, mirror_change AS change, mirror_attempts AS attempts
+      `SELECT id, site_id AS site, target, operation_id AS operation, mirror_attempts AS attempts
         FROM jobs WHERE mirror_next_at IS NOT NULL AND mirror_next_at <= ?1
         ORDER BY mirror_next_at, id LIMIT ${MIRRORS_AT_ONCE}`,
       at,
     )
     .toArray()
   for (const owed of due) {
-    const { actor, before, after } = owedChange(storage.sql, owed)
     try {
-      await mirror(
-        d1,
-        sqlStorageD1(storage),
-        owed.site,
-        actor,
-        at,
-        before,
-        'definition',
-        owed.change,
-        {
-          version: owed.version,
-          after,
-        },
-      )
+      await carried(storage, d1, owed, at)
       storage.sql.exec(
         'UPDATE jobs SET mirror_next_at = NULL, mirror_error = NULL, updated_at = ?2 WHERE id = ?1',
         owed.id,
@@ -673,12 +712,8 @@ export function failCopy(storage: DurableObjectStorage, id: string, now: Date): 
   const at = now.toISOString()
   if (job.phase === 'finish' && job.cursor !== null && ENDS.has(job.cursor)) {
     sql.exec(
-      `UPDATE jobs SET mirror_version = (SELECT version FROM sites WHERE id = ?2),
-          mirror_change = ?3, mirror_attempts = 0, mirror_next_at = ?4, mirror_error = NULL
-        WHERE id = ?1`,
+      'UPDATE jobs SET mirror_attempts = 0, mirror_next_at = ?2, mirror_error = NULL WHERE id = ?1',
       job.id,
-      job.site,
-      newId('sit'),
       at,
     )
     finish(sql, job, at, job.cursor === READY ? UNMIRRORED : ENDED[job.cursor as End])

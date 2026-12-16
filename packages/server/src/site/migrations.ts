@@ -645,6 +645,9 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'ALTER TABLE `jobs` ADD `mirror_attempts` integer DEFAULT 0 NOT NULL',
     'ALTER TABLE `jobs` ADD `mirror_next_at` text',
     'ALTER TABLE `jobs` ADD `mirror_error` text',
+    'ALTER TABLE `jobs` ADD `mirror_at` text',
+    'ALTER TABLE `jobs` ADD `mirror_before` text',
+    'ALTER TABLE `jobs` ADD `mirror_after` text',
     'CREATE INDEX `jobs_mirror` ON `jobs` (`site_id`,`mirror_next_at`) WHERE "jobs"."mirror_next_at" IS NOT NULL',
   ],
 ]
