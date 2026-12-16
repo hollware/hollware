@@ -38,6 +38,10 @@ function singletonSite(key: string): ResolvedSite {
               schema: page,
               routes: { es: '/:slug/foo/', en: '/foo/:slug/' },
             }),
+            notes: defineCollection({
+              schema: page,
+              routes: { es: '/notas/n-:slug.html', en: '/en/notes/n-:slug.html' },
+            }),
             bars: defineCollection({
               schema: page,
               routes: { es: '/bar/:slug/', en: '/en/bar/:slug/' },
@@ -140,6 +144,7 @@ describe('a singleton collection', () => {
       ['pages', 'precios', 'tarifas'],
       ['shelf', 'foo', 'estante'],
       ['tables', 'bar', 'mesa'],
+      ['notes', 'uno', 'dos'],
     ] as const
     for (const [collection, slug, to] of moves) {
       const { id, version } = await world.create(collection, 'es', slug)
@@ -153,12 +158,16 @@ describe('a singleton collection', () => {
 
     expect(await resolvePath({ path: '/' }, world.reader)).toMatchObject({ outcome: 'ok' })
     expect(await resolvePath({ path: '/en/' }, world.reader)).toEqual({ outcome: 'not_found' })
-    expect(await pathsOf(world.reader)).toEqual(['/precios/ /tarifas/'])
+    expect(await pathsOf(world.reader)).toEqual([
+      '/notas/n-uno.html /notas/n-dos.html',
+      '/precios/ /tarifas/',
+    ])
     expect(await pathsOf({ ...world.reader, view: 'head' })).toEqual([
       '/ /',
       '/bar/bar/ /mesa/bar/',
       '/en/ /ingles/',
       '/foo/foo/ /estante/foo/',
+      '/notas/n-uno.html /notas/n-dos.html',
       '/precios/ /tarifas/',
     ])
   })

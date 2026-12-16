@@ -204,7 +204,7 @@ describe('a credential Hollware refuses a read', () => {
             })),
             nextCursor: null,
           },
-          get_entry: { entry: { id: `ent_${own}_intro`, markdown: '# Intro' } },
+          get_entry: { entry: { id: 'ent_report', version: 1 } },
           validate: {
             verdict: { errors: [{ severity: 'error', contract: 'links', message: 'Broken.' }] },
           },
@@ -216,7 +216,13 @@ describe('a credential Hollware refuses a read', () => {
     const report = { collection: 'reports', locale: 'en' }
     const reportFrom = async (stable: string, perRun: number | null, own = stable) => {
       const { calls, hollware } = of(stable, own)
-      const deps = { hollware, memory }
+      const answering: Hollware = {
+        call: async (tool, input) =>
+          tool === 'get_entry' && input['collection'] === 'docs'
+            ? { entry: { id: `ent_${own}_${String(input['slug'])}`, markdown: '# A' } }
+            : hollware.call(tool, input),
+      }
+      const deps = { hollware: answering, memory }
       if (perRun !== null)
         await auditStep(deps, { report, now: '2026-12-14T00:00:00.000Z', perRun })
       await writeReport(deps, { report, day: '2026-12-14' })
@@ -235,7 +241,7 @@ describe('a credential Hollware refuses a read', () => {
     expect(await reportFrom('one', null)).toEqual([true, false, true])
     expect(await reportFrom('one', 0, 'other')).toEqual([false, true, false])
     expect(await reportFrom('one', 1)).toEqual([true, false, true])
-    expect(await reportFrom('two', 0)).toEqual([false, true, false])
+    expect(await reportFrom('two', 0, 'one')).toEqual([false, true, false])
     expect(await reportFrom('one', null)).toEqual([false, true, false])
   })
 

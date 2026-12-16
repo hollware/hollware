@@ -140,6 +140,13 @@ function versionsOf(site: Json): Record<string, string> {
   )
 }
 
+function foundIn(state: AuditState, versions: Readonly<Record<string, string>>) {
+  return Object.entries(state.found).filter(([where]) => {
+    const [collection = ''] = where.split('/')
+    return (state.versions[collection] ?? '') === versions[collection]
+  })
+}
+
 function stateOf(text_: string | null): AuditState {
   if (text_ === null) return NOTHING_YET
   try {
@@ -209,8 +216,9 @@ export async function auditStep(
     }
   }
   const state = stateOf(await deps.memory.get(key))
+  const versions = versionsOf(site)
   const found = Object.fromEntries(
-    Object.entries(state.found).filter(([where, { id }]) => ids.get(where) === id),
+    foundIn(state, versions).filter(([where, { id }]) => ids.get(where) === id),
   )
   const count = Math.min(perRun, refs.length)
   for (let step = 0; step < count; step++) {
@@ -234,7 +242,7 @@ export async function auditStep(
   const offset = refs.length === 0 ? 0 : (state.offset + count) % refs.length
   await deps.memory.put(
     key,
-    JSON.stringify({ offset, listed, versions: versionsOf(site), unread, found }),
+    JSON.stringify({ offset, listed, versions, unread, found }),
     30 * 86_400,
   )
   return { checked: count }
@@ -271,12 +279,7 @@ export async function writeReport(
   }
   const since = Date.parse(options.day) - 8 * 86_400_000
   const state = stateOf(await deps.memory.get(await stateKey(deps.hollware, site)))
-  const versions = versionsOf(site)
-  const found = Object.entries(state.found)
-    .filter(([where]) => {
-      const [collection = ''] = where.split('/')
-      return (state.versions[collection] ?? '') === versions[collection]
-    })
+  const found = foundIn(state, versionsOf(site))
     .filter(([, { at }]) => Date.parse(at) >= since)
     .sort(([a], [b]) => a.localeCompare(b))
   for (const [where, { problems }] of found) {

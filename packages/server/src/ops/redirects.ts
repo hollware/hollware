@@ -56,8 +56,12 @@ async function shows(
     if (fromPath === null || toPath === null) return false
     const { collection, locale, fromSlugPath } = redirect
     const source = matchRoute(fromPath, routes)
-    if (source?.collection !== collection || source.slugPath !== fromSlugPath) return false
-    if (source.locale !== locale) return false
+    const own =
+      source === undefined ||
+      (source.collection === collection &&
+        source.locale === locale &&
+        source.slugPath === fromSlugPath)
+    if (!own) return false
     if (!gone && redirect.served === true) return false
   }
   const to = context.site.collections.get(redirect.toCollection)
