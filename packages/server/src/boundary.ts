@@ -3,6 +3,7 @@ import type * as z from 'zod'
 import type { AuditLine, AuditLog, AuditSite } from './audit/log.ts'
 import { operationLine } from './audit/operations.ts'
 import type { Principal } from './auth/types.ts'
+import { boundOf, checkBound, confineOutput } from './bounds.ts'
 import { within } from './mcp/timeout.ts'
 import { changesetOf, inCandidate } from './ops/candidate.ts'
 import { invoke } from './ops/invoke.ts'
@@ -125,6 +126,17 @@ export async function cross<Spec extends Operation>(
       'Send the input of the operation as its input schema describes it.',
     )
   }
+  const bound = boundOf(context.principal)
+  if (bound !== null) {
+    try {
+      await checkBound(bound, spec.name, spec.effect, parsed.data, context)
+    } catch (error) {
+      if (error instanceof HollwareError && error.code === 'insufficient_scope') {
+        await written(audit, site, refusalLine(spec, site.key))
+      }
+      throw error
+    }
+  }
   const run = crossing.declared?.()
   const operating = run === undefined ? context : { ...context, run }
   let answered = false
@@ -137,7 +149,11 @@ export async function cross<Spec extends Operation>(
     try {
       const named = changesetOf(spec.name, parsed.data)
       const scoped = named === null ? operating : await inCandidate(operating, named)
-      const output = checked(spec, await invoke(crossing.handlers, spec, parsed.data, scoped))
+      const answered = await invoke(crossing.handlers, spec, parsed.data, scoped)
+      const output = checked(
+        spec,
+        bound === null ? answered : await confineOutput(bound, spec.name, answered, scoped),
+      )
       await settle({ output })
       return output
     } catch (error) {

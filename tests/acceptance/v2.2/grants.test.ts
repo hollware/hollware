@@ -8,7 +8,7 @@ import {
   migrate,
   seedOwnerToken,
 } from '../v0.1/support/harness.ts'
-import { field } from '../v2.0/support/site.ts'
+import { field, publishDirectly } from '../v2.0/support/site.ts'
 
 const server = createPlaygroundHarness()
 
@@ -164,6 +164,121 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
     expect(field(listed.output, 'grants')).toMatchObject([
       { id: issued.grant, usage: { revisions: { used: 2, limit: 2 } } },
     ])
+  })
+
+  it('reads over both MCP profiles and /v1/ops only the entries of its collections and paths, and the ChangeSets of its agent that hold nothing else', async () => {
+    const owned = agentWith(server, owner)
+    const id = crypto.randomUUID().slice(0, 8)
+    const opened = await owned.call('create_changeset', { title: `Unrelated ${id}` })
+    const unrelated = String(field(opened.output, 'changeset', 'id'))
+    await owned.call('create_draft', {
+      collection: 'blog',
+      locale: 'en',
+      slug: `hidden-${id}`,
+      markdown: post('Hidden'),
+      changeset: unrelated,
+    })
+    const drafted = await owned.call('create_draft', {
+      collection: 'blog',
+      locale: 'en',
+      slug: `unpublished-${id}`,
+      markdown: post('Unpublished'),
+    })
+    const draft = String(field(drafted.output, 'entry', 'id'))
+    await publishDirectly(owned, `harbor-${id}`, 'Bounded harbor')
+    const outcome = (answer: { output: Record<string, unknown> }) =>
+      answer.output['outcome'] ?? answer.output['code']
+    const readsOf = async (token: string) => {
+      const agent = agentWith(server, token)
+      const editorial = agentWith(server, token, '/mcp/editorial')
+      const own = String(
+        field((await agent.call('create_changeset', { title: 'Own' })).output, 'changeset', 'id'),
+      )
+      const helped = await agent.call('create_draft', {
+        collection: 'help',
+        locale: 'en',
+        slug: `own-${crypto.randomUUID().slice(0, 8)}`,
+        markdown: post('Own'),
+      })
+      const listed = field((await agent.call('list_changesets', {})).output, 'changesets')
+      const ids = Array.isArray(listed) ? listed.map((one) => field(one, 'id')) : []
+      const operations = field((await agent.call('list_operations', {})).output, 'operations')
+      const found = field(
+        (await agent.call('search', { query: 'Bounded harbor', mode: 'fulltext' })).output,
+        'results',
+      )
+      const read = field(
+        (
+          await editorial.call('read_site', {
+            reads: [
+              { kind: 'entry', collection: 'blog', locale: 'en', slug: `unpublished-${id}` },
+              { kind: 'revisions', id: String(field(helped.output, 'entry', 'id')) },
+            ],
+          })
+        ).output,
+        'results',
+      )
+      return {
+        mcp: [
+          outcome(
+            await agent.call('get_entry', {
+              collection: 'blog',
+              locale: 'en',
+              slug: `unpublished-${id}`,
+            }),
+          ),
+          outcome(await agent.call('list_entries', { collection: 'blog' })),
+          outcome(await agent.call('list_revisions', { id: draft })),
+          outcome(await agent.call('get_changeset', { id: unrelated })),
+          outcome(await agent.call('get_changeset', { id: own })),
+          outcome(await agent.call('list_assets', {})),
+          outcome(await agent.call('preview_entry', { id: draft, idempotencyKey: `see-${id}` })),
+        ],
+        changesets: [ids.includes(unrelated), ids.includes(own)],
+        grants: [
+          ...new Set(Array.isArray(operations) ? operations.map((one) => field(one, 'grant')) : []),
+        ].includes(null),
+        found: Array.isArray(found) ? found.length : 0,
+        editorial: Array.isArray(read) ? read.map((one) => field(one, 'outcome')) : [],
+        ops: [
+          await statusOver(token, 'get_entry', {
+            collection: 'blog',
+            locale: 'en',
+            slug: `unpublished-${id}`,
+          }),
+          await statusOver(token, 'get_changeset', { id: unrelated }),
+          await statusOver(token, 'list_evidence', { changeset: unrelated }),
+        ],
+      }
+    }
+
+    const bounded = await readsOf((await granted({ collections: ['help'] })).token)
+    const unbounded = await readsOf((await granted({})).token)
+
+    expect(bounded).toEqual({
+      mcp: [
+        'insufficient_scope',
+        'insufficient_scope',
+        'insufficient_scope',
+        'insufficient_scope',
+        'ok',
+        'insufficient_scope',
+        'insufficient_scope',
+      ],
+      changesets: [false, true],
+      grants: false,
+      found: 0,
+      editorial: ['error', 'ok'],
+      ops: [403, 403, 403],
+    })
+    expect(unbounded).toEqual({
+      mcp: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'],
+      changesets: [true, true],
+      grants: true,
+      found: 1,
+      editorial: ['ok', 'ok'],
+      ops: [200, 200, 200],
+    })
   })
 
   it('reads the site over the read API only when bound to no collection or path', async () => {
