@@ -1203,6 +1203,28 @@ describe('the job of a copy', () => {
     })
   })
 
+  it('is cancelled at its last step, before it readies its version', async () => {
+    const world = await setUp()
+    await library(world)
+    const answer = await copy(world, 'published')
+    const id = String(answer.receipt?.id)
+    for (let steps = 0; steps < 10; steps += 1) {
+      const [job] = await world.rows('SELECT phase FROM jobs')
+      if (job?.['phase'] === 'finish') break
+      await world.step()
+    }
+    const before = await world.rows('SELECT phase, cursor FROM jobs')
+
+    const asked = await handlers.cancel_operation({ id }, world.context())
+    await untilDone(world)
+
+    expect([before, asked, await versionState(world)]).toEqual([
+      [{ phase: 'finish', cursor: null }],
+      { outcome: 'cancelling', state: 'running' },
+      'deleted',
+    ])
+  })
+
   it('is no longer cancelled once its version is ready: it ends as it would have', async () => {
     const world = await setUp()
     await library(world)

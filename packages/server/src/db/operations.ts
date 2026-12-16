@@ -253,12 +253,12 @@ export async function cancelJob(
       .prepare(
         `UPDATE jobs SET cancel_requested_at = coalesce(cancel_requested_at, ?3), next_run_at = NULL
           WHERE site_id = ?1 AND operation_id = ?2 AND state = 'running'
-            AND NOT (phase = 'finish' AND cursor = 'ready')`,
+            AND NOT (phase = 'finish' AND cursor IS 'ready')`,
       )
       .bind(site, operation, at),
     db
       .prepare(
-        `SELECT state, phase = 'finish' AND cursor = 'ready' AS ending,
+        `SELECT state, phase = 'finish' AND cursor IS 'ready' AS ending,
             cancel_requested_at AS asked
           FROM jobs WHERE site_id = ?1 AND operation_id = ?2`,
       )
