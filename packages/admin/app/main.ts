@@ -39,6 +39,7 @@ const router = createRouter({
     { path: '/settings/site/redirects', component: () => import('./pages/site/Redirects.vue') },
     { path: '/settings/site/menus', component: () => import('./pages/site/Menus.vue') },
     { path: '/settings/site/recipes', component: () => import('./pages/site/Recipes.vue') },
+    { path: '/settings/site/blocks', component: () => import('./pages/site/BlockTypes.vue') },
     { path: '/settings/site/danger', component: () => import('./pages/site/Danger.vue') },
     { path: '/settings/site/signin', component: () => import('./pages/site/Access.vue') },
     { path: '/settings/collections', component: () => import('./pages/Collections.vue') },
