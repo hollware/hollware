@@ -2247,10 +2247,6 @@ export interface StructureActor {
   readonly meta: Readonly<Record<string, unknown>> | null
 }
 
-/**
- * The structure of the sites in D1: read, written with the version it was read at, and
- * appended to `site_changes` in the same batch. A write never deletes an entry.
- */
 /** The pages of a collection and locale under `prefix`, the slugs they start with: all of them when empty. */
 export interface RouteReach {
   readonly collection: string
@@ -2263,6 +2259,10 @@ export interface RouteScope extends RouteReach {
   readonly known: readonly string[]
 }
 
+/**
+ * The structure of the sites in D1: read, written with the version it was read at, and
+ * appended to `site_changes` in the same batch. A write never deletes an entry.
+ */
 export interface StructureStore {
   read(site: string): Promise<StoredStructure | null>
   /**

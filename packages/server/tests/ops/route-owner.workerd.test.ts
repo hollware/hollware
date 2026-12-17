@@ -444,12 +444,25 @@ describe('a route that would answer the page of another', () => {
 
     const refused = await routed('docs@2', '/elsewhere/:contentVersion/:slug/')
     const other = await routed('blog', '/elsewhere/:slug/')
+    const translated = await change((definition) => ({
+      ...definition,
+      locales: ['en', 'es'],
+      collections: Object.fromEntries(
+        Object.entries(definition.collections).map(([name, collection]) => [
+          name,
+          {
+            ...collection,
+            routes: { ...collection.routes, es: `/es${collection.routes?.['en'] ?? ''}` },
+          },
+        ]),
+      ),
+    }))
 
     expect(refused).toMatchObject({
       outcome: 'invalid',
       problems: [{ path: `sites.${key}.contentVersions.docs.versions.docs@2` }],
     })
-    expect(other.outcome).toBe('updated')
+    expect([other.outcome, translated.outcome]).toEqual(['updated', 'updated'])
   })
 
   it('is no place to move a published page or the pages under it, while a draft may go there', async () => {
