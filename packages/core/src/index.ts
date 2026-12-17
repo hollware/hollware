@@ -201,6 +201,7 @@ export {
   type RuleDefinition,
   type SiteDefinitionData,
   type SiteDefinitionInput,
+  unusableSchemas,
 } from './structure/index.ts'
 export { unifiedDiff } from './diff.ts'
 export { HollwareError, type ErrorCode } from './errors.ts'

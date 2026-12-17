@@ -663,6 +663,7 @@
       "uniqueSlugViolation": "value",
       "uniqueTranslationViolation": "value",
       "unpublish": "value",
+      "unusableSchemas": "value",
       "updateAsset": "value",
       "updateDraft": "value",
       "updateFields": "value",
