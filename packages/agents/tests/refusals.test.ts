@@ -252,6 +252,7 @@ describe('a credential Hollware refuses a read', () => {
   it('counts what it found in an entry only while the entry is as it was checked', async () => {
     const memory = mapMemory()
     let version = 1
+    let read = 1
     const { calls, hollware } = refusing(
       {
         describe_site: { site: { key: 'docs', collections: [{ name: 'blog' }] } },
@@ -269,7 +270,9 @@ describe('a credential Hollware refuses a read', () => {
       call: async (tool, input) =>
         tool === 'list_entries'
           ? { entries: [{ id: 'ent_1', version, locale: 'en', slug: 'page' }], nextCursor: null }
-          : hollware.call(tool, input),
+          : tool === 'get_entry' && input['collection'] === 'blog'
+            ? { entry: { id: 'ent_1', version: read, markdown: '# One' } }
+            : hollware.call(tool, input),
     }
     const deps = { hollware: listing, memory }
     const report = { collection: 'reports', locale: 'en' }
@@ -283,6 +286,11 @@ describe('a credential Hollware refuses a read', () => {
     version = 2
 
     expect([step, same, await reported()]).toEqual([{ checked: 1 }, true, false])
+
+    read = 3
+    await auditStep(deps, { report, now: '2026-12-14T00:00:00.000Z' })
+    version = 3
+    expect(await reported()).toBe(true)
   })
 
   it('forgets what it found in an entry that is no longer published when it reads it again', async () => {

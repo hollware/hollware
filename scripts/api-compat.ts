@@ -24,9 +24,19 @@ const typesOf = (schema: Schema): string[] => {
       : [textOf(type)]
 }
 
-const variantsOf = (schema: Schema): Schema[] => {
+const unionOf = (schema: Schema): Schema[] | null => {
   const union = schema['anyOf'] ?? schema['oneOf']
-  return Array.isArray(union) ? union.filter(isObject) : [schema]
+  return Array.isArray(union) ? union.filter(isObject) : null
+}
+
+const variantsOf = (schema: Schema, beside: Schema): Schema[] => {
+  const union = unionOf(schema)
+  if (union !== null) return union
+  return unionOf(beside) === null
+    ? [schema]
+    : typesOf(schema).length > 1
+      ? typesOf(schema).map((type) => ({ ...schema, type }))
+      : [schema]
 }
 
 function keyOf(schema: Schema): string {
@@ -48,8 +58,8 @@ function compareSchemas(
   side: 'input' | 'output',
   breaks: string[],
 ): void {
-  const beforeVariants = variantsOf(before)
-  const afterVariants = variantsOf(after)
+  const beforeVariants = variantsOf(before, after)
+  const afterVariants = variantsOf(after, before)
   if (beforeVariants.length > 1 || afterVariants.length > 1) {
     for (const variant of beforeVariants) {
       const key = keyOf(variant)

@@ -182,7 +182,7 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
       const done = await run('auditor', () =>
         auditStep({ hollware, memory }, { report: auditor, now: now.toISOString() }),
       )
-      if (done) await memory.put(stepped, 'yes', 86_400)
+      await memory.put(stepped, done ? 'yes' : 'no', 86_400)
       return
     }
     await memory.put(stepped, 'no', 86_400)

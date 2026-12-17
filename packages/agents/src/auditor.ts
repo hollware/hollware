@@ -262,7 +262,12 @@ export async function auditStep(
       (await deps.hollware.call('validate', { ...ref, markdown, id }))['verdict'],
     )
     checked++
-    found[where] = { id, version, problems: problemsOf(verdict), at: options.now }
+    found[where] = {
+      id,
+      version: number(entry['version']) ?? version,
+      problems: problemsOf(verdict),
+      at: options.now,
+    }
   }
   const offset = entries.length === 0 ? 0 : (state.offset + count) % entries.length
   await deps.memory.put(key, JSON.stringify({ offset, found }), 30 * 86_400)

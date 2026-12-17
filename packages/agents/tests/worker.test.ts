@@ -152,6 +152,40 @@ describe('createHollwareAgents', () => {
     ])
   })
 
+  it('checks entries again before a report that falls due right after a step that failed', async () => {
+    const broken = new Set<string>()
+    const hollware = fakeHollware(broken)
+    let now = new Date('2026-10-15T10:20:00Z')
+    const agents = createHollwareAgents({
+      model: async () => '',
+      auditor: { collection: 'reports', locale: 'en' },
+      clock: () => now,
+    })
+    const env: AgentsEnv = {
+      HOLLWARE: hollware,
+      HOLLWARE_PUBLIC_URL: 'https://cms.example.com',
+      HOLLWARE_AGENT_TOKEN: 'hw_pat_agents',
+      AGENTS_KV: fakeKv(),
+    }
+    const reportsAt = async (time: string, ...failing: string[]) => {
+      now = new Date(time)
+      broken.clear()
+      for (const tool of failing) broken.add(tool)
+      const before = hollware.calls.length
+      await agents.run(env)
+      return hollware.calls.slice(before).some((call) => call.tool === 'create_draft')
+    }
+
+    expect([
+      await reportsAt('2026-10-15T10:20:00Z'),
+      await reportsAt('2026-10-15T10:50:00Z'),
+      await reportsAt('2026-10-21T23:20:00Z'),
+      await reportsAt('2026-10-21T23:50:00Z', 'describe_site'),
+      await reportsAt('2026-10-22T00:20:00Z'),
+      await reportsAt('2026-10-22T00:50:00Z'),
+    ]).toEqual([false, true, false, false, false, true])
+  })
+
   it('posts a report only once its draft is saved, and never writes it again for a webhook that failed', async () => {
     const hollware = fakeHollware()
     const posted = vi.fn(async () => new Response('down', { status: 503 }))
