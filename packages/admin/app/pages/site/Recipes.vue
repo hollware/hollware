@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LayoutPick from '../../components/LayoutPick.vue'
 import Page from '../../components/Page.vue'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
@@ -6,21 +7,25 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../../i18n/index.ts'
 import { ApiError, type Output } from '../../lib/api.ts'
+import { arrived, useDraft, type Draft, type Held } from '../../lib/draft.ts'
 import { menuNames, NEW_CHANGESET, saveToChangeset } from '../../lib/menus.ts'
 import { operation } from '../../lib/queries.ts'
+import { usePicked } from '../../lib/picked.ts'
 import {
   deleteRecipe,
+  readLayouts,
   recipeNodes,
   recipeSource,
   saveLayout,
   saveRecipe,
   validRecipeName,
+  type CollectionLayout,
+  type LayoutChoice,
+  type StoredRecipe,
 } from '../../lib/recipes.ts'
 import { api } from '../../lib/session.ts'
 
 type Answer = Output<'set_recipe'> | Output<'delete_recipe'> | Output<'set_layout'>
-
-const NONE = '-'
 
 const m = useMessages()
 const toast = useToast()
@@ -34,8 +39,9 @@ const queried = (key: string) => {
   const value = route.query[key]
   return typeof value === 'string' && value !== '' ? value : null
 }
-const names = computed(() => menuNames(site.value?.recipes ?? [], queried('recipe')))
-const name = computed(() => queried('recipe') ?? names.value[0] ?? null)
+const described = computed(() => site.value?.recipes ?? [])
+const name = usePicked(() => queried('recipe'), described)
+const names = computed(() => menuNames(described.value, name.value))
 const chosen = computed(() => queried('changeset') ?? NEW_CHANGESET)
 
 const openQuery = useQuery(operation('list_changesets', { status: 'open', limit: 100 }))
@@ -57,49 +63,45 @@ const read = computed(() => recipeQuery.data.value ?? null)
 const recipe = computed(() => read.value?.recipe ?? null)
 
 const source = ref('[]')
-const edited = ref(false)
 const problems = ref<{ path: string; message: string; fix: string }[]>([])
 const usedBy = ref<string[]>([])
 const busy = ref(false)
 const newName = ref('')
 
+const draft = useDraft({
+  read: () => (read.value === null ? undefined : recipe.value),
+  at: () => chosen.value,
+  part: recipeSource,
+  fill: (stored) => {
+    source.value = stored
+  },
+  values: () => source.value,
+})
 watch(name, () => {
-  edited.value = false
+  draft.drop()
   problems.value = []
   usedBy.value = []
 })
-watch(
-  [read, edited],
-  ([now, changed]) => {
-    if (!changed && now !== null) source.value = recipeSource(now.recipe ?? null)
-  },
-  { immediate: true },
-)
 
 const parsed = computed(() => recipeNodes(source.value))
 
 const collections = computed(() => (site.value?.collections ?? []).map((one) => one.name))
-const layouts = computed(() => site.value?.layouts ?? {})
-const picked = ref<Record<string, { default: string; field: string }>>({})
-watch(
-  layouts,
-  (now) => {
-    picked.value = Object.fromEntries(
-      collections.value.map((collection) => [
-        collection,
-        { default: now[collection]?.default ?? NONE, field: now[collection]?.field ?? '' },
-      ]),
-    )
-  },
-  { immediate: true },
-)
-const recipeChoices = computed(() => [
-  { label: m.value.recipes.none, value: NONE },
-  ...(site.value?.recipes ?? []).map((one) => ({ label: one, value: one })),
-])
+const layoutsQuery = useQuery(() => ({
+  key: ['layouts', chosen.value],
+  query: () => readLayouts(api, chosen.value),
+  enabled: chosen.value !== NEW_CHANGESET,
+}))
+function layoutOf(collection: string): CollectionLayout | null | undefined {
+  if (site.value === null) return undefined
+  const live =
+    Object.entries(site.value.layouts ?? {}).find(([name]) => name === collection)?.[1] ?? null
+  if (chosen.value === NEW_CHANGESET) return live
+  const held = layoutsQuery.data.value
+  return held === undefined ? undefined : Object.hasOwn(held, collection) ? held[collection] : live
+}
 
 function pickChangeset(value: string) {
-  void router.replace({
+  return router.replace({
     query: { ...route.query, changeset: value === NEW_CHANGESET ? undefined : value },
   })
 }
@@ -118,15 +120,41 @@ function describe(error: unknown): string {
   return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
 }
 
-async function write(title: string, done: string, send: (changeset: string) => Promise<Answer>) {
+function refused(description: string, reload: (() => Promise<void>) | null) {
+  toast.add({
+    title: m.value.recipes.notSaved,
+    description,
+    color: 'warning',
+    ...(reload === null ? {} : { actions: [{ label: m.value.menus.reload, onClick: reload }] }),
+  })
+}
+
+async function reading(reload: () => Promise<boolean>) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await reload()
+  } finally {
+    busy.value = false
+  }
+}
+
+async function write<Read>(
+  title: string,
+  done: string,
+  form: Draft<Read>,
+  reads: () => Promise<boolean>,
+  send: (changeset: string) => Promise<Answer>,
+): Promise<void> {
+  const asked = chosen.value
   busy.value = true
   problems.value = []
   usedBy.value = []
   try {
-    const { changeset, answer } = await saveToChangeset(api, chosen.value, title, send)
-    if (chosen.value !== changeset) pickChangeset(changeset)
+    const { changeset, answer } = await saveToChangeset(api, asked, title, send)
+    if (asked !== changeset) await pickChangeset(changeset)
     if (answer.outcome === 'recorded' || answer.outcome === 'unchanged') {
-      edited.value = false
+      await form.reload(reads)
       toast.add({
         title: answer.outcome === 'unchanged' ? m.value.recipes.unchanged : done,
         color: 'success',
@@ -142,14 +170,12 @@ async function write(title: string, done: string, send: (changeset: string) => P
     } else if (answer.outcome === 'blocked') {
       usedBy.value = [...(answer.usedBy?.collections ?? []), ...(answer.usedBy?.entries ?? [])]
     } else {
-      toast.add({
-        title: m.value.recipes.notSaved,
-        description:
-          answer.outcome === 'conflict'
-            ? m.value.recipes.conflict(answer.currentRevision ?? 0)
-            : m.value.recipes.notFound,
-        color: 'warning',
-      })
+      refused(
+        answer.outcome === 'conflict'
+          ? m.value.recipes.conflict(answer.currentRevision ?? 0)
+          : m.value.recipes.notFound,
+        answer.outcome === 'conflict' ? form.again(() => reading(() => form.reload(reads))) : null,
+      )
     }
   } catch (error) {
     toast.add({ title: m.value.recipes.notSaved, description: describe(error), color: 'error' })
@@ -158,38 +184,68 @@ async function write(title: string, done: string, send: (changeset: string) => P
   }
 }
 
-function save() {
+async function writeRecipe(
+  done: string,
+  send: (
+    changeset: string,
+    shown: string,
+    held: Held<StoredRecipe | null>,
+  ) => Promise<Output<'set_recipe'> | Output<'delete_recipe'>>,
+) {
   const shown = name.value
+  if (shown === null) return
+  const reads = () => arrived(recipeQuery.refetch())
+  const held = draft.held()
+  if (held === null) {
+    return refused(
+      m.value.recipes.conflict(recipe.value?.revision ?? 0),
+      draft.again(() => reading(() => draft.reload(reads))),
+    )
+  }
+  const title = m.value.recipes.newTitle(shown)
+  await write(title, done, draft, reads, (changeset) => send(changeset, shown, held))
+}
+
+function save() {
   const nodes = parsed.value
-  if (shown === null || nodes === null) return
-  return write(m.value.recipes.newTitle(shown), m.value.recipes.saved, (changeset) =>
-    saveRecipe(api, changeset, shown, recipe.value, nodes),
+  if (nodes === null) return
+  return writeRecipe(m.value.recipes.saved, (changeset, shown, held) =>
+    saveRecipe(api, changeset, shown, held, nodes),
   )
 }
 
 function remove() {
-  const shown = name.value
-  const stored = recipe.value
-  if (shown === null || stored === null) return
-  return write(m.value.recipes.newTitle(shown), m.value.recipes.deleted, (changeset) =>
-    deleteRecipe(api, changeset, shown, stored),
+  return writeRecipe(m.value.recipes.deleted, (changeset, shown, held) =>
+    deleteRecipe(api, changeset, shown, held),
   )
 }
 
-function saveLayoutOf(collection: string) {
-  const choice = picked.value[collection]
-  if (choice === undefined) return
-  return write(m.value.recipes.layoutTitle(collection), m.value.recipes.saved, (changeset) =>
-    saveLayout(api, changeset, collection, layouts.value[collection], {
-      default: choice.default === NONE ? null : choice.default,
-      field: choice.field,
-    }),
+async function writeLayout(
+  collection: string,
+  layout: Draft<CollectionLayout | null>,
+  choice: LayoutChoice,
+) {
+  const reads = () =>
+    arrived(
+      siteQuery.refetch(),
+      ...(chosen.value === NEW_CHANGESET ? [] : [layoutsQuery.refetch()]),
+    )
+  const held = layout.held()
+  if (held === null) {
+    return refused(
+      m.value.recipes.conflict(layoutOf(collection)?.revision ?? 0),
+      layout.again(() => reading(() => layout.reload(reads))),
+    )
+  }
+  const title = m.value.recipes.layoutTitle(collection)
+  await write(title, m.value.recipes.saved, layout, reads, (changeset) =>
+    saveLayout(api, changeset, collection, held, choice),
   )
 }
 </script>
 
 <template>
-  <Page :title="m.settings.sections.recipes" :description="m.recipes.help">
+  <Page :title="m.settings.sections.recipes" :description="m.recipes.help" :frozen="busy">
     <p v-if="site === null" class="text-muted">{{ m.common.loading }}</p>
     <div v-else class="max-w-3xl space-y-6">
       <div class="flex flex-wrap items-end gap-3">
@@ -237,12 +293,7 @@ function saveLayoutOf(collection: string) {
             :help="m.recipes.nodesHelp"
             :error="parsed === null ? m.recipes.notJson : undefined"
           >
-            <UTextarea
-              v-model="source"
-              class="w-full font-mono"
-              :rows="16"
-              @update:model-value="edited = true"
-            />
+            <UTextarea v-model="source" class="w-full font-mono" :rows="16" />
           </UFormField>
           <UAlert
             v-if="problems.length > 0"
@@ -291,28 +342,23 @@ function saveLayoutOf(collection: string) {
       <section class="space-y-3 border-t border-default pt-4" :aria-label="m.recipes.layouts">
         <h2 class="text-lg font-semibold">{{ m.recipes.layouts }}</h2>
         <p class="text-sm text-muted">{{ m.recipes.layoutsHelp }}</p>
-        <div
+        <UAlert
+          v-if="layoutsQuery.error.value !== null"
+          color="error"
+          variant="subtle"
+          :title="m.recipes.layoutsNotRead"
+          :description="describe(layoutsQuery.error.value)"
+        />
+        <LayoutPick
           v-for="collection in collections"
           :key="collection"
-          class="flex flex-wrap items-end gap-2"
-        >
-          <span class="w-32 font-mono text-sm">{{ collection }}</span>
-          <template v-if="picked[collection]">
-            <UFormField :label="m.recipes.default">
-              <USelect v-model="picked[collection].default" :items="recipeChoices" class="w-40" />
-            </UFormField>
-            <UFormField :label="m.recipes.field">
-              <UInput v-model="picked[collection].field" class="w-40 font-mono" />
-            </UFormField>
-          </template>
-          <UButton
-            :label="m.recipes.saveLayout"
-            icon="i-lucide-save"
-            variant="soft"
-            :loading="busy"
-            @click="saveLayoutOf(collection)"
-          />
-        </div>
+          :collection="collection"
+          :layout="layoutOf(collection)"
+          :at="chosen"
+          :recipes="names"
+          :busy="busy"
+          @save="(layout, choice) => writeLayout(collection, layout, choice)"
+        />
       </section>
     </div>
   </Page>

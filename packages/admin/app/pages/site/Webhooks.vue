@@ -17,7 +17,8 @@ const hookName = ref('')
 const hookUrl = ref('')
 const madeSecret = ref<{ webhook: string; secret: string } | null>(null)
 
-const { structure, change, load, save } = useSiteSettings()
+const { structure, change, load, whole } = useSiteSettings()
+const { save } = whole()
 
 interface Delivery {
   readonly event: string
@@ -47,16 +48,19 @@ const validHook = computed(
     !webhooks.value.some((webhook) => webhook.name === hookName.value),
 )
 
-async function saveWebhooks(next: Definition['events']['webhooks']) {
-  await save((definition) => ({
+type Webhooks = Definition['events']['webhooks']
+
+function saveWebhooks(next: (webhooks: Webhooks) => Webhooks) {
+  return save((definition) => ({
     ...definition,
-    events: { ...definition.events, webhooks: next },
+    events: { ...definition.events, webhooks: next(definition.events.webhooks) },
   }))
 }
 
 async function addWebhook() {
   const name = hookName.value
-  await saveWebhooks([...webhooks.value, { name, url: hookUrl.value }])
+  const url = hookUrl.value
+  if (!(await saveWebhooks((webhooks) => [...webhooks, { name, url }]))) return
   hookName.value = ''
   hookUrl.value = ''
   await makeSecret(name)
@@ -102,7 +106,11 @@ async function copySecret() {
 </script>
 
 <template>
-  <Page :title="m.settings.sections.webhooks" :description="m.site.webhooksNote">
+  <Page
+    :title="m.settings.sections.webhooks"
+    :description="m.site.webhooksNote"
+    :frozen="change.busy.value"
+  >
     <div v-if="structure !== null" class="max-w-2xl space-y-4">
       <StructureDialogs
         :impact="change.impact.value"
@@ -140,7 +148,8 @@ async function copySecret() {
             variant="ghost"
             size="xs"
             :aria-label="m.site.removeWebhook(webhook.name)"
-            @click="saveWebhooks(webhooks.filter((other) => other.name !== webhook.name))"
+            :disabled="change.busy.value"
+            @click="saveWebhooks((held) => held.filter((other) => other.name !== webhook.name))"
           />
         </li>
       </ul>

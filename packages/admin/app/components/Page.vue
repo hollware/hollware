@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, watch } from 'vue'
 import { type RouteLocationRaw, useRoute } from 'vue-router'
 import { useMessages } from '../i18n/index.ts'
 import { me, useSiteMenu } from '../lib/me.ts'
@@ -10,11 +10,26 @@ const props = defineProps<{
   description?: string
   crumbs?: readonly { readonly label: string; readonly to?: RouteLocationRaw }[]
   flush?: boolean
+  frozen?: boolean
 }>()
 const m = useMessages()
 const route = useRoute()
 const siteMenu = useSiteMenu()
 usePageTitle(() => props.title)
+
+let focused: Element | null = null
+watch(
+  () => props.frozen,
+  async (frozen) => {
+    if (frozen) focused = document.activeElement
+    else {
+      await nextTick()
+      if (document.activeElement === document.body && focused instanceof HTMLElement) {
+        focused.focus()
+      }
+    }
+  },
+)
 
 const inSettings = computed(() => route.path.startsWith('/settings'))
 const trail = computed(
@@ -72,7 +87,9 @@ const trail = computed(
     </template>
     <template #body>
       <p v-if="description !== undefined" class="-mt-2 text-sm text-muted">{{ description }}</p>
-      <slot />
+      <div class="contents" :inert="frozen">
+        <slot />
+      </div>
     </template>
   </UDashboardPanel>
 </template>

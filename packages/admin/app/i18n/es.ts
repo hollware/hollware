@@ -1334,6 +1334,7 @@ export const es: Messages = {
     notFound: 'El ChangeSet no tiene esa receta.',
     openChangeset: 'Abrir el ChangeSet',
     layouts: 'Layouts',
+    layoutsNotRead: 'No se leyeron los diseños del ChangeSet',
     layoutsHelp:
       'La receta de cada colección: la de por defecto y el campo del frontmatter cuyo valor nombra otra.',
     default: 'Receta por defecto',

@@ -5,6 +5,8 @@ import { createApi } from '../app/lib/api.ts'
 import type { Auth } from '../app/lib/auth.ts'
 import {
   deleteRecipe,
+  layoutChoice,
+  readLayouts,
   readRecipe,
   recipeNodes,
   recipeSource,
@@ -13,6 +15,8 @@ import {
   validRecipeName,
   type StoredRecipe,
 } from '../app/lib/recipes.ts'
+
+import { heldOf } from './held.ts'
 
 const CHANGESET = 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
 const STACK = 'rcn_01JAB3XQ8ZK4M6N2P5R7S9T0VA'
@@ -44,7 +48,7 @@ function world(answer: unknown) {
         url: typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
         body: JSON.parse(typeof init?.body === 'string' ? init.body : 'null'),
       })
-      return Response.json(answer)
+      return Response.json(typeof answer === 'function' ? answer(sent.at(-1)?.body) : answer)
     },
     auth,
     here: () => '/admin/settings/site/recipes',
@@ -79,9 +83,9 @@ it('edits the nodes as JSON, without empty props, and sends them back at the rev
     null,
   ])
 
-  await saveRecipe(api, CHANGESET, 'landing', RECIPE, recipeNodes(source) ?? [])
-  await saveRecipe(api, CHANGESET, 'new', null, [{ depth: 0, kind: 'spacer' }])
-  await deleteRecipe(api, CHANGESET, 'landing', RECIPE)
+  await saveRecipe(api, CHANGESET, 'landing', heldOf(RECIPE), recipeNodes(source) ?? [])
+  await saveRecipe(api, CHANGESET, 'new', heldOf(null), [{ depth: 0, kind: 'spacer' }])
+  await deleteRecipe(api, CHANGESET, 'landing', heldOf(RECIPE))
 
   expect(sent).toEqual([
     {
@@ -116,12 +120,12 @@ it('edits the nodes as JSON, without empty props, and sends them back at the rev
 it('sets the layout of a collection at the revision it read, an empty field as none', async () => {
   const { api, sent } = world({ outcome: 'recorded', revision: 1 })
 
-  await saveLayout(api, CHANGESET, 'pages', undefined, { default: 'landing', field: '  ' })
+  await saveLayout(api, CHANGESET, 'pages', heldOf(null), { default: 'landing', field: '  ' })
   await saveLayout(
     api,
     CHANGESET,
     'pages',
-    { revision: 4, default: 'landing', field: null },
+    heldOf({ revision: 4, default: 'landing', field: null }),
     { default: null, field: ' layout ' },
   )
 
@@ -146,6 +150,60 @@ it('sets the layout of a collection at the revision it read, an empty field as n
         field: 'layout',
       },
     },
+  ])
+})
+
+const HASH = 'a'.repeat(64)
+const HELD = {
+  outcome: 'ok',
+  hash: HASH,
+  changeset: { generation: 3 },
+  layouts: [{ name: 'pages' }, { name: 'blog' }],
+}
+const isLayout = (body: unknown) => Object.hasOwn(Object(body), 'definition')
+const isPages = (body: unknown) => JSON.stringify(body).includes('"pages"')
+
+it('reads each layout a ChangeSet holds, at the hash the ChangeSet had, a deleted one as none', async () => {
+  const { api, sent } = world((body: unknown) =>
+    isLayout(body)
+      ? {
+          ...HELD,
+          definition: {
+            value: isPages(body) ? { revision: 4, default: 'landing', field: 'layout' } : null,
+          },
+        }
+      : HELD,
+  )
+
+  expect(await readLayouts(api, CHANGESET)).toEqual({
+    pages: { revision: 4, default: 'landing', field: 'layout' },
+    blog: null,
+  })
+  expect(sent.map((one) => one.body)).toEqual([
+    { id: CHANGESET },
+    ...['pages', 'blog'].map((name) => ({
+      id: CHANGESET,
+      definition: { kind: 'layouts', name, generation: 3, hash: HASH },
+    })),
+  ])
+})
+
+it('reads no layout of a ChangeSet that was not found', async () => {
+  const { api } = world({ outcome: 'not_found' })
+
+  await expect(readLayouts(api, CHANGESET)).rejects.toThrow('was not read: not_found')
+})
+
+it('reads no layout of a ChangeSet that changed between the two reads', async () => {
+  const { api } = world((body: unknown) => (isLayout(body) ? { outcome: 'conflict' } : HELD))
+
+  await expect(readLayouts(api, CHANGESET)).rejects.toThrow('changed as it was read')
+})
+
+it('shows a collection with no layout as no recipe and no field', () => {
+  expect([null, { revision: 1, default: 'landing', field: 'layout' }].map(layoutChoice)).toEqual([
+    { default: null, field: '' },
+    { default: 'landing', field: 'layout' },
   ])
 })
 

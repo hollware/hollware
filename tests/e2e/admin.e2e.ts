@@ -1594,6 +1594,140 @@ test('the owner nests a menu in a new ChangeSet, and finds it in the ChangeSet',
   await expect(owner.getByText('Abandoned: nothing of it reaches the site').first()).toBeVisible()
 })
 
+test('a form the owner types in keeps their words when an agent changes the same, and saves over nothing', async () => {
+  const readAgain = (name: string, text: string) =>
+    expect(async () => {
+      const read = owner.waitForResponse((answer) => answer.url().endsWith(`/v1/ops/${name}`), {
+        timeout: 1_000,
+      })
+      await owner.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+      expect(await (await read).text()).toContain(text)
+    }).toPass({ timeout: 30_000 })
+  await owner.goto('/admin/settings/tokens')
+  await owner.getByRole('textbox', { name: 'Label', exact: true }).fill('forms agent')
+  await owner.getByRole('button', { name: 'Make a token' }).click()
+  const secret = ((await owner.getByText(/^hw_pat_/).textContent()) ?? '').trim()
+  const agent = await connectAgent(target().url, secret, { era: '2026' })
+  const opened = await agent.call('create_changeset', { title: 'Two hands on one menu' })
+  const id = String(Reflect.get(Object(opened.output['changeset']), 'id'))
+  const menu = (revision: number, label: string) =>
+    agent.call('set_menu', {
+      changeset: id,
+      name: 'shared',
+      revision,
+      items: [{ depth: 0, label: { es: label }, link: { path: '/acerca/' } }],
+    })
+  const stored = async (operation: string, name: string) =>
+    JSON.stringify((await agent.call(operation, { name, changeset: id })).output)
+  try {
+    expect((await menu(0, 'Primero')).output['outcome']).toBe('recorded')
+    await owner.goto(`/admin/settings/site/menus?menu=shared&changeset=${id}`)
+    const editor = owner.getByRole('region', { name: 'The menu shared' })
+    const label = editor.getByRole('textbox', { name: 'Label in es' })
+    await expect(label).toHaveValue('Primero')
+    await label.fill('Mío')
+    expect((await menu(1, 'Del agente')).output['outcome']).toBe('recorded')
+    await readAgain('get_menu', 'Del agente')
+    await expect(label).toHaveValue('Mío')
+    await editor.getByRole('button', { name: 'Save to ChangeSet' }).click()
+    await expect(
+      owner.getByText(/^The menu is at revision 2 since you read it/).first(),
+    ).toBeVisible()
+    await expect(label).toHaveValue('Mío')
+    expect(await stored('get_menu', 'shared')).toContain('Del agente')
+    await owner.getByRole('button', { name: 'Load it again' }).first().click()
+    await expect(label).toHaveValue('Del agente')
+    await label.fill('Mío')
+    await editor.getByRole('button', { name: 'Save to ChangeSet' }).click()
+    await expect.poll(() => stored('get_menu', 'shared')).toContain('Mío')
+
+    const recipe = await agent.call('set_recipe', {
+      changeset: id,
+      name: 'plain',
+      revision: 0,
+      label: { en: 'Plain' },
+      nodes: [{ depth: 0, kind: 'slot', bind: { body: true } }],
+    })
+    expect(recipe.output['outcome']).toBe('recorded')
+    await owner.goto(`/admin/settings/site/recipes?recipe=plain&changeset=${id}`)
+    const nodes = owner.getByRole('textbox', { name: 'Nodes' })
+    await expect(nodes).toHaveValue(/"slot"/)
+    const typed = '[{ "depth": 0, "kind": "spacer" }]'
+    await nodes.fill(typed)
+    const layout = owner.getByRole('group', { name: 'The layout of blog' })
+    const pick = async (recipe: string) => {
+      await layout.getByRole('combobox').click()
+      await owner.getByRole('option', { name: recipe, exact: true }).click()
+      const written = owner.waitForResponse((answer) => answer.url().endsWith('/v1/ops/set_layout'))
+      const read = owner.waitForResponse((answer) => answer.url().endsWith('/v1/ops/get_recipe'))
+      await layout.getByRole('button', { name: 'Save the layout' }).click()
+      expect(await (await written).json()).toMatchObject({ outcome: 'recorded' })
+      await (await read).finished()
+      await expect(layout.getByRole('combobox')).toHaveText(recipe)
+    }
+    await pick('plain')
+    await expect(nodes).toHaveValue(typed)
+    await owner.reload()
+    await expect(layout.getByRole('combobox')).toHaveText('plain')
+    await pick('None')
+    await owner.reload()
+    await expect(nodes).toHaveValue(/"slot"/)
+    await expect(layout.getByRole('combobox')).toBeEnabled()
+    await expect(layout.getByRole('combobox')).toHaveText('None')
+  } finally {
+    await agent.call('abandon_changeset', { id })
+    await agent.close()
+  }
+
+  await owner.goto('/admin/settings/site')
+  const guide = owner.getByRole('textbox', { name: 'Style guide of the site' })
+  const guideNow = 'Spanish for Latin America, with tú, and plain international English.'
+  await expect(guide).toHaveValue(guideNow)
+  await guide.fill('Words the owner has not saved yet.')
+  const hashed = owner.getByRole('radio', { name: 'Keep a keyed hash' })
+  await expect(hashed).not.toBeChecked()
+  await hashed.click()
+  const read = owner.waitForResponse((answer) => answer.url().endsWith('/v1/ops/get_structure'))
+  await owner.getByRole('button', { name: 'Save the activity log settings' }).click()
+  expect(await (await read).text()).toContain('"hashed"')
+  await expect(guide).toHaveValue('Words the owner has not saved yet.')
+  await owner.reload()
+  await expect(guide).toHaveValue(guideNow)
+  await expect(hashed).toBeChecked()
+
+  await owner.goto('/admin/settings/site/webhooks')
+  const hooks = () => owner.getByRole('button', { name: /^Remove the webhook .+-hook$/ })
+  await expect(owner.getByRole('textbox', { name: 'Name', exact: true }).last()).toBeVisible()
+  for (const name of ['first-hook', 'second-hook']) {
+    await owner.getByRole('textbox', { name: 'Name', exact: true }).last().fill(name)
+    await owner.getByLabel('URL', { exact: true }).fill(`https://hooks.invalid/${name}`)
+    await owner.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(
+      owner.getByText(`The secret of ${name}: give it to the receiver now`),
+    ).toBeVisible()
+  }
+  let release = () => {}
+  const late = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await owner.route('**/v1/ops/get_structure', async (route) => {
+    await late
+    await route.continue()
+  })
+  const written = owner.waitForResponse((answer) => answer.url().endsWith('/v1/ops/update_site'))
+  await owner.getByRole('button', { name: 'Remove the webhook first-hook' }).click()
+  expect(await (await written).json()).toMatchObject({ outcome: 'updated' })
+  const second = owner.getByRole('button', { name: 'Remove the webhook second-hook' })
+  await expect(second).toBeDisabled()
+  release()
+  await second.click()
+  await expect(hooks()).toHaveCount(0)
+  await owner.unroute('**/v1/ops/get_structure')
+  await owner.reload()
+  await expect(owner.getByRole('textbox', { name: 'Name', exact: true }).last()).toBeVisible()
+  await expect(hooks()).toHaveCount(0)
+})
+
 test('the owner defines a block type in a ChangeSet, then proposes the migration of the entry a change breaks, whose block keeps its id', async () => {
   const definition = (props: Record<string, unknown>) =>
     JSON.stringify({

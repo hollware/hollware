@@ -1,5 +1,6 @@
 import { recipeName } from '@hollware/core'
 import type { Api, Input, Output } from './api.ts'
+import type { Held } from './draft.ts'
 
 export type StoredRecipe = NonNullable<Output<'get_recipe'>['recipe']>
 type RecipeNode = Input<'set_recipe'>['nodes'][number]
@@ -8,6 +9,15 @@ export interface CollectionLayout {
   readonly revision: number
   readonly default: string | null
   readonly field: string | null
+}
+
+export interface LayoutChoice {
+  readonly default: string | null
+  readonly field: string
+}
+
+export function layoutChoice(layout: CollectionLayout | null): LayoutChoice {
+  return { default: layout?.default ?? null, field: layout?.field ?? '' }
 }
 
 export function readRecipe(
@@ -46,7 +56,7 @@ export function saveRecipe(
   api: Api,
   changeset: string,
   name: string,
-  recipe: StoredRecipe | null,
+  { read: recipe }: Held<StoredRecipe | null>,
   nodes: readonly RecipeNode[],
 ): Promise<Output<'set_recipe'>> {
   return api.call('set_recipe', {
@@ -62,27 +72,65 @@ export function deleteRecipe(
   api: Api,
   changeset: string,
   name: string,
-  recipe: StoredRecipe,
+  { read: recipe }: Held<StoredRecipe | null>,
 ): Promise<Output<'delete_recipe'>> {
-  return api.call('delete_recipe', { changeset, name, revision: recipe.revision })
+  return api.call('delete_recipe', { changeset, name, revision: recipe?.revision ?? 0 })
 }
 
 export function saveLayout(
   api: Api,
   changeset: string,
   collection: string,
-  layout: CollectionLayout | undefined,
-  chosen: { readonly default: string | null; readonly field: string | null },
+  { read: layout }: Held<CollectionLayout | null>,
+  chosen: LayoutChoice,
 ): Promise<Output<'set_layout'>> {
   return api.call('set_layout', {
     changeset,
     collection,
     revision: layout?.revision ?? 0,
     default: chosen.default,
-    field: chosen.field === null || chosen.field.trim() === '' ? null : chosen.field.trim(),
+    field: chosen.field.trim() === '' ? null : chosen.field.trim(),
   })
 }
 
 export function validRecipeName(name: string): boolean {
   return recipeName.safeParse(name).success
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null
+
+function layoutOf(value: unknown): CollectionLayout | null {
+  if (!isRecord(value)) return null
+  const { revision, default: recipe, field } = value
+  return typeof revision === 'number'
+    ? {
+        revision,
+        default: typeof recipe === 'string' ? recipe : null,
+        field: typeof field === 'string' ? field : null,
+      }
+    : null
+}
+
+export async function readLayouts(
+  api: Api,
+  changeset: string,
+): Promise<Readonly<Record<string, CollectionLayout | null>>> {
+  const read = await api.call('get_changeset', { id: changeset })
+  const { hash } = read
+  const generation = read.changeset?.generation
+  if (hash === undefined || generation === undefined) {
+    throw new Error(`The ChangeSet ${changeset} was not read: ${read.outcome}`)
+  }
+  const layouts = await Promise.all(
+    (read.layouts ?? []).map(async ({ name }) => {
+      const one = await api.call('get_changeset', {
+        id: changeset,
+        definition: { kind: 'layouts', name, generation, hash },
+      })
+      if (one.outcome !== 'ok') throw new Error(`The ChangeSet ${changeset} changed as it was read`)
+      return [name, layoutOf(one.definition?.value)] as const
+    }),
+  )
+  return Object.fromEntries(layouts)
 }

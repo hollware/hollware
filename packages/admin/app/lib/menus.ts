@@ -1,7 +1,8 @@
 import { menuName } from '@hollware/core'
 import type { Api, Input, Output } from './api.ts'
+import type { Held } from './draft.ts'
 
-type StoredMenu = NonNullable<Output<'get_menu'>['menu']>
+export type StoredMenu = NonNullable<Output<'get_menu'>['menu']>
 type MenuItem = Input<'set_menu'>['items'][number]
 
 export function readMenu(
@@ -31,7 +32,7 @@ export function saveMenu(
   api: Api,
   changeset: string,
   name: string,
-  menu: StoredMenu | null,
+  { read: menu }: Held<StoredMenu | null>,
   items: readonly MenuItem[],
 ): Promise<Output<'set_menu'>> {
   return api.call('set_menu', {
@@ -47,9 +48,9 @@ export function deleteMenu(
   api: Api,
   changeset: string,
   name: string,
-  menu: StoredMenu,
+  { read: menu }: Held<StoredMenu | null>,
 ): Promise<Output<'delete_menu'>> {
-  return api.call('delete_menu', { changeset, name, revision: menu.revision })
+  return api.call('delete_menu', { changeset, name, revision: menu?.revision ?? 0 })
 }
 
 export type MenuLink = NonNullable<MenuItem['link']>

@@ -13,16 +13,22 @@ const emails = ref('')
 const role = ref<ProvisionRole>('author')
 const error = ref<string | null>(null)
 
-const { structure, change, load, save } = useSiteSettings({
-  fill: (read) => {
-    const form = accessForm(read.definition.access)
+const { structure, change, load, section } = useSiteSettings()
+const { save } = section({
+  part: (definition) => accessForm(definition.access),
+  fill: (form) => {
     on.value = form.on
     domains.value = form.domains
     emails.value = form.emails
     role.value = form.role
     error.value = null
   },
-  values: () => [on.value, domains.value, emails.value, role.value],
+  values: () => ({
+    on: on.value,
+    domains: domains.value,
+    emails: emails.value,
+    role: role.value,
+  }),
 })
 
 async function saveAccess() {
@@ -42,7 +48,11 @@ async function saveAccess() {
 </script>
 
 <template>
-  <Page :title="m.settings.sections.signin" :description="m.site.accessHelp">
+  <Page
+    :title="m.settings.sections.signin"
+    :description="m.site.accessHelp"
+    :frozen="change.busy.value"
+  >
     <div v-if="structure !== null" class="max-w-2xl space-y-4">
       <StructureDialogs
         :impact="change.impact.value"

@@ -1303,6 +1303,7 @@ export const en = {
     notFound: 'The ChangeSet holds no such recipe.',
     openChangeset: 'Open the ChangeSet',
     layouts: 'Layouts',
+    layoutsNotRead: 'The layouts of the ChangeSet were not read',
     layoutsHelp:
       'The recipe of each collection: its default, and the frontmatter field whose value names another.',
     default: 'Default recipe',
