@@ -72,7 +72,7 @@ function ceilingOf(site: string, path: readonly string[]): SQL {
     select json_extract(${sites.definition}, ${`${jsonPath(path)}.revision`}) as "r" from ${sites} where ${sites.id} = ${site}
     union all select json_extract("c"."before", '$.revision') from ${definitionChanges} as "c" where "c"."site_id" = ${site} and "c"."path" = ${at}
     union all select json_extract("c"."after", '$.revision') from ${definitionChanges} as "c" where "c"."site_id" = ${site} and "c"."path" = ${at}
-    union all select json_extract("v"."value", '$.revision') from ${changesetVersions} as "v" where "v"."site_id" = ${site} and "v"."path" = ${at}))`
+    union all select max("v"."ceiling", coalesce(json_extract("v"."value", '$.revision'), 0)) from ${changesetVersions} as "v" where "v"."site_id" = ${site} and "v"."path" = ${at}))`
 }
 
 export async function definitionCeiling(
@@ -144,6 +144,7 @@ export async function recordDefinitionChanges(
           target: [changesetVersions.siteId, changesetVersions.changesetId, changesetVersions.path],
           set: {
             value: change.value,
+            ceiling: sql`max(${changesetVersions.ceiling}, coalesce(json_extract(${changesetVersions.value}, '$.revision'), 0))`,
             ...(change.reconciled === true ? { base: change.base } : {}),
             revision: sql`${changesetVersions.revision} + 1`,
             updatedAt: now,

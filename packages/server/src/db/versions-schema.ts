@@ -96,6 +96,7 @@ export const changesetVersions = sqliteTable(
     value: text('value'),
     base: text('base'),
     revision: integer('revision').notNull().default(1),
+    ceiling: integer('ceiling').notNull().default(0),
     ...timestamps(),
   },
   (t) => [
