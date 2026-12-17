@@ -261,8 +261,37 @@ describe('a route that would answer the page of another', () => {
       .bind(context().site.key)
       .run()
 
-    expect((await change(route('guides', '/docs/guides/:slug'))).outcome).toBe('updated')
-    expect((await change(route('guides', '/docs/guides/:slug/edit/'))).outcome).toBe('updated')
+    const deeper = await change((definition) => {
+      const guides = definition.collections['guides']
+      if (guides === undefined) throw new Error('no guides')
+      return {
+        ...definition,
+        collections: { ...definition.collections, guides: { ...guides, nesting: { maxDepth: 3 } } },
+      }
+    })
+
+    expect(deeper.outcome).toBe('updated')
+  })
+
+  it('is refused for the collection whose pages would move there', async () => {
+    const { key, change, route, publish, answers } = await setUp()
+    await publish('blog', 'hello')
+    const home = siteDefinitionData.parse({
+      ...DEFINITION,
+      collections: { home: { schema: SCHEMA, singleton: true, routes: { en: '/pages/hello/' } } },
+    }).collections
+    await change((definition) => ({
+      ...definition,
+      collections: { ...definition.collections, ...home },
+    }))
+
+    const refused = await change(route('blog', '/pages/:slug/'))
+
+    expect(refused).toMatchObject({
+      outcome: 'invalid',
+      problems: [{ path: `sites.${key}.collections.home.routes` }],
+    })
+    expect(await answers('/blog/hello/')).toBe('blog hello')
   })
 
   it('leaves a page it already answers free to change there, and takes no other in a ChangeSet', async () => {
