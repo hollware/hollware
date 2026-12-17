@@ -128,16 +128,18 @@ async function setUp(
     },
   })
   const approver = () => agent({ ...context(), principal: person })
-  const home = (en: string) => (definition: SiteDefinitionData) => ({
-    ...definition,
-    collections: {
-      ...definition.collections,
-      ...siteDefinitionData.parse({
-        ...DEFINITION,
-        collections: { home: { schema: SCHEMA, singleton: true, routes: { en } } },
-      }).collections,
-    },
-  })
+  const home =
+    (en: string, name = 'home') =>
+    (definition: SiteDefinitionData) => ({
+      ...definition,
+      collections: {
+        ...definition.collections,
+        ...siteDefinitionData.parse({
+          ...DEFINITION,
+          collections: { [name]: { schema: SCHEMA, singleton: true, routes: { en } } },
+        }).collections,
+      },
+    })
   const open = async () => (await agent(context()).createChangeset({ title: 'Later' })).changeset.id
   const goLive = async (changeset: string) => {
     const asked = await agent(context()).requestReview({ changeset })
@@ -391,6 +393,20 @@ describe('a route that would answer the page of another', () => {
     expect(await answers('/blog/hello/')).toBe('blog hello')
   })
 
+  it('is refused for pages whose route has a query, which no path matches', async () => {
+    const { key, change, route, home, publish, answers } = await setUp()
+    await publish('blog', 'intro')
+    await change(home('/pages/intro/'))
+
+    const refused = await change(route('blog', '/pages/:slug/?view=full'))
+
+    expect(refused).toMatchObject({
+      outcome: 'invalid',
+      problems: [{ path: `sites.${key}.collections.home.routes` }],
+    })
+    expect(await answers('/blog/intro/')).toBe('blog intro')
+  })
+
   it('leaves a page it already answers free to change there, and takes no other in a ChangeSet', async () => {
     const { context, publish } = await setUp()
     const old = await publish('docs', 'old')
@@ -549,6 +565,14 @@ describe('a route that would answer the page of another', () => {
       })
 
     const refused = await routed('docs@2', '/elsewhere/:contentVersion/:slug/')
+    const flat = await change((definition) => {
+      const collection = definition.collections['docs@2']
+      if (collection === undefined) throw new Error('no docs@2')
+      return {
+        ...definition,
+        collections: { ...definition.collections, 'docs@2': { ...collection, nesting: null } },
+      }
+    })
     const other = await routed('blog', '/elsewhere/:slug/')
     const translated = await change((definition) => ({
       ...definition,
@@ -565,6 +589,10 @@ describe('a route that would answer the page of another', () => {
     }))
 
     expect(refused).toMatchObject({
+      outcome: 'invalid',
+      problems: [{ path: `sites.${key}.contentVersions.docs.versions.docs@2` }],
+    })
+    expect(flat).toMatchObject({
       outcome: 'invalid',
       problems: [{ path: `sites.${key}.contentVersions.docs.versions.docs@2` }],
     })
@@ -628,7 +656,9 @@ describe('a route that would answer the page of another', () => {
     const { key, context, publish, change, home, copied, current } = await setUp()
     await handlers.enable_content_versions(enable, context())
     await publish('docs', 'intro')
+    await publish('docs', 'extra')
     await change(home('/docs/two/intro/'))
+    await change(home('/docs/two/extra/', 'about'))
 
     const refused = await copied('two')
     const started = await copied('three', async () => {
@@ -643,7 +673,16 @@ describe('a route that would answer the page of another', () => {
       .all()
     expect(refused).toMatchObject({
       outcome: 'invalid',
-      problems: [{ path: `sites.${key}.collections.home.routes` }],
+      problems: [
+        {
+          path: `sites.${key}.collections.about.routes`,
+          message: expect.stringContaining('would answer "/docs/two/extra/", where'),
+        },
+        {
+          path: `sites.${key}.collections.home.routes`,
+          message: expect.stringContaining('would answer "/docs/two/intro/", where'),
+        },
+      ],
     })
     expect(started.outcome).toBe('preparing')
     expect(states.map((one) => [one.key, one.state])).toEqual([
@@ -680,7 +719,40 @@ describe('a route that would answer the page of another', () => {
       code: 'invalid_input',
       message: expect.stringContaining('would answer "/docs/intro/"'),
     })
-    await agent(context()).moveEntry({ id: intro, version: 2, slug: 'start', changeset })
+    const moved = await agent(context()).moveEntry({
+      id: intro,
+      version: 2,
+      slug: 'start',
+      changeset,
+    })
+    const back = await agent(context()).moveEntry({
+      id: intro,
+      version: moved.entry?.version ?? 0,
+      slug: 'intro',
+      changeset,
+    })
+    await expect(agent(context()).requestReview({ changeset })).rejects.toMatchObject({
+      code: 'invalid_input',
+    })
+    await agent(context()).moveEntry({
+      id: intro,
+      version: back.entry?.version ?? 0,
+      slug: 'start',
+      changeset,
+    })
+    const born = await agent(context()).createDraft({
+      collection: 'docs@2',
+      locale: 'en',
+      slug: 'extra',
+      markdown: '---\ntitle: Extra\n---\n\nBorn here.\n',
+      changeset,
+    })
+    await agent(context()).moveEntry({
+      id: born.entry?.id ?? '',
+      version: born.entry?.version ?? 0,
+      slug: 'away',
+      changeset,
+    })
 
     const asked = await agent(context()).requestReview({ changeset })
     await change(home('/docs/extra/'))
@@ -734,7 +806,11 @@ describe('the store of a site', () => {
     const second = await open()
     await agent(context()).unpublish({ id, changeset: second })
     await goLive(second)
-    await change(home('/docs/intro/'))
+    await change(({ collections: { docs, ...others }, ...definition }) => ({
+      ...definition,
+      collections: { ...others, docs: { ...docs!, routes: { en: '/the docs/:slug/' } } },
+    }))
+    await change(home('/the docs/intro/'))
     const { base } = await agent(context()).listReleases({})
 
     const back = approver().rollbackRelease({ id: release, seen: base })
@@ -742,9 +818,9 @@ describe('the store of a site', () => {
     expect(edited.outcome).toBe('saved')
     await expect(back).rejects.toMatchObject({
       code: 'conflict',
-      message: expect.stringContaining('/docs/intro/'),
+      message: expect.stringContaining('a page at /the docs/intro/, where'),
     })
-    expect(await answers('/docs/old/')).toBe('docs old')
+    expect(await answers('/the docs/old/')).toBe('docs old')
   })
 
   it('fails the activation a route hides a page of at its time, and runs the others', async () => {

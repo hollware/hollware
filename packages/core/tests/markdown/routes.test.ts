@@ -227,6 +227,8 @@ describe('the pages of a route whose paths another takes', () => {
     ['/items/p:slug/', '/items/pone/', {}, ''],
     ['/:slug/', '/:slug/intro/', { mine: 2 }, ''],
     ['/about/', '/%61bout/', {}, ''],
+    ['/docs/:slug/?view=full', '/docs/intro/', {}, ''],
+    ['/docs/:slug/#top', '/docs/intro/', {}, ''],
   ])('%s meets %s', (route, other, depths, slugs) => {
     expect(taken(route, other, depths)).toBe(slugs)
   })

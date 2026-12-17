@@ -82,11 +82,12 @@ async function keepsPages(
   if (before === null) return
   const { pageOf, takeovers } = await import('./route-owner.ts')
   const leaving = new Set(
-    items.flatMap(({ entry, movedFrom, unpublish }) =>
-      unpublish || movedFrom !== null
-        ? [pageOf({ ...entry, slugPath: movedFrom?.slugPath ?? entry.slugPath })]
-        : [],
-    ),
+    items.flatMap(({ entry, born, movedFrom, unpublish }) => {
+      const slugPath = movedFrom?.slugPath ?? entry.slugPath
+      return !born && (unpublish || slugPath !== entry.slugPath)
+        ? [pageOf({ ...entry, slugPath })]
+        : []
+    }),
   )
   const [problem] = await takeovers(structure.store, before, after.site, (page) =>
     leaving.has(page),

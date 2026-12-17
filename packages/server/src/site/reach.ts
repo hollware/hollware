@@ -76,7 +76,7 @@ export class Reach {
     if (before === null || was === null || after === null) return done
     if (after.version === before.version && after.seq === before.seq) return done
     const lost = this.#lost(sql, before, was, after)
-    if (lost !== null) throw new Error(`${UNREACHABLE} ${lost}`)
+    if (lost !== null) throw new Error(`${UNREACHABLE} ${encodeURI(lost)}`)
     return done
   }
 

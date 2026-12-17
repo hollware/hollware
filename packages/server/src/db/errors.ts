@@ -34,7 +34,7 @@ export function unreachableRefusal(error: unknown): HollwareError | null {
   if (!(error instanceof Error)) return null
   const [, lost] = `${error.message} ${String(error.cause)}`.split(`${UNREACHABLE} `)
   if (lost === undefined) return null
-  const [path] = lost.split(' ')
+  const path = decodeURI(lost.split(' ')[0] ?? '')
   return new HollwareError(
     'conflict',
     `The change would publish a page at ${path}, where another route of the site answers: nothing was written.`,

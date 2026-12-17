@@ -100,18 +100,16 @@ function problemsOf(
   locale: string,
   lost: readonly Taken[],
 ): Problem[] {
-  const [first] = lost
-  if (first === undefined) return []
-  const paths = [...new Set(lost.map(({ path }) => JSON.stringify(path)))]
-  const more = paths.length - EXAMPLES
   const family = after.collections.get(name)?.edition?.family ?? name
-  return [
-    {
-      path: `sites.${after.key}.collections.${first.by.name}.routes`,
+  return [...Map.groupBy(lost, ({ by }) => by.name)].map(([by, pages]) => {
+    const paths = [...new Set(pages.map(({ path }) => JSON.stringify(path)))]
+    const more = paths.length - EXAMPLES
+    return {
+      path: `sites.${after.key}.collections.${by}.routes`,
       message: `would answer ${paths.slice(0, EXAMPLES).join(', ')}${more > 0 ? ` and ${more} more` : ''}, where ${JSON.stringify(family)} publishes pages in ${locale}`,
       fix: 'Use another route or another key of the version, or move those pages first with move_entry, which leaves redirects.',
-    },
-  ]
+    }
+  })
 }
 
 export async function copyProblems(

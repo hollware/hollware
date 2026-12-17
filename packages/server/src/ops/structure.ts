@@ -219,6 +219,7 @@ function deletionsMoved(key: string, before: SiteDefinitionData, after: SiteDefi
         one.redirectTo ?? null,
         to ?? null,
         Object.fromEntries(routesHeld(definition, name)),
+        definition.collections[name]?.nesting ?? null,
       ])
     }
     return Object.keys({ ...was, ...is })
