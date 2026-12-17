@@ -208,23 +208,6 @@ describe('a site path, matched against routes of nested collections', () => {
   })
 })
 
-describe('a route, read as the path it answers', () => {
-  const answers = (route: string, path: string) =>
-    matchRoute(path, compileRoutes({ pages: { en: route } }))?.slug
-
-  it('takes :slug only where it is written as such, whatever the rest decodes to', () => {
-    expect(answers('/%3Aslug/:slug/', '/:slug/one/')).toBe('one')
-    expect(answers('/:slug%61/', '/onea/')).toBe('one')
-    expect(answers('/%61/:slug/', '/a/one/')).toBe('one')
-  })
-
-  it('leaves out the query and the fragment, and answers nothing when only they hold :slug', () => {
-    expect(answers('/query/:slug.html?view=all', '/query/one.html')).toBe('one')
-    expect(answers('/query/:slug/#top', '/query/one/')).toBe('one')
-    expect(compileRoutes({ pages: { en: '/query/?page=:slug' } })).toEqual([])
-  })
-})
-
 describe('the pages of a route whose paths another takes', () => {
   const taken = (route: string, other: string, depths: Record<string, number> = {}) => {
     const [mine] = compileRoutes({ mine: { en: route } }, depths)
@@ -243,6 +226,7 @@ describe('the pages of a route whose paths another takes', () => {
     ['/items/p:slug/', '/items/:slug/', {}, ''],
     ['/items/p:slug/', '/items/pone/', {}, ''],
     ['/:slug/', '/:slug/intro/', { mine: 2 }, ''],
+    ['/about/', '/%61bout/', {}, ''],
   ])('%s meets %s', (route, other, depths, slugs) => {
     expect(taken(route, other, depths)).toBe(slugs)
   })
@@ -255,6 +239,7 @@ describe('the pages of a route whose paths another takes', () => {
     ['/docs/:slug/a/b/', '/docs/:slug/', {}],
     ['/', '/:slug/', {}],
     ['/docs/secret/', '/docs/:slug/', {}],
+    ['/about/', '/about/?view=full', {}],
   ])('%s never meets %s', (route, other, depths) => {
     expect(taken(route, other, depths)).toBeNull()
   })

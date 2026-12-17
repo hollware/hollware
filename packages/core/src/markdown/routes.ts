@@ -6,8 +6,6 @@ export interface CompiledRoute {
   readonly locale: string
   readonly segments: readonly string[]
   readonly slugAt: number
-  readonly before: string
-  readonly after: string
   readonly maxDepth: number
   readonly alternate?: true
 }
@@ -42,17 +40,13 @@ export function compileRoutes(
       const patterns = [byLocale[locale] ?? '', ...(alternates[collection]?.[locale] ?? [])]
       patterns.forEach((pattern, at) => {
         if (!pattern.startsWith('/')) return
-        const raw = segmentsOf(pathnameOf(pattern))
-        const slugAt = raw.findIndex((segment) => SLUG.test(segment))
-        if (slugAt === -1 && SLUG.test(pattern)) return
-        const [before = '', after = ''] = (raw[slugAt] ?? '').split(SLUG).map(safeDecode)
+        const segments = segmentsOf(pattern).map(safeDecode)
+        const slugAt = segments.findIndex((segment) => SLUG.test(segment))
         const route = {
           collection,
           locale,
-          segments: raw.map(safeDecode),
+          segments,
           slugAt,
-          before,
-          after,
           ...(at > 0 ? { alternate: true as const } : {}),
         }
         if (slugAt !== -1) compiled.push({ ...route, maxDepth })
@@ -69,7 +63,7 @@ export function compileRoutes(
 }
 
 function takesWholeSegment(route: CompiledRoute): boolean {
-  return route.before === '' && route.after === ''
+  return route.segments[route.slugAt] === ':slug'
 }
 
 function isFixedAt(path: readonly string[], route: CompiledRoute): boolean {
@@ -92,11 +86,12 @@ function slugsAt(
   route: CompiledRoute,
   depth: number,
 ): string[] | undefined {
-  const { segments, slugAt, before, after } = route
+  const { segments, slugAt } = route
   if (path.length !== segments.length - 1 + depth) return undefined
   const end = slugAt + depth
   if (segments.slice(0, slugAt).some((segment, at) => path[at] !== segment)) return undefined
   if (segments.slice(slugAt + 1).some((segment, at) => path[end + at] !== segment)) return undefined
+  const [before = '', after = ''] = (segments[slugAt] ?? '').split(SLUG)
   const first = path[slugAt] ?? ''
   const last = path[end - 1] ?? ''
   if (!first.startsWith(before) || !last.endsWith(after)) return undefined
@@ -157,8 +152,8 @@ export function matchRoute(
  * joined by `/`, empty when any page may be one, or `null` when none is.
  */
 export function slugsTaken(route: CompiledRoute, other: CompiledRoute): string | null {
-  if (route.slugAt === -1) return null
   const fixed = other.slugAt === -1
+  if (route.slugAt === -1) return fixed && isFixedAt(other.segments, route) ? '' : null
   const longest = ({ segments, maxDepth }: CompiledRoute) =>
     segments.length - 1 + Math.max(maxDepth, 1)
   if (longest(route) < other.segments.length || longest(other) < route.segments.length) return null

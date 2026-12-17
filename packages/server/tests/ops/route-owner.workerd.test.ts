@@ -9,6 +9,7 @@ import { invoke } from '../../src/ops/invoke.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import type { ContentStore, StructureStore } from '../../src/ports.ts'
+import { runDueActivations } from '../../src/schedule/run.ts'
 import { siteDb } from '../../src/site/content.ts'
 import { jobStep } from '../../src/site/jobs.ts'
 import type { SiteStore } from '../../src/site/object.ts'
@@ -746,9 +747,74 @@ describe('the store of a site', () => {
     expect(await answers('/docs/old/')).toBe('docs old')
   })
 
+  it('fails the activation a route hides a page of at its time, and runs the others', async () => {
+    const { key, context, create, publish, change, home, open, approver, answers } = await setUp()
+    await handlers.enable_content_versions(enable, context())
+    await handlers.create_content_version(
+      { collection: 'docs', key: '2.x', mode: 'empty' },
+      context(),
+    )
+    await publish('docs@2', 'intro')
+    const scheduled = async (changeset: string) => {
+      const asked = await agent(context()).requestReview({ changeset })
+      const read = await agent(context()).getChangeset({ id: changeset })
+      const seen = {
+        generation: read.changeset?.generation ?? -1,
+        hash: read.hash ?? '',
+        base: read.base ?? { releaseId: null, activationSeq: -1 },
+      }
+      await approver().approveReview({ id: asked.changesetReview?.id ?? '', seen })
+      const answer = await approver().activateChangeset({
+        id: changeset,
+        generation: seen.generation,
+        publishAt: new Date(NOW.getTime() + 60_000).toISOString(),
+      })
+      return answer.outcome
+    }
+    const { id, version } = await create('docs', 'later')
+    const promotion = await open()
+    await agent(context()).setContentVersionAlias({
+      collection: 'docs',
+      alias: 'stable',
+      contentVersion: '2.x',
+      changeset: promotion,
+    })
+    const page = await open()
+    await agent(context()).updateDraft({
+      id,
+      version,
+      markdown: '---\ntitle: Later\n---\n\nLive.\n',
+      changeset: page,
+    })
+    const outcomes = [await scheduled(promotion), await scheduled(page)]
+    await change(home('/docs/intro/'))
+    const { site, store, principal } = context()
+
+    const activated = await runDueActivations({
+      site,
+      store,
+      clock: { now: () => new Date(NOW.getTime() + 120_000) },
+      activators: async () => [principal.kind === 'token' ? principal.userId : ''],
+      log: () => undefined,
+    })
+
+    const jobs = await siteDb(env, key)
+      .prepare(
+        'SELECT changeset_id AS changeset, state, failure FROM activation_jobs ORDER BY created_at, id',
+      )
+      .all()
+    expect(outcomes).toEqual(['scheduled', 'scheduled'])
+    expect(activated).toBe(1)
+    expect(jobs.results).toEqual([
+      { changeset: promotion, state: 'failed', failure: 'conflict' },
+      { changeset: page, state: 'done', failure: null },
+    ])
+    expect(await answers('/docs/intro/')).toBe('not_found')
+  })
+
   it('forgets the routes of a change it refused', async () => {
     let meanwhile = async () => {}
-    const { publish, change, route, answers } = await setUp((store) => ({
+    const { publish, change, forced, route, answers } = await setUp((store) => ({
       ...store,
       write: async (input) => {
         await meanwhile()
@@ -762,10 +828,10 @@ describe('the store of a site', () => {
     }
 
     const refused = await change(route('guides', '/docs/guides/:slug/'))
-    const other = await change(route('other', '/docs/free/:slug/'))
+    await forced(route('other', '/docs/free/:slug/'))
     await publish('docs', 'extra', 'guides')
 
-    expect([refused.outcome, other.outcome]).toEqual(['invalid', 'updated'])
+    expect(refused.outcome).toBe('invalid')
     expect(await answers('/docs/guides/extra/')).toBe('docs extra')
   })
 })

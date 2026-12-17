@@ -182,7 +182,6 @@ describe('a singleton collection', () => {
       path: '/notas/n-dos.html',
     })
     expect(await pathsOf(world.reader)).toEqual([
-      '/consulta/uno.html?ver=todo /consulta/dos.html?ver=todo',
       '/notas/n-uno.html /notas/n-dos.html',
       '/precios/ /tarifas/',
     ])

@@ -72,12 +72,14 @@ async function failingItem(
 }
 
 async function keepsPages(
-  before: OperationContext,
   after: OperationContext,
   { definition, items }: NonNullable<Awaited<ReturnType<typeof generationOf>>>,
 ): Promise<void> {
-  const { structure } = before
-  if (definition.changes.length === 0 || structure === undefined) return
+  const { structure } = after
+  if (definition.changes.length === 0 || definition.definition === null) return
+  if (structure === undefined) return
+  const before = assessCandidate(after.site.key, JSON.parse(definition.definition)).site
+  if (before === null) return
   const { pageOf, takeovers } = await import('./route-owner.ts')
   const leaving = new Set(
     items.flatMap(({ entry, movedFrom, unpublish }) =>
@@ -86,7 +88,7 @@ async function keepsPages(
         : [],
     ),
   )
-  const [problem] = await takeovers(structure.store, before.site, after.site, (page) =>
+  const [problem] = await takeovers(structure.store, before, after.site, (page) =>
     leaving.has(page),
   )
   if (problem === undefined) return
@@ -124,7 +126,7 @@ export async function requestChangesetReview(given: OperationContext, id: string
   if (layout.blocked !== null) return { outcome: 'blocked' as const, ...layout.blocked }
   const blocks = await brokenBlocksOf(context, id, generation.definition)
   if (blocks !== null) return { outcome: 'blocked' as const, ...blocks }
-  await keepsPages(given, context, generation)
+  await keepsPages(context, generation)
   const asked = await context.store.requestChangesetReview(context.site.key, {
     changeset: id,
     generation: generation.changeset.generation,
@@ -189,7 +191,7 @@ export async function approveChangesetReview(
   if (layout.blocked !== null) {
     return { outcome: 'blocked' as const, changesetReview: review, ...layout.blocked }
   }
-  await keepsPages(context, judged, generation)
+  await keepsPages(judged, generation)
   const decided = await context.store.decideChangesetReview(context.site.key, {
     id: review.id,
     status: 'approved',
