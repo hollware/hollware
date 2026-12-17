@@ -8,8 +8,10 @@ import {
   storedMenu,
   storedBlockType,
   storedRecipe,
+  type ResolvedCollection,
   type ResolvedSite,
 } from '@hollware/core'
+import { Validator } from '@cfworker/json-schema'
 import type { ChangesetDefinition, HeldDefinition } from '../ports.ts'
 import { applied, isStale } from './promotion.ts'
 import type { OperationContext } from './types.ts'
@@ -94,6 +96,26 @@ function redirectProblems(key: string, site: ResolvedSite, definition: unknown):
   })
 }
 
+function unusableSchemas(key: string, site: ResolvedSite): Problem[] {
+  const problems: Problem[] = []
+  const judge = (path: string, schema: ResolvedCollection['schema']) => {
+    try {
+      new Validator(schema['~standard'].jsonSchema.input({ target: 'draft-2020-12' }))
+    } catch (error) {
+      problems.push({
+        path: `sites.${key}.collections.${path}`,
+        message: `is no usable JSON Schema: ${String(error)}`,
+        fix: 'Give no two subschemas one "$id".',
+      })
+    }
+  }
+  for (const { name, schema, components } of site.collections.values()) {
+    judge(`${name}.schema`, schema)
+    for (const [one, { props }] of components) judge(`${name}.components.${one}.props`, props)
+  }
+  return problems
+}
+
 export interface Assessed {
   readonly site: ResolvedSite | null
   readonly problems: readonly Problem[]
@@ -111,7 +133,11 @@ export function assessCandidate(key: string, definition: unknown): Assessed {
   }
   problems.push(...governedProblems(key, definition))
   if (site !== null)
-    problems.push(...layoutProblems(site), ...redirectProblems(key, site, definition))
+    problems.push(
+      ...layoutProblems(site),
+      ...unusableSchemas(key, site),
+      ...redirectProblems(key, site, definition),
+    )
   return { site, problems }
 }
 

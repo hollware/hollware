@@ -43,4 +43,34 @@ describe('compileCandidate', () => {
       'sites.cand.layouts.pages.default',
     ])
   })
+
+  it('refuses a schema of a collection or a component that repeats an $id, at its path', () => {
+    const repeated = {
+      type: 'object',
+      additionalProperties: false,
+      properties: { a: { $id: 'part', type: 'string' }, b: { $id: 'part', type: 'number' } },
+    }
+    const { pages } = PAGES.collections
+    const answer = compileCandidate('cand', {
+      ...PAGES,
+      collections: {
+        ...PAGES.collections,
+        pages: { ...pages, components: { box: { props: repeated } } },
+        facts: { schema: repeated, routes: { en: '/facts/:slug/', es: '/es/facts/:slug/' } },
+      },
+    })
+
+    expect('problems' in answer ? answer.problems : []).toEqual([
+      {
+        path: 'sites.cand.collections.pages.components.box.props',
+        message: 'is no usable JSON Schema: Error: Duplicate schema URI "https://github.com/part".',
+        fix: 'Give no two subschemas one "$id".',
+      },
+      {
+        path: 'sites.cand.collections.facts.schema',
+        message: 'is no usable JSON Schema: Error: Duplicate schema URI "https://github.com/part".',
+        fix: 'Give no two subschemas one "$id".',
+      },
+    ])
+  })
 })
