@@ -25,7 +25,6 @@ import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { siteDb } from '../../src/site/content.ts'
-import { SITE_MIGRATIONS } from '../../src/site/migrations.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
 import { createStructureStore } from '../../src/structure/store.ts'
@@ -762,51 +761,6 @@ it('answers the version it readied, though the structure moved on before it clos
     (await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())).operation
       ?.answer,
   ]).toEqual([[{ version: 4 }], { outcome: 'updated', version: 4 }])
-})
-
-it('ends, as the site moves past 2.1, a copy that was running, and the version it prepared can be deleted and copied again', async () => {
-  const world = await setUp()
-  await library(world)
-  const answer = await copy(world, 'published')
-  await world.step()
-  await world.rows(
-    `UPDATE jobs SET mirror_version = NULL, mirror_change = NULL, mirror_at = NULL,
-      mirror_before = NULL, mirror_after = NULL, mirror_next_at = NULL`,
-  )
-  await runInDurableObject(world.stub, (_: SiteStore, state) => {
-    for (const statement of SITE_MIGRATIONS[36] ?? []) {
-      if (statement.startsWith('UPDATE')) state.storage.sql.exec(statement)
-    }
-  })
-
-  const ended = await world.rows('SELECT state FROM jobs')
-  const receipt = await handlers.get_operation({ id: String(answer.receipt?.id) }, world.context())
-  const preparing = await stateOf(world)
-  const deleted = await handlers.delete_content_version(
-    { collection: 'docs', contentVersion: '2.x', redirectTo: '1.x' },
-    world.context(),
-  )
-  const again = await copy(world, 'published', '3.x')
-  await untilDone(world)
-
-  expect([ended, receipt.operation?.state, receipt.operation?.answer, preparing]).toEqual([
-    [{ state: 'failed' }],
-    'failed',
-    {
-      code: 'conflict',
-      message:
-        'The copy was running when the site moved past 2.1, which does not take it over: it ended, and the version it was preparing stays as it was.',
-      fix: 'Delete the version with delete_content_version, then copy it again with create_content_version.',
-    },
-    'preparing',
-  ])
-  expect([
-    deleted.outcome,
-    (await handlers.get_operation({ id: String(again.receipt?.id) }, world.context())).operation
-      ?.state,
-    (await handlers.get_structure({}, world.context())).definition.contentVersions['docs']
-      ?.versions['docs@3']?.state,
-  ]).toEqual(['updated', 'succeeded', 'ready'])
 })
 
 it('keeps its site in the trash when the site is deleted while it copies, and its version ready once the site is restored', async () => {

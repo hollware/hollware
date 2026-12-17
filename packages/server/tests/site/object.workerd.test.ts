@@ -7,7 +7,6 @@ import type { OperationStamp } from '../../src/ports.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { migrateSite } from '../../src/site/migrate.ts'
 import { remoteSiteStore } from '../../src/site/remote.ts'
-import { SITE_MIGRATIONS } from '../../src/site/migrations.ts'
 
 const T = '2026-12-10T10:00:00.000Z'
 const LATER = '2026-12-11T10:00:00.000Z'
@@ -137,8 +136,23 @@ it('builds the schema of a site once, however often it starts', async () => {
     await migrateSite(state.storage)
     return state.storage.sql.exec('SELECT version FROM site_schema').toArray()
   })
-  expect(versions).toEqual(SITE_MIGRATIONS.map((_, index) => ({ version: index + 1 })))
-  expect(versions).toHaveLength(39)
+  expect(versions).toEqual([{ version: 39 }])
+})
+
+it('refuses to open a store that an older Hollware left before version 39 of its schema', async () => {
+  const stub = env.SITES.get(env.SITES.idFromName('object-schema-old'))
+  const refused = await runInDurableObject(stub, async (_: SiteStore, state) => {
+    state.storage.sql.exec('DROP TABLE IF EXISTS site_schema')
+    state.storage.sql.exec('CREATE TABLE site_schema (version integer PRIMARY KEY NOT NULL)')
+    state.storage.sql.exec('INSERT INTO site_schema (version) VALUES (38)')
+    return migrateSite(state.storage).then(
+      () => 'opened',
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
+  })
+  expect(refused).toBe(
+    'The store of this site is at version 38 of its schema, older than 39: open it with Hollware 2.2 first, then with this one.',
+  )
 })
 
 it('hands a refusal of its store to the caller as the HollwareError it was', async () => {
