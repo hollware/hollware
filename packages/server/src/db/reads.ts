@@ -79,7 +79,7 @@ function columnsOf(view: View) {
 
 const candidateGroup = sql<
   string | null
->`case when ${changesetItems.revisionId} is not null then ${revisions.translationGroup} when ${entries.publishedRev} is not null then ${entries.publishedTranslationGroup} else ${entries.translationGroup} end`
+>`case when ${changesetItems.unpublish} then ${entries.translationGroup} when ${changesetItems.revisionId} is not null then ${revisions.translationGroup} when ${entries.publishedRev} is not null then ${entries.publishedTranslationGroup} else ${entries.translationGroup} end`
 
 export function groupOf(view: View) {
   if (changesetOf(view) !== null) return candidateGroup

@@ -85,13 +85,7 @@ async function itemOf(
       kind,
       site: context.site,
       collection,
-      entry: {
-        id: entry.id,
-        collection: entry.collection,
-        locale: entry.locale,
-        slug: entry.slug,
-        translationGroup: entry.translationGroup,
-      },
+      entry,
       slugPath: entry.slugPath,
       at,
     })

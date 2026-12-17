@@ -52,13 +52,7 @@ export const unpublish: OperationHandler<'unpublish'> = async (input, context) =
     kind: 'entry.unpublished',
     site: context.site,
     collection: collectionOfEntry(context.site, entry),
-    entry: {
-      id: entry.id,
-      collection: entry.collection,
-      locale: entry.locale,
-      slug: entry.slug,
-      translationGroup: entry.translationGroup,
-    },
+    entry,
     slugPath: entry.slugPath,
     at: context.clock.now().toISOString(),
   })

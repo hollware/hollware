@@ -15,6 +15,7 @@ function hit(id: string, snippet: string): SearchHit {
       position: null,
       slugPath: id,
       translationGroup: null,
+      publishedGroup: null,
       status: 'published',
       version: 2,
       headRevision: `rev_${id}`,

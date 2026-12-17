@@ -39,7 +39,9 @@ async function receiptsOf(label: string) {
     })
   }
   const readBy = async (principal: Principal, name: string) => {
-    const { operation } = await agent(world.context({ principal })).getOperation({ key: name })
+    const { operation } = await agent(world.context({ principal, receipts: true })).getOperation({
+      key: name,
+    })
     return { name, answer: operation?.answer, withheld: operation?.withheld }
   }
   return { as, ran, readBy }
@@ -83,4 +85,40 @@ it('keeps it back from a person without them, whoever else they are', async () =
     expect(await readBy(reader, name)).toEqual(open.includes(name) ? shown(name) : withheld(name))
   }
   expect(open).toEqual(['cancel_operation', 'preview_changeset', 'preview_entry'])
+})
+
+it('keeps it back from a person with some of its scopes, and shows it to one whose scope holds the others', async () => {
+  const { as, readBy } = await receiptsOf('receipt-answer-some')
+  const { name, scopes } = OPERATIONS.find((spec) => spec.name === 'port_change') ?? {
+    name: '',
+    scopes: [],
+  }
+  const reads = []
+  for (const held of [...scopes.map((scope) => [scope]), ['content:write' as const]]) {
+    reads.push(await readBy(as('usr_other', 'tok_other', ['content:read', ...held]), name))
+  }
+
+  expect(scopes).toHaveLength(2)
+  expect(reads).toEqual([withheld(name), withheld(name), shown(name)])
+})
+
+it('shows an agent with the grant of one review only what it ran itself', async () => {
+  const { as, readBy } = await receiptsOf('receipt-answer-bound')
+  const bound = (tokenId: string): Principal => ({
+    kind: 'token',
+    userId: 'usr_ran',
+    tokenId,
+    site: 'any',
+    scopes: ['content:read', 'review:comment'],
+    agent: { name: 'reviewer', review: 'rvw_a' },
+  })
+
+  expect(await readBy(bound('tok_bound'), 'comment_review')).toEqual(withheld('comment_review'))
+  expect(await readBy(bound('tok_ran'), 'comment_review')).toEqual(shown('comment_review'))
+  expect(
+    await readBy(
+      as('usr_other', 'tok_other', ['content:read', 'review:comment']),
+      'comment_review',
+    ),
+  ).toEqual(shown('comment_review'))
 })

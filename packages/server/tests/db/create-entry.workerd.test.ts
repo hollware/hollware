@@ -63,6 +63,7 @@ describe('createEntry', () => {
         position: null,
         slugPath: 'hello',
         translationGroup: 'greetings',
+        publishedGroup: null,
         status: 'draft',
         version: 1,
         headRevision: revision.id,

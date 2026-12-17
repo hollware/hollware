@@ -39,6 +39,7 @@ describe('the event of an entry of a version of the content', () => {
         locale: 'en',
         slug: 'guide',
         translationGroup: null,
+        publishedGroup: 'guides',
       },
       slugPath: 'guide',
       at: '2026-12-13T10:00:00.000Z',
@@ -56,7 +57,7 @@ describe('the event of an entry of a version of the content', () => {
       },
       path: '/docs/2.x/guide/',
       url: 'https://example.com/docs/2.x/guide/',
-      cacheTags: ['entry:ent_1', 'list:docs:en:2.x', 'list:docs:*:2.x'],
+      cacheTags: ['entry:ent_1', 'list:docs:en:2.x', 'list:docs:*:2.x', 'group:docs:guides:2.x'],
     })
   })
 })

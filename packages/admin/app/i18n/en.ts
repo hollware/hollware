@@ -1912,6 +1912,7 @@ export const en = {
       agent: 'Agent',
       parent: 'Came from',
       answer: 'Answer',
+      withheld: 'Held back: you may not read what this operation answers.',
       model: 'Model',
       claimed: 'claimed by its client',
       claimedBy: (issuer: string) => `Claimed by its client, not verified: ${issuer}`,

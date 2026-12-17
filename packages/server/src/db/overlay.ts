@@ -45,7 +45,12 @@ function overlayQuery(
 ) {
   return db
     .select({
-      entry: { ...entryFields, translationGroup: revisions.translationGroup },
+      entry: {
+        ...entryFields,
+        translationGroup: sql<
+          string | null
+        >`case when ${changesetItems.unpublish} then ${entries.translationGroup} else ${revisions.translationGroup} end`,
+      },
       revision: revisionFields,
       tags: tagsOf(revisions),
       item: changesetItems.id,

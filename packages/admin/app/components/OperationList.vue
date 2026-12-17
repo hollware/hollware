@@ -250,7 +250,13 @@ const nameOf = (id: string) => props.names.get(id) ?? id
                 role="region"
                 :aria-label="m.activity.operations.answer"
                 class="max-h-96 overflow-auto font-mono text-xs"
-                >{{ detail.answer === null ? m.activity.none : json(detail.answer) }}</pre>
+                >{{
+                  detail.withheld === true
+                    ? m.activity.operations.withheld
+                    : detail.answer === null
+                      ? m.activity.none
+                      : json(detail.answer)
+                }}</pre>
             </dd>
           </div>
         </dl>
