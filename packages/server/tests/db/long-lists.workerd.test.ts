@@ -15,62 +15,213 @@ import {
   revisionMarkdown,
 } from '../../src/db/reviews.ts'
 import { translationStates } from '../../src/db/translations.ts'
-import { enqueue } from '../../src/events/run.ts'
+import { oneOf } from '../../src/db/lists.ts'
+import { entries } from '../../src/db/site-schema.ts'
+import { enqueue, type EventMessage } from '../../src/events/run.ts'
 import { d1Catalog } from '../../src/media/cloudflare.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
 import { pagesOf } from '../../src/versions/port.ts'
-import { seedSite } from '../support/sites.ts'
+import { createPost, newWorld, publishPost } from '../ops/world.ts'
+import { seedSite, type SeededEntry } from '../support/sites.ts'
 import { siteSql } from '../support/store.ts'
 import { fixedClock, siteKey } from './support.ts'
 
 const NOW = '2026-12-17T12:00:00.000Z'
 const SOON = '2026-12-18T12:00:00.000Z'
-const NAMES = Array.from({ length: 1_000 }, (_, at) => `name-${at}`)
+const FILLERS = Array.from({ length: 1_000 }, (_, at) => `name-${at}`)
 
-const READS: Record<string, (db: Db, site: string) => Promise<unknown>> = {
-  alternatesOf: (db, site) =>
-    alternatesOf(db, site, { collections: NAMES, locale: 'en', page: { slug: 'intro' } }),
-  linkedPages: (db, site) =>
-    linkedPages(db, site, {
-      collection: 'docs',
-      pages: NAMES.map((slugPath) => ({ slugPath, collection: 'docs', locale: 'en' })),
+const last = (...names: readonly string[]) => [...FILLERS, ...names]
+
+interface Seeded {
+  readonly db: Db
+  readonly site: string
+  readonly live: SeededEntry
+  readonly translation: SeededEntry
+  readonly draft: SeededEntry
+  readonly userId: string
+}
+
+async function seeded(): Promise<Seeded> {
+  const site = siteKey('long')
+  const { entries, userId } = await seedSite(env.DB, site)
+  const [live, translation, draft] = entries
+  if (live === undefined || translation === undefined || draft === undefined) {
+    throw new Error('seedSite gives three entries')
+  }
+  const sql = siteSql(site)
+  await sql.batch([
+    sql
+      .prepare(
+        "INSERT INTO reviews (id, site_id, entry_id, revision_id, status, acknowledged, requested_by, created_at, updated_at) VALUES ('rvw', ?1, ?2, ?3, 'pending', '[]', ?4, ?5, ?5)",
+      )
+      .bind(site, draft.id, draft.revisionId, userId, NOW),
+    sql
+      .prepare(
+        "INSERT INTO review_items (id, site_id, review_id, entry_id, revision_id, action, active, created_at, updated_at) VALUES ('rvi', ?1, 'rvw', ?2, ?3, 'publish', 1, ?4, ?4)",
+      )
+      .bind(site, draft.id, draft.revisionId, NOW),
+    sql
+      .prepare(
+        "INSERT INTO review_comments (id, site_id, review_id, author_id, body, created_at, updated_at) VALUES ('rvc', ?1, 'rvw', ?2, 'Looks good', ?3, ?3)",
+      )
+      .bind(site, userId, NOW),
+    sql
+      .prepare(
+        "INSERT INTO review_agent_runs (id, site_id, review_id, agent, status, created_at, updated_at) VALUES ('rar', ?1, 'rvw', 'reviewer', 'queued', ?2, ?2)",
+      )
+      .bind(site, NOW),
+    sql
+      .prepare(
+        "INSERT INTO assets (id, site_id, sha256, format, bytes, original_format, original_bytes, alt, filename, created_by, created_at, updated_at) VALUES ('ast', ?1, ?2, 'image/webp', 1, 'image/png', 1, 'alt', 'a.png', ?3, ?4, ?4)",
+      )
+      .bind(site, 'a'.repeat(64), userId, NOW),
+    sql
+      .prepare(
+        "INSERT INTO revision_blocks (id, site_id, revision_id, block_id, name, hash, line, path, position, created_at, updated_at) VALUES ('rbk', ?1, ?2, 'blk_0123456789abcdef', 'pricing', 'hash', 1, '[]', 0, ?3, ?3)",
+      )
+      .bind(site, live.revisionId, NOW),
+    sql
+      .prepare(
+        "INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document, comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id, source_locale, created_at, updated_at) SELECT 'rev_translated', site_id, entry_id, markdown, frontmatter, document, comark_version, pipeline_version, word_count, verdict, 'user', actor_user_id, 'en', created_at, updated_at FROM revisions WHERE id = ?1",
+      )
+      .bind(translation.revisionId),
+  ])
+  return { db: connect(sql), site, live, translation, draft, userId }
+}
+
+const READS: Record<string, (seed: Seeded) => Promise<readonly [unknown, unknown]>> = {
+  alternatesOf: async ({ db, site, live }) => [
+    await alternatesOf(db, site, {
+      collections: last('blog'),
+      locale: 'en',
+      page: { slug: live.slug },
     }),
-  blockUses: (db, site) =>
-    blockUses(db, site, { names: NAMES, entries: NAMES, limit: 5, changeset: 'chs' }),
-  menuTargets: (db, site) =>
-    menuTargets(
-      db,
-      site,
-      {
+    [{ collection: 'blog', slugPath: live.slug }],
+  ],
+  linkedPages: async ({ db, site, live }) => [
+    await linkedPages(db, site, {
+      collection: 'blog',
+      pages: last(live.slug).map((slugPath) => ({ slugPath, collection: 'blog', locale: 'en' })),
+    }),
+    [{ collection: 'blog', locale: 'en', slugPath: live.slug, to: live.slug }],
+  ],
+  blockUses: async ({ db, site, live }) => [
+    (
+      await blockUses(db, site, {
+        names: last('pricing'),
+        entries: last(live.id),
+        limit: 5,
+        changeset: 'chs',
+      })
+    ).map((use) => use.entryId),
+    [live.id],
+  ],
+  menuTargets: async ({ db, site, live, translation }) => [
+    (
+      await menuTargets(
+        db,
+        site,
+        {
+          locale: 'es',
+          links: last(live.id).map((entry) => ({ entry, collection: 'blog' })),
+        },
+        'published',
+      )
+    ).map((row) => [row.entry, row.target.entry.id]),
+    [[live.id, translation.id]],
+  ],
+  findSummaries: async ({ db, site, live }) => [
+    (await findSummaries(db, site, last(live.id), 'published')).map((row) => row.entry.id),
+    [live.id],
+  ],
+  summariesBySlug: async ({ db, site, draft }) => [
+    (
+      await summariesBySlug(
+        db,
+        site,
+        { collection: 'blog', locale: 'en' },
+        last(draft.slug),
+        'head',
+      )
+    ).map((row) => row.entry.id),
+    [draft.id],
+  ],
+  reviewItemsOf: async ({ db, site, draft }) => [
+    (await reviewItemsOf(db, site, last('rvw'))).get('rvw')?.map((item) => item.entryId),
+    [draft.id],
+  ],
+  reviewCommentsOf: async ({ db, site }) => [
+    (await reviewCommentsOf(db, site, last('rvw'))).get('rvw')?.map((comment) => comment.body),
+    ['Looks good'],
+  ],
+  agentRunsOf: async ({ db, site }) => [
+    (await agentRunsOf(db, site, last('rvw'))).get('rvw'),
+    [{ agent: 'reviewer', status: 'queued' }],
+  ],
+  revisionMarkdown: async ({ db, site, live }) => [
+    [...(await revisionMarkdown(db, site, last(live.revisionId))).keys()],
+    [live.revisionId],
+  ],
+  translationStates: async ({ db, site }) => [
+    [...(await translationStates(db, site, last('rev_translated'), 'published')).keys()],
+    ['rev_translated'],
+  ],
+  pagesOf: async ({ db, site, live }) => [
+    [
+      ...(await pagesOf(db, site, 'chs', {
+        pageKey: live.id,
         locale: 'en',
-        links: NAMES.map((entry) => ({ entry, collection: entry })),
-      },
-      'published',
-    ),
-  findSummaries: (db, site) => findSummaries(db, site, NAMES, 'published'),
-  searchEntries: (db, site) =>
-    searchEntries(db, site, { text: 'intro', collections: NAMES, locales: NAMES, limit: 5 }),
-  summariesBySlug: (db, site) =>
-    summariesBySlug(db, site, { collection: 'docs', locale: 'en' }, NAMES, 'head'),
-  reviewItemsOf: (db, site) => reviewItemsOf(db, site, NAMES),
-  reviewCommentsOf: (db, site) => reviewCommentsOf(db, site, NAMES),
-  agentRunsOf: (db, site) => agentRunsOf(db, site, NAMES),
-  revisionMarkdown: (db, site) => revisionMarkdown(db, site, NAMES),
-  translationStates: (db, site) => translationStates(db, site, NAMES, 'published'),
-  pagesOf: (db, site) =>
-    pagesOf(db, site, 'chs', { pageKey: 'key', locale: 'en', collections: NAMES }),
-  'People.of': async () => new People(connect(env.DB)).of(NAMES),
-  'd1Catalog.byIds': (_, site) => d1Catalog(siteSql(site)).byIds(site, NAMES),
+        collections: last('blog'),
+      })),
+    ],
+    [['blog', live.id]],
+  ],
+  'People.of': async ({ userId }) => [
+    [...(await new People(connect(env.DB)).of(last(userId)))],
+    [[userId, { name: 'Owner', kind: 'person' }]],
+  ],
+  'd1Catalog.byIds': async ({ site }) => [
+    (await d1Catalog(siteSql(site)).byIds(site, last('ast'))).map((row) => row.id),
+    ['ast'],
+  ],
 }
 
 describe('lists longer than the parameters a statement takes', () => {
-  it.each(Object.entries(READS))('%s takes a thousand names', async (_, read) => {
-    const site = siteKey('long')
-    await seedSite(env.DB, site)
+  it.each(Object.entries(READS))('%s finds the last of a thousand names', async (_, read) => {
+    const [found, expected] = await read(await seeded())
 
-    const found = await read(connect(siteSql(site)), site)
+    expect(found).toEqual(expected)
+  })
 
-    expect(found instanceof Map ? [...found] : found).toEqual([])
+  it('searchEntries looks in the last of a thousand collections and locales', async () => {
+    const world = await newWorld(env.DB, 'long-search')
+    const draft = await createPost(world, { slug: 'harbour', title: 'The harbour at night' })
+    await createPost(world, { slug: 'puerto', locale: 'es', group: 'harbour' })
+    const { id } = await publishPost(world, draft)
+    const hits = await searchEntries(connect(world.db), world.tenant.key, {
+      text: 'harbour',
+      collections: last('blog'),
+      locales: last('en'),
+      limit: 5,
+    })
+
+    expect(hits.map((hit) => hit.entry.entry.id)).toContain(id)
+  })
+
+  it('takes a list larger than the 2 MiB that SQLite takes in one value', async () => {
+    const { db, live, translation } = await seeded()
+    const long = Array.from({ length: 30 }, (_, at) => `${at}${'ñ'.repeat(50_000)}`)
+
+    const query = db
+      .select({ id: entries.id })
+      .from(entries)
+      .where(oneOf(entries.id, [live.id, ...long, translation.id]))
+    const rows = await query
+    const sizes = query.toSQL().params.map((list) => new TextEncoder().encode(String(list)).length)
+
+    expect(sizes.length).toBe(4)
+    expect(sizes.filter((size) => size > 2_097_152)).toEqual([])
+    expect(rows.map((row) => row.id).sort()).toEqual([live.id, translation.id].sort())
   })
 
   it('marks every event it hands to the Queue, a hundred a batch', async () => {
@@ -87,15 +238,28 @@ describe('lists longer than the parameters a statement takes', () => {
           .bind(id, site, NOW),
       ),
     )
-    const batches: number[] = []
+    const batches: string[][] = []
+    let away = true
     const queue = {
-      sendBatch: async (messages: Iterable<unknown>) => batches.push([...messages].length),
+      sendBatch: async (messages: Iterable<{ readonly body: EventMessage }>) => {
+        if (batches.length === 1 && away) throw new Error('the Queue is away')
+        batches.push(Array.from(messages, ({ body }) => `${body.site} ${body.id}`))
+      },
     }
     const db = connect(sql)
+    const clock = fixedClock(SOON).clock
 
-    await enqueue({ queue, db, site, ids, clock: fixedClock(SOON).clock })
+    await expect(enqueue({ queue, db, site, ids, clock })).rejects.toThrow('the Queue is away')
+    const unsent = await unsentEvents(db, site, SOON, 1_000)
+    away = false
+    await enqueue({ queue, db, site, ids: ids.slice(100), clock })
 
-    expect(batches).toEqual([100, 100, 50])
+    expect([...unsent].sort()).toEqual(ids.slice(100).sort())
+    expect(batches).toEqual(
+      [ids.slice(0, 100), ids.slice(100, 200), ids.slice(200)].map((some) =>
+        some.map((id) => `${site} ${id}`),
+      ),
+    )
     expect(await unsentEvents(db, site, SOON, 1_000)).toEqual([])
   })
 

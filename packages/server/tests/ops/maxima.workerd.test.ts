@@ -5,6 +5,7 @@ import * as z from 'zod'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
+import { siteSql } from '../support/store.ts'
 import { setUp } from './definition-world.ts'
 import { warmUpComark } from './support.ts'
 
@@ -31,6 +32,15 @@ async function drafts(world: Awaited<ReturnType<typeof setUp>>) {
   return { first, group, made }
 }
 
+const idsOf = (made: readonly { readonly id: string }[]) => made.map(({ id }) => id).sort()
+
+async function entriesWhere(world: Awaited<ReturnType<typeof setUp>>, condition: string) {
+  const { results } = await siteSql(world.key)
+    .prepare(`SELECT id FROM entries WHERE ${condition} ORDER BY id`)
+    .all<{ id: string }>()
+  return results.map((row) => row.id)
+}
+
 function limitOf(name: string): number | null {
   const spec = OPERATIONS.find((operation) => operation.name === name)
   if (spec === undefined) return null
@@ -43,46 +53,55 @@ function limitOf(name: string): number | null {
 describe('operations at the most their input takes', () => {
   it('publishes a group of a hundred at once', async () => {
     const world = await setUp()
-    const { first, group } = await drafts(world)
+    const { first, group, made } = await drafts(world)
 
     expect(await run(world.context(), 'publish', { ...first, group })).toMatchObject({
       outcome: 'published',
     })
+    expect(await entriesWhere(world, "status = 'published'")).toEqual(
+      expect.arrayContaining(idsOf(made)),
+    )
   })
 
   it('schedules a group of a hundred, every one of it', async () => {
     const world = await setUp()
-    const { first, group } = await drafts(world)
+    const { first, group, made } = await drafts(world)
 
     expect(
       await run(world.context(), 'publish', { ...first, group, publishAt: SOON }),
     ).toMatchObject({ outcome: 'scheduled' })
-    expect(await world.store.dueSchedules(world.key, SOON)).toHaveLength(50)
+    const [due] = await world.store.dueSchedules(world.key, SOON)
+    const members = await world.store.groupSchedules(world.key, due?.group ?? '')
+    expect(members.map((member) => member.entryId).sort()).toEqual(idsOf(made))
   })
 
   it('asks for the review of a group of a hundred', async () => {
     const world = await setUp()
-    const { first, group } = await drafts(world)
+    const { first, group, made } = await drafts(world)
 
     expect(await run(world.context(), 'request_review', { ...first, group })).toMatchObject({
       outcome: 'pending_review',
     })
+    expect(await entriesWhere(world, 'id IN (SELECT entry_id FROM review_items)')).toEqual(
+      idsOf(made),
+    )
   })
 
   it('names the review that holds one of a group of a hundred', async () => {
     const world = await setUp()
     const { first, group } = await drafts(world)
-    const held = group[7]
-    if (held === undefined) throw new Error('no eighth draft')
-    await run(world.context(), 'request_review', held)
+    const held = group.at(-1)
+    if (held === undefined) throw new Error('no last draft')
+    const asked = await run(world.context(), 'request_review', held)
 
     expect(await run(world.context(), 'request_review', { ...first, group })).toMatchObject({
       outcome: 'conflict',
       failedEntry: held.id,
+      review: { id: Reflect.get(Object(Reflect.get(Object(asked), 'review')), 'id') },
     })
   })
 
-  it('lists a hundred reviews, and every other listing at its limit', async () => {
+  it('lists a hundred reviews, and takes the limit of every other listing of content', async () => {
     const world = await setUp()
     const { made } = await drafts(world)
     for (const draft of made) await run(world.context(), 'request_review', draft)
@@ -94,7 +113,7 @@ describe('operations at the most their input takes', () => {
     const listings = OPERATIONS.filter(({ name }) => name.startsWith('list_')).flatMap(
       ({ name }) => {
         const limit = limitOf(name)
-        return limit === null || name === 'list_asset_usages' ? [] : [{ name, limit }]
+        return limit === null || name.startsWith('list_asset') ? [] : [{ name, limit }]
       },
     )
 
@@ -105,7 +124,6 @@ describe('operations at the most their input takes', () => {
       sizes[name] = Array.isArray(rows) ? rows.length : answer
     }
     expect(sizes).toEqual({
-      list_assets: 0,
       list_changesets: 1,
       list_entries: 100,
       list_evidence: 0,
