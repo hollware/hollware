@@ -1988,10 +1988,8 @@ test('a language or an editor that does not load is told, and the page keeps wha
   await expect(owner.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
   await expect(told).toBeVisible()
   await expect(owner.locator('html')).toHaveAttribute('lang', 'en')
-  await owner.evaluate(() => {
-    localStorage.setItem('hollware.locale', 'en')
-    sessionStorage.removeItem('hollware.reloadedAt')
-  })
+  expect(await owner.evaluate(() => sessionStorage.getItem('hollware.reloadedAt'))).toBeNull()
+  await owner.evaluate(() => localStorage.setItem('hollware.locale', 'en'))
 
   await owner.goto('/admin/entries/blog/en/a-long-post')
   const body = owner.getByRole('textbox', { name: 'Body of the entry' })
@@ -2008,6 +2006,33 @@ test('a language or an editor that does not load is told, and the page keeps wha
   for (const _ of ' Unsaved.') await owner.keyboard.press('Backspace')
   await expect(owner.getByRole('status').filter({ hasText: /^\s*Saved\s*$/ })).toBeVisible()
   await owner.unroute(gone)
+})
+
+test('a page that fails to load after the owner turned back does not take what they write', async () => {
+  const reviews = /\/admin\/assets\/Reviews-[\w-]+\.js$/
+  const asked = Promise.withResolvers<void>()
+  const answer = Promise.withResolvers<void>()
+  await owner.route(reviews, async (route) => {
+    asked.resolve()
+    await answer.promise
+    await route.fulfill({ status: 404, body: '' })
+  })
+  await owner.goto('/admin/settings/site')
+  const guide = owner.getByRole('textbox', { name: /^Style guide/ })
+  await expect(guide).toBeVisible()
+  await owner.keyboard.press('g')
+  await owner.keyboard.press('r')
+  await asked.promise
+  await owner.keyboard.press('g')
+  await owner.keyboard.press('s')
+  await guide.fill('Not saved yet.')
+  answer.resolve()
+
+  await expect(
+    owner.getByText('A part of the admin did not load', { exact: true }).first(),
+  ).toBeVisible()
+  await expect(guide).toHaveValue('Not saved yet.')
+  await owner.unroute(reviews)
 })
 
 test('the owner switches the admin to Spanish from the person menu, and it stays Spanish', async () => {

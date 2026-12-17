@@ -4,7 +4,13 @@ import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { useDebounceFn } from '@vueuse/core'
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
-import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
+import {
+  createRouter,
+  createWebHistory,
+  isNavigationFailure,
+  NavigationFailureType,
+  type RouteLocationNormalized,
+} from 'vue-router'
 import App from './App.vue'
 import { adminBase } from './lib/base.ts'
 import { afterEveryWrite, auth } from './lib/session.ts'
@@ -67,8 +73,8 @@ let going: RouteLocationNormalized | null = null
 router.beforeEach((to) => {
   going = to
 })
-router.afterEach((to) => {
-  if (going === to) going = null
+router.afterEach((to, _from, failure) => {
+  if (going === to || isNavigationFailure(failure, NavigationFailureType.duplicated)) going = null
 })
 router.onError((error: unknown, to) => {
   const wanted = going === to

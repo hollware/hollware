@@ -34,19 +34,6 @@ export function loadAgainOnce(
   return true
 }
 
-export async function orLoadAgain<Value>(
-  loaded: Promise<Value>,
-  storage: Parameters<typeof loadAgainOnce>[0],
-  load: () => void,
-): Promise<Value> {
-  try {
-    return await loaded
-  } catch (error) {
-    loadAgainOnce(storage, Date.now(), load)
-    throw error
-  }
-}
-
 export function sessionStore(): Storage | undefined {
   try {
     return globalThis.sessionStorage
