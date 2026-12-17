@@ -2,4 +2,4 @@
 '@hollware/agents': patch
 ---
 
-The report of the auditor leaves out the failing contracts of a content version that is no longer stable, or of an entry that another one replaced, and says Not checked while it has checked no entry.
+The report of the auditor counts only what it found in the entries the site publishes as it is written: not in a content version that is no longer stable, an entry that another one replaced or one unpublished since. It says Not checked while it has checked none of them.

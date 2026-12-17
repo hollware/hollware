@@ -10,7 +10,9 @@ export interface CompiledRoute {
   readonly alternate?: true
 }
 
-const SLUG = ':slug'
+const SLUG = /:slug(?![A-Za-z0-9_])/
+
+const WELL_FORMED = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 function segmentsOf(path: string): string[] {
   const segments = path.slice(1).split('/')
@@ -33,7 +35,7 @@ export function compileRoutes(
       patterns.forEach((pattern, at) => {
         if (!pattern.startsWith('/')) return
         const segments = segmentsOf(pattern)
-        const slugAt = segments.indexOf(SLUG)
+        const slugAt = segments.findIndex((segment) => SLUG.test(segment))
         const route = {
           collection,
           locale,
@@ -42,11 +44,20 @@ export function compileRoutes(
           ...(at > 0 ? { alternate: true as const } : {}),
         }
         if (slugAt !== -1) compiled.push({ ...route, maxDepth })
-        else if (!pattern.includes(SLUG)) fixed.push({ ...route, maxDepth: 0 })
+        else fixed.push({ ...route, maxDepth: 0 })
       })
     }
   }
-  return [...fixed, ...compiled.sort((a, b) => b.slugAt - a.slugAt)]
+  compiled.sort((a, b) => b.slugAt - a.slugAt)
+  return [
+    ...fixed,
+    ...compiled.filter(takesWholeSegment),
+    ...compiled.filter((route) => !takesWholeSegment(route)),
+  ]
+}
+
+function takesWholeSegment(route: CompiledRoute): boolean {
+  return route.segments[route.slugAt] === ':slug'
 }
 
 function isFixedAt(path: readonly string[], route: CompiledRoute): boolean {
@@ -64,19 +75,24 @@ function safeDecode(segment: string): string {
   }
 }
 
-function matchesAt(path: readonly string[], route: CompiledRoute, depth: number): boolean {
-  const tail = route.segments.length - route.slugAt - 1
-  if (path.length !== route.segments.length - 1 + depth) return false
-  for (let at = 0; at < route.slugAt; at++) {
-    if (path[at] !== route.segments[at]) return false
-  }
-  for (let at = route.slugAt; at < route.slugAt + depth; at++) {
-    if ((path[at] ?? '') === '') return false
-  }
-  for (let at = 0; at < tail; at++) {
-    if (path[route.slugAt + depth + at] !== route.segments[route.slugAt + 1 + at]) return false
-  }
-  return true
+function slugsAt(
+  path: readonly string[],
+  route: CompiledRoute,
+  depth: number,
+): string[] | undefined {
+  const { segments, slugAt } = route
+  if (path.length !== segments.length - 1 + depth) return undefined
+  const end = slugAt + depth
+  if (segments.slice(0, slugAt).some((segment, at) => path[at] !== segment)) return undefined
+  if (segments.slice(slugAt + 1).some((segment, at) => path[end + at] !== segment)) return undefined
+  const [before = '', after = ''] = (segments[slugAt] ?? '').split(SLUG)
+  const first = path[slugAt] ?? ''
+  const last = path[end - 1] ?? ''
+  if (!first.startsWith(before) || !last.endsWith(after)) return undefined
+  const slugs = path.slice(slugAt, end)
+  slugs[depth - 1] = last.slice(0, last.length - after.length)
+  slugs[0] = (slugs[0] ?? '').slice(before.length)
+  return slugs.includes('') ? undefined : slugs.map(safeDecode)
 }
 
 /**
@@ -95,6 +111,7 @@ export function matchRoute(
     })
   | undefined {
   const segments = segmentsOf(path)
+  let malformed: ReturnType<typeof matchRoute>
   for (const route of routes) {
     if (route.slugAt === -1) {
       if (!isFixedAt(segments, route)) continue
@@ -107,9 +124,9 @@ export function matchRoute(
       }
     }
     for (let depth = 1; depth <= route.maxDepth; depth++) {
-      if (!matchesAt(segments, route, depth)) continue
-      const slugs = segments.slice(route.slugAt, route.slugAt + depth).map(safeDecode)
-      return {
+      const slugs = slugsAt(segments, route, depth)
+      if (slugs === undefined) continue
+      const target = {
         collection: route.collection,
         locale: route.locale,
         slug: slugs[slugs.length - 1] ?? '',
@@ -117,9 +134,11 @@ export function matchRoute(
         nested: route.maxDepth > 1,
         ...(route.alternate === true ? { alternate: true as const } : {}),
       }
+      if (slugs.every((slug) => WELL_FORMED.test(slug))) return target
+      if (takesWholeSegment(route)) malformed ??= target
     }
   }
-  return undefined
+  return malformed
 }
 
 export interface Classification {

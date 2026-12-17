@@ -222,25 +222,79 @@ describe('hollware backup', () => {
     expect(existsSync(join(cwd, 'out'))).toBe(false)
   })
 
-  it('writes the entries of another content version in a directory of their own', async () => {
+  it.each([
+    ['docs', 'docs@2', 'docs@12345'],
+    ['docs', 'docs', 'docs'],
+    ['notes', 'notes@2', 'notes'],
+  ])(
+    'writes the versions %s, %s and %s each in its directory, and promises no import',
+    async (...names) => {
+      const stub = await servingBackup({
+        ...BACKUP,
+        definition: { ...DEFINITION, contentVersions: { docs: {} } },
+        entries: names.map((collection, at) =>
+          row({ collection, slug: `intro-${at}`, markdown: '# One\n' }),
+        ),
+        assets: [],
+      })
+      const cwd = temp.make()
+
+      const { code, out } = await runBackup(cwd, ['get', '2026-10-18', 'out', '--url', stub.url])
+
+      expect(code).toBe(0)
+      expect(out).toEqual([
+        'Wrote 3 entries of the backup of 2026-10-18 to out, with site.json, 1 redirect. Its collections have content versions, which "hollware import" does not take back.',
+      ])
+      expect(
+        filesOf(join(cwd, 'out'))
+          .filter((path) => path.endsWith('.md'))
+          .sort(),
+      ).toEqual(names.map((name, at) => `${name}/en/intro-${at}.md`).sort())
+    },
+  )
+
+  it('promises no import of a backup that has no entry to write', async () => {
     const stub = await servingBackup({
       ...BACKUP,
-      entries: [
-        row({ collection: 'docs', slug: 'intro', markdown: '# One\n' }),
-        row({ collection: 'docs@2', slug: 'intro', markdown: '# Two\n' }),
-      ],
+      entries: [row({ slug: 'draft', markdown: '# Draft\n' })],
       assets: [],
     })
-    const cwd = temp.make()
 
-    const { code } = await runBackup(cwd, ['get', '2026-10-18', 'out', '--url', stub.url])
+    const { code, out } = await runBackup(temp.make(), [
+      'get',
+      '2026-10-18',
+      'out',
+      '--published',
+      '--url',
+      stub.url,
+    ])
 
     expect(code).toBe(0)
-    expect(filesOf(join(cwd, 'out')).filter((path) => path.endsWith('.md'))).toEqual([
-      'docs/en/intro.md',
-      'docs@2/en/intro.md',
+    expect(out).toEqual([
+      'Wrote 0 entries of the backup of 2026-10-18 to out, with site.json, 1 redirect.',
     ])
   })
+
+  it.each(['docs@1', `docs@${'9'.repeat(300)}`])(
+    'refuses the collection %s, which is no version',
+    async (collection) => {
+      const stub = await servingBackup({
+        ...BACKUP,
+        entries: [row({ collection, slug: 'intro', markdown: '# One\n' })],
+      })
+
+      const { code, err } = await runBackup(temp.make(), [
+        'get',
+        '2026-10-18',
+        'out',
+        '--url',
+        stub.url,
+      ])
+
+      expect(code).toBe(1)
+      expect(err[0]).toContain('which is not a path an entry has. Nothing more was written.')
+    },
+  )
 
   it('refuses an entry that cannot be a file below the directory', async () => {
     const stub = await servingBackup({

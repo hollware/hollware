@@ -1,6 +1,12 @@
 import type { AgentGrant, HollwareEvent } from '@hollware/core'
 
-import { auditStep, writeReport, type ReportOptions } from './auditor.ts'
+import {
+  auditStep,
+  listAudited,
+  writeReport,
+  type AuditListing,
+  type ReportOptions,
+} from './auditor.ts'
 import { grantHollware, mcpHollware } from './hollware.ts'
 import { credentialOf, kvMemory, type Memory } from './memory.ts'
 import { capped, DailyLimitReached, DEFAULT_MODEL, workersAiModel, type Model } from './model.ts'
@@ -174,9 +180,11 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
     if (auditor === false) return
     const { hollware, memory } = deps
     const lastAudit = `grant:${await credentialOf(token)}:${LAST_AUDIT}`
-    const stepped = await run('auditor', () =>
-      auditStep({ hollware, memory }, { report: auditor, now: now.toISOString() }),
-    )
+    let listing: AuditListing | undefined
+    const stepped = await run('auditor', async () => {
+      listing = await listAudited(hollware, auditor)
+      return auditStep({ hollware, memory }, { report: auditor, now: now.toISOString() }, listing)
+    })
     if (!stepped) return
     const day = now.toISOString().slice(0, 10)
     if (!auditDue(await memory.get(lastAudit), day, auditor.everyDays ?? 7)) return
@@ -202,6 +210,7 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
           day,
           ...(auditor.staleDays === undefined ? {} : { staleDays: auditor.staleDays }),
         },
+        listing,
       ),
     )
   }
