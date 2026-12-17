@@ -239,6 +239,7 @@ describe('the pages of a route whose paths another takes', () => {
     ['/docs/:slug/', '/docs/secret/', {}, 'secret'],
     ['/docs/:slug/edit/', '/docs/secret/edit/', {}, 'secret'],
     ['/items/p:slug/', '/items/:slug/', {}, ''],
+    ['/items/p:slug/', '/items/pone/', {}, ''],
     ['/:slug/', '/:slug/intro/', { mine: 2 }, ''],
   ])('%s meets %s', (route, other, depths, slugs) => {
     expect(taken(route, other, depths)).toBe(slugs)
@@ -251,6 +252,7 @@ describe('the pages of a route whose paths another takes', () => {
     ['/docs/:slug/', '/docs/No.Page/', {}],
     ['/docs/:slug/a/b/', '/docs/:slug/', {}],
     ['/', '/:slug/', {}],
+    ['/docs/secret/', '/docs/:slug/', {}],
   ])('%s never meets %s', (route, other, depths) => {
     expect(taken(route, other, depths)).toBeNull()
   })

@@ -82,15 +82,14 @@ async function unpublishedAncestor(
 }
 
 async function routeTaken(
-  site: ResolvedSite,
+  { site, store }: OperationContext,
   collection: ResolvedCollection,
-  { locale, slug, slugPath = slug }: Target,
-  entries: EntryLookup,
+  { locale, slug, slugPath = slug, entryId }: Target,
 ): Promise<Violation | null> {
   const taken = takenViolation(site, collection, locale, slugPath)
-  if (taken === null) return null
-  const [held] = await entries.lookupMany([{ collection: collection.name, locale, slug }])
-  return held?.status === 'published' && held.slugPath === slugPath ? null : taken
+  if (taken === null || entryId === null) return taken
+  const live = await store.findEntryById(site.key, entryId, 'published')
+  return live?.entry.slugPath === slugPath ? null : taken
 }
 
 export async function judge(
@@ -134,7 +133,7 @@ export async function judge(
           collection,
           markdown.frontmatter,
         )
-  const taken = await routeTaken(context.site, collection, target, entries)
+  const taken = await routeTaken(context, collection, target)
   const found = [
     ...assets.missing,
     ...layouts,

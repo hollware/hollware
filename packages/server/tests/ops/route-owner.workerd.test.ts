@@ -265,6 +265,107 @@ describe('a route that would answer the page of another', () => {
     expect((await change(route('guides', '/docs/guides/:slug/edit/'))).outcome).toBe('updated')
   })
 
+  it('leaves a page it already answers free to change there, and takes no other in a ChangeSet', async () => {
+    const { context, publish } = await setUp()
+    const old = await publish('docs', 'old')
+    const next = await publish('docs', 'next')
+    const { site } = context()
+    const blog = site.collections.get('blog')
+    if (blog === undefined) throw new Error('no blog')
+    const collections = new Map(site.collections).set('blog', {
+      ...blog,
+      singleton: true,
+      routes: { en: '/docs/old/' },
+    })
+    const other = new Map(site.collections).set('blog', {
+      ...blog,
+      singleton: true,
+      routes: { en: '/docs/new/' },
+    })
+    const within = (routed: typeof collections) =>
+      agent({ ...context(), site: { ...site, collections: routed } })
+    const edited = await within(collections).updateDraft({
+      id: old,
+      version: 2,
+      markdown: '---\ntitle: Old\n---\n\nChanged.\n',
+    })
+    const published = await within(collections).publish({
+      id: old,
+      version: edited.entry?.version ?? 0,
+    })
+    const { changeset } = await agent(context()).createChangeset({ title: 'Move' })
+    await agent(context()).moveEntry({
+      id: next,
+      version: 2,
+      slug: 'new',
+      changeset: changeset.id,
+    })
+    const moved = await within(other).getChangeset({ id: changeset.id, item: next })
+
+    expect(published.outcome).toBe('published')
+    expect(moved.items?.[0]?.verdict?.errors.map(({ code }) => code)).toEqual(['route'])
+  })
+
+  it('is refused when a locale of the same collection makes it, with the same slug', async () => {
+    const { publish, change, answers } = await setUp()
+    const routed = (routes: Record<string, string>) => (definition: SiteDefinitionData) => {
+      const { docs, blog } = definition.collections
+      if (docs === undefined || blog === undefined) throw new Error('no collections')
+      const locales = Object.keys(routes)
+      return {
+        ...definition,
+        locales,
+        collections: {
+          docs: {
+            ...docs,
+            routes: Object.fromEntries(locales.map((one) => [one, `/${one}/docs/:slug/`])),
+          },
+          blog: { ...blog, routes },
+        },
+      }
+    }
+    await change(routed({ en: '/:slug/foo/' }))
+    await publish('blog', 'foo')
+
+    const refused = await change(routed({ en: '/:slug/foo/', es: '/foo/:slug/' }))
+
+    expect(refused).toMatchObject({
+      outcome: 'invalid',
+      problems: [{ message: 'would answer "/foo/foo/", where "blog" publishes pages in en' }],
+    })
+    expect(await answers('/foo/foo/')).toBe('blog foo')
+  })
+
+  it('may take the old path of a page of a deleted version', async () => {
+    const { context, publish, change } = await setUp()
+    await handlers.enable_content_versions(enable, context())
+    await handlers.create_content_version(
+      { collection: 'docs', key: 'two', mode: 'empty' },
+      context(),
+    )
+    await publish('docs@2', 'intro')
+    const home = (definition: SiteDefinitionData) => ({
+      ...definition,
+      collections: {
+        ...definition.collections,
+        ...siteDefinitionData.parse({
+          ...DEFINITION,
+          collections: {
+            home: { schema: SCHEMA, singleton: true, routes: { en: '/docs/two/intro/' } },
+          },
+        }).collections,
+      },
+    })
+    const before = await change(home)
+    await agent(context()).deleteContentVersion({
+      collection: 'docs',
+      contentVersion: 'two',
+      redirectTo: '1.x',
+    })
+
+    expect([before.outcome, (await change(home)).outcome]).toEqual(['invalid', 'updated'])
+  })
+
   it('is refused for a page published between the check and the write', async () => {
     let meanwhile = async () => {}
     const { publish, change, route, answers } = await setUp((store) => ({
