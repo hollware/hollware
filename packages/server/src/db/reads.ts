@@ -77,8 +77,28 @@ function columnsOf(view: View) {
   }
 }
 
+const candidateGroup = sql<
+  string | null
+>`case when ${changesetItems.revisionId} is not null then ${revisions.translationGroup} when ${entries.publishedRev} is not null then ${entries.publishedTranslationGroup} else ${entries.translationGroup} end`
+
 export function groupOf(view: View) {
-  return view === 'published' ? entries.publishedTranslationGroup : entries.translationGroup
+  if (changesetOf(view) !== null) return candidateGroup
+  return sql<
+    string | null
+  >`${view === 'published' ? entries.publishedTranslationGroup : entries.translationGroup}`
+}
+
+export const pageKey = sql<string>`coalesce(${entries.pageKey}, ${entries.id})`
+
+export async function pagesOf(db: Db, site: string, ids: readonly string[], view: View) {
+  const changeset = changesetOf(view)
+  const query = db
+    .select({ id: entries.id, locale: entries.locale, pageKey, group: groupOf(view) })
+    .from(entries)
+    .$dynamic()
+  return (changeset === null ? query : query.leftJoin(itemsOf(view), itemJoin(changeset)))
+    .leftJoin(revisions, revisionOf(view))
+    .where(and(eq(entries.siteId, site), oneOf(entries.id, ids)))
 }
 
 function entryFieldsOf(view: View) {
@@ -597,20 +617,28 @@ function itemJoin(changeset: string | null): SQL | undefined {
       )
 }
 
-const itemGroup = sql<
-  string | null
->`case when ${changesetItems.revisionId} is null then ${entries.translationGroup} else (select ${revisions.translationGroup} from ${revisions} where ${revisions.id} = ${changesetItems.revisionId} and ${revisions.siteId} = ${entries.siteId}) end`
-
 const lookupFields = {
   ...factFields,
   slug: sql<string>`coalesce(${changesetItems.slug}, ${entries.slug})`.as('slug'),
   slugPath: sql<string>`coalesce(${changesetItems.slugPath}, ${entries.slugPath})`.as('slug_path'),
   status: candidateStatus.as('status'),
+  translationGroup: candidateGroup.as('translation_group'),
 }
 
 export function lookup(db: Db, site: string, changeset: string | null = null): EntryLookup {
   const select = () =>
-    db.select(lookupFields).from(entries).leftJoin(changesetItems, itemJoin(changeset))
+    db
+      .select(
+        changeset === null
+          ? { ...lookupFields, translationGroup: groupOf('head').as('translation_group') }
+          : lookupFields,
+      )
+      .from(entries)
+      .leftJoin(changesetItems, itemJoin(changeset))
+      .leftJoin(
+        revisions,
+        and(eq(revisions.id, changesetItems.revisionId), eq(revisions.siteId, entries.siteId)),
+      )
   const slugOf = sql`coalesce(${changesetItems.slug}, ${entries.slug})`
   const refMatches = (ref: EntryRef) =>
     and(
@@ -651,9 +679,7 @@ export function lookup(db: Db, site: string, changeset: string | null = null): E
           and(
             eq(entries.siteId, site),
             eq(entries.collection, collection),
-            changeset === null
-              ? eq(entries.translationGroup, translationGroup)
-              : eq(itemGroup, translationGroup),
+            eq(changeset === null ? groupOf('head') : candidateGroup, translationGroup),
             isNull(entries.deletedAt),
             seenIn(changeset),
           ),

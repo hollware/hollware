@@ -2987,7 +2987,7 @@ export const getOperation = defineOperation({
   name: 'get_operation',
   title: 'Read an operation',
   description:
-    'Reads the receipt of a change, kept 90 days, by its id or its idempotencyKey: who ran which operation, its state and its answer. Not sure a change went through? Repeat it with its key.',
+    'Reads the receipt of a change, kept 90 days, by its id or its idempotencyKey: who ran which operation, its state and, when you ran it, own the site or hold its scopes, its answer. Not sure a change went through? Repeat it with its key.',
   input: z.strictObject({
     id: operationId.optional().describe('The id of the operation, as its receipt gave it.'),
     key: z
@@ -3004,7 +3004,15 @@ export const getOperation = defineOperation({
         answer: z
           .record(z.string(), z.unknown())
           .nullable()
-          .describe('Its output, or the code, message and fix of its error; null while running.'),
+          .describe(
+            'Its output, or the code, message and fix of its error; null while running, and when withheld.',
+          ),
+        withheld: z
+          .literal(true)
+          .optional()
+          .describe(
+            'With an answer kept back: you neither ran it nor hold the scopes it needs, or it is only for who ran it and an owner.',
+          ),
         progress: z
           .object({
             phase: z.enum(['entries', 'redirects', 'finish']),
@@ -3567,6 +3575,7 @@ export const revokeGrant = defineOperation({
     grant: grantSummary.optional(),
   }),
   scopes: ['content:read'],
+  ownAnswer: true,
   effect: 'edit',
   outcomes: {
     revoked: { isError: false },

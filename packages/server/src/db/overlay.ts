@@ -45,7 +45,7 @@ function overlayQuery(
 ) {
   return db
     .select({
-      entry: entryFields,
+      entry: { ...entryFields, translationGroup: revisions.translationGroup },
       revision: revisionFields,
       tags: tagsOf(revisions),
       item: changesetItems.id,

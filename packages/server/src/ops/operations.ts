@@ -1,5 +1,6 @@
-import { HollwareError } from '@hollware/core'
+import { HollwareError, OPERATIONS } from '@hollware/core'
 import type { OperationRecord } from '../ports.ts'
+import { mayReadAnswer } from './follow.ts'
 import { DIGEST_FORMAT } from './receipts.ts'
 import type { OperationHandler } from './types.ts'
 
@@ -44,11 +45,13 @@ export const getOperation: OperationHandler<'get_operation'> = async (input, con
     found.name === 'create_content_version'
       ? await context.store.copyProgress(context.site.key, found.id)
       : null
+  const spec = OPERATIONS.find((operation) => operation.name === found.name)
+  const readable = mayReadAnswer(found, spec, context.principal)
   return {
     outcome: 'ok',
     operation: {
       ...summaryOf(found),
-      answer: found.result,
+      ...(readable ? { answer: found.result } : { answer: null, withheld: true as const }),
       ...(progress === null ? {} : { progress }),
     },
   }

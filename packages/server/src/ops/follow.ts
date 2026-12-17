@@ -19,6 +19,17 @@ export function ranIt(found: StoredOperation, principal: Principal): boolean {
   return false
 }
 
+export function mayReadAnswer(
+  found: StoredOperation,
+  spec: Operation | undefined,
+  principal: Principal,
+): boolean {
+  const held = withImplied(principal.scopes)
+  if (ranIt(found, principal) || held.includes('site:owner')) return true
+  if (spec === undefined || spec.ownAnswer === true) return false
+  return spec.scopes.every((scope) => held.includes(scope))
+}
+
 export function mayFollow(
   found: StoredOperation,
   spec: Operation | undefined,

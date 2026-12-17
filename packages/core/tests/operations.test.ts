@@ -809,3 +809,14 @@ describe('operation specs', () => {
     expect(Object.keys(complete.outcomes)).toEqual(['ok', 'gone'])
   })
 })
+
+it('keeps for who ran it, and an owner, the answer of each change that names a grant', () => {
+  const answersGrant = OPERATIONS.filter(
+    ({ input, output }) =>
+      'idempotencyKey' in input.shape &&
+      JSON.stringify(jsonSchema(output, 'output')).includes('"issuedBy"'),
+  )
+
+  expect(answersGrant.map(({ name }) => name)).toEqual(['revoke_grant'])
+  expect(OPERATIONS.filter((spec) => Reflect.get(spec, 'ownAnswer') === true)).toEqual(answersGrant)
+})

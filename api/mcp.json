@@ -12646,7 +12646,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Its output, or the code, message and fix of its error; null while running."
+                "description": "Its output, or the code, message and fix of its error; null while running, and when withheld."
               },
               "claims": {
                 "description": "What its client claimed, such as its model, with who asserted it: recorded, never checked, never an authority.",
@@ -12781,6 +12781,11 @@
               },
               "updatedAt": {
                 "type": "string"
+              },
+              "withheld": {
+                "const": true,
+                "description": "With an answer kept back: you neither ran it nor hold the scopes it needs, or it is only for who ran it and an owner.",
+                "type": "boolean"
               }
             },
             "required": [

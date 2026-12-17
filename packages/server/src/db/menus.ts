@@ -1,36 +1,16 @@
-import { and, eq, or, sql } from 'drizzle-orm'
+import { eq, or } from 'drizzle-orm'
 
 import type { EntrySummaryView, MenuTargetRow, MenuTargetsQuery, View } from '../ports.ts'
 import { chunk } from './chunks.ts'
 import type { Db } from './d1.ts'
-import { groupOf, summaryQuery, toEntrySummaryView } from './reads.ts'
+import { groupOf, pageKey, pagesOf, summaryQuery, toEntrySummaryView } from './reads.ts'
 import { entries } from './site-schema.ts'
 import { oneOf } from './lists.ts'
 
 const LINKS = 25
 
-const pageKey = sql<string>`coalesce(${entries.pageKey}, ${entries.id})`
-
-interface Source {
-  readonly locale: string
-  readonly pageKey: string
-  readonly group: string | null
-}
-
 async function sourcesOf(db: Db, site: string, ids: readonly string[], view: View) {
-  const rows = await db
-    .select({ id: entries.id, locale: entries.locale, pageKey, group: groupOf(view) })
-    .from(entries)
-    .where(and(eq(entries.siteId, site), oneOf(entries.id, ids)))
-  return new Map<string, Source>(rows.map(({ id, ...source }) => [id, source]))
-}
-
-async function keysOf(db: Db, site: string, ids: readonly string[]) {
-  const rows = await db
-    .select({ id: entries.id, pageKey })
-    .from(entries)
-    .where(and(eq(entries.siteId, site), oneOf(entries.id, ids)))
-  return new Map(rows.map((row) => [row.id, row.pageKey]))
+  return new Map((await pagesOf(db, site, ids, view)).map((page) => [page.id, page]))
 }
 
 export async function menuTargets(
@@ -66,10 +46,11 @@ export async function menuTargets(
       ),
     ])
     const candidates: EntrySummaryView[] = rows.map(toEntrySummaryView)
-    const keys = await keysOf(
+    const keys = await sourcesOf(
       db,
       site,
       candidates.map((candidate) => candidate.entry.id),
+      view,
     )
     for (const link of links) {
       const source = sources.get(link.entry)
@@ -78,7 +59,7 @@ export async function menuTargets(
         ({ entry }) =>
           entry.collection === link.collection &&
           (source.locale === query.locale
-            ? keys.get(entry.id) === source.pageKey
+            ? keys.get(entry.id)?.pageKey === source.pageKey
             : source.group !== null && entry.translationGroup === source.group),
       )
       if (target !== undefined) found.push({ ...link, target })
