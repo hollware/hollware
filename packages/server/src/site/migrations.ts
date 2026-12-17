@@ -237,6 +237,17 @@ const LEGACY =
 const MENU_DELETION_FOLLOWED =
   "UPDATE `changeset_versions` SET `base` = NULL WHERE `value` IS NULL AND `base` IS NOT NULL AND json_extract(`path`, '$[0]') = 'menus' AND json_array_length(`path`) = 2 AND EXISTS (SELECT 1 FROM `definition_changes` AS `d` WHERE `d`.`site_id` = `changeset_versions`.`site_id` AND `d`.`path` = `changeset_versions`.`path` AND `d`.`created_at` > `changeset_versions`.`updated_at`)"
 
+const CONTRIBUTED_ON_DEFINITION_UPDATE = CONTRIBUTED(
+  'changeset_contributors_definition_update',
+  'AFTER UPDATE ON `changeset_versions`',
+  'NEW.`changeset_id`',
+)
+
+const REVISION_IN = (json: string) =>
+  `coalesce(cast(json_extract(${json}, '$.revision') AS integer), 0)`
+
+const NO_REVISION_WAS_HIGHER = `UPDATE \`changeset_versions\` SET \`ceiling\` = (SELECT coalesce(sum(\`generation\`), 0) FROM \`changesets\`) + max(${REVISION_IN(LIVE_AT_CHANGE)}, (SELECT coalesce(max(max(${REVISION_IN('`c`.`before`')}, ${REVISION_IN('`c`.`after`')})), 0) FROM \`definition_changes\` AS \`c\` WHERE \`c\`.\`site_id\` = \`changeset_versions\`.\`site_id\` AND \`c\`.\`path\` = \`changeset_versions\`.\`path\`))`
+
 export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
   [
     'CREATE TABLE `entries` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`site_id` text NOT NULL,\n\t`collection` text NOT NULL,\n\t`locale` text NOT NULL,\n\t`slug` text NOT NULL,\n\t`translation_group` text,\n\t`status` text NOT NULL,\n\t`version` integer NOT NULL,\n\t`head_rev` text NOT NULL,\n\t`published_rev` text,\n\t`published_at` text,\n\t`published_sort_key` text,\n\t`scheduled_at` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL, `deleted_at` text, `parent_id` text, `position` integer, `slug_path` text DEFAULT \'\' NOT NULL,\n\tFOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT "entries_status" CHECK("entries"."status" IN (\'draft\', \'scheduled\', \'published\')),\n\tCONSTRAINT "entries_version" CHECK("entries"."version" >= 1),\n\tCONSTRAINT "entries_draft" CHECK("entries"."status" <> \'draft\' OR ("entries"."published_rev" IS NULL AND "entries"."published_sort_key" IS NULL AND "entries"."scheduled_at" IS NULL)),\n\tCONSTRAINT "entries_published" CHECK("entries"."status" <> \'published\' OR ("entries"."published_rev" IS NOT NULL AND "entries"."published_at" IS NOT NULL AND "entries"."published_sort_key" IS NOT NULL)),\n\tCONSTRAINT "entries_scheduled" CHECK("entries"."status" <> \'scheduled\' OR "entries"."scheduled_at" IS NOT NULL)\n)',
@@ -685,11 +696,7 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
       'AFTER INSERT ON `changeset_versions`',
       'NEW.`changeset_id`',
     ),
-    CONTRIBUTED(
-      'changeset_contributors_definition_update',
-      'AFTER UPDATE ON `changeset_versions`',
-      'NEW.`changeset_id`',
-    ),
+    CONTRIBUTED_ON_DEFINITION_UPDATE,
     CONTRIBUTED(
       'changeset_contributors_definition_delete',
       'AFTER DELETE ON `changeset_versions`',
@@ -784,5 +791,13 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'ALTER TABLE `changeset_evidence` ADD `digest` text',
     'DROP TRIGGER `changeset_evidence_immutable`',
     `CREATE TRIGGER \`changeset_evidence_immutable\`\nBEFORE UPDATE ON \`changeset_evidence\`\nWHEN NOT (${KEPT(['id', 'site_id', 'changeset_id', 'generation', 'hash', 'activation_seq', 'definition_version', 'digest', 'build', 'check', 'verdict', 'findings', 'coverage', 'complete', 'tool', 'tool_version', 'operation_id', 'producer_kind', 'producer_grant_id', 'producer_agent', 'created_at'])} AND (NEW.\`claims\` IS OLD.\`claims\` OR (${ANONYMIZED('producer_user_id')} AND NEW.\`claims\` IS NULL)) AND ${FORMER_OR_KEPT('producer_user_id', 'producer_token_id')} AND ${FORMER_OR_KEPT('producer_on_behalf_of', null)})\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: evidence is never changed');\nEND`,
+  ],
+  [
+    'ALTER TABLE `changeset_versions` ADD `ceiling` integer DEFAULT 0 NOT NULL',
+    'DROP TRIGGER `changeset_versions_generation_update`',
+    'DROP TRIGGER `changeset_contributors_definition_update`',
+    NO_REVISION_WAS_HIGHER,
+    GENERATION_ON_UPDATE,
+    CONTRIBUTED_ON_DEFINITION_UPDATE,
   ],
 ]

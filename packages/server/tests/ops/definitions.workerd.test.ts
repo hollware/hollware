@@ -171,6 +171,33 @@ describe('the revisions of a definition a ChangeSet changes', () => {
     expect((await world.writer().getMenu({ name: 'main' })).menu?.revision).toBe(3)
   })
 
+  it('never gives a menu deleted in a ChangeSet and made again there a revision it had, so who read the first writes over nothing', async () => {
+    const world = await setUp()
+    const changeset = await world.opened()
+    const set = (revision: number, label: string) =>
+      crossed(
+        'set_menu',
+        { changeset, name: 'main', revision, label: { en: label }, items: [] },
+        world.context(),
+      )
+    const remove = (revision: number) =>
+      crossed('delete_menu', { changeset, name: 'main', revision }, world.context())
+
+    const first = await set(0, 'First')
+    const again = await set(1, 'Again')
+    await remove(2)
+    const second = await set(0, 'Second')
+    const late = await set(1, 'Late')
+    await remove(3)
+    const deleted = await world.store.recordDefinitionChanges(world.key, changeset, [
+      { path: ['menus', 'main'], value: null, base: '[]', expected: 5 },
+    ])
+    const third = await set(0, 'Third')
+
+    expect([first, again, second, third].map(({ revision }) => revision)).toEqual([1, 2, 3, 4])
+    expect([late.outcome, deleted]).toEqual(['conflict', 'recorded'])
+  })
+
   it('answers conflict at the review of a ChangeSet that deletes a menu another ChangeSet changed first', async () => {
     const world = await setUp()
     await world.define({ ...DEFINITION, menus: { main: LIVE } })
