@@ -2,6 +2,7 @@ import {
   altIn,
   HollwareError,
   referencedSlugs,
+  referenceTarget,
   renderHtml,
   resolveAssetReferences,
   type EntryDocument,
@@ -16,7 +17,13 @@ import {
   withFields,
   type EntrySummary as EntrySummaryOutput,
 } from './answers.ts'
-import { collectionOfEntry, fallbacksOf, requireCollection, requireLocale } from './collections.ts'
+import {
+  collectionOfEntry,
+  fallbacksOf,
+  requireCollection,
+  requireLocale,
+  seen,
+} from './collections.ts'
 import { entryPath } from './event.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -126,7 +133,9 @@ export async function entryAnswer(
     found,
     input.published || reader ? readerView(context) : context.view,
   )
-  const related = input.related ? await relatedEntries(context, entry.id) : undefined
+  const related = input.related
+    ? await relatedEntries(context, entry.id, entry.collection)
+    : undefined
   const references = input.references ? await referencedEntries(context, found) : undefined
   const sections =
     input.outline || input.sections !== undefined
@@ -271,8 +280,8 @@ async function referencedEntries(context: OperationContext, found: EntryView) {
     if (contract.rule?.name !== 'reference') continue
     const params = contract.rule.params
     const field = params['field']
-    const target = params['collection']
-    if (typeof field !== 'string' || typeof target !== 'string') continue
+    const target = referenceTarget(contract)
+    if (typeof field !== 'string' || target === null) continue
     const locale = typeof params['locale'] === 'string' ? params['locale'] : found.entry.locale
     const named = referencedSlugs(found.revision.frontmatter[field]).slice(0, 50)
     const views = await Promise.all(
@@ -284,14 +293,14 @@ async function referencedEntries(context: OperationContext, found: EntryView) {
         ),
       ),
     )
-    answer[field] = views.flatMap((view) =>
-      view === null ? [] : [forReaders(context, summaryFor(context, view))],
+    answer[field] = seen(context, views, found.entry.collection).map((view) =>
+      forReaders(context, summaryFor(context, view)),
     )
   }
   return answer
 }
 
-async function relatedEntries(context: OperationContext, entryId: string) {
+async function relatedEntries(context: OperationContext, entryId: string, collection: string) {
   if ((context.semantic ?? null) === null) return []
   const related = await context.store.relatedOf(context.site.key, entryId)
   const summaries = await context.store.findSummaries(
@@ -299,5 +308,7 @@ async function relatedEntries(context: OperationContext, entryId: string) {
     related.map((item) => item.id),
     readerView(context),
   )
-  return summaries.map((summary) => forReaders(context, summaryFor(context, summary)))
+  return seen(context, summaries, collection).map((summary) =>
+    forReaders(context, summaryFor(context, summary)),
+  )
 }

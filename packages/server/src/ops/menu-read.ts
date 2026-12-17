@@ -14,8 +14,8 @@ import {
 } from '@hollware/core'
 import type * as z from 'zod'
 import type { View } from '../ports.ts'
+import { hidden, listed } from './collections.ts'
 import { entryPath } from './event.ts'
-import { hidden } from './versions.ts'
 import type { OperationContext } from './types.ts'
 
 export interface Unresolved {
@@ -30,13 +30,27 @@ export interface ResolvedMenu {
   readonly tags: string[]
 }
 
-export function familyHas(site: ResolvedSite, family: string, key: string): boolean {
+function versionNamed(site: ResolvedSite, family: string, key: string): string | undefined {
   const versions = site.families.get(family)
-  if (versions === undefined) return false
   return (
-    versions.aliases.has(key) ||
-    versions.versions.some((name) => site.collections.get(name)?.edition?.key === key)
+    versions?.aliases.get(key) ??
+    versions?.versions.find((name) => site.collections.get(name)?.edition?.key === key)
   )
+}
+
+export function familyHas(site: ResolvedSite, family: string, key: string): boolean {
+  return versionNamed(site, family, key) !== undefined
+}
+
+function servedVersion(
+  context: OperationContext,
+  family: string,
+  asked: string | undefined,
+): string | null {
+  const name = versionNamed(context.site, family, asked ?? 'stable')
+  const edition = context.site.collections.get(name ?? '')?.edition ?? null
+  const shown = asked === undefined ? listed(context, edition) : !hidden(edition)
+  return name === undefined || edition === null || !shown ? null : name
 }
 
 function servedIn(
@@ -46,14 +60,12 @@ function servedIn(
   read: string | undefined,
 ): string | null {
   const site = context.site
-  const family = site.families.get(collection)
-  if (family === undefined) return site.collections.has(collection) ? collection : null
-  const key = pinned ?? (read !== undefined && familyHas(site, collection, read) ? read : 'stable')
-  const name =
-    family.aliases.get(key) ??
-    family.versions.find((one) => site.collections.get(one)?.edition?.key === key)
-  const edition = site.collections.get(name ?? '')?.edition ?? null
-  return name === undefined || edition === null || hidden(context, edition) ? null : name
+  if (!site.families.has(collection)) return site.collections.has(collection) ? collection : null
+  const asked = pinned ?? read
+  const served = asked === undefined ? null : servedVersion(context, collection, asked)
+  return pinned !== undefined || served !== null
+    ? served
+    : servedVersion(context, collection, undefined)
 }
 
 export async function resolveMenu(
@@ -77,7 +89,6 @@ export async function resolveMenu(
   for (const item of menu.items) {
     const { link } = item
     if (link === null || !('entry' in link)) continue
-    tags.add(entryTag(link.entry))
     const served = servedIn(context, link.collection, link.contentVersion, input.contentVersion)
     const routed = served === null ? undefined : site.collections.get(served)?.routes[locale]
     if (served === null) unresolved.push({ id: item.id, reason: 'version' })
@@ -86,11 +97,22 @@ export async function resolveMenu(
   }
   const rows =
     links.length === 0 ? [] : await context.store.menuTargets(site.key, { locale, links }, view)
+  const sources = new Map(rows.map((row) => [row.entry, row.from]))
+  for (const { entry } of links) {
+    const from = sources.get(entry)
+    const source = site.collections.get(from?.collection ?? '')
+    const known =
+      from === undefined ||
+      (site.locales.includes(from.locale) &&
+        source !== undefined &&
+        listed(context, source.edition))
+    if (known) tags.add(entryTag(entry))
+  }
   const targets = new Map<string, MenuTarget | null>()
   for (const link of links) {
     const row = rows.find((one) => one.entry === link.entry && one.collection === link.collection)
     const collection = site.collections.get(link.collection)
-    if (row === undefined || collection === undefined) {
+    if (row === undefined || row.target === null || collection === undefined) {
       unresolved.push({ id: link.item, reason: 'missing' })
       continue
     }

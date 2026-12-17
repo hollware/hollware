@@ -1,4 +1,9 @@
-import type { EntryLookup, Violation } from '@hollware/core'
+import {
+  referenceTarget,
+  type EntryLookup,
+  type ResolvedCollection,
+  type Violation,
+} from '@hollware/core'
 import type { ChangesetEntryView } from '../ports.ts'
 import { entrySummary, publishedSummary, verdictView } from './answers.ts'
 import { judge, processFor } from './draft.ts'
@@ -14,7 +19,12 @@ export interface Retiring {
 
 const LINKS = new Set(['internal-links-resolve.missing', 'internal-links-resolve.unpublished'])
 
-function breaks(violation: Violation, retiring: readonly Retiring[]): boolean {
+function breaks(
+  violation: Violation,
+  contracts: ResolvedCollection['contracts'],
+  retiring: readonly Retiring[],
+  locale: string,
+): boolean {
   const { code = '', params = {} } = violation
   if (LINKS.has(code)) {
     return retiring.some(
@@ -23,8 +33,12 @@ function breaks(violation: Violation, retiring: readonly Retiring[]): boolean {
         params['entry'] === `${entry.collection}/${entry.locale}/${entry.slug}`,
     )
   }
+  const contract = contracts.find(({ id }) => id === violation.contract)
+  const target = contract === undefined ? null : referenceTarget(contract)
+  const named = target ?? params['collection']
+  const at = contract?.rule?.params['locale'] ?? locale
   return retiring.some(
-    (entry) => params['collection'] === entry.collection && params['slug'] === entry.slug,
+    (entry) => named === entry.collection && at === entry.locale && params['slug'] === entry.slug,
   )
 }
 
@@ -71,8 +85,12 @@ export async function brokenReferrers(
         'publish',
         { changeset: null, entries: lookup },
       )
-      const errors = verdict.errors.filter((violation) => breaks(violation, retiring))
-      const warnings = verdict.warnings.filter((violation) => breaks(violation, retiring))
+      const errors = verdict.errors.filter((violation) =>
+        breaks(violation, collection.contracts, retiring, view.entry.locale),
+      )
+      const warnings = verdict.warnings.filter((violation) =>
+        breaks(violation, collection.contracts, retiring, view.entry.locale),
+      )
       if (errors.length === 0 && warnings.length === 0) return null
       return {
         entry: summary(view),
@@ -91,8 +109,10 @@ export function changesetReferrers(
   const retiring = items.flatMap((item): Retiring[] => {
     const { id, collection, locale, slug } = item.entry
     if (item.born) return []
-    if (item.unpublish) return [{ id, collection, locale, slug, unpublished: true }]
     const from = item.movedFrom
+    if (item.unpublish) {
+      return [{ id, collection, locale, slug: from?.slug ?? slug, unpublished: true }]
+    }
     return from === null || from.slug === slug
       ? []
       : [{ id, collection, locale, slug: from.slug, unpublished: false }]

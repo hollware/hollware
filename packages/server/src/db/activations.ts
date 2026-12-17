@@ -3,7 +3,7 @@ import type { BatchItem } from 'drizzle-orm/batch'
 import type { ActivationAnswer, ActivationItem, ActivationWrite, Clock } from '../ports.ts'
 import { revisionBlocks } from './blocks-schema.ts'
 import type { Db } from './d1.ts'
-import { definitionStatements } from './definitions.ts'
+import { definitionStatements, pathsOfPromoted } from './definitions.ts'
 import { isGuardFailure, isUniqueViolation } from './errors.ts'
 import { oneOf } from './lists.ts'
 import { cancelPendingReview } from './reviews.ts'
@@ -250,6 +250,7 @@ export async function activateChangeset(
       .where(and(atSite, sql`${sites.releaseId} is null`)),
     ...takeOver(db, site, write.items, now),
     freeGroups(db, site, write.items),
+    ...pathsOfPromoted(db, site, write.definition?.promotions ?? [], now),
     ...write.items.flatMap((item) => itemStatements(db, site, write, item, now)),
     ...(write.definition === null ? [] : definitionStatements(db, site, write.definition, now)),
     db

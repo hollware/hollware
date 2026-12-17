@@ -1,7 +1,26 @@
-import { HollwareError, type ResolvedCollection, type ResolvedSite } from '@hollware/core'
+import {
+  HollwareError,
+  type ResolvedCollection,
+  type ResolvedEdition,
+  type ResolvedSite,
+} from '@hollware/core'
 import type { StoredEntry } from '../ports.ts'
+import { isForReaders } from './readers.ts'
+import type { OperationContext } from './types.ts'
+
+type Reading = Pick<OperationContext, 'site' | 'reader' | 'view'>
 
 const NAME_LIMIT = 60
+
+function namesOf(site: ResolvedSite): string[] {
+  const told = [...site.collections.values()].filter(
+    ({ edition }) =>
+      !isForReaders(site) ||
+      edition === null ||
+      (edition.visibility === 'public' && edition.state === 'ready'),
+  )
+  return [...new Set(told.map(({ name, edition }) => edition?.family ?? name))]
+}
 
 function isHighSurrogate(codeUnit: number): boolean {
   return codeUnit >= 0xd800 && codeUnit <= 0xdbff
@@ -14,13 +33,39 @@ function shown(name: string): string {
   return JSON.stringify(`${cut}…`)
 }
 
+export function hidden(edition: ResolvedEdition | null): boolean {
+  return edition !== null && edition.state !== 'ready'
+}
+
+export function listed(
+  context: Pick<OperationContext, 'reader' | 'view'>,
+  edition: ResolvedEdition | null,
+): boolean {
+  if (hidden(edition)) return false
+  const told = context.reader === true && context.view === 'published'
+  return !told || edition === null || edition.visibility === 'public'
+}
+
+export function seen<View extends { readonly entry: Pick<StoredEntry, 'collection' | 'locale'> }>(
+  context: Reading,
+  views: readonly (View | null)[],
+  from?: string,
+): View[] {
+  return views.filter((view): view is View => {
+    if (view === null || !context.site.locales.includes(view.entry.locale)) return false
+    const collection = context.site.collections.get(view.entry.collection)
+    if (collection === undefined) return false
+    return collection.name === from || listed(context, collection.edition)
+  })
+}
+
 export function requireCollection(site: ResolvedSite, name: string): ResolvedCollection {
   const collection = site.collections.get(name)
   if (collection !== undefined) return collection
   throw new HollwareError(
     'unknown_collection',
     `The site has no collection ${shown(name)}.`,
-    `Use one of its collections: ${[...site.collections.keys()].join(', ')}. describe_site lists them with their schemas.`,
+    `Use one of its collections: ${namesOf(site).join(', ')}. describe_site lists them with their schemas.`,
   )
 }
 

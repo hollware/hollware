@@ -53,6 +53,8 @@ export function eventFor(input: {
       input.kind === 'entry.unpublished' ? publishedGroup : input.entry.translationGroup,
     ...(edition === null ? {} : { contentVersion: edition.key }),
   }
+  const unserved =
+    edition !== null && (edition.visibility === 'private' || edition.state !== 'ready')
   const payload: EntryEventPayload = {
     id,
     kind: input.kind,
@@ -60,7 +62,10 @@ export function eventFor(input: {
     at: input.at,
     entry,
     path,
-    url: path === null || input.site.url === null ? null : `${input.site.url}${path}`,
+    url: path === null || input.site.url === null || unserved ? null : `${input.site.url}${path}`,
+    listed:
+      input.site.locales.includes(input.entry.locale) &&
+      (edition === null || (edition.visibility === 'public' && edition.state === 'ready')),
     cacheTags: [
       ...new Set([
         ...tagsOfChange(entry),

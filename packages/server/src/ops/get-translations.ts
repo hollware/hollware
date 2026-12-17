@@ -1,7 +1,7 @@
 import { HollwareError } from '@hollware/core'
 import { summaryFor } from './automatic.ts'
 import { forReaders } from './asset-reads.ts'
-import { requireCollection } from './collections.ts'
+import { requireCollection, seen } from './collections.ts'
 import { translationOutdated } from './translations.ts'
 import type { OperationHandler } from './types.ts'
 
@@ -14,12 +14,13 @@ export const getTranslations: OperationHandler<'get_translations'> = async (inpu
       'describe_site shows translationGroupField as null for this collection: read its entries with get_entry or list_entries instead.',
     )
   }
-  const members = await context.store.listTranslations(
+  const stored = await context.store.listTranslations(
     context.site.key,
     input.collection,
     input.translationGroup,
     context.view,
   )
+  const members = context.view === 'head' ? stored : seen(context, stored, collection.name)
   const group = members.filter(
     ({ entry }, at) => members.findIndex((member) => member.entry.locale === entry.locale) === at,
   )

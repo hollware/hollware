@@ -219,6 +219,38 @@ const REDIRECTS = `SELECT d.from_path AS fromPath, e.collection, e.slug FROM red
   WHERE d.site_id = ?1 AND d.collection = 'docs@2' ORDER BY d.from_path`
 
 describe('a ChangeSet that promotes a content version', () => {
+  it('keeps the paths readers knew, whatever it does to the pages of the outgoing version', async () => {
+    const world = await setUp()
+    const { id } = await promotion(world)
+    const { entry } = await world.writer().getEntry({
+      collection: 'docs',
+      locale: 'en',
+      slug: 'only-old',
+    })
+    await world.writer().moveEntry({
+      id: world.onlyOld,
+      version: entry?.version ?? 0,
+      slug: 'only-renamed',
+      changeset: id,
+    })
+    await world.writer().createDraft({
+      collection: 'docs',
+      locale: 'en',
+      slug: 'never-seen',
+      markdown: page('never seen'),
+      changeset: id,
+    })
+
+    const generation = await approved(world, id)
+    const answer = await world.approver().activateChangeset({ id, generation })
+
+    expect(answer.outcome).toBe('activated')
+    expect(await world.rows(REDIRECTS, world.key)).toEqual([
+      { fromPath: 'only-old', collection: 'docs', slug: 'only-renamed' },
+      { fromPath: 'setup', collection: 'docs@2', slug: 'install' },
+    ])
+  })
+
   it('records the move of an alias and the state of a version, which get_changeset lists, without changing the site', async () => {
     const world = await setUp()
     const before = await world.writer().createChangeset({ title: 'Promote 2.x' })
@@ -359,6 +391,117 @@ describe('a ChangeSet that promotes a content version', () => {
     ).toEqual([
       { slug: 'brand-new', status: 'draft' },
       { slug: 'fresh', status: 'draft' },
+    ])
+  })
+
+  it('tells in each event whether readers see the page once it is written, live or back', async () => {
+    const world = await setUp()
+    const id = (await world.writer().createChangeset({ title: 'Hide 2.x' })).changeset.id
+    const read = await world
+      .writer()
+      .getEntry({ collection: 'docs@2', locale: 'en', slug: 'intro', changeset: id })
+    await world.writer().updateDraft({
+      id: read.entry?.id ?? '',
+      version: read.entry?.version ?? 0,
+      markdown: page('hidden'),
+      changeset: id,
+    })
+    await world.writer().updateContentVersion({
+      collection: 'docs',
+      contentVersion: '2.x',
+      visibility: 'private',
+      changeset: id,
+    })
+    const last = async () => {
+      const [row] = await world.rows(
+        'SELECT payload FROM outbox WHERE site_id = ?1 AND entry_id = ?2 ORDER BY rowid DESC LIMIT 1',
+        world.key,
+        read.entry?.id,
+      )
+      const { kind, url, listed } = JSON.parse(String(row?.['payload']))
+      return [kind, url, listed]
+    }
+    const generation = await approved(world, id)
+    const activated = await world.approver().activateChangeset({ id, generation })
+    const hidden = await last()
+    const { base } = await world.writer().listReleases({})
+    await world.approver().rollbackRelease({ id: activated.release?.previousId ?? '', seen: base })
+
+    expect([hidden, await last()]).toEqual([
+      ['entry.published', null, false],
+      ['entry.published', 'https://docs.example/docs/2.x/intro/', true],
+    ])
+  })
+
+  it('gives the address of a page it takes back while readers still open it', async () => {
+    const world = await setUp()
+    const docs = { collection: 'docs', contentVersion: '2.x' } as const
+    await world.approver().updateContentVersion({ ...docs, visibility: 'private' })
+    const id = (await world.writer().createChangeset({ title: 'Show 2.x' })).changeset.id
+    await world.writer().updateContentVersion({ ...docs, visibility: 'public', changeset: id })
+    const made = await world.writer().createDraft({
+      collection: 'docs@2',
+      locale: 'en',
+      slug: 'news',
+      markdown: page('news'),
+      changeset: id,
+    })
+    const generation = await approved(world, id)
+    const activated = await world.approver().activateChangeset({ id, generation })
+    const { base } = await world.writer().listReleases({})
+    await world.approver().rollbackRelease({ id: activated.release?.previousId ?? '', seen: base })
+    const rows = await world.rows(
+      'SELECT payload FROM outbox WHERE site_id = ?1 AND entry_id = ?2 ORDER BY rowid',
+      world.key,
+      made.entry?.id,
+    )
+
+    const told = rows.map(({ payload }) => {
+      const { kind, url, listed } = JSON.parse(String(payload))
+      return [kind, url, listed]
+    })
+    expect(told).toEqual([
+      ['entry.published', 'https://docs.example/docs/2.x/news/', true],
+      ['entry.unpublished', 'https://docs.example/docs/2.x/news/', true],
+    ])
+  })
+
+  it('takes a page back as readers knew it, when it shows the version and renames the page too', async () => {
+    const world = await setUp()
+    const docs = { collection: 'docs', contentVersion: '2.x' } as const
+    const unpublishes = async (from: 'private' | 'unlisted', to: 'public', slug: string) => {
+      await world.approver().updateContentVersion({ ...docs, visibility: from })
+      const id = (await world.writer().createChangeset({ title: 'Show 2.x' })).changeset.id
+      const read = await world
+        .writer()
+        .getEntry({ collection: 'docs@2', locale: 'en', slug, changeset: id })
+      const entry = { id: read.entry?.id ?? '', version: read.entry?.version ?? 0, changeset: id }
+      await world.writer().moveEntry({ ...entry, slug: `${slug}-renamed` })
+      await world.writer().unpublish({ id: entry.id, changeset: id })
+      await world.writer().updateContentVersion({ ...docs, visibility: to, changeset: id })
+      const generation = await approved(world, id)
+      const done = await world.approver().activateChangeset({ id, generation })
+      const [row] = await world.rows(
+        "SELECT payload FROM outbox WHERE site_id = ?1 AND entry_id = ?2 AND kind = 'entry.unpublished'",
+        world.key,
+        entry.id,
+      )
+      const { url, listed, path, entry: told } = JSON.parse(String(row?.['payload']))
+      return [done.outcome, told.slug, path, url, listed]
+    }
+
+    expect([
+      await unpublishes('private', 'public', 'intro'),
+      await unpublishes('unlisted', 'public', 'install'),
+    ]).toEqual([
+      ['activated', 'intro', '/docs/2.x/intro/', null, false],
+      [
+        'activated',
+        'install',
+        '/docs/2.x/install/',
+        'https://docs.example/docs/2.x/install/',
+        false,
+      ],
     ])
   })
 

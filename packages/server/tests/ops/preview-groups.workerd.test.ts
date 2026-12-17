@@ -36,7 +36,7 @@ const targetsOf = async (world: World, entry: string, view: View) =>
       { locale: 'es', links: [{ entry, collection: 'blog' }] },
       view,
     )
-  ).map((found) => found.target.entry.slug)
+  ).flatMap((found) => (found.target === null ? [] : [found.target.entry.slug]))
 
 describe('the translation group of a candidate', () => {
   it('is the published one for an entry the preview does not name, whatever its draft says', async () => {

@@ -7,6 +7,7 @@ import type { Principal } from '../../src/auth/types.ts'
 import { backupKey, backUpSite, type Backup } from '../../src/backup/run.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
+import { asReader } from '../../src/ops/readers.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { siteDb } from '../../src/site/content.ts'
@@ -93,7 +94,7 @@ async function setUp() {
       },
     }
   }
-  const reader = (): OperationContext => ({ ...context(BINDING), view: 'published', reader: true })
+  const reader = () => asReader({ ...context(BINDING), view: 'published' })
   const sql = siteSql(key)
   const rows = async (query: string, ...params: unknown[]) =>
     (
@@ -523,6 +524,220 @@ describe('delete_content_version', () => {
       path: '/docs/intro/',
     })
   })
+})
+
+describe('the old paths of a version readers did not see', () => {
+  const visible = (
+    world: World,
+    contentVersion: string,
+    visibility: 'public' | 'unlisted' | 'private',
+  ) =>
+    handlers.update_content_version(
+      { collection: 'docs', contentVersion, visibility },
+      world.context(),
+    )
+  const promote = async (world: World) => {
+    const id = (await world.writer().createChangeset({ title: 'Promote 2.x' })).changeset.id
+    await world.writer().setContentVersionAlias({
+      collection: 'docs',
+      alias: 'stable',
+      contentVersion: '2.x',
+      changeset: id,
+    })
+    await activated(world, id)
+  }
+  const gone = (world: World) =>
+    world.writer().deleteContentVersion({
+      collection: 'docs',
+      contentVersion: '1.x',
+      redirectTo: '/docs/intro/',
+    })
+  const oldPaths = async (world: World) => [
+    await resolve(world, '/docs/1.x/only-old/'),
+    (await agent(world.reader()).listRedirects({})).redirects
+      .map(({ fromPath }) => String(fromPath))
+      .toSorted((a, b) => a.localeCompare(b)),
+  ]
+
+  it.each([
+    ['private', 'not_found'],
+    ['unlisted', 'redirect'],
+  ] as const)(
+    'are listed to nobody after the %s one stops being the default and is deleted',
+    async (visibility, named) => {
+      const world = await setUp()
+      await visible(world, '1.x', visibility)
+      await promote(world)
+      await gone(world)
+
+      expect(await resolve(world, '/docs/only-old/')).toMatchObject({ outcome: 'not_found' })
+      expect(await oldPaths(world)).toEqual([expect.objectContaining({ outcome: named }), []])
+    },
+  )
+
+  it.each([
+    ['public', 'private'],
+    ['private', 'public'],
+  ] as const)(
+    'leave out the one a ChangeSet gave a page as it took the version from %s to %s and promoted another',
+    async (was, visibility) => {
+      const world = await setUp()
+      await visible(world, '1.x', was)
+      const changeset = (await world.writer().createChangeset({ title: 'Hide 1.x' })).changeset.id
+      const read = await world
+        .writer()
+        .getEntry({ collection: 'docs', locale: 'en', slug: 'intro' })
+      await world.writer().moveEntry({
+        id: read.entry?.id ?? '',
+        version: read.entry?.version ?? 0,
+        slug: 'never-public',
+        changeset,
+      })
+      await world.writer().updateContentVersion({
+        collection: 'docs',
+        contentVersion: '1.x',
+        visibility,
+        changeset,
+      })
+      await world.writer().setContentVersionAlias({
+        collection: 'docs',
+        alias: 'stable',
+        contentVersion: '2.x',
+        changeset,
+      })
+      await activated(world, changeset)
+
+      expect(await resolve(world, '/docs/never-public/')).toMatchObject({ outcome: 'not_found' })
+      const { redirects } = await agent(world.reader()).listRedirects({})
+      expect(redirects.filter(({ collection }) => collection === 'docs@2')).toEqual([])
+    },
+  )
+
+  it('stay so, as nothing makes a deleted version visible', async () => {
+    const world = await setUp()
+    await promote(world)
+    await visible(world, '1.x', 'private')
+    const waiting = (await world.writer().createChangeset({ title: 'Show 1.x' })).changeset.id
+    const show = (changeset?: string) =>
+      world.writer().updateContentVersion({
+        collection: 'docs',
+        contentVersion: '1.x',
+        visibility: 'public',
+        ...(changeset === undefined ? {} : { changeset }),
+      })
+    await show(waiting)
+    const generation = await approved(world, waiting)
+    await gone(world)
+    const { version, definition } = await handlers.get_structure({}, world.context())
+    const family = definition.contentVersions['docs']
+    const one = family?.versions['docs']
+    if (family === undefined || one === undefined) throw new Error('no docs')
+    const set = await handlers.update_site(
+      {
+        version,
+        confirm: false,
+        definition: {
+          ...definition,
+          contentVersions: {
+            docs: {
+              ...family,
+              versions: { ...family.versions, docs: { ...one, visibility: 'public' } },
+            },
+          },
+        },
+      },
+      world.context(),
+    )
+    const late = await world.approver().activateChangeset({ id: waiting, generation })
+    const other = (await world.writer().createChangeset({ title: 'Show it' })).changeset.id
+
+    expect([
+      (await show()).outcome,
+      (await show(other)).outcome,
+      set.outcome,
+      late.outcome,
+    ]).toEqual(['invalid', 'invalid', 'invalid', 'void'])
+    expect(await oldPaths(world)).toEqual([
+      expect.objectContaining({ outcome: 'not_found' }),
+      ['/docs/fresh/', '/docs/only-old/', '/docs/setup/'],
+    ])
+  })
+
+  it.each(['private', 'unlisted'] as const)(
+    'keep working when a ChangeSet opened before the deletion would make the version %s',
+    async (visibility) => {
+      const world = await setUp()
+      await promote(world)
+      const waiting = (await world.writer().createChangeset({ title: 'Hide 1.x' })).changeset.id
+      await world.writer().updateContentVersion({
+        collection: 'docs',
+        contentVersion: '1.x',
+        visibility,
+        changeset: waiting,
+      })
+      await gone(world)
+      const generation = await approved(world, waiting)
+
+      const late = await world.approver().activateChangeset({ id: waiting, generation })
+
+      expect(late.outcome).toBe('conflict')
+      expect(await resolve(world, '/docs/1.x/only-old/')).toMatchObject({ outcome: 'redirect' })
+    },
+  )
+
+  it('stay where the deletion sent them, whatever a later ChangeSet changes', async () => {
+    const world = await setUp()
+    await promote(world)
+    await gone(world)
+    const intro = await world
+      .writer()
+      .getEntry({ collection: 'docs@2', locale: 'en', slug: 'intro' })
+    await world.writer().unpublish({ id: intro.entry?.id ?? '' })
+    const changeset = (await world.writer().createChangeset({ title: 'Label 2.x' })).changeset.id
+    await world.writer().updateContentVersion({
+      collection: 'docs',
+      contentVersion: '2.x',
+      label: { en: 'Two' },
+      changeset,
+    })
+    const generation = await approved(world, changeset)
+
+    const answer = await world.approver().activateChangeset({ id: changeset, generation })
+
+    expect(answer.outcome).toBe('activated')
+  })
+
+  it.each([
+    ['private', 'unlisted', 'conflict'],
+    ['private', 'public', 'conflict'],
+    ['unlisted', 'public', 'conflict'],
+    ['public', 'unlisted', 'activated'],
+  ] as const)(
+    'are not told by a ChangeSet that takes the version from %s to %s and deletes it: %s',
+    async (was, visibility, outcome) => {
+      const world = await setUp()
+      await promote(world)
+      await visible(world, '1.x', was)
+      const changeset = (await world.writer().createChangeset({ title: 'Both' })).changeset.id
+      await world.writer().updateContentVersion({
+        collection: 'docs',
+        contentVersion: '1.x',
+        visibility,
+        changeset,
+      })
+      await world.writer().deleteContentVersion({
+        collection: 'docs',
+        contentVersion: '1.x',
+        redirectTo: '/docs/intro/',
+        changeset,
+      })
+      const generation = await approved(world, changeset)
+
+      const answer = await world.approver().activateChangeset({ id: changeset, generation })
+
+      expect(answer.outcome).toBe(outcome)
+    },
+  )
 })
 
 describe('restore_content_version', () => {

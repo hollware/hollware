@@ -22,6 +22,7 @@ export const listEntries: OperationHandler<'list_entries'> = async (input, given
     ...(fallbacks.length === 0 ? {} : { fallbacks }),
     collection: input.collection,
     locale: input.locale,
+    ...(context.view === 'head' ? {} : { locales: context.site.locales }),
     tag: input.tag,
     status: input.status,
     trashed: input.trashed,

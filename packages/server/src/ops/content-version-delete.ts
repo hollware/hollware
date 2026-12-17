@@ -19,6 +19,7 @@ import {
 import { internalError } from './errors.ts'
 import { preparingHeld } from './preparing.ts'
 import { applied, definitionWrite, mirrored } from './promotion.ts'
+import { asReader } from './readers.ts'
 import { restoredEntries } from './releases.ts'
 import { resolvePath } from './resolve.ts'
 import { conflict } from './structure.ts'
@@ -33,7 +34,7 @@ async function entryAt(
   site: ResolvedSite,
   path: string,
 ): Promise<{ readonly id: string; readonly collection: string } | null> {
-  const found = await resolvePath({ path }, { ...context, site, view: 'published', reader: true })
+  const found = await resolvePath({ path }, asReader({ ...context, site, view: 'published' }))
   if (found.outcome !== 'ok' && found.outcome !== 'redirect') return null
   const view = await context.store.findEntry(
     site.key,
@@ -184,7 +185,8 @@ export const deleteContentVersion: OperationHandler<'delete_content_version'> = 
     throw internalError(context, `The deletion of ${name} does not compile, past its checks.`)
   }
   await preparingHeld(context, stored, JSON.parse(made.write.definition))
-  const write = { ...made.write, deletions: [{ from: name, to: target.to }] }
+  const deletions = made.deleted.map(({ from }) => ({ from, to: target.to }))
+  const write = { ...made.write, deletions }
   if ((await context.store.writeDefinition(site, write)) === 'conflict') {
     return conflict(held.version, (await context.store.changesetDefinition(site, null)).version)
   }

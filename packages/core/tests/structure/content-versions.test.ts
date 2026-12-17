@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { ConfigError } from '../../src/config/config-error.ts'
+import { referenceTarget } from '../../src/contracts/rules.ts'
 import type { ResolvedSite } from '../../src/config/types.ts'
 import { compileSites } from '../../src/structure/compile.ts'
 
@@ -18,7 +19,7 @@ const DOCS = {
   nesting: { maxDepth: 3 },
 }
 
-function siteWith(family: Record<string, unknown>): ResolvedSite {
+function siteWith(family: Record<string, unknown>, rules: readonly unknown[] = []): ResolvedSite {
   const site = compileSites({
     web: {
       locales: ['en', 'es'],
@@ -27,7 +28,7 @@ function siteWith(family: Record<string, unknown>): ResolvedSite {
         docs: DOCS,
         'docs@2': DOCS,
         'docs@3': DOCS,
-        pages: { schema: SCHEMA, routes: { en: '/:slug/', es: '/es/:slug/' } },
+        pages: { schema: SCHEMA, routes: { en: '/:slug/', es: '/es/:slug/' }, rules },
       },
       contentVersions: { docs: family },
     },
@@ -141,13 +142,36 @@ describe('the content versions of a definition', () => {
     expect(siteWith(FAMILY).collections.get('docs@3')?.edition?.indexing).toBe('noindex')
   })
 
-  it('points a reference to its own family at the same version, and leaves the others to the first', () => {
+  it('points a reference to its own family at the same version, and the others at the default one', () => {
     const site = siteWith(FAMILY)
     expect(
       ['docs', 'docs@2', 'docs@3', 'pages'].map(
         (name) => site.collections.get(name)?.fields['related']?.reference?.collection,
       ),
-    ).toEqual(['docs', 'docs@2', 'docs@3', 'docs'])
+    ).toEqual(['docs', 'docs@2', 'docs@3', 'docs@2'])
+  })
+
+  it('keeps the name a reference rule was written with, and aims it at the default version of each site', () => {
+    const rule = { rule: 'reference', params: { field: 'related', collection: 'docs' } }
+    const told = (site: ResolvedSite) =>
+      (site.collections.get('pages')?.contracts ?? [])
+        .filter((contract) => referenceTarget(contract) !== null)
+        .map((contract) => [contract.rule, referenceTarget(contract)])
+
+    const first = siteWith(FAMILY, [rule])
+    const written = told(first)
+    const again = siteWith({ ...FAMILY, aliases: { stable: '3.x' } }, [
+      {
+        rule: 'reference',
+        params: {
+          ...first.collections.get('pages')?.contracts.find((one) => referenceTarget(one) !== null)
+            ?.rule?.params,
+        },
+      },
+    ])
+
+    const kept = { name: 'reference', params: { field: 'related', collection: 'docs' } }
+    expect([written, told(again)]).toEqual([[[kept, 'docs@2']], [[kept, 'docs@3']]])
   })
 
   it('refuses versions of the wrong shape, each at its path', () => {

@@ -526,9 +526,18 @@ export interface NewRevision {
   readonly translatedFrom: TranslationSource | null
 }
 
+/** The collections a redirect may leave, those it may reach, and the locales of both. */
+export interface RedirectPlaces {
+  readonly from: readonly string[]
+  readonly to: readonly string[]
+  readonly locales: readonly string[]
+}
+
 export interface ListQuery {
   readonly collection: string
   readonly locale?: string
+  /** Without `locale`, the only locales listed. */
+  readonly locales?: readonly string[]
   readonly tag?: string
   readonly status?: StoredEntry['status']
   /** The entries in the trash instead of the others; the published view has none. */
@@ -690,7 +699,9 @@ export interface AssetUsages {
 export interface MenuTargetRow {
   readonly entry: string
   readonly collection: string
-  readonly target: EntrySummaryView
+  /** Where the entry the link names is. */
+  readonly from: { readonly collection: string; readonly locale: string }
+  readonly target: EntrySummaryView | null
 }
 
 /** Pages of other versions, by where a link puts them, to find in one version. */
@@ -1732,6 +1743,8 @@ export interface ContentStore {
     query: {
       readonly collection?: string
       readonly locale?: string
+      /** The only places a redirect may leave and reach, or any. */
+      readonly within?: RedirectPlaces
       readonly limit: number
       readonly cursor: { readonly createdAt: string; readonly id: string } | null
       readonly view: View

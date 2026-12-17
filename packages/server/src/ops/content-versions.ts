@@ -218,6 +218,17 @@ export const updateContentVersion: OperationHandler<'update_content_version'> = 
     changeset,
     ...given
   } = input
+  if (
+    edition.state === 'deleted' &&
+    (given.visibility ?? edition.visibility) !== edition.visibility
+  ) {
+    return problem(
+      context,
+      `${input.collection}.versions.${name}.visibility`,
+      'is that of a deleted version, whose old paths stay as readers knew them',
+      'Leave visibility out. When a ChangeSet deleted the version, rollback_release brings it back.',
+    )
+  }
   if (changeset !== undefined) {
     return recorded(
       context,

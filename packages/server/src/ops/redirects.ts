@@ -1,10 +1,16 @@
-import { matchRoute, pathnameOf, type OperationByName } from '@hollware/core'
+import {
+  matchRoute,
+  pathnameOf,
+  type OperationByName,
+  type ResolvedCollection,
+} from '@hollware/core'
 import type * as z from 'zod'
 import type { ChangesetEntryView, StoredRedirect } from '../ports.ts'
+import { hidden, listed } from './collections.ts'
 import { cursorOf, parseCursor } from './asset-reads.ts'
 import { requireOpen } from './changeset-open.ts'
 import { entryPath } from './event.ts'
-import { hiddenFrom, routesOf } from './resolve.ts'
+import { routesOf } from './resolve.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type RedirectView = z.output<OperationByName<'list_redirects'>['output']>['redirects'][number]
@@ -44,30 +50,36 @@ export function plannedRedirect(view: ChangesetEntryView): StoredRedirect | null
   }
 }
 
-async function shows(
+function placesOf(context: OperationContext, asked: string | undefined) {
+  const { collections, locales } = context.site
+  const to = [...collections.values()].filter(({ name, edition }) =>
+    name === asked ? !hidden(edition) : listed(context, edition),
+  )
+  const gone = [...collections.values()].filter(
+    ({ edition }) => edition?.state === 'deleted' && edition.visibility === 'public',
+  )
+  const names = (some: readonly ResolvedCollection[]) => some.map(({ name }) => name)
+  return { from: names([...to, ...gone]), to: names(to), locales }
+}
+
+function shows(
   context: OperationContext,
   redirect: StoredRedirect,
   routes: ReturnType<typeof routesOf>,
-): Promise<boolean> {
-  const from = context.site.collections.get(redirect.collection)
-  const gone = from?.edition?.state === 'deleted'
-  if (context.view !== 'head') {
-    const { fromPath, toPath } = redirectView(context, redirect)
-    if (fromPath === null || toPath === null) return false
-    const { collection, locale, fromSlugPath } = redirect
-    const source = matchRoute(pathnameOf(fromPath), routes)
-    const own =
-      source?.collection === collection &&
-      source.locale === locale &&
-      source.slugPath === fromSlugPath
-    if (!own) return false
-    if (!gone && redirect.served === true) return false
+): boolean {
+  const from = context.site.collections.get(redirect.collection)?.edition ?? null
+  if (context.view === 'head') {
+    const to = context.site.collections.get(redirect.toCollection)?.edition ?? null
+    return (from?.state === 'deleted' || !hidden(from)) && !hidden(to)
   }
-  const to = context.site.collections.get(redirect.toCollection)
-  return (
-    (from === undefined || gone || !(await hiddenFrom(context, from))) &&
-    (to === undefined || !(await hiddenFrom(context, to)))
-  )
+  const { fromPath, toPath } = redirectView(context, redirect)
+  if (fromPath === null || toPath === null) return false
+  const source = matchRoute(pathnameOf(fromPath), routes)
+  const own =
+    source?.collection === redirect.collection &&
+    source.locale === redirect.locale &&
+    source.slugPath === redirect.fromSlugPath
+  return own && (from?.state === 'deleted' || redirect.served !== true)
 }
 
 export const listRedirects: OperationHandler<'list_redirects'> = async (input, context) => {
@@ -96,6 +108,7 @@ export const listRedirects: OperationHandler<'list_redirects'> = async (input, c
   const rows = await context.store.listRedirects(context.site.key, {
     ...(input.collection === undefined ? {} : { collection: input.collection }),
     ...(input.locale === undefined ? {} : { locale: input.locale }),
+    ...(context.view === 'head' ? {} : { within: placesOf(context, input.collection) }),
     limit: input.limit + 1,
     cursor: parseCursor(input.cursor),
     view: context.view,
@@ -105,7 +118,7 @@ export const listRedirects: OperationHandler<'list_redirects'> = async (input, c
   const routes = routesOf(context.site)
   const shown: RedirectView[] = []
   for (const redirect of page) {
-    if (await shows(context, redirect, routes)) shown.push(redirectView(context, redirect))
+    if (shows(context, redirect, routes)) shown.push(redirectView(context, redirect))
   }
   return {
     outcome: 'ok',

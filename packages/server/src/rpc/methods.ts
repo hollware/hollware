@@ -19,6 +19,7 @@ import { contentStore, siteDb } from '../site/content.ts'
 import type { HollwareEnv, HollwareRpc } from '../index.ts'
 import { describeError } from '../mcp/errors.ts'
 import { getNavigation } from '../ops/navigation.ts'
+import { asReader } from '../ops/readers.ts'
 import { resolvePath } from '../ops/resolve.ts'
 import type { ReadHandlers } from '../ops/read-handlers.ts'
 import type { OperationContext } from '../ops/types.ts'
@@ -177,7 +178,7 @@ export async function run<Schema extends z.ZodType, Output>(
   } catch (error) {
     throw forCaller(deps, requestId, method, error)
   }
-  const context: OperationContext = {
+  const context = asReader({
     site: resolved,
     principal: BINDING_PRINCIPAL,
     view,
@@ -187,8 +188,7 @@ export async function run<Schema extends z.ZodType, Output>(
     requestId,
     semantic: semanticOfEnv(env),
     media: mediaOfEnv(env, siteDb(env, site)),
-    reader: true,
-  }
+  })
   const answer =
     resolved.families.size === 0 && Reflect.get(Object(input), 'contentVersion') === undefined
       ? () => handler(input, context)

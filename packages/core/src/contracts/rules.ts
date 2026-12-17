@@ -260,19 +260,47 @@ export function referencedSlugs(value: unknown): string[] {
 }
 
 export function reference(params: ReferenceParams, options: RuleOptions = {}): Contract<unknown> {
+  return referenceAs(params.collection, params, options)
+}
+
+const REFERENCES = new WeakMap<
+  Contract<unknown>,
+  { readonly params: ReferenceParams; readonly options: RuleOptions; readonly target: string }
+>()
+
+export function referenceTarget(contract: Contract<never>): string | null {
+  return REFERENCES.get(contract)?.target ?? null
+}
+
+export function aimedReference(
+  contract: Contract<unknown>,
+  target: (named: string) => string,
+): Contract<unknown> {
+  const made = REFERENCES.get(contract)
+  if (made === undefined) return contract
+  const { params, options } = made
+  return referenceAs(target(params.collection), params, options)
+}
+
+function referenceAs(
+  target: string,
+  params: ReferenceParams,
+  options: RuleOptions,
+): Contract<unknown> {
+  const shown = params.collection
   const where = params.locale === undefined ? '' : ` in ${params.locale}`
-  return registerBuiltIn(
+  const contract = registerBuiltIn(
     {
       id: options.id ?? 'reference',
       severity: options.severity ?? 'error',
-      description: `${quote(params.field)} names entries of ${quote(params.collection)}${where} by their slug; to publish, they must be published.`,
+      description: `${quote(params.field)} names entries of ${quote(shown)}${where} by their slug; to publish, they must be published.`,
       rule: { name: 'reference', params: { ...params } },
       async check(context) {
         const slugs = referencedSlugs(present(context.frontmatter, params.field))
         if (slugs.length === 0) return []
         const locale = params.locale ?? context.locale
         const found = await context.entries.lookupMany(
-          slugs.map((slug) => ({ collection: params.collection, locale, slug })),
+          slugs.map((slug) => ({ collection: target, locale, slug })),
         )
         const findings: ContractFinding[] = []
         slugs.forEach((slug, index) => {
@@ -281,18 +309,18 @@ export function reference(params: ReferenceParams, options: RuleOptions = {}): C
           if (entry === null) {
             findings.push({
               path,
-              message: `${quote(params.field)} names ${quote(slug)}, and ${quote(params.collection)} has no entry ${quote(slug)}${where === '' ? ` in ${locale}` : where}.`,
-              fix: `Use the slug of an entry of ${quote(params.collection)} (list_entries lists them), or create ${quote(slug)} first.`,
+              message: `${quote(params.field)} names ${quote(slug)}, and ${quote(shown)} has no entry ${quote(slug)}${where === '' ? ` in ${locale}` : where}.`,
+              fix: `Use the slug of an entry of ${quote(shown)} (list_entries lists them), or create ${quote(slug)} first.`,
               code: 'reference.missing',
-              params: { field: params.field, slug, collection: params.collection, locale },
+              params: { field: params.field, slug, collection: shown, locale },
             })
           } else if (context.phase === 'publish' && entry.status !== 'published') {
             findings.push({
               path,
-              message: `${quote(params.field)} names ${quote(slug)} of ${quote(params.collection)}, which is not published.`,
-              fix: `Publish ${quote(slug)} of ${quote(params.collection)} first, or publish both in one group.`,
+              message: `${quote(params.field)} names ${quote(slug)} of ${quote(shown)}, which is not published.`,
+              fix: `Publish ${quote(slug)} of ${quote(shown)} first, or publish both in one group.`,
               code: 'reference.unpublished',
-              params: { field: params.field, slug, collection: params.collection },
+              params: { field: params.field, slug, collection: shown },
             })
           }
         })
@@ -301,4 +329,6 @@ export function reference(params: ReferenceParams, options: RuleOptions = {}): C
     },
     { readsFrontmatter: true },
   )
+  REFERENCES.set(contract, { params, options, target })
+  return contract
 }

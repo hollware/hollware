@@ -40,6 +40,31 @@ async function ensureOk(response: Response, what: string): Promise<void> {
   throw new Error(`${what} answered ${response.status}`)
 }
 
+function announced(
+  site: ResolvedSite,
+  entry: {
+    readonly collection: string
+    readonly locale: string
+    readonly contentVersion?: string
+  },
+): boolean {
+  if (!site.locales.includes(entry.locale)) return false
+  const family = site.families.get(entry.collection)
+  if (family === undefined) {
+    return entry.contentVersion === undefined && site.collections.has(entry.collection)
+  }
+  return family.versions.some((name) => {
+    const edition = site.collections.get(name)?.edition
+    return (
+      (entry.contentVersion === undefined
+        ? name === entry.collection
+        : edition?.key === entry.contentVersion) &&
+      edition?.visibility === 'public' &&
+      edition.state !== 'preparing'
+    )
+  })
+}
+
 export function subscribersOf(deps: DeliveryDeps): Subscriber[] {
   const { site } = deps
   const subscribers: Subscriber[] = site.events.webhooks.map((webhook) => ({
@@ -83,7 +108,8 @@ export function subscribersOf(deps: DeliveryDeps): Subscriber[] {
     subscribers.push({
       name: 'indexnow',
       async send(payload) {
-        if (!('url' in payload) || payload.url === null) return
+        if (!('url' in payload) || payload.url === null || payload.listed !== true) return
+        if (!announced(site, payload.entry)) return
         const key = indexNow.key
         const request = new Request(INDEXNOW_ENDPOINT, {
           method: 'POST',

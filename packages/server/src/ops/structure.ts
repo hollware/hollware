@@ -220,6 +220,7 @@ function deletionsMoved(key: string, before: SiteDefinitionData, after: SiteDefi
         to ?? null,
         Object.fromEntries(routesHeld(definition, name)),
         definition.collections[name]?.nesting ?? null,
+        one.visibility,
       ])
     }
     return Object.keys({ ...was, ...is })
@@ -234,7 +235,7 @@ function deletionsMoved(key: string, before: SiteDefinitionData, after: SiteDefi
             }
           : {
               message:
-                'is deleted, and a change of the definition neither brings it back, removes it nor moves where its pages go',
+                'is deleted, and a change of the definition neither brings it back, removes it, changes who could read it nor moves where its pages go',
               fix: 'Send it as get_structure answers it, and leave the version its redirectTo names under the key it has.',
             }),
       }))

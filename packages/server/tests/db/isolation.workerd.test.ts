@@ -441,7 +441,7 @@ describe.each(['home', 'stranger'] as const)(
         'published',
       )
 
-      expect(rows.map((row) => [row.entry, row.target.entry.id])).toEqual([
+      expect(rows.map((row) => [row.entry, row.target?.entry.id])).toEqual([
         [mine.english.id, mine.spanish.id],
       ])
     })

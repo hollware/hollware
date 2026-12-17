@@ -123,6 +123,117 @@ describe('the Vectorize index', () => {
     ])
   })
 
+  it('finds the nearest of what was asked for, with more names than one filter holds', async () => {
+    const collections = Array.from({ length: 100 }, (_, at) => `a-long-collection-name-${at}`)
+    const locales = Array.from({ length: 100 }, (_, at) => `a-long-locale-name-${at}`)
+    const matches = [
+      {
+        id: 'far',
+        score: 0.2,
+        metadata: {
+          ...METADATA,
+          entry: 'ent_far',
+          collection: 'a-long-collection-name-0',
+          locale: 'a-long-locale-name-99',
+        },
+      },
+      ...Array.from({ length: 5 }, (_, at) => ({
+        id: `other-${at}`,
+        score: 0.9,
+        metadata: { ...METADATA, collection: 'other', locale: 'a-long-locale-name-0' },
+      })),
+      {
+        id: 'near',
+        score: 0.5,
+        metadata: {
+          ...METADATA,
+          collection: 'a-long-collection-name-99',
+          locale: 'a-long-locale-name-0',
+        },
+      },
+      {
+        id: 'elsewhere',
+        score: 0.4,
+        metadata: { ...METADATA, collection: 'a-long-collection-name-1', locale: 'fr' },
+      },
+    ]
+    const filters: object[] = []
+    const passes = (filter: unknown, value: unknown): boolean =>
+      typeof filter === 'object' && filter !== null && '$in' in filter && Array.isArray(filter.$in)
+        ? filter.$in.includes(value)
+        : filter === value
+    const index = vectorizeIndex({
+      ...fakeVectorize([]),
+      query: async (_values, { topK, filter = {} }) => {
+        filters.push(filter)
+        return {
+          matches: matches
+            .filter(({ metadata }) =>
+              Object.entries(filter).every(([key, value]) =>
+                passes(value, Reflect.get(metadata, key)),
+              ),
+            )
+            .sort((a, b) => b.score - a.score)
+            .slice(0, topK),
+        }
+      },
+    })
+    const found = async (topK: number) =>
+      (await index.query([1], { topK, site: METADATA.site, collections, locales })).map(
+        ({ id }) => id,
+      )
+
+    expect([await found(5), await found(1)]).toEqual([['near', 'far'], ['near']])
+    expect(
+      filters.filter((filter) => new TextEncoder().encode(JSON.stringify(filter)).length > 2048),
+    ).toEqual([])
+    expect(filters.length).toBeLessThan(20)
+  })
+
+  it('counts each entry once, by its nearest piece, when it asks with several filters', async () => {
+    const collections = Array.from({ length: 80 }, (_, at) => `a-long-collection-name-${at}`)
+    const piece = (entry: string, at: number, score: number, collection = collections[0]) => ({
+      id: `${entry}:${at}`,
+      score,
+      metadata: { ...METADATA, entry, piece: at, collection },
+    })
+    let asked = 0
+    const index = vectorizeIndex({
+      ...fakeVectorize([]),
+      query: async () => {
+        asked += 1
+        return {
+          matches:
+            asked === 1
+              ? [piece('ent_1', 2, 0.9), piece('ent_1', 0, 0.8)]
+              : asked === 2
+                ? [piece('ent_2', 1, 0.7, collections.at(-1)), piece('ent_3', 1, 0.6)]
+                : [],
+        }
+      },
+    })
+
+    const found = await index.query([1], { topK: 2, site: METADATA.site, collections })
+
+    expect(found.map(({ id }) => id)).toEqual(['ent_1:2', 'ent_2:1'])
+  })
+
+  it('leaves out a match the index answers outside of what was asked', async () => {
+    const index = vectorizeIndex(
+      fakeVectorize([
+        { id: 'asked', score: 0.9, metadata: METADATA },
+        { id: 'elsewhere', score: 0.8, metadata: { ...METADATA, collection: 'other' } },
+        { id: 'untranslated', score: 0.7, metadata: { ...METADATA, locale: 'fr' } },
+      ]),
+    )
+    const asked = { topK: 5, site: 'blog', collections: [METADATA.collection] }
+
+    expect([
+      (await index.query([1], { ...asked, locale: METADATA.locale })).map(({ id }) => id),
+      (await index.query([1], { ...asked, locales: [METADATA.locale] })).map(({ id }) => id),
+    ]).toEqual([['asked'], ['asked']])
+  })
+
   it('answers the matches whose metadata is Hollware’s, and only those', async () => {
     const index = vectorizeIndex(
       fakeVectorize([
@@ -134,6 +245,58 @@ describe('the Vectorize index', () => {
 
     expect(await index.query([1], { topK: 5, site: 'blog' })).toEqual([
       { id: 'ent_1:0', score: 0.9, metadata: METADATA },
+    ])
+  })
+
+  it.each([
+    ['has no metadata of Hollware', { site: 'blog' }, {}],
+    ['is of another site', { ...METADATA, site: 'other' }, {}],
+    ['is no summary', { ...METADATA, piece: 2 }, { summariesOnly: true }],
+  ])(
+    'gives the place of a match that %s to the next one, of another filter',
+    async (_, metadata, extra) => {
+      let asked = 0
+      const index = vectorizeIndex({
+        ...fakeVectorize([]),
+        query: async () => {
+          asked += 1
+          return {
+            matches: [
+              asked === 1
+                ? { id: 'unusable', score: 0.9, metadata }
+                : { id: 'asked', score: 0.8, metadata: { ...METADATA, piece: 0 } },
+            ],
+          }
+        },
+      })
+      const collections = [
+        METADATA.collection,
+        ...Array.from({ length: 80 }, (_unused, at) => `a-long-collection-name-${at}`),
+      ]
+
+      const found = await index.query([1], { topK: 1, site: METADATA.site, collections, ...extra })
+
+      expect(asked).toBeGreaterThan(1)
+      expect(found.map(({ id }) => id)).toEqual(['asked'])
+    },
+  )
+
+  it('asks for the list of locales when it is given one locale too', async () => {
+    const vectorize = fakeVectorize([])
+
+    await vectorizeIndex(vectorize).query([1], {
+      topK: 1,
+      site: 'blog',
+      locale: 'en',
+      locales: ['es', 'fr'],
+    })
+
+    expect(vectorize.queries.map(({ options }) => options)).toEqual([
+      {
+        topK: 1,
+        returnMetadata: 'all',
+        filter: { site: 'blog', locale: { $in: ['es', 'fr'] } },
+      },
     ])
   })
 

@@ -49,6 +49,10 @@
           "enum": ["entry.published", "entry.unpublished"],
           "type": "string"
         },
+        "listed": {
+          "description": "Whether readers found the entry in listings and search then: not in an unlisted or private version.",
+          "type": "boolean"
+        },
         "path": {
           "description": "The path of the entry on the site, from the route of its collection and locale.",
           "type": ["string", "null"]
@@ -58,7 +62,7 @@
           "type": "string"
         },
         "url": {
-          "description": "The URL of the entry, when the site has a url.",
+          "description": "The URL of the entry, when the site has a url and the version of the entry is not private.",
           "type": ["string", "null"]
         }
       },

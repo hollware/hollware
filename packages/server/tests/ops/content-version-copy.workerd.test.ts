@@ -888,6 +888,12 @@ it('fails with its receipt alone when it can record no ending, and its version c
     'updated',
     'deleted',
   ])
+  expect(
+    await world.rows(
+      `SELECT d.from_path AS "from", e.collection AS "to" FROM redirects d JOIN entries e ON e.id = d.entry_id
+        WHERE d.collection = 'docs@2'`,
+    ),
+  ).toEqual([{ from: 'moved', to: 'docs@2' }])
 })
 
 it('leaves its receipt to the job once the job is written, whatever fails after', async () => {
