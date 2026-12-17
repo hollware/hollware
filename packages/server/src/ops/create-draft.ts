@@ -33,7 +33,7 @@ export const createDraft: OperationHandler<'create_draft'> = async (input, conte
   const verdict = await judge(
     context,
     collection,
-    { locale: input.locale, slug: input.slug, entryId: null },
+    { locale: input.locale, slug: input.slug, entryId: null, slugPath: input.slug },
     processed.value,
     'write',
     context.store.lookup(context.site.key, input.changeset ?? null),

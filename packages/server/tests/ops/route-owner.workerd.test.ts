@@ -172,10 +172,21 @@ async function setUp(
     await registry.refresh(env.DB, { force: true })
     return CREATE.output.parse(answer)
   }
+  const forced = async (edit: (definition: SiteDefinitionData) => SiteDefinitionData) => {
+    const definition = JSON.stringify(edit(siteDefinitionData.parse((await current()).definition)))
+    await runInDurableObject(env.SITES.get(env.SITES.idFromName(key)), (_: SiteStore, state) => {
+      state.storage.sql.exec('UPDATE sites SET definition = ?1, version = version + 1', definition)
+    })
+    await env.DB.prepare('UPDATE sites SET definition = ?1, version = version + 1 WHERE id = ?2')
+      .bind(definition, key)
+      .run()
+    await registry.refresh(env.DB, { force: true })
+  }
   return {
     key,
     context,
     create,
+    forced,
     publish,
     answers,
     change,
@@ -332,16 +343,18 @@ describe('a route that would answer the page of another', () => {
     expect(await answers('/docs/guides/intro/tips/')).toBe('docs tips')
   })
 
-  it('is not asked again of pages another route answered already', async () => {
-    const { change, route, publish, context } = await setUp()
-    await change(route('guides', '/docs/guides/:slug/'))
+  it('is not asked again of a page another route answered already, which stays free to change there', async () => {
+    const { context, forced, route, publish, change } = await setUp()
     await publish('docs', 'guides')
-    await siteDb(env, context().site.key)
-      .prepare(
-        "INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version, head_rev, published_rev, published_at, published_sort_key, created_at, updated_at) SELECT 'ent_old', site_id, collection, locale, 'old', 'guides/old', status, version, head_rev, published_rev, published_at, published_sort_key, created_at, updated_at FROM entries WHERE site_id = ?1 AND slug = 'guides'",
-      )
-      .bind(context().site.key)
-      .run()
+    const id = await publish('docs', 'old', 'guides')
+    await forced(route('guides', '/docs/guides/:slug/'))
+    const edited = await agent(context()).updateDraft({
+      id,
+      version: 2,
+      markdown: '---\ntitle: Old\n---\n\nChanged.\n',
+    })
+    const again = await agent(context()).publish({ id, version: edited.entry?.version ?? 0 })
+    const apart = await publish('docs', 'apart')
 
     const deeper = await change((definition) => {
       const guides = definition.collections['guides']
@@ -352,7 +365,8 @@ describe('a route that would answer the page of another', () => {
       }
     })
 
-    expect(deeper.outcome).toBe('updated')
+    expect([again.outcome, deeper.outcome]).toEqual(['published', 'updated'])
+    expect(apart).toMatch(/^ent_/)
   })
 
   it('is refused for the collection whose pages would move there', async () => {
@@ -448,7 +462,7 @@ describe('a route that would answer the page of another', () => {
   })
 
   it('may take the old path of a page of a deleted version', async () => {
-    const { context, publish, change } = await setUp()
+    const { context, publish, change, open, goLive, approver } = await setUp()
     await handlers.enable_content_versions(enable, context())
     await handlers.create_content_version(
       { collection: 'docs', key: 'two', mode: 'empty' },
@@ -469,13 +483,22 @@ describe('a route that would answer the page of another', () => {
       },
     })
     const before = await change(home)
+    const changeset = await open()
     await agent(context()).deleteContentVersion({
       collection: 'docs',
       contentVersion: 'two',
       redirectTo: '1.x',
+      changeset,
     })
+    await goLive(changeset)
 
     expect([before.outcome, (await change(home)).outcome]).toEqual(['invalid', 'updated'])
+    const { base, releases } = await agent(context()).listReleases({})
+    const back = approver().rollbackRelease({ id: releases.at(-1)?.id ?? '', seen: base })
+    await expect(back).rejects.toMatchObject({
+      code: 'conflict',
+      message: expect.stringContaining('/docs/two/intro/'),
+    })
   })
 
   it('is refused for a page published between the check and the write', async () => {
@@ -580,9 +603,10 @@ describe('a route that would answer the page of another', () => {
   })
 
   it('is told in validate for the slug it is given, not for the one the page has', async () => {
-    const { context, publish, change, home } = await setUp()
+    const { context, create, publish, change, home } = await setUp()
     const id = await publish('docs', 'old')
     await change(home('/docs/new/'))
+    const draft = await create('docs', 'new')
     const codes = async (slug: string) =>
       (
         await agent(context()).validate({
@@ -594,6 +618,8 @@ describe('a route that would answer the page of another', () => {
         })
       ).verdict.errors.map(({ code }) => code)
 
+    expect(draft.verdict?.errors).toEqual([])
+    await agent(context()).deleteEntry({ id: draft.id, version: draft.version })
     expect([await codes('new'), await codes('newer')]).toEqual([['unique-slug.route'], []])
   })
 
@@ -632,7 +658,7 @@ describe('a route that would answer the page of another', () => {
   })
 
   it('is refused in the review of a ChangeSet that moves the default version, unless it moves the page', async () => {
-    const { context, publish, change, home, open } = await setUp()
+    const { context, publish, change, home, open, approver } = await setUp()
     await handlers.enable_content_versions(enable, context())
     await handlers.create_content_version(
       { collection: 'docs', key: '2.x', mode: 'empty' },
@@ -655,7 +681,21 @@ describe('a route that would answer the page of another', () => {
     })
     await agent(context()).moveEntry({ id: intro, version: 2, slug: 'start', changeset })
 
-    expect((await agent(context()).requestReview({ changeset })).outcome).toBe('pending_review')
+    const asked = await agent(context()).requestReview({ changeset })
+    await change(home('/docs/extra/'))
+    await publish('docs@2', 'extra')
+    const read = await agent(context()).getChangeset({ id: changeset })
+    const approved = approver().approveReview({
+      id: asked.changesetReview?.id ?? '',
+      seen: {
+        generation: read.changeset?.generation ?? -1,
+        hash: read.hash ?? '',
+        base: read.base ?? { releaseId: null, activationSeq: -1 },
+      },
+    })
+
+    expect(asked.outcome).toBe('pending_review')
+    await expect(approved).rejects.toMatchObject({ code: 'invalid_input' })
   })
 })
 

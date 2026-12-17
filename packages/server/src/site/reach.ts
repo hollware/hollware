@@ -61,23 +61,17 @@ export class Reach {
 
   kept<T>(storage: DurableObjectStorage, write: () => T): T {
     const { sql } = storage
-    const held = this.#compiled
-    try {
-      return storage.transactionSync(() => {
-        const before = heldOf(sql)
-        const was = before === null ? null : this.#definition(sql, before)
-        const done = write()
-        const after = heldOf(sql)
-        if (before === null || was === null || after === null) return done
-        if (after.version === before.version && after.seq === before.seq) return done
-        const lost = this.#lost(sql, before, was, after)
-        if (lost !== null) throw new Error(`${UNREACHABLE} ${lost}`)
-        return done
-      })
-    } catch (error) {
-      this.#compiled = held
-      throw error
-    }
+    return storage.transactionSync(() => {
+      const before = heldOf(sql)
+      const was = before === null ? null : this.#definition(sql, before)
+      const done = write()
+      const after = heldOf(sql)
+      if (before === null || was === null || after === null) return done
+      if (after.version === before.version && after.seq === before.seq) return done
+      const lost = this.#lost(sql, before, was, after)
+      if (lost !== null) throw new Error(`${UNREACHABLE} ${lost}`)
+      return done
+    })
   }
 
   #lost(sql: SqlStorage, before: Held, was: Compiled, after: Held): string | null {

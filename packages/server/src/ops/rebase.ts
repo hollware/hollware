@@ -158,7 +158,7 @@ export async function planMerge(
   const verdict = await judge(
     context,
     collection,
-    { locale: entry.locale, slug: entry.slug, entryId: entry.id },
+    { locale: entry.locale, slug: entry.slug, entryId: entry.id, slugPath: entry.slugPath },
     processed.value,
     'write',
     context.store.lookup(context.site.key, changeset),

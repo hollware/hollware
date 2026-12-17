@@ -64,7 +64,7 @@ export interface Target {
   readonly locale: string
   readonly slug: string
   readonly entryId: string | null
-  readonly slugPath?: string
+  readonly slugPath: string
 }
 
 async function unpublishedAncestor(
@@ -72,7 +72,7 @@ async function unpublishedAncestor(
   target: Target,
   entries: EntryLookup,
 ): Promise<string | null> {
-  const ancestors = (target.slugPath ?? target.slug).split('/').slice(0, -1)
+  const ancestors = target.slugPath.split('/').slice(0, -1)
   if (collection.nesting === null || ancestors.length === 0) return null
   const found = await entries.lookupMany(
     ancestors.map((slug) => ({ collection: collection.name, locale: target.locale, slug })),
@@ -84,7 +84,7 @@ async function unpublishedAncestor(
 async function routeTaken(
   { site, store }: OperationContext,
   collection: ResolvedCollection,
-  { locale, slug, slugPath = slug, entryId }: Target,
+  { locale, slugPath, entryId }: Target,
 ): Promise<Violation | null> {
   const taken = takenViolation(site, collection, locale, slugPath)
   if (taken === null || entryId === null) return taken
