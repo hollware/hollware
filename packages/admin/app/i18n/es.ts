@@ -1957,6 +1957,7 @@ export const es: Messages = {
       agent: 'Agente',
       parent: 'Viene de',
       answer: 'Respuesta',
+      withheld: 'Retenida: no puedes leer lo que responde esta operación.',
       model: 'Modelo',
       claimed: 'declarado por su cliente',
       claimedBy: (issuer: string) => `Declarado por su cliente, sin verificar: ${issuer}`,

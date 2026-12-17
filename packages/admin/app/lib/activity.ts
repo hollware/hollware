@@ -126,3 +126,14 @@ export function claimedModel(
     ? null
     : { model: `${claim.name} ${claim.version}`, issuer: claim.issuer }
 }
+
+export function answerText(
+  operation: {
+    readonly answer: Readonly<Record<string, unknown>> | null
+    readonly withheld?: true | undefined
+  },
+  words: { readonly none: string; readonly operations: { readonly withheld: string } },
+): string {
+  if (operation.withheld === true) return words.operations.withheld
+  return operation.answer === null ? words.none : JSON.stringify(operation.answer, null, 2)
+}

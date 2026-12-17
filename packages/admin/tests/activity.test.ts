@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import {
   activityQuery,
+  answerText,
   parseRetention,
   targetLabel,
   whoOf,
@@ -152,5 +153,15 @@ describe('the retention of the activity log', () => {
     for (const days of [29, 3651, 45.5, 0, -30, undefined, null, '', ' ', 'many']) {
       expect(parseRetention(false, days)).toEqual({ ok: false, min: 30, max: 3650 })
     }
+  })
+})
+
+describe('answerText', () => {
+  const words = { none: 'None', operations: { withheld: 'Held back' } }
+
+  it('tells an answer held back from one an operation does not have', () => {
+    expect(answerText({ answer: null, withheld: true }, words)).toBe('Held back')
+    expect(answerText({ answer: null }, words)).toBe('None')
+    expect(answerText({ answer: { outcome: 'ok' } }, words)).toBe('{\n  "outcome": "ok"\n}')
   })
 })
