@@ -58,7 +58,6 @@ import {
   renameUser,
 } from '../identity/store.ts'
 import { adminClient } from '../oauth/admin.ts'
-import { grantsOf } from '../oauth/grants.ts'
 import {
   ACTIVITY_CSV_COLUMNS,
   ActivityInputError,
@@ -73,7 +72,7 @@ import * as agentsApi from './agents-api.ts'
 import * as delegations from './grants-api.ts'
 import { isNewer, latestRelease } from './release.ts'
 import manifest from '../../package.json' with { type: 'json' }
-import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider'
+import type { GrantSummary, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
 
 const INVITATION_DAYS = 7
 const INVITABLE = ['admin', 'editor', 'author', 'reviewer'] as const
@@ -192,6 +191,23 @@ async function agentMember(db: D1Database, site: string, userId: string): Promis
     .bind(site, userId)
     .first<{ found: number }>()
   return found !== null
+}
+
+const GRANT_PAGES = 10
+
+async function grantsOf(helpers: OAuthHelpers, userId: string): Promise<GrantSummary[]> {
+  const grants: GrantSummary[] = []
+  let cursor: string | undefined
+  for (let page = 0; page < GRANT_PAGES; page++) {
+    const listed = await helpers.listUserGrants(userId, {
+      limit: 100,
+      ...(cursor === undefined ? {} : { cursor }),
+    })
+    grants.push(...listed.items)
+    cursor = listed.cursor
+    if (cursor === undefined) break
+  }
+  return grants
 }
 
 async function clientName(helpers: OAuthHelpers, clientId: string): Promise<string> {

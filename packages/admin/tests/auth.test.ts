@@ -10,37 +10,41 @@ const CONFIG = {
   scope: 'content:read content:write content:publish schema:admin',
 }
 
-function world(tokenAnswers: Response[] = []) {
+function world(tokenAnswers: (Response | Error)[] = [], configs: Response[] = []) {
   const storage = new Map<string, string>()
   const posts: URLSearchParams[] = []
   const visited: string[] = []
   const signOuts: RequestInit[] = []
   let now = 1_000_000
-  const auth = createAuth({
-    fetch: async (input, init) => {
-      const target =
-        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-      if (target === '/admin/config.json') return Response.json(CONFIG)
-      if (target === '/oauth/token') {
-        posts.push(init?.body instanceof URLSearchParams ? init.body : new URLSearchParams())
-        return tokenAnswers.shift() ?? new Response(null, { status: 400 })
-      }
-      if (target === '/authorize/signout') {
-        signOuts.push(init ?? {})
-        return Response.json({ ok: true })
-      }
-      throw new Error(`unexpected fetch of ${target}`)
-    },
-    navigate: (url) => void visited.push(url),
-    storage: {
-      getItem: (key) => storage.get(key) ?? null,
-      setItem: (key, value) => void storage.set(key, value),
-      removeItem: (key) => void storage.delete(key),
-    },
-    now: () => now,
-  })
+  const open = () =>
+    createAuth({
+      fetch: async (input, init) => {
+        const target =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        if (target === '/admin/config.json') return configs.shift() ?? Response.json(CONFIG)
+        if (target === '/oauth/token') {
+          posts.push(init?.body instanceof URLSearchParams ? init.body : new URLSearchParams())
+          const answer = tokenAnswers.shift() ?? new Response(null, { status: 400 })
+          if (answer instanceof Error) throw answer
+          return answer
+        }
+        if (target === '/authorize/signout') {
+          signOuts.push(init ?? {})
+          return Response.json({ ok: true })
+        }
+        throw new Error(`unexpected fetch of ${target}`)
+      },
+      navigate: (url) => void visited.push(url),
+      storage: {
+        getItem: (key) => storage.get(key) ?? null,
+        setItem: (key, value) => void storage.set(key, value),
+        removeItem: (key) => void storage.delete(key),
+      },
+      now: () => now,
+    })
   return {
-    auth,
+    auth: open(),
+    open,
     storage,
     posts,
     visited,
@@ -109,7 +113,7 @@ describe('the sign-in of the admin', () => {
 
     await w.auth.switchSite('docs', '/admin/')
     const switched = new URL(w.visited.at(-1) ?? '', CONFIG.issuer)
-    await w.auth.signIn('/admin/')
+    await w.open().signIn('/admin/')
     const again = new URL(w.visited.at(-1) ?? '', CONFIG.issuer)
 
     expect(new URL(w.visited[0] ?? '', CONFIG.issuer).searchParams.has('site')).toBe(false)
@@ -212,6 +216,67 @@ describe('the sign-in of the admin', () => {
       '/signin?return_to=%2Fadmin%2F',
     ])
     expect(w.visited.at(-1)).toBe('/signin?return_to=%2Fadmin%2F')
+  })
+
+  it.each([
+    ['the network', new Error('offline')],
+    ['the limit of sign-ins', new Response(null, { status: 429 })],
+  ])('signs out for good when %s fails the renewal under way', async (_, failure) => {
+    const w = world([tokens('access-1'), failure, new Response(null)])
+    await signedIn(w)
+    w.later(3600_000)
+
+    const [asked] = await Promise.allSettled([w.auth.token(), w.auth.signOut()])
+
+    expect(asked.status).toBe('rejected')
+    expect(w.posts.at(-1)?.get('token')).toBe('refresh-1')
+    expect(w.signOuts).toHaveLength(1)
+    expect(w.visited.at(-1)).toBe('/signin?return_to=%2Fadmin%2F')
+  })
+
+  it('gives no token from the moment the person signs out', async () => {
+    const w = world([tokens('access-1'), tokens('access-2', 'refresh-2'), new Response(null)])
+    await signedIn(w)
+    const kept = w.auth.signOut()
+    const late = await w.auth.token()
+    await kept
+    const other = world([tokens('access-1'), tokens('access-2', 'refresh-2'), new Response(null)])
+    await signedIn(other)
+    other.later(3600_000)
+    const renewed = other.auth.token()
+    const out = other.auth.signOut()
+
+    expect([late, await renewed, await other.auth.token()]).toEqual([null, null, null])
+    await out
+    expect(other.posts.at(-1)?.get('token')).toBe('refresh-2')
+  })
+
+  it('goes where the person last said, whatever sign-in had begun', async () => {
+    const out = world()
+    await Promise.all([out.auth.signIn('/admin/reviews'), out.auth.signOut()])
+    const switched = world([tokens('access-1'), tokens('access-2', 'refresh-2')])
+    await signedIn(switched)
+    switched.later(3600_000)
+    const call = switched.auth.token().then(async (token) => {
+      if (token === null) await switched.auth.signIn('/admin/reviews')
+    })
+    await Promise.all([switched.auth.switchSite('docs', '/admin/'), call])
+    const [, ...visited] = switched.visited
+
+    expect(out.visited).toEqual(['/signin?return_to=%2Fadmin%2F'])
+    expect(visited).toHaveLength(1)
+    expect(JSON.parse(switched.storage.get('hollware:sign-in') ?? '{}')).toMatchObject({
+      returnTo: '/admin/',
+    })
+  })
+
+  it('signs in as before when a switch of site could not read the settings', async () => {
+    const w = world([], [new Response(null, { status: 503 })])
+
+    await expect(w.auth.switchSite('docs', '/admin/')).rejects.toThrow('503')
+    await w.auth.signIn('/admin/reviews')
+
+    expect(w.visited).toHaveLength(1)
   })
 
   it('signs out: revokes the refresh token, ends the session of the cookie, lands on sign-in', async () => {

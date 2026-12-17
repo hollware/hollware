@@ -44,14 +44,20 @@ export function createAuth(deps: AuthDeps) {
   let config: Promise<AdminConfig> | null = null
   let tokens: Tokens | null = null
   let refreshing: Promise<string | null> | null = null
-  let leaving = false
+  let departure: symbol | null = null
   const text = deps.text ?? (() => en.auth)
 
   const loadConfig = (): Promise<AdminConfig> => {
-    config ??= deps.fetch('/admin/config.json').then(async (response) => {
-      if (!response.ok) throw new SignInError(text().noSettings(response.status))
-      return (await response.json()) as AdminConfig
-    })
+    config ??= deps
+      .fetch('/admin/config.json')
+      .then(async (response) => {
+        if (!response.ok) throw new SignInError(text().noSettings(response.status))
+        return (await response.json()) as AdminConfig
+      })
+      .catch((error: unknown) => {
+        config = null
+        throw error
+      })
     return config
   }
 
@@ -91,36 +97,49 @@ export function createAuth(deps: AuthDeps) {
   const refresh = async (held: Tokens, token: string): Promise<string | null> => {
     const answer = await exchange({ grant_type: 'refresh_token', refresh_token: token })
     if (tokens !== held) return null
-    if (answer !== null) return keep(answer)
     tokens = null
-    return null
+    if (answer === null) return null
+    const access = keep(answer)
+    return departure === null ? access : null
+  }
+
+  const leaveFor = async (returnTo: string, mine: symbol | null): Promise<void> => {
+    const settings = await loadConfig()
+    const pending: Pending = { verifier: randomValue(), state: randomValue(16), returnTo }
+    const challenge = await challengeOf(pending.verifier)
+    if (departure !== mine) return
+    deps.storage.setItem(PENDING, JSON.stringify(pending))
+    const query = new URLSearchParams({
+      response_type: 'code',
+      client_id: settings.clientId,
+      redirect_uri: settings.redirectUri,
+      scope: settings.scope,
+      state: pending.state,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      resource: settings.resource,
+    })
+    const site = deps.storage.getItem(SITE)
+    if (site !== null) query.set('site', site)
+    deps.navigate(`/authorize?${query.toString()}`)
   }
 
   return {
     async signIn(returnTo: string): Promise<void> {
-      if (leaving) return
-      const settings = await loadConfig()
-      const pending: Pending = { verifier: randomValue(), state: randomValue(16), returnTo }
-      deps.storage.setItem(PENDING, JSON.stringify(pending))
-      const query = new URLSearchParams({
-        response_type: 'code',
-        client_id: settings.clientId,
-        redirect_uri: settings.redirectUri,
-        scope: settings.scope,
-        state: pending.state,
-        code_challenge: await challengeOf(pending.verifier),
-        code_challenge_method: 'S256',
-        resource: settings.resource,
-      })
-      const site = deps.storage.getItem(SITE)
-      if (site !== null) query.set('site', site)
-      deps.navigate(`/authorize?${query.toString()}`)
+      if (departure === null) await leaveFor(returnTo, null)
     },
 
     async switchSite(site: string, returnTo: string): Promise<void> {
       deps.storage.setItem(SITE, site)
       tokens = null
-      await this.signIn(returnTo)
+      const mine = Symbol(site)
+      departure = mine
+      try {
+        await leaveFor(returnTo, mine)
+      } catch (error) {
+        if (departure === mine) departure = null
+        throw error
+      }
     },
 
     async complete(callback: URL): Promise<string> {
@@ -148,7 +167,7 @@ export function createAuth(deps: AuthDeps) {
     },
 
     async token(): Promise<string | null> {
-      if (tokens === null) return null
+      if (tokens === null || departure !== null) return null
       if (tokens.expiresAt - deps.now() > MARGIN_MS) return tokens.access
       if (tokens.refresh === null) {
         tokens = null
@@ -165,7 +184,7 @@ export function createAuth(deps: AuthDeps) {
     },
 
     async signOut(): Promise<void> {
-      leaving = true
+      departure = Symbol('out')
       const before = tokens?.refresh ?? null
       await refreshing?.catch(() => null)
       const held = tokens?.refresh ?? before

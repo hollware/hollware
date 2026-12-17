@@ -30,7 +30,6 @@ import type { Handlers } from '../ops/types.ts'
 import { installIdentity } from '../identity/routes.ts'
 import { installAuthorize } from '../oauth/authorize.ts'
 import { adminClient } from '../oauth/admin.ts'
-import { revokeGrants } from '../oauth/grants.ts'
 import { createOAuth, type Proceed, type Refusal, type ResourceName } from '../oauth/server.ts'
 import type { GatewayEnv, GatewayLogEntry } from './types.ts'
 import { mediaOfEnv } from '../media/cloudflare.ts'
@@ -335,12 +334,6 @@ export function createGateway(options: GatewayOptions): Gateway {
     site: auditSite,
     audit: auditAs,
     log,
-    endApps: (c, userId, made) =>
-      revokeGrants(
-        oauth(c.env.HOLLWARE_PUBLIC_URL).authorizationServer.getOAuthApi(c.env),
-        userId,
-        made,
-      ),
     sites: async (c) => {
       await options.refresh?.(c.env.DB)
       return sites

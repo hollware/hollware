@@ -599,6 +599,12 @@ describe('the anonymization of a former member', () => {
         .all<{ held: string; col: string }>()
       return results.filter(({ col }) => person.test(col))
     }
+    const outer = (statement: string): string => {
+      const flat = statement.replace(/\(([^()]*)\)/g, (_, inner: string) =>
+        /\bSELECT\b/.test(inner) ? ' ' : ` ${inner} `,
+      )
+      return flat === statement ? flat.trim() : outer(flat)
+    }
     const columns = [...(await named(env.DB)), ...(await named(siteDb(env, world.tenant.key)))]
     const missed = columns.filter(
       ({ held, col }) =>
@@ -606,7 +612,7 @@ describe('the anonymization of a former member', () => {
           const [written = ''] = statement.trim().split(/\bWHERE\b/)
           return (
             new RegExp(`^UPDATE ${held}\\b[^]*\\bSET\\b[^]*\\b${col} = `).test(written) ||
-            new RegExp(`^DELETE FROM ${held}\\b[^]*\\b${col} = `).test(statement.trim())
+            new RegExp(`^DELETE FROM ${held}\\b[^]*\\b${col} = `).test(outer(statement))
           )
         }),
     )
