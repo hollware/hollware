@@ -59,11 +59,14 @@ function fakeHollware(broken: ReadonlySet<string> = new Set()) {
 
 function fakeKv() {
   const values = new Map<string, string>()
+  const lasting = new Map<string, number | null>()
   return {
     values,
+    lasting,
     get: async (key: string) => values.get(key) ?? null,
-    put: async (key: string, value: string) => {
+    put: async (key: string, value: string, options?: { expirationTtl?: number }) => {
       values.set(key, value)
+      lasting.set(key, options?.expirationTtl ?? null)
     },
   }
 }
@@ -107,6 +110,7 @@ describe('createHollwareAgents', () => {
     expect(kv.values.get(`grant:${await credentialOf('hw_pat_agents')}:${LAST_AUDIT}`)).toBe(
       '2026-10-15',
     )
+    expect(kv.lasting.get(`grant:${await credentialOf('hw_pat_agents')}:audit:stepped`)).toBeNull()
     expect(new Set(hollware.calls.map((call) => `${call.url} ${call.auth}`))).toEqual(
       new Set(['https://cms.example.com/mcp Bearer hw_pat_agents']),
     )

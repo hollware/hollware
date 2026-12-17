@@ -69,6 +69,18 @@ describe('a site path, matched against routes with text around the slug', () => 
     expect(slugOf('/notes/n-.html')).toBe('anything n-.html')
   })
 
+  it('matches a path whatever way its letters are encoded, in the text and in the whole segments', () => {
+    const accented = compileRoutes({
+      notes: { es: '/año/ñ-:slug.html' },
+      home: { es: '/niño/' },
+    })
+
+    for (const path of ['/año/ñ-uno.html', '/a%C3%B1o/%C3%B1-uno.html']) {
+      expect(matchRoute(path, accented)).toMatchObject({ collection: 'notes', slug: 'uno' })
+    }
+    expect(matchRoute('/ni%C3%B1o/', accented)?.collection).toBe('home')
+  })
+
   it('leaves a slug that starts as the text does to the route that takes the whole segment', () => {
     const items = compileRoutes({
       pages: { en: '/items/:slug/' },

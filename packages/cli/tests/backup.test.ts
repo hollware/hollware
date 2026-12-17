@@ -253,6 +253,45 @@ describe('hollware backup', () => {
     },
   )
 
+  it('leaves out of --published the entries of a version that is deleted or not ready, which the full backup keeps', async () => {
+    const version = (state?: string) => ({
+      key: 'v',
+      order: 1,
+      ...(state === undefined ? {} : { state }),
+    })
+    const stub = await servingBackup({
+      ...BACKUP,
+      definition: {
+        ...DEFINITION,
+        contentVersions: {
+          docs: {
+            versions: {
+              docs: version(),
+              'docs@2': version('deleted'),
+              'docs@3': version('preparing'),
+              'docs@4': version('ready'),
+            },
+          },
+        },
+      },
+      entries: ['docs', 'docs@2', 'docs@3', 'docs@4'].map((collection) =>
+        row({ collection, slug: 'intro', status: 'published', markdown: '# One\n' }),
+      ),
+      assets: [],
+    })
+    const foldersWith = async (...flags: string[]) => {
+      const cwd = temp.make()
+      await runBackup(cwd, ['get', '2026-10-18', 'out', ...flags, '--url', stub.url])
+      return filesOf(join(cwd, 'out'))
+        .filter((path) => path.endsWith('.md'))
+        .map((path) => path.split('/')[0] ?? '')
+        .sort((a, b) => a.localeCompare(b))
+    }
+
+    expect(await foldersWith('--published')).toEqual(['docs', 'docs@4'])
+    expect(await foldersWith()).toEqual(['docs', 'docs@2', 'docs@3', 'docs@4'])
+  })
+
   it('promises no import of a backup that has no entry to write', async () => {
     const stub = await servingBackup({
       ...BACKUP,

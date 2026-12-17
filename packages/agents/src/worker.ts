@@ -182,10 +182,10 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
       const done = await run('auditor', () =>
         auditStep({ hollware, memory }, { report: auditor, now: now.toISOString() }),
       )
-      await memory.put(stepped, done ? 'yes' : 'no', 86_400)
+      await memory.put(stepped, done ? 'yes' : 'no')
       return
     }
-    await memory.put(stepped, 'no', 86_400)
+    await memory.put(stepped, 'no')
     const url = env.AGENTS_WEBHOOK_URL
     await run('report', () =>
       writeReport(

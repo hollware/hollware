@@ -34,7 +34,7 @@ export function compileRoutes(
       const patterns = [byLocale[locale] ?? '', ...(alternates[collection]?.[locale] ?? [])]
       patterns.forEach((pattern, at) => {
         if (!pattern.startsWith('/')) return
-        const segments = segmentsOf(pattern)
+        const segments = segmentsOf(pattern).map(safeDecode)
         const slugAt = segments.findIndex((segment) => SLUG.test(segment))
         const route = {
           collection,
@@ -92,7 +92,7 @@ function slugsAt(
   const slugs = path.slice(slugAt, end)
   slugs[depth - 1] = last.slice(0, last.length - after.length)
   slugs[0] = (slugs[0] ?? '').slice(before.length)
-  return slugs.includes('') ? undefined : slugs.map(safeDecode)
+  return slugs.includes('') ? undefined : slugs
 }
 
 /**
@@ -110,7 +110,7 @@ export function matchRoute(
       readonly alternate?: true
     })
   | undefined {
-  const segments = segmentsOf(path)
+  const segments = segmentsOf(path).map(safeDecode)
   let malformed: ReturnType<typeof matchRoute>
   for (const route of routes) {
     if (route.slugAt === -1) {

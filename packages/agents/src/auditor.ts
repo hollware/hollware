@@ -1,5 +1,5 @@
 import { outOfReach, type Hollware, type ToolOutput } from './hollware.ts'
-import { MAX_LISTED, readableEntriesOf } from './listing.ts'
+import { MAX_PAGES, readableEntriesOf } from './listing.ts'
 import { mapMemory, type Memory } from './memory.ts'
 import { list, number, record, text, type Json } from './read.ts'
 
@@ -42,9 +42,10 @@ export interface Coverage {
   }[]
   readonly unread: readonly string[]
   readonly statistics: boolean
+  readonly most: number
 }
 
-const EVERYTHING: Coverage = { checked: [], unread: [], statistics: true }
+const EVERYTHING: Coverage = { checked: [], unread: [], statistics: true, most: MAX_PAGES * 100 }
 
 export function reportOf(
   day: string,
@@ -84,7 +85,9 @@ export function reportOf(
             coverage.checked.some((one) => one.listed > 0))
             ? 'Not checked.'
             : coverage.unread.length === 0 &&
-                coverage.checked.every((one) => one.read === one.listed && one.listed < MAX_LISTED)
+                coverage.checked.every(
+                  (one) => one.read === one.listed && one.listed < coverage.most,
+                )
               ? 'Nothing.'
               : 'Nothing in what this audit read.',
         ]
@@ -94,7 +97,7 @@ export function reportOf(
   if (coverage.checked.length > 0 || coverage.unread.length > 0) {
     lines.push('## What this audit read', '')
     lines.push(
-      `Checked: ${coverage.checked.length === 0 ? 'no collection' : coverage.checked.map((one) => `${one.collection} (${one.read} of the ${one.listed} entries listed${one.listed < MAX_LISTED ? '' : ', the most it lists'})`).join(', ')}.`,
+      `Checked: ${coverage.checked.length === 0 ? 'no collection' : coverage.checked.map((one) => `${one.collection} (${one.read} of the ${one.listed} entries listed${one.listed < coverage.most ? '' : ', the most it lists'})`).join(', ')}.`,
     )
     if (coverage.unread.length > 0) {
       lines.push(`Not checked, as this credential cannot read them: ${coverage.unread.join(', ')}.`)
@@ -150,7 +153,13 @@ interface Published {
   readonly ref: { readonly collection: string; readonly locale: string; readonly slug: string }
 }
 
+const CALLS = 50
+
+const LISTING_CALLS = 24
+
 interface AuditListing {
+  readonly most: number
+  readonly perRun: number
   readonly site: Json
   readonly entries: readonly Published[]
   readonly listed: Readonly<Record<string, number>>
@@ -165,10 +174,15 @@ async function listAudited(
   const entries: Published[] = []
   const listed: Record<string, number> = {}
   const unread: string[] = []
-  for (const { name: named } of list(site['collections'])) {
-    const collection = text(named)
-    if (collection === null || collection === report.collection) continue
-    const published = await readableEntriesOf(hollware, { collection, status: 'published' })
+  const collections = list(site['collections'])
+    .map(({ name }) => text(name))
+    .filter((name) => name !== null)
+    .filter((name) => name !== report.collection)
+  const pages = Math.min(MAX_PAGES, Math.max(1, Math.floor(LISTING_CALLS / collections.length)))
+  const left = CALLS - 1 - pages * collections.length
+  const perRun = Math.min(12, Math.max(1, Math.floor(left / 2)))
+  for (const collection of collections) {
+    const published = await readableEntriesOf(hollware, { collection, status: 'published' }, pages)
     if (published === null) {
       unread.push(collection)
       continue
@@ -184,7 +198,7 @@ async function listAudited(
       entries.push({ where, id, version, ref: { collection, locale, slug } })
     }
   }
-  return { site, entries, listed, unread }
+  return { site, entries, listed, unread, most: pages * 100, perRun }
 }
 
 function foundIn(state: AuditState, listing: AuditListing) {
@@ -237,13 +251,12 @@ export async function auditStep(
   deps: StepDeps,
   options: { readonly report: ReportOptions; readonly now: string; readonly perRun?: number },
 ): Promise<{ readonly checked: number }> {
-  const perRun = options.perRun ?? 12
   const audited = await listAudited(deps.hollware, options.report)
   const { entries } = audited
   const key = await stateKey(deps.hollware, audited.site)
   const state = stateOf(await deps.memory.get(key))
   const found = Object.fromEntries(foundIn(state, audited))
-  const count = Math.min(perRun, entries.length)
+  const count = Math.min(options.perRun ?? audited.perRun, entries.length)
   let checked = 0
   for (let step = 0; step < count; step++) {
     const next = entries[(state.offset + step) % entries.length]
@@ -304,9 +317,10 @@ export async function writeReport(
     })
   }
   const since = Date.parse(options.day) - 8 * 86_400_000
+  const until = Date.parse(options.day) + 86_400_000
   const state = stateOf(await deps.memory.get(await stateKey(deps.hollware, audited.site)))
   const found = foundIn(state, audited)
-    .filter(([, { at }]) => Date.parse(at) >= since)
+    .filter(([, { at }]) => Date.parse(at) >= since && Date.parse(at) < until)
     .sort(([a], [b]) => a.localeCompare(b))
   for (const [where, { problems }] of found) {
     for (const problem of problems) findings.push({ kind: 'contract', where, what: problem })
@@ -318,6 +332,7 @@ export async function writeReport(
       listed,
     })),
     unread: audited.unread,
+    most: audited.most,
     statistics: stats !== null && stats['outcome'] !== 'unavailable',
   })
   const slug = `audit-${options.day}`
