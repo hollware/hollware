@@ -1,5 +1,23 @@
 # @hollware/server
 
+## 2.2.2
+
+### Patch Changes
+
+- [#261](https://github.com/hollware/hollware/pull/261) [`17bbd14`](https://github.com/hollware/hollware/commit/17bbd14ed37304effa5f014f4e17374c635273a6) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The editorial profile names the prefix of an asset id, `ast_…`, where its listing drops the pattern.
+
+- [#261](https://github.com/hollware/hollware/pull/261) [`17bbd14`](https://github.com/hollware/hollware/commit/17bbd14ed37304effa5f014f4e17374c635273a6) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The tools of `/mcp/editorial` list their input without what only validates (lengths, patterns, bounds, defaults), and an id with its prefix (`ent_…`), the described `item` of `get_change` too: their definitions weigh about a fifth less. Every call is still checked against the whole schema, and one that breaks a limit is refused as before.
+
+- [#261](https://github.com/hollware/hollware/pull/261) [`17bbd14`](https://github.com/hollware/hollware/commit/17bbd14ed37304effa5f014f4e17374c635273a6) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The tools of `/mcp/editorial` list `additionalProperties: false` on every object their input checks strictly, so a field the server would refuse, such as the `collection` a menu link is read back with, is refused by the listing too. A constant lists without its type, and a choice of bare types as a list of types, which keeps the definitions within their size; `apply_change` and `read_site` no longer repeat their kinds in their descriptions, which each kind already names.
+
+- [#259](https://github.com/hollware/hollware/pull/259) [`e8bfdad`](https://github.com/hollware/hollware/commit/e8bfdad3f71ad5e2af0215bd03df91d1608ee2e1) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `list_redirects` lists to a site, and to a preview, only the redirects it follows: none from a path that a page, or a fixed route, serves again, nor from one that no route leads to any more.
+
+- [#259](https://github.com/hollware/hollware/pull/259) [`e8bfdad`](https://github.com/hollware/hollware/commit/e8bfdad3f71ad5e2af0215bd03df91d1608ee2e1) Thanks [@sergioazoc](https://github.com/sergioazoc)! - To bring back a deleted content version, `delete_content_version` and `restore_content_version` say to roll back to the release before its deletion, no longer to the one that deleted it.
+
+- [#262](https://github.com/hollware/hollware/pull/262) [`e7005cc`](https://github.com/hollware/hollware/commit/e7005cca83bdddbd37fa4339fdf063c816a001bc) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A route with text around its slug, such as `/blog/p-:slug.html`, resolves: `resolvePath` finds its entries and follows their redirects, and a link to one is an internal link. It did neither. Where another route takes the whole segment and the path has a slug for it, that route still wins.
+- Updated dependencies [[`17bbd14`](https://github.com/hollware/hollware/commit/17bbd14ed37304effa5f014f4e17374c635273a6), [`17bbd14`](https://github.com/hollware/hollware/commit/17bbd14ed37304effa5f014f4e17374c635273a6), [`53def67`](https://github.com/hollware/hollware/commit/53def672c10528c6d5a4fc9c367e59d780ded144), [`e8bfdad`](https://github.com/hollware/hollware/commit/e8bfdad3f71ad5e2af0215bd03df91d1608ee2e1), [`e7005cc`](https://github.com/hollware/hollware/commit/e7005cca83bdddbd37fa4339fdf063c816a001bc)]:
+  - @hollware/core@2.2.2
+
 ## 2.2.1
 
 ### Patch Changes

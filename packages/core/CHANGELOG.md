@@ -1,5 +1,19 @@
 # @hollware/core
 
+## 2.2.2
+
+### Patch Changes
+
+- [#261](https://github.com/hollware/hollware/pull/261) [`17bbd14`](https://github.com/hollware/hollware/commit/17bbd14ed37304effa5f014f4e17374c635273a6) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The tools of `/mcp/editorial` list their input without what only validates (lengths, patterns, bounds, defaults), and an id with its prefix (`ent_…`), the described `item` of `get_change` too: their definitions weigh about a fifth less. Every call is still checked against the whole schema, and one that breaks a limit is refused as before.
+
+- [#261](https://github.com/hollware/hollware/pull/261) [`17bbd14`](https://github.com/hollware/hollware/commit/17bbd14ed37304effa5f014f4e17374c635273a6) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `get_changeset` describes `cursor`, `conflicts` and `definition` in fewer words.
+
+- [#263](https://github.com/hollware/hollware/pull/263) [`53def67`](https://github.com/hollware/hollware/commit/53def672c10528c6d5a4fc9c367e59d780ded144) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The version of the pipeline is 4: the cron parses the stored revisions again, so their links to a route with text around its slug become internal links.
+
+- [#259](https://github.com/hollware/hollware/pull/259) [`e8bfdad`](https://github.com/hollware/hollware/commit/e8bfdad3f71ad5e2af0215bd03df91d1608ee2e1) Thanks [@sergioazoc](https://github.com/sergioazoc)! - To bring back a deleted content version, `delete_content_version` and `restore_content_version` say to roll back to the release before its deletion, no longer to the one that deleted it.
+
+- [#262](https://github.com/hollware/hollware/pull/262) [`e7005cc`](https://github.com/hollware/hollware/commit/e7005cca83bdddbd37fa4339fdf063c816a001bc) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A route with text around its slug, such as `/blog/p-:slug.html`, resolves: `resolvePath` finds its entries and follows their redirects, and a link to one is an internal link. It did neither. Where another route takes the whole segment and the path has a slug for it, that route still wins.
+
 ## 2.2.1
 
 ### Patch Changes

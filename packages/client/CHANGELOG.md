@@ -1,5 +1,12 @@
 # @hollware/client
 
+## 2.2.2
+
+### Patch Changes
+
+- Updated dependencies [[`17bbd14`](https://github.com/hollware/hollware/commit/17bbd14ed37304effa5f014f4e17374c635273a6), [`17bbd14`](https://github.com/hollware/hollware/commit/17bbd14ed37304effa5f014f4e17374c635273a6), [`53def67`](https://github.com/hollware/hollware/commit/53def672c10528c6d5a4fc9c367e59d780ded144), [`e8bfdad`](https://github.com/hollware/hollware/commit/e8bfdad3f71ad5e2af0215bd03df91d1608ee2e1), [`e7005cc`](https://github.com/hollware/hollware/commit/e7005cca83bdddbd37fa4339fdf063c816a001bc)]:
+  - @hollware/core@2.2.2
+
 ## 2.2.1
 
 ### Patch Changes

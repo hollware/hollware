@@ -1,5 +1,17 @@
 # @hollware/agents
 
+## 2.2.2
+
+### Patch Changes
+
+- [#263](https://github.com/hollware/hollware/pull/263) [`53def67`](https://github.com/hollware/hollware/commit/53def672c10528c6d5a4fc9c367e59d780ded144) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The report of the auditor leaves out what it found in an entry that changed since it was checked, until it checks it again. The auditor writes its report in a run of its own, after one that checked entries, and lists fewer entries of each collection of a site with many, which keeps each run within the calls of a free Worker.
+
+- [#259](https://github.com/hollware/hollware/pull/259) [`e8bfdad`](https://github.com/hollware/hollware/commit/e8bfdad3f71ad5e2af0215bd03df91d1608ee2e1) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The report of the auditor counts only what it found in the entries the site publishes as it is written: not in a content version that is no longer stable, an entry that another one replaced or one unpublished since. It says Not checked while it has checked none of them.
+
+- [#262](https://github.com/hollware/hollware/pull/262) [`e7005cc`](https://github.com/hollware/hollware/commit/e7005cca83bdddbd37fa4339fdf063c816a001bc) Thanks [@sergioazoc](https://github.com/sergioazoc)! - What an audit remembers through a client with no credential is read only through that client. `allowOnly` takes the credential as a second argument, to share it. The report goes to the stable version of a collection with content versions.
+- Updated dependencies [[`17bbd14`](https://github.com/hollware/hollware/commit/17bbd14ed37304effa5f014f4e17374c635273a6), [`17bbd14`](https://github.com/hollware/hollware/commit/17bbd14ed37304effa5f014f4e17374c635273a6), [`53def67`](https://github.com/hollware/hollware/commit/53def672c10528c6d5a4fc9c367e59d780ded144), [`e8bfdad`](https://github.com/hollware/hollware/commit/e8bfdad3f71ad5e2af0215bd03df91d1608ee2e1), [`e7005cc`](https://github.com/hollware/hollware/commit/e7005cca83bdddbd37fa4339fdf063c816a001bc)]:
+  - @hollware/core@2.2.2
+
 ## 2.2.1
 
 ### Patch Changes
