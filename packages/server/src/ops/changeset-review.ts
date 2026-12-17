@@ -71,6 +71,35 @@ async function failingItem(
   return null
 }
 
+async function keepsPages(
+  after: OperationContext,
+  { definition, items }: NonNullable<Awaited<ReturnType<typeof generationOf>>>,
+): Promise<void> {
+  const { structure } = after
+  if (definition.changes.length === 0 || definition.definition === null) return
+  if (structure === undefined) return
+  const before = assessCandidate(after.site.key, JSON.parse(definition.definition)).site
+  if (before === null) return
+  const { pageOf, takeovers } = await import('./route-owner.ts')
+  const leaving = new Set(
+    items.flatMap(({ entry, born, movedFrom, unpublish }) => {
+      const slugPath = movedFrom?.slugPath ?? entry.slugPath
+      return !born && (unpublish || slugPath !== entry.slugPath)
+        ? [pageOf({ ...entry, slugPath })]
+        : []
+    }),
+  )
+  const [problem] = await takeovers(structure.store, before, after.site, (page) =>
+    leaving.has(page),
+  )
+  if (problem === undefined) return
+  throw new HollwareError(
+    'invalid_input',
+    `The ChangeSet changes the structure so that ${problem.path} ${problem.message}.`,
+    problem.fix,
+  )
+}
+
 export async function requestChangesetReview(given: OperationContext, id: string) {
   const generation = await generationOf(given, id)
   if (generation === null) return { outcome: 'not_found' as const }
@@ -98,6 +127,7 @@ export async function requestChangesetReview(given: OperationContext, id: string
   if (layout.blocked !== null) return { outcome: 'blocked' as const, ...layout.blocked }
   const blocks = await brokenBlocksOf(context, id, generation.definition)
   if (blocks !== null) return { outcome: 'blocked' as const, ...blocks }
+  await keepsPages(context, generation)
   const asked = await context.store.requestChangesetReview(context.site.key, {
     changeset: id,
     generation: generation.changeset.generation,
@@ -162,6 +192,7 @@ export async function approveChangesetReview(
   if (layout.blocked !== null) {
     return { outcome: 'blocked' as const, changesetReview: review, ...layout.blocked }
   }
+  await keepsPages(judged, generation)
   const decided = await context.store.decideChangesetReview(context.site.key, {
     id: review.id,
     status: 'approved',

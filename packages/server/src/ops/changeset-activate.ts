@@ -402,6 +402,13 @@ async function candidateOrRefusal(
   }
 }
 
+function conflictOnly(error: unknown) {
+  if (error instanceof HollwareError && error.code === 'conflict') {
+    return { outcome: 'conflict' as const }
+  }
+  throw error
+}
+
 export async function runScheduledActivation(
   context: OperationContext,
   job: DueActivation,
@@ -425,10 +432,9 @@ export async function runScheduledActivation(
     if ('answer' in prepared) {
       failure = prepared.answer.reason ?? prepared.answer.outcome
     } else {
-      const written = await context.store.activateChangeset(site, {
-        ...prepared.write,
-        job: job.id,
-      })
+      const written = await context.store
+        .activateChangeset(site, { ...prepared.write, job: job.id })
+        .catch(conflictOnly)
       if (written.outcome === 'activated') {
         await settle(context, prepared)
         return {

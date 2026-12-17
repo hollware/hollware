@@ -253,7 +253,7 @@ export const es: Messages = {
         cycle: 'Una entrada no puede ir dentro de sí misma ni de una de sus hijas.',
         too_deep: 'Quedaría más profunda de lo que la colección permite.',
         unpublished: 'Una entrada publicada no puede ir dentro de una que no lo está.',
-        taken: 'Otra entrada tiene ese slug.',
+        taken: 'Otra entrada tiene ese slug, u otra ruta del sitio responde ahí.',
         conflict: 'Alguien la cambió mientras tanto: el árbol ya está al día.',
       },
     },
@@ -403,7 +403,8 @@ export const es: Messages = {
       'Minúsculas, dígitos y guiones. Una entrada que se publicó alguna vez mantiene su URL anterior como una redirección a la nueva.',
     moved: 'La URL cambió',
     notMoved: 'La URL no cambió',
-    slugTaken: 'Otra entrada de esta colección e idioma ya tiene ese slug.',
+    slugTaken:
+      'Otra entrada de esta colección e idioma ya tiene ese slug, u otra ruta del sitio responde ahí.',
     parent: 'Dentro de',
     parentHelp: 'La entrada en la que va; sus hijas se mueven con ella.',
     atRoot: 'En la raíz',
@@ -2192,6 +2193,10 @@ export const es: Messages = {
       'unique-translation': (p) => ({
         message: `Otra entrada de esta colección e idioma, ${param(p, 'holder')}, ya pertenece a este grupo de traducción.`,
         fix: `Dale otro valor a ${q(param(p, 'field'))}: un grupo de traducción tiene una entrada por idioma.`,
+      }),
+      'unique-slug.route': (p) => ({
+        message: `Su ruta ${q(param(p, 'path'))} la contesta una ruta de ${q(param(p, 'collection'))}, así que nadie llegaría a esta entrada.`,
+        fix: 'Dale otro slug u otra entrada padre, o cambia una de las dos rutas.',
       }),
       'size-limit.row': (p) => ({
         message: `La entrada ocupa ${param(p, 'bytes')} bytes y el límite es ${param(p, 'limit')}.`,

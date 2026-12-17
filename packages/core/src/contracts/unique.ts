@@ -73,3 +73,16 @@ export function childrenViolation(children: readonly string[]): Violation {
     params: { reason: 'has_children', children: children.join(',') },
   }
 }
+
+/** An entry whose path another route of the site answers first, so readers would never reach it. */
+export function routeViolation(path: string, owner: { readonly collection: string }): Violation {
+  return {
+    contract: 'unique-slug',
+    severity: 'error',
+    path: '',
+    message: `Its path ${quote(path)} is one that a route of ${quote(owner.collection)} answers, so readers would not reach this entry there.`,
+    fix: 'Give the entry another slug or another parent with move_entry, or change one of the two routes.',
+    code: 'unique-slug.route',
+    params: { path, collection: owner.collection },
+  }
+}

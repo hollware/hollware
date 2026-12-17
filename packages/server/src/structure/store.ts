@@ -1,4 +1,4 @@
-import { isGuardFailure } from '../db/errors.ts'
+import { isGuardFailure, unreachableRefusal } from '../db/errors.ts'
 import { FORMER_PERSON, newId } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import type { StructureActor, StructureStore } from '../ports.ts'
@@ -185,6 +185,7 @@ export function createStructureStore(
         ])
       } catch (error) {
         if (deeper.length > 0 && isGuardFailure(error)) return 'guarded'
+        if (unreachableRefusal(error) !== null) return 'guarded'
         throw error
       }
       const moved = written[deeper.length]
@@ -316,6 +317,16 @@ export function createStructureStore(
       const mapOf = (rows: readonly { key: string; n: number }[] | undefined) =>
         new Map((rows ?? []).map((row) => [row.key, row.n]))
       return { byCollection: mapOf(collections?.results), byLocale: mapOf(locales?.results) }
+    },
+
+    async publishedUnder(site, reach) {
+      const { under } = await import('../site/reach.ts')
+      const { sql, values } = under(site, reach)
+      const { results } = await contentOf(site)
+        .prepare(sql)
+        .bind(...values)
+        .all<{ path: string }>()
+      return results.map((row) => row.path)
     },
 
     async frontmatters(site, collection, limit) {

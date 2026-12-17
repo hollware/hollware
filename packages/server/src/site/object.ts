@@ -2,12 +2,13 @@ import { HollwareError, type ErrorCode } from '@hollware/core'
 import { DurableObject } from 'cloudflare:workers'
 
 import type { D1Like } from '../db/d1.ts'
-import { archivedRefusal } from '../db/errors.ts'
+import { archivedRefusal, unreachableRefusal } from '../db/errors.ts'
 import { createSiteStore, type SiteContent } from '../db/store.ts'
 import type { GrantUsage } from '../db/refusals.ts'
 import type { Clock, OperationStamp } from '../ports.ts'
 import { migrateSite } from './migrate.ts'
-import { d1Over, executeIn, sqlStorageD1, type Executed, type Statement } from './sql.ts'
+import type { Reach } from './reach.ts'
+import { d1Over, executeIn, runIn, type Executed, type Statement } from './sql.ts'
 
 interface SiteStoreEnv {
   readonly DB: D1Database
@@ -29,15 +30,18 @@ export type Answer =
       readonly refused: { readonly code: ErrorCode; readonly message: string; readonly fix: string }
     }
 
+const READ = /^\s*select\b/i
+
 const systemClock: Clock = { now: () => new Date() }
 
 export class SiteStore extends DurableObject<SiteStoreEnv> {
   readonly #db: D1Like
   clock: Clock = systemClock
+  #reach: Reach | null = null
 
   constructor(ctx: DurableObjectState, env: SiteStoreEnv) {
     super(ctx, env)
-    this.#db = sqlStorageD1(ctx.storage)
+    this.#db = d1Over((statements) => this.#execute(statements))
     void ctx.blockConcurrencyWhile(() => migrateSite(ctx.storage))
   }
 
@@ -99,7 +103,14 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
 
   async run(site: string, statements: readonly Statement[]): Promise<readonly Executed[]> {
     await this.#hold(site)
-    return executeIn(this.ctx.storage, statements)
+    return this.#execute(statements)
+  }
+
+  async #execute(statements: readonly Statement[]): Promise<readonly Executed[]> {
+    const { storage } = this.ctx
+    if (!statements.some(({ query }) => !READ.test(query))) return executeIn(storage, statements)
+    this.#reach ??= new (await import('./reach.ts')).Reach()
+    return this.#reach.kept(storage, () => runIn(storage, statements))
   }
 
   async call(
@@ -114,7 +125,7 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
         ? this.#db
         : d1Over(
             (await import('./stamp.ts')).stamped(
-              async (statements) => executeIn(this.ctx.storage, statements),
+              (statements) => this.#execute(statements),
               site,
               operation,
               () => this.clock.now().toISOString(),
@@ -138,6 +149,7 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
         error instanceof HollwareError
           ? error
           : (archivedRefusal(error) ??
+            unreachableRefusal(error) ??
             (await import('../db/refusals.ts')).refusalOf(error, operation?.grant, (id) =>
               this.ctx.storage.sql
                 .exec<GrantUsage>(

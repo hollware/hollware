@@ -8,6 +8,6 @@ export {
   type FormattedMarkdown,
 } from './format.ts'
 export { processMarkdown } from './process.ts'
-export { compileRoutes, matchRoute, type CompiledRoute } from './routes.ts'
+export { compileRoutes, matchRoute, pathnameOf, slugsTaken, type CompiledRoute } from './routes.ts'
 export { renderHtml, safeDocument } from './render.ts'
 export { COMARK_VERSION, PIPELINE_VERSION } from './versions.ts'

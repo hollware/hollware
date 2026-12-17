@@ -1,9 +1,9 @@
 import { canonicalJson, HollwareError, newId, type SiteDefinitionData } from '@hollware/core'
 import type { DefinitionChange } from '../ports.ts'
-import { unmendedProblems } from './candidate.ts'
+import { assessCandidate, unmendedProblems } from './candidate.ts'
 import { internalError } from './errors.ts'
 import { applied, recordPending } from './promotion.ts'
-import { change, currentOf, versionNumber } from './structure.ts'
+import { change, currentOf, structureOf, versionNumber } from './structure.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type Family = SiteDefinitionData['contentVersions'][string]
@@ -191,6 +191,12 @@ export const createContentVersion: OperationHandler<'create_content_version'> = 
     source: source.name,
     target: name,
     mode: input.mode,
+  }
+  const { site: after } = assessCandidate(context.site.key, definition)
+  if (after !== null && input.mode === 'published') {
+    const { copyProblems } = await import('./route-owner.ts')
+    const problems = await copyProblems(structureOf(context).store, after, source.name, name)
+    if (problems.length > 0) return { outcome: 'invalid' as const, problems: [...problems] }
   }
   const answer = await change(context, current.version, definition, false, job)
   if (answer.outcome !== 'updated') return answer

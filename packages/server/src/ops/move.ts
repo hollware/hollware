@@ -8,6 +8,7 @@ import { plannedRedirect, redirectView } from './redirects.ts'
 import { collectionOfEntry } from './collections.ts'
 import { refuseVersionSlug } from './versions.ts'
 import { plannedPaths } from './move-plan.ts'
+import { takenFrom } from './route-owner.ts'
 import { depthOf, descendantsSnapshot, heightOf, parentFor, TREE_ATTEMPTS, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -108,6 +109,12 @@ async function moveOnce(
     const referrers = await slugReferrers(context, entry)
     if (referrers.length > 0) return { outcome: 'blocked', entry: entrySummary(found), referrers }
   }
+  const published = [entry, ...descendants].filter((one) => one.status === 'published')
+  const answered = published.some(({ locale, slugPath: was }) => {
+    const path = `${slugPath}${was.slice(entry.slugPath.length)}`
+    return takenFrom(context.site, collection, locale, path) !== null
+  })
+  if (pathChanged && answered) return { outcome: 'taken' }
   let position: number | null = null
   const positions: { id: string; position: number }[] = []
   if (nested) {

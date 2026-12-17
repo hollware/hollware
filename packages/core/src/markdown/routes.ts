@@ -14,6 +14,12 @@ const SLUG = /:slug(?![A-Za-z0-9_])/
 
 const WELL_FORMED = /^(?=.{1,200}$)[a-z0-9]+(?:-[a-z0-9]+)*$/
 
+/** The path of a URL or a route, without its query and fragment. */
+export function pathnameOf(path: string): string {
+  const end = path.search(/[?#]/)
+  return end === -1 ? path : path.slice(0, end)
+}
+
 function segmentsOf(path: string): string[] {
   const segments = path.slice(1).split('/')
   if (segments[segments.length - 1] === '') segments.pop()
@@ -141,6 +147,28 @@ export function matchRoute(
   return malformed
 }
 
+/**
+ * Where the pages of `route` meet the paths `other` takes: the slugs the paths of both start with,
+ * joined by `/`, empty when any page may be one, or `null` when none is.
+ */
+export function slugsTaken(route: CompiledRoute, other: CompiledRoute): string | null {
+  const fixed = other.slugAt === -1
+  if (route.slugAt === -1) return fixed && isFixedAt(other.segments, route) ? '' : null
+  const longest = ({ segments, maxDepth }: CompiledRoute) =>
+    segments.length - 1 + Math.max(maxDepth, 1)
+  if (longest(route) < other.segments.length || longest(other) < route.segments.length) return null
+  const shared = fixed ? route.slugAt : Math.min(route.slugAt, other.slugAt)
+  if (route.segments.slice(0, shared).some((segment, at) => other.segments[at] !== segment)) {
+    return null
+  }
+  if (!takesWholeSegment(route)) return ''
+  if (!fixed && other.slugAt < route.slugAt) return null
+  const own = Math.max(other.segments.length - route.segments.length + 1, 1)
+  const end = route.slugAt + own
+  const slugs = other.segments.slice(route.slugAt, fixed ? end : Math.min(end, other.slugAt))
+  return slugs.every((slug) => WELL_FORMED.test(slug)) ? slugs.join('/') : null
+}
+
 export interface Classification {
   readonly kind: LinkRef['kind']
   readonly target?: LinkTarget
@@ -151,8 +179,7 @@ export function classifyLink(href: string, routes: readonly CompiledRoute[]): Cl
   if (value.startsWith('#')) return { kind: 'anchor' }
   if (urlScheme(value) !== undefined || value.startsWith('//')) return { kind: 'external' }
   if (value.startsWith('/')) {
-    const end = value.search(/[?#]/)
-    const matched = matchRoute(end === -1 ? value : value.slice(0, end), routes)
+    const matched = matchRoute(pathnameOf(value), routes)
     if (matched !== undefined) {
       return {
         kind: 'internal',

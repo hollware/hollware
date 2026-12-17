@@ -15,7 +15,8 @@ import type { Contract } from './types.ts'
  *   `maxMarkdownBytes` and by the store for the row, with `sizeLimitViolation`),
  *   `frontmatter-syntax` and `comark-parse` (made by the pipeline), and `unique-slug` and
  *   `unique-translation` (made when the store finds the slug or the translation group taken), and
- *   `entry-parent` (made when a nested entry cannot go under the parent it names). A
+ *   `entry-parent` (made when a nested entry cannot go under the parent it names). `unique-slug` is
+ *   also in the verdict of an entry whose path another route of the site answers. A
  *   write with one of them is `refused`, so no verdict is made for it: they are
  *   `REFUSAL_CONTRACT_IDS`.
  * - Always on, found by the server after the contracts run, as it knows the site's assets and recipes:
@@ -58,6 +59,18 @@ export const REFUSAL_CONTRACT_IDS: readonly string[] = [
   'unique-translation',
   'entry-parent',
 ]
+
+/** Whether a violation keeps the file from being stored at all, not only from being published. */
+export function isRefusal(violation: {
+  readonly contract: string
+  readonly code?: string | undefined
+  readonly params?: Readonly<Record<string, unknown>> | undefined
+}): boolean {
+  if (violation.code === 'unique-slug.route') return false
+  const reason = violation.params?.['reason']
+  if (reason === 'unpublished' || reason === 'has_children') return false
+  return REFUSAL_CONTRACT_IDS.includes(violation.contract)
+}
 
 export const SCHEMA_CONTRACT: Omit<Contract<unknown>, 'check'> = {
   id: 'schema',

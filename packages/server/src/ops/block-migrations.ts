@@ -103,7 +103,7 @@ async function plan(
   const verdict = await judge(
     context,
     collection,
-    { locale: entry.locale, slug: entry.slug, entryId: entry.id },
+    { locale: entry.locale, slug: entry.slug, entryId: entry.id, slugPath: entry.slugPath },
     processed.value,
     'publish',
     context.store.lookup(context.site.key, input.changeset),

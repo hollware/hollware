@@ -1,6 +1,7 @@
 export {
   BUILT_IN_CONTRACT_IDS,
   describeBuiltInContracts,
+  isRefusal,
   REFUSAL_CONTRACT_IDS,
   type BuiltInContractId,
 } from './builtin.ts'
@@ -41,6 +42,7 @@ export type {
 export {
   childrenViolation,
   parentViolation,
+  routeViolation,
   uniqueSlugViolation,
   uniqueTranslationViolation,
 } from './unique.ts'
