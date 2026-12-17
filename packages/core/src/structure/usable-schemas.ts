@@ -20,8 +20,7 @@ export function unusableSchemas(site: ResolvedSite): ConfigProblem[] {
   for (const { name, schema, components } of site.collections.values()) {
     const at = keyPath(`sites.${site.key}.collections`, name)
     judge(`${at}.schema`, schema)
-    for (const [one, { props }] of components)
-      judge(`${keyPath(`${at}.components`, one)}.props`, props)
+    for (const [one, { props }] of components) judge(`${at}.components.${one}.props`, props)
   }
   return problems
 }
