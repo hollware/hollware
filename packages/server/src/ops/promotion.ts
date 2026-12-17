@@ -137,8 +137,7 @@ export function definitionWrite(
       event: siteEventFor({
         site: key,
         at,
-        collections: [...new Set([...was.collections.keys(), ...now.collections.keys()])],
-        locales: [...new Set([...was.locales, ...now.locales])],
+        definitions: [current, next],
       }),
     },
   }

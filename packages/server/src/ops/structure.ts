@@ -283,13 +283,7 @@ export async function change(
   const event = siteEventFor({
     site: context.site.key,
     at: context.clock.now().toISOString(),
-    collections: [
-      ...new Set([
-        ...Object.keys(current.definition.collections),
-        ...Object.keys(next.collections),
-      ]),
-    ],
-    locales: [...new Set([...current.definition.locales, ...next.locales])],
+    definitions: [current.definition, next],
   })
   const written = await structure.store.write({
     site: context.site.key,

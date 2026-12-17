@@ -1,10 +1,11 @@
 import { newId } from '@hollware/core'
 import type { AcknowledgedWarning } from '@hollware/core'
-import { and, eq, isNull, lte, sql } from 'drizzle-orm'
+import { and, eq, isNull, lte, or, sql, type AnyColumn } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type {
   Actor,
   Clock,
+  DueWorkId,
   EntryView,
   StoredSchedule,
   StoredUnpublish,
@@ -12,10 +13,11 @@ import type {
 } from '../ports.ts'
 import type { Db } from './d1.ts'
 import { GUARD_FAILED, isGuardFailure } from './errors.ts'
+import { judgedGuard, nullOnceMoved } from './judged.ts'
 import { findEntryById } from './reads.ts'
-import { entries, schedules, sites, unpublishes } from './site-schema.ts'
+import { activationJobs, entries, schedules, sites, unpublishes } from './site-schema.ts'
 import { actorColumns, valuesOf } from './statements.ts'
-import { oneOf } from './lists.ts'
+import { oneOf, within } from './lists.ts'
 
 export function dropSchedule(db: Db, site: string, entryId: string) {
   return db.delete(schedules).where(and(eq(schedules.siteId, site), eq(schedules.entryId, entryId)))
@@ -41,6 +43,7 @@ export async function schedule(
     scheduledAt: write.scheduledAt,
     version: write.expectedVersion + 1,
     groupId: null,
+    groupSize: null,
     acknowledged: JSON.stringify(write.acknowledged),
     ...actorColumns(write.actor),
     createdAt: now,
@@ -138,7 +141,7 @@ export async function scheduleGroup(
       db
         .insert(schedules)
         .select(
-          sql`select ${valuesOf(schedules, { ...row, groupId })} from ${entries} where ${atVersion}`,
+          sql`select ${valuesOf(schedules, { ...row, groupId, groupSize: rows.length })} from ${entries} where ${atVersion}`,
         ),
       db
         .update(entries)
@@ -209,10 +212,12 @@ export async function groupSchedules(
 
 function storedSchedule(row: typeof schedules.$inferSelect): StoredSchedule {
   return {
+    id: row.id,
     entryId: row.entryId,
     scheduledAt: row.scheduledAt,
     version: row.version,
     group: row.groupId,
+    groupSize: row.groupSize,
     acknowledged: parseAcknowledged(row.acknowledged),
     actor: {
       kind: actorKindOf(row.actorKind),
@@ -233,31 +238,77 @@ export async function dueSchedules(
     .select()
     .from(schedules)
     .where(and(eq(schedules.siteId, site), lte(schedules.scheduledAt, now)))
-    .orderBy(schedules.scheduledAt)
+    .orderBy(...untriedFirst(schedules, schedules.scheduledAt))
     .limit(50)
   return rows.map(storedSchedule)
 }
 
-export async function cancelSchedule(
+export function untriedFirst(
+  table: { readonly createdAt: AnyColumn; readonly updatedAt: AnyColumn },
+  due: AnyColumn,
+) {
+  const tried = sql`${table.updatedAt} > ${table.createdAt}`
+  return [tried, sql`case when ${tried} then ${table.updatedAt} end`, sql`${due}`]
+}
+
+export async function putBack(db: Db, clock: Clock, site: string, work: DueWorkId): Promise<void> {
+  const tried = { updatedAt: clock.now().toISOString() }
+  switch (work.kind) {
+    case 'schedule':
+      await db
+        .update(schedules)
+        .set(tried)
+        .where(
+          and(
+            eq(schedules.siteId, site),
+            or(eq(schedules.id, work.id), eq(schedules.groupId, work.group ?? '')),
+          ),
+        )
+      return
+    case 'unpublish':
+      await db
+        .update(unpublishes)
+        .set(tried)
+        .where(and(eq(unpublishes.siteId, site), eq(unpublishes.id, work.id)))
+      return
+    case 'activation':
+      await db
+        .update(activationJobs)
+        .set(tried)
+        .where(and(eq(activationJobs.siteId, site), eq(activationJobs.id, work.id)))
+  }
+}
+
+export async function cancelSchedules(
   db: Db,
   clock: Clock,
   site: string,
-  entryId: string,
-): Promise<void> {
-  await db.batch([
-    dropSchedule(db, site, entryId),
-    db
-      .update(entries)
-      .set({
-        status: 'draft',
-        scheduledAt: null,
-        version: sql`${entries.version} + 1`,
-        updatedAt: clock.now().toISOString(),
-      })
-      .where(
-        and(eq(entries.id, entryId), eq(entries.siteId, site), eq(entries.status, 'scheduled')),
-      ),
-  ])
+  ids: readonly string[],
+  judgedBy: number | undefined,
+): Promise<readonly string[] | null> {
+  const named = and(eq(schedules.siteId, site), oneOf(schedules.id, ids))
+  const written = await nullOnceMoved(
+    db.batch([
+      judgedGuard(db, site, judgedBy),
+      db
+        .update(entries)
+        .set({
+          status: 'draft',
+          scheduledAt: null,
+          version: sql`${entries.version} + 1`,
+          updatedAt: clock.now().toISOString(),
+        })
+        .where(
+          and(
+            eq(entries.siteId, site),
+            eq(entries.status, 'scheduled'),
+            within(entries.id, db.select({ id: schedules.entryId }).from(schedules).where(named)),
+          ),
+        ),
+      db.delete(schedules).where(named).returning({ id: schedules.id }),
+    ]),
+  )
+  return written === null ? null : written[2].map((row) => row.id)
 }
 
 export function parseAcknowledged(text: string): AcknowledgedWarning[] {
@@ -335,6 +386,24 @@ export async function cancelUnpublish(db: Db, site: string, entryId: string): Pr
   return dropped.length > 0
 }
 
+export async function dropDueUnpublish(
+  db: Db,
+  site: string,
+  id: string,
+  judgedBy: number | undefined,
+): Promise<boolean | null> {
+  const written = await nullOnceMoved(
+    db.batch([
+      judgedGuard(db, site, judgedBy),
+      db
+        .delete(unpublishes)
+        .where(and(eq(unpublishes.siteId, site), eq(unpublishes.id, id)))
+        .returning({ id: unpublishes.id }),
+    ]),
+  )
+  return written === null ? null : written[1].length > 0
+}
+
 export async function unpublishOf(db: Db, site: string, entryId: string): Promise<string | null> {
   const [row] = await db
     .select({ at: unpublishes.unpublishAt })
@@ -352,9 +421,10 @@ export async function dueUnpublishes(
     .select()
     .from(unpublishes)
     .where(and(eq(unpublishes.siteId, site), lte(unpublishes.unpublishAt, now)))
-    .orderBy(unpublishes.unpublishAt)
+    .orderBy(...untriedFirst(unpublishes, unpublishes.unpublishAt))
     .limit(50)
   return rows.map((row) => ({
+    id: row.id,
     entryId: row.entryId,
     unpublishAt: row.unpublishAt,
     actor: {

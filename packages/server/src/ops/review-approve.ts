@@ -1,12 +1,11 @@
 import { HollwareError, type Scope } from '@hollware/core'
 import type { StoredReview, StoredReviewItem } from '../ports.ts'
 import { actorOf } from './actor.ts'
-import { conflictAt, entrySummary, reviewView } from './answers.ts'
+import { conflictAt, refusalVerdict, reviewView, verdictView, violationOf } from './answers.ts'
 import { checkChangeset } from './changeset.ts'
 import { approveChangesetReview } from './changeset-review.ts'
 import { unexpectedAnswer } from './errors.ts'
-import { definitionChanged, withLiveDefinition } from './layout-basis.ts'
-import { publish } from './publish.ts'
+import { definitionChanged, productionChanged, withLiveDefinition } from './layout-basis.ts'
 import { requiredAgents } from './review-agents.ts'
 import { TREE_ATTEMPTS } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -28,10 +27,6 @@ async function pendingAgents(context: OperationContext, review: StoredReview, ov
   })
 }
 
-function isChangeset(items: readonly StoredReviewItem[]): boolean {
-  return items.length > 1 || items.some((item) => item.action === 'unpublish')
-}
-
 export const approveReview: OperationHandler<'approve_review'> = async (input, context) => {
   const site = context.site.key
   const ofChangeset = await context.store.findChangesetReview(site, input.id)
@@ -39,10 +34,6 @@ export const approveReview: OperationHandler<'approve_review'> = async (input, c
   const review = await context.store.findReview(site, input.id)
   if (review === null) return { outcome: 'not_found' }
   if (review.status !== 'pending') return { outcome: 'not_pending', review: reviewView(review) }
-  const waiting = await pendingAgents(context, review, input.override)
-  if (waiting.length > 0) {
-    return { outcome: 'agents_pending', review: reviewView(review), agents: waiting }
-  }
   const items = await itemsOf(context, review)
   const outside = input.exclude.find((id) => !items.some((item) => item.entryId === id))
   if (outside !== undefined) {
@@ -52,56 +43,20 @@ export const approveReview: OperationHandler<'approve_review'> = async (input, c
       'Exclude only entries that get_review lists for this review.',
     )
   }
-  if (isChangeset(items) || input.exclude.length > 0) {
-    return approveChangeset(input, context, review, items)
-  }
-  const found = await context.store.findEntryById(site, review.entryId, 'head')
-  if (found === null) return { outcome: 'not_found' }
-  const answer = await publish(
-    {
-      id: found.entry.id,
-      version: found.entry.version,
-      acknowledgeWarnings: [...review.acknowledged, ...input.acknowledgeWarnings],
-      group: [],
-    },
-    context,
-  )
-  switch (answer.outcome) {
-    case 'published': {
-      const decided = (await context.store.findReview(site, review.id)) ?? review
-      return {
-        outcome: 'published',
-        review: reviewView(decided),
-        ...(answer.entry === undefined ? {} : { entry: answer.entry }),
-        ...(answer.verdict === undefined ? {} : { verdict: answer.verdict }),
-      }
-    }
-    case 'blocked':
-    case 'needs_acknowledgement':
-      return {
-        outcome: answer.outcome,
-        review: reviewView(review),
-        ...(answer.entry === undefined ? {} : { entry: answer.entry }),
-        ...(answer.verdict === undefined ? {} : { verdict: answer.verdict }),
-      }
-    case 'conflict': {
-      const now = (await context.store.findReview(site, review.id)) ?? review
-      return { outcome: 'not_pending', review: reviewView(now) }
-    }
-    case 'not_found':
-      return { outcome: 'not_found' }
-    default:
-      throw unexpectedAnswer(context, 'approve_review', answer)
-  }
+  return approveItems(input, context, review, items)
 }
 
-async function approveChangeset(
+async function approveItems(
   input: Parameters<typeof approveReview>[0],
   context: OperationContext,
   review: StoredReview,
   items: readonly StoredReviewItem[],
   attempts = TREE_ATTEMPTS,
 ): ReturnType<OperationHandler<'approve_review'>> {
+  const waiting = await pendingAgents(context, review, input.override)
+  if (waiting.length > 0) {
+    return { outcome: 'agents_pending', review: reviewView(review), agents: waiting }
+  }
   const excluded = new Set(input.exclude)
   const included = items.filter((item) => !excluded.has(item.entryId))
   if (included.length === 0) {
@@ -120,24 +75,28 @@ async function approveChangeset(
     unpublish: included.filter((item) => item.action === 'unpublish').map(member),
     acknowledgeWarnings: [...review.acknowledged, ...input.acknowledgeWarnings],
   })
-  if (found.outcome !== 'checked') return { ...found, review: reviewView(review) }
+  if (found.outcome !== 'checked') {
+    const now = (await context.store.findReview(context.site.key, review.id)) ?? review
+    if (now.status !== 'pending') return { outcome: 'not_pending', review: reviewView(now) }
+    return { ...found, review: reviewView(now) }
+  }
   const written = await context.store.approveReview(context.site.key, {
     reviewId: review.id,
     userId: actorOf(context).userId,
     publishes: found.checked.map(({ write }) => write),
     unpublishes: found.unpublishes,
     excluded: [...excluded],
+    basis: found.basis,
   })
   switch (written.outcome) {
     case 'tree_changed': {
-      if (attempts > 1) return approveChangeset(input, context, review, items, attempts - 1)
-      const now = (await context.store.findReview(context.site.key, review.id)) ?? review
-      return { outcome: 'not_pending' as const, review: reviewView(now) }
+      if (attempts > 1) return approveItems(input, context, review, items, attempts - 1)
+      throw productionChanged(`the approval of ${review.id}`)
     }
     case 'definition_changed': {
       if (attempts === 1) throw definitionChanged(`the approval of ${review.id}`)
       const live = await withLiveDefinition(context)
-      return approveChangeset(input, live, review, items, attempts - 1)
+      return approveItems(input, live, review, items, attempts - 1)
     }
     case 'approved': {
       context.notify?.([
@@ -145,14 +104,24 @@ async function approveChangeset(
         ...found.unpublishes.flatMap((write) => (write.event ? [write.event.id] : [])),
       ])
       const [main] = found.checked
-      const view =
-        main === undefined
-          ? null
-          : await context.store.findEntryById(context.site.key, main.write.entryId, 'head')
+      const at = written.review.decidedAt ?? context.clock.now().toISOString()
       return {
         outcome: 'published' as const,
         review: reviewView(written.review),
-        ...(view === null ? {} : { entry: entrySummary(view) }),
+        ...(main === undefined
+          ? {}
+          : {
+              entry: {
+                ...main.summary,
+                status: 'published' as const,
+                version: main.write.expectedVersion + 1,
+                hasUnpublishedChanges: false,
+                publishedAt: main.summary.publishedAt ?? at,
+                scheduledAt: null,
+                updatedAt: at,
+              },
+              verdict: verdictView(main.verdict),
+            }),
       }
     }
     case 'not_pending':
@@ -166,7 +135,17 @@ async function approveChangeset(
         conflict: conflictAt(written.currentVersion, written.headRevision),
         failedEntry: written.entryId,
       }
-    case 'too_large':
+    case 'too_large': {
+      const failed = found.checked.find(({ write }) => write.entryId === written.entryId)
+      if (failed === undefined) throw unexpectedAnswer(context, 'approve_review', written)
+      return {
+        outcome: 'blocked' as const,
+        review: reviewView(review),
+        entry: failed.summary,
+        verdict: refusalVerdict('publish', [violationOf(written, failed.collection)]),
+        failedEntry: written.entryId,
+      }
+    }
     case 'taken':
       throw unexpectedAnswer(context, 'approve_review', written)
   }

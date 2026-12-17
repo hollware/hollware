@@ -893,7 +893,8 @@ describe('the store of a site', () => {
     const { site, store, principal } = context()
 
     const activated = await runDueActivations({
-      site,
+      key: site.key,
+      site: async () => site,
       store,
       clock: { now: () => new Date(NOW.getTime() + 120_000) },
       mayActivate: async (userId) => principal.kind === 'token' && userId === principal.userId,

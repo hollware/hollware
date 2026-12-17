@@ -333,19 +333,6 @@ function copyRedirects(sql: SqlStorage, job: Job, source: string, at: string): v
   )
 }
 
-function namesOf(definition: string): { collections: string[]; locales: string[] } {
-  const parsed: unknown = JSON.parse(definition)
-  const collections: unknown =
-    typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'collections') : null
-  const locales: unknown =
-    typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'locales') : null
-  return {
-    collections:
-      typeof collections === 'object' && collections !== null ? Object.keys(collections) : [],
-    locales: Array.isArray(locales) ? locales.map(String) : [],
-  }
-}
-
 function definitionHeld(sql: SqlStorage, site: string): string | null {
   const [row] = sql
     .exec<{ definition: string | null }>('SELECT definition FROM sites WHERE id = ?1', site)
@@ -376,7 +363,7 @@ function settled(sql: SqlStorage, job: Job, at: string, state: string): void {
     before,
     after,
   )
-  const event = siteEventFor({ site: job.site, at, ...namesOf(after ?? '{}') })
+  const event = siteEventFor({ site: job.site, at, definitions: [JSON.parse(after ?? '{}')] })
   sql.exec(
     `INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at)
       VALUES (?1, ?2, 'site.changed', NULL, ?3, NULL, ?4, ?4)`,

@@ -3,6 +3,7 @@ import { newId } from '@hollware/core'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Principal } from '../../src/auth/types.ts'
+import type { ContentStore } from '../../src/ports.ts'
 import { countRows } from '../db/support.ts'
 import { agent as agentFor, blogPost, warmUpComark } from './support.ts'
 import { createPost, entryColumns, newWorld, publicationsOf, type World } from './world.ts'
@@ -138,6 +139,51 @@ describe('a pending review', () => {
     expect(await publicationsOf(world.db, en.id)).toEqual([])
   })
 
+  it.for([
+    ['edited', 'cancelled'],
+    ['rejected', 'rejected'],
+  ] as const)(
+    'publishes nothing when it is %s while a person approves it',
+    async ([change, status]) => {
+      const world = await newWorld(env.DB, `review-race-${change}`)
+      const { en, writer, answer } = await asked(world)
+      const id = answer.review?.id ?? ''
+      const principal = await editor(world)
+      const meanwhile = {
+        edited: () =>
+          writer.updateDraft({
+            id: en.id,
+            version: 1,
+            markdown: blogPost({
+              title: 'Edited meanwhile',
+              translationGroup: 'edge-caching-guide',
+            }),
+          }),
+        rejected: () =>
+          agentFor(world.context({ principal })).rejectReview({ id, reason: 'Not like this' }),
+      }
+      const context = world.context({ principal })
+      let changed = false
+      const store: ContentStore = {
+        ...context.store,
+        reviewItems: async (...args) => {
+          const items = await context.store.reviewItems(...args)
+          if (!changed) {
+            changed = true
+            await meanwhile[change]()
+          }
+          return items
+        },
+      }
+
+      const approved = await agentFor({ ...context, store }).approveReview({ id })
+
+      expect(approved).toMatchObject({ outcome: 'not_pending', review: { status } })
+      expect(await publicationsOf(world.db, en.id)).toEqual([])
+      expect((await entryColumns(world.db, en.id))?.status).toBe('draft')
+    },
+  )
+
   it('is approved by publishing what it asked for, in the name of the person who approves', async () => {
     const world = await newWorld(env.DB, 'review-approve')
     const { en, answer } = await asked(world)
@@ -151,6 +197,7 @@ describe('a pending review', () => {
     expect(approved).toMatchObject({
       outcome: 'published',
       entry: { id: en.id, status: 'published', version: 2 },
+      verdict: { ok: true, phase: 'publish' },
       review: { status: 'approved', decidedBy: reviewer.kind === 'oauth' ? reviewer.userId : '' },
     })
     const [publication] = await publicationsOf(world.db, en.id)
@@ -161,6 +208,90 @@ describe('a pending review', () => {
       actor_user_id: reviewer.kind === 'oauth' ? reviewer.userId : '',
       created_at: T2,
     })
+  })
+
+  it.for(['published before', 'scheduled'] as const)(
+    'answers the entry as it stands after an approval, when it was %s',
+    async (was) => {
+      const world = await newWorld(env.DB, `review-stands-${was.slice(0, 4)}`)
+      const en = await createPost(world, { slug: 'edge-caching-guide', group: 'guide' })
+      await createPost(world, { slug: 'guia-de-cache', locale: 'es', group: 'guide' })
+      await world.agent.publish({
+        id: en.id,
+        version: 1,
+        ...(was === 'scheduled' ? { publishAt: '2027-01-01T00:00:00.000Z' } : {}),
+      })
+      const writer = agentFor(world.context({ principal: author(world) }))
+      const at = { collection: 'blog', locale: 'en', slug: 'edge-caching-guide' }
+      if (was === 'published before') {
+        await writer.updateDraft({
+          id: en.id,
+          version: 2,
+          markdown: blogPost({ title: 'A second edition', translationGroup: 'guide' }),
+        })
+      }
+      const { version } = (await writer.getEntry(at)).entry ?? { version: 0 }
+      const { review } = await writer.publish({ id: en.id, version })
+      world.time.set(T2)
+
+      const approved = await agentFor(
+        world.context({ principal: await editor(world) }),
+      ).approveReview({ id: review?.id ?? '' })
+
+      expect(approved).toMatchObject({
+        outcome: 'published',
+        entry: {
+          status: 'published',
+          version: was === 'scheduled' ? 3 : 4,
+          publishedAt: was === 'scheduled' ? T2 : '2026-10-13T10:00:00.000Z',
+          updatedAt: T2,
+          scheduledAt: null,
+          hasUnpublishedChanges: false,
+        },
+      })
+      expect((await writer.getEntry(at)).entry).toMatchObject({ ...approved.entry })
+    },
+  )
+
+  it('answers what it published, not the draft written right after', async () => {
+    const world = await newWorld(env.DB, 'review-answer')
+    const { en, writer, answer } = await asked(world)
+    const context = world.context({ principal: await editor(world) })
+    const store: ContentStore = {
+      ...context.store,
+      approveReview: async (...args) => {
+        const written = await context.store.approveReview(...args)
+        await writer.updateDraft({
+          id: en.id,
+          version: (await entryColumns(world.db, en.id))?.version ?? 0,
+          markdown: blogPost({ title: 'Edited after', translationGroup: 'edge-caching-guide' }),
+        })
+        return written
+      },
+    }
+
+    world.time.set(T2)
+    const approved = await agentFor({ ...context, store }).approveReview({
+      id: answer.review?.id ?? '',
+    })
+    const read = await world.agent.getEntry({
+      collection: 'blog',
+      locale: 'en',
+      slug: 'edge-caching-guide',
+      published: true,
+    })
+
+    expect((await entryColumns(world.db, en.id))?.version).toBe(3)
+    expect(approved.entry).toMatchObject({
+      status: 'published',
+      version: 2,
+      hasUnpublishedChanges: false,
+      scheduledAt: null,
+      publishedAt: T2,
+      updatedAt: T2,
+      frontmatter: read.entry?.frontmatter,
+    })
+    expect(approved.entry?.frontmatter['title']).not.toBe('Edited after')
   })
 
   it('is approved when someone who may publish publishes the entry anyway', async () => {

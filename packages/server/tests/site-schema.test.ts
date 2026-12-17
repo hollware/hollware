@@ -216,3 +216,69 @@ it('puts each entry in the group of its last revision and of the one it publishe
     'hollware: archived',
   )
 })
+
+it('says nothing of the size of a group scheduled before version 41, which may have lost an entry', () => {
+  const site = migratedSite(40)
+  site.exec('PRAGMA foreign_keys = OFF')
+  site.exec("INSERT INTO sites (id, created_at, updated_at) VALUES ('s', 'now', 'now')")
+  for (const entry of ['ent_a', 'ent_b', 'ent_c']) {
+    site.exec(
+      `INSERT INTO schedules (id, site_id, entry_id, scheduled_at, version, group_id, acknowledged, actor_kind, actor_user_id, created_at, updated_at) VALUES ('sch_${entry}', 's', '${entry}', 'later', 2, 'sch_ent_a', '[]', 'user', 'usr', 'now', 'now')`,
+    )
+  }
+  site.exec("DELETE FROM schedules WHERE entry_id = 'ent_c'")
+  for (const statement of SITE_MIGRATIONS[2] ?? []) site.exec(statement)
+
+  expect(site.prepare('SELECT group_id, group_size FROM schedules').all()).toEqual([
+    { group_id: 'sch_ent_a', group_size: null },
+    { group_id: 'sch_ent_a', group_size: null },
+  ])
+})
+
+it('lets an entry of an archived version out of its schedule, and changes nothing else of it', () => {
+  const site = migratedSite()
+  site.exec('PRAGMA foreign_keys = OFF')
+  site.exec(
+    "INSERT INTO sites (id, definition, created_at, updated_at) VALUES ('s', '{}', 'now', 'now'), ('s1', '{}', 'now', 'now')",
+  )
+  site.exec(
+    "INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version, head_rev, scheduled_at, created_at, updated_at) VALUES ('ent', 's', 'docs@2', 'en', 'intro', 'intro', 'scheduled', 2, 'rev', 'later', 'now', 'now')",
+  )
+  site.exec(
+    `UPDATE sites SET definition = '{"contentVersions":{"docs":{"versions":{"docs@2":{"maintenance":"archived"},"docs@21":{"maintenance":"archived"}}}}}'`,
+  )
+  const free = new Set(['status', 'scheduled_at', 'version', 'updated_at'])
+  const others = site
+    .prepare('PRAGMA table_info(`entries`)')
+    .all()
+    .map((row) => String(row['name']))
+    .filter((name) => !free.has(name))
+  const refused = others.filter((name) => {
+    site.exec('BEGIN')
+    try {
+      site.exec(
+        `UPDATE entries SET status = 'draft', scheduled_at = NULL, version = 3, \`${name}\` = coalesce(\`${name}\`, '') || '1'`,
+      )
+      return false
+    } catch (error) {
+      return String(error).includes('hollware: archived')
+    } finally {
+      site.exec('ROLLBACK')
+    }
+  })
+  const leaves = () =>
+    site.exec("UPDATE entries SET status = 'draft', collection = 'docs@3', scheduled_at = NULL")
+  expect(leaves).toThrow('hollware: archived')
+  site.exec(
+    "UPDATE entries SET status = 'draft', scheduled_at = NULL, version = 3, updated_at = 'later'",
+  )
+
+  expect(refused).toEqual(others)
+  expect(site.prepare('SELECT status FROM entries').all()).toEqual([{ status: 'draft' }])
+  site.exec(
+    "INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version, head_rev, created_at, updated_at) VALUES ('ent_3', 's', 'docs@3', 'en', 'intro', 'intro', 'draft', 1, 'rev', 'now', 'now')",
+  )
+  expect(() =>
+    site.exec("UPDATE entries SET collection = 'docs@2', slug = 'new' WHERE id = 'ent_3'"),
+  ).toThrow('hollware: archived')
+})

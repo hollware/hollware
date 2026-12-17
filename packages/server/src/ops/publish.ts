@@ -11,6 +11,7 @@ import {
 } from './answers.ts'
 import {
   checkChangeset,
+  countedOn,
   distinctMembers,
   refuseOverlap,
   warningKey,
@@ -71,13 +72,18 @@ async function publishAttempt(
       verdict: refusalVerdict('publish', processed.violations),
     }
   }
+  const counted = countedOn(context.store.lookup(context.site.key))
   const verdict = await judge(
     context,
     collection,
     { locale: entry.locale, slug: entry.slug, entryId: entry.id, slugPath: entry.slugPath },
     processed.value,
     'publish',
-    { changeset: null, saved: { group: revision.translationGroup, staged: false } },
+    {
+      changeset: null,
+      entries: counted.entries,
+      saved: { group: revision.translationGroup, staged: false },
+    },
   )
   if (!verdict.ok) return { outcome: 'blocked', entry: summary, verdict: verdictView(verdict) }
   const acknowledged = new Set(input.acknowledgeWarnings.map(warningKey))
@@ -165,6 +171,8 @@ async function publishAttempt(
       context.clock.now().toISOString(),
     tree: treeOf(context.site, entry.collection, entry.locale),
     basis,
+    place: { slugPath: entry.slugPath, position: entry.position },
+    targets: counted.targets(),
   })
   switch (written.outcome) {
     case 'tree_changed':

@@ -1,12 +1,14 @@
 import { defineCollection, defineComponent, defineConfig } from '@hollware/core'
 import { env } from 'cloudflare:workers'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
 import { backupKey } from '../../src/backup/run.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { seedSite, type SeededSite } from '../support/sites.ts'
-import { routed } from '../support/store.ts'
+import { siteDb } from '../../src/site/content.ts'
+import type { SiteStore } from '../../src/site/object.ts'
+import { routed, siteSql } from '../support/store.ts'
 import { boot, captureLogs, NOW, restoreLogs, SITE_KEY } from './support.ts'
 
 afterEach(() => {
@@ -167,11 +169,8 @@ describe('the cron trigger, site by site', () => {
     })
     const db = worker.env.DB
     await worker.ready()
-    const broken = await scheduleDraft(routed(db, failing.site), failing)
-    await routed(db, failing.site)
-      .prepare("UPDATE entries SET collection = 'retired' WHERE id = ?1")
-      .bind(broken)
-      .run()
+    await scheduleDraft(routed(db, failing.site), failing)
+    await siteSql(failing.site).prepare('DROP TABLE unpublishes').run()
     const due = await scheduleDraft(routed(db, next.site), next)
     const logs = captureLogs()
 
@@ -431,6 +430,304 @@ describe('the consumer of the events Queue', () => {
     expect(lines.results).toEqual([
       { action: 'event.abandon', outcome: 'failed', actor_kind: 'system', target_type: 'event' },
     ])
+  })
+
+  it.for([
+    ['hollware-events', 'delivers', { sent: 1, abandoned: null, verdicts: ['ack'] }],
+    ['hollware-events-dlq', 'gives up on', { sent: 0, abandoned: NOW, verdicts: ['ack'] }],
+  ] as const)(
+    'from %s, %s the event of a site made since the Worker last read its sites',
+    async ([queue, , expected]) => {
+      const worker = boot()
+      Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+      await worker.ready()
+      await worker.worker.queue({ queue, messages: [] }, worker.env, worker.ctx)
+      const made = `queue-made-${crypto.randomUUID().slice(0, 8)}`
+      await seedSite(env.DB, made)
+      await env.DB.prepare(
+        "UPDATE sites SET version = 1, definition = (SELECT json_set(definition, '$.events', json(?3)) FROM sites WHERE id = ?2) WHERE id = ?1",
+      )
+        .bind(
+          made,
+          SITE_KEY,
+          JSON.stringify({
+            webhooks: [{ name: 'hook', url: 'https://hooks.example.com/in', secret: 'HOOK' }],
+          }),
+        )
+        .run()
+      const id = `evt_${crypto.randomUUID().replaceAll('-', '').slice(0, 26).toUpperCase()}`
+      await routed(env.DB, made)
+        .prepare(
+          "INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at) VALUES (?1, ?2, 'site.changed', NULL, ?4, ?3, ?3, ?3)",
+        )
+        .bind(id, made, NOW, JSON.stringify({ id, kind: 'site.changed', site: made, at: NOW }))
+        .run()
+      const sent: string[] = []
+      const verdicts: string[] = []
+      vi.stubGlobal('fetch', async (request: Request) => {
+        sent.push(request.url)
+        return new Response(null, { status: 200 })
+      })
+
+      await worker.worker.queue(
+        {
+          queue,
+          messages: [
+            {
+              body: { site: made, id },
+              ack: () => verdicts.push('ack'),
+              retry: () => verdicts.push('retry'),
+            },
+          ],
+        },
+        worker.env,
+        worker.ctx,
+      )
+
+      vi.unstubAllGlobals()
+      const row = await routed(env.DB, made)
+        .prepare('SELECT abandoned_at FROM outbox WHERE id = ?1')
+        .bind(id)
+        .first<{ abandoned_at: string | null }>()
+      expect({ sent: sent.length, abandoned: row?.abandoned_at, verdicts }).toEqual(expected)
+    },
+  )
+
+  it.for([
+    ['once D1 has it', true, { sent: 1, verdicts: ['ack'], again: 0 }],
+    [
+      'later, as another message, while D1 does not',
+      false,
+      { sent: 0, verdicts: ['ack'], again: 1 },
+    ],
+    [
+      'later, as another message, while the site does not answer',
+      'away',
+      { sent: 0, verdicts: ['ack'], again: 1 },
+    ],
+    [
+      'later, as another message, while D1 has the site in the trash it left',
+      'trashed',
+      { sent: 0, verdicts: ['ack'], again: 1 },
+    ],
+    [
+      'later, as another message, while D1 does not answer',
+      'unread',
+      { sent: 0, verdicts: ['ack'], again: 1 },
+    ],
+    [
+      'later, by a retry, when the Queue takes no message',
+      'full',
+      { sent: 0, verdicts: ['retry'], again: 0 },
+    ],
+  ] as const)(
+    'delivers by the definition the event came with, %s',
+    async ([, mirrored, expected]) => {
+      const worker = boot()
+      Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+      await worker.ready()
+      const made = `queue-warm-${crypto.randomUUID().slice(0, 8)}`
+      await seedSite(env.DB, made)
+      const define = (db: Pick<D1Database, 'prepare'>, version: number, webhooks: object[]) =>
+        db
+          .prepare(
+            "UPDATE sites SET version = ?2, definition = json_set(?3, '$.events', json(?4)) WHERE id = ?1",
+          )
+          .bind(made, version, definition, JSON.stringify({ webhooks }))
+          .run()
+      const definition = await env.DB.prepare('SELECT definition FROM sites WHERE id = ?1')
+        .bind(SITE_KEY)
+        .first<string>('definition')
+      await define(env.DB, 1, [])
+      const id = `evt_${crypto.randomUUID().replaceAll('-', '').slice(0, 26).toUpperCase()}`
+      const verdicts: string[] = []
+      const message = {
+        body: { site: made, id },
+        ack: () => verdicts.push('ack'),
+        retry: () => verdicts.push('retry'),
+      }
+      const queue = 'hollware-events'
+      await worker.worker.queue({ queue, messages: [message] }, worker.env, worker.ctx)
+      verdicts.length = 0
+      const hook = [{ name: 'hook', url: 'https://hooks.example.com/in', secret: 'HOOK' }]
+      const content = routed(env.DB, made)
+      await siteDb(env, made).prepare('UPDATE sites SET version = 2 WHERE id = ?1').bind(made).run()
+      if (mirrored === true) await define(env.DB, 2, hook)
+      if (mirrored === 'trashed') {
+        await env.DB.prepare('UPDATE sites SET deleted_at = ?2 WHERE id = ?1').bind(made, NOW).run()
+      }
+      await content
+        .prepare(
+          "INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at) VALUES (?1, ?2, 'site.changed', NULL, ?4, ?3, ?3, ?3)",
+        )
+        .bind(id, made, NOW, JSON.stringify({ id, kind: 'site.changed', site: made, at: NOW }))
+        .run()
+      const again: object[] = []
+      let sent = 0
+      vi.stubGlobal('fetch', async () => {
+        sent += 1
+        return new Response(null, { status: 200 })
+      })
+
+      const SITES = new Proxy(env.SITES, {
+        get: (target, name) => {
+          const value: unknown = Reflect.get(target, name)
+          if (name === 'get' && mirrored === 'away') {
+            return (id: DurableObjectId) => ({
+              run: async (...args: Parameters<SiteStore['run']>) => {
+                const asked = args[1][0]?.query.startsWith('SELECT version')
+                if (asked && id.equals(env.SITES.idFromName(made))) throw new Error('away')
+                return target.get(id).run(...args)
+              },
+            })
+          }
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+      const DB = new Proxy(env.DB, {
+        get: (db, name) => {
+          if (name === 'prepare' && mirrored === 'unread') {
+            return () => {
+              throw new Error('D1 is away')
+            }
+          }
+          const value: unknown = Reflect.get(db, name)
+          return typeof value === 'function' ? value.bind(db) : value
+        },
+      })
+      const healthy: string[] = []
+      const other = {
+        body: { site: SITE_KEY, id: 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW' },
+        ack: () => healthy.push('ack'),
+        retry: () => healthy.push('retry'),
+      }
+      await worker.worker.queue(
+        { queue, messages: [message, other] },
+        {
+          ...worker.env,
+          DB,
+          SITES,
+          EVENTS: {
+            sendBatch: async (messages: Iterable<object>) => {
+              if (mirrored === 'full') throw new Error('full')
+              again.push(...messages)
+            },
+          },
+        },
+        worker.ctx,
+      )
+      vi.unstubAllGlobals()
+
+      expect({ sent, verdicts, again: again.length }).toEqual(expected)
+      expect(healthy).toEqual(['ack'])
+      expect(again).toEqual(again.map(() => ({ body: { site: made, id }, delaySeconds: 60 })))
+    },
+  )
+
+  it.for([
+    ['a Worker that has read no site', 'cold', 'hollware-events', ['ack'], 1],
+    ['a Worker that read them a while ago', 'warm', 'hollware-events', ['ack'], 1],
+    ['the dead-letter queue', 'cold', 'hollware-events-dlq', [], 0],
+  ] as const)(
+    'keeps the events of a site it cannot read while D1 is away, for %s',
+    async ([, start, queue, verdicts, later]) => {
+      const worker = boot()
+      const made = `queue-away-${crypto.randomUUID().slice(0, 8)}`
+      const taken: string[] = []
+      const again: object[] = []
+      if (start === 'warm') {
+        await worker.ready()
+        await worker.worker.queue({ queue, messages: [] }, worker.env, worker.ctx)
+        worker.clock.set('2099-01-01T00:00:00.000Z')
+      }
+      const DB = new Proxy(env.DB, {
+        get: (db, name) => {
+          if (name === 'prepare') {
+            return () => {
+              throw new Error('D1 is away')
+            }
+          }
+          const value: unknown = Reflect.get(db, name)
+          return typeof value === 'function' ? value.bind(db) : value
+        },
+      })
+      const body = { site: made, id: 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW' }
+      const message = { body, ack: () => taken.push('ack'), retry: () => taken.push('retry') }
+      const EVENTS = {
+        sendBatch: async (messages: Iterable<object>) => {
+          again.push(...messages)
+        },
+      }
+
+      const ran = await Promise.resolve(
+        worker.worker.queue(
+          { queue, messages: [message] },
+          { ...worker.env, DB, EVENTS },
+          worker.ctx,
+        ),
+      ).then(
+        () => 'done',
+        () => 'failed',
+      )
+
+      expect([ran, taken, again.length]).toEqual([later === 1 ? 'done' : 'failed', verdicts, later])
+    },
+  )
+
+  it('keeps for later the event of a site restored while the Worker reads its sites', async () => {
+    const worker = boot()
+    await worker.ready()
+    const made = `queue-back-${crypto.randomUUID().slice(0, 8)}`
+    await seedSite(env.DB, made)
+    await env.DB.prepare(
+      'UPDATE sites SET version = 1, deleted_at = ?2, definition = (SELECT definition FROM sites WHERE id = ?3) WHERE id = ?1',
+    )
+      .bind(made, NOW, SITE_KEY)
+      .run()
+    const DB = new Proxy(env.DB, {
+      get: (db, name) => {
+        const value: unknown = Reflect.get(db, name)
+        if (name !== 'prepare') return typeof value === 'function' ? value.bind(db) : value
+        return (sql: string) => {
+          if (!sql.endsWith('AS served FROM sites WHERE id = ?1')) return db.prepare(sql)
+          return {
+            bind: (...values: unknown[]) => ({
+              first: async () => {
+                await db
+                  .prepare('UPDATE sites SET deleted_at = NULL WHERE id = ?1')
+                  .bind(made)
+                  .run()
+                return db
+                  .prepare(sql)
+                  .bind(...values)
+                  .first()
+              },
+            }),
+          }
+        }
+      },
+    })
+    const again: object[] = []
+    const body = { site: made, id: 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW' }
+
+    await worker.worker.queue(
+      {
+        queue: 'hollware-events',
+        messages: [{ body, ack: () => undefined, retry: () => undefined }],
+      },
+      {
+        ...worker.env,
+        DB,
+        EVENTS: {
+          sendBatch: async (messages: Iterable<object>) => {
+            again.push(...messages)
+          },
+        },
+      },
+      worker.ctx,
+    )
+
+    expect(again).toEqual([{ body, delaySeconds: 60 }])
   })
 
   it('acks a message of a site the deployment does not serve, and throws nothing', async () => {

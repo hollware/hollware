@@ -241,6 +241,7 @@ export const schedules = sqliteTable(
     scheduledAt: text('scheduled_at').notNull(),
     version: integer('version').notNull(),
     groupId: text('group_id'),
+    groupSize: integer('group_size'),
     acknowledged: text('acknowledged').notNull(),
     actorKind: text('actor_kind').notNull(),
     actorUserId: text('actor_user_id').notNull(),

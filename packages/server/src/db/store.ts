@@ -91,12 +91,16 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await editorial()).schedules.groupSchedules(database, site, group),
     dueSchedules: async (site, now) =>
       (await editorial()).schedules.dueSchedules(database, site, now),
-    cancelSchedule: async (site, entryId) =>
-      (await editorial()).schedules.cancelSchedule(database, clock, site, entryId),
+    putBack: async (site, work) =>
+      (await editorial()).schedules.putBack(database, clock, site, work),
+    cancelSchedules: async (site, ids, judgedBy) =>
+      (await editorial()).schedules.cancelSchedules(database, clock, site, ids, judgedBy),
     scheduleUnpublish: async (site, write) =>
       (await editorial()).schedules.scheduleUnpublish(database, clock, site, write),
     cancelUnpublish: async (site, entryId) =>
       (await editorial()).schedules.cancelUnpublish(database, site, entryId),
+    dropDueUnpublish: async (site, id, judgedBy) =>
+      (await editorial()).schedules.dropDueUnpublish(database, site, id, judgedBy),
     unpublishOf: async (site, entryId) =>
       (await editorial()).schedules.unpublishOf(database, site, entryId),
     dueUnpublishes: async (site, now) =>
@@ -142,8 +146,15 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await editorial()).activationJobs.scheduledActivation(database, site, changeset),
     dueActivations: async (site, now) =>
       (await editorial()).activationJobs.dueActivations(database, site, now),
-    failActivation: async (site, id, failure) =>
-      (await editorial()).activationJobs.failActivation(database, clock, site, id, failure),
+    failActivation: async (site, id, failure, judgedBy) =>
+      (await editorial()).activationJobs.failActivation(
+        database,
+        clock,
+        site,
+        id,
+        failure,
+        judgedBy,
+      ),
     findChangesetReview: async (site, id) =>
       (await editorial()).changesetReviews.findChangesetReview(database, site, id),
     pendingChangesetReview: async (site, changeset) =>

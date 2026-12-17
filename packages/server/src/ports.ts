@@ -825,17 +825,25 @@ export interface StoredReviewComment {
 
 /** A scheduled publication, as the cron trigger reads it. */
 export interface StoredSchedule {
+  readonly id: string
   readonly entryId: string
   readonly scheduledAt: string
   /** The version the entry had once scheduled; another one means it changed since. */
   readonly version: number
   /** The schedules of a group published together share it; `null` for an entry alone. */
   readonly group: string | null
+  /** How many entries the group was scheduled with: with fewer left, none of it is published. */
+  readonly groupSize: number | null
   readonly acknowledged: readonly AcknowledgedWarning[]
   readonly actor: Actor
   /** When the actor scheduled it. */
   readonly askedAt: string
 }
+
+/** Work of the cron trigger that failed and is to be tried again; a group goes as one. */
+export type DueWorkId =
+  | { readonly kind: 'schedule'; readonly id: string; readonly group: string | null }
+  | { readonly kind: 'unpublish' | 'activation'; readonly id: string }
 
 /** An old slug of an entry that moved, and the slug it has now. */
 export interface StoredRedirect {
@@ -860,6 +868,7 @@ export interface StoredRedirect {
 
 /** An unpublication at a time, as the cron reads it. */
 export interface StoredUnpublish {
+  readonly id: string
   readonly entryId: string
   readonly unpublishAt: string
   readonly actor: Actor
@@ -1324,6 +1333,8 @@ export interface Backups {
 /** The definition a write was judged against, by the version of the site's store that holds it. */
 export interface DefinitionBasis {
   readonly version: number
+  /** What the site published, by its `activationSeq`, for a write judged against its other entries. */
+  readonly seq?: number
 }
 
 /** One entry of a publication: what `publish` and `publishGroup` write for it. */
@@ -1340,6 +1351,10 @@ export interface PublishWrite {
   readonly tree?: TreeScope | null
   /** The definition its verdict read: the publication is refused once the site holds another. */
   readonly basis?: DefinitionBasis
+  /** Where the entry stood when it was checked: elsewhere by now, it is checked again. */
+  readonly place?: Pick<StoredEntry, 'slugPath' | 'position'>
+  /** The published entries its verdict counted on: gone or elsewhere by now, it is checked again. */
+  readonly targets?: readonly Pick<StoredEntry, 'id' | 'slugPath'>[]
 }
 
 /** An event for the outbox: its id and what subscribers get, as JSON. */
@@ -1682,10 +1697,20 @@ export interface ContentStore {
   >
   /** The schedules of a group, the first scheduled first. */
   groupSchedules(site: string, group: string): Promise<readonly StoredSchedule[]>
-  /** The schedules whose time has come, at most 50, oldest first. */
+  /** The schedules whose time has come, at most 50, oldest first: one put back counts from then. */
   dueSchedules(site: string, now: string): Promise<readonly StoredSchedule[]>
-  /** Takes a scheduled entry back to a draft and drops its schedule. */
-  cancelSchedule(site: string, entryId: string): Promise<void>
+  /** Puts work that failed behind what is due now, so that what fails leaves the others their turn. */
+  putBack(site: string, work: DueWorkId): Promise<void>
+  /**
+   * Drops these schedules and takes their entries back to drafts. Answers the ones it dropped: one
+   * replaced or cancelled since is not among them, and its entry stays as it is. `null`, with
+   * nothing written, once the site left the definition of `judgedBy` or is in the trash.
+   */
+  cancelSchedules(
+    site: string,
+    ids: readonly string[],
+    judgedBy: number | undefined,
+  ): Promise<readonly string[] | null>
   /**
    * Gives an entry another slug, parent or position while it is at `expectedVersion`, in one
    * batch: the paths of its descendants follow `subtree`, its siblings take `positions`, its old
@@ -1787,8 +1812,16 @@ export interface ContentStore {
   scheduledActivation(site: string, changeset: string): Promise<ScheduledActivation | null>
   /** The scheduled activations due at `now`, oldest first. */
   dueActivations(site: string, now: string): Promise<readonly DueActivation[]>
-  /** Marks a scheduled activation failed with why; `false` once it is no longer scheduled. */
-  failActivation(site: string, id: string, failure: string): Promise<boolean>
+  /**
+   * Marks a scheduled activation failed with why; `false` once it is no longer scheduled, and
+   * `null` as `cancelSchedules`.
+   */
+  failActivation(
+    site: string,
+    id: string,
+    failure: string,
+    judgedBy: number | undefined,
+  ): Promise<boolean | null>
   /** Abandons a ChangeSet that is open; `null` when there is no open one with that id. */
   abandonChangeset(site: string, id: string): Promise<StoredChangeset | null>
   /** A review of a ChangeSet by its id, or `null`. */
@@ -1985,6 +2018,11 @@ export interface ContentStore {
   ): Promise<'scheduled' | 'not_published' | 'not_found'>
   /** Drops the unpublication of an entry; `false` when it had none. */
   cancelUnpublish(site: string, entryId: string): Promise<boolean>
+  /**
+   * Drops one unpublication by its id; `false` when it was replaced or cancelled since, and `null`
+   * as `cancelSchedules`.
+   */
+  dropDueUnpublish(site: string, id: string, judgedBy: number | undefined): Promise<boolean | null>
   /** When an entry is to be unpublished, or `null`. */
   unpublishOf(site: string, entryId: string): Promise<string | null>
   /** The unpublications whose time has come, oldest first. */
@@ -2029,6 +2067,7 @@ export interface ContentStore {
       readonly publishes: readonly PublishWrite[]
       readonly unpublishes: readonly UnpublishWrite[]
       readonly excluded: readonly string[]
+      readonly basis?: DefinitionBasis
     },
   ): Promise<
     | { readonly outcome: 'approved' | 'not_pending'; readonly review: StoredReview }
@@ -2093,7 +2132,10 @@ export interface ContentStore {
   >
   /**
    * Takes the entry off the public site and appends the unpublish; not while a child of it is
-   * published (`has_children`), and then nothing is written.
+   * published (`has_children`), and then nothing is written. With `due`, the unpublication it
+   * runs for, nothing is written either once that one was replaced or cancelled: `superseded`;
+   * nor with a `basis` the site left, for another definition (`definition_changed`) or as it
+   * published something else (`production_changed`).
    */
   unpublish(
     site: string,
@@ -2103,9 +2145,13 @@ export interface ContentStore {
       readonly actor: Actor
       readonly event?: OutboxEvent | null
       readonly tree?: TreeScope | null
+      readonly due?: string
+      readonly basis?: DefinitionBasis
     },
   ): Promise<
-    { readonly outcome: 'unpublished' | 'has_children'; readonly view: EntryView } | WriteRefusal
+    | { readonly outcome: 'unpublished' | 'has_children'; readonly view: EntryView }
+    | { readonly outcome: 'superseded' | 'definition_changed' | 'production_changed' }
+    | WriteRefusal
   >
 }
 

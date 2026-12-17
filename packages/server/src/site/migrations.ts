@@ -275,4 +275,11 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     ARCHIVED_UPDATE_REFUSED,
     'CREATE INDEX `schedules_group` ON `schedules` (`site_id`,`group_id`)',
   ],
+  [
+    'ALTER TABLE `schedules` ADD `group_size` integer',
+    'DROP TRIGGER `entries_published_translation`',
+    'CREATE TRIGGER `entries_published_translation`\nAFTER UPDATE OF `published_rev` ON `entries`\nWHEN NEW.`published_rev` IS NOT OLD.`published_rev`\nBEGIN\n\tUPDATE `entries` SET `published_translation_group` = (SELECT `translation_group` FROM `revisions` WHERE `id` = NEW.`published_rev` AND `site_id` = NEW.`site_id`) WHERE `id` = NEW.`id` AND `site_id` = NEW.`site_id`;\nEND',
+    'DROP TRIGGER `entries_archived_update`',
+    "CREATE TRIGGER `entries_archived_update`\nBEFORE UPDATE ON `entries`\nWHEN NOT (OLD.`status` = 'scheduled' AND NEW.`status` = 'draft' AND NEW.`id` IS OLD.`id` AND NEW.`site_id` IS OLD.`site_id` AND NEW.`collection` IS OLD.`collection` AND NEW.`locale` IS OLD.`locale` AND NEW.`slug` IS OLD.`slug` AND NEW.`parent_id` IS OLD.`parent_id` AND NEW.`position` IS OLD.`position` AND NEW.`slug_path` IS OLD.`slug_path` AND NEW.`translation_group` IS OLD.`translation_group` AND NEW.`head_rev` IS OLD.`head_rev` AND NEW.`published_rev` IS OLD.`published_rev` AND NEW.`published_at` IS OLD.`published_at` AND NEW.`published_sort_key` IS OLD.`published_sort_key` AND NEW.`published_translation_group` IS OLD.`published_translation_group` AND NEW.`deleted_at` IS OLD.`deleted_at` AND NEW.`changeset_id` IS OLD.`changeset_id` AND NEW.`created_at` IS OLD.`created_at` AND NEW.`page_key` IS OLD.`page_key`) AND 'archived' IN (coalesce(json_extract((SELECT `definition` FROM `sites` WHERE `id` = OLD.`site_id`), '$.contentVersions.\"' || CASE WHEN instr(OLD.`collection`, '@') > 0 THEN substr(OLD.`collection`, 1, instr(OLD.`collection`, '@') - 1) ELSE OLD.`collection` END || '\".versions.\"' || OLD.`collection` || '\".maintenance'), ''), coalesce(json_extract((SELECT `definition` FROM `sites` WHERE `id` = NEW.`site_id`), '$.contentVersions.\"' || CASE WHEN instr(NEW.`collection`, '@') > 0 THEN substr(NEW.`collection`, 1, instr(NEW.`collection`, '@') - 1) ELSE NEW.`collection` END || '\".versions.\"' || NEW.`collection` || '\".maintenance'), ''))\nBEGIN\n\tSELECT RAISE(ABORT, 'hollware: archived');\nEND",
+  ],
 ]

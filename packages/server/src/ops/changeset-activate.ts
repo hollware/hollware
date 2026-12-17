@@ -20,6 +20,7 @@ import { eventFor } from './event.ts'
 import { plannedPaths } from './move-plan.ts'
 import { brokenMenuLinks } from './menus.ts'
 import { brokenBlocksOf, brokenLayoutsOf, inGeneration } from './changeset-review.ts'
+import { definitionChanged, productionChanged, unlessMoved } from './layout-basis.ts'
 import type { LayoutWarnings } from './layout-breaks.ts'
 import { preparingHeld } from './preparing.ts'
 import { definitionWrite, mirrored, withDeletions } from './promotion.ts'
@@ -396,9 +397,9 @@ async function candidateOrRefusal(
   }
 }
 
-function conflictOnly(error: unknown) {
+function refusedAsIs(error: unknown) {
   if (error instanceof HollwareError && error.code === 'conflict') {
-    return { outcome: 'conflict' as const }
+    return { outcome: 'refused' as const }
   }
   throw error
 }
@@ -411,8 +412,10 @@ export async function runScheduledActivation(
   readonly failure: string | null
   readonly ran: boolean
   readonly warnings?: LayoutWarnings
+  readonly unmirrored?: string
 }> {
   const site = context.site.key
+  const judgedBy = context.definitionVersion
   const candidate = await candidateOrRefusal(context, job.changeset)
   let failure: string
   if ('refused' in candidate) {
@@ -425,21 +428,34 @@ export async function runScheduledActivation(
     )
     if ('answer' in prepared) {
       failure = prepared.answer.reason ?? prepared.answer.outcome
+    } else if (prepared.write.review !== job.intention.review) {
+      failure = 'production_moved'
     } else {
+      if (judgedBy !== undefined && prepared.write.basis?.version !== judgedBy) {
+        throw definitionChanged('what was scheduled')
+      }
       const written = await context.store
         .activateChangeset(site, { ...prepared.write, job: job.id })
-        .catch(conflictOnly)
+        .catch(refusedAsIs)
       if (written.outcome === 'activated') {
-        await settle(context, prepared)
+        const unmirrored = await settle(context, prepared).then(
+          () => null,
+          (error: unknown) => String(error),
+        )
         return {
           release: written.release.id,
           failure: null,
           ran: true,
           warnings: prepared.warnings,
+          ...(unmirrored === null ? {} : { unmirrored }),
         }
       }
-      failure = written.outcome
+      if (written.outcome === 'conflict') {
+        throw productionChanged(`the activation of ${job.changeset}`)
+      }
+      failure = written.outcome === 'refused' ? 'conflict' : written.outcome
     }
   }
-  return { release: null, failure, ran: await context.store.failActivation(site, job.id, failure) }
+  const ran = unlessMoved(await context.store.failActivation(site, job.id, failure, judgedBy))
+  return { release: null, failure, ran }
 }

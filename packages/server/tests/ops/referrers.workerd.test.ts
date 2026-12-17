@@ -120,7 +120,8 @@ describe('a published entry another published entry links to or names', () => {
     expect(scheduled.outcome).toBe('scheduled')
     world.time.set('2027-01-01T00:00:00.000Z')
     await runDueUnpublishes({
-      site: world.tenant.site,
+      key: world.tenant.site.key,
+      site: async () => world.tenant.site,
       store: world.plain,
       handlers,
       clock: world.time.clock,
@@ -128,6 +129,24 @@ describe('a published entry another published entry links to or names', () => {
       scopesOf: () => Promise.resolve(ALL_SCOPES),
     })
     expect((await live('help', 'pagos'))?.status).toBe('draft')
+  })
+
+  it('leaves the site at once for a time that passed, with the warnings of what links to it', async () => {
+    const { world, pagos, indice, live } = await linked('referrers-past')
+    await world.writer.updateDraft({
+      id: indice.id,
+      version: (await live('help', 'indice'))?.version ?? 0,
+      markdown: '---\ntitle: Índice\n---\n\nSin enlaces.\n',
+    })
+    await world.publishAll('indice')
+
+    const asked = await world.writer.unpublish({ id: pagos.id })
+    const answer = await world.writer.scheduleUnpublish({
+      id: pagos.id,
+      unpublishAt: '2000-01-01T00:00:00.000Z',
+    })
+
+    expect([asked.outcome, answer.outcome]).toEqual(['needs_acknowledgement', 'unpublished'])
   })
 
   it('keeps its slug while a reference by slug of error severity names it, as a redirect does not serve a reference', async () => {

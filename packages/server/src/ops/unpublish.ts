@@ -7,10 +7,26 @@ import { lookupFor, warningKey } from './changeset.ts'
 import { liveIn } from './changesets.ts'
 import { menusLinking } from './menu-read.ts'
 import { notOpen } from './changeset-open.ts'
+import {
+  definitionChanged,
+  productionBasis,
+  productionChanged,
+  withLiveDefinition,
+} from './layout-basis.ts'
 import { brokenReferrers, type Retiring } from './referrers.ts'
 import { unexpectedAnswer } from './errors.ts'
 import { childrenView, TREE_ATTEMPTS, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
+
+export class Superseded extends HollwareError {
+  constructor(entry: string) {
+    super(
+      'conflict',
+      `The unpublication of the entry ${entry} was replaced or cancelled while it ran, so nothing was written.`,
+      'Read the entry with get_entry for what is scheduled now.',
+    )
+  }
+}
 
 function referrersOf(context: OperationContext, entry: Omit<Retiring, 'unpublished'>) {
   return brokenReferrers(
@@ -27,17 +43,18 @@ export async function blockingReferrers(
   return (await referrersOf(context, entry)).filter(({ verdict }) => !verdict.ok)
 }
 
-export const unpublish: OperationHandler<'unpublish'> = async (input, context) =>
-  input.changeset === undefined
-    ? unpublishAttempt(input, context, TREE_ATTEMPTS)
-    : unpublishIn(input.id, input.changeset, context)
+export const unpublish: OperationHandler<'unpublish'> = async (input, context) => {
+  if (input.changeset !== undefined) return unpublishIn(input.id, input.changeset, context)
+  return unpublishNow(input, context, TREE_ATTEMPTS)
+}
 
-async function unpublishAttempt(
-  input: Parameters<OperationHandler<'unpublish'>>[0],
+async function unpublishNow(
+  input: Parameters<typeof unpublish>[0],
   context: OperationContext,
   attempts: number,
 ): ReturnType<OperationHandler<'unpublish'>> {
   const actor = actorOf(context)
+  const basis = await productionBasis(context)
   const found = await context.store.findEntryById(context.site.key, input.id, 'head')
   if (found === null) return { outcome: 'not_found' }
   const { entry } = found
@@ -50,6 +67,7 @@ async function unpublishAttempt(
       return { outcome: 'blocked', entry: entrySummary(found), referrers }
     }
     if (
+      context.warningsAccepted !== true &&
       referrers.some(({ verdict }) =>
         verdict.warnings.some((warning) => !acknowledged.has(warningKey(warning))),
       )
@@ -71,6 +89,8 @@ async function unpublishAttempt(
     actor,
     event,
     tree: treeOf(context.site, entry.collection, entry.locale),
+    basis,
+    ...(context.due === undefined ? {} : { due: context.due }),
   })
   switch (written.outcome) {
     case 'unpublished':
@@ -84,13 +104,15 @@ async function unpublishAttempt(
       }
     case 'not_found':
       return { outcome: 'not_found' }
+    case 'definition_changed':
+      if (attempts === 1) throw definitionChanged(`the unpublication of ${input.id}`)
+      return unpublishNow(input, await withLiveDefinition(context), attempts - 1)
     case 'conflict':
-      if (attempts > 1) return unpublishAttempt(input, context, attempts - 1)
-      throw new HollwareError(
-        'conflict',
-        `The entry ${entry.id} kept changing while it was being unpublished, so it was left as it is.`,
-        'Try again in a moment.',
-      )
+    case 'production_changed':
+      if (attempts === 1) throw productionChanged(`the unpublication of ${input.id}`)
+      return unpublishNow(input, context, attempts - 1)
+    case 'superseded':
+      throw new Superseded(input.id)
     case 'taken':
     case 'too_large':
       throw unexpectedAnswer(context, 'unpublish', written)

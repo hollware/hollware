@@ -75,15 +75,18 @@ async function scheduled(label: string, wrap?: (store: ContentStore) => ContentS
       })
     },
   })
-  const cron = (site = world.tenant.site) =>
-    runDueActivations({
-      site,
+  const cron = (site = world.tenant.site, held: readonly boolean[] = []) => {
+    const left = [...held]
+    return runDueActivations({
+      key: site.key,
+      site: async () => ((left.shift() ?? true) ? site : null),
       store: world.context().store,
       clock: world.time.clock,
       mayActivate: (userId, askedAt) => mayActivate(env.DB, world.tenant.key, userId, askedAt),
       log: () => undefined,
       audit,
     })
+  }
   const live = async () =>
     (await agent(world.reader).getEntry({ collection: 'help', locale: 'es', slug: 'pagos' })).entry
       ?.markdown ?? ''
@@ -177,6 +180,66 @@ describe('a scheduled activation of a ChangeSet', () => {
     ])
   })
 
+  it('goes behind what is due after it when the store fails, and is put live on a later run', async () => {
+    let away = true
+    const { world, id, site, generation, cron } = await scheduled('schedule-behind', (store) => ({
+      ...store,
+      activateChangeset: async (key, write) => {
+        if (away) throw new Error('the store of the site is away')
+        return store.activateChangeset(key, write)
+      },
+    }))
+    await world.approver.activateChangeset({ id, generation, publishAt: AT })
+    world.time.set(AFTER)
+    const failed = await cron()
+    const other = (await world.writer.createChangeset({ title: 'Other' })).changeset.id
+    await world.plain.scheduleActivation(site, {
+      id: 'ajb_01M9PRVZEPNMS2XMNAQMBC5N60',
+      runAt: '2026-10-13T11:00:30.000Z',
+      changeset: other,
+      actor: { kind: 'user', userId: world.tenant.userId, tokenId: null, meta: null },
+      intention: { generation: 1, hash: 'h', review: 'r', baseSeq: 0 },
+    })
+    const due = await world.plain.dueActivations(site, LATER)
+    away = false
+    await world.plain.cancelActivation(site, other, 1)
+
+    expect(due.map((one) => one.changeset)).toEqual([other, id])
+    expect([failed, await cron()]).toEqual([0, 1])
+  })
+
+  it('is put live on a later run when a draft it replaces is written while it runs', async () => {
+    let meanwhile: (() => Promise<unknown>) | null = null
+    const { world, id, site, generation, cron } = await scheduled(
+      'schedule-redrafted',
+      (store) => ({
+        ...store,
+        activateChangeset: async (key, write) => {
+          const first = meanwhile
+          meanwhile = null
+          await first?.()
+          return store.activateChangeset(key, write)
+        },
+      }),
+    )
+    await world.approver.activateChangeset({ id, generation, publishAt: AT })
+    const draft = await world.current('pagos')
+    meanwhile = () =>
+      world.writer.updateDraft({
+        id: draft.id,
+        version: draft.version,
+        markdown: page('pagos', 'Con efectivo.'),
+      })
+    world.time.set(AFTER)
+
+    const first = await cron()
+    const waiting = (await jobsOf(site)).map(({ state }) => state)
+    const second = await cron()
+
+    expect([first, waiting, second]).toEqual([0, ['scheduled'], 1])
+    expect(await releasesOf(site)).toBe('genesis,changeset')
+  })
+
   it('activates once when two crons run together', async () => {
     const { world, id, site, generation, cron, audited } = await scheduled('schedule-both')
     await world.approver.activateChangeset({ id, generation, publishAt: AT })
@@ -189,6 +252,36 @@ describe('a scheduled activation of a ChangeSet', () => {
     expect(await jobsOf(site)).toEqual([{ state: 'done', run_at: AT, failure: null, done: 1 }])
     expect(await releasesOf(site)).toBe('genesis,changeset')
   })
+
+  it.for([[false], [true, false]])(
+    'waits for a later run when the site is in the trash at its time, held %j',
+    async (held) => {
+      const { world, id, site, generation, cron } = await scheduled(`trashed-${held.length}`)
+      await world.approver.activateChangeset({ id, generation, publishAt: LATER })
+      await routed(env.DB, site)
+        .prepare('UPDATE sites SET deleted_at = ?2 WHERE id = ?1')
+        .bind(site, AT)
+        .run()
+      world.time.set(LATER)
+
+      const first = await cron(undefined, held)
+      const jobs = await jobsOf(site)
+      const now = await world.approver.activateChangeset({ id, generation })
+      const releases = await releasesOf(site)
+      await routed(env.DB, site)
+        .prepare('UPDATE sites SET deleted_at = NULL WHERE id = ?1')
+        .bind(site)
+        .run()
+
+      expect([first, jobs[0]?.state, now.outcome, releases]).toEqual([
+        0,
+        'scheduled',
+        'conflict',
+        '',
+      ])
+      expect([await cron(), await releasesOf(site)]).toEqual([1, 'genesis,changeset'])
+    },
+  )
 
   it('is blocked at its time by a contract that fails then, as an activation now is', async () => {
     const { world, id, site, generation, cron, audited } = await scheduled('schedule-blocked')
@@ -232,6 +325,28 @@ describe('a scheduled activation of a ChangeSet', () => {
     ]).toEqual(['open', '', expect.not.stringContaining('tarjeta')])
     expect(audited).toEqual([
       { action: 'schedule.activate', outcome: 'failed', errorCode: 'production_moved' },
+    ])
+  })
+
+  it('fails when what the site publishes moved, though a person approved the ChangeSet again since', async () => {
+    const { world, id, site, generation, cron } = await scheduled('schedule-approved-again')
+    await world.approver.activateChangeset({ id, generation, publishAt: AT })
+    const envios = await world.current('envios')
+    await world.writer.updateDraft({
+      id: envios.id,
+      version: envios.version,
+      markdown: page('envios', 'Gratis.'),
+    })
+    await world.publishAll('envios')
+    const review = (await world.writer.requestReview({ changeset: id })).changesetReview?.id ?? ''
+    const again = await world.approver.approveReview({ id: review, seen: await world.seen(id) })
+    world.time.set(AFTER)
+
+    const ran = await cron()
+
+    expect([again.outcome, ran]).toEqual(['approved', 0])
+    expect(await jobsOf(site)).toEqual([
+      { state: 'failed', run_at: AT, failure: 'production_moved', done: 0 },
     ])
   })
 

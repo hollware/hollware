@@ -1,4 +1,4 @@
-import { and, asc, eq, lte, sql } from 'drizzle-orm'
+import { and, eq, lte, sql } from 'drizzle-orm'
 import type {
   ActivationIntention,
   Actor,
@@ -7,6 +7,8 @@ import type {
   ScheduledActivation,
 } from '../ports.ts'
 import type { Db } from './d1.ts'
+import { judgedGuard, nullOnceMoved } from './judged.ts'
+import { untriedFirst } from './schedules.ts'
 import { activationJobs } from './site-schema.ts'
 import { actorColumns, currentOperation } from './statements.ts'
 
@@ -124,7 +126,7 @@ export async function dueActivations(
         lte(activationJobs.runAt, now),
       ),
     )
-    .orderBy(asc(activationJobs.runAt))
+    .orderBy(...untriedFirst(activationJobs, activationJobs.runAt))
   return jobs.map((job) => ({
     id: job.id,
     changeset: job.changesetId,
@@ -141,17 +143,23 @@ export async function failActivation(
   site: string,
   id: string,
   failure: string,
-): Promise<boolean> {
-  const marked = await db
-    .update(activationJobs)
-    .set({ state: 'failed', failure, updatedAt: clock.now().toISOString() })
-    .where(
-      and(
-        eq(activationJobs.siteId, site),
-        eq(activationJobs.id, id),
-        eq(activationJobs.state, 'scheduled'),
-      ),
-    )
-    .returning({ id: activationJobs.id })
-  return marked.length > 0
+  judgedBy: number | undefined,
+): Promise<boolean | null> {
+  const written = await nullOnceMoved(
+    db.batch([
+      judgedGuard(db, site, judgedBy),
+      db
+        .update(activationJobs)
+        .set({ state: 'failed', failure, updatedAt: clock.now().toISOString() })
+        .where(
+          and(
+            eq(activationJobs.siteId, site),
+            eq(activationJobs.id, id),
+            eq(activationJobs.state, 'scheduled'),
+          ),
+        )
+        .returning({ id: activationJobs.id }),
+    ]),
+  )
+  return written === null ? null : written[1].length > 0
 }

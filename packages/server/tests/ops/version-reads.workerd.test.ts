@@ -484,7 +484,13 @@ describe('a redirect a site lists', () => {
     await world.writer.publish({ id, version: created.entry?.version ?? 0 })
     await world.redirect('guia', 'docs@5', id)
 
-    await backUpSite(world.db, env.BACKUPS, world.tenant.site, new Date('2026-12-14T04:00:00.000Z'))
+    await backUpSite(
+      world.db,
+      env.BACKUPS,
+      world.tenant.site,
+      new Date('2026-12-14T04:00:00.000Z'),
+      async () => true,
+    )
     const object = await env.BACKUPS.get(backupKey(world.tenant.key, '2026-12-14'))
     const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
 

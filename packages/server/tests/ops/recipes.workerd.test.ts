@@ -2462,7 +2462,8 @@ describe('entries the live site already holds broken, more than a warning lists'
     }
 
     const ran = await runDueActivations({
-      site: w.context().site,
+      key: w.context().site.key,
+      site: async () => w.context().site,
       store: w.store,
       clock: { now: () => new Date('2026-12-15T13:00:01.000Z') },
       mayActivate: async (userId) => userId === w.seeded.userId,
