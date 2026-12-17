@@ -12,7 +12,7 @@ export interface CompiledRoute {
 
 const SLUG = /:slug(?![A-Za-z0-9_])/
 
-const WELL_FORMED = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const WELL_FORMED = /^(?=.{1,200}$)[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 function segmentsOf(path: string): string[] {
   const segments = path.slice(1).split('/')

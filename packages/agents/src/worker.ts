@@ -1,12 +1,6 @@
 import type { AgentGrant, HollwareEvent } from '@hollware/core'
 
-import {
-  auditStep,
-  listAudited,
-  writeReport,
-  type AuditListing,
-  type ReportOptions,
-} from './auditor.ts'
+import { auditStep, writeReport, type ReportOptions } from './auditor.ts'
 import { grantHollware, mcpHollware } from './hollware.ts'
 import { credentialOf, kvMemory, type Memory } from './memory.ts'
 import { capped, DailyLimitReached, DEFAULT_MODEL, workersAiModel, type Model } from './model.ts'
@@ -101,8 +95,8 @@ function log(entry: object): void {
 /**
  * The Worker of the agents. Hollware's cron wakes them every ten minutes over a service binding
  * (`run`), or a cron trigger of their own does (`scheduled`). Each run is one role, in turn: the
- * reviewer, the translator, then the auditor, which checks a dozen entries and writes its report
- * when it is due. A free Worker makes fifty calls a run at most, which one role fits in. A role
+ * reviewer, the translator, then the auditor, which checks a dozen entries or, after a run that
+ * did, writes its report when it is due. A free Worker makes fifty calls a run at most, which one role fits in. A role
  * that fails is logged; reaching the day's limit of model calls ends it quietly.
  */
 export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker {
@@ -179,15 +173,19 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
     }
     if (auditor === false) return
     const { hollware, memory } = deps
-    const lastAudit = `grant:${await credentialOf(token)}:${LAST_AUDIT}`
-    let listing: AuditListing | undefined
-    const stepped = await run('auditor', async () => {
-      listing = await listAudited(hollware, auditor)
-      return auditStep({ hollware, memory }, { report: auditor, now: now.toISOString() }, listing)
-    })
-    if (!stepped) return
+    const own = `grant:${await credentialOf(token)}`
+    const lastAudit = `${own}:${LAST_AUDIT}`
+    const stepped = `${own}:audit:stepped`
     const day = now.toISOString().slice(0, 10)
-    if (!auditDue(await memory.get(lastAudit), day, auditor.everyDays ?? 7)) return
+    const due = auditDue(await memory.get(lastAudit), day, auditor.everyDays ?? 7)
+    if (!due || (await memory.get(stepped)) !== 'yes') {
+      const done = await run('auditor', () =>
+        auditStep({ hollware, memory }, { report: auditor, now: now.toISOString() }),
+      )
+      if (done) await memory.put(stepped, 'yes', 86_400)
+      return
+    }
+    await memory.put(stepped, 'no', 86_400)
     const url = env.AGENTS_WEBHOOK_URL
     await run('report', () =>
       writeReport(
@@ -210,7 +208,6 @@ export function createHollwareAgents(options: AgentsOptions = {}): AgentsWorker 
           day,
           ...(auditor.staleDays === undefined ? {} : { staleDays: auditor.staleDays }),
         },
-        listing,
       ),
     )
   }

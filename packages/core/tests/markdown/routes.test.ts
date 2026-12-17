@@ -72,13 +72,17 @@ describe('a site path, matched against routes with text around the slug', () => 
   it('leaves a slug that starts as the text does to the route that takes the whole segment', () => {
     const items = compileRoutes({
       pages: { en: '/items/:slug/' },
+      gifts: { en: '/items/g:slug/' },
       products: { en: '/items/p:slug/' },
       sales: { en: '/sales/s:slug/' },
     })
 
     expect(matchRoute('/items/p-one/', items)).toMatchObject({ collection: 'pages', slug: 'p-one' })
     expect(matchRoute('/items/pone/', items)).toMatchObject({ collection: 'pages', slug: 'pone' })
+    expect(matchRoute('/items/gone/', items)).toMatchObject({ collection: 'pages', slug: 'gone' })
     expect(matchRoute('/sales/s-one/', items)).toBeUndefined()
+    expect(matchRoute(`/items/p${'a'.repeat(199)}/`, items)?.collection).toBe('pages')
+    expect(matchRoute(`/items/p${'a'.repeat(200)}/`, items)?.collection).toBe('products')
     expect(matchRoute('/sales/sone/', items)).toMatchObject({ collection: 'sales', slug: 'one' })
   })
 

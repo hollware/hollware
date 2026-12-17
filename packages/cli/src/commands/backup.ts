@@ -56,7 +56,7 @@ interface BackupAsset {
 
 const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/
 
-const EDITION = /@(?:[2-9]|[1-9]\d{1,14})$/
+const EDITION = /@(?:[2-9]|[1-9]\d{1,15})$/
 
 const listOf = (record: object, key: string): unknown[] => {
   const value: unknown = Reflect.get(record, key)

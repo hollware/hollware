@@ -223,7 +223,7 @@ describe('hollware backup', () => {
   })
 
   it.each([
-    ['docs', 'docs@2', 'docs@12345'],
+    ['docs', 'docs@2', 'docs@9007199254740990'],
     ['docs', 'docs', 'docs'],
     ['notes', 'notes@2', 'notes'],
   ])(
@@ -275,7 +275,7 @@ describe('hollware backup', () => {
     ])
   })
 
-  it.each(['docs@1', `docs@${'9'.repeat(300)}`])(
+  it.each(['docs@1', 'docs@10000000000000000'])(
     'refuses the collection %s, which is no version',
     async (collection) => {
       const stub = await servingBackup({

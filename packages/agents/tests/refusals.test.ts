@@ -82,7 +82,15 @@ describe('a credential Hollware refuses a read', () => {
 
     expect([audited, calls.map((call) => call.split(' ')[0])]).toEqual([
       { findings: 0 },
-      ['describe_site', 'list_entries', 'content_stats', 'get_entry', 'create_draft'],
+      [
+        'describe_site',
+        'list_entries',
+        'describe_site',
+        'list_entries',
+        'content_stats',
+        'get_entry',
+        'create_draft',
+      ],
     ])
     expect(markdown.split('\n## ').slice(1)).toEqual([
       'Read a lot, updated long ago\n\nNot checked: the statistics of the site are unavailable.\n',
@@ -239,6 +247,42 @@ describe('a credential Hollware refuses a read', () => {
     expect(await reportFrom('one', null, 'other')).toEqual([false, true, false])
     expect(await reportFrom('one', 0, 'other')).toEqual([false, true, false])
     expect(await reportFrom('one', null)).toEqual([false, true, false])
+  })
+
+  it('counts what it found in an entry only while the entry is as it was checked', async () => {
+    const memory = mapMemory()
+    let version = 1
+    const { calls, hollware } = refusing(
+      {
+        describe_site: { site: { key: 'docs', collections: [{ name: 'blog' }] } },
+        get_entry: { entry: { id: 'ent_1', markdown: '# One' } },
+        validate: {
+          verdict: { errors: [{ severity: 'error', contract: 'links', message: 'Broken.' }] },
+        },
+        content_stats: { outcome: 'ok', pages: [] },
+        update_draft: { outcome: 'saved' },
+      },
+      () => false,
+    )
+    const listing: Hollware = {
+      credential: async () => 'shared',
+      call: async (tool, input) =>
+        tool === 'list_entries'
+          ? { entries: [{ id: 'ent_1', version, locale: 'en', slug: 'page' }], nextCursor: null }
+          : hollware.call(tool, input),
+    }
+    const deps = { hollware: listing, memory }
+    const report = { collection: 'reports', locale: 'en' }
+    const reported = async () => {
+      await writeReport(deps, { report, day: '2026-12-14' })
+      return (calls.at(-1) ?? '').includes('Broken.')
+    }
+
+    const step = await auditStep(deps, { report, now: '2026-12-14T00:00:00.000Z' })
+    const same = await reported()
+    version = 2
+
+    expect([step, same, await reported()]).toEqual([{ checked: 1 }, true, false])
   })
 
   it('forgets what it found in an entry that is no longer published when it reads it again', async () => {
@@ -475,6 +519,27 @@ describe('a credential Hollware refuses a read', () => {
     ])
   })
 
+  it('says Not checked of an empty collection beside one it cannot read', async () => {
+    const { calls, hollware } = refusing(
+      {
+        describe_site: {
+          site: { key: 'docs', collections: [{ name: 'blog' }, { name: 'private' }] },
+        },
+        list_entries: { entries: [], nextCursor: null },
+        content_stats: { outcome: 'ok', pages: [] },
+        create_draft: { outcome: 'saved' },
+      },
+      (tool, input) => tool === 'list_entries' && input['collection'] === 'private',
+    )
+
+    await writeReport(
+      { hollware, memory: mapMemory() },
+      { report: { collection: 'reports', locale: 'en' }, day: '2026-12-14' },
+    )
+
+    expect(calls.at(-1)).toContain('failing the contracts now\\n\\nNot checked.\\n')
+  })
+
   it.each([
     ['no entry', ['blog'], 'Nothing.'],
     ['an entry no step checked, beside an empty one', ['blog', 'docs'], 'Not checked.'],
@@ -520,7 +585,7 @@ describe('a credential Hollware refuses a read', () => {
     const paged: Hollware = {
       call: async (tool, input) => {
         if (tool !== 'list_entries') return hollware.call(tool, input)
-        page += 1
+        page = input['cursor'] === undefined ? 1 : page + 1
         const entries = Array.from({ length: 100 }, (_, at) => ({
           id: 'ent_1',
           locale: 'en',

@@ -513,6 +513,9 @@ describe('the fields of an entry', () => {
     expect(fieldReasons('k', { title: 'A' }, { title: 'A', draft: true }, true)).toEqual([
       'k does not have the draft asked',
     ])
+    expect(fieldReasons('k', { title: 'A' }, { title: 'A', draft: null }, true)).toEqual([
+      'k does not have the draft asked',
+    ])
     expect(fieldReasons('k', { title: 'A' }, { title: 'A', draft: true }, false)).toEqual([])
   })
 })

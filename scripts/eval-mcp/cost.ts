@@ -79,7 +79,7 @@ export function projectionOf(
   let ms = 0
   const unmeasured: string[] = []
   const unpriced = new Set<string>()
-  for (const plan of planned) {
+  for (const plan of planned.filter(({ trials }) => trials > 0)) {
     const tried = measured.filter((one) => one.model === plan.model && one.profile === plan.profile)
     const completed = new Set(tried.filter((one) => one.invalid === null).map((one) => one.pair))
     const mine = tried.filter((one) => completed.has(one.pair))

@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { describe, expect, it } from 'vite-plus/test'
@@ -771,10 +772,28 @@ describe('the verdict of an evaluation', () => {
     const calls = (full: number, editorial: number) =>
       pairs(many(80)).map((one) => ({ ...one, calls: one.profile === 'full' ? full : editorial }))
     expect(analyze('m', calls(10, 10), OPTIONS).gates).toEqual([])
+    expect(analyze('m', calls(10, 12), OPTIONS).calls).toEqual({ mean: 1, lower: 1, upper: 1 })
     expect(analyze('m', calls(10, 11), OPTIONS).gates).toEqual([
       'editorial may make over 10% more calls than full: editorial − 1.10 × full reaches 0.00',
     ])
     expect(analyze('m', calls(10, 11), { ...OPTIONS, callsRegression: 0.2 }).gates).toEqual([])
+    const uneven = Array.from({ length: 80 }, (_, task) =>
+      [[4, 4] as const, [7, 8] as const, [9, 10] as const].flatMap(([full, editorial], run) =>
+        (['full', 'editorial'] as const).map((profile) =>
+          trial({
+            pair: `p${task}-${run}`,
+            task: `t${task}`,
+            run,
+            profile,
+            definitionTokens: profile === 'full' ? 1000 : 100,
+            calls: profile === 'full' ? full : editorial,
+          }),
+        ),
+      ),
+    ).flat()
+    expect(analyze('m', uneven, OPTIONS).gates).toEqual([
+      'editorial may make over 10% more calls than full: editorial − 1.10 × full reaches 0.00',
+    ])
     expect(analyze('m', calls(50, 55), OPTIONS).gates).toEqual([
       'editorial may make over 10% more calls than full: editorial − 1.10 × full reaches 0.00',
     ])
@@ -1048,6 +1067,24 @@ describe('the plan and the limits of a run', () => {
 })
 
 describe('the command of the evaluation', () => {
+  it('names the revision of its own checkout, from whatever folder it runs', () => {
+    const script = join(import.meta.dirname, 'eval-mcp.ts')
+    const run = spawnSync(
+      process.execPath,
+      [
+        '-e',
+        `import(${JSON.stringify(script)}).then(async (m) => console.log(await m.revisionOf()))`,
+      ],
+      { cwd: tmpdir(), encoding: 'utf8' },
+    )
+    const head = spawnSync('git', ['rev-parse', 'HEAD'], {
+      cwd: import.meta.dirname,
+      encoding: 'utf8',
+    }).stdout.trim()
+
+    expect(run.stdout.trim().replace('+dirty', '')).toBe(head)
+  })
+
   it('refuses to run in CI before it reads a flag, builds or loads a client', () => {
     const ran = spawnSync(
       process.execPath,

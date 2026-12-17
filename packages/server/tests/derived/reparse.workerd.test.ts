@@ -80,7 +80,7 @@ describe('the reparse of the cron', () => {
     await reparseRevisions(world.db, world.tenant.site, AT, (entry) => logged.push(entry))
 
     expect(await columns(world, id)).toEqual({
-      pipeline_version: '3',
+      pipeline_version: '4',
       document: '{}',
       word_count: 0,
       code_words: 0,

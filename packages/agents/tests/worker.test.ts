@@ -95,10 +95,12 @@ describe('createHollwareAgents', () => {
     const translator = await toolsAt('10:10')
     const auditor = await toolsAt('10:20')
     const auditorAgain = await toolsAt('10:50')
+    const auditorLater = await toolsAt('11:20')
 
-    expect([reviewer, translator, auditor, auditorAgain]).toEqual([
+    expect([reviewer, translator, auditor, auditorAgain, auditorLater]).toEqual([
       ['describe_site', 'list_reviews'],
       ['describe_site', 'describe_site'],
+      ['describe_site'],
       ['describe_site', 'content_stats', 'get_entry', 'create_draft'],
       ['describe_site'],
     ])
@@ -110,7 +112,7 @@ describe('createHollwareAgents', () => {
     )
   })
 
-  it('writes no report after a step that failed, nor takes a failed report for written: the next run does', async () => {
+  it('writes no report after a step that failed, and writes a report that failed again after another step', async () => {
     const broken = new Set(['describe_site'])
     const hollware = fakeHollware(broken)
     const env: AgentsEnv = {
@@ -135,10 +137,19 @@ describe('createHollwareAgents', () => {
 
     expect([
       await toolsWith('describe_site'),
+      await toolsWith(),
       await toolsWith('create_draft'),
       await toolsWith(),
       await toolsWith(),
-    ]).toEqual([['describe_site'], report, report, ['describe_site']])
+      await toolsWith(),
+    ]).toEqual([
+      ['describe_site'],
+      ['describe_site'],
+      report,
+      ['describe_site'],
+      report,
+      ['describe_site'],
+    ])
   })
 
   it('posts a report only once its draft is saved, and never writes it again for a webhook that failed', async () => {
@@ -164,6 +175,7 @@ describe('createHollwareAgents', () => {
       hollware.outputs['update_draft'] = { outcome: updated }
       const before = [hollware.calls.length, posted.mock.calls.length]
       logged.mockClear()
+      await agents.run(over)
       await agents.run(over)
       return [
         hollware.calls

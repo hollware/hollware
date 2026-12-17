@@ -92,6 +92,10 @@ describe('the cost of a run', () => {
       unmeasured: [],
       unpriced: [],
     })
+    expect(
+      projectionOf(measured, [...plan, { model: 'a', profile: 'editorial', trials: 0 }], price, 1)
+        .unmeasured,
+    ).toEqual([])
     expect(projectionOf(measured.slice(1), plan, price, 1)).toEqual({
       usd: null,
       minutes: null,
