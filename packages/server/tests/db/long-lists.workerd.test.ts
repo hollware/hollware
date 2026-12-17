@@ -208,9 +208,59 @@ describe('lists longer than the parameters a statement takes', () => {
     expect(hits.map((hit) => hit.entry.entry.id)).toContain(id)
   })
 
+  it('menuTargets matches each link of a batch with more than a hundred pages that could be its own', async () => {
+    const { db, site, live } = await seeded()
+    await siteSql(site)
+      .prepare(
+        `WITH n AS (SELECT value AS at FROM json_each(?4))
+         INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, translation_group, published_translation_group, status, version, head_rev, published_rev, published_at, published_sort_key, created_at, updated_at, page_key)
+         SELECT 'ent_' || (at / 25) || '_' || (at % 25), ?1, 'c' || (at / 25), 'en', 'page-' || (at % 25), 'page-' || (at % 25), 'group-' || (at % 25), 'group-' || (at % 25), 'published', 1, ?2, ?2, ?3, ?3, ?3, ?3, 'key-' || (at % 25) FROM n`,
+      )
+      .bind(site, live.revisionId, NOW, JSON.stringify([...Array(125).keys()]))
+      .run()
+    const links = Array.from({ length: 25 }, (_, at) => ({
+      entry: `ent_0_${at}`,
+      collection: `c${at % 5}`,
+    }))
+
+    const found = await menuTargets(db, site, { locale: 'en', links }, 'published')
+
+    expect(found.map((row) => [row.entry, row.target.entry.id])).toEqual(
+      links.map(({ entry }, at) => [entry, `ent_${at % 5}_${at}`]),
+    )
+  })
+
+  it('d1Catalog.byIds reads every asset, ninety an answer', async () => {
+    const { site, userId } = await seeded()
+    const sql = siteSql(site)
+    const ids = Array.from({ length: 200 }, (_, at) => `ast_${String(at).padStart(3, '0')}`)
+    await sql.batch(
+      ids.map((id) =>
+        sql
+          .prepare(
+            "INSERT INTO assets (id, site_id, sha256, format, bytes, original_format, original_bytes, alt, filename, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, 'image/webp', 1, 'image/png', 1, 'alt', 'a.png', ?4, ?5, ?5)",
+          )
+          .bind(id, site, id.slice(4).padEnd(64, 'b'), userId, NOW),
+      ),
+    )
+    let answers = 0
+    const counted = {
+      prepare: (query: string) => {
+        answers += 1
+        return sql.prepare(query)
+      },
+      batch: sql.batch.bind(sql),
+    }
+
+    const rows = await d1Catalog(counted).byIds(site, ids)
+
+    expect(rows.map((row) => row.id).sort()).toEqual(ids)
+    expect(answers).toBe(3)
+  })
+
   it('takes a list larger than the 2 MiB that SQLite takes in one value', async () => {
     const { db, live, translation } = await seeded()
-    const long = Array.from({ length: 30 }, (_, at) => `${at}${'ñ'.repeat(50_000)}`)
+    const long = Array.from({ length: 70 }, (_, at) => `${at}${'ñ'.repeat(50_000)}`)
 
     const query = db
       .select({ id: entries.id })
@@ -219,7 +269,7 @@ describe('lists longer than the parameters a statement takes', () => {
     const rows = await query
     const sizes = query.toSQL().params.map((list) => new TextEncoder().encode(String(list)).length)
 
-    expect(sizes.length).toBe(4)
+    expect(sizes.length).toBe(8)
     expect(sizes.filter((size) => size > 2_097_152)).toEqual([])
     expect(rows.map((row) => row.id).sort()).toEqual([live.id, translation.id].sort())
   })

@@ -22,8 +22,8 @@ function listsOf(values: Iterable<string>): string[] {
 }
 
 export function oneOf(column: SQLWrapper, values: Iterable<string>): SQL {
-  const lists = listsOf(values).map((list) => sql`${sql.raw(LISTED)}(${list})`)
-  return sql`${column} in (${sql.join(lists, sql` union all `)})`
+  const within = listsOf(values).map((list) => sql`${column} in (${sql.raw(LISTED)}(${list}))`)
+  return sql`(${sql.join(within, sql` or `)})`
 }
 
 export function within(column: SQLWrapper, rows: SQLWrapper): SQL {

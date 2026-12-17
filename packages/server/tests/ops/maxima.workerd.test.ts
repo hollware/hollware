@@ -21,10 +21,10 @@ async function run(context: OperationContext, name: string, input: object): Prom
   return invoke(handlers, spec, spec.input.parse(input), context)
 }
 
-async function drafts(world: Awaited<ReturnType<typeof setUp>>) {
+async function drafts(world: Awaited<ReturnType<typeof setUp>>, prefix = 'page') {
   const made: { id: string; version: number }[] = []
   for (let at = 0; at < GROUP; at += 1) {
-    const { id, version } = await world.draft(`page-${at}`)
+    const { id, version } = await world.draft(`${prefix}-${at}`)
     made.push({ id, version })
   }
   const [first, ...group] = made
@@ -87,14 +87,24 @@ describe('operations at the most their input takes', () => {
     )
   })
 
-  it('names the review that holds one of a group of a hundred', async () => {
+  it('names the review that holds the last of a hundred to publish and ninety-nine to unpublish', async () => {
     const world = await setUp()
+    const live = await drafts(world, 'live')
+    await run(world.context(), 'publish', { ...live.first, group: live.group })
     const { first, group } = await drafts(world)
-    const held = group.at(-1)
-    if (held === undefined) throw new Error('no last draft')
-    const asked = await run(world.context(), 'request_review', held)
+    const published = live.group.map(({ id, version }) => ({ id, version: version + 1 }))
+    const held = published.at(-1)
+    if (held === undefined) throw new Error('no last entry')
+    const holder = await world.draft('holder')
+    const asked = await run(world.context(), 'request_review', {
+      id: holder.id,
+      version: holder.version,
+      unpublish: [held],
+    })
 
-    expect(await run(world.context(), 'request_review', { ...first, group })).toMatchObject({
+    expect(
+      await run(world.context(), 'request_review', { ...first, group, unpublish: published }),
+    ).toMatchObject({
       outcome: 'conflict',
       failedEntry: held.id,
       review: { id: Reflect.get(Object(Reflect.get(Object(asked), 'review')), 'id') },
@@ -123,6 +133,26 @@ describe('operations at the most their input takes', () => {
       const rows = Object.values(Object(answer)).find((value) => Array.isArray(value))
       sizes[name] = Array.isArray(rows) ? rows.length : answer
     }
+    const pending = { status: 'pending', limit: 100 } as const
+    for (const review of await world.store.listReviews(world.key, pending)) {
+      await run(world.context(), 'comment_review', { id: review.id, body: `On ${review.id}` })
+    }
+    const answer = z
+      .object({
+        reviews: z.array(
+          z.object({
+            id: z.string(),
+            items: z.number(),
+            comments: z.array(z.object({ body: z.string() })),
+          }),
+        ),
+      })
+      .parse(await run(world.context(), 'list_reviews', { limit: 100 }))
+    expect(
+      answer.reviews.filter(
+        ({ id, items, comments }) => items === 1 && comments.at(0)?.body === `On ${id}`,
+      ),
+    ).toHaveLength(100)
     expect(sizes).toEqual({
       list_changesets: 1,
       list_entries: 100,

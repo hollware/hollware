@@ -6,6 +6,7 @@ import {
   type SiteDefinitionInput,
 } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
+import { chunk } from '../db/chunks.ts'
 import { LISTED } from '../db/lists.ts'
 import { checkMoved } from '../site/moved.ts'
 import { compiledAtVersion, withoutStaleIndexNow } from './compiling.ts'
@@ -63,6 +64,8 @@ async function moveConfig(
   if (statements.length > 0) await db.batch(statements)
 }
 
+const DEFINITIONS_A_READ = 100
+
 export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
   const pollMs = options.pollMs ?? POLL_MS
   const sites = new Map<string, ResolvedSite>()
@@ -91,15 +94,14 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
     const stale = versions.filter(
       (row) => row.served === 1 && compiled.get(row.id)?.version !== row.version,
     )
-    const fetched =
-      stale.length === 0
-        ? []
-        : (
-            await db
-              .prepare(`SELECT id, version, definition FROM sites WHERE id IN (${LISTED}(?1))`)
-              .bind(JSON.stringify(stale.map((row) => row.id)))
-              .all<{ id: string; version: number; definition: string | null }>()
-          ).results
+    const fetched: { id: string; version: number; definition: string | null }[] = []
+    for (const some of chunk(stale, DEFINITIONS_A_READ)) {
+      const { results } = await db
+        .prepare(`SELECT id, version, definition FROM sites WHERE id IN (${LISTED}(?1))`)
+        .bind(JSON.stringify(some.map((row) => row.id)))
+        .all<(typeof fetched)[number]>()
+      fetched.push(...results)
+    }
     const next = new Map<string, Compiled>()
     for (const row of versions) {
       const current = compiled.get(row.id)
