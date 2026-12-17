@@ -149,8 +149,8 @@ it('keeps back the answer of an operation it does not know from all but who ran 
   )
 })
 
-it('keeps nothing back while there is no answer yet', async () => {
-  const { as, site, readBy } = await receiptsOf('receipt-answer-running')
+it('keeps nothing back while there is no answer yet, and the error of one that failed', async () => {
+  const { as, ran, site, readBy } = await receiptsOf('receipt-answer-running')
   const name = 'create_content_version'
   await routed(env.DB, site)
     .prepare(
@@ -164,4 +164,12 @@ it('keeps nothing back while there is no answer yet', async () => {
     answer: null,
     withheld: undefined,
   })
+  await routed(env.DB, site)
+    .prepare(
+      "UPDATE operations SET state = 'failed', outcome = 'error', result = '{\"code\":\"conflict\"}' WHERE key = ?1",
+    )
+    .bind(name)
+    .run()
+  expect(await readBy(as('usr_other', 'tok_other', ['content:read']), name)).toEqual(withheld(name))
+  expect((await readBy(ran, name)).answer).toEqual({ code: 'conflict' })
 })
