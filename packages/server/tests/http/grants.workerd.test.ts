@@ -3,7 +3,9 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
+import type { D1Like } from '../../src/db/d1.ts'
 import { handlers } from '../../src/ops/index.ts'
+import { siteDb } from '../../src/site/content.ts'
 import { seedToken } from '../auth/support.ts'
 import { adminPerson, call } from './admin-session.ts'
 import { boot, NOW, SITE_KEY, type Booted } from './support.ts'
@@ -414,6 +416,53 @@ describe('a grant a person issues to an agent from the admin', () => {
       [grantOf(owners)],
       [grantOf(owners), grantOf(mine)],
     ])
+  })
+
+  it('is out everywhere after a revocation that failed once is asked again, whichever database failed', async () => {
+    const { worker, owner, agentNamed, issue, tokenOf, grantOf } = await world()
+    const failing = async (
+      db: D1Like,
+      table: string,
+      id: string,
+      during: () => Promise<Answer>,
+    ) => {
+      const trigger = `fails_${id}`
+      await db
+        .prepare(
+          `CREATE TRIGGER ${trigger} BEFORE UPDATE OF revoked_at ON ${table} WHEN OLD.id = '${id}' BEGIN SELECT RAISE(ABORT, 'down'); END`,
+        )
+        .run()
+      try {
+        return (await during()).status
+      } finally {
+        await db.prepare(`DROP TRIGGER ${trigger}`).run()
+      }
+    }
+    const revokedWith = async (db: D1Like, table: string) => {
+      const issued = await issue(owner.access, { agent: await agentNamed() })
+      const revoke = () => op(worker, owner.token, 'revoke_grant', { id: grantOf(issued) })
+      const failed = await failing(db, table, grantOf(issued), revoke)
+      const again = (await revoke()).body['outcome']
+      return [failed, again, (await op(worker, tokenOf(issued), 'list_grants', {})).status]
+    }
+
+    expect(await revokedWith(env.DB, 'agent_grants')).toEqual([500, 'revoked', 401])
+    expect(await revokedWith(siteDb(env, SITE_KEY), 'grants')).toEqual([500, 'revoked', 401])
+  })
+
+  it('refuses the token of a grant that only its site held as revoked, once it is revoked again', async () => {
+    const { worker, owner, agentNamed, issue, tokenOf, grantOf } = await world()
+    const issued = await issue(owner.access, { agent: await agentNamed() })
+    await siteDb(env, SITE_KEY)
+      .prepare('UPDATE grants SET revoked_at = ?1 WHERE id = ?2')
+      .bind(NOW, grantOf(issued))
+      .run()
+
+    const before = await op(worker, tokenOf(issued), 'list_grants', {})
+    const again = await op(worker, owner.token, 'revoke_grant', { id: grantOf(issued) })
+    const after = await op(worker, tokenOf(issued), 'list_grants', {})
+
+    expect([before.status, again.body['outcome'], after.status]).toEqual([200, 'ended', 401])
   })
 
   it('charges what each admitted change wrote: a create, edits, a move, a retry, a conflict and Unicode', async () => {

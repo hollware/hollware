@@ -70,9 +70,10 @@ export const revokeGrant: OperationHandler<'revoke_grant'> = async (input, conte
   const issuer = principal.kind !== 'binding' && found?.issuedBy === principal.userId
   if (found === undefined || (!owner && !issuer)) return { outcome: 'not_found' }
   if (grantSummary(found, now).state !== 'active') {
+    if (found.revokedAt !== null) await context.grants?.revoke(site, input.id, found.revokedAt)
     return { outcome: 'ended', grant: grantSummary(found, now) }
   }
-  await context.store.revokeGrant(site, input.id, now)
   await context.grants?.revoke(site, input.id, now)
+  await context.store.revokeGrant(site, input.id, now)
   return { outcome: 'revoked', grant: grantSummary({ ...found, revokedAt: now }, now) }
 }
