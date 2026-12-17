@@ -570,7 +570,7 @@ export async function publishGroup(
   site: string,
   group: readonly PublishWrite[],
 ): Promise<
-  | { readonly outcome: 'published'; readonly views: readonly EntryView[] }
+  | { readonly outcome: 'published'; readonly first: EntryView }
   | (WriteRefusal & { readonly entryId: string })
   | { readonly outcome: 'tree_changed' | 'definition_changed' }
 > {
@@ -619,13 +619,10 @@ export async function publishGroup(
     if (moved !== null) return moved
     return { outcome: 'tree_changed' }
   }
-  const views: EntryView[] = []
-  for (const write of group) {
-    const view = await findEntryById(db, site, write.entryId, 'published')
-    if (view === null) throw new Error(`Entry ${write.entryId} is not published after its group`)
-    views.push(view)
-  }
-  return { outcome: 'published', views }
+  const id = group[0]?.entryId ?? ''
+  const first = await findEntryById(db, site, id, 'published')
+  if (first === null) throw new Error(`Entry ${id} is not published after its group`)
+  return { outcome: 'published', first }
 }
 
 export async function approveReview(

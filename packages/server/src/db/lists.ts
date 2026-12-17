@@ -6,14 +6,14 @@ const LIST_BYTES = 1_000_000
 
 const encoder = new TextEncoder()
 
-function listsOf(values: Iterable<string>): string[] {
+export function listsOf(values: Iterable<string>): string[] {
   const lists: string[][] = [[]]
-  let bytes = 0
+  let bytes = 1
   for (const value of new Set(values)) {
     const size = encoder.encode(JSON.stringify(value)).length + 1
-    if (bytes > 0 && bytes + size > LIST_BYTES) {
+    if (bytes > 1 && bytes + size > LIST_BYTES) {
       lists.push([])
-      bytes = 0
+      bytes = 1
     }
     lists.at(-1)?.push(value)
     bytes += size

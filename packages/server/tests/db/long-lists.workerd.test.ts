@@ -15,11 +15,12 @@ import {
   revisionMarkdown,
 } from '../../src/db/reviews.ts'
 import { translationStates } from '../../src/db/translations.ts'
-import { oneOf } from '../../src/db/lists.ts'
+import { listsOf, oneOf } from '../../src/db/lists.ts'
 import { entries } from '../../src/db/site-schema.ts'
 import { enqueue, type EventMessage } from '../../src/events/run.ts'
 import { d1Catalog } from '../../src/media/cloudflare.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
+import { compareEditions } from '../../src/versions/compare.ts'
 import { pagesOf } from '../../src/versions/port.ts'
 import { createPost, newWorld, publishPost } from '../ops/world.ts'
 import { seedSite, type SeededEntry } from '../support/sites.ts'
@@ -243,19 +244,89 @@ describe('lists longer than the parameters a statement takes', () => {
           .bind(id, site, id.slice(4).padEnd(64, 'b'), userId, NOW),
       ),
     )
-    let answers = 0
-    const counted = {
-      prepare: (query: string) => {
-        answers += 1
-        return sql.prepare(query)
-      },
+    const asked: number[] = []
+    const recorded = {
+      prepare: (query: string) =>
+        new Proxy(sql.prepare(query), {
+          get: (statement, name) =>
+            name === 'bind'
+              ? (...values: unknown[]) => {
+                  asked.push(JSON.parse(String(values[1])).length)
+                  return statement.bind(...values)
+                }
+              : Reflect.get(statement, name),
+        }),
       batch: sql.batch.bind(sql),
     }
 
-    const rows = await d1Catalog(counted).byIds(site, ids)
+    const rows = await d1Catalog(recorded).byIds(site, ids)
 
     expect(rows.map((row) => row.id).sort()).toEqual(ids)
-    expect(answers).toBe(3)
+    expect(asked).toEqual([90, 90, 20])
+  })
+
+  it('compares the sections and fields of the last of a hundred pages that changed', async () => {
+    const { db, site, live } = await seeded()
+    const sql = siteSql(site)
+    const pages = JSON.stringify(
+      ['a', 'b'].flatMap((side) =>
+        Array.from({ length: 100 }, (_, at) => ({ side, at: String(at).padStart(3, '0') })),
+      ),
+    )
+    const each = 'json_each(?2) AS p WHERE r.site_id = ?1 AND r.id = ?3'
+    const name = "(p.value ->> 'side') || '_' || (p.value ->> 'at')"
+    await sql.batch([
+      sql
+        .prepare(
+          `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version, head_rev, created_at, updated_at, page_key)
+           SELECT 'ent_' || ${name}, ?1, p.value ->> 'side', 'en', p.value ->> 'at', p.value ->> 'at', 'draft', 1, 'rev_' || ${name}, ?3, ?3, p.value ->> 'at' FROM json_each(?2) AS p`,
+        )
+        .bind(site, pages, NOW),
+      sql
+        .prepare(
+          `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document, comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id, schema_version, field_hashes, created_at, updated_at)
+           SELECT 'rev_' || ${name}, site_id, 'ent_' || ${name}, 'text ' || ${name}, frontmatter, document, comark_version, pipeline_version, 0, verdict, 'user', actor_user_id, 1, json_object('title', ${name}), ?4, ?4 FROM revisions AS r, ${each}`,
+        )
+        .bind(site, pages, live.revisionId, NOW),
+      sql
+        .prepare(
+          `INSERT INTO revision_sections (id, site_id, revision_id, position, section_id, heading, level, hash, md_start, md_end, node_start, node_end, created_at, updated_at)
+           SELECT 'rsc_' || ${name}, ?1, 'rev_' || ${name}, 0, 'intro', NULL, 0, ${name}, 0, 0, 0, 0, ?3, ?3 FROM json_each(?2) AS p`,
+        )
+        .bind(site, pages, NOW),
+    ])
+
+    const { pages: compared } = await compareEditions(db, site, {
+      from: 'a',
+      to: 'b',
+      view: 'head',
+      locale: null,
+      only: 'changed',
+      limit: 100,
+      cursor: null,
+    })
+
+    expect(
+      compared.map(({ from, to }) =>
+        [from, to].map((side) => [side?.sections.at(0)?.hash, side?.fields['title']]),
+      ),
+    ).toEqual(
+      Array.from({ length: 100 }, (_, at) =>
+        ['a', 'b'].map((side) => {
+          const own = `${side}_${String(at).padStart(3, '0')}`
+          return [own, own]
+        }),
+      ),
+    )
+  })
+
+  it('fills a list to a million bytes, brackets and commas included', () => {
+    const lists = (length: number) =>
+      listsOf(Array.from({ length: 5 }, (_, at) => String(at).padEnd(length, 'x'))).map(
+        (list) => list.length,
+      )
+
+    expect([lists(199_997), lists(199_996)]).toEqual([[800_001, 200_001], [999_996]])
   })
 
   it('takes a list larger than the 2 MiB that SQLite takes in one value', async () => {
