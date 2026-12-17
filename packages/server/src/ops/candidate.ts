@@ -8,6 +8,7 @@ import {
   storedMenu,
   storedBlockType,
   storedRecipe,
+  unusableSchemas,
   type ResolvedSite,
 } from '@hollware/core'
 import type { ChangesetDefinition, HeldDefinition } from '../ports.ts'
@@ -111,7 +112,11 @@ export function assessCandidate(key: string, definition: unknown): Assessed {
   }
   problems.push(...governedProblems(key, definition))
   if (site !== null)
-    problems.push(...layoutProblems(site), ...redirectProblems(key, site, definition))
+    problems.push(
+      ...layoutProblems(site),
+      ...unusableSchemas(site),
+      ...redirectProblems(key, site, definition),
+    )
   return { site, problems }
 }
 

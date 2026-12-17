@@ -79,7 +79,7 @@ describe('budgets.json', () => {
       readFileSync(join(import.meta.dirname, '..', 'budgets.json'), 'utf8'),
     )
 
-    expect(budgets.main.gzipKiB).toBe(142.5)
+    expect(budgets.main.gzipKiB).toBe(138)
     expect(budgets.total.gzipKiB).toBe(659)
     expect(budgets.startup.ms).toBe(50)
     expect(budgets.lazyPackages.packages).toEqual([
@@ -88,6 +88,7 @@ describe('budgets.json', () => {
       '@modelcontextprotocol/server',
       '@cloudflare/workers-oauth-provider',
       'hono',
+      '@cfworker/json-schema',
     ])
     expect(budgets.lazySources.files).toEqual([
       'packages/server/src/ops/index.ts',

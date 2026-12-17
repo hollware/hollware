@@ -1,4 +1,4 @@
-import { Validator, type OutputUnit } from '@cfworker/json-schema'
+import type { OutputUnit, Validator } from '@cfworker/json-schema'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { DescribedSchema } from '../config/types.ts'
 
@@ -72,16 +72,14 @@ export function issuesOf(
 }
 
 export function describedSchemaOf(schema: JsonObject): DescribedSchema {
-  const validator = new Validator(
-    schema as ConstructorParameters<typeof Validator>[0],
-    '2020-12',
-    false,
-  )
+  let validator: Validator | undefined
   return {
     '~standard': {
       version: 1,
       vendor: 'hollware-json-schema',
-      validate: (value) => {
+      validate: async (value) => {
+        const loaded = await import('@cfworker/json-schema')
+        validator ??= new loaded.Validator(schema, '2020-12', false)
         const result = validator.validate(value)
         return result.valid ? { value } : { issues: issuesOf(schema, result.errors) }
       },

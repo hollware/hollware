@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { addedProblems, compileCandidate } from '../../src/ops/candidate.ts'
-import { PAGES } from './recipe-world.ts'
+import { PAGES, VERSIONED_PAGES } from './recipe-world.ts'
 
 const problem = (identity: readonly unknown[] | undefined, path = 'p', message = 'm') => ({
   path,
@@ -41,6 +41,35 @@ describe('compileCandidate', () => {
       'sites.cand.recipes.bad.revision',
       'sites.cand.recipes.bad.nodes',
       'sites.cand.layouts.pages.default',
+    ])
+  })
+
+  it('refuses a schema of a collection or a component that repeats an $id, at its path', () => {
+    const repeated = {
+      type: 'object',
+      additionalProperties: false,
+      properties: { a: { $id: 'part', type: 'string' }, b: { $id: 'part', type: 'number' } },
+    }
+    const { pages, 'pages@2': second } = VERSIONED_PAGES.collections
+    const answer = compileCandidate('cand', {
+      ...VERSIONED_PAGES,
+      collections: {
+        pages: { ...pages, components: { box: { props: repeated } } },
+        'pages@2': { ...second, schema: repeated },
+      },
+    })
+
+    expect('problems' in answer ? answer.problems : []).toEqual([
+      {
+        path: 'sites.cand.collections.pages.components.box.props',
+        message: 'is no usable JSON Schema: Error: Duplicate schema URI "https://github.com/part".',
+        fix: 'Give no two subschemas one "$id".',
+      },
+      {
+        path: 'sites.cand.collections["pages@2"].schema',
+        message: 'is no usable JSON Schema: Error: Duplicate schema URI "https://github.com/part".',
+        fix: 'Give no two subschemas one "$id".',
+      },
     ])
   })
 })

@@ -13,3 +13,4 @@ export {
 export { definitionsFromConfig } from './from-config.ts'
 export { describedSchemaOf } from './json-schema.ts'
 export { collectionPreset, PRESETS, routesFor, sitePreset, type Preset } from './presets.ts'
+export { unusableSchemas } from './usable-schemas.ts'
