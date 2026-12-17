@@ -602,9 +602,13 @@ describe('the anonymization of a former member', () => {
     const columns = [...(await named(env.DB)), ...(await named(siteDb(env, world.tenant.key)))]
     const missed = columns.filter(
       ({ held, col }) =>
-        !ERASES.some((statement) =>
-          new RegExp(`^(UPDATE|DELETE FROM) ${held}\\b[^]*\\b${col} = `).test(statement.trim()),
-        ),
+        !ERASES.some((statement) => {
+          const [written = ''] = statement.trim().split(/\bWHERE\b/)
+          return (
+            new RegExp(`^UPDATE ${held}\\b[^]*\\bSET\\b[^]*\\b${col} = `).test(written) ||
+            new RegExp(`^DELETE FROM ${held}\\b[^]*\\b${col} = `).test(statement.trim())
+          )
+        }),
     )
 
     expect(columns.length).toBeGreaterThan(30)

@@ -11,8 +11,10 @@ import {
   members,
   passkeys,
   sessions,
+  tokens,
   users,
 } from '../db/schema.ts'
+import type { Clock } from '../ports.ts'
 import { hashSecret, newSecret } from './secrets.ts'
 
 export type { Role }
@@ -314,47 +316,73 @@ export async function userWithAddress(db: Db, email: string): Promise<AddressHol
 export interface ClosedSignIns {
   readonly passkeys: number
   readonly sessions: number
+  readonly tokens: number
   readonly apps: number
 }
+
+export type EndApps = (userId: string, made: Date) => Promise<number>
 
 export async function proveAddress(
   db: Db,
   input: {
     readonly userId: string
     readonly email: string
+    readonly provider: string
+    readonly subject: string
     readonly now: Date
-    readonly endApps: (userId: string) => Promise<number>
+    readonly clock: Clock
+    readonly endApps: EndApps
   },
-): Promise<ClosedSignIns> {
+): Promise<ClosedSignIns | null> {
+  const { userId, email, provider, subject } = input
   const at = input.now.toISOString()
-  const unproved = and(
-    eq(users.id, input.userId),
-    eq(users.email, input.email),
-    isNull(users.emailVerifiedAt),
-  )
+  const unproved = and(eq(users.id, userId), eq(users.email, email), isNull(users.emailVerifiedAt))
   const still = sql`exists (select 1 from ${users} where ${unproved})`
-  const close = () =>
-    [
-      db
-        .delete(passkeys)
-        .where(and(eq(passkeys.userId, input.userId), still))
-        .returning({ id: passkeys.id }),
-      db
-        .delete(sessions)
-        .where(and(eq(sessions.userId, input.userId), still))
-        .returning({ id: sessions.id }),
-      db.delete(authChallenges).where(and(eq(authChallenges.userId, input.userId), still)),
-    ] as const
-  const [keys, open] = await db.batch([...close()])
-  const apps = await input.endApps(input.userId)
-  const [lateKeys, lateOpen] = await db.batch([
-    ...close(),
-    db.update(users).set({ emailVerifiedAt: at, updatedAt: at }).where(unproved),
+  const before = await input.endApps(userId, input.now)
+  const [keys, open, personal, delegated, , , proved] = await db.batch([
+    db
+      .delete(passkeys)
+      .where(and(eq(passkeys.userId, userId), still))
+      .returning({ id: passkeys.id }),
+    db
+      .delete(sessions)
+      .where(and(eq(sessions.userId, userId), still))
+      .returning({ id: sessions.id }),
+    db
+      .update(tokens)
+      .set({ revokedAt: at, updatedAt: at })
+      .where(and(eq(tokens.userId, userId), isNull(tokens.revokedAt), still))
+      .returning({ id: tokens.id }),
+    db
+      .update(agentGrants)
+      .set({ revokedAt: at, updatedAt: at })
+      .where(and(eq(agentGrants.issuedBy, userId), isNull(agentGrants.revokedAt), still))
+      .returning({ id: agentGrants.id }),
+    db.delete(authChallenges).where(and(eq(authChallenges.userId, userId), still)),
+    db
+      .insert(identities)
+      .values({
+        id: newId('idn'),
+        userId,
+        provider,
+        subject,
+        email,
+        createdAt: at,
+        updatedAt: at,
+      })
+      .onConflictDoNothing(),
+    db
+      .update(users)
+      .set({ emailVerifiedAt: at, updatedAt: at })
+      .where(unproved)
+      .returning({ id: users.id }),
   ])
+  if (proved.length === 0) return null
   return {
-    passkeys: keys.length + lateKeys.length,
-    sessions: open.length + lateOpen.length,
-    apps,
+    passkeys: keys.length,
+    sessions: open.length,
+    tokens: personal.length + delegated.length,
+    apps: before + (await input.endApps(userId, input.clock.now())),
   }
 }
 

@@ -309,7 +309,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     if (refresh === null) return authorizationServer(c)
     const now = Math.floor(clock.now().getTime() / 1000)
     const reused = await spentRefresh(c.env.OAUTH_KV, refresh, now)
-    if (reused === 'current') await recordRotation(c.env.OAUTH_KV, refresh.grantId, now)
+    if (reused === 'current') await recordRotation(c.env.OAUTH_KV, refresh, now)
     else if (reused !== null) {
       await oauth(c.env.HOLLWARE_PUBLIC_URL)
         .authorizationServer.getOAuthApi(c.env)
@@ -335,8 +335,12 @@ export function createGateway(options: GatewayOptions): Gateway {
     site: auditSite,
     audit: auditAs,
     log,
-    endApps: (c, userId) =>
-      revokeGrants(oauth(c.env.HOLLWARE_PUBLIC_URL).authorizationServer.getOAuthApi(c.env), userId),
+    endApps: (c, userId, made) =>
+      revokeGrants(
+        oauth(c.env.HOLLWARE_PUBLIC_URL).authorizationServer.getOAuthApi(c.env),
+        userId,
+        made,
+      ),
     sites: async (c) => {
       await options.refresh?.(c.env.DB)
       return sites

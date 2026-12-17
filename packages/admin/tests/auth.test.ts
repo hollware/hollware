@@ -192,6 +192,28 @@ describe('the sign-in of the admin', () => {
     expect(w.posts.at(-1)?.get('token')).toBe('refresh-2')
   })
 
+  it('signs out for good when the renewal under way fails, with the token it had', async () => {
+    const w = world([
+      tokens('access-1'),
+      new Response(null, { status: 503 }),
+      new Response(null),
+      new Response(null),
+    ])
+    await signedIn(w)
+    w.later(3600_000)
+    const call = w.auth.token().then(async (token) => {
+      if (token === null) await w.auth.signIn('/admin/reviews')
+    })
+
+    await Promise.all([call, w.auth.signOut()])
+
+    expect(w.posts.at(-1)?.get('token')).toBe('refresh-1')
+    expect(w.visited.filter((url) => !url.startsWith('/authorize?'))).toEqual([
+      '/signin?return_to=%2Fadmin%2F',
+    ])
+    expect(w.visited.at(-1)).toBe('/signin?return_to=%2Fadmin%2F')
+  })
+
   it('signs out: revokes the refresh token, ends the session of the cookie, lands on sign-in', async () => {
     const w = world([tokens('access-1')])
     await signedIn(w)

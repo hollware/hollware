@@ -44,6 +44,7 @@ export function createAuth(deps: AuthDeps) {
   let config: Promise<AdminConfig> | null = null
   let tokens: Tokens | null = null
   let refreshing: Promise<string | null> | null = null
+  let leaving = false
   const text = deps.text ?? (() => en.auth)
 
   const loadConfig = (): Promise<AdminConfig> => {
@@ -97,6 +98,7 @@ export function createAuth(deps: AuthDeps) {
 
   return {
     async signIn(returnTo: string): Promise<void> {
+      if (leaving) return
       const settings = await loadConfig()
       const pending: Pending = { verifier: randomValue(), state: randomValue(16), returnTo }
       deps.storage.setItem(PENDING, JSON.stringify(pending))
@@ -163,8 +165,10 @@ export function createAuth(deps: AuthDeps) {
     },
 
     async signOut(): Promise<void> {
+      leaving = true
+      const before = tokens?.refresh ?? null
       await refreshing?.catch(() => null)
-      const held = tokens?.refresh ?? null
+      const held = tokens?.refresh ?? before
       tokens = null
       try {
         if (held !== null) {

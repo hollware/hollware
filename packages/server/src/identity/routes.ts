@@ -21,7 +21,7 @@ import {
   setupPage,
   signInPage,
 } from './pages.ts'
-import { endSession } from './store.ts'
+import { endSession, type EndApps } from './store.ts'
 import {
   personActor,
   type AuditActor,
@@ -66,7 +66,7 @@ export interface IdentityOptions {
   readonly log?: (entry: FederationRefusedLog) => void
   readonly site: (c: Context<GatewayEnv>, key: string) => Promise<AuditSite | undefined>
   readonly audit: (c: Context<GatewayEnv>, actor: AuditActor) => AuditLog
-  readonly endApps: (c: Context<GatewayEnv>, userId: string) => Promise<number>
+  readonly endApps: (c: Context<GatewayEnv>, ...ended: Parameters<EndApps>) => Promise<number>
 }
 
 export function installIdentity(app: Hono<GatewayEnv>, options: IdentityOptions): void {
@@ -144,9 +144,11 @@ export function installIdentity(app: Hono<GatewayEnv>, options: IdentityOptions)
     const flow = await federation()
     const db = connect(c.env.DB)
     const now = options.clock.now()
-    const person = await flow.resolvePerson(db, claims, await options.sites(c), now, (userId) =>
-      options.endApps(c, userId),
-    )
+    const person = await flow.resolvePerson(db, claims, await options.sites(c), {
+      now,
+      clock: options.clock,
+      endApps: (...ended) => options.endApps(c, ...ended),
+    })
     if (person === null) {
       return page(
         'No access',

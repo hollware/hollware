@@ -849,11 +849,49 @@ describe('a person of passkeys only, after the migration to providers', () => {
       hours: 12,
       method: 'passkey',
     })
-    await env.OAUTH_KV.put(
-      `grant:${userId}:app`,
-      JSON.stringify({ id: 'app', userId, clientId: 'c', scope: [], metadata: {}, createdAt: 1 }),
-    )
+    const app = (id: string, createdAt: number) =>
+      env.OAUTH_KV.put(
+        `grant:${userId}:${id}`,
+        JSON.stringify({ id, userId, clientId: 'c', scope: [], metadata: {}, createdAt }),
+      )
+    await app('app', 1)
+    await app('later', AT + 60)
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, created_at, updated_at)
+          VALUES (?1, ?2, ?3, 'Theirs', ?1, '[]', ?4, ?4)`,
+      ).bind(newId('tok'), SITE, userId, NOW),
+      env.DB.prepare(
+        `INSERT INTO agent_grants (id, site_id, user_id, agent, hash, scopes, expires_at, kind, member_id, issued_by, issuer_member_id, limits, created_at, updated_at)
+          VALUES (?1, ?2, ?3, 'helper', ?1, '[]', ?4, 'delegation', 'mem_a', ?3, 'mem_b', '{}', ?4, ?4)`,
+      ).bind(newId('agt'), SITE, userId, NOW),
+    ])
+    const ways = () =>
+      env.DB.prepare(
+        `SELECT (SELECT count(*) FROM passkeys WHERE user_id = ?1) AS passkeys,
+                (SELECT count(*) FROM identities WHERE user_id = ?1) AS identities,
+                (SELECT count(*) FROM tokens WHERE user_id = ?1 AND revoked_at IS NULL) AS tokens,
+                (SELECT count(*) FROM agent_grants WHERE issued_by = ?1 AND revoked_at IS NULL) AS grants`,
+      )
+        .bind(userId)
+        .first()
+    const broken = boot({
+      config: configWith(PROVIDERS, { autoProvision: null }),
+      secrets: SECRETS,
+      bindings: {
+        OAUTH_KV: new Proxy(env.OAUTH_KV, {
+          get: (target, name) => {
+            if (name === 'delete') return () => Promise.reject(new Error('KV is down'))
+            const value: unknown = Reflect.get(target, name)
+            return typeof value === 'function' ? value.bind(target) : value
+          },
+        }),
+      },
+    })
+    await broken.ready()
 
+    const failed = await sendBack(broken, email)
+    const kept = await ways()
     const first = await sendBack(worker, email)
     const asked = await authenticationOptions(ceremony)
     const back = verifyAuthentication(ceremony, {
@@ -864,13 +902,20 @@ describe('a person of passkeys only, after the migration to providers', () => {
     await expect(back).rejects.toThrow()
     expect(await signedInAs(first.response)).toBe(userId)
     expect(await findSession(ceremony.db, session.secret, new Date(NOW))).toBeNull()
-    expect((await env.OAUTH_KV.list({ prefix: `grant:${userId}:` })).keys).toEqual([])
+    expect([failed.response.status, kept]).toEqual([
+      500,
+      { passkeys: 1, identities: 0, tokens: 1, grants: 1 },
+    ])
+    expect(await ways()).toEqual({ passkeys: 0, identities: 1, tokens: 0, grants: 0 })
+    expect(
+      (await env.OAUTH_KV.list({ prefix: `grant:${userId}:` })).keys.map(({ name }) => name),
+    ).toEqual([`grant:${userId}:later`])
     expect(
       await rows(
         "SELECT json_extract(detail, '$.closed') AS closed FROM audit_log WHERE actor_user_id = ?1 AND action = 'session.sign_in'",
         userId,
       ),
-    ).toEqual([{ closed: '{"passkeys":1,"sessions":2,"apps":1}' }])
+    ).toEqual([{ closed: '{"passkeys":1,"sessions":2,"tokens":2,"apps":1}' }])
 
     await sendBack(worker, email)
     expect(await signedInAs(first.response)).toBe(userId)

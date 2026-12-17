@@ -621,6 +621,27 @@ describe('an access token', () => {
     expect([forged.status, own.status]).toEqual([400, 200])
   })
 
+  it('counts the grace of a token from its own rotation, whatever is asked with the next one', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
+    const { clientId, tokens } = await tokenFor(worker, 'editor')
+    const after = (seconds: number) =>
+      worker.clock.set(new Date(Date.parse(NOW) + seconds * 1_000).toISOString())
+    const rotated = await refreshWith(worker, clientId, tokens.refresh_token)
+    const next = await rotated.json<{ refresh_token: string }>()
+    after(50)
+    const refused = await refreshWith(
+      worker,
+      clientId,
+      next.refresh_token,
+      'application/x-www-form-urlencoded',
+      'https://elsewhere.example/mcp',
+    )
+    after(70)
+    const spent = await refreshWith(worker, clientId, tokens.refresh_token)
+
+    expect([rotated.status, refused.status, spent.status]).toEqual([200, 400, 400])
+  })
+
   it('counts the grace from the first use, however often the token comes back', async () => {
     const worker = boot({ config: WITH_REGISTRATION })
     const { clientId, tokens } = await tokenFor(worker, 'editor')

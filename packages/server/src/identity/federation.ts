@@ -6,6 +6,7 @@ import {
   type ResolvedSite,
 } from '@hollware/core'
 import type { Db } from '../db/d1.ts'
+import type { Clock } from '../ports.ts'
 import { discover, TokenRefused, verifyJwt, type Fetcher } from './jwt.ts'
 import {
   addMember,
@@ -21,6 +22,7 @@ import {
   takeChallenge,
   userWithAddress,
   type ClosedSignIns,
+  type EndApps,
 } from './store.ts'
 
 export { TokenRefused } from './jwt.ts'
@@ -346,9 +348,9 @@ export async function resolvePerson(
   db: Db,
   claims: Claims,
   sites: ReadonlyMap<string, ResolvedSite>,
-  now: Date,
-  endApps: (userId: string) => Promise<number>,
+  at: { readonly now: Date; readonly clock: Clock; readonly endApps: EndApps },
 ): Promise<{ readonly userId: string; readonly closed?: ClosedSignIns } | null> {
+  const { now } = at
   const email = claims.emailVerified ? claims.email : null
   const known = await findIdentity(db, claims.provider, claims.subject)
   if (known !== null) {
@@ -373,8 +375,9 @@ export async function resolvePerson(
   const owner = await userWithAddress(db, email)
   if (owner !== null) {
     if (owner.proved) return link(owner.id)
-    const closed = await proveAddress(db, { userId: owner.id, email, now, endApps })
-    return { ...(await link(owner.id)), closed }
+    const { provider, subject } = claims
+    const closed = await proveAddress(db, { userId: owner.id, email, provider, subject, ...at })
+    return { ...(await link(owner.id)), ...(closed === null ? {} : { closed }) }
   }
   const [invitation] = (await invitationsFor(db, email, now)).filter(
     (candidate) => candidate.userId === null,
