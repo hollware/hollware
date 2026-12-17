@@ -829,6 +829,8 @@ export interface StoredSchedule {
   readonly group: string | null
   readonly acknowledged: readonly AcknowledgedWarning[]
   readonly actor: Actor
+  /** When the actor scheduled it. */
+  readonly askedAt: string
 }
 
 /** An old slug of an entry that moved, and the slug it has now. */
@@ -857,6 +859,8 @@ export interface StoredUnpublish {
   readonly entryId: string
   readonly unpublishAt: string
   readonly actor: Actor
+  /** When the actor scheduled it. */
+  readonly askedAt: string
 }
 
 export interface ChangesetEntryView extends EntryView {
@@ -1120,6 +1124,8 @@ export interface DueActivation {
   readonly changeset: string
   readonly runAt: string
   readonly actor: Actor
+  /** When the actor scheduled it. */
+  readonly askedAt: string
   readonly intention: ActivationIntention
 }
 

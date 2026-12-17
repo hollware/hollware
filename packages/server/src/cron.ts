@@ -17,7 +17,7 @@ import { backupBucketOf, backUpSite } from './backup/run.ts'
 import { reparseRevisions } from './derived/reparse.ts'
 import { backfillSections } from './derived/sections.ts'
 import { fillFieldIndex, indexedFieldsOf } from './derived/field-index.ts'
-import { activatorsOf, scopesNow } from './schedule/standing.ts'
+import { mayActivate, scopesNow } from './schedule/standing.ts'
 import { runDueActivations, runDueSchedules, runDueUnpublishes } from './schedule/run.ts'
 import { semanticOfEnv } from './semantic/cloudflare.ts'
 import { healVectors, refreshRelated } from './semantic/index-entry.ts'
@@ -84,8 +84,8 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           handlers,
           clock,
           log: writeLog,
-          scopesOf: (actor: Actor) =>
-            scopesNow({ db: env.DB, kv: env.OAUTH_KV }, actor, site.key, clock.now()),
+          scopesOf: (actor: Actor, askedAt: string) =>
+            scopesNow({ db: env.DB, kv: env.OAUTH_KV }, actor, site.key, clock.now(), askedAt),
           audit: (actor: AuditActor, requestId: string) =>
             createAuditLog({
               db: env.DB,
@@ -111,7 +111,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           work.activations &&
           (await runDueActivations({
             ...due,
-            activators: () => activatorsOf(env.DB, site.key),
+            mayActivate: (userId, askedAt) => mayActivate(env.DB, site.key, userId, askedAt),
             structure: {
               store: createStructureStore(
                 env.DB,

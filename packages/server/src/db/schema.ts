@@ -33,6 +33,7 @@ export const users = sqliteTable(
     ...timestamps(),
     email: text('email'),
     emailVerifiedAt: text('email_verified_at'),
+    signInsSince: text('sign_ins_since'),
     kind: text('kind', { enum: ['person', 'agent'] })
       .notNull()
       .default('person'),

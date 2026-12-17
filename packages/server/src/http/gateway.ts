@@ -9,6 +9,7 @@ import type { HollwareEnv, HollwarePreviewRpc, HollwareRpc } from '../index.ts'
 import type { AuditLogFor, McpEndpoint } from '../mcp/index.ts'
 import { actorOf, createAuditLog, systemActor, type AuditActor } from '../audit/log.ts'
 import {
+  closedAnswer,
   recordRotation,
   refreshTokenOf,
   reusedAnswer,
@@ -22,14 +23,17 @@ import { installAdminApi } from './admin-api.ts'
 import { installOpsApi } from './ops-api.ts'
 import { installAssetUpload } from './asset-upload.ts'
 import { installUploadUrls } from './upload-urls.ts'
-import { siteDb } from '../site/content.ts'
+import { connect } from '../db/d1.ts'
+import { contentStore, siteDb } from '../site/content.ts'
 import { operationContext, type OperationContextDeps } from './operation-context.ts'
 import { installReadApi } from './read-api.ts'
 import { refusedReviewRoute, refusedWholeSite } from './whole-site.ts'
 import type { Handlers } from '../ops/types.ts'
 import { installIdentity } from '../identity/routes.ts'
+import { signInsSince } from '../identity/store.ts'
 import { installAuthorize } from '../oauth/authorize.ts'
 import { adminClient } from '../oauth/admin.ts'
+import { closedGrant, dropClosed } from '../oauth/grants.ts'
 import { createOAuth, type Proceed, type Refusal, type ResourceName } from '../oauth/server.ts'
 import type { GatewayEnv, GatewayLogEntry } from './types.ts'
 import { mediaOfEnv } from '../media/cloudflare.ts'
@@ -306,6 +310,8 @@ export function createGateway(options: GatewayOptions): Gateway {
   app.all('/oauth/*', async (c) => {
     const refresh = await refreshTokenOf(c.req.raw)
     if (refresh === null) return authorizationServer(c)
+    const since = await signInsSince(connect(c.env.DB), refresh.userId)
+    if (await closedGrant(c.env.OAUTH_KV, refresh, since)) return closedAnswer()
     const now = Math.floor(clock.now().getTime() / 1000)
     const reused = await spentRefresh(c.env.OAUTH_KV, refresh, now)
     const record = () => recordRotation(c.env.OAUTH_KV, refresh, now).catch(() => undefined)
@@ -337,6 +343,24 @@ export function createGateway(options: GatewayOptions): Gateway {
     site: auditSite,
     audit: auditAs,
     log,
+    closing: (c) => ({
+      clock,
+      endDelegation: async (site, id, at) => {
+        await contentStore(c.env).revokeGrant(site, id, at)
+      },
+      endApps: async (userId, since) => {
+        const helpers = oauth(c.env.HOLLWARE_PUBLIC_URL).authorizationServer.getOAuthApi(c.env)
+        try {
+          await dropClosed(helpers, userId, since)
+        } catch (error) {
+          log({
+            kind: 'apps_left',
+            requestId: c.get('requestId'),
+            reason: error instanceof Error ? error.message : String(error),
+          })
+        }
+      },
+    }),
     sites: async (c) => {
       await options.refresh?.(c.env.DB)
       return sites

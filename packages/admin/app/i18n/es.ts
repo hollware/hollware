@@ -1903,6 +1903,7 @@ export const es: Messages = {
       'passkey.add': 'Agregó una llave de acceso',
       'passkey.rename': 'Renombró una llave de acceso',
       'account.rename': 'Cambió su nombre',
+      'account.prove_address': 'Demostró su dirección, lo que cerró toda entrada anterior',
       'app.allow': 'Permitió una aplicación',
       'app.revoke': 'Revocó una aplicación',
       'schedule.publish': 'Publicó una entrada programada',

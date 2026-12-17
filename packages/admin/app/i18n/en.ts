@@ -1864,6 +1864,7 @@ export const en = {
       'passkey.add': 'Added a passkey',
       'passkey.rename': 'Renamed a passkey',
       'account.rename': 'Changed their name',
+      'account.prove_address': 'Proved their address, which closed every earlier way in',
       'app.allow': 'Allowed an app',
       'app.revoke': 'Revoked an app',
       'schedule.publish': 'Published a scheduled entry',

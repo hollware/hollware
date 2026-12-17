@@ -64,6 +64,7 @@ describe('registration', () => {
       userId: owner.actor.userId,
       name: 'Owner',
       method: 'passkey',
+      createdAt: NOW.toISOString(),
     })
     await expect(registrationOptions(ceremony, link.secret)).rejects.toThrow(
       'This link is not valid',
@@ -88,6 +89,7 @@ describe('registration', () => {
       userId: answer.userId,
       name: 'Ada',
       method: 'passkey',
+      createdAt: NOW.toISOString(),
     })
     expect(await membershipsOf(ceremony.db, answer.userId)).toEqual([
       { site: owner.site, role: 'author' },
@@ -166,6 +168,7 @@ describe('sign-in', () => {
       userId: owner.actor.userId,
       name: 'Owner',
       method: 'passkey',
+      createdAt: NOW.toISOString(),
     })
     await expect(verifyAuthentication(ceremony, { challengeId, response })).rejects.toThrow(
       'The sign-in expired',
