@@ -1,9 +1,10 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 
 import type { Db } from '../db/d1.ts'
 import { seenIn } from '../db/reads.ts'
 import { entries, revisions } from '../db/site-schema.ts'
 import type { PortRevision, PortSource } from '../ports.ts'
+import { oneOf } from '../db/lists.ts'
 
 function revisionOf(row: {
   readonly id: string
@@ -91,7 +92,7 @@ export async function pagesOf(
         eq(entries.siteId, site),
         eq(entries.pageKey, page.pageKey),
         eq(entries.locale, page.locale),
-        inArray(entries.collection, [...page.collections]),
+        oneOf(entries.collection, page.collections),
         isNull(entries.deletedAt),
         seenIn(changeset),
       ),

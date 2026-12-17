@@ -6,6 +6,7 @@ import {
   type SiteDefinitionInput,
 } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
+import { LISTED, listsOf } from '../db/lists.ts'
 import { checkMoved } from '../site/moved.ts'
 import { compiledAtVersion, withoutStaleIndexNow } from './compiling.ts'
 
@@ -90,17 +91,14 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
     const stale = versions.filter(
       (row) => row.served === 1 && compiled.get(row.id)?.version !== row.version,
     )
-    const fetched =
-      stale.length === 0
-        ? []
-        : (
-            await db
-              .prepare(
-                `SELECT id, version, definition FROM sites WHERE id IN (${stale.map((_, index) => `?${index + 1}`).join(', ')})`,
-              )
-              .bind(...stale.map((row) => row.id))
-              .all<{ id: string; version: number; definition: string | null }>()
-          ).results
+    const fetched: { id: string; version: number; definition: string | null }[] = []
+    for (const ids of stale.length === 0 ? [] : listsOf(stale.map((row) => row.id))) {
+      const { results } = await db
+        .prepare(`SELECT id, version, definition FROM sites WHERE id IN (${LISTED}(?1))`)
+        .bind(ids)
+        .all<(typeof fetched)[number]>()
+      fetched.push(...results)
+    }
     const next = new Map<string, Compiled>()
     for (const row of versions) {
       const current = compiled.get(row.id)

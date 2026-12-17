@@ -1,5 +1,7 @@
 import { newId, type Conversion } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
+import { chunk } from '../db/chunks.ts'
+import { LISTED } from '../db/lists.ts'
 import type {
   AssetCatalog,
   AssetFiles,
@@ -203,6 +205,8 @@ const rowOf = (row: Row): AssetRow => ({
   createdAt: row.created_at,
 })
 
+const ASSETS_AN_ANSWER = 90
+
 export function d1Catalog(db: D1Like): AssetCatalog {
   const byId = async (site: string, id: string) => {
     const row = await db
@@ -215,13 +219,10 @@ export function d1Catalog(db: D1Like): AssetCatalog {
     byId,
     async byIds(site, ids) {
       const rows: AssetRow[] = []
-      for (let start = 0; start < ids.length; start += 90) {
-        const slice = ids.slice(start, start + 90)
+      for (const some of chunk(ids, ASSETS_AN_ANSWER)) {
         const { results } = await db
-          .prepare(
-            `${SELECT_ASSETS} WHERE a.site_id = ? AND a.id IN (${slice.map(() => '?').join(', ')})`,
-          )
-          .bind(site, ...slice)
+          .prepare(`${SELECT_ASSETS} WHERE a.site_id = ? AND a.id IN (${LISTED}(?))`)
+          .bind(site, JSON.stringify(some))
           .all<Row>()
         rows.push(...results.map(rowOf))
       }

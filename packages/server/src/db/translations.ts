@@ -1,8 +1,8 @@
 import { sql, type SQL } from 'drizzle-orm'
 
 import type { TranslationState } from '../ports.ts'
-import { chunk, rowsPerStatement } from './chunks.ts'
 import type { Db } from './d1.ts'
+import { oneOf } from './lists.ts'
 
 interface StateRow {
   readonly rev: string
@@ -54,22 +54,18 @@ export async function translationStates(
   against: 'published' | { readonly changeset: string },
 ): Promise<ReadonlyMap<string, TranslationState>> {
   const states = new Map<string, TranslationState>()
-  for (const group of chunk([...new Set(revisionIds)], rowsPerStatement(8, 1))) {
-    const rows = await db.all<StateRow>(sql`
-      with t as (
-        select r.id as rev, r.source_locale as locale, r.source_revision_id as base,
-          ${sourceNow(against)} as now
-        from revisions as r join entries as e on e.site_id = r.site_id and e.id = r.entry_id
-        where r.site_id = ${site} and r.source_locale is not null and r.id in (${sql.join(
-          group.map((id) => sql`${id}`),
-          sql`, `,
-        )}))
-      select rev, locale, case when base is null or now is null or base = now then 0
-        when ${sameUnits(site)} then 0 else 1 end as outdated
-      from t`)
-    for (const row of rows) {
-      states.set(row.rev, { locale: row.locale, outdated: row.outdated === 1 })
-    }
+  if (revisionIds.length === 0) return states
+  const rows = await db.all<StateRow>(sql`
+    with t as (
+      select r.id as rev, r.source_locale as locale, r.source_revision_id as base,
+        ${sourceNow(against)} as now
+      from revisions as r join entries as e on e.site_id = r.site_id and e.id = r.entry_id
+      where r.site_id = ${site} and r.source_locale is not null and ${oneOf(sql`r.id`, revisionIds)})
+    select rev, locale, case when base is null or now is null or base = now then 0
+      when ${sameUnits(site)} then 0 else 1 end as outdated
+    from t`)
+  for (const row of rows) {
+    states.set(row.rev, { locale: row.locale, outdated: row.outdated === 1 })
   }
   return states
 }

@@ -238,11 +238,9 @@ async function scheduleGroup(
   })
   switch (scheduled.outcome) {
     case 'scheduled': {
-      const [view] = scheduled.views
-      if (view === undefined) throw unexpectedAnswer(context, 'publish', scheduled)
       return {
         outcome: 'scheduled' as const,
-        entry: entrySummary(view),
+        entry: entrySummary(scheduled.first),
         verdict: verdictView(main.verdict),
       }
     }
@@ -285,12 +283,10 @@ async function publishGroup(input: PublishInput, context: PublishContext, attemp
         return publishAttempt(input, await withLiveDefinition(context), attempts - 1)
       throw definitionChanged(`the publication of ${input.id}`)
     case 'published': {
-      const [view] = written.views
-      if (view === undefined) throw unexpectedAnswer(context, 'publish', written)
       context.notify?.(checked.flatMap(({ write }) => (write.event ? [write.event.id] : [])))
       return {
         outcome: 'published' as const,
-        entry: entrySummary(view),
+        entry: entrySummary(written.first),
         verdict: verdictView(main.verdict),
       }
     }

@@ -1,6 +1,6 @@
 import { newId } from '@hollware/core'
 import type { AcknowledgedWarning } from '@hollware/core'
-import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm'
+import { and, eq, isNull, lte, sql } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type {
   Actor,
@@ -15,6 +15,7 @@ import { GUARD_FAILED, isGuardFailure } from './errors.ts'
 import { findEntryById } from './reads.ts'
 import { entries, schedules, sites, unpublishes } from './site-schema.ts'
 import { actorColumns, valuesOf } from './statements.ts'
+import { oneOf } from './lists.ts'
 
 export function dropSchedule(db: Db, site: string, entryId: string) {
   return db.delete(schedules).where(and(eq(schedules.siteId, site), eq(schedules.entryId, entryId)))
@@ -98,7 +99,7 @@ export async function scheduleGroup(
     readonly actor: Actor
   },
 ): Promise<
-  | { readonly outcome: 'scheduled'; readonly views: readonly EntryView[] }
+  | { readonly outcome: 'scheduled'; readonly first: EntryView }
   | (WriteRefusal & { readonly entryId: string })
 > {
   const now = clock.now().toISOString()
@@ -151,7 +152,7 @@ export async function scheduleGroup(
     )
   })
   const ids = rows.map((row) => row.id)
-  const missing = sql`(select count(*) from ${schedules} where ${and(eq(schedules.siteId, site), inArray(schedules.id, ids))}) < ${ids.length}`
+  const missing = sql`(select count(*) from ${schedules} where ${and(eq(schedules.siteId, site), oneOf(schedules.id, ids))}) < ${ids.length}`
   const guard = db
     .select({ failed: sql`json(${GUARD_FAILED})` })
     .from(sites)
@@ -163,14 +164,9 @@ export async function scheduleGroup(
     if (!isGuardFailure(error)) throw error
     return refusalOf(db, site, write.members, error)
   }
-  const views: EntryView[] = []
-  for (const member of write.members) {
-    const view = await findEntryById(db, site, member.entryId, 'head')
-    if (view === null)
-      throw new Error(`Entry ${member.entryId} is gone after its group was scheduled`)
-    views.push(view)
-  }
-  return { outcome: 'scheduled', views }
+  const first = await findEntryById(db, site, write.members[0]?.entryId ?? '', 'head')
+  if (first === null) throw new Error(`The group ${groupId} is gone after it was scheduled`)
+  return { outcome: 'scheduled', first }
 }
 
 async function refusalOf(

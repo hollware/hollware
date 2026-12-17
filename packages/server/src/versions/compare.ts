@@ -1,8 +1,8 @@
 import { sql, type SQL } from 'drizzle-orm'
 
-import { chunk, rowsPerStatement } from '../db/chunks.ts'
 import { decodeCursor, encodeCursor } from '../db/cursor.ts'
 import type { Db } from '../db/d1.ts'
+import { oneOf } from '../db/lists.ts'
 import type {
   ComparedPage,
   ComparedSection,
@@ -69,20 +69,16 @@ async function sectionsOf(
   revisions: readonly string[],
 ): Promise<Map<string, ComparedSection[]>> {
   const found = new Map<string, ComparedSection[]>()
-  for (const group of chunk(revisions, rowsPerStatement(1, 1))) {
-    const rows = await db.all<SectionRow>(sql`
-      select revision_id as revision, section_id as id, heading, hash from revision_sections
-      where site_id = ${site} and revision_id in (${sql.join(
-        group.map((id) => sql`${id}`),
-        sql`, `,
-      )})
-      order by revision_id, position`)
-    for (const row of rows) {
-      found.set(row.revision, [
-        ...(found.get(row.revision) ?? []),
-        { id: row.id, heading: row.heading, hash: row.hash },
-      ])
-    }
+  if (revisions.length === 0) return found
+  const rows = await db.all<SectionRow>(sql`
+    select revision_id as revision, section_id as id, heading, hash from revision_sections
+    where site_id = ${site} and ${oneOf(sql`revision_id`, revisions)}
+    order by revision_id, position`)
+  for (const row of rows) {
+    found.set(row.revision, [
+      ...(found.get(row.revision) ?? []),
+      { id: row.id, heading: row.heading, hash: row.hash },
+    ])
   }
   return found
 }
@@ -93,16 +89,12 @@ async function fieldsOf(
   revisions: readonly string[],
 ): Promise<Map<string, Record<string, string>>> {
   const found = new Map<string, Record<string, string>>()
-  for (const group of chunk(revisions, rowsPerStatement(1, 1))) {
-    const rows = await db.all<FieldRow>(sql`
-      select id, field_hashes as fieldHashes from revisions
-      where site_id = ${site} and id in (${sql.join(
-        group.map((id) => sql`${id}`),
-        sql`, `,
-      )})`)
-    for (const row of rows) {
-      found.set(row.id, row.fieldHashes === null ? {} : JSON.parse(row.fieldHashes))
-    }
+  if (revisions.length === 0) return found
+  const rows = await db.all<FieldRow>(sql`
+    select id, field_hashes as fieldHashes from revisions
+    where site_id = ${site} and ${oneOf(sql`id`, revisions)}`)
+  for (const row of rows) {
+    found.set(row.id, row.fieldHashes === null ? {} : JSON.parse(row.fieldHashes))
   }
   return found
 }

@@ -1,7 +1,8 @@
 import { newId } from '@hollware/core'
-import { and, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm'
+import { and, desc, eq, isNull, lte, sql } from 'drizzle-orm'
 import type { Db } from './d1.ts'
 import { deliveries, outbox } from './site-schema.ts'
+import { oneOf } from './lists.ts'
 
 export interface StoredEvent {
   readonly id: string
@@ -33,7 +34,7 @@ export async function markSent(db: Db, site: string, ids: readonly string[], now
   await db
     .update(outbox)
     .set({ sentAt: now, updatedAt: now })
-    .where(and(eq(outbox.siteId, site), inArray(outbox.id, [...ids])))
+    .where(and(eq(outbox.siteId, site), oneOf(outbox.id, ids)))
 }
 
 export async function abandonEvent(db: Db, site: string, id: string, now: string) {

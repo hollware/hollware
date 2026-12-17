@@ -3,6 +3,7 @@ import { and, asc, eq, sql, type SQL } from 'drizzle-orm'
 import type { BlockUse, StoredBlock } from '../ports.ts'
 import { revisionBlocks } from './blocks-schema.ts'
 import type { Db } from './d1.ts'
+import { oneOf } from './lists.ts'
 
 function pathOf(text: string): number[] {
   const parsed: unknown = JSON.parse(text)
@@ -41,19 +42,9 @@ export async function blockUses(
   },
 ): Promise<readonly BlockUse[]> {
   if (query.names.length === 0 || query.entries?.length === 0) return []
-  const only =
-    query.entries === undefined
-      ? sql``
-      : sql`and e.id in (${sql.join(
-          query.entries.map((entry) => sql`${entry}`),
-          sql`, `,
-        )})`
-  const names = sql.join(
-    query.names.map((name) => sql`${name}`),
-    sql`, `,
-  )
+  const only = query.entries === undefined ? sql`` : sql`and ${oneOf(sql`e.id`, query.entries)}`
   const holds = (revision: SQL) =>
-    sql`exists (select 1 from revision_blocks as k where k.site_id = e.site_id and k.revision_id = ${revision} and k.name in (${names}))`
+    sql`exists (select 1 from revision_blocks as k where k.site_id = e.site_id and k.revision_id = ${revision} and ${oneOf(sql`k.name`, query.names)})`
   const rows = await db.all<{
     entryId: string
     collection: string

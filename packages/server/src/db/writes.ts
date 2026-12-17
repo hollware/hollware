@@ -1,6 +1,6 @@
 import { newId } from '@hollware/core'
 import type { EntryRef } from '@hollware/core'
-import { and, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import { alias } from 'drizzle-orm/sqlite-core'
 
@@ -53,6 +53,7 @@ import {
   publicationRow,
   revisionRow,
 } from './statements.ts'
+import { oneOf } from './lists.ts'
 
 type Taken = Extract<WriteRefusal, { outcome: 'taken' }>
 
@@ -569,7 +570,7 @@ export async function publishGroup(
   site: string,
   group: readonly PublishWrite[],
 ): Promise<
-  | { readonly outcome: 'published'; readonly views: readonly EntryView[] }
+  | { readonly outcome: 'published'; readonly first: EntryView }
   | (WriteRefusal & { readonly entryId: string })
   | { readonly outcome: 'tree_changed' | 'definition_changed' }
 > {
@@ -618,13 +619,10 @@ export async function publishGroup(
     if (moved !== null) return moved
     return { outcome: 'tree_changed' }
   }
-  const views: EntryView[] = []
-  for (const write of group) {
-    const view = await findEntryById(db, site, write.entryId, 'published')
-    if (view === null) throw new Error(`Entry ${write.entryId} is not published after its group`)
-    views.push(view)
-  }
-  return { outcome: 'published', views }
+  const id = group[0]?.entryId ?? ''
+  const first = await findEntryById(db, site, id, 'published')
+  if (first === null) throw new Error(`Entry ${id} is not published after its group`)
+  return { outcome: 'published', first }
 }
 
 export async function approveReview(
@@ -768,7 +766,7 @@ export async function unpublish(
           and(
             eq(entries.id, write.entryId),
             eq(entries.siteId, site),
-            inArray(entries.status, ['published', 'scheduled']),
+            oneOf(entries.status, ['published', 'scheduled']),
           ),
         ),
       ...treeGuards(db, site, [write.tree]),
@@ -978,9 +976,9 @@ export function moveStatements(
     ...(renamed
       ? [db.delete(redirects).where(and(...sameRedirects, eq(redirects.fromSlug, write.slug)))]
       : []),
-    ...chunk(livePaths, rowsPerStatement(3, 1)).map((some) =>
-      db.delete(redirects).where(and(...sameRedirects, inArray(redirects.fromPath, some))),
-    ),
+    ...(livePaths.length === 0
+      ? []
+      : [db.delete(redirects).where(and(...sameRedirects, oneOf(redirects.fromPath, livePaths)))]),
     ...write.redirects.map((redirect) =>
       db
         .insert(redirects)
@@ -1028,7 +1026,7 @@ export function moveStatements(
         .where(
           and(
             ...sameRef,
-            inArray(
+            oneOf(
               entries.id,
               some.map(({ id }) => id),
             ),

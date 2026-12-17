@@ -1,5 +1,5 @@
 import { newId } from '@hollware/core'
-import { and, asc, desc, eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, getTableColumns, sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type {
   Actor,
@@ -13,7 +13,6 @@ import type {
   StoredReviewItem,
   WriteRefusal,
 } from '../ports.ts'
-import { chunk } from './chunks.ts'
 import type { Db } from './d1.ts'
 import { GUARD_FAILED, isGuardFailure, isUniqueViolation } from './errors.ts'
 import { parseAcknowledged } from './schedules.ts'
@@ -28,6 +27,7 @@ import {
   sites,
 } from './site-schema.ts'
 import { valuesOf } from './statements.ts'
+import { oneOf, within } from './lists.ts'
 
 const STATUSES: readonly ReviewStatus[] = [
   'pending',
@@ -71,7 +71,7 @@ function entryAt(site: string, entryId: string, version: number, also: readonly 
 }
 
 function holding(db: Db, site: string, entryId: string, also: readonly SQL[] = []) {
-  return inArray(
+  return within(
     reviews.id,
     db
       .select({ id: reviewItems.reviewId })
@@ -154,7 +154,7 @@ function heldBy(
     .where(
       and(
         eq(reviewItems.siteId, site),
-        inArray(reviewItems.entryId, [...entryIds]),
+        oneOf(reviewItems.entryId, entryIds),
         eq(reviewItems.active, 1),
       ),
     )
@@ -294,25 +294,24 @@ export async function reviewItemsOf(
   reviewIds: readonly string[],
 ): Promise<ReadonlyMap<string, readonly StoredReviewItem[]>> {
   const byReview = new Map<string, StoredReviewItem[]>()
-  for (const ids of chunk([...new Set(reviewIds)], 80)) {
-    const rows = await db
-      .select()
-      .from(reviewItems)
-      .where(and(eq(reviewItems.siteId, site), inArray(reviewItems.reviewId, ids)))
-      .orderBy(asc(reviewItems.reviewId), sql`${reviewItems}.rowid`)
-    for (const row of rows) {
-      const list = byReview.get(row.reviewId) ?? []
-      list.push({
-        reviewId: row.reviewId,
-        entryId: row.entryId,
-        revisionId: row.revisionId,
-        baseRevisionId: row.baseRevisionId,
-        action: row.action === 'unpublish' ? 'unpublish' : 'publish',
-        excluded: row.excluded === 1,
-        active: row.active === 1,
-      })
-      byReview.set(row.reviewId, list)
-    }
+  if (reviewIds.length === 0) return byReview
+  const rows = await db
+    .select()
+    .from(reviewItems)
+    .where(and(eq(reviewItems.siteId, site), oneOf(reviewItems.reviewId, reviewIds)))
+    .orderBy(asc(reviewItems.reviewId), sql`${reviewItems}.rowid`)
+  for (const row of rows) {
+    const list = byReview.get(row.reviewId) ?? []
+    list.push({
+      reviewId: row.reviewId,
+      entryId: row.entryId,
+      revisionId: row.revisionId,
+      baseRevisionId: row.baseRevisionId,
+      action: row.action === 'unpublish' ? 'unpublish' : 'publish',
+      excluded: row.excluded === 1,
+      active: row.active === 1,
+    })
+    byReview.set(row.reviewId, list)
   }
   return byReview
 }
@@ -323,13 +322,12 @@ export async function revisionMarkdown(
   ids: readonly string[],
 ): Promise<ReadonlyMap<string, string>> {
   const found = new Map<string, string>()
-  for (const some of chunk([...new Set(ids)], 80)) {
-    const rows = await db
-      .select({ id: revisions.id, markdown: revisions.markdown })
-      .from(revisions)
-      .where(and(eq(revisions.siteId, site), inArray(revisions.id, some)))
-    for (const row of rows) found.set(row.id, row.markdown)
-  }
+  if (ids.length === 0) return found
+  const rows = await db
+    .select({ id: revisions.id, markdown: revisions.markdown })
+    .from(revisions)
+    .where(and(eq(revisions.siteId, site), oneOf(revisions.id, ids)))
+  for (const row of rows) found.set(row.id, row.markdown)
   return found
 }
 
@@ -486,7 +484,7 @@ export async function reviewCommentsOf(
   const rows = await db
     .select(COMMENT_COLUMNS)
     .from(reviewComments)
-    .where(and(eq(reviewComments.siteId, site), inArray(reviewComments.reviewId, [...reviewIds])))
+    .where(and(eq(reviewComments.siteId, site), oneOf(reviewComments.reviewId, reviewIds)))
     .orderBy(asc(reviewComments.createdAt), asc(reviewComments.id))
   for (const row of rows) {
     const list = byReview.get(row.reviewId) ?? []
@@ -505,23 +503,21 @@ export async function agentRunsOf(
 ): Promise<ReadonlyMap<string, readonly StoredAgentRun[]>> {
   const byReview = new Map<string, StoredAgentRun[]>()
   if (reviewIds.length === 0) return byReview
-  for (const ids of chunk([...reviewIds], 80)) {
-    const rows = await db
-      .select({
-        reviewId: reviewAgentRuns.reviewId,
-        agent: reviewAgentRuns.agent,
-        status: reviewAgentRuns.status,
-      })
-      .from(reviewAgentRuns)
-      .where(and(eq(reviewAgentRuns.siteId, site), inArray(reviewAgentRuns.reviewId, ids)))
-      .orderBy(asc(reviewAgentRuns.agent))
-    for (const row of rows) {
-      const status = RUN_STATUSES.find((known) => known === row.status)
-      if (status === undefined) continue
-      const list = byReview.get(row.reviewId) ?? []
-      list.push({ agent: row.agent, status })
-      byReview.set(row.reviewId, list)
-    }
+  const rows = await db
+    .select({
+      reviewId: reviewAgentRuns.reviewId,
+      agent: reviewAgentRuns.agent,
+      status: reviewAgentRuns.status,
+    })
+    .from(reviewAgentRuns)
+    .where(and(eq(reviewAgentRuns.siteId, site), oneOf(reviewAgentRuns.reviewId, reviewIds)))
+    .orderBy(asc(reviewAgentRuns.agent))
+  for (const row of rows) {
+    const status = RUN_STATUSES.find((known) => known === row.status)
+    if (status === undefined) continue
+    const list = byReview.get(row.reviewId) ?? []
+    list.push({ agent: row.agent, status })
+    byReview.set(row.reviewId, list)
   }
   return byReview
 }

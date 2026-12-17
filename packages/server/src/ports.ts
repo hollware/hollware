@@ -1608,13 +1608,14 @@ export interface ContentStore {
   >
   /**
    * Publishes the head revisions of a group of entries in one batch, all or none: every
-   * entry must still be at its `expectedVersion`. A refusal names the entry that caused it.
+   * entry must still be at its `expectedVersion`. Answers the first alone, as a group of documents
+   * may be larger than an answer of the SiteStore. A refusal names the entry that caused it.
    */
   publishGroup(
     site: string,
     writes: readonly PublishWrite[],
   ): Promise<
-    | { readonly outcome: 'published'; readonly views: readonly EntryView[] }
+    | { readonly outcome: 'published'; readonly first: EntryView }
     | (WriteRefusal & { readonly entryId: string })
     | { readonly outcome: 'tree_changed' | 'definition_changed' }
   >
@@ -1647,7 +1648,7 @@ export interface ContentStore {
       readonly actor: Actor
     },
   ): Promise<
-    | { readonly outcome: 'scheduled'; readonly views: readonly EntryView[] }
+    | { readonly outcome: 'scheduled'; readonly first: EntryView }
     | (WriteRefusal & { readonly entryId: string })
   >
   /** The schedules of a group, the first scheduled first. */

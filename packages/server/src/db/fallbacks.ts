@@ -1,17 +1,18 @@
-import { eq, inArray, notInArray, type SQL } from 'drizzle-orm'
+import { eq, type SQL } from 'drizzle-orm'
 
 import type { EntrySummaryView, ListQuery } from '../ports.ts'
 import type { Db } from './d1.ts'
 import { pageOf, translationKeyOf, translationKeysIn, type SummaryRow } from './reads.ts'
 import { entries } from './site-schema.ts'
+import { notWithin, oneOf } from './lists.ts'
 
 function untranslatedIn(db: Db, site: string, query: ListQuery, locales: readonly string[]): SQL {
-  return notInArray(
+  return notWithin(
     translationKeyOf(query.view),
     translationKeysIn(db, query.view, [
       eq(entries.siteId, site),
       eq(entries.collection, query.collection),
-      inArray(entries.locale, [...locales]),
+      oneOf(entries.locale, locales),
     ]),
   )
 }

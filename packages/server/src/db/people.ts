@@ -1,9 +1,9 @@
-import { inArray } from 'drizzle-orm'
+import {} from 'drizzle-orm'
 
 import type { HistoryRevision, StoredReview, StoredReviewComment } from '../ports.ts'
-import { chunk } from './chunks.ts'
 import type { Db } from './d1.ts'
 import { users } from './schema.ts'
+import { oneOf } from './lists.ts'
 
 export interface Person {
   readonly name: string | null
@@ -18,17 +18,18 @@ export class People {
   }
 
   async of(ids: Iterable<string>): Promise<ReadonlyMap<string, Person>> {
-    const found = new Map<string, Person>()
-    for (const some of chunk([...new Set(ids)], 80)) {
-      const rows = await this.#db
-        .select({ id: users.id, name: users.name, kind: users.kind })
-        .from(users)
-        .where(inArray(users.id, some))
-      for (const row of rows) {
-        found.set(row.id, { name: row.name, kind: row.kind === 'agent' ? 'agent' : 'person' })
-      }
-    }
-    return found
+    const wanted = [...ids]
+    if (wanted.length === 0) return new Map()
+    const rows = await this.#db
+      .select({ id: users.id, name: users.name, kind: users.kind })
+      .from(users)
+      .where(oneOf(users.id, wanted))
+    return new Map(
+      rows.map((row) => [
+        row.id,
+        { name: row.name, kind: row.kind === 'agent' ? ('agent' as const) : ('person' as const) },
+      ]),
+    )
   }
 
   async nameOf(id: string): Promise<string | null> {

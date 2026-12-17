@@ -1,19 +1,6 @@
 import { HollwareError } from '@hollware/core'
 import type { EntryFacts, EntryLookup, EntryRef } from '@hollware/core'
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gte,
-  inArray,
-  isNotNull,
-  isNull,
-  lt,
-  or,
-  sql,
-  type SQL,
-} from 'drizzle-orm'
+import { and, asc, desc, eq, gte, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm'
 
 import type {
   PublishedStamp,
@@ -55,6 +42,7 @@ import {
   revisionTags,
   sites,
 } from './site-schema.ts'
+import { oneOf } from './lists.ts'
 
 const publishedOnly = sql`${entries.status} = 'published'`
 
@@ -311,16 +299,16 @@ export async function searchEntries(
     select entry_id, snippet(entries_fts, 2, '[', ']', '…', 16) as snippet, ${BM25} as rank
     from entries_fts
     where entries_fts match ${match} and site_id = ${site}
-      ${query.collections === undefined ? sql`` : sql`and collection in ${query.collections}`}
+      ${query.collections === undefined ? sql`` : sql`and ${oneOf(sql`collection`, query.collections)}`}
       ${query.locale === undefined ? sql`` : sql`and locale = ${query.locale}`}
-      ${query.locales === undefined ? sql`` : sql`and locale in ${query.locales}`}
+      ${query.locales === undefined ? sql`` : sql`and ${oneOf(sql`locale`, query.locales)}`}
     order by rank
     limit ${query.limit}
   `)
   if (hits.length === 0) return []
   const rows = await summaryQuery(db, 'published', [
     eq(entries.siteId, site),
-    inArray(
+    oneOf(
       entries.id,
       hits.map((hit) => hit.entry_id),
     ),
@@ -338,11 +326,9 @@ export async function findSummaries(
   ids: readonly string[],
   view: View,
 ): Promise<readonly EntrySummaryView[]> {
-  const byId = new Map<string, EntrySummaryView>()
-  for (const some of chunk([...new Set(ids)], 80)) {
-    const rows = await summaryQuery(db, view, [eq(entries.siteId, site), inArray(entries.id, some)])
-    for (const row of rows) byId.set(row.entry.id, toEntrySummaryView(row))
-  }
+  if (ids.length === 0) return []
+  const rows = await summaryQuery(db, view, [eq(entries.siteId, site), oneOf(entries.id, ids)])
+  const byId = new Map(rows.map((row) => [row.entry.id, toEntrySummaryView(row)]))
   return ids.flatMap((id) => {
     const entry = byId.get(id)
     return entry === undefined ? [] : [entry]
@@ -400,7 +386,7 @@ export async function summariesBySlug(
     eq(entries.siteId, site),
     eq(entries.collection, ref.collection),
     eq(entries.locale, ref.locale),
-    inArray(columnsOf(view).slug, [...slugs]),
+    oneOf(columnsOf(view).slug, slugs),
   ])
   const bySlug = new Map(rows.map((row) => [row.entry.slug, toEntrySummaryView(row)]))
   return slugs.flatMap((slug) => {
