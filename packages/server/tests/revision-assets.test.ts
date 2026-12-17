@@ -3,7 +3,6 @@ import type { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { CONTENT_FIXTURES } from '../../../tests/fixtures/content.ts'
-import { SITE_MIGRATIONS } from '../src/site/migrations.ts'
 import { migratedSite } from './support/site-schema.ts'
 
 const AT = '2026-12-15T00:00:00.000Z'
@@ -233,49 +232,5 @@ describe('the asset references of a revision, in SQL and in JavaScript', () => {
       { asset_id: ONE, kind: 'field' },
       { asset_id: THREE, kind: 'link' },
     ])
-  })
-})
-
-it('finds the uses of the head and published revisions and of the revisions of ChangeSet items, at version 25 of a site', () => {
-  const db = migratedSite(24)
-  db.exec('PRAGMA foreign_keys = OFF')
-  db.exec(`INSERT INTO sites (id, created_at, updated_at) VALUES ('s', '${AT}', '${AT}')`)
-  db.exec(
-    `INSERT INTO entries (id, site_id, collection, locale, slug, status, version, head_rev,
-      published_rev, published_at, published_sort_key, created_at, updated_at)
-      VALUES ('ent_a', 's', 'blog', 'en', 'a', 'published', 3, 'rev_head', 'rev_live', '${AT}', '${AT}', '${AT}', '${AT}')`,
-  )
-  for (const [id, asset] of [
-    ['rev_old', ONE],
-    ['rev_live', TWO],
-    ['rev_head', THREE],
-    ['rev_item', ONE],
-  ] as const) {
-    insertRevision(db, id, { cover: `asset:${asset}` }, { nodes: [] })
-  }
-  db.exec(
-    `INSERT INTO changesets (id, site_id, title, status, actor_kind, actor_user_id, created_at, updated_at)
-      VALUES ('chs_a', 's', 'A', 'open', 'user', 'usr_a', '${AT}', '${AT}')`,
-  )
-  db.exec(
-    `INSERT INTO changeset_items (id, site_id, changeset_id, entry_id, revision_id, version, created_at, updated_at)
-      VALUES ('csi_a', 's', 'chs_a', 'ent_a', 'rev_item', 3, '${AT}', '${AT}')`,
-  )
-
-  for (const statement of SITE_MIGRATIONS[24] ?? []) db.exec(statement)
-
-  expect(
-    db
-      .prepare(
-        'SELECT revision_id, asset_id, json_path, created_at FROM revision_assets ORDER BY revision_id',
-      )
-      .all(),
-  ).toEqual([
-    { revision_id: 'rev_head', asset_id: THREE, json_path: '$.cover', created_at: AT },
-    { revision_id: 'rev_item', asset_id: ONE, json_path: '$.cover', created_at: AT },
-    { revision_id: 'rev_live', asset_id: TWO, json_path: '$.cover', created_at: AT },
-  ])
-  expect(db.prepare('SELECT id FROM revision_assets').get()).toEqual({
-    id: expect.stringMatching(/^ras_[0-9A-F]{26}$/),
   })
 })

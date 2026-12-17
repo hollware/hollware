@@ -16,7 +16,7 @@ serve them. Boundary rules for this package:
   answers "internal error"). A column of such a table comes by `ADD COLUMN` without a CHECK, and
   `entries` and `revisions` point at each other with no foreign key.
 - `revisions`, `revision_tags` and `publications` are append-only, through the triggers of
-  `SITE_MIGRATIONS`. A migration that rebuilds one of them creates its triggers again. A new column of them goes in its `_immutable` trigger or is listed as derived
+  `SITE_BASELINE`. A migration that rebuilds one of them creates its triggers again. A new column of them goes in its `_immutable` trigger or is listed as derived
   in `tests/append-only.workerd.test.ts`, and a new unique key goes in its `_no_replace` trigger.
 - `src/ports.ts` is what the handlers need (`ContentStore`, `Clock`). Handlers (`src/ops`)
   import it and never `src/db`, so an adapter can hand them any store.

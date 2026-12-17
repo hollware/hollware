@@ -31,6 +31,7 @@ import { starterTemplate, VERSION_PLACEHOLDER } from './sync-starter.ts'
 const ROOT = resolve(import.meta.dirname, '..')
 const OURS = ['@hollware/core', '@hollware/server', '@hollware/admin', 'hollware']
 const STEPPING_STONE = '1.15.0'
+const SCHEMA_STONE = '2.2.2'
 const UNMOVED =
   'Upgrade to Hollware 1.15.x, run hollware move-site for every site, and only then upgrade.'
 
@@ -242,6 +243,24 @@ async function main(): Promise<void> {
       stopDev = undefined
     }
 
+    if (!atLeast(from, SCHEMA_STONE)) {
+      step(`The upgrade to ${SCHEMA_STONE}, whose SiteStore schema the new release builds on`)
+      upgrade(project, SCHEMA_STONE)
+      await run('npm', ['install'], project, env)
+      await migrated(
+        hollware,
+        project,
+        env,
+        newMigrations(atLeast(from, STEPPING_STONE) ? from : STEPPING_STONE, SCHEMA_STONE),
+      )
+      stopDev = (await startDev(project, env)).stop
+      if ((await readPublished(token, 'published-before-the-upgrade')) !== 200) {
+        fail(`the post published before the upgrade does not read under ${SCHEMA_STONE}`)
+      }
+      stopDev()
+      stopDev = undefined
+    }
+
     step(`The upgrade to ${version}`)
     upgrade(project, version)
     await run('npm', ['install'], project, env)
@@ -249,7 +268,7 @@ async function main(): Promise<void> {
       hollware,
       project,
       env,
-      newMigrations(atLeast(from, STEPPING_STONE) ? from : STEPPING_STONE, null),
+      newMigrations(atLeast(from, SCHEMA_STONE) ? from : SCHEMA_STONE, null),
     )
     stopDev = (await startDev(project, env)).stop
 
