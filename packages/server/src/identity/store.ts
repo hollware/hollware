@@ -1,6 +1,7 @@
 import { newId } from '@hollware/core'
 import { and, desc, eq, gt, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../db/d1.ts'
+import { oneOf } from '../db/lists.ts'
 import { isRole, legacyRoleOf, type Role } from '../auth/roles.ts'
 import {
   agentGrants,
@@ -352,13 +353,14 @@ export async function proveAddress(
       .select({ site: agentGrants.siteId, id: agentGrants.id })
       .from(agentGrants)
       .where(and(delegatedBy(userId, now), still))
-    for (const { site, id } of open) {
-      await closing.endDelegation(site, id, now)
+    for (const { site, id } of open) await closing.endDelegation(site, id, now)
+    if (open.length > 0) {
+      const ids = open.map(({ id }) => id)
       await db
         .update(agentGrants)
         .set({ revokedAt: now, updatedAt: now })
-        .where(eq(agentGrants.id, id))
-      ended += 1
+        .where(oneOf(agentGrants.id, ids))
+      ended += open.length
     }
     const [waiting] = await db.select({ id: users.id }).from(users).where(unproved)
     if (waiting === undefined) return

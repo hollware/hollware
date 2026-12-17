@@ -42,10 +42,11 @@ async function unproved() {
     endDelegation: Closing['endDelegation'],
     endApps: Closing['endApps'] = async () => {},
     now = () => new Date(NOW),
+    database = env.DB,
   ) => {
     const told: ClosedSignIns[] = []
     await proveAddress(
-      connect(env.DB),
+      connect(database),
       { userId, email, identity },
       {
         clock: { now },
@@ -132,6 +133,30 @@ it('ends every delegation before it proves the address, one given meanwhile too'
   ])
   expect(await active()).toEqual([])
   expect(await signInsSince(connect(env.DB), userId)).toBe(NOW)
+})
+
+it('ends a hundred delegations within the queries a free Worker has', async () => {
+  const { delegate, prove, active } = await unproved()
+  for (let given = 0; given < 100; given += 1) await delegate()
+  let queries = 0
+  const counting = new Proxy(env.DB, {
+    get(target, key) {
+      if (key === 'prepare') queries += 1
+      const value: unknown = Reflect.get(target, key, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const ended = new Set<string>()
+
+  const closed = await prove(
+    async (_site, id) => void ended.add(id),
+    undefined,
+    undefined,
+    counting,
+  )
+
+  expect([closed?.tokens, ended.size, await active()]).toEqual([100, 100, []])
+  expect(queries).toBeLessThan(20)
 })
 
 it('links the account of the provider in the step that takes the last passkey away', async () => {

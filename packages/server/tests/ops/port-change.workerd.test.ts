@@ -271,6 +271,7 @@ describe('port_change', () => {
       generation: read.changeset?.generation ?? -1,
     })
 
+    expect(read.items).toHaveLength(2)
     expect(
       new Map(
         read.items?.map((item) => [item.entry.id, [item.port?.from, item.port?.conflicts.length]]),
