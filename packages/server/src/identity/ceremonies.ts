@@ -1,13 +1,4 @@
 import { HollwareError, newId } from '@hollware/core'
-import {
-  generateAuthenticationOptions,
-  generateRegistrationOptions,
-  verifyAuthenticationResponse,
-  verifyRegistrationResponse,
-  type AuthenticationResponseJSON,
-  type RegistrationResponseJSON,
-} from '@simplewebauthn/server'
-import { isoBase64URL } from '@simplewebauthn/server/helpers'
 import type { Db } from '../db/d1.ts'
 import { userHandle } from './secrets.ts'
 import {
@@ -26,6 +17,14 @@ import {
   waitingInvitation,
   type Invitation,
 } from './store.ts'
+import {
+  checkAsserted,
+  checkCreated,
+  creationOptions,
+  requestOptions,
+  type Asserted,
+  type Created,
+} from './webauthn.ts'
 
 export interface Ceremony {
   readonly db: Db
@@ -37,7 +36,7 @@ const SESSION_HOURS = 12
 
 function relyingParty(ceremony: Ceremony) {
   const url = new URL(ceremony.publicUrl)
-  return { id: url.hostname, origin: url.origin }
+  return { rpId: url.hostname, origin: url.origin }
 }
 
 function refused(message: string, fix: string): HollwareError {
@@ -66,14 +65,22 @@ async function newcomerAddress(db: Db, invitation: Invitation): Promise<string> 
   return invitation.email
 }
 
-async function unlessThrown<T extends { verified: boolean }>(
-  verify: () => Promise<T>,
-): Promise<T | { verified: false }> {
+async function proved<T>(check: Promise<T>): Promise<T> {
   try {
-    return await verify()
+    return await check
   } catch {
-    return { verified: false }
+    throw refused('The passkey could not be verified.', 'Try again.')
   }
+}
+
+function newPasskey(rpId: string, userId: string, existing: readonly { credentialId: string }[]) {
+  return creationOptions({
+    rpId,
+    rpName: 'Hollware',
+    userName: userId,
+    userHandle: userHandle(userId),
+    exclude: existing.map((passkey) => passkey.credentialId),
+  })
 }
 
 export async function registrationOptions(ceremony: Ceremony, invitationSecret: string) {
@@ -83,16 +90,7 @@ export async function registrationOptions(ceremony: Ceremony, invitationSecret: 
   const userId = invitation.userId ?? newId('usr')
   const existing =
     invitation.userId === null ? [] : await passkeysOf(ceremony.db, invitation.userId)
-  const rp = relyingParty(ceremony)
-  const options = await generateRegistrationOptions({
-    rpName: 'Hollware',
-    rpID: rp.id,
-    userName: userId,
-    userID: userHandle(userId),
-    attestationType: 'none',
-    excludeCredentials: existing.map((passkey) => ({ id: passkey.credentialId })),
-    authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' },
-  })
+  const options = newPasskey(relyingParty(ceremony).rpId, userId, existing)
   const challengeId = await saveChallenge(ceremony.db, {
     challenge: options.challenge,
     purpose: 'register',
@@ -107,7 +105,7 @@ export async function verifyRegistration(
   ceremony: Ceremony,
   input: {
     readonly challengeId: string
-    readonly response: RegistrationResponseJSON
+    readonly response: Created
     readonly name: string
     readonly label: string
   },
@@ -120,17 +118,9 @@ export async function verifyRegistration(
   if (challenge === null || challenge.invitationId === null || challenge.userId === null) {
     throw refused('The registration expired.', 'Start again from the link.')
   }
-  const rp = relyingParty(ceremony)
-  const verified = await unlessThrown(() =>
-    verifyRegistrationResponse({
-      response: input.response,
-      expectedChallenge: challenge.challenge,
-      expectedOrigin: rp.origin,
-      expectedRPID: rp.id,
-      requireUserVerification: true,
-    }),
+  const created = await proved(
+    checkCreated(input.response, { ...relyingParty(ceremony), challenge: challenge.challenge }),
   )
-  if (!verified.verified) throw refused('The passkey could not be verified.', 'Try again.')
   const invitation = await waitingInvitation(ceremony.db, challenge.invitationId, ceremony.now)
   if (invitation === null) throw NOT_VALID()
   const email = invitation.userId === null ? await newcomerAddress(ceremony.db, invitation) : null
@@ -146,13 +136,9 @@ export async function verifyRegistration(
       verified: invitation.sentAt !== null,
     })
   }
-  const { credential } = verified.registrationInfo
   await addPasskey(ceremony.db, {
     userId: challenge.userId,
-    credentialId: credential.id,
-    publicKey: isoBase64URL.fromBuffer(credential.publicKey),
-    counter: credential.counter,
-    transports: credential.transports ?? [],
+    ...created,
     label: input.label.trim() === '' ? 'Passkey' : input.label.trim(),
     now: ceremony.now,
   })
@@ -170,11 +156,7 @@ async function assertionOptions(
   purpose: 'authenticate' | 'accept',
   invitationId: string | null,
 ) {
-  const rp = relyingParty(ceremony)
-  const options = await generateAuthenticationOptions({
-    rpID: rp.id,
-    userVerification: 'preferred',
-  })
+  const options = requestOptions(relyingParty(ceremony).rpId)
   const challengeId = await saveChallenge(ceremony.db, {
     challenge: options.challenge,
     purpose,
@@ -188,7 +170,7 @@ async function assertionOptions(
 async function assertedPerson(
   ceremony: Ceremony,
   purpose: 'authenticate' | 'accept',
-  input: { readonly challengeId: string; readonly response: AuthenticationResponseJSON },
+  input: { readonly challengeId: string; readonly response: Asserted },
 ): Promise<{ userId: string; invitationId: string | null }> {
   const challenge = await takeChallenge(ceremony.db, {
     id: input.challengeId,
@@ -200,24 +182,14 @@ async function assertedPerson(
   if (passkey === null) {
     throw refused('This passkey is not one of this Hollware.', 'Use a passkey you registered here.')
   }
-  const rp = relyingParty(ceremony)
-  const verified = await unlessThrown(() =>
-    verifyAuthenticationResponse({
-      response: input.response,
-      expectedChallenge: challenge.challenge,
-      expectedOrigin: rp.origin,
-      expectedRPID: rp.id,
-      requireUserVerification: true,
-      credential: {
-        id: passkey.credentialId,
-        publicKey: isoBase64URL.toBuffer(passkey.publicKey),
-        counter: passkey.counter,
-        transports: JSON.parse(passkey.transports),
-      },
-    }),
+  const { counter } = await proved(
+    checkAsserted(
+      input.response,
+      { ...relyingParty(ceremony), challenge: challenge.challenge },
+      passkey,
+    ),
   )
-  if (!verified.verified) throw refused('The passkey could not be verified.', 'Try again.')
-  await touchPasskey(ceremony.db, passkey.id, verified.authenticationInfo.newCounter, ceremony.now)
+  await touchPasskey(ceremony.db, passkey.id, counter, ceremony.now)
   return { userId: passkey.userId, invitationId: challenge.invitationId }
 }
 
@@ -237,7 +209,7 @@ export async function authenticationOptions(ceremony: Ceremony) {
 
 export async function verifyAuthentication(
   ceremony: Ceremony,
-  input: { readonly challengeId: string; readonly response: AuthenticationResponseJSON },
+  input: { readonly challengeId: string; readonly response: Asserted },
 ): Promise<{ userId: string; session: string }> {
   const { userId } = await assertedPerson(ceremony, 'authenticate', input)
   return sessionOf(ceremony, userId)
@@ -251,7 +223,7 @@ export async function acceptanceOptions(ceremony: Ceremony, invitationSecret: st
 
 export async function verifyAcceptance(
   ceremony: Ceremony,
-  input: { readonly challengeId: string; readonly response: AuthenticationResponseJSON },
+  input: { readonly challengeId: string; readonly response: Asserted },
 ): Promise<{ userId: string; session: string; site: string }> {
   const { userId, invitationId } = await assertedPerson(ceremony, 'accept', input)
   const invitation =
@@ -275,16 +247,7 @@ export async function verifyAcceptance(
 
 export async function enrollmentOptions(ceremony: Ceremony, userId: string) {
   const existing = await passkeysOf(ceremony.db, userId)
-  const rp = relyingParty(ceremony)
-  const options = await generateRegistrationOptions({
-    rpName: 'Hollware',
-    rpID: rp.id,
-    userName: userId,
-    userID: userHandle(userId),
-    attestationType: 'none',
-    excludeCredentials: existing.map((passkey) => ({ id: passkey.credentialId })),
-    authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' },
-  })
+  const options = newPasskey(relyingParty(ceremony).rpId, userId, existing)
   const challengeId = await saveChallenge(ceremony.db, {
     challenge: options.challenge,
     purpose: 'enroll',
@@ -300,7 +263,7 @@ export async function verifyEnrollment(
   userId: string,
   input: {
     readonly challengeId: string
-    readonly response: RegistrationResponseJSON
+    readonly response: Created
     readonly label: string
   },
 ): Promise<{ id: string }> {
@@ -312,25 +275,13 @@ export async function verifyEnrollment(
   if (challenge === null || challenge.userId !== userId) {
     throw refused('Adding the passkey expired.', 'Start again.')
   }
-  const rp = relyingParty(ceremony)
-  const verified = await unlessThrown(() =>
-    verifyRegistrationResponse({
-      response: input.response,
-      expectedChallenge: challenge.challenge,
-      expectedOrigin: rp.origin,
-      expectedRPID: rp.id,
-      requireUserVerification: true,
-    }),
+  const created = await proved(
+    checkCreated(input.response, { ...relyingParty(ceremony), challenge: challenge.challenge }),
   )
-  if (!verified.verified) throw refused('The passkey could not be verified.', 'Try again.')
-  const { credential } = verified.registrationInfo
   return {
     id: await addPasskey(ceremony.db, {
       userId,
-      credentialId: credential.id,
-      publicKey: isoBase64URL.fromBuffer(credential.publicKey),
-      counter: credential.counter,
-      transports: credential.transports ?? [],
+      ...created,
       label: input.label.trim() === '' ? 'Passkey' : input.label.trim().slice(0, 100),
       now: ceremony.now,
     }),

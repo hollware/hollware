@@ -654,7 +654,7 @@ export const THREATS: readonly Threat[] = [
   },
   {
     id: 'T-47',
-    area: 'Passkeys (SimpleWebAuthn 14.0.3)',
+    area: 'Passkeys',
     threat: 'A WebAuthn challenge is replayed',
     mitigation: 'Single use, by purpose',
     guards: [
@@ -666,7 +666,7 @@ export const THREATS: readonly Threat[] = [
   },
   {
     id: 'T-48',
-    area: 'Passkeys (SimpleWebAuthn 14.0.3)',
+    area: 'Passkeys',
     threat: 'An old challenge is used',
     mitigation: 'Expiry checked',
     guards: [
@@ -678,7 +678,7 @@ export const THREATS: readonly Threat[] = [
   },
   {
     id: 'T-49',
-    area: 'Passkeys (SimpleWebAuthn 14.0.3)',
+    area: 'Passkeys',
     threat: 'A setup link or an invitation is used twice, raced, or after it expires',
     mitigation: 'Atomic, single use, expiring',
     guards: [
@@ -698,7 +698,7 @@ export const THREATS: readonly Threat[] = [
   },
   {
     id: 'T-50',
-    area: 'Passkeys (SimpleWebAuthn 14.0.3)',
+    area: 'Passkeys',
     threat: 'An assertion made for another origin or RP ID, or a passkey of no one',
     mitigation: 'Expected origin and RP ID from `HOLLWARE_PUBLIC_URL`',
     guards: [
@@ -710,9 +710,9 @@ export const THREATS: readonly Threat[] = [
   },
   {
     id: 'T-51',
-    area: 'Passkeys (SimpleWebAuthn 14.0.3)',
+    area: 'Passkeys',
     threat: 'A forged signature',
-    mitigation: 'Library verification',
+    mitigation: 'The signature is verified with the stored key by the Web Crypto of the platform',
     guards: [
       {
         file: 'packages/server/tests/identity/ceremonies.workerd.test.ts',
@@ -722,10 +722,10 @@ export const THREATS: readonly Threat[] = [
   },
   {
     id: 'T-52',
-    area: 'Passkeys (SimpleWebAuthn 14.0.3)',
+    area: 'Passkeys',
     threat: 'A cloned authenticator (counter goes back)',
     mitigation:
-      'The stored counter is passed to the library, which refuses one that did not grow; its error is a refusal, not a 500',
+      'A counter that did not grow past the stored one is refused, unless both are zero; a refusal, not a 500',
     guards: [
       {
         file: 'packages/server/tests/identity/ceremonies.workerd.test.ts',
@@ -735,10 +735,10 @@ export const THREATS: readonly Threat[] = [
   },
   {
     id: 'T-53',
-    area: 'Passkeys (SimpleWebAuthn 14.0.3)',
+    area: 'Passkeys',
     threat: 'A sign-in without user verification',
     mitigation:
-      '`requireUserVerification: true` in both ceremonies, said in the code and not left to the library default',
+      'Both ceremonies read the user verification flag of the authenticator data and refuse without it',
     guards: [
       {
         file: 'packages/server/tests/identity/ceremonies.workerd.test.ts',
@@ -748,7 +748,7 @@ export const THREATS: readonly Threat[] = [
   },
   {
     id: 'T-54',
-    area: 'Passkeys (SimpleWebAuthn 14.0.3)',
+    area: 'Passkeys',
     threat: 'A lost or stolen passkey cannot be revoked; a person cannot list theirs',
     mitigation:
       "The account page lists the person's passkeys (label and dates, never the key or credential id) and removes one; the last one is refused (409) in the statement that deletes, which counts the person's passkeys",
@@ -773,7 +773,7 @@ export const THREATS: readonly Threat[] = [
   },
   {
     id: 'T-55',
-    area: 'Passkeys (SimpleWebAuthn 14.0.3)',
+    area: 'Passkeys',
     threat: 'The invitation secret in `/setup?invitation=` lands in request logs',
     mitigation:
       'Fixed: the secret is in the fragment (`/setup#invitation=…`), which a browser never sends, so no request log holds it; the page reads it from there (and from the query of a link made before 0.11); not echoed; single use, 7 days by default',

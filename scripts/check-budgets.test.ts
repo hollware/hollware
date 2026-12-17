@@ -80,11 +80,11 @@ describe('budgets.json', () => {
     )
 
     expect(budgets.main.gzipKiB).toBe(138)
-    expect(budgets.total.gzipKiB).toBe(659)
+    expect(budgets.total.gzipKiB).toBe(590)
     expect(budgets.startup.ms).toBe(50)
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',
-      '@simplewebauthn/server',
+      '@levischuck/tiny-cbor',
       '@modelcontextprotocol/server',
       '@cloudflare/workers-oauth-provider',
       'hono',
@@ -171,6 +171,7 @@ describe('budgets.json', () => {
       'packages/core/src/blocks/placement.ts',
       'packages/core/src/blocks/outline.ts',
       'packages/core/src/blocks/match.ts',
+      'packages/server/src/identity/webauthn.ts',
     ])
   })
 
