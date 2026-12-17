@@ -41,6 +41,24 @@ export default defineConfig({
         rules: { 'node/no-process-env': 'error' },
       },
       {
+        files: ['packages/server/src/**'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              paths: [
+                {
+                  name: 'drizzle-orm',
+                  importNames: ['inArray', 'notInArray'],
+                  message:
+                    'It binds a parameter for each value and SQLite takes 100: use oneOf, within or notWithin of packages/server/src/db/lists.ts.',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
         files: ['**/*.test.ts', 'tests/**'],
         rules: {
           'typescript/consistent-type-assertions': ['error', { assertionStyle: 'never' }],

@@ -1,6 +1,6 @@
 import { newId } from '@hollware/core'
 import type { EntryRef } from '@hollware/core'
-import { and, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import { alias } from 'drizzle-orm/sqlite-core'
 
@@ -53,6 +53,7 @@ import {
   publicationRow,
   revisionRow,
 } from './statements.ts'
+import { oneOf } from './lists.ts'
 
 type Taken = Extract<WriteRefusal, { outcome: 'taken' }>
 
@@ -768,7 +769,7 @@ export async function unpublish(
           and(
             eq(entries.id, write.entryId),
             eq(entries.siteId, site),
-            inArray(entries.status, ['published', 'scheduled']),
+            oneOf(entries.status, ['published', 'scheduled']),
           ),
         ),
       ...treeGuards(db, site, [write.tree]),
@@ -978,9 +979,9 @@ export function moveStatements(
     ...(renamed
       ? [db.delete(redirects).where(and(...sameRedirects, eq(redirects.fromSlug, write.slug)))]
       : []),
-    ...chunk(livePaths, rowsPerStatement(3, 1)).map((some) =>
-      db.delete(redirects).where(and(...sameRedirects, inArray(redirects.fromPath, some))),
-    ),
+    ...(livePaths.length === 0
+      ? []
+      : [db.delete(redirects).where(and(...sameRedirects, oneOf(redirects.fromPath, livePaths)))]),
     ...write.redirects.map((redirect) =>
       db
         .insert(redirects)
@@ -1028,7 +1029,7 @@ export function moveStatements(
         .where(
           and(
             ...sameRef,
-            inArray(
+            oneOf(
               entries.id,
               some.map(({ id }) => id),
             ),

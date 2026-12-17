@@ -43,10 +43,9 @@ serve them. Boundary rules for this package:
   (`tests/db/append-revision.workerd.test.ts` pins the SQL of the batch).
 - Every method of the store takes the site first, and every statement carries `site_id`, follow-up
   reads included (`tests/db/isolation.workerd.test.ts` runs every method against two seeded sites).
-- SQLite's limits (D1 and a SiteStore) are kept in code: at most 90 bound values per statement (`src/db/chunks.ts`),
-  compound `SELECT`s of at most 5 terms (tags go in a `VALUES` list), and rows under
-  `MAX_ROW_BYTES`, refused as `too_large` before they are written: Miniflare does not enforce
-  D1's 2 MB.
+- SQLite's limits are kept in code: a list is one bound value (`src/db/lists.ts`), rows bind at
+  most 90 (`src/db/chunks.ts`), a compound `SELECT` has at most 5 terms, and a row is under
+  `MAX_ROW_BYTES`, refused as `too_large` before it is written: Miniflare does not enforce D1's 2 MB.
 - Listings read summaries (the revision's id, frontmatter and tags) from an index of `entries`
   and sort nothing: the published view names the literal `'published'`; the cursor is the
   row value `(sort key, id) < (?, ?)` (`tests/db/list-plans.workerd.test.ts` reads

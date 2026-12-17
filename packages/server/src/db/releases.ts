@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm'
+import { and, desc, eq, lt, sql } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type {
   Clock,
@@ -26,6 +26,7 @@ import {
 } from './site-schema.ts'
 import { publicationRow, valuesOf } from './statements.ts'
 import { basisGuards, guardOf, insertEventWhere, treeGuards } from './writes.ts'
+import { oneOf } from './lists.ts'
 
 const RECORD = {
   id: releases.id,
@@ -217,7 +218,7 @@ export async function rollbackPlan(
     entries: RollbackPlan['entries'][number][]
     redirects: RollbackPlan['redirects'][number][]
   } = { entries: [], redirects: [] }
-  for (const ids of chunks([...entryBefore.keys()])) {
+  if (entryBefore.size > 0) {
     const rows = await db
       .select({
         id: entries.id,
@@ -234,7 +235,7 @@ export async function rollbackPlan(
         deletedAt: entries.deletedAt,
       })
       .from(entries)
-      .where(and(eq(entries.siteId, site), inArray(entries.id, ids)))
+      .where(and(eq(entries.siteId, site), oneOf(entries.id, entryBefore.keys())))
     for (const { id, collection, locale, deletedAt, translationGroup, ...now } of rows) {
       const before = entryBefore.get(id)
       if (before === undefined || sameEntry(before, now)) continue
@@ -247,7 +248,7 @@ export async function rollbackPlan(
       })
     }
   }
-  for (const ids of chunks([...redirectBefore.keys()])) {
+  if (redirectBefore.size > 0) {
     const rows = await db
       .select({
         id: redirects.id,
@@ -258,21 +259,14 @@ export async function rollbackPlan(
         entryId: redirects.entryId,
       })
       .from(redirects)
-      .where(and(eq(redirects.siteId, site), inArray(redirects.id, ids)))
+      .where(and(eq(redirects.siteId, site), oneOf(redirects.id, redirectBefore.keys())))
     const current = new Map(rows.map(({ id, ...row }) => [id, row]))
-    for (const id of ids) {
-      const before = redirectBefore.get(id) ?? null
+    for (const [id, before] of redirectBefore) {
       const now = current.get(id) ?? null
       if (!sameRedirect(before, now)) plan.redirects.push({ id, before, now })
     }
   }
   return { base, ...plan, definition: await definitionSince(db, site, release) }
-}
-
-function chunks(ids: readonly string[]): string[][] {
-  const out: string[][] = []
-  for (let at = 0; at < ids.length; at += 80) out.push(ids.slice(at, at + 80))
-  return out
 }
 
 function redirectStatements(

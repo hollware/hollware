@@ -6,6 +6,7 @@ import {
   type SiteDefinitionInput,
 } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
+import { LISTED } from '../db/lists.ts'
 import { checkMoved } from '../site/moved.ts'
 import { compiledAtVersion, withoutStaleIndexNow } from './compiling.ts'
 
@@ -95,10 +96,8 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
         ? []
         : (
             await db
-              .prepare(
-                `SELECT id, version, definition FROM sites WHERE id IN (${stale.map((_, index) => `?${index + 1}`).join(', ')})`,
-              )
-              .bind(...stale.map((row) => row.id))
+              .prepare(`SELECT id, version, definition FROM sites WHERE id IN (${LISTED}(?1))`)
+              .bind(JSON.stringify(stale.map((row) => row.id)))
               .all<{ id: string; version: number; definition: string | null }>()
           ).results
     const next = new Map<string, Compiled>()

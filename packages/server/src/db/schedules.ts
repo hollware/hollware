@@ -1,6 +1,6 @@
 import { newId } from '@hollware/core'
 import type { AcknowledgedWarning } from '@hollware/core'
-import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm'
+import { and, eq, isNull, lte, sql } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type {
   Actor,
@@ -15,6 +15,7 @@ import { GUARD_FAILED, isGuardFailure } from './errors.ts'
 import { findEntryById } from './reads.ts'
 import { entries, schedules, sites, unpublishes } from './site-schema.ts'
 import { actorColumns, valuesOf } from './statements.ts'
+import { oneOf } from './lists.ts'
 
 export function dropSchedule(db: Db, site: string, entryId: string) {
   return db.delete(schedules).where(and(eq(schedules.siteId, site), eq(schedules.entryId, entryId)))
@@ -151,7 +152,7 @@ export async function scheduleGroup(
     )
   })
   const ids = rows.map((row) => row.id)
-  const missing = sql`(select count(*) from ${schedules} where ${and(eq(schedules.siteId, site), inArray(schedules.id, ids))}) < ${ids.length}`
+  const missing = sql`(select count(*) from ${schedules} where ${and(eq(schedules.siteId, site), oneOf(schedules.id, ids))}) < ${ids.length}`
   const guard = db
     .select({ failed: sql`json(${GUARD_FAILED})` })
     .from(sites)

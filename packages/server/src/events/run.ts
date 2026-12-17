@@ -1,7 +1,10 @@
+import { chunk } from '../db/chunks.ts'
 import type { Db } from '../db/d1.ts'
 import { abandonEvent, markSent, unsentEvents } from '../db/events.ts'
 import type { Clock } from '../ports.ts'
 import { deliverEvent, type DeliveryDeps } from './deliver.ts'
+
+const QUEUE_BATCH = 100
 
 /** A message of the events Queue: the site and the id of an outbox row. */
 export interface EventMessage {
@@ -21,8 +24,10 @@ export async function enqueue(input: {
   readonly clock: Clock
 }): Promise<void> {
   if (input.queue === undefined || input.ids.length === 0) return
-  await input.queue.sendBatch(input.ids.map((id) => ({ body: { site: input.site, id } })))
-  await markSent(input.db, input.site, input.ids, input.clock.now().toISOString())
+  for (const ids of chunk(input.ids, QUEUE_BATCH)) {
+    await input.queue.sendBatch(ids.map((id) => ({ body: { site: input.site, id } })))
+    await markSent(input.db, input.site, ids, input.clock.now().toISOString())
+  }
 }
 
 export async function sweepOutbox(input: {
