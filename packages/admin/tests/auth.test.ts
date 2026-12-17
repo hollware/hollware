@@ -152,6 +152,46 @@ describe('the sign-in of the admin', () => {
     expect(await w.auth.token()).toBeNull()
   })
 
+  it('renews the token once for the calls that ask for it together', async () => {
+    const w = world([tokens('access-1'), tokens('access-2', 'refresh-2')])
+    await signedIn(w)
+    w.later(3600_000)
+
+    const asked = await Promise.all([w.auth.token(), w.auth.token(), w.auth.token()])
+
+    expect(asked).toEqual(['access-2', 'access-2', 'access-2'])
+    expect(w.posts.length).toBe(2)
+    w.later(3600_000)
+    expect(await w.auth.token()).toBeNull()
+    expect(w.posts.at(-1)?.get('refresh_token')).toBe('refresh-2')
+  })
+
+  it('stays signed out when a renewal ends after the token was forgotten', async () => {
+    const w = world([tokens('access-1'), tokens('access-2', 'refresh-2')])
+    await signedIn(w)
+    w.later(3600_000)
+
+    const asked = w.auth.token()
+    w.auth.forget()
+
+    expect([await asked, await w.auth.token()]).toEqual([null, null])
+  })
+
+  it('signs out with the refresh token of the renewal under way', async () => {
+    const w = world([
+      tokens('access-1'),
+      tokens('access-2', 'refresh-2'),
+      new Response(null),
+      new Response(null),
+    ])
+    await signedIn(w)
+    w.later(3600_000)
+
+    await Promise.all([w.auth.token(), w.auth.signOut()])
+
+    expect(w.posts.at(-1)?.get('token')).toBe('refresh-2')
+  })
+
   it('signs out: revokes the refresh token, ends the session of the cookie, lands on sign-in', async () => {
     const w = world([tokens('access-1')])
     await signedIn(w)

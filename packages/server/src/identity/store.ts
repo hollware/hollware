@@ -1,5 +1,5 @@
 import { newId } from '@hollware/core'
-import { and, desc, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm'
+import { and, desc, eq, gt, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
 import type { Db } from '../db/d1.ts'
 import { isRole, legacyRoleOf, type Role } from '../auth/roles.ts'
 import {
@@ -297,23 +297,71 @@ export async function linkIdentity(
     .onConflictDoNothing()
 }
 
-export async function userWithAddress(db: Db, email: string): Promise<string | null> {
-  const [row] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1)
-  return row?.id ?? null
+export interface AddressHolder {
+  readonly id: string
+  readonly proved: boolean
 }
 
-export async function verifyAddress(db: Db, userId: string, email: string, now: Date) {
-  const at = now.toISOString()
-  await db
-    .update(users)
-    .set({ emailVerifiedAt: at, updatedAt: at })
-    .where(and(eq(users.id, userId), eq(users.email, email), isNull(users.emailVerifiedAt)))
+export async function userWithAddress(db: Db, email: string): Promise<AddressHolder | null> {
+  const [row] = await db
+    .select({ id: users.id, verifiedAt: users.emailVerifiedAt })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1)
+  return row === undefined ? null : { id: row.id, proved: row.verifiedAt !== null }
+}
+
+export interface ClosedSignIns {
+  readonly passkeys: number
+  readonly sessions: number
+  readonly apps: number
+}
+
+export async function proveAddress(
+  db: Db,
+  input: {
+    readonly userId: string
+    readonly email: string
+    readonly now: Date
+    readonly endApps: (userId: string) => Promise<number>
+  },
+): Promise<ClosedSignIns> {
+  const at = input.now.toISOString()
+  const unproved = and(
+    eq(users.id, input.userId),
+    eq(users.email, input.email),
+    isNull(users.emailVerifiedAt),
+  )
+  const still = sql`exists (select 1 from ${users} where ${unproved})`
+  const close = () =>
+    [
+      db
+        .delete(passkeys)
+        .where(and(eq(passkeys.userId, input.userId), still))
+        .returning({ id: passkeys.id }),
+      db
+        .delete(sessions)
+        .where(and(eq(sessions.userId, input.userId), still))
+        .returning({ id: sessions.id }),
+      db.delete(authChallenges).where(and(eq(authChallenges.userId, input.userId), still)),
+    ] as const
+  const [keys, open] = await db.batch([...close()])
+  const apps = await input.endApps(input.userId)
+  const [lateKeys, lateOpen] = await db.batch([
+    ...close(),
+    db.update(users).set({ emailVerifiedAt: at, updatedAt: at }).where(unproved),
+  ])
+  return {
+    passkeys: keys.length + lateKeys.length,
+    sessions: open.length + lateOpen.length,
+    apps,
+  }
 }
 
 export async function giveEmail(db: Db, userId: string, email: string, now: Date): Promise<void> {
   const at = now.toISOString()
   const holder = await userWithAddress(db, email)
-  if (holder !== null && holder !== userId) return
+  if (holder !== null && holder.id !== userId) return
   await db
     .update(users)
     .set({ email, emailVerifiedAt: at, updatedAt: at })

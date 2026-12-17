@@ -30,6 +30,7 @@ import type { Handlers } from '../ops/types.ts'
 import { installIdentity } from '../identity/routes.ts'
 import { installAuthorize } from '../oauth/authorize.ts'
 import { adminClient } from '../oauth/admin.ts'
+import { revokeGrants } from '../oauth/grants.ts'
 import { createOAuth, type Proceed, type Refusal, type ResourceName } from '../oauth/server.ts'
 import type { GatewayEnv, GatewayLogEntry } from './types.ts'
 import { mediaOfEnv } from '../media/cloudflare.ts'
@@ -308,7 +309,8 @@ export function createGateway(options: GatewayOptions): Gateway {
     if (refresh === null) return authorizationServer(c)
     const now = Math.floor(clock.now().getTime() / 1000)
     const reused = await spentRefresh(c.env.OAUTH_KV, refresh, now)
-    if (reused !== null) {
+    if (reused === 'current') await recordRotation(c.env.OAUTH_KV, refresh.grantId, now)
+    else if (reused !== null) {
       await oauth(c.env.HOLLWARE_PUBLIC_URL)
         .authorizationServer.getOAuthApi(c.env)
         .revokeGrant(reused.grantId, reused.userId)
@@ -324,9 +326,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       }
       return reusedAnswer()
     }
-    const response = await authorizationServer(c)
-    if (response.ok) await recordRotation(c.env.OAUTH_KV, refresh.grantId, now)
-    return response
+    return authorizationServer(c)
   })
 
   installIdentity(app, {
@@ -335,6 +335,8 @@ export function createGateway(options: GatewayOptions): Gateway {
     site: auditSite,
     audit: auditAs,
     log,
+    endApps: (c, userId) =>
+      revokeGrants(oauth(c.env.HOLLWARE_PUBLIC_URL).authorizationServer.getOAuthApi(c.env), userId),
     sites: async (c) => {
       await options.refresh?.(c.env.DB)
       return sites

@@ -66,6 +66,7 @@ export interface IdentityOptions {
   readonly log?: (entry: FederationRefusedLog) => void
   readonly site: (c: Context<GatewayEnv>, key: string) => Promise<AuditSite | undefined>
   readonly audit: (c: Context<GatewayEnv>, actor: AuditActor) => AuditLog
+  readonly endApps: (c: Context<GatewayEnv>, userId: string) => Promise<number>
 }
 
 export function installIdentity(app: Hono<GatewayEnv>, options: IdentityOptions): void {
@@ -143,8 +144,10 @@ export function installIdentity(app: Hono<GatewayEnv>, options: IdentityOptions)
     const flow = await federation()
     const db = connect(c.env.DB)
     const now = options.clock.now()
-    const userId = await flow.resolvePerson(db, claims, await options.sites(c), now)
-    if (userId === null) {
+    const person = await flow.resolvePerson(db, claims, await options.sites(c), now, (userId) =>
+      options.endApps(c, userId),
+    )
+    if (person === null) {
       return page(
         'No access',
         'This account is not one of this Hollware, and no site lets it in. Ask an owner for an invitation to the address of your account.',
@@ -152,12 +155,13 @@ export function installIdentity(app: Hono<GatewayEnv>, options: IdentityOptions)
         ENDED_FEDERATION,
       )
     }
+    const { userId, closed } = person
     const secret = await flow.sessionFor(db, userId, now, claims.provider)
     await audited(c, userId, {
       action: 'session.sign_in',
       outcome: 'ok',
       target: { type: 'user', id: userId },
-      detail: { provider: claims.provider },
+      detail: { provider: claims.provider, ...(closed === undefined ? {} : { closed }) },
     })
     const origin = new URL(c.env.HOLLWARE_PUBLIC_URL).origin
     const headers = new Headers({

@@ -11,7 +11,12 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
 import { connect } from '../../src/db/d1.ts'
-import { createInvitation, findSession, membershipsOf } from '../../src/identity/store.ts'
+import {
+  createInvitation,
+  createSession,
+  findSession,
+  membershipsOf,
+} from '../../src/identity/store.ts'
 import { boot, NOW, type Booted } from '../http/support.ts'
 import { signingKey, type SigningKey } from './fake-idp.ts'
 
@@ -793,5 +798,81 @@ describe('a person of passkeys only, after the migration to providers', () => {
     expect(
       await rows('SELECT email, email_verified_at FROM users WHERE id = ?1', made.userId),
     ).toEqual([{ email, email_verified_at: NOW }])
+  })
+
+  it('keeps the apps of an account whose address was already proved', async () => {
+    const worker = boot({ config: configWith(PROVIDERS), secrets: SECRETS })
+    await worker.ready()
+    const email = unique('proved')
+    const userId = await seedPerson(email)
+    await env.OAUTH_KV.put(
+      `grant:${userId}:app`,
+      JSON.stringify({ id: 'app', userId, clientId: 'c', scope: [], metadata: {}, createdAt: 1 }),
+    )
+
+    const { response } = await sendBack(worker, email)
+
+    expect(await signedInAs(response)).toBe(userId)
+    expect((await env.OAUTH_KV.list({ prefix: `grant:${userId}:` })).keys).toHaveLength(1)
+  })
+
+  it('closes every way in made before the address was proved, and none made after', async () => {
+    const { softAuthenticator } = await import('../support/authenticator.ts')
+    const { authenticationOptions, registrationOptions, verifyAuthentication, verifyRegistration } =
+      await import('../../src/identity/ceremonies.ts')
+    const ceremony = { db: connect(env.DB), publicUrl: 'https://hollware.test', now: new Date(NOW) }
+    const worker = boot({
+      config: configWith(PROVIDERS, { autoProvision: null }),
+      secrets: SECRETS,
+    })
+    await worker.ready()
+    const email = unique('victim', 'example.org')
+    const invitation = await createInvitation(ceremony.db, {
+      site: SITE,
+      role: 'author',
+      userId: null,
+      now: new Date(NOW),
+      days: 7,
+      email,
+    })
+    const stranger = await softAuthenticator('https://hollware.test')
+    const registration = await registrationOptions(ceremony, invitation.secret)
+    const { userId } = await verifyRegistration(ceremony, {
+      challengeId: registration.challengeId,
+      response: await stranger.register(registration.options),
+      name: 'Not them',
+      label: 'Laptop',
+    })
+    const session = await createSession(ceremony.db, {
+      userId,
+      now: new Date(NOW),
+      hours: 12,
+      method: 'passkey',
+    })
+    await env.OAUTH_KV.put(
+      `grant:${userId}:app`,
+      JSON.stringify({ id: 'app', userId, clientId: 'c', scope: [], metadata: {}, createdAt: 1 }),
+    )
+
+    const first = await sendBack(worker, email)
+    const asked = await authenticationOptions(ceremony)
+    const back = verifyAuthentication(ceremony, {
+      challengeId: asked.challengeId,
+      response: await stranger.authenticate(asked.options),
+    })
+
+    await expect(back).rejects.toThrow()
+    expect(await signedInAs(first.response)).toBe(userId)
+    expect(await findSession(ceremony.db, session.secret, new Date(NOW))).toBeNull()
+    expect((await env.OAUTH_KV.list({ prefix: `grant:${userId}:` })).keys).toEqual([])
+    expect(
+      await rows(
+        "SELECT json_extract(detail, '$.closed') AS closed FROM audit_log WHERE actor_user_id = ?1 AND action = 'session.sign_in'",
+        userId,
+      ),
+    ).toEqual([{ closed: '{"passkeys":1,"sessions":2,"apps":1}' }])
+
+    await sendBack(worker, email)
+    expect(await signedInAs(first.response)).toBe(userId)
   })
 })

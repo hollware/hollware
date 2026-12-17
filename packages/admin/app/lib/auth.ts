@@ -43,6 +43,7 @@ export class SignInError extends Error {
 export function createAuth(deps: AuthDeps) {
   let config: Promise<AdminConfig> | null = null
   let tokens: Tokens | null = null
+  let refreshing: Promise<string | null> | null = null
   const text = deps.text ?? (() => en.auth)
 
   const loadConfig = (): Promise<AdminConfig> => {
@@ -84,6 +85,14 @@ export function createAuth(deps: AuthDeps) {
       refresh_token?: string
       expires_in?: number
     }
+  }
+
+  const refresh = async (held: Tokens, token: string): Promise<string | null> => {
+    const answer = await exchange({ grant_type: 'refresh_token', refresh_token: token })
+    if (tokens !== held) return null
+    if (answer !== null) return keep(answer)
+    tokens = null
+    return null
   }
 
   return {
@@ -143,12 +152,10 @@ export function createAuth(deps: AuthDeps) {
         tokens = null
         return null
       }
-      const answer = await exchange({ grant_type: 'refresh_token', refresh_token: tokens.refresh })
-      if (answer === null) {
-        tokens = null
-        return null
-      }
-      return keep(answer)
+      refreshing ??= refresh(tokens, tokens.refresh).finally(() => {
+        refreshing = null
+      })
+      return refreshing
     },
 
     forget(): void {
@@ -156,16 +163,17 @@ export function createAuth(deps: AuthDeps) {
     },
 
     async signOut(): Promise<void> {
-      const refresh = tokens?.refresh ?? null
+      await refreshing?.catch(() => null)
+      const held = tokens?.refresh ?? null
       tokens = null
       try {
-        if (refresh !== null) {
+        if (held !== null) {
           const settings = await loadConfig()
           await deps.fetch('/oauth/token', {
             method: 'POST',
             headers: { 'content-type': 'application/x-www-form-urlencoded' },
             body: new URLSearchParams({
-              token: refresh,
+              token: held,
               token_type_hint: 'refresh_token',
               client_id: settings.clientId,
             }),

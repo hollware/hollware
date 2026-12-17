@@ -2,7 +2,7 @@ import { FORMER_PERSON, newId } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { anonymizePerson, formerPeople } from '../../src/identity/anonymize.ts'
+import { anonymizePerson, ERASES, formerPeople } from '../../src/identity/anonymize.ts'
 import { removeMember } from '../../src/identity/people.ts'
 import { agent, ALL_SCOPES, blogPost, warmUpComark } from '../ops/support.ts'
 import { newWorld, type World } from '../ops/world.ts'
@@ -55,6 +55,11 @@ const TRACES = {
     'SELECT count(*) FROM changeset_evidence WHERE site_id = ?1 AND producer_on_behalf_of = ?2',
   tokens: 'SELECT count(*) FROM tokens WHERE site_id = ?1 AND user_id = ?2',
   invitations: 'SELECT count(*) FROM invitations WHERE site_id = ?1 AND user_id = ?2',
+}
+
+const KEPT = {
+  'members.user_id': 'a member is refused before anything is erased',
+  'grants.agent_user_id': 'the account of an agent, which is no person',
 }
 
 async function tracesOf(site: string, userId: string): Promise<Record<string, number>> {
@@ -512,6 +517,98 @@ describe('the anonymization of a former member', () => {
         .bind(bea.userId)
         .first(),
     ).toEqual({ name: 'Bea Both', email: 1, passkeys: 1, sessions: 1, identities: 1 })
+  })
+
+  it('forgets a person whose preview link nobody opened, and the entry they had open', async () => {
+    const world = await newWorld(env.DB, 'anonymize-preview')
+    const elsewhere = await newWorld(env.DB, 'anonymize-presence')
+    const site = world.tenant.key
+    const ana = await seedPerson('Ana Former', [world])
+    const bea = await seedPerson('Bea Both', [world, elsewhere])
+    const cal = await seedPerson('Cal Linked', [world])
+    const link = (person: string, at = site) =>
+      env.DB.prepare(
+        `INSERT INTO preview_grants (id, site_id, entry_id, generation, origin, hash, expires_at, created_by, created_at, updated_at)
+          VALUES (?1, ?2, 'ent_x', 1, 'https://site.example', ?1, ?4, ?3, ?4, ?4)`,
+      ).bind(newId('pvg'), at, person, NOW)
+    const open = (person: string) =>
+      env.DB.prepare(
+        `INSERT INTO presence (id, site_id, entry_id, user_id, seen_at, created_at, updated_at)
+          VALUES (?1, ?2, 'ent_x', ?3, ?4, ?4, ?4)`,
+      ).bind(newId('prs'), site, person, NOW)
+    await env.DB.batch([
+      link(ana.userId),
+      link(bea.userId),
+      link(cal.userId, elsewhere.tenant.key),
+      open(ana.userId),
+      open(bea.userId),
+    ])
+    await leaves(site, world.tenant.userId, cal.userId)
+    await leaves(site, world.tenant.userId, ana.userId)
+    await leaves(site, world.tenant.userId, bea.userId)
+
+    expect([
+      await anonymizePerson(env, { site, userId: ana.userId, now: NOW }),
+      await anonymizePerson(env, { site, userId: bea.userId, now: NOW }),
+      await anonymizePerson(env, { site, userId: cal.userId, now: NOW }),
+    ]).toEqual(['gone', 'anonymized', 'anonymized'])
+    expect(
+      await env.DB.prepare(
+        `SELECT (SELECT count(*) FROM preview_grants WHERE site_id = ?1) AS links,
+                (SELECT count(*) FROM presence WHERE site_id = ?1) AS open`,
+      )
+        .bind(site)
+        .first(),
+    ).toEqual({ links: 0, open: 0 })
+  })
+
+  it('keeps the person listed when D1 fails, so the owner asks again', async () => {
+    const world = await newWorld(env.DB, 'anonymize-again')
+    const site = world.tenant.key
+    const ana = await seedPerson('Ana Former', [world])
+    await leaves(site, world.tenant.userId, ana.userId)
+    const DB = new Proxy(env.DB, {
+      get: (db, name) => {
+        if (name === 'prepare') {
+          return (query: string) =>
+            db.prepare(
+              query.startsWith('DELETE FROM users') ? 'INSERT INTO users (id) VALUES (?1)' : query,
+            )
+        }
+        const value: unknown = Reflect.get(db, name)
+        return typeof value === 'function' ? value.bind(db) : value
+      },
+    })
+
+    await expect(
+      anonymizePerson({ ...env, DB }, { site, userId: ana.userId, now: NOW }),
+    ).rejects.toThrow('NOT NULL')
+    expect((await formerPeople(env.DB, site)).map(({ id }) => id)).toEqual([ana.userId])
+    expect(await anonymizePerson(env, { site, userId: ana.userId, now: NOW })).toBe('gone')
+  })
+
+  it('erases every column of D1 and of a site that names a person', async () => {
+    const world = await newWorld(env.DB, 'anonymize-columns')
+    const person = /(^|_)user_id$|_by$|^author_id$|on_behalf_of$/
+    const named = async (db: Pick<D1Database, 'prepare'>) => {
+      const { results } = await db
+        .prepare(
+          `SELECT t.name AS held, c.name AS col FROM sqlite_master AS t, pragma_table_info(t.name) AS c
+            WHERE t.type = 'table' AND t.name NOT GLOB 'sqlite*' AND t.name NOT GLOB '_cf*'`,
+        )
+        .all<{ held: string; col: string }>()
+      return results.filter(({ col }) => person.test(col))
+    }
+    const columns = [...(await named(env.DB)), ...(await named(siteDb(env, world.tenant.key)))]
+    const missed = columns.filter(
+      ({ held, col }) =>
+        !ERASES.some((statement) =>
+          new RegExp(`^(UPDATE|DELETE FROM) ${held}\\b[^]*\\b${col} = `).test(statement.trim()),
+        ),
+    )
+
+    expect(columns.length).toBeGreaterThan(30)
+    expect(missed.map(({ held, col }) => `${held}.${col}`)).toEqual(Object.keys(KEPT))
   })
 
   it('hands the open uploads of the person to the cron, which aborts their parts in R2', async () => {
