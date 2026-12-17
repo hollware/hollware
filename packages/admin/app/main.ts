@@ -4,7 +4,7 @@ import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { useDebounceFn } from '@vueuse/core'
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
 import App from './App.vue'
 import { adminBase } from './lib/base.ts'
 import { afterEveryWrite, auth } from './lib/session.ts'
@@ -63,21 +63,22 @@ router.beforeEach(async (to) => {
   return false
 })
 
-let going = false
-router.beforeEach(() => {
-  going = true
+let going: RouteLocationNormalized | null = null
+router.beforeEach((to) => {
+  going = to
 })
-router.afterEach(() => {
-  going = false
+router.afterEach((to) => {
+  if (going === to) going = null
 })
-const loadNewVersion = (path: string) =>
-  loadAgainOnce(sessionStore(), Date.now(), () => window.location.assign(`${BASE}${path}`))
 router.onError((error: unknown, to) => {
-  going = false
-  if (isStaleFile(error) && !loadNewVersion(to.fullPath)) filesGone.value += 1
+  const wanted = going === to
+  if (wanted) going = null
+  if (!isStaleFile(error)) return
+  const load = () => window.location.assign(`${BASE}${to.fullPath}`)
+  if (!wanted || !loadAgainOnce(sessionStore(), Date.now(), load)) filesGone.value += 1
 })
 window.addEventListener('vite:preloadError', () => {
-  if (!going) filesGone.value += 1
+  if (going === null) filesGone.value += 1
 })
 
 const app = createApp(App)

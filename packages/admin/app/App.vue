@@ -32,16 +32,21 @@ async function chooseLanguage(locale: Locale) {
     await setLocale(locale)
   } catch {}
 }
-watch(filesGone, () => {
-  toast.add({
-    id: 'files-gone',
-    title: m.value.filesGone.title,
-    description: m.value.filesGone.body,
-    color: 'warning',
-    duration: 0,
-    actions: [{ label: m.value.filesGone.again, onClick: () => window.location.reload() }],
-  })
-})
+watch(
+  filesGone,
+  (times) => {
+    if (times === 0) return
+    toast.add({
+      id: 'files-gone',
+      title: m.value.filesGone.title,
+      description: m.value.filesGone.body,
+      color: 'warning',
+      duration: 0,
+      actions: [{ label: m.value.filesGone.again, onClick: () => window.location.reload() }],
+    })
+  },
+  { immediate: true },
+)
 const signed = computed(() => route.matched.length > 0 && route.meta['open'] !== true)
 
 const meQuery = useQuery({ ...admin<Me>('me'), enabled: signed })

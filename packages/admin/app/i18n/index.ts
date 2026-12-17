@@ -1,7 +1,7 @@
 import { en as uiEn, es as uiEs } from '@nuxt/ui/locale'
 import { computed, ref, shallowRef } from 'vue'
 import { latestOf } from '../lib/latest.ts'
-import { orLoadAgain, sessionStore } from '../lib/stale.ts'
+import { filesGone, orLoadAgain, sessionStore } from '../lib/stale.ts'
 import type { Messages } from './en.ts'
 
 export type Locale = 'en' | 'es'
@@ -51,7 +51,14 @@ function mark(next: Locale): void {
 mark(locale.value)
 
 const messages = shallowRef(
-  await orLoadAgain(catalogOf(locale.value), sessionStore(), () => globalThis.location.reload()),
+  await orLoadAgain(catalogOf(locale.value), sessionStore(), () =>
+    globalThis.location.reload(),
+  ).catch(() => {
+    locale.value = locale.value === 'es' ? 'en' : 'es'
+    mark(locale.value)
+    filesGone.value += 1
+    return catalogOf(locale.value)
+  }),
 )
 
 export function useMessages() {

@@ -1983,6 +1983,16 @@ test('a language or an editor that does not load is told, and the page keeps wha
   await expect(guide).toHaveValue('Not saved yet.')
   await expect(owner.locator('html')).toHaveAttribute('lang', 'en')
 
+  await owner.evaluate(() => localStorage.setItem('hollware.locale', 'es'))
+  await owner.goto('/admin/')
+  await expect(owner.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
+  await expect(told).toBeVisible()
+  await expect(owner.locator('html')).toHaveAttribute('lang', 'en')
+  await owner.evaluate(() => {
+    localStorage.setItem('hollware.locale', 'en')
+    sessionStorage.removeItem('hollware.reloadedAt')
+  })
+
   await owner.goto('/admin/entries/blog/en/a-long-post')
   const body = owner.getByRole('textbox', { name: 'Body of the entry' })
   await body.getByText('The last paragraph, changed.').click()
