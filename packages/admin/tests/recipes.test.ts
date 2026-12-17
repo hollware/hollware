@@ -200,17 +200,30 @@ it.each([
       default: 'landing',
       field: 'layout',
       over: { default: 'plain', field: '' },
+      proposed: 2,
     },
   },
   {
     becomes: null,
     was: { revision: 5, default: null, field: 'kind' },
-    read: { revision: 5, default: null, field: null, over: { default: null, field: 'kind' } },
+    read: {
+      revision: 5,
+      default: null,
+      field: null,
+      over: { default: null, field: 'kind' },
+      proposed: 0,
+    },
   },
   {
     becomes: { revision: 2, default: 'landing', field: null },
     was: null,
-    read: { revision: 0, default: 'landing', field: null, over: { default: null, field: '' } },
+    read: {
+      revision: 0,
+      default: 'landing',
+      field: null,
+      over: { default: null, field: '' },
+      proposed: 2,
+    },
   },
 ])(
   'reads a layout the site moved past at the live revision $read.revision, with what is live',
@@ -224,6 +237,46 @@ it.each([
 
     expect(pages).toEqual(read)
     expect(layoutChoice(pages).over).toEqual(read.over)
+  },
+)
+
+it.each([
+  {
+    now: 2,
+    sent: ['get_changeset', 'get_changeset', 'set_layout'],
+    answered: { outcome: 'recorded', revision: 5 },
+  },
+  {
+    now: 4,
+    sent: ['get_changeset', 'get_changeset'],
+    answered: { outcome: 'conflict', currentRevision: 3 },
+  },
+])(
+  'sets a layout the site moved past only while the ChangeSet still proposes revision 2, now $now',
+  async ({ now, sent: urls, answered }) => {
+    const stale = { ...HELD, layouts: [{ name: 'pages', stale: true }] }
+    const { api, sent } = world((body: unknown) =>
+      isLayout(body)
+        ? {
+            ...stale,
+            definition: {
+              value: { revision: now, default: 'landing', field: null },
+              was: { revision: 3, default: 'plain', field: null },
+            },
+          }
+        : Object.hasOwn(Object(body), 'collection')
+          ? { outcome: 'recorded', revision: 5 }
+          : stale,
+    )
+    const read = { revision: 3, default: 'landing', field: null, proposed: 2 }
+
+    const answer = await saveLayout(api, CHANGESET, 'pages', heldOf(read), {
+      default: 'landing',
+      field: '',
+    })
+
+    expect(sent.map((one) => one.url.replace('/v1/ops/', ''))).toEqual(urls)
+    expect(answer).toEqual(answered)
   },
 )
 
