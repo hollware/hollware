@@ -36,7 +36,7 @@ export async function spentRefresh(
   kv: KVNamespace,
   refresh: RefreshToken,
   now: number,
-): Promise<ReusedGrant | 'current' | null> {
+): Promise<ReusedGrant | 'current' | 'retried' | null> {
   const grant = await kv.get<Record<string, unknown>>(
     `grant:${refresh.userId}:${refresh.grantId}`,
     {
@@ -48,7 +48,9 @@ export async function spentRefresh(
   if (grant['refreshTokenId'] === id) return 'current'
   if (grant['previousRefreshTokenId'] !== id) return null
   const rotated = Number(await kv.get(rotatedKey(refresh.grantId, id)))
-  if (Number.isFinite(rotated) && rotated > 0 && now - rotated <= REUSE_GRACE_SECONDS) return null
+  if (Number.isFinite(rotated) && rotated > 0 && now - rotated <= REUSE_GRACE_SECONDS) {
+    return 'retried'
+  }
   const metadata = grant['metadata']
   const site =
     typeof metadata === 'object' && metadata !== null ? Reflect.get(metadata, 'site') : null

@@ -308,8 +308,9 @@ export function createGateway(options: GatewayOptions): Gateway {
     if (refresh === null) return authorizationServer(c)
     const now = Math.floor(clock.now().getTime() / 1000)
     const reused = await spentRefresh(c.env.OAUTH_KV, refresh, now)
-    if (reused === 'current') await recordRotation(c.env.OAUTH_KV, refresh, now)
-    else if (reused !== null) {
+    const record = () => recordRotation(c.env.OAUTH_KV, refresh, now).catch(() => undefined)
+    if (reused === 'current') await record()
+    else if (reused !== null && reused !== 'retried') {
       await oauth(c.env.HOLLWARE_PUBLIC_URL)
         .authorizationServer.getOAuthApi(c.env)
         .revokeGrant(reused.grantId, reused.userId)
@@ -325,7 +326,9 @@ export function createGateway(options: GatewayOptions): Gateway {
       }
       return reusedAnswer()
     }
-    return authorizationServer(c)
+    const response = await authorizationServer(c)
+    if (reused === null && response.ok) await record()
+    return response
   })
 
   installIdentity(app, {

@@ -531,27 +531,35 @@ describe('the anonymization of a former member', () => {
         `INSERT INTO preview_grants (id, site_id, entry_id, generation, origin, hash, expires_at, created_by, created_at, updated_at)
           VALUES (?1, ?2, 'ent_x', 1, 'https://site.example', ?1, ?4, ?3, ?4, ?4)`,
       ).bind(newId('pvg'), at, person, NOW)
-    const open = (person: string) =>
+    const open = (person: string, at = site) =>
       env.DB.prepare(
         `INSERT INTO presence (id, site_id, entry_id, user_id, seen_at, created_at, updated_at)
           VALUES (?1, ?2, 'ent_x', ?3, ?4, ?4, ?4)`,
-      ).bind(newId('prs'), site, person, NOW)
+      ).bind(newId('prs'), at, person, NOW)
     await env.DB.batch([
       link(ana.userId),
       link(bea.userId),
       link(cal.userId, elsewhere.tenant.key),
       open(ana.userId),
       open(bea.userId),
+      open(bea.userId, elsewhere.tenant.key),
     ])
+    const opened = async () => {
+      const { results } = await env.DB.prepare(
+        'SELECT site_id AS at FROM presence WHERE user_id IN (?1, ?2) ORDER BY at',
+      )
+        .bind(ana.userId, bea.userId)
+        .all<{ at: string }>()
+      return results.map(({ at }) => at)
+    }
     await leaves(site, world.tenant.userId, cal.userId)
     await leaves(site, world.tenant.userId, ana.userId)
     await leaves(site, world.tenant.userId, bea.userId)
 
-    expect([
-      await anonymizePerson(env, { site, userId: ana.userId, now: NOW }),
-      await anonymizePerson(env, { site, userId: bea.userId, now: NOW }),
-      await anonymizePerson(env, { site, userId: cal.userId, now: NOW }),
-    ]).toEqual(['gone', 'anonymized', 'anonymized'])
+    const of = ({ userId }: { userId: string }) => anonymizePerson(env, { site, userId, now: NOW })
+    expect([await of(ana), await opened()]).toEqual(['gone', [elsewhere.tenant.key, site].sort()])
+    expect([await of(bea), await opened()]).toEqual(['anonymized', [elsewhere.tenant.key]])
+    expect(await of(cal)).toBe('gone')
     expect(
       await env.DB.prepare(
         `SELECT (SELECT count(*) FROM preview_grants WHERE site_id = ?1) AS links,

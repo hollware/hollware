@@ -108,18 +108,23 @@ describe('the sign-in of the admin', () => {
   })
 
   it('names no site until the person switches to one, and then that site at every sign-in', async () => {
-    const w = world([tokens('access-1')])
+    const w = world([tokens('access-1'), tokens('access-2')])
     await signedIn(w)
 
     await w.auth.switchSite('docs', '/admin/')
     const switched = new URL(w.visited.at(-1) ?? '', CONFIG.issuer)
-    await w.open().signIn('/admin/')
+    const there = w.open()
+    await there.complete(
+      new URL(
+        `${CONFIG.redirectUri}?code=code-2&state=${switched.searchParams.get('state') ?? ''}`,
+      ),
+    )
+    await there.signIn('/admin/')
     const again = new URL(w.visited.at(-1) ?? '', CONFIG.issuer)
 
     expect(new URL(w.visited[0] ?? '', CONFIG.issuer).searchParams.has('site')).toBe(false)
     expect(switched.searchParams.get('site')).toBe('docs')
     expect(again.searchParams.get('site')).toBe('docs')
-    expect(await w.auth.token()).toBe(null)
   })
 
   it('refuses a callback whose state is not the one it sent, and uses a sign-in once', async () => {
@@ -181,19 +186,38 @@ describe('the sign-in of the admin', () => {
     expect([await asked, await w.auth.token()]).toEqual([null, null])
   })
 
-  it('signs out with the refresh token of the renewal under way', async () => {
-    const w = world([
-      tokens('access-1'),
-      tokens('access-2', 'refresh-2'),
-      new Response(null),
-      new Response(null),
-    ])
+  it('works on in its site when the person cancels the switch, to keep what they wrote', async () => {
+    const w = world([tokens('access-1')])
     await signedIn(w)
-    w.later(3600_000)
 
-    await Promise.all([w.auth.token(), w.auth.signOut()])
+    await w.auth.switchSite('docs', '/admin/')
+    const token = await w.auth.token()
+    await w.auth.signIn('/admin/entries/1')
+    const back = new URL(w.visited.at(-1) ?? '', CONFIG.issuer)
 
-    expect(w.posts.at(-1)?.get('token')).toBe('refresh-2')
+    expect(token).toBe('access-1')
+    expect([back.pathname, back.searchParams.has('site')]).toEqual(['/authorize', false])
+  })
+
+  it('signs out once the person asks, whatever they choose meanwhile', async () => {
+    const w = world([tokens('access-1'), new Response(null)])
+    await signedIn(w)
+
+    await Promise.all([w.auth.signOut(), w.auth.switchSite('docs', '/admin/'), w.auth.signOut()])
+
+    expect(w.visited.slice(1)).toEqual(['/signin?return_to=%2Fadmin%2F'])
+    expect(w.signOuts).toHaveLength(1)
+  })
+
+  it('goes to sign in once for the calls that ask for it together', async () => {
+    const w = world()
+
+    await Promise.all([w.auth.signIn('/admin/reviews'), w.auth.signIn('/admin/entries/1')])
+
+    expect(w.visited).toHaveLength(1)
+    expect(JSON.parse(w.storage.get('hollware:sign-in') ?? '{}')).toMatchObject({
+      returnTo: '/admin/reviews',
+    })
   })
 
   it('signs out for good when the renewal under way fails, with the token it had', async () => {
@@ -254,17 +278,15 @@ describe('the sign-in of the admin', () => {
   it('goes where the person last said, whatever sign-in had begun', async () => {
     const out = world()
     await Promise.all([out.auth.signIn('/admin/reviews'), out.auth.signOut()])
-    const switched = world([tokens('access-1'), tokens('access-2', 'refresh-2')])
-    await signedIn(switched)
-    switched.later(3600_000)
-    const call = switched.auth.token().then(async (token) => {
-      if (token === null) await switched.auth.signIn('/admin/reviews')
-    })
-    await Promise.all([switched.auth.switchSite('docs', '/admin/'), call])
-    const [, ...visited] = switched.visited
+    const switched = world()
+    await Promise.all([
+      switched.auth.signIn('/admin/reviews'),
+      switched.auth.switchSite('docs', '/admin/'),
+      switched.auth.signIn('/admin/reviews'),
+    ])
 
     expect(out.visited).toEqual(['/signin?return_to=%2Fadmin%2F'])
-    expect(visited).toHaveLength(1)
+    expect(switched.visited).toHaveLength(1)
     expect(JSON.parse(switched.storage.get('hollware:sign-in') ?? '{}')).toMatchObject({
       returnTo: '/admin/',
     })

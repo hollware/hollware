@@ -610,6 +610,43 @@ describe('an access token', () => {
     expect([won.status, second.status, next.status]).toEqual([200, 200, 200])
   })
 
+  it.each([
+    ['cannot be written', 'put', 'hollware:rotated:'],
+    ['is read before KV shows the token', 'get', 'grant:'],
+  ])('renews, and takes the retry within its minute, when the mark %s', async (_, method, key) => {
+    let failing = false
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        return (...args: unknown[]) => {
+          if (!failing || name !== method || !String(args[0]).startsWith(key)) {
+            return value.apply(target, args)
+          }
+          failing = false
+          return method === 'put' ? Promise.reject(new Error('429')) : Promise.resolve(null)
+        }
+      },
+    })
+    const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
+    const { clientId, tokens } = await tokenFor(worker, 'editor')
+    failing = true
+
+    const first = await refreshWith(worker, clientId, tokens.refresh_token)
+    const next = await first.json<{ refresh_token: string }>()
+    const retried =
+      method === 'get' ? await refreshWith(worker, clientId, tokens.refresh_token) : first
+    const later = await refreshWith(
+      worker,
+      clientId,
+      method === 'get'
+        ? (await retried.json<{ refresh_token: string }>()).refresh_token
+        : next.refresh_token,
+    )
+
+    expect([first.status, retried.status, later.status]).toEqual([200, 200, 200])
+  })
+
   it('refuses a refresh token nobody was given, and keeps the grant it names', async () => {
     const worker = boot({ config: WITH_REGISTRATION })
     const { clientId, tokens } = await tokenFor(worker, 'editor')
