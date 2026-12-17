@@ -1,6 +1,8 @@
 import {
+  type CompiledRoute,
   compileRoutes,
   matchRoute,
+  pathnameOf,
   type ResolvedCollection,
   type ResolvedPath,
   type resolvePathInput,
@@ -12,9 +14,13 @@ import { entryPath } from './event.ts'
 import type { EntryView } from '../ports.ts'
 import type { OperationContext } from './types.ts'
 
-export function routesOf(site: ResolvedSite) {
+const compiled = new WeakMap<ResolvedSite, readonly CompiledRoute[]>()
+
+export function routesOf(site: ResolvedSite): readonly CompiledRoute[] {
+  const held = compiled.get(site)
+  if (held !== undefined) return held
   const collections = [...site.collections]
-  return compileRoutes(
+  const routes = compileRoutes(
     Object.fromEntries(collections.map(([name, collection]) => [name, collection.routes])),
     Object.fromEntries(
       collections.flatMap(([name, collection]) =>
@@ -23,6 +29,8 @@ export function routesOf(site: ResolvedSite) {
     ),
     Object.fromEntries(collections.map(([name, collection]) => [name, collection.alternateRoutes])),
   )
+  compiled.set(site, routes)
+  return routes
 }
 
 async function singletonOf(context: OperationContext, collection: string, locale: string) {
@@ -33,11 +41,6 @@ async function singletonOf(context: OperationContext, collection: string, locale
     limit: 1,
   })
   return page.entries[0]
-}
-
-export function pathnameOf(path: string): string {
-  const end = path.search(/[?#]/)
-  return end === -1 ? path : path.slice(0, end)
 }
 
 const versions = () => import('./versions.ts')

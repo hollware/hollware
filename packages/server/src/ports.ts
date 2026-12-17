@@ -2251,11 +2251,23 @@ export interface StructureActor {
  * The structure of the sites in D1: read, written with the version it was read at, and
  * appended to `site_changes` in the same batch. A write never deletes an entry.
  */
+/** The pages of a collection and locale under `prefix`, the slugs they start with: all of them when empty. */
+export interface RouteReach {
+  readonly collection: string
+  readonly locale: string
+  readonly prefix: string
+}
+
+/** Pages a change of the routes was checked against: `known` holds the path of slugs of each. */
+export interface RouteScope extends RouteReach {
+  readonly known: readonly string[]
+}
+
 export interface StructureStore {
   read(site: string): Promise<StoredStructure | null>
   /**
    * A new definition, if the version is still `expected`: `conflict` when it moved, `guarded` when
-   * an entry broke `depths` or `layouts`. Its `event`, a `site.changed`, goes to the outbox in the
+   * an entry broke `depths`, `layouts` or `routes`. Its `event`, a `site.changed`, goes to the outbox in the
    * same batch, and only when the definition does.
    */
   write(input: {
@@ -2268,6 +2280,8 @@ export interface StructureStore {
     readonly depths?: readonly { readonly collection: string; readonly maxDepth: number }[]
     /** The layouts it changes: nothing is written while a published entry breaks one of them. */
     readonly layouts?: readonly LayoutScope[]
+    /** The pages its new routes meet: nothing is written while one is published that was not checked. */
+    readonly routes?: readonly RouteScope[]
     /** A copy that starts with the definition, its receipt running, only when the definition is written. */
     readonly job?: CopyJob
   }): Promise<'written' | 'conflict' | 'guarded'>
@@ -2299,6 +2313,8 @@ export interface StructureStore {
     readonly byCollection: ReadonlyMap<string, number>
     readonly byLocale: ReadonlyMap<string, number>
   }>
+  /** The path of slugs of each page published within reach of a route. */
+  publishedUnder(site: string, reach: RouteReach): Promise<readonly string[]>
   /** The slug and latest frontmatter of up to `limit` entries of a collection. */
   frontmatters(
     site: string,

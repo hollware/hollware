@@ -74,6 +74,16 @@ async function newSingletons(label: string) {
   const time = fixedClock(START)
   const store = storeOf(env.DB, time.clock)
   const writer = agent(contextFor(tenant, store, { clock: time.clock }))
+  const alone = (name: string) => {
+    const collection = tenant.site.collections.get(name)
+    if (collection === undefined) throw new Error(`no ${name}`)
+    const { es = '' } = collection.routes
+    const site = {
+      ...tenant.site,
+      collections: new Map([[name, { ...collection, routes: { es } }]]),
+    }
+    return agent(contextFor({ ...tenant, site }, store, { clock: time.clock }))
+  }
   const reader = contextFor(tenant, store, {
     clock: time.clock,
     view: 'published',
@@ -91,7 +101,7 @@ async function newSingletons(label: string) {
     }
     return created.entry
   }
-  return { writer, reader, create }
+  return { writer, alone, reader, create }
 }
 
 describe('a singleton collection', () => {
@@ -153,7 +163,7 @@ describe('a singleton collection', () => {
     ] as const
     for (const [collection, slug, to] of moves) {
       const { id, version } = await world.create(collection, 'es', slug)
-      const { entry } = await world.writer.publish({ id, version })
+      const { entry } = await world.alone(collection).publish({ id, version })
       await world.writer.moveEntry({ id, version: entry?.version ?? 0, slug: to })
     }
     const pathsOf = async (context: Parameters<typeof agent>[0]) =>
@@ -172,6 +182,7 @@ describe('a singleton collection', () => {
       path: '/notas/n-dos.html',
     })
     expect(await pathsOf(world.reader)).toEqual([
+      '/consulta/uno.html?ver=todo /consulta/dos.html?ver=todo',
       '/notas/n-uno.html /notas/n-dos.html',
       '/precios/ /tarifas/',
     ])

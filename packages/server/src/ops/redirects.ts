@@ -1,10 +1,10 @@
-import { matchRoute, type OperationByName } from '@hollware/core'
+import { matchRoute, pathnameOf, type OperationByName } from '@hollware/core'
 import type * as z from 'zod'
 import type { ChangesetEntryView, StoredRedirect } from '../ports.ts'
 import { cursorOf, parseCursor } from './asset-reads.ts'
 import { requireOpen } from './changeset-open.ts'
 import { entryPath } from './event.ts'
-import { hiddenFrom, pathnameOf, routesOf } from './resolve.ts'
+import { hiddenFrom, routesOf } from './resolve.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type RedirectView = z.output<OperationByName<'list_redirects'>['output']>['redirects'][number]

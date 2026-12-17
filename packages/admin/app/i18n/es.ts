@@ -2193,6 +2193,10 @@ export const es: Messages = {
         message: `Otra entrada de esta colección e idioma, ${param(p, 'holder')}, ya pertenece a este grupo de traducción.`,
         fix: `Dale otro valor a ${q(param(p, 'field'))}: un grupo de traducción tiene una entrada por idioma.`,
       }),
+      'unique-slug.route': (p) => ({
+        message: `Su ruta ${q(param(p, 'path'))} la contesta una ruta de ${q(param(p, 'collection'))}, así que nadie llegaría a esta entrada.`,
+        fix: 'Dale otro slug u otra entrada padre, o cambia una de las dos rutas.',
+      }),
       'size-limit.row': (p) => ({
         message: `La entrada ocupa ${param(p, 'bytes')} bytes y el límite es ${param(p, 'limit')}.`,
         fix: 'Acorta el texto, quita lo que no sea esencial o divídelo en varias entradas.',

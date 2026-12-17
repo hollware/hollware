@@ -12,6 +12,7 @@ import { assessCandidate, compileCandidate, governedKept, unmendedProblems } fro
 import { internalError } from './errors.ts'
 import { preparingHeld } from './preparing.ts'
 import { siteEventFor } from './event.ts'
+import type { Takeovers } from './route-owner.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 export const IMPACT_SAMPLE = 500
@@ -182,22 +183,44 @@ async function selectionsBroken(
   return { problems, scopes: delta.scopes, warnings: layoutWarningsOf(after, delta) }
 }
 
+async function routesTaken(
+  context: OperationContext,
+  current: SiteDefinitionData,
+  next: SiteDefinitionData,
+): Promise<Takeovers> {
+  const key = context.site.key
+  const before = assessCandidate(key, current).site
+  const after = assessCandidate(key, next).site
+  if (before === null || after === null) return { problems: [], scopes: [] }
+  const { takeovers } = await import('./route-owner.ts')
+  return takeovers(structureOf(context).store, before, after)
+}
+
 function deletionsMoved(key: string, before: SiteDefinitionData, after: SiteDefinitionData) {
   const families = { ...before.contentVersions, ...after.contentVersions }
   return Object.keys(families).flatMap((family) => {
     const was = before.contentVersions[family]?.versions ?? {}
     const is = after.contentVersions[family]?.versions ?? {}
-    const held = (versions: typeof was, name: string) => {
+    const routesHeld = ({ collections }: SiteDefinitionData, name: string) =>
+      Object.entries(collections[name]?.routes ?? {}).filter(
+        ([locale]) => before.locales.includes(locale) && after.locales.includes(locale),
+      )
+    const held = (definition: SiteDefinitionData, versions: typeof was, name: string) => {
       const one = versions[name]
       if (one?.state !== 'deleted') return null
       const to = Object.keys(versions).find((other) => versions[other]?.key === one.redirectTo)
-      return canonicalJson([one.key, one.redirectTo ?? null, to ?? null])
+      return canonicalJson([
+        one.key,
+        one.redirectTo ?? null,
+        to ?? null,
+        Object.fromEntries(routesHeld(definition, name)),
+      ])
     }
     return Object.keys({ ...was, ...is })
-      .filter((name) => held(was, name) !== held(is, name))
+      .filter((name) => held(before, was, name) !== held(after, is, name))
       .map((name) => ({
         path: `sites.${key}.contentVersions.${family}.versions.${name}`,
-        ...(held(was, name) === null
+        ...(held(before, was, name) === null
           ? {
               message:
                 'is not deleted by a change of the definition, which redirects none of its pages',
@@ -243,6 +266,10 @@ export async function change(
   if (selections.problems.length > 0) {
     return { outcome: 'invalid' as const, problems: selections.problems }
   }
+  const routes = await routesTaken(context, current.definition, next)
+  if (routes.problems.length > 0) {
+    return { outcome: 'invalid' as const, problems: [...routes.problems] }
+  }
   const impact = await impactOf(context, structure.store, current.definition, next)
   const touches =
     impact.removedCollections.length + impact.removedLocales.length + impact.refused.length
@@ -266,12 +293,14 @@ export async function change(
     event,
     depths: lowered(current.definition, next),
     layouts: selections.scopes,
+    routes: routes.scopes,
     ...(job === undefined ? {} : { job }),
   })
   if (written === 'guarded') {
     const problems = [
       ...(await nestingProblems(context, current.definition, next)),
       ...(await selectionsBroken(context, current.definition, next)).problems,
+      ...(await routesTaken(context, current.definition, next)).problems,
     ]
     return problems.length > 0
       ? { outcome: 'invalid' as const, problems }

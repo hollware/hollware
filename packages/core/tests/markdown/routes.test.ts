@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { classifyLink, compileRoutes, matchRoute } from '../../src/markdown/routes.ts'
+import { classifyLink, compileRoutes, matchRoute, slugsTaken } from '../../src/markdown/routes.ts'
 
 const routes = compileRoutes(
   {
@@ -205,5 +205,53 @@ describe('a site path, matched against routes of nested collections', () => {
       kind: 'internal',
       target: { collection: 'help', locale: 'en', slug: 'refunds', slugPath: 'billing/refunds' },
     })
+  })
+})
+
+describe('a route, read as the path it answers', () => {
+  const answers = (route: string, path: string) =>
+    matchRoute(path, compileRoutes({ pages: { en: route } }))?.slug
+
+  it('takes :slug only where it is written as such, whatever the rest decodes to', () => {
+    expect(answers('/%3Aslug/:slug/', '/:slug/one/')).toBe('one')
+    expect(answers('/:slug%61/', '/onea/')).toBe('one')
+    expect(answers('/%61/:slug/', '/a/one/')).toBe('one')
+  })
+
+  it('leaves out the query and the fragment, and answers nothing when only they hold :slug', () => {
+    expect(answers('/query/:slug.html?view=all', '/query/one.html')).toBe('one')
+    expect(answers('/query/:slug/#top', '/query/one/')).toBe('one')
+    expect(compileRoutes({ pages: { en: '/query/?page=:slug' } })).toEqual([])
+  })
+})
+
+describe('the pages of a route whose paths another takes', () => {
+  const taken = (route: string, other: string, depths: Record<string, number> = {}) => {
+    const [mine] = compileRoutes({ mine: { en: route } }, depths)
+    const [theirs] = compileRoutes({ theirs: { en: other } }, depths)
+    if (mine === undefined || theirs === undefined) throw new Error('no route')
+    return slugsTaken(mine, theirs)
+  }
+
+  it.each([
+    ['/docs/:slug/', '/docs/secret/:slug/', { mine: 2 }, 'secret'],
+    ['/docs/:slug/', '/docs/a/b/:slug/', { mine: 3 }, 'a/b'],
+    ['/docs/:slug/', '/docs/secret/', {}, 'secret'],
+    ['/docs/:slug/edit/', '/docs/secret/edit/', {}, 'secret'],
+    ['/items/p:slug/', '/items/:slug/', {}, ''],
+    ['/:slug/', '/:slug/intro/', { mine: 2 }, ''],
+  ])('%s meets %s', (route, other, depths, slugs) => {
+    expect(taken(route, other, depths)).toBe(slugs)
+  })
+
+  it.each([
+    ['/docs/:slug/', '/docs/secret/:slug/', {}],
+    ['/docs/secret/:slug/', '/docs/:slug/', { theirs: 2 }],
+    ['/docs/:slug/', '/blog/:slug/', { mine: 2, theirs: 2 }],
+    ['/docs/:slug/', '/docs/No.Page/', {}],
+    ['/docs/:slug/a/b/', '/docs/:slug/', {}],
+    ['/', '/:slug/', {}],
+  ])('%s never meets %s', (route, other, depths) => {
+    expect(taken(route, other, depths)).toBeNull()
   })
 })

@@ -15,7 +15,8 @@ import type { Contract } from './types.ts'
  *   `maxMarkdownBytes` and by the store for the row, with `sizeLimitViolation`),
  *   `frontmatter-syntax` and `comark-parse` (made by the pipeline), and `unique-slug` and
  *   `unique-translation` (made when the store finds the slug or the translation group taken), and
- *   `entry-parent` (made when a nested entry cannot go under the parent it names). A
+ *   `entry-parent` (made when a nested entry cannot go under the parent it names). `unique-slug` is
+ *   also in the verdict of an entry whose path another route of the site answers. A
  *   write with one of them is `refused`, so no verdict is made for it: they are
  *   `REFUSAL_CONTRACT_IDS`.
  * - Always on, found by the server after the contracts run, as it knows the site's assets and recipes:

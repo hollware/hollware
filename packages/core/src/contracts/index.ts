@@ -41,6 +41,7 @@ export type {
 export {
   childrenViolation,
   parentViolation,
+  routeViolation,
   uniqueSlugViolation,
   uniqueTranslationViolation,
 } from './unique.ts'

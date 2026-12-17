@@ -1,0 +1,355 @@
+import { siteDefinitionData, type SiteDefinitionData } from '@hollware/core'
+import { env } from 'cloudflare:workers'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+
+import type { Principal } from '../../src/auth/types.ts'
+import { handlers } from '../../src/ops/index.ts'
+import { resolvePath } from '../../src/ops/resolve.ts'
+import type { OperationContext } from '../../src/ops/types.ts'
+import type { StructureStore } from '../../src/ports.ts'
+import { siteDb } from '../../src/site/content.ts'
+import { createSiteRegistry } from '../../src/structure/registry.ts'
+import { createStructureStore } from '../../src/structure/store.ts'
+import { seedSite } from '../support/sites.ts'
+import { storeOf } from '../support/store.ts'
+import { agent, BINDING, warmUpComark } from './support.ts'
+
+vi.setConfig({ testTimeout: 120_000 })
+beforeAll(warmUpComark, 120_000)
+
+const NOW = new Date('2026-12-17T12:00:00.000Z')
+const SCHEMA = { type: 'object', properties: { title: { type: 'string' } } }
+
+const DEFINITION = siteDefinitionData.parse({
+  locales: ['en'],
+  defaultLocale: 'en',
+  collections: {
+    docs: { schema: SCHEMA, routes: { en: '/docs/:slug/' }, nesting: { maxDepth: 3 } },
+    blog: { schema: SCHEMA, routes: { en: '/blog/:slug/' } },
+  },
+})
+
+async function setUp(wrap: (store: StructureStore) => StructureStore = (store) => store) {
+  const key = `routes-${crypto.randomUUID().slice(0, 8)}`
+  const seeded = await seedSite(env.DB, key)
+  await env.DB.prepare('UPDATE sites SET definition = ?1, version = 1 WHERE id = ?2')
+    .bind(JSON.stringify(DEFINITION), key)
+    .run()
+  const registry = createSiteRegistry({ now: () => NOW, log: () => undefined })
+  await registry.refresh(env.DB)
+  const store = storeOf(env.DB, { now: () => NOW })
+  const principal: Principal = {
+    kind: 'token',
+    userId: seeded.userId,
+    tokenId: seeded.tokenId,
+    site: key,
+    scopes: ['schema:admin', 'content:read', 'content:write', 'content:publish'],
+  }
+  const structure = wrap(
+    createStructureStore(
+      env.DB,
+      () => NOW,
+      (site) => siteDb(env, site),
+    ),
+  )
+  const context = (): OperationContext => {
+    const site = registry.sites.get(key)
+    if (site === undefined) throw new Error(`no site ${key}`)
+    return {
+      site,
+      principal,
+      view: 'head',
+      store,
+      clock: { now: () => NOW },
+      client: { name: 'test-agent' },
+      requestId: 'req',
+      structure: { store: structure, changed: () => registry.refresh(env.DB, { force: true }) },
+    }
+  }
+  const create = async (collection: string, slug: string, parent?: string) => {
+    const created = await agent(context()).createDraft({
+      collection,
+      locale: 'en',
+      slug,
+      markdown: `---\ntitle: ${slug}\n---\n\nThe page ${slug}.\n`,
+      ...(parent === undefined ? {} : { parent }),
+    })
+    if (created.entry === undefined) throw new Error(JSON.stringify(created))
+    return { ...created.entry, verdict: created.verdict }
+  }
+  const publish = async (collection: string, slug: string, parent?: string) => {
+    const { id, version } = await create(collection, slug, parent)
+    const answer = await agent(context()).publish({ id, version })
+    if (answer.outcome !== 'published') throw new Error(JSON.stringify(answer))
+    return id
+  }
+  const answers = async (path: string) => {
+    const found = await resolvePath(
+      { path },
+      { ...context(), principal: BINDING, view: 'published', reader: true },
+    )
+    return found.outcome === 'ok' ? `${found.collection} ${found.slug}` : found.outcome
+  }
+  const current = async () => handlers.get_structure({}, context())
+  const change = async (edit: (definition: SiteDefinitionData) => SiteDefinitionData) => {
+    const { version, definition } = await current()
+    return handlers.update_site(
+      { version, definition: edit(siteDefinitionData.parse(definition)), confirm: true },
+      context(),
+    )
+  }
+  const route = (name: string, en: string) => (definition: SiteDefinitionData) => ({
+    ...definition,
+    collections: {
+      ...definition.collections,
+      [name]:
+        siteDefinitionData.parse({
+          ...DEFINITION,
+          collections: { [name]: { schema: SCHEMA, routes: { en }, nesting: { maxDepth: 2 } } },
+        }).collections[name] ?? DEFINITION.collections['blog']!,
+    },
+  })
+  return { key, context, create, publish, answers, change, route, current }
+}
+
+const enable = { collection: 'docs', key: '1.x', urlStrategy: 'clean' } as const
+
+describe('a route that would answer the page of another', () => {
+  it('is refused for a version whose key is a published page with children, and nothing changes', async () => {
+    const { key, context, publish, answers, current } = await setUp()
+    await handlers.enable_content_versions(enable, context())
+    await publish('docs', 'secret')
+    await publish('docs', 'nested', 'secret')
+    const before = await current()
+
+    const refused = await handlers.create_content_version(
+      { collection: 'docs', key: 'secret', mode: 'empty', visibility: 'private' },
+      context(),
+    )
+
+    expect(refused).toEqual({
+      outcome: 'invalid',
+      problems: [
+        {
+          path: `sites.${key}.collections.docs@2.routes`,
+          message: 'would answer "/docs/secret/nested/", where "docs" publishes pages in en',
+          fix: expect.stringContaining('move_entry'),
+        },
+      ],
+    })
+    expect((await current()).version).toBe(before.version)
+    expect(await answers('/docs/secret/nested/')).toBe('docs nested')
+  })
+
+  it('is taken when only a draft is there, whose verdict blocks it from then on', async () => {
+    const { context, create, answers } = await setUp()
+    await handlers.enable_content_versions(enable, context())
+    await create('docs', 'secret')
+    const nested = await create('docs', 'nested', 'secret')
+    const parent = await agent(context()).getEntry({
+      collection: 'docs',
+      locale: 'en',
+      slug: 'secret',
+    })
+    await agent(context()).publish({ id: parent.entry?.id ?? '', version: 1 })
+
+    const created = await handlers.create_content_version(
+      { collection: 'docs', key: 'secret', mode: 'empty' },
+      context(),
+    )
+    const answer = await agent(context()).publish({ id: nested.id, version: nested.version })
+
+    expect(created.outcome).toBe('updated')
+    expect([answer.outcome, answer.verdict?.errors]).toEqual([
+      'blocked',
+      [
+        {
+          contract: 'unique-slug',
+          severity: 'error',
+          code: 'route',
+          path: '',
+          params: { path: '/docs/secret/nested/', collection: 'docs' },
+          message: expect.stringContaining('"/docs/secret/nested/"'),
+          fix: expect.stringContaining('move_entry'),
+        },
+      ],
+    ])
+    expect(await answers('/docs/secret/')).toBe('docs secret')
+  })
+
+  it('is refused for a collection and for a deeper nesting, and taken away from the published pages', async () => {
+    const { context, publish, change, route, answers } = await setUp()
+    await publish('docs', 'guides')
+    await publish('docs', 'intro', 'guides')
+    await publish('docs', 'news')
+    const guides = await change(route('guides', '/docs/guides/:slug/'))
+    const fixed = await change((definition) => ({
+      ...definition,
+      collections: {
+        ...definition.collections,
+        home:
+          siteDefinitionData.parse({
+            ...DEFINITION,
+            collections: {
+              home: { schema: SCHEMA, singleton: true, routes: { en: '/docs/news/' } },
+            },
+          }).collections['home'] ?? DEFINITION.collections['blog']!,
+      },
+    }))
+    const free = await change(route('other', '/docs/free/:slug/'))
+    const onto = await change(route('blog', '/docs/news/:slug/'))
+
+    expect(
+      [guides, fixed].map((answer) => [
+        answer.outcome,
+        'problems' in answer ? answer.problems?.map(({ message }) => message) : null,
+      ]),
+    ).toEqual([
+      ['invalid', ['would answer "/docs/guides/intro/", where "docs" publishes pages in en']],
+      ['invalid', ['would answer "/docs/news/", where "docs" publishes pages in en']],
+    ])
+    expect([free.outcome, onto.outcome]).toEqual(['updated', 'updated'])
+    expect(await answers('/docs/guides/intro/')).toBe('docs intro')
+    expect(context().site.collections.get('blog')?.routes['en']).toBe('/docs/news/:slug/')
+  })
+
+  it('is refused when a deeper nesting or the first version of a collection makes it', async () => {
+    const { key, context, publish, change, answers } = await setUp()
+    const aside = (maxDepth: number) => (definition: SiteDefinitionData) => ({
+      ...definition,
+      collections: {
+        ...definition.collections,
+        ...siteDefinitionData.parse({
+          ...DEFINITION,
+          collections: {
+            aside: { schema: SCHEMA, routes: { en: '/docs/:slug/tips/' }, nesting: { maxDepth } },
+          },
+        }).collections,
+      },
+    })
+    await change(aside(1))
+    await publish('docs', 'guides')
+    await publish('docs', 'intro', 'guides')
+    await publish('docs', 'tips', 'intro')
+
+    const deeper = await change(aside(2))
+    const enabled = await handlers.enable_content_versions({ ...enable, key: 'guides' }, context())
+
+    expect([deeper, enabled]).toMatchObject([
+      {
+        outcome: 'invalid',
+        problems: [
+          {
+            path: `sites.${key}.collections.aside.routes`,
+            message: 'would answer "/docs/guides/intro/tips/", where "docs" publishes pages in en',
+          },
+        ],
+      },
+      { outcome: 'invalid', problems: [{ path: `sites.${key}.collections.docs.routes` }] },
+    ])
+    expect(await answers('/docs/guides/intro/tips/')).toBe('docs tips')
+  })
+
+  it('is not asked again of pages another route answered already', async () => {
+    const { change, route, publish, context } = await setUp()
+    await change(route('guides', '/docs/guides/:slug/'))
+    await publish('docs', 'guides')
+    await siteDb(env, context().site.key)
+      .prepare(
+        "INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version, head_rev, published_rev, published_at, published_sort_key, created_at, updated_at) SELECT 'ent_old', site_id, collection, locale, 'old', 'guides/old', status, version, head_rev, published_rev, published_at, published_sort_key, created_at, updated_at FROM entries WHERE site_id = ?1 AND slug = 'guides'",
+      )
+      .bind(context().site.key)
+      .run()
+
+    expect((await change(route('guides', '/docs/guides/:slug'))).outcome).toBe('updated')
+    expect((await change(route('guides', '/docs/guides/:slug/edit/'))).outcome).toBe('updated')
+  })
+
+  it('is refused for a page published between the check and the write', async () => {
+    let meanwhile = async () => {}
+    const { publish, change, route, answers } = await setUp((store) => ({
+      ...store,
+      write: async (input) => {
+        await meanwhile()
+        return store.write(input)
+      },
+    }))
+    await publish('docs', 'guides')
+    meanwhile = async () => {
+      meanwhile = async () => {}
+      await publish('docs', 'intro', 'guides')
+    }
+
+    const refused = await change(route('guides', '/docs/guides/:slug/'))
+
+    expect(refused).toMatchObject({
+      outcome: 'invalid',
+      problems: [{ message: expect.stringContaining('/docs/guides/intro/') }],
+    })
+    expect(await answers('/docs/guides/intro/')).toBe('docs intro')
+  })
+
+  it('cannot be changed for a deleted version, whose old paths it answers', async () => {
+    const { key, context, change } = await setUp()
+    await handlers.enable_content_versions(enable, context())
+    await handlers.create_content_version(
+      { collection: 'docs', key: '2.x', mode: 'empty' },
+      context(),
+    )
+    await agent(context()).deleteContentVersion({
+      collection: 'docs',
+      contentVersion: '2.x',
+      redirectTo: '1.x',
+    })
+    const routed = (name: string, en: string) =>
+      change((definition) => {
+        const collection = definition.collections[name]
+        if (collection === undefined) throw new Error(`no ${name}`)
+        return {
+          ...definition,
+          collections: { ...definition.collections, [name]: { ...collection, routes: { en } } },
+        }
+      })
+
+    const refused = await routed('docs@2', '/elsewhere/:contentVersion/:slug/')
+    const other = await routed('blog', '/elsewhere/:slug/')
+
+    expect(refused).toMatchObject({
+      outcome: 'invalid',
+      problems: [{ path: `sites.${key}.contentVersions.docs.versions.docs@2` }],
+    })
+    expect(other.outcome).toBe('updated')
+  })
+
+  it('is no place to move a published page or the pages under it, while a draft may go there', async () => {
+    const { context, create, publish, change, route, answers } = await setUp()
+    await change(route('guides', '/docs/guides/:slug/'))
+    await publish('docs', 'guides')
+    const alone = await publish('docs', 'alone')
+    const tree = await publish('docs', 'tree')
+    await publish('docs', 'leaf', 'tree')
+    const draft = await create('docs', 'draft')
+    const move = async (id: string, version: number, to: { slug?: string; parent?: string }) =>
+      (await agent(context()).moveEntry({ id, version, ...to })).outcome
+
+    expect([
+      await move(alone, 2, { parent: 'guides' }),
+      await move(tree, 2, { parent: 'guides' }),
+      await move(draft.id, draft.version, { parent: 'guides' }),
+      await move(alone, 2, { slug: 'lonely' }),
+    ]).toEqual(['taken', 'taken', 'moved', 'moved'])
+    expect(await answers('/docs/tree/leaf/')).toBe('docs leaf')
+  })
+
+  it('is no place for the children of a page that moves over it', async () => {
+    const { context, publish, change, route, answers } = await setUp()
+    await change(route('guides', '/docs/guides/:slug/'))
+    const tree = await publish('docs', 'tree')
+    await publish('docs', 'leaf', 'tree')
+
+    const moved = await agent(context()).moveEntry({ id: tree, version: 2, slug: 'guides' })
+
+    expect(moved.outcome).toBe('taken')
+    expect(await answers('/docs/tree/leaf/')).toBe('docs leaf')
+  })
+})

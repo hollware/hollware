@@ -138,7 +138,17 @@ export function createStructureStore(
       }
     },
 
-    async write({ site, expected, definition, actor, event, depths = [], layouts = [], job }) {
+    async write({
+      site,
+      expected,
+      definition,
+      actor,
+      event,
+      depths = [],
+      layouts = [],
+      routes = [],
+      job,
+    }) {
       const content = contentOf(site)
       const at = now().toISOString()
       const change = newId('sit')
@@ -152,6 +162,9 @@ export function createStructureStore(
         ...(layouts.length === 0
           ? []
           : (await import('./layout-guards.ts')).layoutGuards(content, site, layouts)),
+        ...(routes.length === 0
+          ? []
+          : (await import('./route-guards.ts')).routeGuards(content, site, routes)),
       ]
       let written
       try {
@@ -316,6 +329,10 @@ export function createStructureStore(
       const mapOf = (rows: readonly { key: string; n: number }[] | undefined) =>
         new Map((rows ?? []).map((row) => [row.key, row.n]))
       return { byCollection: mapOf(collections?.results), byLocale: mapOf(locales?.results) }
+    },
+
+    async publishedUnder(site, reach) {
+      return (await import('./route-guards.ts')).publishedUnder(contentOf(site), site, reach)
     },
 
     async frontmatters(site, collection, limit) {

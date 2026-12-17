@@ -28,6 +28,7 @@ import type {
   StoredSection,
   TranslationSource,
 } from '../ports.ts'
+import { takenViolation } from './route-owner.ts'
 import type { OperationContext } from './types.ts'
 
 function optionsFor(site: ResolvedSite, collection: ResolvedCollection): ProcessMarkdownOptions {
@@ -80,6 +81,18 @@ async function unpublishedAncestor(
   return index === -1 ? null : (ancestors[index] ?? null)
 }
 
+async function routeTaken(
+  site: ResolvedSite,
+  collection: ResolvedCollection,
+  { locale, slug, slugPath = slug }: Target,
+  entries: EntryLookup,
+): Promise<Violation | null> {
+  const taken = takenViolation(site, collection, locale, slugPath)
+  if (taken === null) return null
+  const [held] = await entries.lookupMany([{ collection: collection.name, locale, slug }])
+  return held?.status === 'published' && held.slugPath === slugPath ? null : taken
+}
+
 export async function judge(
   context: OperationContext,
   collection: ResolvedCollection,
@@ -121,9 +134,11 @@ export async function judge(
           collection,
           markdown.frontmatter,
         )
+  const taken = await routeTaken(context.site, collection, target, entries)
   const found = [
     ...assets.missing,
     ...layouts,
+    ...(taken === null ? [] : [taken]),
     ...(parent === null
       ? []
       : [

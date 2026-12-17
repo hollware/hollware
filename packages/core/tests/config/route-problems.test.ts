@@ -188,6 +188,30 @@ const cases: readonly Case[] = [
     ],
   },
   {
+    name: 'two spellings of one route',
+    config: blogConfig({ routes: { es: '/a/:slug/', en: '/%61/:slug/' } }),
+    problems: [
+      {
+        path: `${BLOG}.routes.en`,
+        message:
+          '"/%61/:slug/" is the same pattern as the route at sites.demo.collections.blog.routes.es',
+        fix: DUPLICATE_FIX,
+      },
+    ],
+  },
+  {
+    name: 'two routes that differ by the query',
+    config: blogConfig({ routes: { es: '/blog/:slug/', en: '/blog/:slug/?view=all' } }),
+    problems: [
+      {
+        path: `${BLOG}.routes.en`,
+        message:
+          '"/blog/:slug/?view=all" is the same pattern as the route at sites.demo.collections.blog.routes.es',
+        fix: DUPLICATE_FIX,
+      },
+    ],
+  },
+  {
     name: 'the same route in two collections',
     config: configWith({
       collections: {

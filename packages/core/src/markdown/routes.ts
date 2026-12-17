@@ -6,6 +6,8 @@ export interface CompiledRoute {
   readonly locale: string
   readonly segments: readonly string[]
   readonly slugAt: number
+  readonly before: string
+  readonly after: string
   readonly maxDepth: number
   readonly alternate?: true
 }
@@ -13,6 +15,18 @@ export interface CompiledRoute {
 const SLUG = /:slug(?![A-Za-z0-9_])/
 
 const WELL_FORMED = /^(?=.{1,200}$)[a-z0-9]+(?:-[a-z0-9]+)*$/
+
+/** The path of a URL or a route, without its query and fragment. */
+export function pathnameOf(path: string): string {
+  const end = path.search(/[?#]/)
+  return end === -1 ? path : path.slice(0, end)
+}
+
+export function canonicalRoute(route: string): string {
+  return JSON.stringify(
+    segmentsOf(pathnameOf(route)).map((segment) => segment.split(SLUG).map(safeDecode)),
+  )
+}
 
 function segmentsOf(path: string): string[] {
   const segments = path.slice(1).split('/')
@@ -34,13 +48,17 @@ export function compileRoutes(
       const patterns = [byLocale[locale] ?? '', ...(alternates[collection]?.[locale] ?? [])]
       patterns.forEach((pattern, at) => {
         if (!pattern.startsWith('/')) return
-        const segments = segmentsOf(pattern).map(safeDecode)
-        const slugAt = segments.findIndex((segment) => SLUG.test(segment))
+        const raw = segmentsOf(pathnameOf(pattern))
+        const slugAt = raw.findIndex((segment) => SLUG.test(segment))
+        if (slugAt === -1 && SLUG.test(pattern)) return
+        const [before = '', after = ''] = (raw[slugAt] ?? '').split(SLUG).map(safeDecode)
         const route = {
           collection,
           locale,
-          segments,
+          segments: raw.map(safeDecode),
           slugAt,
+          before,
+          after,
           ...(at > 0 ? { alternate: true as const } : {}),
         }
         if (slugAt !== -1) compiled.push({ ...route, maxDepth })
@@ -57,7 +75,7 @@ export function compileRoutes(
 }
 
 function takesWholeSegment(route: CompiledRoute): boolean {
-  return route.segments[route.slugAt] === ':slug'
+  return route.before === '' && route.after === ''
 }
 
 function isFixedAt(path: readonly string[], route: CompiledRoute): boolean {
@@ -80,12 +98,11 @@ function slugsAt(
   route: CompiledRoute,
   depth: number,
 ): string[] | undefined {
-  const { segments, slugAt } = route
+  const { segments, slugAt, before, after } = route
   if (path.length !== segments.length - 1 + depth) return undefined
   const end = slugAt + depth
   if (segments.slice(0, slugAt).some((segment, at) => path[at] !== segment)) return undefined
   if (segments.slice(slugAt + 1).some((segment, at) => path[end + at] !== segment)) return undefined
-  const [before = '', after = ''] = (segments[slugAt] ?? '').split(SLUG)
   const first = path[slugAt] ?? ''
   const last = path[end - 1] ?? ''
   if (!first.startsWith(before) || !last.endsWith(after)) return undefined
@@ -141,6 +158,29 @@ export function matchRoute(
   return malformed
 }
 
+/**
+ * Where the pages of `route` meet the paths `other` takes: the slugs the paths of both start with,
+ * joined by `/`, empty when any page may be one, or `null` when none is.
+ */
+export function slugsTaken(route: CompiledRoute, other: CompiledRoute): string | null {
+  if (route.slugAt === -1) return null
+  const fixed = other.slugAt === -1
+  const longest = ({ segments, maxDepth }: CompiledRoute) =>
+    segments.length - 1 + Math.max(maxDepth, 1)
+  if (longest(route) < other.segments.length || longest(other) < route.segments.length) return null
+  const shared = fixed ? route.slugAt : Math.min(route.slugAt, other.slugAt)
+  if (route.segments.slice(0, shared).some((segment, at) => other.segments[at] !== segment)) {
+    return null
+  }
+  if (!takesWholeSegment(route)) return ''
+  if (!fixed && other.slugAt < route.slugAt) return null
+  const end = fixed
+    ? other.segments.length - (route.segments.length - 1 - route.slugAt)
+    : other.slugAt
+  const slugs = other.segments.slice(route.slugAt, end)
+  return slugs.every((slug) => WELL_FORMED.test(slug)) ? slugs.join('/') : null
+}
+
 export interface Classification {
   readonly kind: LinkRef['kind']
   readonly target?: LinkTarget
@@ -151,8 +191,7 @@ export function classifyLink(href: string, routes: readonly CompiledRoute[]): Cl
   if (value.startsWith('#')) return { kind: 'anchor' }
   if (urlScheme(value) !== undefined || value.startsWith('//')) return { kind: 'external' }
   if (value.startsWith('/')) {
-    const end = value.search(/[?#]/)
-    const matched = matchRoute(end === -1 ? value : value.slice(0, end), routes)
+    const matched = matchRoute(pathnameOf(value), routes)
     if (matched !== undefined) {
       return {
         kind: 'internal',

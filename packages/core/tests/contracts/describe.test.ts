@@ -309,6 +309,7 @@ describe('the module', () => {
       'missingAssetViolation',
       'parentViolation',
       'referencedSlugs',
+      'routeViolation',
       'runContracts',
       'sizeLimitViolation',
       'uniqueSlugViolation',
