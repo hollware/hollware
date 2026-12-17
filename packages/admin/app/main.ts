@@ -8,7 +8,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import App from './App.vue'
 import { adminBase } from './lib/base.ts'
 import { afterEveryWrite, auth } from './lib/session.ts'
-import { isStaleFile, loadAgainOnce, sessionStore } from './lib/stale.ts'
+import { filesGone, isStaleFile, loadAgainOnce, sessionStore } from './lib/stale.ts'
 import './app.css'
 
 if (__HOLLWARE_ICONS__ !== null) addCollection(__HOLLWARE_ICONS__)
@@ -63,23 +63,21 @@ router.beforeEach(async (to) => {
   return false
 })
 
-let going: string | null = null
-router.beforeEach((to) => {
-  going = to.fullPath
+let going = false
+router.beforeEach(() => {
+  going = true
 })
 router.afterEach(() => {
-  going = null
+  going = false
 })
-const loadNewVersion = () =>
-  loadAgainOnce(sessionStore(), Date.now(), () => {
-    if (going === null) window.location.reload()
-    else window.location.assign(`${BASE}${going}`)
-  })
-router.onError((error: unknown) => {
-  if (isStaleFile(error)) loadNewVersion()
+const loadNewVersion = (path: string) =>
+  loadAgainOnce(sessionStore(), Date.now(), () => window.location.assign(`${BASE}${path}`))
+router.onError((error: unknown, to) => {
+  going = false
+  if (isStaleFile(error) && !loadNewVersion(to.fullPath)) filesGone.value += 1
 })
-window.addEventListener('vite:preloadError', (event) => {
-  if (loadNewVersion()) event.preventDefault()
+window.addEventListener('vite:preloadError', () => {
+  if (!going) filesGone.value += 1
 })
 
 const app = createApp(App)

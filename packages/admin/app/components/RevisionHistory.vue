@@ -2,7 +2,7 @@
 import { useToast } from '@nuxt/ui/composables'
 import { useInfiniteQuery, useQuery } from '@pinia/colada'
 import { computed, ref, watch } from 'vue'
-import DiffView from './DiffView.vue'
+import { DiffView } from './lazy.ts'
 import PortChange from './PortChange.vue'
 import { ApiError, type Output } from '../lib/api.ts'
 import { formatDateTime, formatNumber, useMessages } from '../i18n/index.ts'

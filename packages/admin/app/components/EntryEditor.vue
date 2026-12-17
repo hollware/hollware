@@ -131,11 +131,12 @@ watch(
 let writing = Promise.resolve()
 function changed(json: unknown) {
   const doc = json as JSONContent
-  writing = writing.then(async () => {
+  const write = async () => {
     const body = await stringify(fromEditor(doc))
     emitted = body
     emit('update:body', body)
-  })
+  }
+  writing = writing.then(write, write)
 }
 
 const handlers = customHandlers(() => {

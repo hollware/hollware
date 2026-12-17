@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { resolve } from 'node:path'
 
 export const HEADERS = `/admin/assets/*
   X-Content-Type-Options: nosniff
@@ -7,11 +7,15 @@ export const HEADERS = `/admin/assets/*
   Strict-Transport-Security: max-age=31536000
 `
 
-export function assetHeaders(root: string) {
+export function assetHeaders() {
+  let file = ''
   return {
     name: 'hollware-asset-headers',
+    configResolved(config: { readonly root: string; readonly build: { readonly outDir: string } }) {
+      file = resolve(config.root, config.build.outDir, '..', '_headers')
+    },
     closeBundle() {
-      writeFileSync(join(root, '_headers'), HEADERS)
+      writeFileSync(file, HEADERS)
     },
   }
 }

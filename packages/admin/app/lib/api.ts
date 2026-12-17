@@ -1,6 +1,6 @@
 import type { OperationByName, OperationName } from '@hollware/core'
 import type * as z from 'zod'
-import { en, type Messages } from '../i18n/en.ts'
+import type { Messages } from '../i18n/en.ts'
 import type { Auth } from './auth.ts'
 
 export type Input<Name extends OperationName> = z.input<OperationByName<Name>['input']>
@@ -22,7 +22,7 @@ export interface ApiDeps {
   readonly fetch: typeof fetch
   readonly auth: Auth
   readonly here: () => string
-  readonly text?: () => Messages['api']
+  readonly text: () => Messages['api']
   readonly written?: () => void
 }
 
@@ -71,7 +71,7 @@ function pageLeftForSignIn(): Promise<never> {
 }
 
 export function createApi(deps: ApiDeps) {
-  const text = deps.text ?? (() => en.api)
+  const { text } = deps
   async function sendFor<Answer>(
     path: string,
     init: RequestInit,

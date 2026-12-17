@@ -52,8 +52,16 @@ export default defineConfig({
         inputNumber: { defaultVariants: { variant: 'subtle' } },
       },
     }),
-    assetHeaders(fileURLToPath(new URL('dist/client', import.meta.url))),
+    assetHeaders(),
   ],
+  resolve: {
+    alias: Object.fromEntries(
+      ['@tiptap/markdown', '@tiptap/extension-collaboration', '@tiptap/y-tiptap'].map((name) => [
+        name,
+        fileURLToPath(new URL('app/unused/editor-extras.ts', import.meta.url)),
+      ]),
+    ),
+  },
   define: { __HOLLWARE_ICONS__: JSON.stringify(icons()) },
   build: {
     outDir: '../dist/client/admin',

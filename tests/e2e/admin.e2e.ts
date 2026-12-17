@@ -1968,6 +1968,38 @@ test('the owner settles a ChangeSet behind the site part by part, reviews what c
   }
 })
 
+test('a language or an editor that does not load is told, and the page keeps what it holds', async () => {
+  await owner.goto('/admin/settings/site')
+  const guide = owner.getByRole('textbox', { name: /^Style guide/ })
+  await guide.fill('Not saved yet.')
+  const gone = /\/admin\/assets\/(es|MarkdownEditor)-[\w-]+\.js$/
+  await owner.route(gone, (route) => route.fulfill({ status: 404, body: '' }))
+  await owner.getByRole('button', { name: /^Olga/ }).click()
+  await owner.getByRole('menuitem', { name: 'Language' }).click()
+  await owner.getByRole('menuitemcheckbox', { name: 'Español' }).click()
+
+  const told = owner.getByText('A part of the admin did not load', { exact: true }).first()
+  await expect(told).toBeVisible()
+  await expect(guide).toHaveValue('Not saved yet.')
+  await expect(owner.locator('html')).toHaveAttribute('lang', 'en')
+
+  await owner.goto('/admin/entries/blog/en/a-long-post')
+  const body = owner.getByRole('textbox', { name: 'Body of the entry' })
+  await body.getByText('The last paragraph, changed.').click()
+  await owner.keyboard.press('End')
+  await owner.keyboard.type(' Unsaved.')
+  await expect(owner.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+  await owner.getByRole('button', { name: 'View Markdown' }).click()
+  await expect(told).toBeVisible()
+  await expect(body).toContainText('Three. Unsaved.')
+  expect(owner.url()).not.toContain('view=markdown')
+  await body.getByText('Three. Unsaved.').click()
+  await owner.keyboard.press('End')
+  for (const _ of ' Unsaved.') await owner.keyboard.press('Backspace')
+  await expect(owner.getByRole('status').filter({ hasText: /^\s*Saved\s*$/ })).toBeVisible()
+  await owner.unroute(gone)
+})
+
 test('the owner switches the admin to Spanish from the person menu, and it stays Spanish', async () => {
   await owner.goto('/admin/')
   await expect(owner.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()

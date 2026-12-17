@@ -1,3 +1,7 @@
+import { ref } from 'vue'
+
+export const filesGone = ref(0)
+
 const KEY = 'hollware.reloadedAt'
 const AT_MOST_EVERY = 10_000
 
@@ -22,9 +26,25 @@ export function loadAgainOnce(
   if (now - last < AT_MOST_EVERY) return false
   try {
     storage?.setItem(KEY, String(now))
-  } catch {}
+    if (storage?.getItem(KEY) !== String(now)) return false
+  } catch {
+    return false
+  }
   load()
   return true
+}
+
+export async function orLoadAgain<Value>(
+  loaded: Promise<Value>,
+  storage: Parameters<typeof loadAgainOnce>[0],
+  load: () => void,
+): Promise<Value> {
+  try {
+    return await loaded
+  } catch (error) {
+    loadAgainOnce(storage, Date.now(), load)
+    throw error
+  }
 }
 
 export function sessionStore(): Storage | undefined {

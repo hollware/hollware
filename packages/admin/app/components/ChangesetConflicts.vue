@@ -2,7 +2,7 @@
 import { useQuery } from '@pinia/colada'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref } from 'vue'
-import DiffView from './DiffView.vue'
+import { DiffView } from './lazy.ts'
 import { ApiError } from '../lib/api.ts'
 import type { ItemConflict } from '../lib/changesets.ts'
 import {

@@ -22,6 +22,8 @@ export interface StartupCeiling {
 export interface Budgets {
   readonly main: Ceiling
   readonly total: Ceiling
+  readonly adminEntry: Ceiling
+  readonly admin: Ceiling
   readonly startup: StartupCeiling
   readonly lazyPackages: { readonly packages: readonly string[]; readonly reason: string }
   readonly lazySources: { readonly files: readonly string[]; readonly reason: string }
@@ -94,6 +96,8 @@ export function parseBudgets(text: string): Budgets {
   return {
     main,
     total,
+    adminEntry: readCeiling(json.adminEntry, 'adminEntry'),
+    admin: readCeiling(json.admin, 'admin'),
     startup: { ms: startup.ms, reason: startup.reason },
     lazyPackages: { packages: lazy.packages, reason: lazy.reason },
     lazySources: { files: sources.files, reason: sources.reason },
@@ -219,10 +223,33 @@ export function measureBuild(directory: string): Measurement {
   }
 }
 
+export interface AdminMeasurement {
+  readonly entryGzipBytes: number
+  readonly totalGzipBytes: number
+}
+
+export function measureAdmin(directory: string): AdminMeasurement {
+  const html = readFileSync(join(directory, 'index.html'), 'utf8')
+  const files = readdirSync(join(directory, 'assets'), {
+    encoding: 'utf8',
+    recursive: true,
+  }).filter((name) => /\.(?:js|css)$/.test(name))
+  const sum = (names: readonly string[]) =>
+    names.reduce(
+      (total, name) => total + gzipBytes(readFileSync(join(directory, 'assets', name))),
+      0,
+    )
+  const entry = files.filter((name) => html.includes(`/assets/${name}"`))
+  if (entry.length === 0) throw new Error(`${directory}/index.html loads none of its assets`)
+  return { entryGzipBytes: sum(entry), totalGzipBytes: sum(files) }
+}
+
 export interface Violation {
   readonly rule:
     | 'main-ceiling'
     | 'total-ceiling'
+    | 'admin-entry-ceiling'
+    | 'admin-ceiling'
     | 'not-lazy'
     | 'no-lazy-chunk'
     | 'warm-write-ceiling'
@@ -234,23 +261,48 @@ function kib(bytes: number): string {
   return `${(bytes / KIB).toFixed(2)} KiB`
 }
 
+function overCeiling(
+  rule: Violation['rule'],
+  what: string,
+  bytes: number,
+  ceiling: Ceiling,
+): Violation[] {
+  if (bytes <= ceiling.gzipKiB * KIB) return []
+  return [
+    {
+      rule,
+      message: `${what} is ${kib(bytes)} gzipped, over the ceiling of ${ceiling.gzipKiB} KiB in budgets.json. ${ceiling.reason} Make the build smaller; raising a ceiling says why in its reason.`,
+    },
+  ]
+}
+
+export function checkAdmin(measurement: AdminMeasurement, budgets: Budgets): Violation[] {
+  return [
+    ...overCeiling(
+      'admin-entry-ceiling',
+      'what the admin loads before its first screen',
+      measurement.entryGzipBytes,
+      budgets.adminEntry,
+    ),
+    ...overCeiling('admin-ceiling', 'the whole admin', measurement.totalGzipBytes, budgets.admin),
+  ]
+}
+
 export function checkBudgets(measurement: Measurement, budgets: Budgets): Violation[] {
-  const violations: Violation[] = []
-  const check = (rule: Violation['rule'], what: string, bytes: number, ceiling: Ceiling) => {
-    if (bytes > ceiling.gzipKiB * KIB) {
-      violations.push({
-        rule,
-        message: `${what} is ${kib(bytes)} gzipped, over the ceiling of ${ceiling.gzipKiB} KiB in budgets.json. ${ceiling.reason} Make the build smaller; raising a ceiling says why in its reason.`,
-      })
-    }
-  }
-  check(
-    'main-ceiling',
-    `the main module and what it imports at startup`,
-    measurement.startupGzipBytes,
-    budgets.main,
-  )
-  check('total-ceiling', 'all the modules together', measurement.totalGzipBytes, budgets.total)
+  const violations = [
+    ...overCeiling(
+      'main-ceiling',
+      `the main module and what it imports at startup`,
+      measurement.startupGzipBytes,
+      budgets.main,
+    ),
+    ...overCeiling(
+      'total-ceiling',
+      'all the modules together',
+      measurement.totalGzipBytes,
+      budgets.total,
+    ),
+  ]
 
   const withMaps = measurement.modules.some((module) => module.packages.length > 0)
   for (const name of budgets.lazyPackages.packages) {
@@ -508,6 +560,20 @@ function buildPlayground(root: string, outDir: string, env: NodeJS.ProcessEnv): 
   return findWorkerDirectory(outDir)
 }
 
+function buildAdmin(root: string, outDir: string, env: NodeJS.ProcessEnv): string {
+  const result = spawnSync(
+    join(root, 'node_modules/.bin/vp'),
+    ['build', '--config', 'vite.app.config.ts', '--outDir', outDir],
+    { cwd: join(root, 'packages/admin'), env, encoding: 'utf8', timeout: 300_000 },
+  )
+  if (result.status !== 0) {
+    throw new Error(
+      `vp build of the admin failed (${result.status ?? result.signal}):\n${result.stdout}${result.stderr}`,
+    )
+  }
+  return outDir
+}
+
 function report(measurement: Measurement, budgets: Budgets): string {
   const width = Math.max(...measurement.modules.map((module) => module.file.length))
   const lines = measurement.modules.map(
@@ -532,9 +598,14 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
     const workerDirectory = buildPlayground(root, outDir, env)
     const measurement = measureBuild(workerDirectory)
     const startup = sizesOnly ? null : measureStartup(root, workerDirectory, env)
-    const violations = checkRun(measurement, startup, budgets)
+    const admin = measureAdmin(buildAdmin(root, join(outDir, 'admin'), env))
+    const ofWorker = checkRun(measurement, startup, budgets)
+    const violations = [...ofWorker, ...checkAdmin(admin, budgets)]
     console.log(report(measurement, budgets))
-    if (violations.every((violation) => violation.rule === 'startup-ceiling')) {
+    console.log(
+      `  admin: ${kib(admin.entryGzipBytes)} before its first screen (ceiling ${budgets.adminEntry.gzipKiB} KiB), ${kib(admin.totalGzipBytes)} in all (ceiling ${budgets.admin.gzipKiB} KiB)`,
+    )
+    if (ofWorker.every((violation) => violation.rule === 'startup-ceiling')) {
       const lazy = measurement.modules.filter((module) => !module.startup).length
       console.log(
         `  ${budgets.lazyPackages.packages.join(' and ')} and ${budgets.lazySources.files.length} sources of Hollware sit in ${lazy} lazy chunks, none in the startup modules`,

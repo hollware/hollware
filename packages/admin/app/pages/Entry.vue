@@ -11,10 +11,8 @@ import {
   useRouter,
   type RouteLocationNormalized,
 } from 'vue-router'
-import EntryEditor from '../components/EntryEditor.vue'
 import FrontmatterForm from '../components/FrontmatterForm.vue'
-import MarkdownEditor from '../components/MarkdownEditor.vue'
-import DiffView from '../components/DiffView.vue'
+import { DiffView, EntryEditor, loadEditor, MarkdownEditor } from '../components/lazy.ts'
 import PreviewPane from '../components/PreviewPane.vue'
 import RevisionHistory from '../components/RevisionHistory.vue'
 import SectionOutline from '../components/SectionOutline.vue'
@@ -955,12 +953,21 @@ async function check() {
   setQuery('panel', null)
 }
 
-function toggleSource() {
-  if (!lossy.value) setQuery('view', source.value ? null : 'markdown')
+async function toggleSource() {
+  if (lossy.value) return
+  const markdown = !source.value
+  const from = [route.path, route.query['contentVersion']].join()
+  try {
+    if (markdown || kind.value !== 'settings') await loadEditor(markdown)
+  } catch {
+    return
+  }
+  if ([route.path, route.query['contentVersion']].join() !== from) return
+  setQuery('view', markdown ? 'markdown' : null)
 }
 
 function openMarkdown() {
-  if (!source.value) toggleSource()
+  if (!source.value) void toggleSource()
 }
 
 type Pane = 'preview' | 'compare'

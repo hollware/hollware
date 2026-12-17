@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { isStaleFile, loadAgainOnce } from '../app/lib/stale.ts'
+import { isStaleFile, loadAgainOnce, orLoadAgain } from '../app/lib/stale.ts'
 
 describe('a file of the code that failed to load', () => {
   it('is told from other errors, in the words of each browser', () => {
@@ -32,5 +32,48 @@ describe('a file of the code that failed to load', () => {
     expect(loadAgainOnce(storage, 109_999, load)).toBe(false)
     expect(loadAgainOnce(storage, 110_000, load)).toBe(true)
     expect(loads).toBe(2)
+  })
+
+  it('leaves the page as it is where nothing says that it was loaded again', () => {
+    const full = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('full')
+      },
+    }
+    const deaf = { getItem: () => null, setItem: () => undefined }
+
+    let loads = 0
+    const load = () => {
+      loads += 1
+    }
+
+    expect([undefined, full, deaf].map((one) => loadAgainOnce(one, 100_000, load))).toEqual([
+      false,
+      false,
+      false,
+    ])
+    expect(loads).toBe(0)
+  })
+
+  it('loads the page again when the page cannot start without it, and still fails', async () => {
+    let loads = 0
+    let kept: string | null = null
+    const storage = {
+      getItem: () => kept,
+      setItem: (_: string, value: string) => {
+        kept = value
+      },
+    }
+    const again = () => {
+      loads += 1
+    }
+
+    expect(await orLoadAgain(Promise.resolve('here'), storage, again)).toBe('here')
+    expect(loads).toBe(0)
+    await expect(orLoadAgain(Promise.reject(new Error('gone')), storage, again)).rejects.toThrow(
+      'gone',
+    )
+    expect(loads).toBe(1)
   })
 })

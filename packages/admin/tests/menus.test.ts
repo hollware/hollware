@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
+import { en } from '../app/i18n/en.ts'
 import { createApi, type Output } from '../app/lib/api.ts'
 import type { Auth } from '../app/lib/auth.ts'
 import {
@@ -54,6 +55,7 @@ function world(answer: unknown) {
     signOut: async () => {},
   }
   const api = createApi({
+    text: () => en.api,
     fetch: async (input, init) => {
       sent.push({
         url: typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,

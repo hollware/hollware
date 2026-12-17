@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
+import { en } from '../app/i18n/en.ts'
 import { createApi } from '../app/lib/api.ts'
 import type { Auth } from '../app/lib/auth.ts'
 import { humanName, kindOf, openSingleton, type SingletonCollection } from '../app/lib/singleton.ts'
@@ -26,6 +27,7 @@ interface Stored extends Listed {
 function world(stored: readonly Stored[]) {
   const sent: Array<{ path: string; body: unknown }> = []
   const api = createApi({
+    text: () => en.api,
     fetch: async (input, init) => {
       const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : ''
       const body: { locale?: string; trashed?: boolean } = JSON.parse(
