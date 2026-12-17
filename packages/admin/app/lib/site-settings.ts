@@ -66,7 +66,13 @@ export function useSiteSettings() {
       await change.run((confirm) => api.call('update_site', { version, definition, confirm }))
       return landed
     }
-    return { save, drop: draft.drop }
+    function drop() {
+      draft.drop()
+      if (saving !== draft) return
+      saving = null
+      change.conflict.value = false
+    }
+    return { save, drop }
   }
 
   return { structure, change, load, section, whole: () => section(NO_FORM) }

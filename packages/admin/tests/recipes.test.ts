@@ -158,7 +158,10 @@ const HELD = {
   outcome: 'ok',
   hash: HASH,
   changeset: { generation: 3 },
-  layouts: [{ name: 'pages' }, { name: 'blog' }],
+  layouts: [
+    { name: 'pages', stale: false },
+    { name: 'blog', stale: false },
+  ],
 }
 const isLayout = (body: unknown) => Object.hasOwn(Object(body), 'definition')
 const isPages = (body: unknown) => JSON.stringify(body).includes('"pages"')
@@ -187,6 +190,42 @@ it('reads each layout a ChangeSet holds, at the hash the ChangeSet had, a delete
     })),
   ])
 })
+
+it.each([
+  {
+    becomes: { revision: 2, default: 'landing', field: 'layout' },
+    was: { revision: 3, default: 'plain', field: null },
+    read: {
+      revision: 3,
+      default: 'landing',
+      field: 'layout',
+      over: { default: 'plain', field: '' },
+    },
+  },
+  {
+    becomes: null,
+    was: { revision: 5, default: null, field: 'kind' },
+    read: { revision: 5, default: null, field: null, over: { default: null, field: 'kind' } },
+  },
+  {
+    becomes: { revision: 2, default: 'landing', field: null },
+    was: null,
+    read: { revision: 0, default: 'landing', field: null, over: { default: null, field: '' } },
+  },
+])(
+  'reads a layout the site moved past at the live revision $read.revision, with what is live',
+  async ({ becomes, was, read }) => {
+    const stale = { ...HELD, layouts: [{ name: 'pages', stale: true }] }
+    const { api } = world((body: unknown) =>
+      isLayout(body) ? { ...stale, definition: { value: becomes, was } } : stale,
+    )
+
+    const { pages = null } = await readLayouts(api, CHANGESET)
+
+    expect(pages).toEqual(read)
+    expect(layoutChoice(pages).over).toEqual(read.over)
+  },
+)
 
 it('reads no layout of a ChangeSet that was not found', async () => {
   const { api } = world({ outcome: 'not_found' })

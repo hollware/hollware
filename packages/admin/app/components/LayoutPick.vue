@@ -61,5 +61,12 @@ const choices = computed(() => [
       :disabled="layout === undefined"
       @click="emit('save', draft, choice())"
     />
+    <UAlert
+      v-if="layout?.over !== undefined"
+      color="warning"
+      variant="subtle"
+      :title="m.recipes.layoutMoved"
+      :description="m.recipes.layoutOver(layout.over.default, layout.over.field)"
+    />
   </div>
 </template>

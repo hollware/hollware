@@ -1341,6 +1341,9 @@ export const es: Messages = {
     none: 'Ninguna',
     field: 'Campo',
     saveLayout: 'Guardar el layout',
+    layoutMoved: 'El sitio publicó otro layout desde entonces',
+    layoutOver: (recipe: string | null, field: string) =>
+      `Receta por defecto: ${recipe ?? 'ninguna'}. Campo: ${field === '' ? 'ninguno' : field}. Guarda el layout para poner este en su lugar.`,
   },
   blockTypes: {
     help: 'Los tipos de bloque del sitio: los componentes que una entrada escribe en su cuerpo, con las props y los slots de cada uno y dónde va. Un cambio sale en vivo con su ChangeSet.',

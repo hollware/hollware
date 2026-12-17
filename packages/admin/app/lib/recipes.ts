@@ -9,15 +9,21 @@ export interface CollectionLayout {
   readonly revision: number
   readonly default: string | null
   readonly field: string | null
+  readonly over?: LayoutChoice
 }
 
 export interface LayoutChoice {
   readonly default: string | null
   readonly field: string
+  readonly over?: LayoutChoice
 }
 
 export function layoutChoice(layout: CollectionLayout | null): LayoutChoice {
-  return { default: layout?.default ?? null, field: layout?.field ?? '' }
+  return {
+    default: layout?.default ?? null,
+    field: layout?.field ?? '',
+    ...(layout?.over === undefined ? {} : { over: layout.over }),
+  }
 }
 
 export function readRecipe(
@@ -123,13 +129,22 @@ export async function readLayouts(
     throw new Error(`The ChangeSet ${changeset} was not read: ${read.outcome}`)
   }
   const layouts = await Promise.all(
-    (read.layouts ?? []).map(async ({ name }) => {
+    (read.layouts ?? []).map(async ({ name, stale }) => {
       const one = await api.call('get_changeset', {
         id: changeset,
         definition: { kind: 'layouts', name, generation, hash },
       })
       if (one.outcome !== 'ok') throw new Error(`The ChangeSet ${changeset} changed as it was read`)
-      return [name, layoutOf(one.definition?.value)] as const
+      const proposed = layoutOf(one.definition?.value)
+      if (!stale) return [name, proposed] as const
+      const live = layoutOf(one.definition?.was)
+      const layout = {
+        revision: live?.revision ?? 0,
+        default: proposed?.default ?? null,
+        field: proposed?.field ?? null,
+        over: layoutChoice(live),
+      }
+      return [name, layout] as const
     }),
   )
   return Object.fromEntries(layouts)

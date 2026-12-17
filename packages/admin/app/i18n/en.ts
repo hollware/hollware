@@ -1310,6 +1310,9 @@ export const en = {
     none: 'None',
     field: 'Field',
     saveLayout: 'Save the layout',
+    layoutMoved: 'The site published another layout since',
+    layoutOver: (recipe: string | null, field: string) =>
+      `Default recipe: ${recipe ?? 'none'}. Field: ${field === '' ? 'none' : field}. Save the layout to put this one over it.`,
   },
   blockTypes: {
     help: 'The block types of the site: the components an entry writes in its body, with the props and slots each takes and where it stands. A change goes live with its ChangeSet.',

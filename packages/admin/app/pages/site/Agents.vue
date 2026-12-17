@@ -197,7 +197,7 @@ async function saveRequireAgents(on: boolean) {
     ...definition,
     review: { requireAgents: on },
   }))
-  if (!saved && change.impact.value === null) review.drop()
+  if (!saved && change.impact.value === null && !change.conflict.value) review.drop()
 }
 
 async function makeSecret(webhook: string) {

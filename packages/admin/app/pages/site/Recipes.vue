@@ -96,7 +96,7 @@ function layoutOf(collection: string): CollectionLayout | null | undefined {
   const live =
     Object.entries(site.value.layouts ?? {}).find(([name]) => name === collection)?.[1] ?? null
   if (chosen.value === NEW_CHANGESET) return live
-  const held = layoutsQuery.data.value
+  const held = layoutsQuery.error.value === null ? layoutsQuery.data.value : undefined
   return held === undefined ? undefined : Object.hasOwn(held, collection) ? held[collection] : live
 }
 
@@ -356,7 +356,7 @@ async function writeLayout(
           :layout="layoutOf(collection)"
           :at="chosen"
           :recipes="names"
-          :busy="busy"
+          :busy="busy || layoutsQuery.asyncStatus.value === 'loading'"
           @save="(layout, choice) => writeLayout(collection, layout, choice)"
         />
       </section>

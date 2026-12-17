@@ -1594,6 +1594,16 @@ test('the owner nests a menu in a new ChangeSet, and finds it in the ChangeSet',
   await expect(owner.getByText('Abandoned: nothing of it reaches the site').first()).toBeVisible()
 })
 
+async function approvedAndLive() {
+  const changeset = owner.getByRole('article', { name: 'The ChangeSet' })
+  await changeset.getByRole('button', { name: 'Ask for a review' }).click()
+  await expect(owner.getByText('Sent for review').first()).toBeVisible()
+  await changeset.getByRole('button', { name: 'Approve' }).click()
+  await expect(owner.getByText('Approved: it may go live now').first()).toBeVisible()
+  await changeset.getByRole('button', { name: 'Put it live now' }).click()
+  await expect(owner.getByText('Live: the site has it now').first()).toBeVisible()
+}
+
 test('a form the owner types in keeps their words when an agent changes the same, and saves over nothing', async () => {
   const readAgain = (name: string, text: string) =>
     expect(async () => {
@@ -1674,6 +1684,38 @@ test('a form the owner types in keeps their words when an agent changes the same
     await expect(nodes).toHaveValue(/"slot"/)
     await expect(layout.getByRole('combobox')).toBeEnabled()
     await expect(layout.getByRole('combobox')).toHaveText('None')
+
+    const layouts = async (title: string, field: string) => {
+      const made = await agent.call('create_changeset', { title })
+      const changeset = String(Reflect.get(Object(made.output['changeset']), 'id'))
+      const set = { changeset, collection: 'reports', revision: 0, default: null, field }
+      expect((await agent.call('set_layout', set)).output['outcome']).toBe('recorded')
+      return changeset
+    }
+    const behind = await layouts('A layout that waits', 'description')
+    const ahead = await layouts('A layout that goes first', 'title')
+    await owner.goto(`/admin/changesets?id=${ahead}`)
+    await approvedAndLive()
+    await owner.goto(`/admin/settings/site/recipes?changeset=${behind}`)
+    const ours = owner.getByRole('group', { name: 'The layout of reports' })
+    const moved = ours.getByText('The site published another layout since')
+    await expect(moved).toBeVisible()
+    await expect(ours).toContainText('Default recipe: none. Field: title.')
+    await expect(ours.getByRole('textbox')).toHaveValue('description')
+    const reread = owner.waitForResponse('**/v1/ops/get_changeset')
+    await ours.getByRole('button', { name: 'Save the layout' }).click()
+    await reread
+    await expect(moved).toHaveCount(0)
+    await expect(ours.getByRole('textbox')).toHaveValue('description')
+    const held = await agent.call('get_changeset', { id: behind })
+    expect(held.output['layouts']).toMatchObject([{ name: 'reports', stale: false }])
+    await owner.route('**/v1/ops/get_changeset', (route) => route.abort())
+    await ours.getByRole('button', { name: 'Save the layout' }).click()
+    await expect(owner.getByText('The layouts of the ChangeSet were not read')).toBeVisible()
+    await expect(ours.getByRole('button', { name: 'Save the layout' })).toBeDisabled()
+    await expect(ours.getByRole('textbox')).toBeDisabled()
+    await owner.unroute('**/v1/ops/get_changeset')
+    await agent.call('abandon_changeset', { id: behind })
   } finally {
     await agent.call('abandon_changeset', { id })
     await agent.close()
@@ -1758,12 +1800,7 @@ test('the owner defines a block type in a ChangeSet, then proposes the migration
     if (was === null) await expect(figures).toHaveCount(1)
     else await expect(figures.filter({ hasText: 'What the site has now' })).toContainText(was)
     await expectAccessible(owner)
-    await changeset.getByRole('button', { name: 'Ask for a review' }).click()
-    await expect(owner.getByText('Sent for review').first()).toBeVisible()
-    await changeset.getByRole('button', { name: 'Approve' }).click()
-    await expect(owner.getByText('Approved: it may go live now').first()).toBeVisible()
-    await changeset.getByRole('button', { name: 'Put it live now' }).click()
-    await expect(owner.getByText('Live: the site has it now').first()).toBeVisible()
+    await approvedAndLive()
   }
   const changesetOf = () => new URL(owner.url()).searchParams.get('changeset') ?? ''
 
@@ -2483,6 +2520,30 @@ test('the owner makes a lasting token for an agent member, with a date it ends, 
   await expect(row).toContainText(/executor\s*(agent|agente)/)
   await expect(row).toContainText('content:read content:write')
   await expectAccessible(owner)
+})
+
+test('the conflict of a subscription the owner leaves goes with it', async () => {
+  await owner.goto('/admin/settings/site/agents')
+  await owner.route('**/v1/ops/update_site', (route) =>
+    route.fulfill({ json: { outcome: 'conflict' } }),
+  )
+  const conflict = owner.getByText('Alguien cambió la estructura desde que la abriste')
+  const start = owner.getByRole('button', { name: 'Nueva suscripción' })
+  const form = owner.locator('form').filter({ hasText: 'Nueva suscripción' })
+  const name = form.getByRole('textbox', { name: 'Nombre', exact: true })
+  await start.click()
+  await name.fill('primera')
+  await form.getByRole('textbox', { name: 'URL' }).fill('https://agents.example.com/events')
+  await form.getByRole('button', { name: 'Guardar la suscripción' }).click()
+  await expect(conflict).toBeVisible()
+  await expect(name).toHaveValue('primera')
+
+  await form.getByRole('button', { name: 'Cancelar' }).click()
+  await start.click()
+  await name.fill('segunda')
+
+  await expect(conflict).toHaveCount(0)
+  await owner.unroute('**/v1/ops/update_site')
 })
 
 test('the owner sees their passkey and the admin in Tu cuenta, then signs out', async () => {
