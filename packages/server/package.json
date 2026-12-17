@@ -42,8 +42,8 @@
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "catalog:",
     "@hollware/core": "workspace:*",
+    "@levischuck/tiny-cbor": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
-    "@simplewebauthn/server": "catalog:",
     "drizzle-orm": "catalog:",
     "hono": "catalog:"
   },
@@ -52,6 +52,7 @@
     "@cloudflare/vitest-plugin": "catalog:",
     "@hollware/agents": "workspace:*",
     "@modelcontextprotocol/client": "catalog:",
+    "@simplewebauthn/server": "catalog:",
     "@types/node": "catalog:",
     "drizzle-kit": "catalog:",
     "publint": "catalog:",

@@ -236,6 +236,9 @@ catalogs:
     '@iconify/vue':
       specifier: 5.0.5
       version: 5.0.5
+    '@levischuck/tiny-cbor':
+      specifier: 0.2.11
+      version: 0.2.11
     '@lezer/highlight':
       specifier: 1.2.5
       version: 1.2.5
@@ -1063,12 +1066,12 @@ importers:
       '@hollware/core':
         specifier: workspace:*
         version: link:../core
+      '@levischuck/tiny-cbor':
+        specifier: 'catalog:'
+        version: 0.2.11
       '@modelcontextprotocol/server':
         specifier: 'catalog:'
         version: 2.4.0
-      '@simplewebauthn/server':
-        specifier: 'catalog:'
-        version: 14.1.0
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.4(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)
@@ -1088,6 +1091,9 @@ importers:
       '@modelcontextprotocol/client':
         specifier: 'catalog:'
         version: 2.4.0
+      '@simplewebauthn/server':
+        specifier: 'catalog:'
+        version: 14.1.0
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2

@@ -91,7 +91,7 @@ serve them. Boundary rules for this package:
   `POST /authorize/signout`, below the one path the session cookie is sent to. Only a verified email
   links, invites or provisions (`tests/identity/federation.workerd.test.ts`). A person manages their
   passkeys, grants and sessions over `/v1/admin/account`; the last passkey goes only with an identity
-  left. `routes.ts` imports the ceremonies and the federation with `import()`, out of startup.
+  left. `webauthn.ts` checks passkeys and takes any attestation unread.
 - `src/compose.ts`: `createHollwareWith(config, handlers, { clock? })` builds the Worker once,
   when the user's module loads: it resolves the config (a broken one throws its `ConfigError`
   there), builds the MCP endpoint, the gateway and the `Hollware` class. Every log line is one
