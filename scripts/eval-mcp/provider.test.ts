@@ -283,7 +283,12 @@ describe('a model over the API', () => {
 
     expect([driven.calls, driven.outcome]).toEqual([
       1,
-      { kind: 'invalid', stage: 'mcp', failure: { category: 'mcp_unanswered', status: null } },
+      {
+        kind: 'invalid',
+        stage: 'mcp',
+        failure: { category: 'mcp_unanswered', status: null },
+        unresolved: false,
+      },
     ])
   })
 

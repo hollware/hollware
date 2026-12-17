@@ -22,11 +22,29 @@ export type Fetcher = (
 export class Unanswered extends Error {
   override readonly name = 'Unanswered'
   readonly status: number | null
+  readonly unresolved: boolean
 
-  constructor(method: string, status: number | null) {
-    super(status === null ? `${method} got no answer` : `${method} answered ${status}`)
+  constructor(
+    method: string,
+    status: number | null,
+    { code, unresolved = false }: { code?: string; unresolved?: boolean } = {},
+  ) {
+    const said = status === null ? `${method} got no answer` : `${method} answered ${status}`
+    super(code === undefined ? said : `${said} ${code}`)
     this.status = status
+    this.unresolved = unresolved
   }
+}
+
+const INTERRUPTIONS = ['timeout', 'internal'] as const
+
+function interruptionOf(output: unknown): (typeof INTERRUPTIONS)[number] | undefined {
+  const results = field(output, 'results')
+  const codes = [
+    field(output, 'code'),
+    ...(Array.isArray(results) ? results.map((one) => field(one, 'error', 'code')) : []),
+  ]
+  return INTERRUPTIONS.find((code) => codes.includes(code))
 }
 
 export const isUnanswered = (error: unknown): error is Unanswered =>
@@ -74,6 +92,7 @@ function messageOf(text: string): unknown {
 
 export function mcpOver(fetcher: Fetcher, url: string, token: string): Mcp {
   let id = 0
+  const reads = new Set<string>()
   const meta = {
     'io.modelcontextprotocol/protocolVersion': '2026-07-28',
     'io.modelcontextprotocol/clientInfo': { name: 'eval-mcp', version: '0.0.0' },
@@ -125,6 +144,9 @@ export function mcpOver(fetcher: Fetcher, url: string, token: string): Mcp {
         for (const tool of listed) {
           const schema = field(tool, 'inputSchema')
           const description = field(tool, 'description')
+          if (field(tool, 'annotations', 'readOnlyHint') === true) {
+            reads.add(String(field(tool, 'name')))
+          }
           tools.push({
             name: String(field(tool, 'name')),
             description: typeof description === 'string' ? description : '',
@@ -136,13 +158,28 @@ export function mcpOver(fetcher: Fetcher, url: string, token: string): Mcp {
       return { tools, instructions }
     },
     async call(name, input) {
-      const { status, message } = await send('tools/call', { name, arguments: input }, name)
+      const writes = !reads.has(name)
+      const { status, message } = await send('tools/call', { name, arguments: input }, name).catch(
+        (error: unknown) => {
+          throw isUnanswered(error)
+            ? new Unanswered('tools/call', error.status, { unresolved: writes })
+            : error
+        },
+      )
       const result = message['result']
       if (!isRecord(result)) {
-        if (status >= 500) throw new Unanswered('tools/call', status)
+        if (status >= 500) throw new Unanswered('tools/call', status, { unresolved: writes })
         return { output: { status, error: message['error'] ?? null }, isError: true }
       }
-      return { output: outputOf(result), isError: result['isError'] === true }
+      const output = outputOf(result)
+      const code = interruptionOf(output)
+      if (code !== undefined) {
+        throw new Unanswered('tools/call', status, {
+          code,
+          unresolved: writes && code === 'timeout',
+        })
+      }
+      return { output, isError: result['isError'] === true }
     },
   }
 }

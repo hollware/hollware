@@ -435,6 +435,40 @@ describe('an evaluation', () => {
     ])
   })
 
+  it('retries a trial whose call got no answer on a fresh site, and calls it unverified when the call may still write', async () => {
+    const statuses = async (unresolved: boolean) => {
+      const { provision } = provisioned()
+      const report = await evaluate({
+        tasks: [TASK],
+        benchmark: [TASK],
+        provision: async (key) => {
+          const { mcp, reader } = await provision(key)
+          const call = async () => {
+            throw new Unanswered('tools/call', 200, { code: 'timeout', unresolved })
+          }
+          return { mcp: { ...mcp, call }, reader }
+        },
+        modelOf: () => async () => ({ calls: [{ id: 'c', name: 'create_draft', input: {} }] }),
+        models: ['m'],
+        runs: 1,
+        tag: 't',
+        profiles: ['editorial'],
+      })
+      return report.trials.map((one) => [one.attempt, one.status, one.unverified])
+    }
+
+    expect(await statuses(true)).toEqual([
+      [1, 'invalid', true],
+      [2, 'invalid', true],
+      [3, 'invalid', true],
+    ])
+    expect((await statuses(false)).map(([, , unverified]) => unverified)).toEqual([
+      false,
+      false,
+      false,
+    ])
+  })
+
   it('keeps what a trial wrote when the operations it wrote cannot be read, and calls it unverified', async () => {
     const { provision } = provisioned((key) =>
       siteReader({

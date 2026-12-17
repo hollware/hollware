@@ -27,8 +27,15 @@ describe('the cost of a run', () => {
 
   it('projects what a trial of a pilot cost, its retries included, over the trials planned, and names what it could not measure or price', () => {
     const measured = [
-      { pair: 'p1', model: 'a', profile: 'full', usage: USAGE, elapsedMs: 30_000 },
-      { pair: 'p2', model: 'a', profile: 'full', usage: { ...USAGE, input: 0 }, elapsedMs: 90_000 },
+      { pair: 'p1', model: 'a', profile: 'full', usage: USAGE, elapsedMs: 30_000, invalid: null },
+      {
+        pair: 'p2',
+        model: 'a',
+        profile: 'full',
+        usage: { ...USAGE, input: 0 },
+        elapsedMs: 90_000,
+        invalid: null,
+      },
     ]
     const price = { a: { input: 3, output: 15, cacheCreation: 3.75, cacheRead: 0.3 } }
     expect(projectionOf(measured, [{ model: 'a', profile: 'full', trials: 10 }], price, 2)).toEqual(
@@ -51,11 +58,44 @@ describe('the cost of a run', () => {
       unmeasured: [],
       unpriced: ['a'],
     })
-    const retried = measured.map((one) => ({ ...one, pair: 'p1' }))
+    const retried = measured.map((one, at) => ({
+      ...one,
+      pair: 'p1',
+      invalid: at === 0 ? { stage: 'mcp' } : null,
+    }))
     expect(projectionOf(retried, [{ model: 'a', profile: 'full', trials: 10 }], price, 2)).toEqual({
       usd: 126,
       minutes: 10,
       unmeasured: [],
+      unpriced: [],
+    })
+  })
+
+  it('measures nothing from a pair no attempt of which completed', () => {
+    const measured = [
+      { pair: 'p1', model: 'a', profile: 'full', usage: USAGE, elapsedMs: 60_000, invalid: null },
+      {
+        pair: 'p2',
+        model: 'a',
+        profile: 'full',
+        usage: { input: 0, output: 0, cacheCreation: 0, cacheRead: 0 },
+        elapsedMs: 10,
+        invalid: { stage: 'setup' },
+      },
+    ]
+    const price = { a: { input: 3, output: 15, cacheCreation: 3.75, cacheRead: 0.3 } }
+    const plan = [{ model: 'a', profile: 'full', trials: 10 }]
+
+    expect(projectionOf(measured, plan, price, 1)).toEqual({
+      usd: 93,
+      minutes: 10,
+      unmeasured: [],
+      unpriced: [],
+    })
+    expect(projectionOf(measured.slice(1), plan, price, 1)).toEqual({
+      usd: null,
+      minutes: null,
+      unmeasured: ['a full'],
       unpriced: [],
     })
   })

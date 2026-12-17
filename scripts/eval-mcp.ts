@@ -155,7 +155,13 @@ export function receivedOf(model: string, received: Received): string {
 export type Outcome =
   | { readonly kind: 'done' }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'invalid'; readonly stage: 'provider' | 'mcp'; readonly failure: Failure }
+  | { readonly kind: 'invalid'; readonly stage: 'provider'; readonly failure: Failure }
+  | {
+      readonly kind: 'invalid'
+      readonly stage: 'mcp'
+      readonly failure: Failure
+      readonly unresolved: boolean
+    }
 
 export interface Driven {
   readonly turns: number
@@ -231,7 +237,12 @@ export async function drive(
         answer = await mcp.call(call.name, call.input)
       } catch (error) {
         if (!isUnanswered(error)) throw error
-        outcome = { kind: 'invalid', stage: 'mcp', failure: failureOf(error) }
+        outcome = {
+          kind: 'invalid',
+          stage: 'mcp',
+          failure: failureOf(error),
+          unresolved: error.unresolved,
+        }
         break turns
       }
       if (answer.isError) errors += 1
@@ -869,6 +880,7 @@ export async function evaluate(options: Options): Promise<Report> {
       return {
         ...measured,
         sideEffects: effects,
+        unverified: driven.outcome.stage === 'mcp' && driven.outcome.unresolved,
         status: 'invalid',
         invalid: { stage: driven.outcome.stage, failure: driven.outcome.failure, operation: null },
         elapsedMs: clock() - began,
