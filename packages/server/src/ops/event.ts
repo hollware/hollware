@@ -8,7 +8,7 @@ import {
   type ResolvedSite,
   type SiteEvent,
 } from '@hollware/core'
-import type { OutboxEvent, StoredEntry } from '../ports.ts'
+import type { OutboxEvent } from '../ports.ts'
 
 export type EntryEventKind = EntryEvent['kind']
 export type EventKind = HollwareEvent['kind']
@@ -30,26 +30,17 @@ export function eventFor(input: {
   readonly kind: EntryEventKind
   readonly site: ResolvedSite
   readonly collection: ResolvedCollection
-  readonly entry: Pick<
-    StoredEntry,
-    'id' | 'collection' | 'locale' | 'slug' | 'translationGroup' | 'publishedGroup'
-  >
+  readonly entry: EntryEventPayload['entry']
   readonly slugPath: string
   readonly at: string
 }): OutboxEvent {
   const id = newId('evt')
   const path = entryPath(input.collection, input.entry.locale, input.slugPath)
   const edition = input.collection.edition
-  const { id: entryId, locale, slug, publishedGroup } = input.entry
-  const entry = {
-    id: entryId,
-    collection: edition?.family ?? input.entry.collection,
-    locale,
-    slug,
-    translationGroup:
-      input.kind === 'entry.unpublished' ? publishedGroup : input.entry.translationGroup,
-    ...(edition === null ? {} : { contentVersion: edition.key }),
-  }
+  const entry =
+    edition === null
+      ? input.entry
+      : { ...input.entry, collection: edition.family, contentVersion: edition.key }
   const payload: EntryEventPayload = {
     id,
     kind: input.kind,
@@ -58,12 +49,7 @@ export function eventFor(input: {
     entry,
     path,
     url: path === null || input.site.url === null ? null : `${input.site.url}${path}`,
-    cacheTags: [
-      ...new Set([
-        ...tagsOfChange(entry),
-        ...tagsOfChange({ ...entry, translationGroup: publishedGroup }),
-      ]),
-    ],
+    cacheTags: tagsOfChange(entry),
   }
   return { id, payload: JSON.stringify(payload) }
 }

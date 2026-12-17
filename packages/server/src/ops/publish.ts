@@ -147,7 +147,13 @@ async function publishAttempt(
     kind: 'entry.published',
     site: context.site,
     collection,
-    entry,
+    entry: {
+      id: entry.id,
+      collection: entry.collection,
+      locale: entry.locale,
+      slug: entry.slug,
+      translationGroup: entry.translationGroup,
+    },
     slugPath: entry.slugPath,
     at: context.clock.now().toISOString(),
   })

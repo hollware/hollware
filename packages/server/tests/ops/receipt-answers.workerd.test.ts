@@ -7,11 +7,14 @@ import { newHelp } from './help.ts'
 import { agent } from './support.ts'
 import { START } from './world.ts'
 
-const RECORDED = OPERATIONS.filter((spec) => 'idempotencyKey' in spec.input.shape)
+const RECORDED: readonly { readonly name: string; readonly scopes: readonly Scope[] }[] = [
+  ...OPERATIONS.filter((spec) => 'idempotencyKey' in spec.input.shape),
+  { name: 'apply_change', scopes: ['content:read'] },
+]
 
 const ANSWER = { outcome: 'done', grant: { intent: 'Translate the guides' } }
 
-async function receiptsOf(label: string) {
+async function receiptsOf(label: string, author?: Principal, unknown: readonly string[] = []) {
   const world = await newHelp(label)
   const site = world.tenant.key
   const as = (userId: string, tokenId: string, scopes: readonly Scope[]): Principal => ({
@@ -21,13 +24,13 @@ async function receiptsOf(label: string) {
     site,
     scopes,
   })
-  const ran = as('usr_ran', 'tok_ran', ['content:read'])
+  const ran = author ?? as('usr_ran', 'tok_ran', ['content:read'])
   const actor = actorOf(world.context({ principal: ran }))
-  for (const spec of RECORDED) {
+  for (const name of [...RECORDED.map((spec) => spec.name), ...unknown]) {
     await world.plain.settleOperation(site, {
       id: newId('opn'),
-      key: spec.name,
-      name: spec.name,
+      key: name,
+      name,
       argsHash: 'v1:input',
       actor,
       identity: { run: null, parent: null, onBehalfOf: null, agent: null, claims: [] },
@@ -84,7 +87,7 @@ it('keeps it back from a person without them, whoever else they are', async () =
   for (const { name } of RECORDED) {
     expect(await readBy(reader, name)).toEqual(open.includes(name) ? shown(name) : withheld(name))
   }
-  expect(open).toEqual(['cancel_operation', 'preview_changeset', 'preview_entry'])
+  expect(open).toEqual(['cancel_operation', 'preview_changeset', 'preview_entry', 'apply_change'])
 })
 
 it('keeps it back from a person with some of its scopes, and shows it to one whose scope holds the others', async () => {
@@ -103,22 +106,43 @@ it('keeps it back from a person with some of its scopes, and shows it to one who
 })
 
 it('shows an agent with the grant of one review only what it ran itself', async () => {
-  const { as, readBy } = await receiptsOf('receipt-answer-bound')
-  const bound = (tokenId: string): Principal => ({
+  const { readBy } = await receiptsOf('receipt-answer-bound')
+  const bound = (tokenId: string, review: string | null = 'rvw_a'): Principal => ({
     kind: 'token',
     userId: 'usr_ran',
     tokenId,
     site: 'any',
     scopes: ['content:read', 'review:comment'],
-    agent: { name: 'reviewer', review: 'rvw_a' },
+    agent: { name: 'reviewer', review },
   })
 
   expect(await readBy(bound('tok_bound'), 'comment_review')).toEqual(withheld('comment_review'))
   expect(await readBy(bound('tok_ran'), 'comment_review')).toEqual(shown('comment_review'))
-  expect(
-    await readBy(
-      as('usr_other', 'tok_other', ['content:read', 'review:comment']),
-      'comment_review',
-    ),
-  ).toEqual(shown('comment_review'))
+  expect(await readBy(bound('tok_bound', null), 'comment_review')).toEqual(shown('comment_review'))
+})
+
+it('tells the app that ran it from another app of the same person and from the same app of another', async () => {
+  const app = (userId: string, clientId: string): Principal => ({
+    kind: 'oauth',
+    userId,
+    clientId,
+    site: 'any',
+    scopes: ['content:read'],
+  })
+  const { readBy } = await receiptsOf('receipt-answer-oauth', app('usr_ran', 'app_a'))
+
+  expect(await readBy(app('usr_ran', 'app_a'), 'revoke_grant')).toEqual(shown('revoke_grant'))
+  expect(await readBy(app('usr_ran', 'app_b'), 'revoke_grant')).toEqual(withheld('revoke_grant'))
+  expect(await readBy(app('usr_other', 'app_a'), 'revoke_grant')).toEqual(withheld('revoke_grant'))
+})
+
+it('keeps back the answer of an operation it does not know from all but who ran it and an owner', async () => {
+  const { as, ran, readBy } = await receiptsOf('receipt-answer-unknown', undefined, ['retired'])
+  const every = as('usr_other', 'tok_other', ['content:read', 'content:publish', 'schema:admin'])
+
+  expect(await readBy(every, 'retired')).toEqual(withheld('retired'))
+  expect(await readBy(ran, 'retired')).toEqual(shown('retired'))
+  expect(await readBy(as('usr_owner', 'tok_o', ['site:owner']), 'retired')).toEqual(
+    shown('retired'),
+  )
 })

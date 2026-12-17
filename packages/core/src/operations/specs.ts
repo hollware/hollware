@@ -3011,7 +3011,7 @@ export const getOperation = defineOperation({
           .literal(true)
           .optional()
           .describe(
-            'With an answer kept back: you neither ran it nor hold the scopes it needs, or it is only for who ran it and an owner.',
+            'With an answer kept back: you did not run it, and you lack the scopes it needs, your grant is for one review, or the answer is only for who ran it and an owner.',
           ),
         progress: z
           .object({

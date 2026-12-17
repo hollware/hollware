@@ -13,33 +13,10 @@ interface StateRow {
 const PUBLISHES = sql`case s.status when 'published' then s.published_rev
   when 'scheduled' then s.head_rev end`
 
-const PUBLISHED_GROUP = sql`case s.status when 'published' then s.published_translation_group
-  else s.translation_group end`
-
-function grouped(changeset: string | null): SQL {
-  const named = sql`select id from entries where site_id = e.site_id
-      and collection = e.collection and translation_group = r.translation_group
-    union all select id from entries where site_id = e.site_id and collection = e.collection
-      and published_translation_group = r.translation_group and status = 'published'`
-  if (changeset === null) return named
-  return sql`${named} union all select i.entry_id from changeset_items as i
-    join revisions as v on v.site_id = i.site_id and v.id = i.revision_id
-    where i.site_id = e.site_id and i.changeset_id = ${changeset}
-      and v.translation_group = r.translation_group`
-}
-
 function sourceNow(against: 'published' | { readonly changeset: string }): SQL {
-  const changeset = against === 'published' ? null : against.changeset
-  const group =
-    changeset === null
-      ? PUBLISHED_GROUP
-      : sql`case when ci.revision_id is not null
-          then (select translation_group from revisions where site_id = s.site_id
-            and id = ci.revision_id)
-          else ${PUBLISHED_GROUP} end`
   const source = sql`s.site_id = e.site_id and s.collection = e.collection
-    and s.id in (${grouped(changeset)}) and ${group} = r.translation_group
-    and s.locale = r.source_locale and s.deleted_at is null`
+    and s.translation_group = e.translation_group and s.locale = r.source_locale
+    and s.deleted_at is null`
   if (against === 'published') {
     return sql`(select ${PUBLISHES} from entries as s
       where ${source} and s.changeset_id is null limit 1)`

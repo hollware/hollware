@@ -1,5 +1,6 @@
-import { withImplied, type Operation } from '@hollware/core'
+import { OPERATIONS, withImplied, type Operation } from '@hollware/core'
 import type { StoredOperation } from '../ports.ts'
+import { MANIFEST_SCOPES } from './batches.ts'
 import type { OperationContext } from './types.ts'
 
 type Principal = OperationContext['principal']
@@ -19,17 +20,20 @@ export function ranIt(found: StoredOperation, principal: Principal): boolean {
   return false
 }
 
-export function mayReadAnswer(
-  found: StoredOperation,
-  spec: Operation | undefined,
-  principal: Principal,
-): boolean {
+function answerRule(name: string): Pick<Operation, 'scopes' | 'ownAnswer'> | undefined {
+  const manifest = Object.entries(MANIFEST_SCOPES).find(([known]) => known === name)
+  if (manifest !== undefined) return { scopes: manifest[1] }
+  return OPERATIONS.find((operation) => operation.name === name)
+}
+
+export function mayReadAnswer(found: StoredOperation, principal: Principal): boolean {
   const held = withImplied(principal.scopes)
+  const rule = answerRule(found.name)
   if (ranIt(found, principal)) return true
   if (principal.kind === 'token' && (principal.agent?.review ?? null) !== null) return false
   if (held.includes('site:owner')) return true
-  if (spec === undefined || spec.ownAnswer === true) return false
-  return spec.scopes.every((scope) => held.includes(scope))
+  if (rule === undefined || rule.ownAnswer === true) return false
+  return rule.scopes.every((scope) => held.includes(scope))
 }
 
 export function mayFollow(

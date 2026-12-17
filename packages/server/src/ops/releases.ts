@@ -57,7 +57,7 @@ export function restoredEntries(
   at: string,
 ) {
   const trees = new Map<string, TreeScope>()
-  const entries = planned.map(({ id, collection, locale, before, now, groups }) => {
+  const entries = planned.map(({ id, collection, locale, before, now }) => {
     const tree = treeOf(context.site, collection, locale)
     if (tree !== null) trees.set(`${collection}\u0000${locale}`, tree)
     const published = before.publishedRev !== now.publishedRev
@@ -75,8 +75,7 @@ export function restoredEntries(
               collection,
               locale,
               slug: before.slug,
-              translationGroup: groups.before,
-              publishedGroup: groups.now,
+              translationGroup: now.translationGroup,
             },
             slugPath: before.publishedRev === null ? now.slugPath : before.slugPath,
             at,

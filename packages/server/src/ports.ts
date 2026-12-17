@@ -274,8 +274,6 @@ export interface StoredEntry {
   /** The slugs of its ancestors and its own, joined by `/`. */
   readonly slugPath: string
   readonly translationGroup: string | null
-  /** The translation group readers see it in, or `null` when it is not published or has none. */
-  readonly publishedGroup: string | null
   readonly status: 'draft' | 'scheduled' | 'published'
   /** Moves on every change of the entry; a write against an older one is a conflict. */
   readonly version: number
@@ -1207,9 +1205,10 @@ export interface RollbackPlan {
     readonly collection: string
     readonly locale: string
     readonly before: EntryProduction
-    readonly now: EntryProduction & { readonly trashed: boolean }
-    /** The translation group readers see it in at each. */
-    readonly groups: { readonly before: string | null; readonly now: string | null }
+    readonly now: EntryProduction & {
+      readonly trashed: boolean
+      readonly translationGroup: string | null
+    }
   }[]
   readonly redirects: readonly {
     readonly id: string

@@ -4,7 +4,7 @@ import { useToast } from '@nuxt/ui/composables'
 import { useInfiniteQuery, useQuery, useQueryCache } from '@pinia/colada'
 import { computed, ref } from 'vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
-import { claimedModel } from '../lib/activity.ts'
+import { answerText, claimedModel } from '../lib/activity.ts'
 import { ApiError, type Output } from '../lib/api.ts'
 import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
@@ -94,7 +94,6 @@ const stateColor = {
 } as const
 const actionLabel = (name: string) =>
   (m.value.activity.actions as Record<string, string>)[name] ?? name
-const json = (value: unknown) => JSON.stringify(value, null, 2)
 const nameOf = (id: string) => props.names.get(id) ?? id
 </script>
 
@@ -250,13 +249,7 @@ const nameOf = (id: string) => props.names.get(id) ?? id
                 role="region"
                 :aria-label="m.activity.operations.answer"
                 class="max-h-96 overflow-auto font-mono text-xs"
-                >{{
-                  detail.withheld === true
-                    ? m.activity.operations.withheld
-                    : detail.answer === null
-                      ? m.activity.none
-                      : json(detail.answer)
-                }}</pre>
+                >{{ answerText(detail, m.activity) }}</pre>
             </dd>
           </div>
         </dl>

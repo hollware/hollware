@@ -69,7 +69,6 @@ describe('findEntry and findEntryById', () => {
         position: null,
         slugPath: 'edge-caching',
         translationGroup: 'edge-caching',
-        publishedGroup: null,
         status: 'draft',
         version: 1,
         headRevision: id('rev_a'),

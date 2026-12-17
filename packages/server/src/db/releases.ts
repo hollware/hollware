@@ -231,21 +231,12 @@ export async function rollbackPlan(
         slugPath: entries.slugPath,
         parentId: entries.parentId,
         position: entries.position,
-        group: entries.publishedTranslationGroup,
+        translationGroup: entries.translationGroup,
         deletedAt: entries.deletedAt,
       })
       .from(entries)
       .where(and(eq(entries.siteId, site), oneOf(entries.id, entryBefore.keys())))
-    const revised = [...entryBefore.values()].flatMap(({ publishedRev }) => publishedRev ?? [])
-    const groups = new Map(
-      (
-        await db
-          .select({ id: revisions.id, group: revisions.translationGroup })
-          .from(revisions)
-          .where(and(eq(revisions.siteId, site), oneOf(revisions.id, revised)))
-      ).map((row) => [row.id, row.group]),
-    )
-    for (const { id, collection, locale, deletedAt, group, ...now } of rows) {
+    for (const { id, collection, locale, deletedAt, translationGroup, ...now } of rows) {
       const before = entryBefore.get(id)
       if (before === undefined || sameEntry(before, now)) continue
       plan.entries.push({
@@ -253,11 +244,7 @@ export async function rollbackPlan(
         collection,
         locale,
         before,
-        now: { ...now, trashed: deletedAt !== null },
-        groups: {
-          before: groups.get(before.publishedRev ?? '') ?? null,
-          now: group,
-        },
+        now: { ...now, trashed: deletedAt !== null, translationGroup },
       })
     }
   }

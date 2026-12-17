@@ -1,4 +1,4 @@
-import { HollwareError, newId } from '@hollware/core'
+import { HollwareError, newId, type Scope } from '@hollware/core'
 import type { OperationStamp, StoredOperation } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import { authorityOf, digestOf, grantOf, identityOf } from './receipts.ts'
@@ -11,6 +11,12 @@ export interface Manifest {
 }
 
 export const MANIFEST_OUTCOME = 'accepted'
+
+export const MANIFEST_SCOPES = {
+  apply_change: ['content:read'],
+} as const satisfies Readonly<Record<string, readonly Scope[]>>
+
+export type ManifestName = keyof typeof MANIFEST_SCOPES
 
 function heldBy(prior: StoredOperation, stamp: OperationStamp): HollwareError | null {
   if (
@@ -35,7 +41,7 @@ function heldBy(prior: StoredOperation, stamp: OperationStamp): HollwareError | 
 
 export async function claimManifest(
   context: OperationContext,
-  name: string,
+  name: ManifestName,
   key: string,
   input: Readonly<Record<string, unknown>>,
   result: Readonly<Record<string, unknown>>,

@@ -47,14 +47,19 @@ export const validate: OperationHandler<'validate'> = async (input, context) => 
   const group = translationGroupOf(collection, processed.value.frontmatter)
   const field = collection.translationGroupField
   if (group !== null && field !== null) {
-    const translations = await context.store
-      .lookup(context.site.key, changeset)
-      .translations(ref.collection, group)
-    const taken = translations.find((other) => other.locale === ref.locale && other.id !== entryId)
+    const translations = await context.store.listTranslations(
+      context.site.key,
+      ref.collection,
+      group,
+      'head',
+    )
+    const taken = translations.find(
+      (other) => other.entry.locale === ref.locale && other.entry.id !== entryId,
+    )
     if (taken !== undefined) {
       return {
         outcome: 'ok',
-        verdict: refusalVerdict('publish', [uniqueTranslationViolation(taken.id, field)]),
+        verdict: refusalVerdict('publish', [uniqueTranslationViolation(taken.entry.id, field)]),
       }
     }
   }

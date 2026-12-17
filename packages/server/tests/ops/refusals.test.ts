@@ -22,7 +22,6 @@ const VIEW: EntryView = {
     position: null,
     slugPath: 'a-post',
     translationGroup: 'guide',
-    publishedGroup: null,
     status: 'draft',
     version: 1,
     headRevision: REVISION,

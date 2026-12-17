@@ -81,7 +81,6 @@ describe('appendRevision', () => {
         position: null,
         slugPath: 'a',
         translationGroup: 'g1',
-        publishedGroup: null,
         status: 'draft',
         version: 2,
         headRevision: revision.id,
@@ -514,7 +513,7 @@ describe('the optimistic write, as SQL', () => {
       'insert into "revision_tags" ("id", "site_id", "revision_id", "tag", "created_at", "updated_at") with "t" ("id", "tag") as (values (?, ?), (?, ?)) select "t"."id", ?, ?, "t"."tag", ?, ? from "t" where exists (select 1 from "revisions" where ("revisions"."id" = ? and "revisions"."site_id" = ?))',
       'insert into "revision_sections" ("id", "site_id", "revision_id", "position", "section_id", "heading", "level", "hash", "md_start", "md_end", "node_start", "node_end", "created_at", "updated_at") with "s" ("id", "position", "section_id", "heading", "level", "hash", "md_start", "md_end", "node_start", "node_end") as (values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)) select "s"."id", ?, ?, "s"."position", "s"."section_id", "s"."heading", "s"."level", "s"."hash", "s"."md_start", "s"."md_end", "s"."node_start", "s"."node_end", ?, ? from "s" where exists (select 1 from "revisions" where ("revisions"."id" = ? and "revisions"."site_id" = ?))',
       'update "reviews" set "status" = ?, "updated_at" = ? where ("reviews"."site_id" = ? and "reviews"."status" = ? and "reviews"."id" in (select "review_id" from "review_items" where ("review_items"."site_id" = ? and "review_items"."entry_id" = ? and "review_items"."active" = ?)) and exists (select 1 from "entries" where ("entries"."id" = ? and "entries"."site_id" = ? and "entries"."version" = ?)))',
-      'update "entries" set "translation_group" = ?, "version" = "entries"."version" + 1, "head_rev" = ?, "updated_at" = ? where ("entries"."id" = ? and "entries"."site_id" = ? and "entries"."version" = ?) returning "id", "collection", "locale", "slug", "parent_id", "position", "slug_path", "translation_group", "published_translation_group", "status", "version", "head_rev", "published_rev", "published_at", "scheduled_at", "deleted_at", "updated_at"',
+      'update "entries" set "translation_group" = ?, "version" = "entries"."version" + 1, "head_rev" = ?, "updated_at" = ? where ("entries"."id" = ? and "entries"."site_id" = ? and "entries"."version" = ?) returning "id", "collection", "locale", "slug", "parent_id", "position", "slug_path", "translation_group", "status", "version", "head_rev", "published_rev", "published_at", "scheduled_at", "deleted_at", "updated_at"',
     ])
   })
 
