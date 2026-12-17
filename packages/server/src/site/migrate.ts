@@ -12,7 +12,7 @@ export async function migrateSite(storage: DurableObjectStorage): Promise<void> 
       storage.sql.exec('INSERT INTO site_schema (version) VALUES (?)', SITE_BASELINE_VERSION)
     } else if (version < SITE_BASELINE_VERSION) {
       throw new Error(
-        `The store of this site is at version ${version} of its schema, older than ${SITE_BASELINE_VERSION}: open it with Hollware 2.2 first, then with this one.`,
+        `The store of this site is at version ${version} of its schema, older than ${SITE_BASELINE_VERSION}: upgrade to Hollware 2.2.2, read or write the site once, then upgrade to this version.`,
       )
     }
     const from = Math.max(version, SITE_BASELINE_VERSION)
