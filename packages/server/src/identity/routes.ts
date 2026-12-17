@@ -21,7 +21,7 @@ import {
   setupPage,
   signInPage,
 } from './pages.ts'
-import { endSession } from './store.ts'
+import { endSession, type Closing } from './store.ts'
 import {
   personActor,
   type AuditActor,
@@ -66,6 +66,7 @@ export interface IdentityOptions {
   readonly log?: (entry: FederationRefusedLog) => void
   readonly site: (c: Context<GatewayEnv>, key: string) => Promise<AuditSite | undefined>
   readonly audit: (c: Context<GatewayEnv>, actor: AuditActor) => AuditLog
+  readonly closing: (c: Context<GatewayEnv>) => Omit<Closing, 'closed'>
 }
 
 export function installIdentity(app: Hono<GatewayEnv>, options: IdentityOptions): void {
@@ -142,8 +143,16 @@ export function installIdentity(app: Hono<GatewayEnv>, options: IdentityOptions)
   const signedIn = async (c: Context<GatewayEnv>, claims: Claims, returnTo: string | null) => {
     const flow = await federation()
     const db = connect(c.env.DB)
-    const now = options.clock.now()
-    const userId = await flow.resolvePerson(db, claims, await options.sites(c), now)
+    const userId = await flow.resolvePerson(db, claims, await options.sites(c), {
+      ...options.closing(c),
+      closed: (person, ways) =>
+        audited(c, person, {
+          action: 'account.prove_address',
+          outcome: 'ok',
+          target: { type: 'user', id: person },
+          detail: { provider: claims.provider, ...ways },
+        }),
+    })
     if (userId === null) {
       return page(
         'No access',
@@ -152,7 +161,7 @@ export function installIdentity(app: Hono<GatewayEnv>, options: IdentityOptions)
         ENDED_FEDERATION,
       )
     }
-    const secret = await flow.sessionFor(db, userId, now, claims.provider)
+    const secret = await flow.sessionFor(db, userId, options.clock.now(), claims.provider)
     await audited(c, userId, {
       action: 'session.sign_in',
       outcome: 'ok',

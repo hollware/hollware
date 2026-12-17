@@ -5,7 +5,7 @@ import * as z from 'zod'
 
 import type { AuditLog } from '../../src/audit/log.ts'
 import { runDueActivations } from '../../src/schedule/run.ts'
-import { activatorsOf } from '../../src/schedule/standing.ts'
+import { mayActivate } from '../../src/schedule/standing.ts'
 import type { ContentStore } from '../../src/ports.ts'
 import { routed } from '../support/store.ts'
 import { newHelp } from './help.ts'
@@ -80,7 +80,7 @@ async function scheduled(label: string, wrap?: (store: ContentStore) => ContentS
       site,
       store: world.context().store,
       clock: world.time.clock,
-      activators: () => activatorsOf(env.DB, world.tenant.key),
+      mayActivate: (userId, askedAt) => mayActivate(env.DB, world.tenant.key, userId, askedAt),
       log: () => undefined,
       audit,
     })
@@ -261,6 +261,68 @@ describe('a scheduled activation of a ChangeSet', () => {
     expect((await world.writer.getChangeset({ id })).scheduled).toBeNull()
   })
 
+  it.each([
+    ['fails', 1, { state: 'failed', failure: 'forbidden' }],
+    ['runs', 0, { state: 'done', failure: null }],
+  ])('%s when who asked it proved their address %i ms after', async (_, after, expected) => {
+    const { world, id, site, generation, cron } = await scheduled(`schedule-proved-${after}`)
+    const asked = world.time.clock.now().getTime()
+    await world.approver.activateChangeset({ id, generation, publishAt: AT })
+    const [job] = await rows<{ actor_user_id: string }>(
+      site,
+      'SELECT actor_user_id FROM activation_jobs WHERE site_id = ?1',
+    )
+    await env.DB.prepare(
+      'UPDATE users SET sign_ins_since = CASE id WHEN ?2 THEN ?3 ELSE ?4 END WHERE id IN (SELECT user_id FROM members WHERE site_id = ?1)',
+    )
+      .bind(
+        site,
+        job?.actor_user_id ?? '',
+        new Date(asked + after).toISOString(),
+        new Date(asked + 1 - after).toISOString(),
+      )
+      .run()
+    world.time.set(AFTER)
+
+    await cron()
+
+    expect(await jobsOf(site)).toMatchObject([expected])
+  })
+
+  it('fails when who asked it proved their address while the run was at the job before', async () => {
+    let prove = async () => {}
+    const { world, id, site, generation, cron } = await scheduled(
+      'schedule-proved-meanwhile',
+      (store) => ({
+        ...store,
+        dueActivations: async (...given) => {
+          const due = await store.dueActivations(...given)
+          return due.flatMap((job) => [
+            { ...job, id: 'another', actor: { ...job.actor, userId: 'usr_gone' } },
+            job,
+          ])
+        },
+        failActivation: async (...given) => {
+          await prove()
+          return store.failActivation(...given)
+        },
+      }),
+    )
+    await world.approver.activateChangeset({ id, generation, publishAt: AT })
+    prove = async () => {
+      await env.DB.prepare(
+        'UPDATE users SET sign_ins_since = ?2 WHERE id IN (SELECT user_id FROM members WHERE site_id = ?1)',
+      )
+        .bind(site, AT)
+        .run()
+    }
+    world.time.set(AFTER)
+
+    await cron()
+
+    expect(await jobsOf(site)).toMatchObject([{ state: 'failed', failure: 'forbidden' }])
+  })
+
   it('fails as forbidden when who scheduled it may no longer activate on the site', async () => {
     const { world, id, site, generation, cron, audited } = await scheduled('schedule-forbidden')
     await world.approver.activateChangeset({ id, generation, publishAt: AT })
@@ -272,6 +334,14 @@ describe('a scheduled activation of a ChangeSet', () => {
     await env.DB.prepare("UPDATE members SET role = 'author' WHERE site_id = ?1 AND user_id = ?2")
       .bind(site, owner?.actor_user_id ?? '')
       .run()
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO users (id, name, role, created_at, updated_at) VALUES ('usr_' || ?1, 'Other', 'editor', ?2, ?2)",
+      ).bind(site, AT),
+      env.DB.prepare(
+        "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES ('mbr_' || ?1, ?1, 'usr_' || ?1, 'owner', ?2, ?2)",
+      ).bind(site, AT),
+    ])
     world.time.set(AFTER)
 
     await cron()

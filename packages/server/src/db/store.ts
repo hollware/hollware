@@ -231,7 +231,7 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     copiesRunning: async (site) => (await receipts()).copiesRunning(db, site),
     cancelJob: async (site, operation, at) => (await receipts()).cancelJob(db, site, operation, at),
     recordGrant: async (site, grant) => (await grants()).recordGrant(db, site, grant),
-    revokeGrant: async (site, id, at) => (await grants()).revokeGrant(db, site, id, at),
+    revokeGrants: async (site, ids, at) => (await grants()).revokeGrants(db, site, ids, at),
     listGrants: async (site, query) => (await grants()).listGrants(db, site, query),
     recordEvidence: async (site, write) =>
       (await evidence()).recordEvidence(db, site, write, clock.now().toISOString()),

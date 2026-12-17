@@ -252,7 +252,7 @@ async function insertGrant(
       )
       .run()
   } catch (error) {
-    await deps.store.revokeGrant(site, record.id, at)
+    await deps.store.revokeGrants(site, [record.id], at)
     throw error
   }
   return token

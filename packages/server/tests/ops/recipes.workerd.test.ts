@@ -2423,7 +2423,7 @@ describe('entries the live site already holds broken, more than a warning lists'
       site: w.context().site,
       store: w.store,
       clock: { now: () => new Date('2026-12-15T13:00:01.000Z') },
-      activators: () => Promise.resolve([w.seeded.userId]),
+      mayActivate: async (userId) => userId === w.seeded.userId,
       log: () => undefined,
       audit: () => audit,
     })

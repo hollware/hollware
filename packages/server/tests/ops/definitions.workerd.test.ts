@@ -102,7 +102,7 @@ describe('the site a ChangeSet would leave', () => {
       site: world.context().site,
       store: world.store,
       clock: { now: () => new Date('2026-12-15T13:00:01.000Z') },
-      activators: () => Promise.resolve([world.seeded.userId]),
+      mayActivate: async (userId) => userId === world.seeded.userId,
       log: () => undefined,
     })
 
@@ -141,7 +141,7 @@ describe('the site a ChangeSet would leave', () => {
       site: world.context().site,
       store: world.store,
       clock: { now: () => new Date('2026-12-15T13:00:01.000Z') },
-      activators: () => Promise.resolve([world.seeded.userId]),
+      mayActivate: async (userId) => userId === world.seeded.userId,
       log: (entry) => logged.push(entry),
     })
 

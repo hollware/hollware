@@ -30,10 +30,12 @@ async function pkce() {
   return { verifier, challenge: base64url(new Uint8Array(digest)) }
 }
 
+const SIGNED_IN = new Date(Date.parse(NOW) - 60_000)
+
 async function sessionOf(userId: string): Promise<string> {
   const session = await createSession(connect(env.DB), {
     userId,
-    now: new Date(NOW),
+    now: SIGNED_IN,
     hours: 12,
     method: 'passkey',
   })
@@ -398,6 +400,64 @@ describe('the apps a person connected', () => {
     )
   })
 
+  it('refuses and leaves out the apps whose sign-in came before the ways in were closed', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
+    const me = await person(worker)
+    const app = await connectApp(worker, me.cookie, 'Writing agent')
+    const closedAt = (at: string) =>
+      env.DB.prepare('UPDATE users SET sign_ins_since = ?2 WHERE id = ?1').bind(me.userId, at).run()
+    const statuses = async () => [
+      (await call(worker, me.access, '/v1/admin/account')).status,
+      await mcpStatus(worker, app.access),
+    ]
+    await env.OAUTH_KV.put(
+      `grant:${me.userId}:old`,
+      JSON.stringify({
+        id: 'old',
+        userId: me.userId,
+        clientId: app.clientId,
+        scope: [],
+        metadata: { site: SITE_KEY },
+        createdAt: 1,
+      }),
+    )
+    const listed = async () => {
+      const body = await (
+        await call(worker, me.access, '/v1/admin/account')
+      ).json<{ apps: unknown[] }>()
+      return body.apps.length
+    }
+
+    const before = await listed()
+    await closedAt(SIGNED_IN.toISOString())
+    const after = [await listed(), ...(await statuses())]
+    const kept = await refreshStatus(worker, app.clientId, app.refresh)
+    const { status } = await call(worker, me.access, '/v1/admin/account/apps/revoke', {
+      grantId: 'old',
+    })
+    await closedAt(new Date(SIGNED_IN.getTime() + 1).toISOString())
+
+    expect([before, after, kept, status]).toEqual([3, [2, 200, 200], 200, 404])
+    expect(await statuses()).toEqual([401, 401])
+    const refused = await worker.send('/oauth/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: app.refresh,
+        client_id: app.clientId,
+      }).toString(),
+    })
+    expect([refused.status, await refused.json()]).toEqual([
+      400,
+      {
+        error: 'invalid_grant',
+        error_description:
+          'The sign-in that connected this app was closed when the person proved their address. Connect the app again.',
+      },
+    ])
+  })
+
   it("revokes one, whose tokens stop at once, and refuses the admin's", async () => {
     const worker = boot({ config: WITH_REGISTRATION })
     const me = await person(worker)
@@ -466,6 +526,47 @@ describe("a person's sessions", () => {
     expect(await sessionCount(other.userId)).toBe(1)
     expect(await authorizeWith(worker, other.adminClient, other.cookie)).toBe('/admin/callback')
   })
+
+  it.each([
+    ['closed ones', undefined, 'admin'],
+    ['of other apps', SIGNED_IN.toISOString(), 'another'],
+  ])(
+    'finds the open grant of the admin behind a thousand %s, to end and to refuse',
+    async (_, signedInAt, client) => {
+      const worker = boot()
+      const me = await person(worker)
+      await env.DB.prepare('UPDATE users SET sign_ins_since = ?2 WHERE id = ?1')
+        .bind(me.userId, SIGNED_IN.toISOString())
+        .run()
+      const listed = await env.OAUTH_KV.list({ prefix: `grant:${me.userId}:` })
+      const mine = listed.keys[0]?.name.split(':')[2]
+      const clientId = client === 'admin' ? me.adminClient : client
+      await Promise.all(
+        Array.from({ length: 1000 }, (_unused, at) => {
+          const id = `!${String(at).padStart(4, '0')}`
+          return env.OAUTH_KV.put(
+            `grant:${me.userId}:${id}`,
+            JSON.stringify({
+              id,
+              userId: me.userId,
+              clientId,
+              scope: [],
+              createdAt: 1,
+              metadata: { site: SITE_KEY, signedInAt },
+            }),
+          )
+        }),
+      )
+
+      const revoked = await call(worker, me.access, '/v1/admin/account/apps/revoke', {
+        grantId: mine,
+      })
+      const answer = await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+
+      expect(revoked.status).toBe(409)
+      expect(await answer.json()).toEqual({ outcome: 'ended', sessions: 1, adminGrants: 1 })
+    },
+  )
 
   it('signs one browser out: its session and cookie end, the other browser stays in', async () => {
     const worker = boot()
@@ -598,6 +699,64 @@ describe('a former member', () => {
       ['failed', 'not_found', null],
     ])
   })
+
+  it.each([
+    ['anonymized', 1000, ['elsewhere']],
+    ['gone', 0, []],
+  ])(
+    'answers %s, and keeps of their apps those of the sites they are still in, after %i others too',
+    async (outcome, others, kept) => {
+      const worker = boot()
+      const owner = await person(worker)
+      const leaving = await person(worker)
+      const apps = `grant:${leaving.userId}:`
+      for (const { name } of (await env.OAUTH_KV.list({ prefix: apps })).keys) {
+        await env.OAUTH_KV.delete(name)
+      }
+      const connect = (id: string, site: string) =>
+        env.OAUTH_KV.put(
+          `${apps}${id}`,
+          JSON.stringify({
+            id,
+            userId: leaving.userId,
+            clientId: 'app',
+            scope: [],
+            createdAt: 1,
+            metadata: { site },
+          }),
+        )
+      const first = Array.from({ length: others }, (_, at) => `0${String(at).padStart(4, '0')}`)
+      await Promise.all(first.map((id) => connect(id, 'elsewhere')))
+      await connect(SITE_KEY, SITE_KEY)
+      await connect('elsewhere', 'elsewhere')
+      if (outcome === 'anonymized') {
+        await env.DB.batch([
+          env.DB.prepare(
+            "INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES ('elsewhere', ?1, ?1)",
+          ).bind(NOW),
+          env.DB.prepare(
+            "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, 'elsewhere', ?2, 'editor', ?3, ?3)",
+          ).bind(`mbr_${leaving.userId}`, leaving.userId, NOW),
+        ])
+      }
+
+      await call(worker, owner.access, '/v1/admin/people/remove', { userId: leaving.userId })
+      const done = await call(worker, owner.access, '/v1/admin/people/anonymize', {
+        userId: leaving.userId,
+      })
+
+      expect(await done.json()).toEqual({ outcome })
+      const listed = await env.OAUTH_KV.list({ prefix: `${apps}0` })
+      expect(listed.keys).toHaveLength(others)
+      const left = await Promise.all(
+        [SITE_KEY, 'elsewhere'].map(async (id) => {
+          const grant = await env.OAUTH_KV.get(`${apps}${id}`)
+          return grant === null ? [] : [id]
+        }),
+      )
+      expect(left.flat()).toEqual(kept)
+    },
+  )
 
   it('is anonymized in the SiteStore of the site, in the assets they uploaded', async () => {
     const worker = boot({ config: WITH_REGISTRATION })

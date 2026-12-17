@@ -1,6 +1,7 @@
 import { newId } from '@hollware/core'
-import { and, desc, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm'
+import { and, desc, eq, gt, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../db/d1.ts'
+import { oneOf } from '../db/lists.ts'
 import { isRole, legacyRoleOf, type Role } from '../auth/roles.ts'
 import {
   agentGrants,
@@ -11,8 +12,10 @@ import {
   members,
   passkeys,
   sessions,
+  tokens,
   users,
 } from '../db/schema.ts'
+import type { Clock } from '../ports.ts'
 import { hashSecret, newSecret } from './secrets.ts'
 
 export type { Role }
@@ -297,23 +300,169 @@ export async function linkIdentity(
     .onConflictDoNothing()
 }
 
-export async function userWithAddress(db: Db, email: string): Promise<string | null> {
-  const [row] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1)
-  return row?.id ?? null
+export async function signInsSince(db: Db, userId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ since: users.signInsSince })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1)
+  return row?.since ?? null
 }
 
-export async function verifyAddress(db: Db, userId: string, email: string, now: Date) {
-  const at = now.toISOString()
-  await db
-    .update(users)
-    .set({ emailVerifiedAt: at, updatedAt: at })
-    .where(and(eq(users.id, userId), eq(users.email, email), isNull(users.emailVerifiedAt)))
+export async function userWithAddress(
+  db: Db,
+  email: string,
+): Promise<{ readonly id: string } | null> {
+  const [row] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1)
+  return row ?? null
+}
+
+export interface ClosedSignIns {
+  readonly passkeys: number
+  readonly sessions: number
+  readonly tokens: number
+}
+
+export interface LinkedIdentity {
+  readonly provider: string
+  readonly subject: string
+}
+
+export interface Closing {
+  readonly clock: Clock
+  readonly endDelegations: (site: string, ids: readonly string[], at: string) => Promise<void>
+  readonly closed: (userId: string, ways: ClosedSignIns) => Promise<void>
+  readonly endApps: (userId: string, since: string) => Promise<void>
+}
+
+export async function proveAddress(
+  db: Db,
+  input: { readonly userId: string; readonly email: string; readonly identity: LinkedIdentity },
+  closing: Closing,
+): Promise<void> {
+  const { userId, email, identity } = input
+  const unproved = and(eq(users.id, userId), eq(users.email, email), isNull(users.emailVerifiedAt))
+  const still = sql`exists (select 1 from ${users} where ${unproved})`
+  let ended = 0
+  for (;;) {
+    if (await heldByAnother(db, userId, identity)) {
+      throw new Error('The account of the provider belongs to another person')
+    }
+    const now = closing.clock.now().toISOString()
+    const open = await db
+      .select({ site: agentGrants.siteId, id: agentGrants.id })
+      .from(agentGrants)
+      .where(and(delegatedBy(userId, now), still))
+    for (const [site, given] of Map.groupBy(open, (one) => one.site)) {
+      const ids = given.map(({ id }) => id)
+      await closing.endDelegations(site, ids, now)
+    }
+    if (open.length > 0) {
+      const ids = open.map(({ id }) => id)
+      await db
+        .update(agentGrants)
+        .set({ revokedAt: now, updatedAt: now })
+        .where(oneOf(agentGrants.id, ids))
+      ended += open.length
+    }
+    const [waiting] = await db.select({ id: users.id }).from(users).where(unproved)
+    if (waiting === undefined) return
+    const at = closing.clock.now().toISOString()
+    const closed = await closeSignIns(db, { userId, identity, unproved, at })
+    if (closed !== null) {
+      await closing.closed(userId, { ...closed, tokens: closed.tokens + ended })
+      return closing.endApps(userId, at)
+    }
+  }
+}
+
+async function heldByAnother(db: Db, userId: string, identity: LinkedIdentity): Promise<boolean> {
+  const known = await findIdentity(db, identity.provider, identity.subject)
+  return known !== null && known.userId !== userId
+}
+
+function delegatedBy(userId: string, at: string): SQL | undefined {
+  return and(
+    eq(agentGrants.issuedBy, userId),
+    isNull(agentGrants.revokedAt),
+    gt(agentGrants.expiresAt, at),
+  )
+}
+
+async function closeSignIns(
+  db: Db,
+  input: {
+    readonly userId: string
+    readonly identity: LinkedIdentity
+    readonly unproved: SQL | undefined
+    readonly at: string
+  },
+): Promise<ClosedSignIns | null> {
+  const { userId, identity, unproved, at } = input
+  const left = delegatedBy(userId, at)
+  const ready = sql`exists (select 1 from ${users} where ${unproved}) and not exists (select 1 from ${agentGrants} where ${left})`
+  const linked = and(
+    eq(identities.userId, userId),
+    eq(identities.provider, identity.provider),
+    eq(identities.subject, identity.subject),
+  )
+  const revoked = { revokedAt: at, updatedAt: at }
+  const [keys, open, personal, , , proved] = await db.batch([
+    db
+      .delete(passkeys)
+      .where(and(eq(passkeys.userId, userId), ready))
+      .returning({ id: passkeys.id }),
+    db
+      .delete(sessions)
+      .where(and(eq(sessions.userId, userId), ready))
+      .returning({ expiresAt: sessions.expiresAt }),
+    db
+      .update(tokens)
+      .set(revoked)
+      .where(
+        and(
+          eq(tokens.userId, userId),
+          eq(tokens.kind, 'personal'),
+          isNull(tokens.revokedAt),
+          ready,
+        ),
+      )
+      .returning({ expiresAt: tokens.expiresAt }),
+    db.delete(authChallenges).where(and(eq(authChallenges.userId, userId), ready)),
+    db.insert(identities).select(
+      db
+        .select({
+          id: sql`${newId('idn')}`.as('id'),
+          userId: users.id,
+          provider: sql`${identity.provider}`.as('provider'),
+          subject: sql`${identity.subject}`.as('subject'),
+          email: users.email,
+          createdAt: sql`${at}`.as('created_at'),
+          updatedAt: sql`${at}`.as('updated_at'),
+        })
+        .from(users)
+        .where(and(unproved, ready, sql`not exists (select 1 from ${identities} where ${linked})`)),
+    ),
+    db
+      .update(users)
+      .set({ emailVerifiedAt: at, signInsSince: at, updatedAt: at })
+      .where(and(unproved, ready))
+      .returning({ id: users.id }),
+  ])
+  if (proved.length === 0) return null
+  const live = (rows: readonly { readonly expiresAt: string | null }[]) =>
+    rows.filter(({ expiresAt }) => expiresAt === null || expiresAt > at).length
+  return {
+    passkeys: keys.length,
+    sessions: live(open),
+    tokens: live(personal),
+  }
 }
 
 export async function giveEmail(db: Db, userId: string, email: string, now: Date): Promise<void> {
   const at = now.toISOString()
   const holder = await userWithAddress(db, email)
-  if (holder !== null && holder !== userId) return
+  if (holder !== null && holder.id !== userId) return
   await db
     .update(users)
     .set({ email, emailVerifiedAt: at, updatedAt: at })
@@ -399,7 +548,12 @@ export async function createSession(
 
 export async function findSession(db: Db, secret: string, now: Date) {
   const [row] = await db
-    .select({ userId: sessions.userId, name: users.name, method: sessions.method })
+    .select({
+      userId: sessions.userId,
+      name: users.name,
+      method: sessions.method,
+      createdAt: sessions.createdAt,
+    })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(

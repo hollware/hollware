@@ -220,6 +220,7 @@ function storedSchedule(row: typeof schedules.$inferSelect): StoredSchedule {
       tokenId: row.actorTokenId,
       meta: row.actorMeta === null ? null : parseMeta(row.actorMeta),
     },
+    askedAt: row.createdAt,
   }
 }
 
@@ -362,5 +363,6 @@ export async function dueUnpublishes(
       tokenId: row.actorTokenId,
       meta: row.actorMeta === null ? null : parseMeta(row.actorMeta),
     },
+    askedAt: row.createdAt,
   }))
 }

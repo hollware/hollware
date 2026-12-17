@@ -896,7 +896,7 @@ describe('the store of a site', () => {
       site,
       store,
       clock: { now: () => new Date(NOW.getTime() + 120_000) },
-      activators: async () => [principal.kind === 'token' ? principal.userId : ''],
+      mayActivate: async (userId) => principal.kind === 'token' && userId === principal.userId,
       log: () => undefined,
     })
 

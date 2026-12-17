@@ -50,7 +50,7 @@ export async function runDueSchedules(input: {
   readonly handlers: Handlers
   readonly clock: Clock
   readonly log: (entry: object) => void
-  readonly scopesOf: (actor: Actor) => Promise<readonly Scope[]>
+  readonly scopesOf: (actor: Actor, askedAt: string) => Promise<readonly Scope[]>
   readonly audit?: (actor: AuditActor, requestId: string) => AuditLog
 }): Promise<ScheduleRun> {
   const { site, store, handlers, clock, log } = input
@@ -67,7 +67,7 @@ export async function runDueSchedules(input: {
       schedule.group === null ? [schedule] : await store.groupSchedules(site.key, schedule.group)
     const [main = schedule, ...rest] = members
     const requestId = `cron_${crypto.randomUUID()}`
-    const scopes = await input.scopesOf(main.actor)
+    const scopes = await input.scopesOf(main.actor, main.askedAt)
     const audit = async (outcome: 'ok' | 'failed' | 'denied', errorCode: string | null) => {
       for (const member of members) {
         await input.audit?.(systemActor(member.actor.userId), requestId).write(site, {
@@ -146,7 +146,7 @@ export async function runDueUnpublishes(input: {
   readonly handlers: Handlers
   readonly clock: Clock
   readonly log: (entry: object) => void
-  readonly scopesOf: (actor: Actor) => Promise<readonly Scope[]>
+  readonly scopesOf: (actor: Actor, askedAt: string) => Promise<readonly Scope[]>
   readonly audit?: (actor: AuditActor, requestId: string) => AuditLog
 }): Promise<ScheduleRun> {
   const { site, store, handlers, clock, log } = input
@@ -155,7 +155,7 @@ export async function runDueUnpublishes(input: {
   let cancelled = 0
   for (const unpublication of due) {
     const requestId = `cron_${crypto.randomUUID()}`
-    const scopes = await input.scopesOf(unpublication.actor)
+    const scopes = await input.scopesOf(unpublication.actor, unpublication.askedAt)
     const allowed = scopes.includes('content:publish')
     const context: OperationContext = {
       site,
@@ -211,7 +211,7 @@ export async function runDueActivations(input: {
   readonly site: ResolvedSite
   readonly store: ContentStore
   readonly clock: Clock
-  readonly activators: () => Promise<readonly string[]>
+  readonly mayActivate: (userId: string, askedAt: string) => Promise<boolean>
   readonly structure?: Structure
   readonly log: (entry: object) => void
   readonly audit?: (actor: AuditActor, requestId: string) => AuditLog
@@ -219,11 +219,10 @@ export async function runDueActivations(input: {
   const { site, store, clock, log } = input
   const due = await store.dueActivations(site.key, clock.now().toISOString())
   if (due.length === 0) return 0
-  const activators = await input.activators()
   let activated = 0
   for (const job of due) {
     const requestId = `cron_${crypto.randomUUID()}`
-    const run = activators.includes(job.actor.userId)
+    const run = (await input.mayActivate(job.actor.userId, job.askedAt))
       ? await runScheduledActivation(
           {
             site,

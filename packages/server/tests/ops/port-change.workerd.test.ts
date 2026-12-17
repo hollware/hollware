@@ -271,12 +271,20 @@ describe('port_change', () => {
       generation: read.changeset?.generation ?? -1,
     })
 
+    expect(read.items).toHaveLength(2)
     expect(
-      read.items?.map((item) => [item.entry.id, item.port?.from, item.port?.conflicts.length]),
-    ).toEqual([
-      [shown.guide.three, { entry: shown.guide.two, revision: shown.fix, collection: 'docs@2' }, 1],
-      [shown.guide.one, undefined, undefined],
-    ])
+      new Map(
+        read.items?.map((item) => [item.entry.id, [item.port?.from, item.port?.conflicts.length]]),
+      ),
+    ).toEqual(
+      new Map([
+        [
+          shown.guide.three,
+          [{ entry: shown.guide.two, revision: shown.fix, collection: 'docs@2' }, 1],
+        ],
+        [shown.guide.one, [undefined, undefined]],
+      ]),
+    )
     expect([asked.outcome, asked.failedEntry]).toEqual(['unresolved', shown.guide.three])
     expect([activated.outcome, activated.failedEntry]).toEqual(['unresolved', shown.guide.three])
 

@@ -15,11 +15,12 @@ import {
   giveEmail,
   invitationsFor,
   linkIdentity,
+  proveAddress,
   redeemInvitation,
   saveChallenge,
   takeChallenge,
   userWithAddress,
-  verifyAddress,
+  type Closing,
 } from './store.ts'
 
 export { TokenRefused } from './jwt.ts'
@@ -345,12 +346,18 @@ export async function resolvePerson(
   db: Db,
   claims: Claims,
   sites: ReadonlyMap<string, ResolvedSite>,
-  now: Date,
+  closing: Closing,
 ): Promise<string | null> {
+  const now = closing.clock.now()
   const email = claims.emailVerified ? claims.email : null
+  const identity = { provider: claims.provider, subject: claims.subject }
   const known = await findIdentity(db, claims.provider, claims.subject)
   if (known !== null) {
     if (email !== null) {
+      const owner = await userWithAddress(db, email)
+      if (owner?.id === known.userId) {
+        await proveAddress(db, { userId: owner.id, email, identity }, closing)
+      }
       await giveEmail(db, known.userId, email, now)
       await acceptInvitations(db, known.userId, email, now)
     }
@@ -358,20 +365,14 @@ export async function resolvePerson(
   }
   if (email === null) return null
   const link = async (userId: string) => {
-    await linkIdentity(db, {
-      userId,
-      provider: claims.provider,
-      subject: claims.subject,
-      email,
-      now,
-    })
+    await linkIdentity(db, { ...identity, userId, email, now })
     await acceptInvitations(db, userId, email, now)
     return userId
   }
   const owner = await userWithAddress(db, email)
   if (owner !== null) {
-    await verifyAddress(db, owner, email, now)
-    return link(owner)
+    await proveAddress(db, { userId: owner.id, email, identity }, closing)
+    return link(owner.id)
   }
   const [invitation] = (await invitationsFor(db, email, now)).filter(
     (candidate) => candidate.userId === null,

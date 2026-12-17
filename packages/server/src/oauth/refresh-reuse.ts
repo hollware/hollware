@@ -67,13 +67,20 @@ export async function recordRotation(kv: KVNamespace, refresh: RefreshToken, now
   })
 }
 
-export function reusedAnswer(): Response {
-  return Response.json(
-    {
-      error: 'invalid_grant',
-      error_description:
-        'This refresh token was already used, so its grant was revoked. Connect the app again.',
-    },
+const revoked = (error_description: string) =>
+  Response.json(
+    { error: 'invalid_grant', error_description },
     { status: 400, headers: { 'cache-control': 'no-store' } },
+  )
+
+export function reusedAnswer(): Response {
+  return revoked(
+    'This refresh token was already used, so its grant was revoked. Connect the app again.',
+  )
+}
+
+export function closedAnswer(): Response {
+  return revoked(
+    'The sign-in that connected this app was closed when the person proved their address. Connect the app again.',
   )
 }

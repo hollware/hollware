@@ -41,8 +41,46 @@ function run(world: World, audited = false) {
     handlers,
     clock: world.time.clock,
     log: () => {},
-    scopesOf: (actor) =>
-      scopesNow({ db: env.DB, kv: env.OAUTH_KV }, actor, world.tenant.key, world.time.clock.now()),
+    scopesOf: (actor, askedAt) =>
+      scopesNow(
+        { db: env.DB, kv: env.OAUTH_KV },
+        actor,
+        world.tenant.key,
+        world.time.clock.now(),
+        askedAt,
+      ),
+    ...(audited
+      ? {
+          audit: (actor: AuditActor, requestId: string) =>
+            createAuditLog({
+              db: env.DB,
+              actor,
+              requestId,
+              address: null,
+              master: undefined,
+              now: () => world.time.clock.now(),
+              log: () => {},
+            }),
+        }
+      : {}),
+  })
+}
+
+function unpublishRun(world: World, audited = false) {
+  return runDueUnpublishes({
+    site: world.tenant.site,
+    store: world.store,
+    handlers,
+    clock: world.time.clock,
+    log: () => {},
+    scopesOf: (actor, askedAt) =>
+      scopesNow(
+        { db: env.DB, kv: env.OAUTH_KV },
+        actor,
+        world.tenant.key,
+        world.time.clock.now(),
+        askedAt,
+      ),
     ...(audited
       ? {
           audit: (actor: AuditActor, requestId: string) =>
@@ -62,7 +100,7 @@ function run(world: World, audited = false) {
 
 const CLIENT = 'https://claude.ai/oauth/mcp-client.json'
 
-async function grant(world: World, id: string) {
+async function grant(world: World, id: string, signedInAt?: string) {
   await env.OAUTH_KV.put(
     `grant:${world.tenant.userId}:${id}`,
     JSON.stringify({
@@ -70,7 +108,10 @@ async function grant(world: World, id: string) {
       clientId: CLIENT,
       userId: world.tenant.userId,
       scope: ['content:read', 'content:write', 'content:publish'],
-      metadata: { site: world.tenant.key },
+      metadata: {
+        site: world.tenant.key,
+        ...(signedInAt === undefined ? {} : { signedInAt }),
+      },
     }),
   )
 }
@@ -117,6 +158,84 @@ describe('publishAt', () => {
       oauthClient: 'https://claude.ai/oauth/mcp-client.json',
     })
   })
+
+  it('has from the apps of a person only what those connected since their address was proved may do', async () => {
+    const world = await newWorld(env.DB, 'schedule-closed')
+    const publishes = async () => {
+      const scopes = await scopesNow(
+        { db: env.DB, kv: env.OAUTH_KV },
+        {
+          kind: 'oauth_client',
+          userId: world.tenant.userId,
+          tokenId: null,
+          meta: { oauthClient: CLIENT },
+        },
+        world.tenant.key,
+        world.time.clock.now(),
+        '2026-10-13T10:00:00.000Z',
+      )
+      return scopes.includes('content:publish')
+    }
+    await grant(world, 'grant-old')
+    await grant(world, 'grant-before', '2026-10-13T09:59:59.999Z')
+    const open = await publishes()
+    await env.DB.prepare('UPDATE users SET sign_ins_since = ?2 WHERE id = ?1')
+      .bind(world.tenant.userId, '2026-10-13T10:00:00.000Z')
+      .run()
+    const closed = await publishes()
+    await grant(world, 'grant-since', '2026-10-13T10:00:00.000Z')
+
+    expect([open, closed, await publishes()]).toEqual([true, false, true])
+  })
+
+  it.each([
+    ['publish', 1, { published: 0, cancelled: 1 }],
+    ['publish', 0, { published: 1, cancelled: 0 }],
+    ['unpublish', 1, { published: 0, cancelled: 1 }],
+    ['unpublish', 0, { published: 1, cancelled: 0 }],
+  ] as const)(
+    'takes to its %s what an app that is connected again asked %i ms before the address was proved: %o',
+    async (effect, before, expected) => {
+      const world = await newWorld(env.DB, `schedule-asked-${effect}-${before}`)
+      const id = await post(world)
+      await mayPublish(world)
+      if (effect === 'unpublish') {
+        await world.agent.publish({ id, version: 1, acknowledgeWarnings: [TITLE_ACK] })
+      }
+      const client = agentFor(
+        world.context({
+          principal: {
+            kind: 'oauth',
+            userId: world.tenant.userId,
+            clientId: CLIENT,
+            site: world.tenant.key,
+            scopes: ['content:read', 'content:write', 'content:publish'],
+          },
+        }),
+      )
+      const ask = () =>
+        effect === 'publish'
+          ? client.publish({
+              id,
+              version: 1,
+              publishAt: LATER,
+              acknowledgeWarnings: [TITLE_ACK],
+            })
+          : client.scheduleUnpublish({ id, unpublishAt: LATER })
+      const asked = world.time.clock.now()
+      await ask()
+      const since = new Date(asked.getTime() + before).toISOString()
+      await env.DB.prepare('UPDATE users SET sign_ins_since = ?2 WHERE id = ?1')
+        .bind(world.tenant.userId, since)
+        .run()
+      await grant(world, 'grant-again', since)
+      world.time.set(LATER)
+
+      const ran = effect === 'publish' ? await run(world) : await unpublishRun(world)
+
+      expect(ran).toEqual(expected)
+    },
+  )
 
   it('schedules the entry, and the cron run publishes it at the time, in the name of who scheduled it', async () => {
     const world = await newWorld(env.DB, 'schedule')
@@ -381,12 +500,13 @@ describe('publishAt with a group', () => {
         handlers,
         clock: world.time.clock,
         log: (line) => lines.push(line),
-        scopesOf: (actor) =>
+        scopesOf: (actor, askedAt) =>
           scopesNow(
             { db: env.DB, kv: env.OAUTH_KV },
             actor,
             world.tenant.key,
             world.time.clock.now(),
+            askedAt,
           ),
       }),
     ).toEqual({ published: 2, cancelled: 0 })
@@ -491,37 +611,6 @@ describe('schedule_unpublish', () => {
     const id = await post(world)
     await world.agent.publish({ id, version: 1, acknowledgeWarnings: [TITLE_ACK] })
     return { world, id }
-  }
-
-  function unpublishRun(world: World, audited = false) {
-    return runDueUnpublishes({
-      site: world.tenant.site,
-      store: world.store,
-      handlers,
-      clock: world.time.clock,
-      log: () => {},
-      scopesOf: (actor) =>
-        scopesNow(
-          { db: env.DB, kv: env.OAUTH_KV },
-          actor,
-          world.tenant.key,
-          world.time.clock.now(),
-        ),
-      ...(audited
-        ? {
-            audit: (actor: AuditActor, requestId: string) =>
-              createAuditLog({
-                db: env.DB,
-                actor,
-                requestId,
-                address: null,
-                master: undefined,
-                now: () => world.time.clock.now(),
-                log: () => {},
-              }),
-          }
-        : {}),
-    })
   }
 
   it('keeps a published entry live until its time, then takes it off the site', async () => {

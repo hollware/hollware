@@ -11,8 +11,15 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
 import { connect } from '../../src/db/d1.ts'
-import { createInvitation, findSession, membershipsOf } from '../../src/identity/store.ts'
-import { boot, NOW, type Booted } from '../http/support.ts'
+import {
+  createInvitation,
+  createSession,
+  findSession,
+  membershipsOf,
+  saveChallenge,
+} from '../../src/identity/store.ts'
+import { contentStore } from '../../src/site/content.ts'
+import { boot, captureLogs, NOW, restoreLogs, type Booted } from '../http/support.ts'
 import { signingKey, type SigningKey } from './fake-idp.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -386,6 +393,7 @@ describe('signing in through Google', () => {
   ])(
     'gives a person with %s the verified one of the account they sign in with',
     async (_, before) => {
+      const closes = before === 'theirs'
       const worker = boot({ config: configWith(PROVIDERS), secrets: SECRETS })
       const email = unique('nil')
       const userId = await signedInAs((await sendBack(worker, email)).response)
@@ -396,10 +404,29 @@ describe('signing in through Google', () => {
       await sendBack(worker, email, { sub: `google-${email}` })
 
       expect(
-        await rows('SELECT email, email_verified_at FROM users WHERE id = ?1', userId),
-      ).toEqual([{ email, email_verified_at: NOW }])
+        await rows(
+          'SELECT email, email_verified_at, sign_ins_since FROM users WHERE id = ?1',
+          userId,
+        ),
+      ).toEqual([{ email, email_verified_at: NOW, sign_ins_since: closes ? NOW : null }])
     },
   )
+})
+
+it('leaves the account that holds the address as it is when the provider account is another person’s', async () => {
+  const worker = boot({ config: configWith(PROVIDERS), secrets: SECRETS })
+  const mine = unique('mine')
+  const me = await signedInAs((await sendBack(worker, mine)).response)
+  const email = unique('theirs')
+  const holder = await seedPerson(email)
+  await env.DB.prepare('UPDATE users SET email_verified_at = NULL WHERE id = ?1').bind(holder).run()
+
+  const { response } = await sendBack(worker, email, { sub: `google-${mine}` })
+
+  expect(await signedInAs(response)).toBe(me)
+  expect(
+    await rows('SELECT email_verified_at, sign_ins_since FROM users WHERE id = ?1', holder),
+  ).toEqual([{ email_verified_at: null, sign_ins_since: null }])
 })
 
 describe('signing in through the other providers', () => {
@@ -793,5 +820,219 @@ describe('a person of passkeys only, after the migration to providers', () => {
     expect(
       await rows('SELECT email, email_verified_at FROM users WHERE id = ?1', made.userId),
     ).toEqual([{ email, email_verified_at: NOW }])
+  })
+
+  it('keeps the apps of an account whose address was already proved', async () => {
+    const worker = boot({ config: configWith(PROVIDERS), secrets: SECRETS })
+    await worker.ready()
+    const email = unique('proved')
+    const userId = await seedPerson(email)
+    await env.OAUTH_KV.put(
+      `grant:${userId}:app`,
+      JSON.stringify({ id: 'app', userId, clientId: 'c', scope: [], metadata: {}, createdAt: 1 }),
+    )
+
+    const { response } = await sendBack(worker, email)
+
+    expect(await signedInAs(response)).toBe(userId)
+    expect((await env.OAUTH_KV.list({ prefix: `grant:${userId}:` })).keys).toHaveLength(1)
+  })
+
+  it('closes every way in made before the address was proved, and none made after', async () => {
+    const { softAuthenticator } = await import('../support/authenticator.ts')
+    const { authenticationOptions, registrationOptions, verifyAuthentication, verifyRegistration } =
+      await import('../../src/identity/ceremonies.ts')
+    const ceremony = { db: connect(env.DB), publicUrl: 'https://hollware.test', now: new Date(NOW) }
+    const worker = boot({
+      config: configWith(PROVIDERS, { autoProvision: null }),
+      secrets: SECRETS,
+    })
+    await worker.ready()
+    const email = unique('victim', 'example.org')
+    const invitation = await createInvitation(ceremony.db, {
+      site: SITE,
+      role: 'author',
+      userId: null,
+      now: new Date(NOW),
+      days: 7,
+      email,
+    })
+    const stranger = await softAuthenticator('https://hollware.test')
+    const registration = await registrationOptions(ceremony, invitation.secret)
+    const { userId } = await verifyRegistration(ceremony, {
+      challengeId: registration.challengeId,
+      response: await stranger.register(registration.options),
+      name: 'Not them',
+      label: 'Laptop',
+    })
+    const session = await createSession(ceremony.db, {
+      userId,
+      now: new Date(NOW),
+      hours: 12,
+      method: 'passkey',
+    })
+    const app = (id: string, signedInAt: string) =>
+      env.OAUTH_KV.put(
+        `grant:${userId}:${id}`,
+        JSON.stringify({
+          id,
+          userId,
+          clientId: 'c',
+          scope: [],
+          metadata: { site: SITE, signedInAt },
+          createdAt: 1,
+        }),
+      )
+    await app('app', '2026-01-01T00:00:00.000Z')
+    await app('later', '2099-01-01T00:00:00.000Z')
+    const agent = newId('usr')
+    const delegation = newId('agt')
+    const expiresAt = '2099-01-01T00:00:00.000Z'
+    await contentStore(env).recordGrant(SITE, {
+      id: delegation,
+      kind: 'delegation',
+      agentUserId: agent,
+      agent: 'helper',
+      issuedBy: userId,
+      intent: null,
+      scopes: [],
+      budget: { operations: null, revisions: null, bytes: null },
+      expiresAt,
+      issuedAt: NOW,
+    })
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, created_at, updated_at)
+          VALUES (?1, ?2, ?3, 'Theirs', ?1, '[]', ?4, ?4)`,
+      ).bind(newId('tok'), SITE, userId, NOW),
+      env.DB.prepare(
+        `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, kind, created_at, updated_at)
+          VALUES (?1, ?2, ?3, 'Site', ?1, '[]', 'read', ?4, ?4)`,
+      ).bind(newId('tok'), SITE, userId, NOW),
+      env.DB.prepare(
+        "INSERT INTO users (id, name, role, kind, created_at, updated_at) VALUES (?1, 'helper', 'editor', 'agent', ?2, ?2)",
+      ).bind(agent, NOW),
+      env.DB.prepare(
+        `INSERT INTO agent_grants (id, site_id, user_id, agent, hash, scopes, expires_at, kind, member_id, issued_by, issuer_member_id, limits, created_at, updated_at)
+          VALUES (?1, ?2, ?3, 'helper', ?1, '[]', ?5, 'delegation', 'mem_a', ?6, 'mem_b', '{}', ?4, ?4)`,
+      ).bind(delegation, SITE, agent, NOW, expiresAt, userId),
+    ])
+    const ways = () =>
+      env.DB.prepare(
+        `SELECT (SELECT count(*) FROM passkeys WHERE user_id = ?1) AS passkeys,
+                (SELECT count(*) FROM identities WHERE user_id = ?1) AS identities,
+                (SELECT group_concat(kind) FROM tokens WHERE user_id = ?1 AND revoked_at IS NULL) AS tokens,
+                (SELECT count(*) FROM agent_grants WHERE issued_by = ?1 AND revoked_at IS NULL) AS grants`,
+      )
+        .bind(userId)
+        .first()
+    await saveChallenge(ceremony.db, {
+      challenge: 'theirs',
+      purpose: 'enroll',
+      invitationId: null,
+      userId,
+      now: new Date(NOW),
+    })
+    let ticks = 0
+    const clock = vi.spyOn(worker.clock, 'now').mockImplementation(() => {
+      ticks += 1
+      return new Date(new Date(NOW).getTime() + ticks)
+    })
+    const first = await sendBack(worker, email)
+    clock.mockRestore()
+    expect(
+      await rows(
+        'SELECT u.sign_ins_since < s.created_at AS after FROM users AS u JOIN sessions AS s ON s.user_id = u.id WHERE u.id = ?1',
+        userId,
+      ),
+    ).toEqual([{ after: 1 }])
+    const asked = await authenticationOptions(ceremony)
+    const back = verifyAuthentication(ceremony, {
+      challengeId: asked.challengeId,
+      response: await stranger.authenticate(asked.options),
+    })
+
+    await expect(back).rejects.toThrow()
+    expect(await signedInAs(first.response)).toBe(userId)
+    expect(await findSession(ceremony.db, session.secret, new Date(NOW))).toBeNull()
+    expect(await ways()).toEqual({ passkeys: 0, identities: 1, tokens: 'read', grants: 0 })
+    expect(
+      await contentStore(env).listGrants(SITE, { id: null, issuedBy: userId, activeAt: NOW }),
+    ).toEqual([])
+    expect(
+      (await env.OAUTH_KV.list({ prefix: `grant:${userId}:` })).keys.map(({ name }) => name),
+    ).toEqual([`grant:${userId}:later`])
+    expect(
+      await rows(
+        'SELECT action, target_id, detail FROM audit_log WHERE actor_user_id = ?1 ORDER BY rowid',
+        userId,
+      ),
+    ).toEqual([
+      {
+        action: 'account.prove_address',
+        target_id: userId,
+        detail: '{"provider":"google","passkeys":1,"sessions":2,"tokens":2}',
+      },
+      { action: 'session.sign_in', target_id: userId, detail: '{"provider":"google"}' },
+    ])
+
+    expect(await rows('SELECT id FROM auth_challenges WHERE user_id = ?1', userId)).toEqual([])
+
+    const again = await sendBack(worker, email)
+    expect([await signedInAs(again.response), await signedInAs(first.response)]).toEqual([
+      userId,
+      userId,
+    ])
+  })
+
+  it('lets the person in when the apps of before are not dropped, as they open nothing', async () => {
+    const worker = boot({
+      config: configWith(PROVIDERS),
+      secrets: SECRETS,
+      bindings: {
+        OAUTH_KV: new Proxy(env.OAUTH_KV, {
+          get: (target, name) => {
+            if (name === 'delete') return () => Promise.reject(new Error('KV is down'))
+            const value: unknown = Reflect.get(target, name)
+            return typeof value === 'function' ? value.bind(target) : value
+          },
+        }),
+      },
+    })
+    await worker.ready()
+    const email = unique('left')
+    const userId = await seedPerson(email)
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET email_verified_at = NULL WHERE id = ?1').bind(userId),
+      env.DB.prepare(
+        "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, 'editor', ?4, ?4)",
+      ).bind(`mem_${userId}`, SITE, userId, NOW),
+    ])
+    await env.OAUTH_KV.put(
+      `grant:${userId}:app`,
+      JSON.stringify({ id: 'app', userId, clientId: 'c', scope: [], metadata: {}, createdAt: 1 }),
+    )
+
+    const logs = captureLogs()
+    const { response } = await sendBack(worker, email)
+    const said = logs.entries()
+    restoreLogs()
+
+    expect(await signedInAs(response)).toBe(userId)
+    expect(said).toContainEqual(
+      expect.objectContaining({ kind: 'apps_left', reason: 'KV is down' }),
+    )
+    expect(
+      await rows(
+        'SELECT action, detail FROM audit_log WHERE actor_user_id = ?1 ORDER BY rowid',
+        userId,
+      ),
+    ).toEqual([
+      {
+        action: 'account.prove_address',
+        detail: '{"provider":"google","passkeys":0,"sessions":0,"tokens":0}',
+      },
+      { action: 'session.sign_in', detail: '{"provider":"google"}' },
+    ])
   })
 })

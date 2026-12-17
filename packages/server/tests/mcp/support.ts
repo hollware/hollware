@@ -106,7 +106,7 @@ export const STORE: ContentStore = {
   copiesRunning: unused,
   cancelJob: unused,
   recordGrant: unused,
-  revokeGrant: unused,
+  revokeGrants: unused,
   listGrants: unused,
   listReleases: unused,
   findRelease: unused,

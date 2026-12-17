@@ -88,21 +88,18 @@ export async function listGrants(
   return results.map(toGrant)
 }
 
-export async function revokeGrant(
+export async function revokeGrants(
   db: D1Like,
   site: string,
-  id: string,
+  ids: readonly string[],
   at: string,
-): Promise<StoredGrant | null> {
-  const [found] = await listGrants(db, site, { id, issuedBy: null, activeAt: null })
-  if (found === undefined) return null
+): Promise<void> {
   await db.batch([
     db
       .prepare(
         `UPDATE grants SET revoked_at = coalesce(revoked_at, ?3), updated_at = ?3
-          WHERE site_id = ?1 AND id = ?2`,
+          WHERE site_id = ?1 AND id IN (SELECT value FROM json_each(?2))`,
       )
-      .bind(site, id, at),
+      .bind(site, JSON.stringify(ids), at),
   ])
-  return found
 }

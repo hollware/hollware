@@ -9,8 +9,10 @@ export async function writeForPerson(
   userId: string,
   line: AuditLine,
 ): Promise<void> {
+  const sites: AuditSite[] = []
   for (const membership of await membershipsOf(connect(db), userId)) {
     const site = await siteOf(membership.site)
-    if (site !== undefined) await log.write(site, line)
+    if (site !== undefined) sites.push(site)
   }
+  await log.write(sites, line)
 }

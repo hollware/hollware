@@ -77,6 +77,7 @@ export const IDENTITY_AUDIT_ACTIONS = [
   'passkey.remove',
   'passkey.rename',
   'account.rename',
+  'account.prove_address',
   'app.allow',
   'app.revoke',
   'app.refresh_reused',

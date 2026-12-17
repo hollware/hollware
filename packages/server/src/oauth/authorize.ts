@@ -106,12 +106,13 @@ export function installAuthorize(app: Hono<GatewayEnv>, options: AuthorizeOption
         const props: GrantProps = {
           userId: signedIn.userId,
           site: membership.site,
+          signedInAt: signedIn.createdAt,
           signIn: signedIn.method,
         }
         const { redirectTo } = await oauth.completeAuthorization({
           request,
           userId: signedIn.userId,
-          metadata: { site: membership.site },
+          metadata: { site: membership.site, signedInAt: signedIn.createdAt },
           scope: grantableScopes(membership.role, request.scope),
           props,
         })
@@ -182,11 +183,15 @@ export function installAuthorize(app: Hono<GatewayEnv>, options: AuthorizeOption
         approved.headers.set('location', location)
         return new Response(null, { status: 302, headers: approved.headers })
       }
-      const props: GrantProps = { userId: signedIn.userId, site: membership.site }
+      const props: GrantProps = {
+        userId: signedIn.userId,
+        site: membership.site,
+        signedInAt: signedIn.createdAt,
+      }
       const { redirectTo } = await oauth.completeAuthorization({
         request: approved.request,
         userId: signedIn.userId,
-        metadata: { site: membership.site },
+        metadata: { site: membership.site, signedInAt: signedIn.createdAt },
         scope,
         props,
       })

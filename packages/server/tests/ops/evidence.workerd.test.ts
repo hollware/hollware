@@ -630,7 +630,7 @@ describe('evidence under a grant', () => {
     const reviewer = await under(own)
     const byAuthor = await check(reviewer, 'by-author')
     const byOther = await check(await under(other), 'by-other')
-    await world.plain.revokeGrant(site, other.id, START)
+    await world.plain.revokeGrants(site, [other.id], START)
     const after = await listed()
     const first = await owner.listEvidence({ changeset: id, includeStale: true, limit: 1 })
     const second = await owner.listEvidence({
