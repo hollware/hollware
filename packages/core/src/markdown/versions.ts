@@ -12,4 +12,4 @@ export const COMARK_VERSION = '0.9.2'
  * `tests/markdown/versions.test.ts` pins the output for the shared fixtures, so a change that
  * forgets the bump fails there.
  */
-export const PIPELINE_VERSION = '3'
+export const PIPELINE_VERSION = '4'

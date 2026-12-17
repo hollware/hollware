@@ -118,6 +118,76 @@ describe('the answers of MCP that the evaluation reads', () => {
     await expect(mcp.list()).rejects.toThrow(/^server\/discover answered 200$/)
   })
 
+  const failing = (code: 'timeout' | 'internal') =>
+    errorResult(new HollwareError(code, 'It failed.', 'Try again.'))
+  const inBatch = {
+    content: [],
+    structuredContent: {
+      outcome: 'partial',
+      results: [
+        { index: 0, outcome: 'saved', isError: false },
+        { index: 1, outcome: 'error', isError: true, error: { code: 'internal' } },
+      ],
+    },
+    isError: true,
+  }
+
+  it.each([
+    ['a write that timed out', 'create_draft', failing('timeout'), 'answered 200 timeout', true],
+    ['a read that timed out', 'get_entry', failing('timeout'), 'answered 200 timeout', false],
+    [
+      'a write the server failed',
+      'create_draft',
+      failing('internal'),
+      'answered 200 internal',
+      false,
+    ],
+    ['a batch with one the server failed', 'create_draft', inBatch, 'answered 200 internal', false],
+    ['a write with no answer', 'create_draft', null, 'got no answer', true],
+    ['a read with no answer', 'get_entry', null, 'got no answer', false],
+  ])(
+    'takes %s as unanswered, and as unresolved when it may still write',
+    async (_, name, result, said, unresolved) => {
+      const mcp = mcpOver(
+        async (_url, init) => {
+          const { id, method } = JSON.parse(init.body)
+          if (method === 'tools/call' && result === null) throw new TypeError('fetch failed')
+          const listed = {
+            tools: [
+              { name: 'get_entry', annotations: { readOnlyHint: true } },
+              { name: 'create_draft', annotations: { readOnlyHint: false } },
+            ],
+          }
+          return {
+            status: 200,
+            text: async () => rpc(id, method === 'tools/call' ? result : listed),
+          }
+        },
+        'http://localhost/mcp',
+        'hw_pat_x',
+      )
+      await mcp.list()
+
+      const thrown = await mcp.call(name, {}).catch((error: unknown) => error)
+
+      expect(thrown).toBeInstanceOf(Unanswered)
+      expect(thrown).toMatchObject({ message: `tools/call ${said}`, unresolved })
+    },
+  )
+
+  it('takes a write the server answers 503 as unresolved', async () => {
+    const mcp = mcpOver(
+      async () => ({ status: 503, text: async () => '{"error":{"code":-32000}}' }),
+      'http://localhost/mcp',
+      'hw_pat_x',
+    )
+
+    await expect(mcp.call('create_draft', {})).rejects.toMatchObject({
+      status: 503,
+      unresolved: true,
+    })
+  })
+
   it('takes an unanswered call thrown by another copy of this module as unanswered', async () => {
     const driven = await drive(
       {
@@ -126,6 +196,7 @@ describe('the answers of MCP that the evaluation reads', () => {
           throw Object.assign(new Error('tools/call answered 502'), {
             name: 'Unanswered',
             status: 502,
+            unresolved: true,
           })
         },
       },
@@ -138,6 +209,7 @@ describe('the answers of MCP that the evaluation reads', () => {
       kind: 'invalid',
       stage: 'mcp',
       failure: { category: 'mcp_unanswered', status: 502 },
+      unresolved: true,
     })
   })
 })

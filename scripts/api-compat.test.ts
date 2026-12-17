@@ -179,6 +179,28 @@ describe('breakingChanges', () => {
     })
   })
 
+  describe('a union of bare types, written as anyOf or as a list of types', () => {
+    const after = (schema: object) => tool(object({ after: schema }), object({}))
+    const union = after({ anyOf: [{ type: 'string' }, { type: 'null' }] })
+    const list = after({ type: ['string', 'null'] })
+
+    it('is the same either way', () => {
+      expect([breakingChanges(union, list), breakingChanges(list, union)]).toEqual([[], []])
+    })
+
+    it('reports the type it no longer takes', () => {
+      expect([
+        breakingChanges(union, after({ type: ['string', 'number'] })),
+        breakingChanges(list, after({ anyOf: [{ type: 'string' }, { type: 'number' }] })),
+        breakingChanges(union, after({ type: 'string' })),
+      ]).toEqual([
+        ['mcp get_entry input.after: the null it took is refused'],
+        ['mcp get_entry input.after: the null it took is refused'],
+        ['mcp get_entry input.after: the null it took is refused'],
+      ])
+    })
+  })
+
   describe('a profile of MCP at its own path', () => {
     const profile = (
       scopes: string[][],

@@ -6,18 +6,21 @@ import { breakingChanges } from './api-compat.ts'
 import { surfaceOf } from './api.ts'
 
 export function partsAt(root: string, ref: string, files: readonly string[]) {
+  const git = (...argv: string[]) =>
+    execFileSync('git', argv, {
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer: Number.POSITIVE_INFINITY,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+  const kept = new Set(
+    git('ls-tree', '--name-only', ref, 'api/')
+      .split('\n')
+      .map((path) => basename(path)),
+  )
   const parts: Record<string, Record<string, unknown>> = {}
   for (const file of files) {
-    try {
-      const text = execFileSync('git', ['show', `${ref}:api/${file}`], {
-        cwd: root,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      })
-      parts[file] = JSON.parse(text)
-    } catch {
-      continue
-    }
+    if (kept.has(file)) parts[file] = JSON.parse(git('show', `${ref}:api/${file}`))
   }
   return Object.keys(parts).length === 0 ? null : parts
 }

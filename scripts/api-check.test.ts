@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,9 +11,36 @@ import {
   coreVersionOf,
   inPreMode,
   majorsSince,
+  partsAt,
   promisedTag,
   verdictOf,
 } from './api-check.ts'
+
+describe('the public API a commit kept', () => {
+  it('reads each part whole, however large, leaves out one it lacks, and fails on one it cannot read', () => {
+    const root = mkdtempSync(join(tmpdir(), 'api-parts-'))
+    const git = (...argv: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...argv], {
+        cwd: root,
+      })
+    try {
+      const large = { text: 'a'.repeat(2_000_000) }
+      mkdirSync(join(root, 'api'))
+      writeFileSync(join(root, 'api', 'mcp.json'), JSON.stringify(large))
+      writeFileSync(join(root, 'api', 'broken.json'), '{')
+      git('init', '-q')
+      git('add', '.')
+      git('commit', '-qm', 'one')
+
+      expect(partsAt(root, 'HEAD', ['mcp.json', 'ops.json'])).toEqual({ 'mcp.json': large })
+      expect(partsAt(root, 'HEAD', ['ops.json'])).toBeNull()
+      expect(() => partsAt(root, 'HEAD', ['broken.json'])).toThrow(SyntaxError)
+      expect(() => partsAt(root, 'no-such-ref', ['mcp.json'])).toThrow('no-such-ref')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
 
 describe('the release that holds the promise of the public API', () => {
   it('is none before 1.0.0-rc.0, whatever 0.x says', () => {

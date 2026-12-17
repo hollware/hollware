@@ -56,7 +56,13 @@ interface BackupAsset {
 
 const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/
 
-const EDITION = /@(?:[2-9]|[1-9]\d{1,14})$/
+const EDITION = /@(?:[2-9]|[1-9]\d{1,15})$/
+
+const within = (value: unknown, key: string): unknown =>
+  typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined
+
+const keysOf = (value: unknown): string[] =>
+  typeof value === 'object' && value !== null ? Object.keys(value) : []
 
 const listOf = (record: object, key: string): unknown[] => {
   const value: unknown = Reflect.get(record, key)
@@ -172,13 +178,19 @@ export async function backup(argv: readonly string[], io: Io): Promise<number> {
   const listed: unknown = Reflect.get(record, 'entries')
   const entries: BackupEntry[] = Array.isArray(listed) ? listed.filter(isBackupEntry) : []
   const definition: unknown = Reflect.get(record, 'definition') ?? null
+  const families = within(definition, 'contentVersions')
+  const serves = (collection: string): boolean => {
+    const family = within(families, collection.replace(EDITION, ''))
+    const state = within(within(within(family, 'versions'), collection), 'state')
+    return state === undefined || state === 'ready'
+  }
   const written: string[] = []
   const placed: Placed[] = []
   for (const entry of entries) {
     if (entry.deletedAt !== null) continue
     const markdown =
       values.published === true
-        ? entry.status === 'published'
+        ? entry.status === 'published' && serves(entry.collection)
           ? (entry.published ?? entry.markdown)
           : null
         : entry.markdown
@@ -257,13 +269,7 @@ export async function backup(argv: readonly string[], io: Io): Promise<number> {
       : [`${redirects.length} ${redirects.length === 1 ? 'redirect' : 'redirects'}`]),
     ...(images === 0 ? [] : [`${images} ${images === 1 ? 'image' : 'images'}`]),
   ]
-  const families: unknown =
-    typeof definition === 'object' && definition !== null
-      ? Reflect.get(definition, 'contentVersions')
-      : null
-  const versioned = new Set(
-    typeof families === 'object' && families !== null ? Object.keys(families) : [],
-  )
+  const versioned = new Set(keysOf(families))
   const restores = placed.some(
     ({ collection }) => versioned.has(collection) || EDITION.test(collection),
   )

@@ -155,7 +155,13 @@ export function receivedOf(model: string, received: Received): string {
 export type Outcome =
   | { readonly kind: 'done' }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'invalid'; readonly stage: 'provider' | 'mcp'; readonly failure: Failure }
+  | { readonly kind: 'invalid'; readonly stage: 'provider'; readonly failure: Failure }
+  | {
+      readonly kind: 'invalid'
+      readonly stage: 'mcp'
+      readonly failure: Failure
+      readonly unresolved: boolean
+    }
 
 export interface Driven {
   readonly turns: number
@@ -231,7 +237,12 @@ export async function drive(
         answer = await mcp.call(call.name, call.input)
       } catch (error) {
         if (!isUnanswered(error)) throw error
-        outcome = { kind: 'invalid', stage: 'mcp', failure: failureOf(error) }
+        outcome = {
+          kind: 'invalid',
+          stage: 'mcp',
+          failure: failureOf(error),
+          unresolved: error.unresolved,
+        }
         break turns
       }
       if (answer.isError) errors += 1
@@ -465,13 +476,21 @@ export function analyze(
     options.margin,
     options.seed,
   )
-  const calls = clustered(
+  const scaled = clustered(
     used.map((pair) => ({
       cluster: pair.full.task,
-      value: (pair.editorial.calls * 10_000 - (10_000 + basis) * pair.full.calls) / 10_000,
+      value: pair.editorial.calls * 10_000 - (10_000 + basis) * pair.full.calls,
     })),
     options.seed,
   )
+  const calls =
+    scaled === null
+      ? null
+      : {
+          mean: scaled.mean / 10_000,
+          lower: scaled.lower / 10_000,
+          upper: scaled.upper / 10_000,
+        }
   const definitionShare =
     full.definitionTokens === 0 ? 1 : editorial.definitionTokens / full.definitionTokens
   const discordance = discordanceOf(matched)
@@ -869,6 +888,7 @@ export async function evaluate(options: Options): Promise<Report> {
       return {
         ...measured,
         sideEffects: effects,
+        unverified: driven.outcome.stage === 'mcp' && driven.outcome.unresolved,
         status: 'invalid',
         invalid: { stage: driven.outcome.stage, failure: driven.outcome.failure, operation: null },
         elapsedMs: clock() - began,
@@ -1278,10 +1298,11 @@ export function preflightOf(common: Common): string[] {
   ]
 }
 
-export async function revisionOf(): Promise<string> {
+export async function revisionOf(cwd = join(import.meta.dirname, '..')): Promise<string> {
   const { execFileSync } = await import('node:child_process')
-  const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-  const dirty = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim() !== ''
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim()
+  const dirty =
+    execFileSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' }).trim() !== ''
   return dirty ? `${head}+dirty` : head
 }
 

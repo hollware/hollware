@@ -53,6 +53,7 @@ export interface Measured {
   readonly profile: string
   readonly usage: Tokens
   readonly elapsedMs: number
+  readonly invalid: object | null
 }
 
 export interface Planned {
@@ -78,15 +79,16 @@ export function projectionOf(
   let ms = 0
   const unmeasured: string[] = []
   const unpriced = new Set<string>()
-  for (const plan of planned) {
-    const mine = measured.filter((one) => one.model === plan.model && one.profile === plan.profile)
+  for (const plan of planned.filter(({ trials }) => trials > 0)) {
+    const tried = measured.filter((one) => one.model === plan.model && one.profile === plan.profile)
+    const completed = new Set(tried.filter((one) => one.invalid === null).map((one) => one.pair))
+    const mine = tried.filter((one) => completed.has(one.pair))
     if (mine.length === 0) {
       unmeasured.push(`${plan.model} ${plan.profile}`)
       continue
     }
-    const trials = new Set(mine.map((one) => one.pair)).size
     const mean = (pick: (one: Measured) => number) =>
-      mine.reduce((total, one) => total + pick(one), 0) / trials
+      mine.reduce((total, one) => total + pick(one), 0) / completed.size
     const usage: Tokens = {
       input: mean((one) => one.usage.input),
       output: mean((one) => one.usage.output),

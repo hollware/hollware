@@ -23,37 +23,37 @@ describe('the version of Comark', () => {
   it('is stored with every result, next to the version of the pipeline', async () => {
     const { comarkVersion, pipelineVersion } = await accepted('Hello.')
     expect(comarkVersion).toBe('0.9.2')
-    expect(pipelineVersion).toBe('3')
+    expect(pipelineVersion).toBe('4')
   })
 })
 
 describe('the version of the pipeline', () => {
   const PINNED: Record<string, Record<string, string>> = {
-    '0.9.2/3': {
-      'bench/long-post.md': '6696dce8e533a58b',
-      'blog/en/agents-write-with-contracts.md': '34bd87564ae30c0c',
-      'blog/en/edge-caching-basics.md': 'e5246c2d98137454',
-      'blog/en/from-draft-to-published.md': '540a59c99c32c676',
-      'blog/en/markdown-as-source-of-truth.md': 'feb6f0f38948b571',
-      'blog/en/one-deployment-many-sites.md': 'c983cf0b9aa218b6',
-      'blog/es/agentes-que-escriben-con-contratos.md': '601176a181f51c77',
-      'blog/es/cache-en-el-borde.md': '72c1179520efdbad',
-      'blog/es/del-borrador-a-publicado.md': 'a6cf545474fb3389',
-      'blog/es/markdown-como-fuente-de-verdad.md': 'd407665c7afdf37a',
-      'blog/es/un-despliegue-muchos-sitios.md': '71b8364cf3842a09',
-      'hostile/block-html.md': 'e5d059913e12b76d',
-      'hostile/bom.md': '1bffbba7570dc3ec',
+    '0.9.2/4': {
+      'bench/long-post.md': 'e9c620bee9742d7a',
+      'blog/en/agents-write-with-contracts.md': '171b5a1641205dd7',
+      'blog/en/edge-caching-basics.md': '799082d4478824a9',
+      'blog/en/from-draft-to-published.md': 'cf6489ca20414fd3',
+      'blog/en/markdown-as-source-of-truth.md': '6254da7eadaa9c57',
+      'blog/en/one-deployment-many-sites.md': 'a023ea5245119e9e',
+      'blog/es/agentes-que-escriben-con-contratos.md': '272a6393f2076caf',
+      'blog/es/cache-en-el-borde.md': 'fb002607021bdf47',
+      'blog/es/del-borrador-a-publicado.md': '55b2e3fe4f22ff09',
+      'blog/es/markdown-como-fuente-de-verdad.md': '81ee58b0af2e8967',
+      'blog/es/un-despliegue-muchos-sitios.md': 'da45139732c18391',
+      'hostile/block-html.md': '542035f8d5eb708a',
+      'hostile/bom.md': '84fc75dab1bf90f6',
       'hostile/broken-frontmatter.md': '7f3db387730837cb',
-      'hostile/disallowed-attribute.md': 'e66e5742dec26f9d',
-      'hostile/nested-emphasis.md': 'f40d045463010fbb',
-      'hostile/raw-html.md': '34e24762215964fd',
-      'hostile/unknown-component.md': '4663b7660043e320',
-      'hostile/unsafe-url.md': 'fd225a96db14f4e4',
-      'invalid/broken-internal-link.md': 'be549b366d75ec70',
-      'invalid/description-too-long.md': '71a0e1c7890085f4',
-      'invalid/image-without-alt.md': '58c6251d4b149f92',
-      'invalid/missing-translation.md': '2758f599ddfa3410',
-      'invalid/seo-title-too-long.md': '979fe6faefefc5bb',
+      'hostile/disallowed-attribute.md': 'e8d5ad21c6dd1b9d',
+      'hostile/nested-emphasis.md': 'a73827e0ad7166c3',
+      'hostile/raw-html.md': 'dc8b6d5caf07e5d6',
+      'hostile/unknown-component.md': 'b55b858b7049fe3c',
+      'hostile/unsafe-url.md': '59f22f012e262b25',
+      'invalid/broken-internal-link.md': '4a847353dadeb727',
+      'invalid/description-too-long.md': 'b70cc80bad4bade0',
+      'invalid/image-without-alt.md': '030a16f819be1976',
+      'invalid/missing-translation.md': '18f1f53ce2eace9a',
+      'invalid/seo-title-too-long.md': '63d4712a48b95fb5',
     },
   }
 

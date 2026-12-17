@@ -741,7 +741,9 @@ export function matches(expected: unknown, actual: unknown): boolean {
         canonical([...actual].map(canonical).sort())
     )
   }
-  return canonical(expected) === canonical(actual)
+  return (
+    (expected === undefined) === (actual === undefined) && canonical(expected) === canonical(actual)
+  )
 }
 
 export function fieldReasons(

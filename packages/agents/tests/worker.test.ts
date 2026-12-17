@@ -59,11 +59,14 @@ function fakeHollware(broken: ReadonlySet<string> = new Set()) {
 
 function fakeKv() {
   const values = new Map<string, string>()
+  const lasting = new Map<string, number | null>()
   return {
     values,
+    lasting,
     get: async (key: string) => values.get(key) ?? null,
-    put: async (key: string, value: string) => {
+    put: async (key: string, value: string, options?: { expirationTtl?: number }) => {
       values.set(key, value)
+      lasting.set(key, options?.expirationTtl ?? null)
     },
   }
 }
@@ -95,22 +98,25 @@ describe('createHollwareAgents', () => {
     const translator = await toolsAt('10:10')
     const auditor = await toolsAt('10:20')
     const auditorAgain = await toolsAt('10:50')
+    const auditorLater = await toolsAt('11:20')
 
-    expect([reviewer, translator, auditor, auditorAgain]).toEqual([
+    expect([reviewer, translator, auditor, auditorAgain, auditorLater]).toEqual([
       ['describe_site', 'list_reviews'],
       ['describe_site', 'describe_site'],
+      ['describe_site'],
       ['describe_site', 'content_stats', 'get_entry', 'create_draft'],
       ['describe_site'],
     ])
     expect(kv.values.get(`grant:${await credentialOf('hw_pat_agents')}:${LAST_AUDIT}`)).toBe(
       '2026-10-15',
     )
+    expect(kv.lasting.get(`grant:${await credentialOf('hw_pat_agents')}:audit:stepped`)).toBeNull()
     expect(new Set(hollware.calls.map((call) => `${call.url} ${call.auth}`))).toEqual(
       new Set(['https://cms.example.com/mcp Bearer hw_pat_agents']),
     )
   })
 
-  it('writes no report after a step that failed, nor takes a failed report for written: the next run does', async () => {
+  it('writes no report after a step that failed, and writes a report that failed again after another step', async () => {
     const broken = new Set(['describe_site'])
     const hollware = fakeHollware(broken)
     const env: AgentsEnv = {
@@ -135,10 +141,53 @@ describe('createHollwareAgents', () => {
 
     expect([
       await toolsWith('describe_site'),
+      await toolsWith(),
       await toolsWith('create_draft'),
       await toolsWith(),
       await toolsWith(),
-    ]).toEqual([['describe_site'], report, report, ['describe_site']])
+      await toolsWith(),
+    ]).toEqual([
+      ['describe_site'],
+      ['describe_site'],
+      report,
+      ['describe_site'],
+      report,
+      ['describe_site'],
+    ])
+  })
+
+  it('checks entries again before a report that falls due right after a step that failed', async () => {
+    const broken = new Set<string>()
+    const hollware = fakeHollware(broken)
+    let now = new Date('2026-10-15T10:20:00Z')
+    const agents = createHollwareAgents({
+      model: async () => '',
+      auditor: { collection: 'reports', locale: 'en' },
+      clock: () => now,
+    })
+    const env: AgentsEnv = {
+      HOLLWARE: hollware,
+      HOLLWARE_PUBLIC_URL: 'https://cms.example.com',
+      HOLLWARE_AGENT_TOKEN: 'hw_pat_agents',
+      AGENTS_KV: fakeKv(),
+    }
+    const reportsAt = async (time: string, ...failing: string[]) => {
+      now = new Date(time)
+      broken.clear()
+      for (const tool of failing) broken.add(tool)
+      const before = hollware.calls.length
+      await agents.run(env)
+      return hollware.calls.slice(before).some((call) => call.tool === 'create_draft')
+    }
+
+    expect([
+      await reportsAt('2026-10-15T10:20:00Z'),
+      await reportsAt('2026-10-15T10:50:00Z'),
+      await reportsAt('2026-10-21T23:20:00Z'),
+      await reportsAt('2026-10-21T23:50:00Z', 'describe_site'),
+      await reportsAt('2026-10-22T00:20:00Z'),
+      await reportsAt('2026-10-22T00:50:00Z'),
+    ]).toEqual([false, true, false, false, false, true])
   })
 
   it('posts a report only once its draft is saved, and never writes it again for a webhook that failed', async () => {
@@ -164,6 +213,7 @@ describe('createHollwareAgents', () => {
       hollware.outputs['update_draft'] = { outcome: updated }
       const before = [hollware.calls.length, posted.mock.calls.length]
       logged.mockClear()
+      await agents.run(over)
       await agents.run(over)
       return [
         hollware.calls
