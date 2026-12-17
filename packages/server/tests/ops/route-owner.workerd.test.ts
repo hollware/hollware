@@ -393,18 +393,44 @@ describe('a route that would answer the page of another', () => {
     expect(await answers('/blog/hello/')).toBe('blog hello')
   })
 
-  it('is refused for pages whose route has a query, which no path matches', async () => {
-    const { key, change, route, home, publish, answers } = await setUp()
+  it.each([
+    ['/blog/:slug/', '/pages/intro/', '/pages/:slug/?view=full'],
+    ['/pages/:slug/%3Fview=full', '/pages/intro/', '/pages/:slug/?view=full'],
+    ['/blog/:slug/', '/pages/intro_guide/', '/pages/:slug%5Fguide/'],
+  ])('is refused for pages at %s that %s would answer at %s', async (was, fixed, is) => {
+    const { key, change, route, home, publish } = await setUp()
+    await change(route('blog', was))
     await publish('blog', 'intro')
-    await change(home('/pages/intro/'))
+    await change(home(fixed))
 
-    const refused = await change(route('blog', '/pages/:slug/?view=full'))
+    const refused = await change(route('blog', is))
 
     expect(refused).toMatchObject({
       outcome: 'invalid',
       problems: [{ path: `sites.${key}.collections.home.routes` }],
     })
-    expect(await answers('/blog/intro/')).toBe('blog intro')
+  })
+
+  it('tells each page once, when two new routes answer pages one under the other', async () => {
+    const { key, change, route, publish } = await setUp()
+    await publish('docs', 'a')
+    await publish('docs', 'b', 'a')
+    await publish('docs', 'c', 'b')
+
+    const refused = await change((definition) =>
+      route('wide', '/docs/a/:slug/')(route('deep', '/docs/a/b/:slug/')(definition)),
+    )
+
+    expect(refused.problems?.map(({ path, message }) => [path, message])).toEqual([
+      [
+        `sites.${key}.collections.wide.routes`,
+        'would answer "/docs/a/b/", where "docs" publishes pages in en',
+      ],
+      [
+        `sites.${key}.collections.deep.routes`,
+        'would answer "/docs/a/b/c/", where "docs" publishes pages in en',
+      ],
+    ])
   })
 
   it('leaves a page it already answers free to change there, and takes no other in a ChangeSet', async () => {

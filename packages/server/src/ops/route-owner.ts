@@ -53,30 +53,40 @@ const readable = (collection: ResolvedCollection | undefined): collection is Res
   collection !== undefined && (collection.edition?.state ?? 'ready') === 'ready'
 
 function heldBefore(before: ResolvedSite) {
+  const written = (site: ResolvedSite, route: CompiledRoute) =>
+    JSON.stringify([route, templateOf(site, route)])
   const held = new Set(
     routesOf(before)
       .filter((route) => readable(before.collections.get(route.collection)))
-      .map((route) => JSON.stringify(route)),
+      .map((route) => written(before, route)),
   )
-  return (route: CompiledRoute) => held.has(JSON.stringify(route))
+  return (site: ResolvedSite, route: CompiledRoute) => held.has(written(site, route))
 }
+
+const templateOf = (site: ResolvedSite, { collection, locale }: CompiledRoute) =>
+  site.collections.get(collection)?.routes[locale] ?? ''
 
 export function reachesOf(before: ResolvedSite, after: ResolvedSite): RouteReach[] {
   const held = heldBefore(before)
   const routes = routesOf(after)
   return routes.flatMap((route) => {
     if (route.alternate === true || !readable(after.collections.get(route.collection))) return []
+    const reread = /[%?#]/.test(templateOf(after, route))
     const prefixes = new Set(
-      routes.flatMap((other) =>
-        other === route || (held(route) && held(other)) ? [] : (slugsTaken(route, other) ?? []),
-      ),
+      routes.flatMap((other) => {
+        if (other === route || (held(after, route) && held(after, other))) return []
+        return reread ? '' : (slugsTaken(route, other) ?? [])
+      }),
     )
+    const nested = (prefix: string) => [...prefixes].some((other) => prefix.startsWith(`${other}/`))
     const { collection, locale } = route
-    return (prefixes.has('') ? [''] : [...prefixes]).map((prefix) => ({
-      collection,
-      locale,
-      prefix,
-    }))
+    return (prefixes.has('') ? [''] : [...prefixes].filter((prefix) => !nested(prefix))).map(
+      (prefix) => ({
+        collection,
+        locale,
+        prefix,
+      }),
+    )
   })
 }
 

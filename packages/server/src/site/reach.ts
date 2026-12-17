@@ -4,13 +4,22 @@ import { lostPage, reachesOf } from '../ops/route-owner.ts'
 import type { RouteReach } from '../ports.ts'
 import { withoutStaleIndexNow } from '../structure/compiling.ts'
 
-export const UNDER = `SELECT slug_path AS path FROM entries
-  WHERE site_id = ?1 AND collection = ?2 AND locale = ?3 AND status = 'published' AND deleted_at IS NULL
-    AND (?4 = '' OR slug_path = ?4 OR (slug_path > ?4 || '/' AND slug_path < ?4 || '0'))
-  ORDER BY slug_path`
+const PUBLISHED = `SELECT slug_path AS path FROM entries
+  WHERE site_id = ?1 AND collection = ?2 AND locale = ?3 AND status = 'published' AND deleted_at IS NULL`
 
-export const underOf = (site: string, { collection, locale, prefix }: RouteReach) =>
-  [site, collection, locale, prefix] as const
+export function under(
+  site: string,
+  { collection, locale, prefix }: RouteReach,
+): { readonly sql: string; readonly values: readonly string[] } {
+  if (prefix === '') {
+    return { sql: `${PUBLISHED} ORDER BY slug_path`, values: [site, collection, locale] }
+  }
+  return {
+    sql: `${PUBLISHED}
+      AND (slug_path = ?4 OR (slug_path > ?4 || '/' AND slug_path < ?4 || '0')) ORDER BY slug_path`,
+    values: [site, collection, locale, prefix],
+  }
+}
 
 interface Held {
   readonly id: string
@@ -106,7 +115,8 @@ export class Reach {
     if (after.version === before.version || old === null) return null
     for (const reach of reachesOf(old, site)) {
       const { collection, locale } = reach
-      for (const { path } of sql.exec<{ path: string }>(UNDER, ...underOf(after.id, reach))) {
+      const pages = under(after.id, reach)
+      for (const { path } of sql.exec<{ path: string }>(pages.sql, ...pages.values)) {
         const lost = lostPage(old, site, { collection, locale, slugPath: path })
         if (lost !== null) return lost.path
       }

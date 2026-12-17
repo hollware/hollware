@@ -320,10 +320,11 @@ export function createStructureStore(
     },
 
     async publishedUnder(site, reach) {
-      const { UNDER, underOf } = await import('../site/reach.ts')
+      const { under } = await import('../site/reach.ts')
+      const { sql, values } = under(site, reach)
       const { results } = await contentOf(site)
-        .prepare(UNDER)
-        .bind(...underOf(site, reach))
+        .prepare(sql)
+        .bind(...values)
         .all<{ path: string }>()
       return results.map((row) => row.path)
     },

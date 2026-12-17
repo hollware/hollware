@@ -64,8 +64,12 @@ export const REFUSAL_CONTRACT_IDS: readonly string[] = [
 export function isRefusal(violation: {
   readonly contract: string
   readonly code?: string | undefined
+  readonly params?: Readonly<Record<string, unknown>> | undefined
 }): boolean {
-  return REFUSAL_CONTRACT_IDS.includes(violation.contract) && violation.code !== 'unique-slug.route'
+  if (violation.code === 'unique-slug.route') return false
+  const reason = violation.params?.['reason']
+  if (reason === 'unpublished' || reason === 'has_children') return false
+  return REFUSAL_CONTRACT_IDS.includes(violation.contract)
 }
 
 export const SCHEMA_CONTRACT: Omit<Contract<unknown>, 'check'> = {

@@ -8,7 +8,7 @@ import { siteEventFor } from '../ops/event.ts'
 import type { CopyJob, StructureActor } from '../ports.ts'
 import { JOB_ATTEMPTS, JOB_BACKOFF_MS } from '../site/jobs.ts'
 import { lostPage } from '../ops/route-owner.ts'
-import { compiledOf, UNDER, underOf } from '../site/reach.ts'
+import { compiledOf, under } from '../site/reach.ts'
 import { mirror } from '../structure/store.ts'
 
 export const COPY_BATCH = 50
@@ -441,8 +441,9 @@ function hidesPages(sql: SqlStorage, job: Job): boolean {
   if (site === null) return false
   return site.locales.some((locale) => {
     const reach = { collection: job.target, locale, prefix: '' }
+    const pages = under(job.site, reach)
     return sql
-      .exec<{ path: string }>(UNDER, ...underOf(job.site, reach))
+      .exec<{ path: string }>(pages.sql, ...pages.values)
       .toArray()
       .some(({ path }) => lostPage(null, site, { ...reach, slugPath: path }) !== null)
   })

@@ -152,7 +152,6 @@ export function matchRoute(
  * joined by `/`, empty when any page may be one, or `null` when none is.
  */
 export function slugsTaken(route: CompiledRoute, other: CompiledRoute): string | null {
-  if (route.segments.some((segment) => /[?#]/.test(segment))) return ''
   const fixed = other.slugAt === -1
   if (route.slugAt === -1) return fixed && isFixedAt(other.segments, route) ? '' : null
   const longest = ({ segments, maxDepth }: CompiledRoute) =>

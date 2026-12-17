@@ -941,6 +941,7 @@ async function validateAll(
         slug: file.slug,
         markdown: file.markdown,
         ...(id === undefined ? {} : { id }),
+        ...(changeset === undefined ? {} : { changeset }),
       })
       checks.push({
         file,

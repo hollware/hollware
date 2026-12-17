@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { isRefusal, REFUSAL_CONTRACT_IDS } from '../../src/contracts/builtin.ts'
 import {
+  childrenViolation,
   parentViolation,
   routeViolation,
   uniqueSlugViolation,
@@ -70,6 +71,9 @@ describe('isRefusal', () => {
       isRefusal(uniqueSlugViolation('ent_1')),
       isRefusal(routeViolation('/docs/new/', { collection: 'home' })),
       isRefusal({ contract: 'schema' }),
-    ]).toEqual([true, false, false])
+      isRefusal(parentViolation('missing', { parent: 'guides', maxDepth: 2 })),
+      isRefusal(parentViolation('unpublished', { parent: 'guides', maxDepth: 2 })),
+      isRefusal(childrenViolation(['intro'])),
+    ]).toEqual([true, false, false, true, false, false])
   })
 })

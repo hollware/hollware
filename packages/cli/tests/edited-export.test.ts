@@ -596,6 +596,11 @@ describe('hollware import --changeset', () => {
     ])
     expect(
       stub.calls
+        .filter((call) => call.tool === 'validate')
+        .map((call) => call.args['changeset'] ?? null),
+    ).toEqual([CHANGESET, CHANGESET, CHANGESET])
+    expect(
+      stub.calls
         .filter((call) => call.tool === 'get_entry' && call.args['formats'] !== undefined)
         .slice(-3)
         .map((call) => call.args['changeset']),
