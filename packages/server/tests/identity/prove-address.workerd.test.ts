@@ -17,13 +17,13 @@ async function unproved() {
   const email = `${userId.toLowerCase()}@example.org`
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES ('proved', ?1, ?1)",
+      "INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES ('proved', ?1, ?1), ('proved-too', ?1, ?1)",
     ).bind(NOW),
     env.DB.prepare(
       "INSERT INTO users (id, name, email, role, created_at, updated_at) VALUES (?1, ?1, ?2, 'editor', ?3, ?3)",
     ).bind(userId, email, NOW),
   ])
-  const delegate = async (expiresAt = '2027-01-01T00:00:00.000Z') => {
+  const delegate = async (expiresAt = '2027-01-01T00:00:00.000Z', site = 'proved') => {
     const id = newId('agt')
     const agent = newId('usr')
     await env.DB.batch([
@@ -32,14 +32,14 @@ async function unproved() {
       ).bind(agent, NOW),
       env.DB.prepare(
         `INSERT INTO agent_grants (id, site_id, user_id, agent, hash, scopes, expires_at, kind, member_id, issued_by, issuer_member_id, limits, created_at, updated_at)
-          VALUES (?1, 'proved', ?2, 'helper', ?1, '[]', ?5, 'delegation', 'mem_a', ?3, 'mem_b', '{}', ?4, ?4)`,
-      ).bind(id, agent, userId, NOW, expiresAt),
+          VALUES (?1, ?6, ?2, 'helper', ?1, '[]', ?5, 'delegation', 'mem_a', ?3, 'mem_b', '{}', ?4, ?4)`,
+      ).bind(id, agent, userId, NOW, expiresAt, site),
     ])
     return id
   }
   const identity = { provider: 'google', subject: userId }
   const prove = async (
-    endDelegation: Closing['endDelegation'],
+    endDelegations: Closing['endDelegations'],
     endApps: Closing['endApps'] = async () => {},
     now = () => new Date(NOW),
     database = env.DB,
@@ -50,7 +50,7 @@ async function unproved() {
       { userId, email, identity },
       {
         clock: { now },
-        endDelegation,
+        endDelegations,
         closed: async (_userId, ways) => void told.push(ways),
         endApps: async (person, since) => {
           expect(told).toHaveLength(1)
@@ -120,8 +120,8 @@ it('ends every delegation before it proves the address, one given meanwhile too'
   const since: (string | null)[] = []
   let meanwhile = ''
 
-  const closed = await prove(async (site, id) => {
-    ended.push(`${site}/${id}`)
+  const closed = await prove(async (site, ids) => {
+    ended.push(`${site}/${ids.join()}`)
     since.push(await signInsSince(connect(env.DB), userId))
     if (meanwhile === '') meanwhile = await delegate()
   })
@@ -135,9 +135,11 @@ it('ends every delegation before it proves the address, one given meanwhile too'
   expect(await signInsSince(connect(env.DB), userId)).toBe(NOW)
 })
 
-it('ends a hundred delegations within the queries a free Worker has', async () => {
+it('ends a hundred delegations in two sites within the requests a free Worker has', async () => {
   const { delegate, prove, active } = await unproved()
-  for (let given = 0; given < 100; given += 1) await delegate()
+  for (let given = 0; given < 100; given += 1) {
+    await delegate(undefined, given < 60 ? 'proved' : 'proved-too')
+  }
   let queries = 0
   const counting = new Proxy(env.DB, {
     get(target, key) {
@@ -146,16 +148,17 @@ it('ends a hundred delegations within the queries a free Worker has', async () =
       return typeof value === 'function' ? value.bind(target) : value
     },
   })
-  const ended = new Set<string>()
+  const ended: [string, number][] = []
 
   const closed = await prove(
-    async (_site, id) => void ended.add(id),
+    async (site, ids) => void ended.push([site, new Set(ids).size]),
     undefined,
     undefined,
     counting,
   )
 
-  expect([closed?.tokens, ended.size, await active()]).toEqual([100, 100, []])
+  expect([closed?.tokens, await active()]).toEqual([100, []])
+  expect(Object.fromEntries(ended)).toEqual({ proved: 60, 'proved-too': 40 })
   expect(queries).toBeLessThan(20)
 })
 
@@ -187,7 +190,7 @@ it('closes nothing when the account of the provider went to another person meanw
     .run()
 
   const failed = prove(
-    async (_site, id) => void ended.push(id),
+    async (_site, ids) => void ended.push(...ids),
     async (person) => void ended.push(person),
   )
 
@@ -207,7 +210,7 @@ it('closes nothing that came after the proof of another callback', async () => {
   const fresh = await delegate()
   const ended: string[] = []
 
-  const late = await prove(async (_site, id) => void ended.push(id))
+  const late = await prove(async (_site, ids) => void ended.push(...ids))
 
   expect([late, ended, await active()]).toEqual([null, [], [fresh]])
 })
@@ -296,7 +299,7 @@ it('counts only what was still open', async () => {
   ])
   const ended: string[] = []
 
-  const closed = await prove(async (_site, id) => void ended.push(id))
+  const closed = await prove(async (_site, ids) => void ended.push(...ids))
 
   expect([closed, ended]).toEqual([{ passkeys: 0, sessions: 1, tokens: 2 }, []])
 })

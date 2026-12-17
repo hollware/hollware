@@ -330,7 +330,7 @@ export interface LinkedIdentity {
 
 export interface Closing {
   readonly clock: Clock
-  readonly endDelegation: (site: string, id: string, at: string) => Promise<void>
+  readonly endDelegations: (site: string, ids: readonly string[], at: string) => Promise<void>
   readonly closed: (userId: string, ways: ClosedSignIns) => Promise<void>
   readonly endApps: (userId: string, since: string) => Promise<void>
 }
@@ -353,7 +353,10 @@ export async function proveAddress(
       .select({ site: agentGrants.siteId, id: agentGrants.id })
       .from(agentGrants)
       .where(and(delegatedBy(userId, now), still))
-    for (const { site, id } of open) await closing.endDelegation(site, id, now)
+    for (const [site, given] of Map.groupBy(open, (one) => one.site)) {
+      const ids = given.map(({ id }) => id)
+      await closing.endDelegations(site, ids, now)
+    }
     if (open.length > 0) {
       const ids = open.map(({ id }) => id)
       await db

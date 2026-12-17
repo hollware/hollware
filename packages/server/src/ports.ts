@@ -1392,8 +1392,8 @@ export interface ContentStore {
   cancelJob(site: string, operation: string, at: string): Promise<'requested' | 'ended' | 'none'>
   /** Records a grant as it was issued; refused with `limit_reached` past the grants of a site. */
   recordGrant(site: string, grant: GrantRecord): Promise<void>
-  /** Ends a grant from `at`, and answers it as it was before, or `null` when the site has none. */
-  revokeGrant(site: string, id: string, at: string): Promise<StoredGrant | null>
+  /** Ends grants of a site from `at`; one that had ended keeps its end. */
+  revokeGrants(site: string, ids: readonly string[], at: string): Promise<void>
   /** The grants of a site, newest first. */
   listGrants(site: string, query: GrantQuery): Promise<StoredGrant[]>
   /**

@@ -120,7 +120,7 @@ export interface AuditRequest {
 
 export interface AuditLog {
   statement(site: AuditSite, line: AuditLine): Promise<D1PreparedStatement>
-  write(site: AuditSite, line: AuditLine): Promise<void>
+  write(site: AuditSite | readonly AuditSite[], line: AuditLine): Promise<void>
 }
 
 export interface AuditSite {
@@ -166,22 +166,23 @@ export function createAuditLog(request: AuditRequest): AuditLog {
       )
   }
 
-  return {
-    statement,
-    async write(site, line) {
-      try {
-        await request.db.batch([await statement(site, line)])
-      } catch (error) {
+  const writeIn = async (sites: readonly AuditSite[], line: AuditLine): Promise<void> => {
+    try {
+      await request.db.batch(await Promise.all(sites.map((site) => statement(site, line))))
+    } catch (error) {
+      for (const { key } of sites) {
         request.log({
           kind: 'audit_write_failed',
-          site: site.key,
+          site: key,
           action: line.action,
           requestId: request.requestId,
           message: String(error),
         })
       }
-    },
+    }
   }
+
+  return { statement, write: (site, line) => writeIn('key' in site ? [site] : site, line) }
 }
 
 export const EXPIRED_LINES_PER_RUN = 500

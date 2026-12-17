@@ -345,9 +345,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     log,
     closing: (c) => ({
       clock,
-      endDelegation: async (site, id, at) => {
-        await contentStore(c.env).revokeGrant(site, id, at)
-      },
+      endDelegations: (site, ids, at) => contentStore(c.env).revokeGrants(site, ids, at),
       endApps: async (userId, since) => {
         const helpers = oauth(c.env.HOLLWARE_PUBLIC_URL).authorizationServer.getOAuthApi(c.env)
         try {
