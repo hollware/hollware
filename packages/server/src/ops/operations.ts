@@ -45,7 +45,7 @@ export const getOperation: OperationHandler<'get_operation'> = async (input, con
     found.name === 'create_content_version'
       ? await context.store.copyProgress(context.site.key, found.id)
       : null
-  const readable = mayReadAnswer(found, context.principal)
+  const readable = found.result === null || mayReadAnswer(found, context.principal)
   return {
     outcome: 'ok',
     operation: {

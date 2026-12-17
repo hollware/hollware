@@ -2987,7 +2987,7 @@ export const getOperation = defineOperation({
   name: 'get_operation',
   title: 'Read an operation',
   description:
-    'Reads the receipt of a change, kept 90 days, by its id or its idempotencyKey: who ran which operation, its state and, when you ran it, own the site or hold its scopes, its answer. Not sure a change went through? Repeat it with its key.',
+    'Reads the receipt of a change, kept 90 days, by its id or its idempotencyKey: who ran which operation, its state and its answer, withheld from who may not read it. Not sure a change went through? Repeat it with its key.',
   input: z.strictObject({
     id: operationId.optional().describe('The id of the operation, as its receipt gave it.'),
     key: z

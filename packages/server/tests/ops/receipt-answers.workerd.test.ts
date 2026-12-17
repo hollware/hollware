@@ -1,8 +1,10 @@
 import { newId, OPERATIONS, type Scope } from '@hollware/core'
+import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
 
 import type { Principal } from '../../src/auth/types.ts'
 import { actorOf } from '../../src/ops/actor.ts'
+import { routed } from '../support/store.ts'
 import { newHelp } from './help.ts'
 import { agent } from './support.ts'
 import { START } from './world.ts'
@@ -47,7 +49,7 @@ async function receiptsOf(label: string, author?: Principal, unknown: readonly s
     })
     return { name, answer: operation?.answer, withheld: operation?.withheld }
   }
-  return { as, ran, readBy }
+  return { as, ran, site, readBy }
 }
 
 const shown = (name: string) => ({ name, answer: ANSWER, withheld: undefined })
@@ -145,4 +147,21 @@ it('keeps back the answer of an operation it does not know from all but who ran 
   expect(await readBy(as('usr_owner', 'tok_o', ['site:owner']), 'retired')).toEqual(
     shown('retired'),
   )
+})
+
+it('keeps nothing back while there is no answer yet', async () => {
+  const { as, site, readBy } = await receiptsOf('receipt-answer-running')
+  const name = 'create_content_version'
+  await routed(env.DB, site)
+    .prepare(
+      "UPDATE operations SET state = 'running', outcome = NULL, result = NULL, result_hash = NULL WHERE key = ?1",
+    )
+    .bind(name)
+    .run()
+
+  expect(await readBy(as('usr_other', 'tok_other', ['content:read']), name)).toEqual({
+    name,
+    answer: null,
+    withheld: undefined,
+  })
 })
