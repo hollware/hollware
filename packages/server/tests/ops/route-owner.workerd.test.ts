@@ -344,6 +344,7 @@ describe('a route that would answer the page of another', () => {
       context(),
     )
     await publish('docs@2', 'intro')
+    await publish('docs', 'intro')
     const home = (definition: SiteDefinitionData) => ({
       ...definition,
       collections: {
