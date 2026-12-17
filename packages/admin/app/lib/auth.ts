@@ -19,6 +19,7 @@ interface Pending {
   readonly verifier: string
   readonly state: string
   readonly returnTo: string
+  readonly site: string | null
 }
 
 export interface AuthDeps {
@@ -36,6 +37,8 @@ const SIGN_OUT = '/authorize/signout'
 
 const MARGIN_MS = 60_000
 
+const WEIGHT = { signIn: 1, switch: 2, out: 3 } as const
+
 export class SignInError extends Error {
   override readonly name = 'SignInError'
 }
@@ -43,13 +46,21 @@ export class SignInError extends Error {
 export function createAuth(deps: AuthDeps) {
   let config: Promise<AdminConfig> | null = null
   let tokens: Tokens | null = null
+  let refreshing: Promise<string | null> | null = null
+  let leaving: { readonly weight: number } | null = null
   const text = deps.text ?? (() => en.auth)
 
   const loadConfig = (): Promise<AdminConfig> => {
-    config ??= deps.fetch('/admin/config.json').then(async (response) => {
-      if (!response.ok) throw new SignInError(text().noSettings(response.status))
-      return (await response.json()) as AdminConfig
-    })
+    config ??= deps
+      .fetch('/admin/config.json')
+      .then(async (response) => {
+        if (!response.ok) throw new SignInError(text().noSettings(response.status))
+        return (await response.json()) as AdminConfig
+      })
+      .catch((error: unknown) => {
+        config = null
+        throw error
+      })
     return config
   }
 
@@ -86,11 +97,34 @@ export function createAuth(deps: AuthDeps) {
     }
   }
 
-  return {
-    async signIn(returnTo: string): Promise<void> {
+  const refresh = async (held: Tokens, token: string): Promise<string | null> => {
+    const answer = await exchange({ grant_type: 'refresh_token', refresh_token: token })
+    if (tokens !== held) return null
+    tokens = null
+    if (answer === null) return null
+    const access = keep(answer)
+    return leaving?.weight === WEIGHT.out ? null : access
+  }
+
+  const leave = async (
+    weight: number,
+    go: (stands: () => boolean) => Promise<void>,
+  ): Promise<void> => {
+    if (leaving !== null && leaving.weight >= weight) return
+    const mine = { weight }
+    leaving = mine
+    try {
+      await go(() => leaving === mine)
+    } finally {
+      if (leaving === mine) leaving = null
+    }
+  }
+
+  const authorize =
+    (returnTo: string, site: string | null) =>
+    async (stands: () => boolean): Promise<void> => {
       const settings = await loadConfig()
-      const pending: Pending = { verifier: randomValue(), state: randomValue(16), returnTo }
-      deps.storage.setItem(PENDING, JSON.stringify(pending))
+      const pending: Pending = { verifier: randomValue(), state: randomValue(16), returnTo, site }
       const query = new URLSearchParams({
         response_type: 'code',
         client_id: settings.clientId,
@@ -101,15 +135,19 @@ export function createAuth(deps: AuthDeps) {
         code_challenge_method: 'S256',
         resource: settings.resource,
       })
-      const site = deps.storage.getItem(SITE)
       if (site !== null) query.set('site', site)
+      if (!stands()) return
+      deps.storage.setItem(PENDING, JSON.stringify(pending))
       deps.navigate(`/authorize?${query.toString()}`)
+    }
+
+  return {
+    async signIn(returnTo: string): Promise<void> {
+      await leave(WEIGHT.signIn, authorize(returnTo, deps.storage.getItem(SITE)))
     },
 
     async switchSite(site: string, returnTo: string): Promise<void> {
-      deps.storage.setItem(SITE, site)
-      tokens = null
-      await this.signIn(returnTo)
+      await leave(WEIGHT.switch, authorize(returnTo, site))
     },
 
     async complete(callback: URL): Promise<string> {
@@ -132,23 +170,22 @@ export function createAuth(deps: AuthDeps) {
         code_verifier: pending.verifier,
       })
       if (answer === null) throw new SignInError(text().refused)
+      if (pending.site !== null) deps.storage.setItem(SITE, pending.site)
       keep(answer)
       return pending.returnTo
     },
 
     async token(): Promise<string | null> {
-      if (tokens === null) return null
+      if (tokens === null || leaving?.weight === WEIGHT.out) return null
       if (tokens.expiresAt - deps.now() > MARGIN_MS) return tokens.access
       if (tokens.refresh === null) {
         tokens = null
         return null
       }
-      const answer = await exchange({ grant_type: 'refresh_token', refresh_token: tokens.refresh })
-      if (answer === null) {
-        tokens = null
-        return null
-      }
-      return keep(answer)
+      refreshing ??= refresh(tokens, tokens.refresh).finally(() => {
+        refreshing = null
+      })
+      return refreshing
     },
 
     forget(): void {
@@ -156,25 +193,29 @@ export function createAuth(deps: AuthDeps) {
     },
 
     async signOut(): Promise<void> {
-      const refresh = tokens?.refresh ?? null
-      tokens = null
-      try {
-        if (refresh !== null) {
-          const settings = await loadConfig()
-          await deps.fetch('/oauth/token', {
-            method: 'POST',
-            headers: { 'content-type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
-              token: refresh,
-              token_type_hint: 'refresh_token',
-              client_id: settings.clientId,
-            }),
-          })
+      await leave(WEIGHT.out, async () => {
+        const before = tokens?.refresh ?? null
+        await refreshing?.catch(() => null)
+        const held = tokens?.refresh ?? before
+        tokens = null
+        try {
+          if (held !== null) {
+            const settings = await loadConfig()
+            await deps.fetch('/oauth/token', {
+              method: 'POST',
+              headers: { 'content-type': 'application/x-www-form-urlencoded' },
+              body: new URLSearchParams({
+                token: held,
+                token_type_hint: 'refresh_token',
+                client_id: settings.clientId,
+              }),
+            })
+          }
+          await deps.fetch(SIGN_OUT, { method: 'POST', credentials: 'same-origin' })
+        } finally {
+          deps.navigate(`/signin?return_to=${encodeURIComponent('/admin/')}`)
         }
-        await deps.fetch(SIGN_OUT, { method: 'POST', credentials: 'same-origin' })
-      } finally {
-        deps.navigate(`/signin?return_to=${encodeURIComponent('/admin/')}`)
-      }
+      })
     },
   }
 }

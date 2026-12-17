@@ -1,6 +1,6 @@
 export const REUSE_GRACE_SECONDS = 60
 
-const rotatedKey = (grantId: string) => `hollware:rotated:${grantId}`
+const rotatedKey = (grantId: string, tokenId: string) => `hollware:rotated:${grantId}:${tokenId}`
 
 interface RefreshToken {
   readonly token: string
@@ -36,18 +36,21 @@ export async function spentRefresh(
   kv: KVNamespace,
   refresh: RefreshToken,
   now: number,
-): Promise<ReusedGrant | null> {
+): Promise<ReusedGrant | 'current' | 'retried' | null> {
   const grant = await kv.get<Record<string, unknown>>(
     `grant:${refresh.userId}:${refresh.grantId}`,
     {
       type: 'json',
     },
   )
-  if (grant === null || grant['previousRefreshTokenId'] !== (await sha256(refresh.token))) {
-    return null
+  if (grant === null) return null
+  const id = await sha256(refresh.token)
+  if (grant['refreshTokenId'] === id) return 'current'
+  if (grant['previousRefreshTokenId'] !== id) return null
+  const rotated = Number(await kv.get(rotatedKey(refresh.grantId, id)))
+  if (Number.isFinite(rotated) && rotated > 0 && now - rotated <= REUSE_GRACE_SECONDS) {
+    return 'retried'
   }
-  const rotated = Number(await kv.get(rotatedKey(refresh.grantId)))
-  if (Number.isFinite(rotated) && rotated > 0 && now - rotated <= REUSE_GRACE_SECONDS) return null
   const metadata = grant['metadata']
   const site =
     typeof metadata === 'object' && metadata !== null ? Reflect.get(metadata, 'site') : null
@@ -58,8 +61,10 @@ export async function spentRefresh(
   }
 }
 
-export async function recordRotation(kv: KVNamespace, grantId: string, now: number) {
-  await kv.put(rotatedKey(grantId), String(now), { expirationTtl: REUSE_GRACE_SECONDS * 2 })
+export async function recordRotation(kv: KVNamespace, refresh: RefreshToken, now: number) {
+  await kv.put(rotatedKey(refresh.grantId, await sha256(refresh.token)), String(now), {
+    expirationTtl: REUSE_GRACE_SECONDS * 2,
+  })
 }
 
 export function reusedAnswer(): Response {

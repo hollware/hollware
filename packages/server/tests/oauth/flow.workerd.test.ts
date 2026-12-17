@@ -576,6 +576,121 @@ describe('an access token', () => {
     expect([first.status, retried.status]).toEqual([200, 200])
   })
 
+  it('keeps the grant when the same refresh token comes twice at once', async () => {
+    let reached = () => {}
+    let release = () => {}
+    const rotating = new Promise<void>((resolve) => (reached = resolve))
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let holding = false
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (name !== 'put') return typeof value === 'function' ? value.bind(target) : value
+        return async (...args: Parameters<KVNamespace['put']>) => {
+          await target.put(...args)
+          if (!holding || !args[0].startsWith('grant:')) return
+          holding = false
+          reached()
+          await held
+        }
+      },
+    })
+    const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
+    const { clientId, tokens } = await tokenFor(worker, 'editor')
+    holding = true
+
+    const first = refreshWith(worker, clientId, tokens.refresh_token)
+    await rotating
+    const second = await refreshWith(worker, clientId, tokens.refresh_token)
+    release()
+    const won = await first
+    const { refresh_token } = await second.json<{ refresh_token: string }>()
+    const next = await refreshWith(worker, clientId, refresh_token)
+
+    expect([won.status, second.status, next.status]).toEqual([200, 200, 200])
+  })
+
+  it.each([
+    ['cannot be written', 'put', 'hollware:rotated:'],
+    ['is read before KV shows the token', 'get', 'grant:'],
+  ])('renews, and takes the retry within its minute, when the mark %s', async (_, method, key) => {
+    let failing = false
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        return (...args: unknown[]) => {
+          if (!failing || name !== method || !String(args[0]).startsWith(key)) {
+            return value.apply(target, args)
+          }
+          failing = false
+          return method === 'put' ? Promise.reject(new Error('429')) : Promise.resolve(null)
+        }
+      },
+    })
+    const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
+    const { clientId, tokens } = await tokenFor(worker, 'editor')
+    failing = true
+
+    const first = await refreshWith(worker, clientId, tokens.refresh_token)
+    const next = await first.json<{ refresh_token: string }>()
+    const retried =
+      method === 'get' ? await refreshWith(worker, clientId, tokens.refresh_token) : first
+    const later = await refreshWith(
+      worker,
+      clientId,
+      method === 'get'
+        ? (await retried.json<{ refresh_token: string }>()).refresh_token
+        : next.refresh_token,
+    )
+
+    expect([first.status, retried.status, later.status]).toEqual([200, 200, 200])
+  })
+
+  it('refuses a refresh token nobody was given, and keeps the grant it names', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
+    const { clientId, tokens } = await tokenFor(worker, 'editor')
+    const [userId, grantId] = tokens.refresh_token.split(':')
+
+    const forged = await refreshWith(worker, clientId, `${userId}:${grantId}:forged`)
+    const own = await refreshWith(worker, clientId, tokens.refresh_token)
+
+    expect([forged.status, own.status]).toEqual([400, 200])
+  })
+
+  it('counts the grace of a token from its own rotation, whatever is asked with the next one', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
+    const { clientId, tokens } = await tokenFor(worker, 'editor')
+    const after = (seconds: number) =>
+      worker.clock.set(new Date(Date.parse(NOW) + seconds * 1_000).toISOString())
+    const rotated = await refreshWith(worker, clientId, tokens.refresh_token)
+    const next = await rotated.json<{ refresh_token: string }>()
+    after(50)
+    const refused = await refreshWith(
+      worker,
+      clientId,
+      next.refresh_token,
+      'application/x-www-form-urlencoded',
+      'https://elsewhere.example/mcp',
+    )
+    after(70)
+    const spent = await refreshWith(worker, clientId, tokens.refresh_token)
+
+    expect([rotated.status, refused.status, spent.status]).toEqual([200, 400, 400])
+  })
+
+  it('counts the grace from the first use, however often the token comes back', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
+    const { clientId, tokens } = await tokenFor(worker, 'editor')
+    const statuses: number[] = []
+    for (const seconds of [0, 50, 100]) {
+      worker.clock.set(new Date(Date.parse(NOW) + seconds * 1_000).toISOString())
+      statuses.push((await refreshWith(worker, clientId, tokens.refresh_token)).status)
+    }
+
+    expect(statuses).toEqual([200, 200, 400])
+  })
+
   it('revokes the grant when a spent refresh token comes back after the grace', async () => {
     const worker = boot({ config: WITH_REGISTRATION })
     const { userId, clientId, tokens } = await tokenFor(worker, 'editor')

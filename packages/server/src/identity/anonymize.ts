@@ -64,6 +64,8 @@ const IN_D1 = [
   `DELETE FROM invitations WHERE site_id = ?1 AND user_id = ?2 AND ${OPEN}`,
   `DELETE FROM tokens WHERE site_id = ?1 AND user_id = ?2 AND ${OPEN}`,
   `DELETE FROM agent_grants WHERE site_id = ?1 AND (user_id = ?2 OR issued_by = ?2) AND ${OPEN}`,
+  `DELETE FROM preview_grants WHERE site_id = ?1 AND created_by = ?2 AND ${OPEN}`,
+  `DELETE FROM presence WHERE site_id = ?1 AND user_id = ?2 AND ${OPEN}`,
 ]
 
 const GONE = [
@@ -79,12 +81,22 @@ const GONE = [
   .join(' AND ')
 
 const EVERYWHERE = [
+  `DELETE FROM preview_grants WHERE created_by = ?1 AND ${GONE}`,
   `DELETE FROM presence WHERE user_id = ?1 AND ${GONE}`,
   `DELETE FROM passkeys WHERE user_id = ?1 AND ${GONE}`,
   `DELETE FROM sessions WHERE user_id = ?1 AND ${GONE}`,
   `DELETE FROM auth_challenges WHERE user_id = ?1 AND ${GONE}`,
   `DELETE FROM identities WHERE user_id = ?1 AND ${GONE}`,
   `DELETE FROM users WHERE id = ?1 AND ${GONE}`,
+]
+
+export const ERASES: readonly string[] = [
+  ...IN_CONTENT,
+  JOBS_CANCEL,
+  UPLOADS_EXPIRE,
+  CLOSES,
+  ...IN_D1,
+  ...EVERYWHERE,
 ]
 
 export interface FormerPerson {
@@ -141,8 +153,8 @@ export async function anonymizePerson(
     db.prepare(OPENS).bind(input.site, input.userId, newId('anm'), input.now),
     ...IN_D1.map((statement) => db.prepare(statement).bind(input.site, input.userId)),
     db.prepare(CLOSES).bind(input.site, input.userId),
+    ...EVERYWHERE.map((statement) => db.prepare(statement).bind(input.userId)),
   ])
-  await db.batch(EVERYWHERE.map((statement) => db.prepare(statement).bind(input.userId)))
   const left = await db
     .prepare('SELECT 1 AS found FROM users WHERE id = ?1')
     .bind(input.userId)
