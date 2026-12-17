@@ -443,11 +443,19 @@ describe('a grant a person issues to an agent from the admin', () => {
       const revoke = () => op(worker, owner.token, 'revoke_grant', { id: grantOf(issued) })
       const failed = await failing(db, table, grantOf(issued), revoke)
       const again = (await revoke()).body['outcome']
-      return [failed, again, (await op(worker, tokenOf(issued), 'list_grants', {})).status]
+      const { grants } = (await op(worker, owner.token, 'list_grants', { state: 'all' })).body
+      const held = (Array.isArray(grants) ? grants : []).find(({ id }) => id === grantOf(issued))
+      const { status } = await op(worker, tokenOf(issued), 'list_grants', {})
+      return [failed, again, held?.state, status]
     }
 
-    expect(await revokedWith(env.DB, 'agent_grants')).toEqual([500, 'revoked', 401])
-    expect(await revokedWith(siteDb(env, SITE_KEY), 'grants')).toEqual([500, 'revoked', 401])
+    expect(await revokedWith(env.DB, 'agent_grants')).toEqual([500, 'ended', 'revoked', 401])
+    expect(await revokedWith(siteDb(env, SITE_KEY), 'grants')).toEqual([
+      500,
+      'revoked',
+      'revoked',
+      401,
+    ])
   })
 
   it('refuses the token of a grant that only its site held as revoked, once it is revoked again', async () => {
@@ -455,14 +463,18 @@ describe('a grant a person issues to an agent from the admin', () => {
     const issued = await issue(owner.access, { agent: await agentNamed() })
     await siteDb(env, SITE_KEY)
       .prepare('UPDATE grants SET revoked_at = ?1 WHERE id = ?2')
-      .bind(NOW, grantOf(issued))
+      .bind('2026-10-13T11:00:00.000Z', grantOf(issued))
       .run()
 
     const before = await op(worker, tokenOf(issued), 'list_grants', {})
     const again = await op(worker, owner.token, 'revoke_grant', { id: grantOf(issued) })
     const after = await op(worker, tokenOf(issued), 'list_grants', {})
 
+    const at = await env.DB.prepare('SELECT revoked_at FROM agent_grants WHERE id = ?1')
+      .bind(grantOf(issued))
+      .first<string>('revoked_at')
     expect([before.status, again.body['outcome'], after.status]).toEqual([200, 'ended', 401])
+    expect(at).toBe('2026-10-13T11:00:00.000Z')
   })
 
   it('charges what each admitted change wrote: a create, edits, a move, a retry, a conflict and Unicode', async () => {

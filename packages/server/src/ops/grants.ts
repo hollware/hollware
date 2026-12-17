@@ -73,7 +73,7 @@ export const revokeGrant: OperationHandler<'revoke_grant'> = async (input, conte
     if (found.revokedAt !== null) await context.grants?.revoke(site, input.id, found.revokedAt)
     return { outcome: 'ended', grant: grantSummary(found, now) }
   }
-  await context.grants?.revoke(site, input.id, now)
   await context.store.revokeGrant(site, input.id, now)
+  await context.grants?.revoke(site, input.id, now)
   return { outcome: 'revoked', grant: grantSummary({ ...found, revokedAt: now }, now) }
 }

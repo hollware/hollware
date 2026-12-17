@@ -2,4 +2,4 @@
 '@hollware/server': patch
 ---
 
-`revoke_grant` closes the token before it records the revocation, so one that failed halfway is finished by asking again, and asking again also closes a grant that only its site held as revoked.
+Asking `revoke_grant` again finishes a revocation that failed halfway: a grant its site holds as revoked no longer keeps a token that reads.
