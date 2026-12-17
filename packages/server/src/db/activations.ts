@@ -223,6 +223,7 @@ export async function activateChangeset(
   write: ActivationWrite,
 ): Promise<ActivationAnswer> {
   const now = clock.now().toISOString()
+  const outgoing = await pathsOfPromoted(db, site, write.definition?.promotions ?? [])
   const open = and(
     eq(changesets.id, write.changeset),
     eq(changesets.siteId, site),
@@ -250,9 +251,10 @@ export async function activateChangeset(
       .where(and(atSite, sql`${sites.releaseId} is null`)),
     ...takeOver(db, site, write.items, now),
     freeGroups(db, site, write.items),
-    ...pathsOfPromoted(db, site, write.definition?.promotions ?? [], now),
     ...write.items.flatMap((item) => itemStatements(db, site, write, item, now)),
-    ...(write.definition === null ? [] : definitionStatements(db, site, write.definition, now)),
+    ...(write.definition === null
+      ? []
+      : definitionStatements(db, site, write.definition, now, outgoing)),
     db
       .insert(releases)
       .select(

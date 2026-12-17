@@ -252,7 +252,7 @@ export const restoreContentVersion: OperationHandler<'restore_content_version'> 
   const { layoutsHeld, liveSite } = await import('./rollback-check.ts')
   const live = liveSite(context, plan.definition.definition)
   await layoutsHeld(context, planned, live, live)
-  const { entries, trees } = restoredEntries(context, planned, context.clock.now().toISOString())
+  const { entries, trees } = restoredEntries(planned, context.clock.now().toISOString(), live, live)
   const written = await context.store.restoreEdition(site, {
     base: plan.base,
     actor: actorOf(context),

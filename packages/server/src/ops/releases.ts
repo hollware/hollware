@@ -52,18 +52,18 @@ export const getRelease: OperationHandler<'get_release'> = async (input, context
 }
 
 export function restoredEntries(
-  context: OperationContext,
   planned: RollbackPlan['entries'],
   at: string,
-  next: ResolvedSite = context.site,
+  live: ResolvedSite,
+  next: ResolvedSite,
 ) {
   const trees = new Map<string, TreeScope>()
   const entries = planned.map(({ id, collection, locale, before, now, groups }) => {
-    const tree = treeOf(context.site, collection, locale)
+    const tree = treeOf(live, collection, locale)
     if (tree !== null) trees.set(`${collection}\u0000${locale}`, tree)
     const published = before.publishedRev !== now.publishedRev
     const moved = before.publishedRev !== null && before.slugPath !== now.slugPath
-    const site = before.publishedRev === null ? context.site : next
+    const site = before.publishedRev === null ? live : next
     const resolved = site.collections.get(collection)
     const event =
       !(published || moved) || resolved === undefined
@@ -97,7 +97,7 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
   const plan = await context.store.rollbackPlan(site, target.release)
   if (plan.base.activationSeq !== input.seen.activationSeq) return { outcome: 'conflict' }
   const at = context.clock.now().toISOString()
-  const { checkedRollback } = await import('./rollback-check.ts')
+  const { checkedRollback, liveSite } = await import('./rollback-check.ts')
   const changes = await checkedRollback(context, input.id, plan)
   const definition = definitionWrite(
     site,
@@ -112,7 +112,8 @@ export const rollbackRelease: OperationHandler<'rollback_release'> = async (inpu
   if (plan.entries.length === 0 && plan.redirects.length === 0 && restores === null) {
     return { outcome: 'unchanged' }
   }
-  const { entries, trees } = restoredEntries(context, plan.entries, at, restores?.site)
+  const live = liveSite(context, plan.definition.definition)
+  const { entries, trees } = restoredEntries(plan.entries, at, live, restores?.site ?? live)
   const written = await context.store.rollbackRelease(site, {
     target: input.id,
     releaseId,

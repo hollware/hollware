@@ -156,6 +156,7 @@ async function setUp(wrap: (store: ContentStore) => ContentStore = (store) => st
     sql,
     writer,
     approver,
+    publish,
     intro,
     onlyOld,
     copied: Object.fromEntries(copied.map((row) => [String(row['slug']), String(row['id'])])),
@@ -247,6 +248,60 @@ describe('a ChangeSet that promotes a content version', () => {
     expect(answer.outcome).toBe('activated')
     expect(await world.rows(REDIRECTS, world.key)).toEqual([
       { fromPath: 'only-old', collection: 'docs', slug: 'only-renamed' },
+      { fromPath: 'setup', collection: 'docs@2', slug: 'install' },
+    ])
+  })
+
+  it('keeps a path readers knew though the ChangeSet puts a page of the new default there and unpublishes it', async () => {
+    const world = await setUp()
+    const { id } = await promotion(world)
+    const page = world.copied['intro'] ?? ''
+    const held = await world
+      .writer()
+      .getEntry({ collection: 'docs@2', locale: 'en', slug: 'intro' })
+    const moved = await world.writer().moveEntry({
+      id: page,
+      version: held.entry?.version ?? 0,
+      slug: 'only-old',
+      changeset: id,
+    })
+    const left = await world.writer().unpublish({ id: page, changeset: id })
+
+    const generation = await approved(world, id)
+    const answer = await world.approver().activateChangeset({ id, generation })
+
+    expect([moved.outcome, left.outcome, answer.outcome]).toEqual([
+      'moved',
+      'unpublished',
+      'activated',
+    ])
+    expect(await world.rows(REDIRECTS, world.key)).toEqual([
+      { fromPath: 'intro', collection: 'docs', slug: 'intro' },
+      { fromPath: 'only-old', collection: 'docs', slug: 'only-old' },
+      { fromPath: 'setup', collection: 'docs@2', slug: 'install' },
+    ])
+  })
+
+  it('leaves to the new default the redirects it has, over the paths of the outgoing version too', async () => {
+    const world = await setUp()
+    const move = async (id: string, version: number, slug: string) => {
+      const moved = await world.writer().moveEntry({ id, version, slug })
+      if (moved.outcome !== 'moved') throw new Error(JSON.stringify(moved))
+    }
+    const over = await world.publish('docs@2', 'only-old')
+    await move(over, 2, 'renamed')
+    const off = await world.publish('docs@2', 'late')
+    await move(off, 2, 'later')
+    await world.writer().unpublish({ id: off })
+    const { id } = await promotion(world)
+
+    const generation = await approved(world, id)
+    const answer = await world.approver().activateChangeset({ id, generation })
+
+    expect(answer.outcome).toBe('activated')
+    expect(await world.rows(REDIRECTS, world.key)).toEqual([
+      { fromPath: 'late', collection: 'docs@2', slug: 'later' },
+      { fromPath: 'only-old', collection: 'docs@2', slug: 'renamed' },
       { fromPath: 'setup', collection: 'docs@2', slug: 'install' },
     ])
   })
@@ -567,6 +622,47 @@ describe('a ChangeSet that promotes a content version', () => {
     expect(
       world.registry.sites.get(world.key)?.collections.get('docs@2')?.edition?.maintenance,
     ).toBe('deprecated')
+  })
+
+  it('tells in a rollback no URL of a version that went private after the Worker read the site', async () => {
+    const world = await setUp()
+    const id = (await world.writer().createChangeset({ title: 'Another intro' })).changeset.id
+    const read = await world.writer().getEntry({ collection: 'docs', locale: 'en', slug: 'intro' })
+    await world.writer().updateDraft({
+      id: world.intro,
+      version: read.entry?.version ?? 0,
+      markdown: page('another intro'),
+      changeset: id,
+    })
+    const activated = await world
+      .approver()
+      .activateChangeset({ id, generation: await approved(world, id) })
+    const behind = world.approver()
+    await world.writer().updateContentVersion({
+      collection: 'docs',
+      contentVersion: '1.x',
+      visibility: 'private',
+    })
+    const { base } = await world.writer().listReleases({})
+
+    const rolled = await behind.rollbackRelease({
+      id: activated.release?.previousId ?? '',
+      seen: base,
+    })
+
+    const [last] = await world.rows(
+      "SELECT payload FROM outbox WHERE site_id = ?1 AND kind = 'entry.published' ORDER BY rowid DESC LIMIT 1",
+      world.key,
+    )
+    expect(rolled.outcome).toBe('rolled_back')
+    expect(JSON.parse(String(last?.['payload']))).toMatchObject({
+      entry: { id: world.intro },
+      url: null,
+      listed: false,
+    })
+    expect(world.registry.sites.get(world.key)?.collections.get('docs')?.edition?.visibility).toBe(
+      'private',
+    )
   })
 
   it('rolls back a release that took a version out of the archive, its entries first', async () => {

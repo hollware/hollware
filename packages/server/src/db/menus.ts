@@ -71,11 +71,7 @@ export async function menuTargets(
             ? keys.get(entry.id)?.pageKey === source.pageKey
             : source.group !== null && entry.translationGroup === source.group),
       )
-      found.push({
-        ...link,
-        from: { collection: source.collection, locale: source.locale },
-        target: target ?? null,
-      })
+      if (target !== undefined) found.push({ ...link, target })
     }
   }
   return found

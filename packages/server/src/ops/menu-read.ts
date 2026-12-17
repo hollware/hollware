@@ -95,9 +95,15 @@ export async function resolveMenu(
     else if (routed === undefined) unresolved.push({ id: item.id, reason: 'route' })
     else links.push({ item: item.id, entry: link.entry, collection: served })
   }
-  const rows =
-    links.length === 0 ? [] : await context.store.menuTargets(site.key, { locale, links }, view)
-  const sources = new Map(rows.map((row) => [row.entry, row.from]))
+  const named = [...new Set(links.map(({ entry }) => entry))]
+  const [rows, found] =
+    named.length === 0
+      ? [[], []]
+      : await Promise.all([
+          context.store.menuTargets(site.key, { locale, links }, view),
+          context.store.findSummaries(site.key, named, view),
+        ])
+  const sources = new Map(found.map(({ entry }) => [entry.id, entry]))
   for (const { entry } of links) {
     const from = sources.get(entry)
     const source = site.collections.get(from?.collection ?? '')
@@ -112,7 +118,7 @@ export async function resolveMenu(
   for (const link of links) {
     const row = rows.find((one) => one.entry === link.entry && one.collection === link.collection)
     const collection = site.collections.get(link.collection)
-    if (row === undefined || row.target === null || collection === undefined) {
+    if (row === undefined || collection === undefined) {
       unresolved.push({ id: link.item, reason: 'missing' })
       continue
     }

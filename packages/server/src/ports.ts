@@ -699,9 +699,7 @@ export interface AssetUsages {
 export interface MenuTargetRow {
   readonly entry: string
   readonly collection: string
-  /** Where the entry the link names is. */
-  readonly from: { readonly collection: string; readonly locale: string }
-  readonly target: EntrySummaryView | null
+  readonly target: EntrySummaryView
 }
 
 /** Pages of other versions, by where a link puts them, to find in one version. */

@@ -1,14 +1,17 @@
 import {
   EVENT_ID_HEADER,
+  matchRoute,
   SIGNATURE_HEADER,
   signWebhook,
   TIMESTAMP_HEADER,
+  type ResolvedCollection,
   type ResolvedSite,
 } from '@hollware/core'
 import type { Db } from '../db/d1.ts'
 import { deliveredTo, findEvent, recordAttempt } from '../db/events.ts'
 import type { Clock } from '../ports.ts'
 import type { EventPayload } from '../ops/event.ts'
+import { routesOf } from '../ops/resolve.ts'
 import type { Semantic } from '../ports.ts'
 import { syncEntryVectors } from '../semantic/index-entry.ts'
 import { deliverToAgent } from './agents.ts'
@@ -40,8 +43,13 @@ async function ensureOk(response: Response, what: string): Promise<void> {
   throw new Error(`${what} answered ${response.status}`)
 }
 
+function isPublic(edition: ResolvedCollection['edition']): boolean {
+  return edition === null || (edition.visibility === 'public' && edition.state !== 'preparing')
+}
+
 function announced(
   site: ResolvedSite,
+  url: string,
   entry: {
     readonly collection: string
     readonly locale: string
@@ -49,19 +57,19 @@ function announced(
   },
 ): boolean {
   if (!site.locales.includes(entry.locale)) return false
+  const owner = matchRoute(new URL(url).pathname, routesOf(site))
+  if (!isPublic(site.collections.get(owner?.collection ?? '')?.edition ?? null)) return false
   const family = site.families.get(entry.collection)
   if (family === undefined) {
     return entry.contentVersion === undefined && site.collections.has(entry.collection)
   }
   return family.versions.some((name) => {
-    const edition = site.collections.get(name)?.edition
-    return (
-      (entry.contentVersion === undefined
+    const edition = site.collections.get(name)?.edition ?? null
+    const own =
+      entry.contentVersion === undefined
         ? name === entry.collection
-        : edition?.key === entry.contentVersion) &&
-      edition?.visibility === 'public' &&
-      edition.state !== 'preparing'
-    )
+        : edition?.key === entry.contentVersion
+    return own && isPublic(edition)
   })
 }
 
@@ -109,7 +117,7 @@ export function subscribersOf(deps: DeliveryDeps): Subscriber[] {
       name: 'indexnow',
       async send(payload) {
         if (!('url' in payload) || payload.url === null || payload.listed !== true) return
-        if (!announced(site, payload.entry)) return
+        if (!announced(site, payload.url, payload.entry)) return
         const key = indexNow.key
         const request = new Request(INDEXNOW_ENDPOINT, {
           method: 'POST',

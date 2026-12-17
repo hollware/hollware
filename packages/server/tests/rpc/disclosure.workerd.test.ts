@@ -759,6 +759,19 @@ describe('what a reader of the site is told', () => {
     expect(await announcedBy(opened, ['docs', 'docs@2', 'docs@7'], 'en', served)).toEqual([
       'https://example.com/en/docs/docs@2/',
     ])
+    const behind = siteOf(key, 'served', '2.x', {
+      ...VERSIONS,
+      docs: { ...first, visibility: 'public' },
+      'docs@2': { key: '2.x', order: 2, visibility: 'unlisted' },
+    })
+    const clean = siteOf(key, 'served', '1.x', {
+      ...VERSIONS,
+      docs: { ...first, visibility: 'public' },
+    })
+    expect(await announcedBy(clean, ['docs'], 'en', clean)).toEqual([
+      'https://example.com/en/docs/docs/',
+    ])
+    expect(await announcedBy(behind, ['docs'], 'en', clean)).toEqual([])
     const listed = siteOf(key, 'served', '2.x', {
       ...VERSIONS,
       'docs@4': { key: '4.x', order: 4 },

@@ -3,7 +3,7 @@ import type { OperationContext } from './types.ts'
 
 const trimmed = new WeakMap<ResolvedSite, ResolvedSite>()
 
-const readable = new WeakSet<ResolvedSite>()
+const whole = new WeakMap<ResolvedSite, ResolvedSite>()
 
 const told = ({ edition }: ResolvedCollection): boolean =>
   edition === null || (edition.visibility !== 'private' && edition.state !== 'preparing')
@@ -21,11 +21,13 @@ function siteForReaders(site: ResolvedSite): ResolvedSite {
   )
   const made = { ...site, collections, families, layouts }
   trimmed.set(site, made)
-  readable.add(made)
+  whole.set(made, site)
   return made
 }
 
-export const isForReaders = (site: ResolvedSite): boolean => readable.has(site)
+export const isForReaders = (site: ResolvedSite): boolean => whole.has(site)
+
+export const wholeSite = (site: ResolvedSite): ResolvedSite => whole.get(site) ?? site
 
 export function asReader(context: OperationContext): OperationContext {
   return {

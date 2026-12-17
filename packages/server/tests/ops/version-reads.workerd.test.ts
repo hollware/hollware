@@ -14,6 +14,7 @@ import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import { asReader } from '../../src/ops/readers.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
+import type { OperationContext } from '../../src/ops/types.ts'
 import { fixedClock } from '../db/support.ts'
 import { routed, storeOf } from '../support/store.ts'
 import {
@@ -585,7 +586,7 @@ describe('the links of a version that is not the default', () => {
         },
       },
     }
-    const read = (contentVersion: string, slug = 'indice') =>
+    const read = (contentVersion: string, slug = 'indice', context: OperationContext = counted) =>
       invoke(
         handlers,
         getEntrySpec,
@@ -596,7 +597,7 @@ describe('the links of a version that is not the default', () => {
           slug,
           formats: ['markdown', 'document', 'html'],
         }),
-        counted,
+        context,
       ).then((answer) => getEntrySpec.output.parse(answer).entry)
     const hrefs = (node: unknown): unknown[] =>
       Array.isArray(node)
@@ -622,6 +623,24 @@ describe('the links of a version that is not the default', () => {
     expect(asked).toHaveLength(1)
     await read('1.x', 'propia')
     expect(asked).toHaveLength(1)
+
+    const { site } = world.reader
+    const collections = new Map(
+      [...site.collections].map(([name, collection]) => [
+        name,
+        name === 'docs@2' && collection.edition !== null
+          ? { ...collection, edition: { ...collection.edition, visibility: 'private' as const } }
+          : collection,
+      ]),
+    )
+    const closed = asReader({ ...counted, site: { ...site, collections } })
+    const alone = await read('1.x', 'indice', closed)
+    expect(closed.site.collections.has('docs@2')).toBe(false)
+    expect(alone?.document?.nodes.flatMap(hrefs).slice(0, 3)).toEqual([
+      '/docs/1.x/guia-vieja/#mareas',
+      '/docs/1.x/guia-vieja/?v=1',
+      '/docs/solo-dos/',
+    ])
   })
 })
 
