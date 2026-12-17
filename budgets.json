@@ -20,7 +20,7 @@
       "hono",
       "@cfworker/json-schema"
     ],
-    "reason": "Comark parses Markdown on a write and renders a stored document (`@comark/html` re-exports its renderer); SimpleWebAuthn runs only for a passkey ceremony; the MCP server, on the first request to /mcp. Each loads when it is first needed, so an isolate that only reads or answers a token check never evaluates them. The OAuth provider and Hono serve HTTP only, so they load with the gateway on the first HTTP request: an isolate that only answers RPC never evaluates them. The validator of JSON Schema checks the frontmatter and the props of a write, so a read never evaluates it."
+    "reason": "Comark parses Markdown on a write and renders a stored document (`@comark/html` re-exports its renderer); SimpleWebAuthn runs only for a passkey ceremony; the MCP server, on the first request to /mcp. Each loads when it is first needed, so an isolate that only reads or answers a token check never evaluates them. The OAuth provider and Hono serve HTTP only, so they load with the gateway on the first HTTP request: an isolate that only answers RPC never evaluates them. The validator of JSON Schema checks the frontmatter and the props of a write and loads with the operations, so an isolate that only answers RPC reads never evaluates it."
   },
   "lazySources": {
     "files": [

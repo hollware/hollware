@@ -55,14 +55,14 @@ describe('compileCandidate', () => {
       ...PAGES,
       collections: {
         ...PAGES.collections,
-        pages: { ...pages, components: { box: { props: repeated } } },
+        pages: { ...pages, components: { 'info-box': { props: repeated } } },
         facts: { schema: repeated, routes: { en: '/facts/:slug/', es: '/es/facts/:slug/' } },
       },
     })
 
     expect('problems' in answer ? answer.problems : []).toEqual([
       {
-        path: 'sites.cand.collections.pages.components.box.props',
+        path: 'sites.cand.collections.pages.components["info-box"].props',
         message: 'is no usable JSON Schema: Error: Duplicate schema URI "https://github.com/part".',
         fix: 'Give no two subschemas one "$id".',
       },
