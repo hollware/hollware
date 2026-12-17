@@ -156,9 +156,12 @@ const CANDIDATES = `FROM entries AS s, p WHERE s.site_id = p.site AND s.collecti
 
 const WITHIN = `WITH p(site, source, mode, a0, a1, l0, l1, target, at, op) AS
     (VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)),
-  batch AS (SELECT s.* ${CANDIDATES}
+  batch AS MATERIALIZED (SELECT s.*, (SELECT r.translation_group FROM revisions AS r WHERE r.site_id = s.site_id
+        AND r.id = CASE p.mode WHEN 'drafts' THEN s.head_rev ELSE s.published_rev END) AS copied_group
+    ${CANDIDATES}
     AND (s.locale, s.slug_path) > (p.a0, p.a1) AND (s.locale, s.slug_path) <= (p.l0, p.l1)),
   copied AS (SELECT b.*, t.id AS target_id, t.head_rev AS target_rev,
+      t.translation_group AS target_group,
       CASE p.mode WHEN 'drafts' THEN b.head_rev ELSE b.published_rev END AS source_rev
     FROM batch AS b JOIN p JOIN entries AS t ON t.site_id = b.site_id AND t.collection = p.target
       AND t.locale = b.locale AND t.slug = b.slug AND t.changeset_id IS NULL)`
@@ -168,7 +171,12 @@ const COPY_ENTRIES = [
   INSERT INTO entries (id, site_id, collection, locale, slug, parent_id, position, slug_path,
     translation_group, status, version, head_rev, created_at, updated_at, page_key)
   SELECT 'ent_' || upper(hex(randomblob(13))), b.site_id, p.target, b.locale, b.slug, NULL,
-    b.position, b.slug_path, b.translation_group, 'draft', 1, 'rev_' || upper(hex(randomblob(13))),
+    b.position, b.slug_path, CASE WHEN EXISTS (SELECT 1 FROM entries AS h WHERE h.site_id = b.site_id
+        AND h.collection = p.target AND h.locale = b.locale AND h.changeset_id IS NULL
+        AND h.translation_group = b.copied_group)
+      OR EXISTS (SELECT 1 FROM batch AS o WHERE o.copied_group = b.copied_group
+        AND o.locale = b.locale AND o.id < b.id) THEN NULL
+      ELSE b.copied_group END, 'draft', 1, 'rev_' || upper(hex(randomblob(13))),
     p.at, p.at, b.page_key
   FROM batch AS b, p`,
   `${WITHIN}
@@ -178,8 +186,8 @@ const COPY_ENTRIES = [
     source_revision_id, created_at, updated_at)
   SELECT c.target_rev, r.site_id, c.target_id, r.markdown, r.frontmatter, r.document,
     r.comark_version, r.pipeline_version, r.word_count, r.code_words, r.verdict, r.actor_kind,
-    r.actor_user_id, r.actor_token_id, r.actor_meta, NULL, r.translation_group, r.schema_version,
-    r.field_hashes, r.source_locale, r.source_revision_id, p.at, p.at
+    r.actor_user_id, r.actor_token_id, r.actor_meta, NULL,
+    c.target_group, r.schema_version, r.field_hashes, r.source_locale, r.source_revision_id, p.at, p.at
   FROM copied AS c JOIN p JOIN revisions AS r ON r.id = c.source_rev AND r.site_id = c.site_id`,
   `${WITHIN}
   INSERT INTO revision_tags (id, site_id, revision_id, tag, created_at, updated_at)

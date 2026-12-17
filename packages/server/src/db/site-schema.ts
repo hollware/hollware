@@ -252,6 +252,7 @@ export const schedules = sqliteTable(
     unique('schedules_id_site').on(t.id, t.siteId),
     unique('schedules_entry').on(t.siteId, t.entryId),
     index('schedules_due').on(t.scheduledAt),
+    index('schedules_group').on(t.siteId, t.groupId),
     foreignKey({ name: 'schedules_site', columns: [t.siteId], foreignColumns: [sites.id] }),
     foreignKey({
       name: 'schedules_entry_fk',

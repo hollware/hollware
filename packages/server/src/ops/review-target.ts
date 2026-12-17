@@ -55,7 +55,13 @@ export async function reviewDigest(now: ReviewedState): Promise<string> {
     hash: now.hash,
     base: now.base,
     definition: now.definition,
-    items: now.items.toSorted((left, right) => (left.entry.id < right.entry.id ? -1 : 1)),
+    items: now.items
+      .toSorted((left, right) => (left.entry.id < right.entry.id ? -1 : 1))
+      .map((item) => {
+        const { publishedGroup: _published, ...entry } = item.entry
+        const { translationGroup: _group, ...revision } = item.revision
+        return { ...item, entry, revision }
+      }),
   })
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')

@@ -77,6 +77,7 @@ async function publishAttempt(
     { locale: entry.locale, slug: entry.slug, entryId: entry.id, slugPath: entry.slugPath },
     processed.value,
     'publish',
+    { changeset: null, saved: { group: revision.translationGroup, staged: false } },
   )
   if (!verdict.ok) return { outcome: 'blocked', entry: summary, verdict: verdictView(verdict) }
   const acknowledged = new Set(input.acknowledgeWarnings.map(warningKey))
@@ -147,13 +148,7 @@ async function publishAttempt(
     kind: 'entry.published',
     site: context.site,
     collection,
-    entry: {
-      id: entry.id,
-      collection: entry.collection,
-      locale: entry.locale,
-      slug: entry.slug,
-      translationGroup: entry.translationGroup,
-    },
+    entry: { ...entry, translationGroup: revision.translationGroup },
     slugPath: entry.slugPath,
     at: context.clock.now().toISOString(),
   })

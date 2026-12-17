@@ -148,6 +148,7 @@ function storedRevision(input: {
   readonly entryId: string
   readonly now: string
   readonly revision: NewRevision
+  readonly translationGroup: string | null
   readonly tags: readonly string[]
 }): StoredRevision {
   const { revision } = input
@@ -164,6 +165,7 @@ function storedRevision(input: {
     verdict: revision.verdict,
     tags: input.tags,
     actor: revision.actor,
+    translationGroup: input.translationGroup,
     translatedFrom: revision.translatedFrom,
     createdAt: input.now,
   }
@@ -344,6 +346,7 @@ export async function appendRevision(
         entryId: write.entryId,
         now,
         revision: write.revision,
+        translationGroup: write.translationGroup,
         tags,
       }),
     },
@@ -400,6 +403,23 @@ function publishedAt(db: Db, site: string, write: PublishWrite, now: string) {
     .returning(entryFields)
 }
 
+export function groupsHeld(db: Db, site: string, ids: readonly string[]) {
+  const other = alias(entries, 'other')
+  const together = and(
+    eq(other.siteId, entries.siteId),
+    eq(other.collection, entries.collection),
+    eq(other.publishedTranslationGroup, entries.publishedTranslationGroup),
+    eq(other.locale, entries.locale),
+    eq(other.status, 'published'),
+    ne(other.id, entries.id),
+  )
+  return guardOf(
+    db,
+    site,
+    sql`exists (select 1 from ${entries} join ${entries} as "other" on ${together} where ${and(eq(entries.siteId, site), oneOf(entries.id, ids))})`,
+  )
+}
+
 function publicationOf(site: string, write: PublishWrite, now: string) {
   return publicationRow({
     site,
@@ -432,6 +452,7 @@ export async function publish(
   const done = await guarded(
     db.batch([
       ...writes,
+      groupsHeld(db, site, [write.entryId]),
       ...treeGuards(db, site, [write.tree]),
       ...basisGuards(db, site, [write.basis]),
     ]),
@@ -451,7 +472,11 @@ export async function publish(
   if (revision === null) {
     throw new Error(`The revision that entry ${entry.id} was published at is not there`)
   }
-  return { outcome: 'published', view: { entry, revision } }
+  const { translationGroup } = revision
+  return {
+    outcome: 'published',
+    view: { entry: { ...entry, translationGroup, publishedGroup: translationGroup }, revision },
+  }
 }
 
 export function unpublishStatements(db: Db, site: string, write: UnpublishWrite, now: string) {
@@ -592,6 +617,11 @@ export async function publishGroup(
     const [first, ...rest]: BatchItem<'sqlite'>[] = [
       ...statements,
       guardOf(db, site, publicationsMissing(site, appended)),
+      groupsHeld(
+        db,
+        site,
+        group.map((write) => write.entryId),
+      ),
       ...treeGuards(
         db,
         site,
@@ -685,6 +715,11 @@ export async function approveReview(
       .set({ status: 'approved', decidedBy: write.userId, decidedAt: now, updatedAt: now })
       .where(pending),
     guardOf(db, site, publicationsMissing(site, appended)),
+    groupsHeld(
+      db,
+      site,
+      write.publishes.map((one) => one.entryId),
+    ),
     ...treeGuards(db, site, [
       ...write.publishes.map((one) => one.tree),
       ...write.unpublishes.map((one) => one.tree),
@@ -726,6 +761,7 @@ export async function unpublish(
   site: string,
   write: {
     readonly entryId: string
+    readonly expectedVersion: number
     readonly actor: Actor
     readonly event?: OutboxEvent | null
     readonly tree?: TreeScope | null
@@ -745,6 +781,11 @@ export async function unpublish(
   if (refusal !== null) return refusal
   const done = await guarded(
     db.batch([
+      guardOf(
+        db,
+        site,
+        sql`exists (select 1 from ${entries} where ${and(eq(entries.id, write.entryId), eq(entries.siteId, site), ne(entries.version, write.expectedVersion))})`,
+      ),
       hasChildren(db, site, write.entryId, true),
       insertUnpublishIfPublished(db, row),
       insertEventWhere(db, site, write.entryId, write.event ?? null, 'entry.unpublished', now, [
@@ -774,7 +815,12 @@ export async function unpublish(
   )
   const view = await findEntryById(db, site, write.entryId, 'head')
   if (view === null) return { outcome: 'not_found' }
-  return { outcome: 'guardFailed' in done ? 'has_children' : 'unpublished', view }
+  if (!('guardFailed' in done)) return { outcome: 'unpublished', view }
+  const { version: currentVersion, headRevision, status } = view.entry
+  if (status === 'draft') return { outcome: 'unpublished', view }
+  return currentVersion === write.expectedVersion
+    ? { outcome: 'has_children', view }
+    : { outcome: 'conflict', currentVersion, headRevision }
 }
 
 export async function trashEntry(
@@ -936,7 +982,7 @@ export function insertEventWhere(
 }
 
 function descendantsChanged(site: string, entry: EntryRef, slugPath: string, expected: string) {
-  return sql`(select coalesce(group_concat("x", ','), '') from (select "d"."id" || ':' || "d"."status" || ':' || coalesce("d"."deleted_at", '') as "x" from "entries" as "d" where "d"."site_id" = ${site} and "d"."collection" = ${entry.collection} and "d"."locale" = ${entry.locale} and "d"."slug_path" >= ${`${slugPath}/`} and "d"."slug_path" < ${`${slugPath}0`} order by "x")) <> ${expected}`
+  return sql`(select coalesce(group_concat("x", ','), '') from (select "d"."id" || ':' || "d"."status" || ':' || coalesce("d"."published_rev", '') || ':' || coalesce("d"."deleted_at", '') as "x" from "entries" as "d" where "d"."site_id" = ${site} and "d"."collection" = ${entry.collection} and "d"."locale" = ${entry.locale} and "d"."slug_path" >= ${`${slugPath}/`} and "d"."slug_path" < ${`${slugPath}0`} order by "x")) <> ${expected}`
 }
 
 export function moveStatements(

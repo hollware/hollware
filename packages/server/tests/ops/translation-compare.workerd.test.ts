@@ -1,8 +1,10 @@
-import { defineCollection, defineConfig, resolveConfig } from '@hollware/core'
+import { defineCollection, defineConfig, HollwareError, resolveConfig } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
+import { routed } from '../support/store.ts'
+import { newHelp } from './help.ts'
 import { agent, blogPost, contextFor, warmUpComark } from './support.ts'
 import { newWorld, publishPost, type World } from './world.ts'
 
@@ -28,7 +30,10 @@ async function edit(
   id: string,
   title: string,
   text: string,
-  extra: { readonly changeset?: string; readonly translatedFrom?: { locale: string } } = {},
+  extra: {
+    readonly changeset?: string
+    readonly translatedFrom?: { locale: string; revision?: string }
+  } = {},
 ) {
   const found =
     extra.changeset === undefined
@@ -43,6 +48,8 @@ async function edit(
   if (saved.entry === undefined) throw new Error(JSON.stringify(saved))
   return saved.entry
 }
+
+const at = ({ id, version }: { readonly id: string; readonly version: number }) => ({ id, version })
 
 async function pair(label: string) {
   const world = await newWorld(env.DB, label)
@@ -120,7 +127,25 @@ describe('compare_translation', () => {
     const whileOff = await outdated()
     await world.agent.publish({ id: source.id, version, publishAt: '2099-01-01T00:00:00.000Z' })
     const scheduled = await world.agent.compareTranslation({ id: translation.id })
+    const cancelling = (await world.agent.createChangeset({ title: 'Never' })).changeset.id
+    await world.agent.unpublish({ id: source.id, changeset: cancelling })
+    const cancelled = await world.agent.compareTranslation({
+      id: translation.id,
+      changeset: cancelling,
+    })
+    const named = await edit(world, translation.id, 'Source', body('One'), {
+      changeset: cancelling,
+      translatedFrom: { locale: 'es', revision: head?.id ?? '' },
+    }).then(
+      () => 'saved',
+      (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+    )
 
+    expect([cancelled.source?.id, cancelled.source?.against, named]).toEqual([
+      source.id,
+      null,
+      'saved',
+    ])
     expect([unpublished.source?.against, unpublished.aligned, whileOff]).toEqual([
       null,
       true,
@@ -132,6 +157,116 @@ describe('compare_translation', () => {
       [true, true],
     ])
   })
+
+  it('compares against the next one that waits for its time, when the ChangeSet takes the first off, and a translation may name it', async () => {
+    const { world, source, translation } = await pair('compare-waiting')
+    const publishAt = '2099-01-01T00:00:00.000Z'
+    const unreserved = (id: string) =>
+      routed(env.DB, world.tenant.key)
+        .prepare('UPDATE entries SET translation_group = NULL WHERE id = ?1')
+        .bind(id)
+        .run()
+    const off = await world.agent.unpublish({ id: source.id })
+    await world.agent.publish({ id: source.id, version: off.entry?.version ?? 0, publishAt })
+    await unreserved(source.id)
+    const second = await write(world, 'es', 'segundo', 'Segundo', body('Uno', 'Dos'))
+    await world.agent.publish({ ...at(second), publishAt })
+    await unreserved(second.id)
+    const draft = await write(world, 'es', 'tercero', 'Tercero', body('Uno', 'Dos'))
+    await world.agent.publish({ ...at(translation), publishAt })
+    const changeset = (await world.agent.createChangeset({ title: 'Never' })).changeset.id
+    const first = await world.agent.compareTranslation({ id: translation.id, changeset })
+    await world.agent.unpublish({ id: source.id, changeset })
+    const headOf = async (id: string) =>
+      (await world.store.findEntryById(world.tenant.key, id, 'head'))?.revision.id
+    const naming = async (id: string, within?: { changeset: string }) => {
+      const revision = await headOf(id)
+      return edit(world, translation.id, 'Source', body('One'), {
+        translatedFrom: { locale: 'es', ...(revision === undefined ? {} : { revision }) },
+        ...within,
+      }).then(
+        () => 'saved',
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
+    }
+
+    const next = await world.agent.compareTranslation({ id: translation.id, changeset })
+
+    expect(first.source?.id).toBe(source.id)
+    expect([next.source?.id, next.source?.against]).toEqual([second.id, await headOf(second.id)])
+    expect([await naming(translation.id), await naming(draft.id)]).toEqual([
+      'invalid_input',
+      'invalid_input',
+    ])
+    expect(await naming(second.id, { changeset })).toBe('saved')
+    await world.agent.unpublish({ id: second.id, changeset })
+    expect([
+      await naming(source.id, { changeset }),
+      await naming(second.id, { changeset }),
+      await naming(draft.id, { changeset }),
+    ]).toEqual(['invalid_input', 'invalid_input', 'saved'])
+    const moving = (await world.agent.createChangeset({ title: 'Elsewhere' })).changeset.id
+    const held = await world.store.findEntryById(world.tenant.key, second.id, 'head')
+    await world.agent.moveEntry({
+      id: second.id,
+      version: held?.entry.version ?? 0,
+      slug: 'otro',
+      changeset: moving,
+    })
+    await world.agent.unpublish({ id: source.id, changeset: moving })
+    const left = await world.agent.compareTranslation({ id: translation.id, changeset: moving })
+    expect([left.source?.id, await naming(second.id, { changeset: moving })]).toEqual([
+      draft.id,
+      'invalid_input',
+    ])
+    const none = await world.agent.compareTranslation({ id: translation.id, changeset })
+    expect([none.source?.id, none.source?.against]).toEqual([draft.id, null])
+    expect(await naming(second.id)).toBe('saved')
+  })
+
+  it.each([
+    ['unpublishes', 'origen'],
+    ['moves', 'movido'],
+  ])(
+    'compares against nothing once a release that %s its scheduled source is live',
+    async (change, slug) => {
+      const world = await newHelp(`compare-${change}`, undefined, undefined, {
+        blog: defineCollection({
+          schema: z.looseObject({ title: z.string(), group: z.string() }),
+          routes: { es: '/pares/:slug/', en: '/en/pairs/:slug/' },
+          translations: { groupBy: 'group' },
+        }),
+      })
+      const draft = async (locale: string, slug: string) => {
+        const { entry } = await world.writer.createDraft({
+          collection: 'blog',
+          locale,
+          slug,
+          markdown: `---\ntitle: ${slug}\ngroup: pair\n---\n\nText.\n`,
+        })
+        if (entry === undefined) throw new Error(`no ${slug}`)
+        return entry
+      }
+      const source = await draft('es', 'origen')
+      const translation = await draft('en', 'source')
+      await world.writer.publish({ ...at(source), publishAt: '2099-01-01T00:00:00.000Z' })
+      const changeset = (await world.writer.createChangeset({ title: 'Never' })).changeset.id
+      await (change === 'moves'
+        ? world.writer.moveEntry({ id: source.id, version: source.version + 1, slug, changeset })
+        : world.writer.unpublish({ id: source.id, changeset }))
+      const asked = await world.writer.requestReview({ changeset })
+      const seen = await world.seen(changeset)
+      await world.approver.approveReview({ id: asked.changesetReview?.id ?? '', seen })
+      const { generation } = seen
+      const live = await world.approver.activateChangeset({ id: changeset, generation })
+
+      const answer = await world.writer.compareTranslation({ id: translation.id })
+      const after = (await world.writer.getEntry({ collection: 'blog', locale: 'es', slug })).entry
+
+      expect([live.outcome, after?.status]).toEqual(['activated', 'draft'])
+      expect([answer.source?.id, answer.source?.against]).toEqual([source.id, null])
+    },
+  )
 
   it('is aligned once the translation names the revision its source publishes', async () => {
     const { world, source, translation } = await pair('compare-aligned')

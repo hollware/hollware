@@ -3,6 +3,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import type { TranslationState } from '../ports.ts'
 import type { Db } from './d1.ts'
 import { oneOf } from './lists.ts'
+import { stands } from './reads.ts'
 
 interface StateRow {
   readonly rev: string
@@ -10,24 +11,46 @@ interface StateRow {
   readonly outdated: number
 }
 
-const PUBLISHES = sql`case s.status when 'published' then s.published_rev
-  when 'scheduled' then s.head_rev end`
+type Against = 'published' | { readonly changeset: string }
 
-function sourceNow(against: 'published' | { readonly changeset: string }): SQL {
-  const source = sql`s.site_id = e.site_id and s.collection = e.collection
-    and s.translation_group = e.translation_group and s.locale = r.source_locale
-    and s.deleted_at is null`
-  if (against === 'published') {
-    return sql`(select ${PUBLISHES} from entries as s
-      where ${source} and s.changeset_id is null limit 1)`
-  }
-  return sql`(select case when coalesce(ci.unpublish, 0) then null
-        when ci.revision_id is not null then ci.revision_id
-        else ${PUBLISHES} end
-      from entries as s left join changeset_items as ci on ci.site_id = s.site_id
-        and ci.entry_id = s.id and ci.changeset_id = ${against.changeset}
-      where ${source} and (s.changeset_id is null or s.changeset_id = ${against.changeset})
-      order by s.changeset_id is null limit 1)`
+function sourcesNow(site: string, against: Against): SQL {
+  const changeset = against === 'published' ? null : against.changeset
+  const live = sql`select k.grp, k.collection, k.locale, s.id from k cross join entries as s
+    on s.site_id = ${site} and s.collection = k.collection and s.locale = k.locale
+      and s.published_translation_group = k.grp and s.status = 'published'`
+  const waiting = sql`select k.grp, k.collection, k.locale, s.id from schedules as w
+    cross join entries as s on s.site_id = w.site_id and s.id = w.entry_id
+    cross join revisions as v on v.site_id = s.site_id and v.id = s.head_rev
+    join k on k.grp = v.translation_group and k.collection = s.collection and k.locale = s.locale
+    where w.site_id = ${site} and ${stands}`
+  const staged = sql`select k.grp, k.collection, k.locale, s.id from changeset_items as i
+    cross join revisions as v on v.site_id = i.site_id and v.id = i.revision_id
+    cross join entries as s on s.site_id = i.site_id and s.id = i.entry_id
+    join k on k.grp = v.translation_group and k.collection = s.collection and k.locale = s.locale
+    where i.site_id = ${site} and i.changeset_id = ${changeset}`
+  return sql`named as (
+      ${live} union ${waiting} union ${staged}),
+    held as (
+      select n.grp, n.collection, n.locale, n.id,
+        case when coalesce(ci.unpublish, 0) then null
+          when ci.revision_id is not null then ci.revision_id
+          when s.status = 'published' then s.published_rev
+          when s.status = 'scheduled' and ci.entry_id is null then s.head_rev end as rev,
+        case when ci.revision_id is not null then v.translation_group
+          when s.status = 'published' then s.published_translation_group
+          else h.translation_group end as now_in,
+        case when ci.revision_id is not null then 0 when s.status = 'published' then 1
+          else 2 end as place
+      from named as n cross join entries as s on s.site_id = ${site} and s.id = n.id
+        left join changeset_items as ci on ci.site_id = ${site}
+          and ci.changeset_id = ${changeset} and ci.entry_id = s.id
+        left join revisions as v on v.site_id = ${site} and v.id = ci.revision_id
+        left join revisions as h on h.site_id = ${site} and h.id = s.head_rev
+      where s.deleted_at is null and (s.changeset_id is null or s.changeset_id = ${changeset})),
+    best as materialized (
+      select grp, collection, locale, rev,
+        row_number() over (partition by grp, collection, locale order by place, id) as at
+      from held where rev is not null and now_in = grp)`
 }
 
 function sameUnits(site: string): SQL {
@@ -51,16 +74,22 @@ export async function translationStates(
   db: Db,
   site: string,
   revisionIds: readonly string[],
-  against: 'published' | { readonly changeset: string },
+  against: Against,
 ): Promise<ReadonlyMap<string, TranslationState>> {
   const states = new Map<string, TranslationState>()
   if (revisionIds.length === 0) return states
   const rows = await db.all<StateRow>(sql`
-    with t as (
+    with asked as materialized (
       select r.id as rev, r.source_locale as locale, r.source_revision_id as base,
-        ${sourceNow(against)} as now
+        r.translation_group as grp, e.collection as collection
       from revisions as r join entries as e on e.site_id = r.site_id and e.id = r.entry_id
-      where r.site_id = ${site} and r.source_locale is not null and ${oneOf(sql`r.id`, revisionIds)})
+      where r.site_id = ${site} and r.source_locale is not null and ${oneOf(sql`r.id`, revisionIds)}),
+    k as materialized (select distinct grp, collection, locale from asked),
+    ${sourcesNow(site, against)},
+    t as (
+      select asked.rev, asked.locale, asked.base, best.rev as now from asked left join best
+        on best.at = 1 and best.grp = asked.grp and best.collection = asked.collection
+          and best.locale = asked.locale)
     select rev, locale, case when base is null or now is null or base = now then 0
       when ${sameUnits(site)} then 0 else 1 end as outdated
     from t`)

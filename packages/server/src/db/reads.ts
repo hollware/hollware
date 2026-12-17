@@ -1,8 +1,9 @@
 import { HollwareError } from '@hollware/core'
 import type { EntryFacts, EntryLookup, EntryRef } from '@hollware/core'
-import { and, asc, desc, eq, gte, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm'
 
 import type {
+  ContentStore,
   PublishedStamp,
   EntrySummaryView,
   EntryView,
@@ -77,8 +78,28 @@ function columnsOf(view: View) {
   }
 }
 
+const candidateGroup = sql<
+  string | null
+>`case when ${changesetItems.unpublish} then ${entries.translationGroup} when ${changesetItems.revisionId} is not null then ${revisions.translationGroup} when ${entries.publishedRev} is not null then ${entries.publishedTranslationGroup} else ${entries.translationGroup} end`
+
 export function groupOf(view: View) {
-  return view === 'published' ? entries.publishedTranslationGroup : entries.translationGroup
+  if (changesetOf(view) !== null) return candidateGroup
+  return sql<
+    string | null
+  >`${view === 'published' ? entries.publishedTranslationGroup : entries.translationGroup}`
+}
+
+export const pageKey = sql<string>`coalesce(${entries.pageKey}, ${entries.id})`
+
+export async function pagesOf(db: Db, site: string, ids: readonly string[], view: View) {
+  const changeset = changesetOf(view)
+  const query = db
+    .select({ id: entries.id, locale: entries.locale, pageKey, group: groupOf(view) })
+    .from(entries)
+    .$dynamic()
+  return (changeset === null ? query : query.leftJoin(itemsOf(view), itemJoin(changeset)))
+    .leftJoin(revisions, revisionOf(view))
+    .where(and(eq(entries.siteId, site), oneOf(entries.id, ids)))
 }
 
 function entryFieldsOf(view: View) {
@@ -512,6 +533,11 @@ export function pageOf(
   }
 }
 
+export function byPlace({ entry: a }: EntrySummaryView, { entry: b }: EntrySummaryView): number {
+  if (a.locale !== b.locale) return a.locale < b.locale ? -1 : 1
+  return a.id < b.id ? -1 : 1
+}
+
 export function listTranslationsQuery(
   db: Db,
   site: string,
@@ -519,11 +545,61 @@ export function listTranslationsQuery(
   translationGroup: string,
   view: View,
 ) {
+  const changeset = changesetOf(view)
   return summaryQuery(db, view, [
     eq(entries.siteId, site),
-    eq(entries.collection, collection),
+    changeset === null
+      ? eq(entries.collection, collection)
+      : sql`+${entries.collection} = ${collection}`,
     eq(groupOf(view), translationGroup),
-  ]).orderBy(entries.locale)
+    changeset === null
+      ? undefined
+      : sql`${entries.id} in (
+          select e.id from entries as e where e.site_id = ${site} and e.collection = ${collection} and e.translation_group = ${translationGroup} and e.changeset_id is null
+          union all select e.id from entries as e where e.site_id = ${site} and e.collection = ${collection} and e.published_translation_group = ${translationGroup} and e.status = 'published'
+          union all select i.entry_id from changeset_items as i
+            cross join revisions as r on r.site_id = i.site_id and r.id = i.revision_id
+            where i.site_id = ${site} and i.changeset_id = ${changeset} and r.translation_group = ${translationGroup})`,
+  ]).orderBy(entries.locale, ...stagedFirst(view))
+}
+
+export const stands = sql`s.version = w.version and (w.group_id is null or not exists (select 1 from schedules as g
+  cross join entries as m on m.site_id = g.site_id and m.id = g.entry_id
+  where g.site_id = w.site_id and g.group_id = w.group_id and m.version <> g.version))`
+
+export function waitingQuery(db: Db, site: string, collection: string, translationGroup: string) {
+  return summaryQuery(db, 'head', [
+    eq(entries.siteId, site),
+    eq(entries.collection, collection),
+    sql`${entries.id} in (select w.entry_id from schedules as w
+      cross join entries as s on s.site_id = w.site_id and s.id = w.entry_id
+      cross join revisions as v on v.site_id = s.site_id and v.id = s.head_rev
+      where w.site_id = ${site} and v.translation_group = ${translationGroup} and ${stands})`,
+  ])
+}
+
+export async function waitingTranslations(
+  db: Db,
+  site: string,
+  collection: string,
+  translationGroup: string,
+): Promise<readonly EntrySummaryView[]> {
+  const waiting = await waitingQuery(db, site, collection, translationGroup)
+  return waiting.map(toEntrySummaryView).toSorted(byPlace)
+}
+
+const PRECEDENCE = ['published', 'scheduled', 'draft']
+
+function byPrecedence(a: EntrySummaryView, b: EntrySummaryView): number {
+  if (a.entry.locale !== b.entry.locale) return byPlace(a, b)
+  const apart = PRECEDENCE.indexOf(a.entry.status) - PRECEDENCE.indexOf(b.entry.status)
+  return apart === 0 ? byPlace(a, b) : apart
+}
+
+export function stagedFirst(view: View): readonly SQL[] {
+  return changesetOf(view) === null
+    ? []
+    : [sql`${changesetItems.revisionId} is null`, sql`${entries.id}`]
 }
 
 export async function listTranslations(
@@ -533,8 +609,17 @@ export async function listTranslations(
   translationGroup: string,
   view: View,
 ): Promise<readonly EntrySummaryView[]> {
-  const rows = await listTranslationsQuery(db, site, collection, translationGroup, view)
-  return rows.map(toEntrySummaryView)
+  const asked = listTranslationsQuery(db, site, collection, translationGroup, view)
+  if (view === 'head') {
+    const [held, waiting] = await Promise.all([
+      asked,
+      waitingQuery(db, site, collection, translationGroup),
+    ])
+    const found = new Map([...held, ...waiting].map((row) => [row.entry.id, row]))
+    return [...found.values()].map(toEntrySummaryView).toSorted(byPrecedence)
+  }
+  const members = (await asked).map(toEntrySummaryView)
+  return view === 'published' ? members.toSorted(byPlace) : members
 }
 
 export async function lastPublication(
@@ -597,20 +682,81 @@ function itemJoin(changeset: string | null): SQL | undefined {
       )
 }
 
-const itemGroup = sql<
-  string | null
->`case when ${changesetItems.revisionId} is null then ${entries.translationGroup} else (select ${revisions.translationGroup} from ${revisions} where ${revisions.id} = ${changesetItems.revisionId} and ${revisions.siteId} = ${entries.siteId}) end`
+export async function holderOfGroup(
+  db: Db,
+  site: string,
+  changeset: string | null,
+  place: Parameters<ContentStore['holderOfGroup']>[2],
+): Promise<string | null> {
+  const { collection, locale, translationGroup, except } = place
+  const onSite = and(
+    eq(entries.siteId, site),
+    eq(entries.collection, collection),
+    eq(entries.translationGroup, translationGroup),
+    eq(entries.locale, locale),
+    isNull(entries.changesetId),
+  )
+  const other = except === null ? undefined : ne(entries.id, except)
+  if (changeset === null) {
+    const [row] = await db
+      .select({ id: entries.id })
+      .from(entries)
+      .where(and(onSite, other))
+      .limit(1)
+    return row?.id ?? null
+  }
+  const staged = sql`${changesetItems.revisionId} is not null and not ${changesetItems.unpublish} and ${entries.deletedAt} is null`
+  const held = sql`case when ${staged} then ${revisions.translationGroup} else ${entries.translationGroup} end`
+  const named = sql`select ${entries.id} as id from ${entries} where ${onSite}
+    union select i.entry_id from changeset_items as i
+      where i.site_id = ${site} and i.changeset_id = ${changeset}`
+  const [row] = await db
+    .select({ id: entries.id })
+    .from(sql`(${named}) as named`)
+    .crossJoin(entries)
+    .leftJoin(changesetItems, itemJoin(changeset))
+    .leftJoin(
+      revisions,
+      and(eq(revisions.id, changesetItems.revisionId), eq(revisions.siteId, entries.siteId)),
+    )
+    .where(
+      and(
+        sql`${entries.id} = named.id`,
+        eq(entries.siteId, site),
+        eq(entries.collection, collection),
+        eq(entries.locale, locale),
+        eq(held, translationGroup),
+        other,
+        seenIn(changeset),
+      ),
+    )
+    .orderBy(entries.id)
+    .limit(1)
+  return row?.id ?? null
+}
 
 const lookupFields = {
   ...factFields,
   slug: sql<string>`coalesce(${changesetItems.slug}, ${entries.slug})`.as('slug'),
   slugPath: sql<string>`coalesce(${changesetItems.slugPath}, ${entries.slugPath})`.as('slug_path'),
   status: candidateStatus.as('status'),
+  translationGroup: candidateGroup.as('translation_group'),
 }
 
 export function lookup(db: Db, site: string, changeset: string | null = null): EntryLookup {
   const select = () =>
-    db.select(lookupFields).from(entries).leftJoin(changesetItems, itemJoin(changeset))
+    db
+      .select(
+        changeset === null
+          ? { ...lookupFields, translationGroup: groupOf('head').as('translation_group') }
+          : lookupFields,
+      )
+      .from(entries)
+      .leftJoin(changesetItems, itemJoin(changeset))
+      .leftJoin(
+        revisions,
+        and(eq(revisions.id, changesetItems.revisionId), eq(revisions.siteId, entries.siteId)),
+      )
   const slugOf = sql`coalesce(${changesetItems.slug}, ${entries.slug})`
   const refMatches = (ref: EntryRef) =>
     and(
@@ -651,15 +797,19 @@ export function lookup(db: Db, site: string, changeset: string | null = null): E
           and(
             eq(entries.siteId, site),
             eq(entries.collection, collection),
-            changeset === null
-              ? eq(entries.translationGroup, translationGroup)
-              : eq(itemGroup, translationGroup),
+            eq(changeset === null ? groupOf('head') : candidateGroup, translationGroup),
             isNull(entries.deletedAt),
             seenIn(changeset),
           ),
         )
-        .orderBy(entries.locale)
-      return rows.map((row) => ({
+        .orderBy(
+          entries.locale,
+          sql`${candidateStatus} <> 'published'`,
+          sql`${changesetItems.revisionId} is null`,
+          entries.id,
+        )
+      const onePerLocale = rows.filter((row, at) => rows[at - 1]?.locale !== row.locale)
+      return onePerLocale.map((row) => ({
         collection: row.collection,
         locale: row.locale,
         slug: row.slug,

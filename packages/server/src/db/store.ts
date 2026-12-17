@@ -61,6 +61,10 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await import('./alternates.ts')).linkedPages(database, site, query),
     listTranslations: (site, collection, translationGroup, view) =>
       reads.listTranslations(database, site, collection, translationGroup, view),
+    waitingTranslations: (site, collection, translationGroup) =>
+      reads.waitingTranslations(database, site, collection, translationGroup),
+    holderOfGroup: (site, changeset, place) =>
+      reads.holderOfGroup(database, site, changeset, place),
     lookup: (site, changeset) => reads.lookup(database, site, changeset ?? null),
     lastPublication: (site, entryId) => reads.lastPublication(database, site, entryId),
     publishedAs: (site, revisionId) => reads.publishedAs(database, site, revisionId),

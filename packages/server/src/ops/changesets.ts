@@ -196,12 +196,12 @@ async function translationsOf(
   view: ChangesetEntryView,
 ) {
   const { entry } = view
-  if (entry.translationGroup === null) return {}
+  const writes = !view.unpublish && (view.revised || entry.publishedRevision === null)
+  const group = writes ? entry.translationGroup : entry.publishedGroup
+  if (group === null) return {}
   const site = context.site.key
   const members = (
-    await context.store.listTranslations(site, entry.collection, entry.translationGroup, {
-      changeset,
-    })
+    await context.store.listTranslations(site, entry.collection, group, { changeset })
   ).filter((member) => member.entry.id !== entry.id)
   const states =
     members.length === 0

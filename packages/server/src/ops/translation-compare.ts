@@ -1,25 +1,8 @@
-import type { EntrySummaryView, RevisionUnits, TranslationSource, View } from '../ports.ts'
+import type { EntrySummaryView, RevisionUnits, TranslationSource } from '../ports.ts'
 import { fieldChanges, sectionChanges } from './content-version-compare.ts'
 import { findForChange } from './revise.ts'
+import { memberIn, takenOver } from './translation-source.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
-
-async function sourceIn(
-  context: OperationContext,
-  query: { collection: string; group: string; locale: string },
-  views: readonly View[],
-): Promise<EntrySummaryView | null> {
-  for (const view of views) {
-    const group = await context.store.listTranslations(
-      context.site.key,
-      query.collection,
-      query.group,
-      view,
-    )
-    const found = group.find((member) => member.entry.locale === query.locale)
-    if (found !== undefined) return found
-  }
-  return null
-}
 
 const NO_UNITS: RevisionUnits = { schemaVersion: '', fieldHashes: {}, sections: [] }
 
@@ -37,28 +20,33 @@ export const compareTranslation: OperationHandler<'compare_translation'> = async
   const { entry, revision } = found
   const translation = { id: entry.id, locale: entry.locale, revision: revision.id }
   const from = revision.translatedFrom
-  const group = entry.translationGroup
+  const group = revision.translationGroup
   if (from === null || group === null) return { outcome: 'no_source', translation }
-  const views: View[] = [
-    ...(input.changeset === undefined ? [] : [{ changeset: input.changeset }]),
-    input.against,
-  ]
-  const source = await sourceIn(
-    context,
-    { collection: entry.collection, group, locale: from.locale },
-    views,
-  )
+  const place = {
+    collection: entry.collection,
+    group,
+    locale: from.locale,
+    changeset: input.changeset,
+  }
+  const staged =
+    input.changeset === undefined
+      ? null
+      : await memberIn(context, place, [{ changeset: input.changeset }], true)
+  const source = staged ?? (await memberIn(context, place, [input.against]))
   if (source === null) {
     if (input.against === 'head') return { outcome: 'no_source', translation }
-    const unpublished = await sourceIn(
-      context,
-      { collection: entry.collection, group, locale: from.locale },
-      ['head'],
-    )
-    if (unpublished === null) return { outcome: 'no_source', translation }
-    if (unpublished.entry.status === 'scheduled') {
-      return compared(context, translation, from, unpublished)
+    for (const waiting of await context.store.waitingTranslations(
+      context.site.key,
+      entry.collection,
+      group,
+    )) {
+      if (waiting.entry.locale !== from.locale) continue
+      if (!(await takenOver(context, input.changeset, waiting.entry.id))) {
+        return compared(context, translation, from, waiting)
+      }
     }
+    const unpublished = await memberIn(context, place, ['head'])
+    if (unpublished === null) return { outcome: 'no_source', translation }
     return {
       outcome: 'ok',
       translation,

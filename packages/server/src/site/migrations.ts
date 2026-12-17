@@ -248,6 +248,18 @@ export const SITE_BASELINE: readonly string[] = [
   "CREATE TRIGGER `changeset_evidence_immutable`\nBEFORE UPDATE ON `changeset_evidence`\nWHEN NOT (NEW.`id` IS OLD.`id` AND NEW.`site_id` IS OLD.`site_id` AND NEW.`changeset_id` IS OLD.`changeset_id` AND NEW.`generation` IS OLD.`generation` AND NEW.`hash` IS OLD.`hash` AND NEW.`activation_seq` IS OLD.`activation_seq` AND NEW.`definition_version` IS OLD.`definition_version` AND NEW.`digest` IS OLD.`digest` AND NEW.`build` IS OLD.`build` AND NEW.`check` IS OLD.`check` AND NEW.`verdict` IS OLD.`verdict` AND NEW.`findings` IS OLD.`findings` AND NEW.`coverage` IS OLD.`coverage` AND NEW.`complete` IS OLD.`complete` AND NEW.`tool` IS OLD.`tool` AND NEW.`tool_version` IS OLD.`tool_version` AND NEW.`operation_id` IS OLD.`operation_id` AND NEW.`producer_kind` IS OLD.`producer_kind` AND NEW.`producer_grant_id` IS OLD.`producer_grant_id` AND NEW.`producer_agent` IS OLD.`producer_agent` AND NEW.`created_at` IS OLD.`created_at` AND (NEW.`claims` IS OLD.`claims` OR (EXISTS (SELECT 1 FROM `anonymizations` WHERE `site_id` = OLD.`site_id` AND `user_id` = OLD.`producer_user_id`) AND NEW.`claims` IS NULL)) AND ((NEW.`producer_user_id` IS OLD.`producer_user_id` AND NEW.`producer_token_id` IS OLD.`producer_token_id`) OR (EXISTS (SELECT 1 FROM `anonymizations` WHERE `site_id` = OLD.`site_id` AND `user_id` = OLD.`producer_user_id`) AND NEW.`producer_user_id` = 'usr_00000000000000000000000000' AND NEW.`producer_token_id` IS NULL)) AND ((NEW.`producer_on_behalf_of` IS OLD.`producer_on_behalf_of`) OR (EXISTS (SELECT 1 FROM `anonymizations` WHERE `site_id` = OLD.`site_id` AND `user_id` = OLD.`producer_on_behalf_of`) AND NEW.`producer_on_behalf_of` = 'usr_00000000000000000000000000')))\nBEGIN\n\tSELECT RAISE(ABORT, 'append-only: evidence is never changed');\nEND",
 ]
 
+const ARCHIVED_UPDATE_REFUSED =
+  "CREATE TRIGGER `entries_archived_update`\nBEFORE UPDATE ON `entries`\nWHEN json_extract((SELECT `definition` FROM `sites` WHERE `id` = NEW.`site_id`), '$.contentVersions.\"' || CASE WHEN instr(NEW.`collection`, '@') > 0 THEN substr(NEW.`collection`, 1, instr(NEW.`collection`, '@') - 1) ELSE NEW.`collection` END || '\".versions.\"' || NEW.`collection` || '\".maintenance') = 'archived'\nBEGIN\n\tSELECT RAISE(ABORT, 'hollware: archived');\nEND"
+
+const GROUP_OF = (revision: 'head_rev' | 'published_rev') =>
+  `(SELECT \`translation_group\` FROM \`revisions\` AS \`r\` WHERE \`r\`.\`id\` = \`entries\`.\`${revision}\` AND \`r\`.\`site_id\` = \`entries\`.\`site_id\`)`
+
+const GROUPS_OF_REVISIONS = [
+  `UPDATE \`entries\` SET \`published_translation_group\` = ${GROUP_OF('published_rev')} WHERE \`status\` = 'published' AND \`published_translation_group\` IS NOT ${GROUP_OF('published_rev')}`,
+  `UPDATE \`entries\` SET \`translation_group\` = NULL WHERE \`changeset_id\` IS NULL AND \`translation_group\` IS NOT ${GROUP_OF('head_rev')}`,
+  `UPDATE OR IGNORE \`entries\` SET \`translation_group\` = ${GROUP_OF('head_rev')} WHERE \`changeset_id\` IS NULL AND \`translation_group\` IS NULL AND ${GROUP_OF('head_rev')} IS NOT NULL`,
+]
+
 export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
   [
     'ALTER TABLE `changeset_versions` ADD `ceiling` integer DEFAULT 0 NOT NULL',
@@ -256,5 +268,11 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     "UPDATE `changeset_versions` SET `ceiling` = (SELECT coalesce(sum(`generation`), 0) FROM `changesets`) + max(coalesce(cast(json_extract((SELECT s.`definition` -> (SELECT '$' || group_concat('.\"' || j.`value` || '\"', '') FROM json_each(`changeset_versions`.`path`) AS j) FROM `sites` AS s WHERE s.`id` = `changeset_versions`.`site_id`), '$.revision') AS integer), 0), (SELECT coalesce(max(max(coalesce(cast(json_extract(`c`.`before`, '$.revision') AS integer), 0), coalesce(cast(json_extract(`c`.`after`, '$.revision') AS integer), 0))), 0) FROM `definition_changes` AS `c` WHERE `c`.`site_id` = `changeset_versions`.`site_id` AND `c`.`path` = `changeset_versions`.`path`))",
     'CREATE TRIGGER `changeset_versions_generation_update`\nAFTER UPDATE ON `changeset_versions`\nBEGIN\n\tUPDATE `changesets` SET `generation` = `generation` + 1 WHERE `id` = NEW.`changeset_id` AND `site_id` = NEW.`site_id`;\nEND',
     "CREATE TRIGGER `changeset_contributors_definition_update`\nAFTER UPDATE ON `changeset_versions`\nBEGIN\n\tINSERT INTO `changeset_contributors` (`id`, `site_id`, `changeset_id`, `operation_id`, `operation`, `actor_kind`, `actor_user_id`, `actor_token_id`, `grant_id`, `on_behalf_of`, `agent`, `created_at`, `updated_at`)\n\tSELECT 'ctb_' || upper(hex(randomblob(13))), `s`.`id`, NEW.`changeset_id`, `o`.`id`, `o`.`name`, `o`.`actor_kind`, `o`.`actor_user_id`, `o`.`actor_token_id`, `o`.`grant_id`, `o`.`on_behalf_of`, CASE WHEN `o`.`agent_id` IS `o`.`actor_token_id` THEN NULL ELSE `o`.`agent_id` END, coalesce(`o`.`created_at`, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), coalesce(`o`.`created_at`, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))\n\tFROM `sites` AS `s` LEFT JOIN `operations` AS `o` ON `o`.`id` = `s`.`operation_id` AND `o`.`site_id` = `s`.`id`\n\tWHERE `s`.`id` = NEW.`site_id` AND NOT EXISTS (SELECT 1 FROM `changeset_contributors` AS `c` WHERE `c`.`site_id` = `s`.`id` AND `c`.`changeset_id` = NEW.`changeset_id` AND `c`.`operation_id` IS `o`.`id`);\nEND",
+  ],
+  [
+    'DROP TRIGGER `entries_archived_update`',
+    ...GROUPS_OF_REVISIONS,
+    ARCHIVED_UPDATE_REFUSED,
+    'CREATE INDEX `schedules_group` ON `schedules` (`site_id`,`group_id`)',
   ],
 ]

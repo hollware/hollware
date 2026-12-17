@@ -284,6 +284,36 @@ describe.each(['home', 'stranger'] as const)(
       ).toEqual([])
     })
 
+    it('names who holds a group of its own site, as the site has it and as a ChangeSet does', async () => {
+      const { caller, other, mine, store } = await seedPair(callerIs)
+      const { id: changeset } = await store.createChangeset(caller.site, {
+        title: 'A',
+        actor: actorOf(caller),
+      })
+      const onlyThere = await store.createEntry(other.site, {
+        collection: 'blog',
+        locale: 'en',
+        slug: 'only-in-the-other-site',
+        translationGroup: 'only-there',
+        revision: newRevision(actorOf(other)),
+      })
+      const holderOf = (translationGroup: string, where: string | null) =>
+        store.holderOfGroup(caller.site, where, {
+          collection: 'blog',
+          locale: 'en',
+          translationGroup,
+          except: null,
+        })
+
+      expect(onlyThere.outcome).toBe('saved')
+      for (const where of [null, changeset]) {
+        expect([
+          await holderOf('edge-caching', where),
+          await holderOf('only-there', where),
+        ]).toEqual([mine.english.id, null])
+      }
+    })
+
     it('looks up entries and translations in its own site, and finds nothing for a key only the other has', async () => {
       const { caller, other, mine, store } = await seedPair(callerIs)
       const onlyThere = { collection: 'blog', locale: 'en', slug: 'only-in-the-other-site' }
@@ -485,7 +515,7 @@ describe.each(['home', 'stranger'] as const)(
       const { caller, other, mine, theirs, store } = await seedPair(callerIs)
       const before = await snapshot(other.site)
       const unpublish = (entryId: string) =>
-        store.unpublish(caller.site, { entryId, actor: actorOf(caller) })
+        store.unpublish(caller.site, { entryId, expectedVersion: 1, actor: actorOf(caller) })
 
       const answers = [
         await unpublish(theirs.english.id),

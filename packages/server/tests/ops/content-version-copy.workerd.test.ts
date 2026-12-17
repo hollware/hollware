@@ -12,6 +12,7 @@ import {
   type Scope,
   search,
   siteDefinitionData,
+  updateDraft,
 } from '@hollware/core'
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
@@ -267,6 +268,187 @@ it('copies what a version publishes, published, with its pageKey, sections, pare
           AND c.operation_id IS NOT NULL`,
     ),
   ).toEqual([{ journal: 4 }])
+})
+
+it('copies each page in the group it publishes, whatever its draft says', async () => {
+  const world = await setUp()
+  const one = await published(world, 'one', page('One', 'a'))
+  await published(world, 'two', page('Two', 'b'))
+  const regroup = async (id: string, group: string) =>
+    handlers.update_draft(
+      updateDraft.input.parse({ id, version: 2, markdown: page('Again', group) }),
+      world.context(),
+    )
+  await regroup(one.id, 'h')
+  const copied = async () =>
+    (await world.rows(SHAPE, world.key, 'docs@2')).map((row) => [
+      row['slug'],
+      row['grp'],
+      row['publishedGroup'],
+    ])
+
+  await copy(world, 'published')
+  await untilDone(world)
+  const apart = await copied()
+  expect(apart).toEqual([
+    ['one', 'a', 'a'],
+    ['two', 'b', 'b'],
+  ])
+  await copy(world, 'drafts', '3.x')
+  await untilDone(world)
+  const drafts = (await world.rows(SHAPE, world.key, 'docs@3')).map((row) => row['grp'])
+
+  expect(drafts).toEqual(['h', 'b'])
+})
+
+it('leaves one page alone in a group that two shared, and the other in none', async () => {
+  const world = await setUp()
+  await published(world, 'one', page('One', 'g'))
+  const two = await published(world, 'two', page('Two', 'other'))
+  await world.rows("UPDATE revisions SET translation_group = 'g' WHERE entry_id = ?1", two.id)
+  await world.rows(
+    "UPDATE entries SET published_translation_group = 'g', translation_group = NULL WHERE site_id = ?1",
+    world.key,
+  )
+
+  await copy(world, 'published')
+  await untilDone(world)
+
+  const rows = await world.rows(SHAPE, world.key, 'docs@2')
+  expect(new Set(rows.map((row) => [row['grp'], row['publishedGroup']].join()))).toEqual(
+    new Set(['g,g', ',']),
+  )
+})
+
+it.each([
+  { mode: 'published', first: ['g', 'h'], last: ['j', 'g'] },
+  { mode: 'drafts', first: ['a', 'g'], last: ['b', 'j'] },
+] as const)(
+  'ends a copy of $mode though two pages of different batches trade a group while it runs',
+  async ({ mode, first, last }) => {
+    const world = await setUp()
+    const save = async (id: string, version: number, group: string) => {
+      const answer = await handlers.update_draft(
+        updateDraft.input.parse({ id, version, markdown: page('Again', group) }),
+        world.context(),
+      )
+      if (answer.outcome !== 'saved') throw new Error(JSON.stringify(answer))
+    }
+    const pages: { id: string }[] = []
+    for (let at = 0; at <= 50; at += 1) {
+      const group = at === 0 ? first[0] : at === 50 ? last[0] : undefined
+      pages.push(await published(world, `p${100 + at}`, page(`P${at}`, group)))
+    }
+    const [one, end] = [pages[0]?.id ?? '', pages[50]?.id ?? '']
+    await save(one, 2, first[1])
+    await save(end, 2, last[1])
+    const copied = async () => (await world.rows(SHAPE, world.key, 'docs@2')).length
+
+    await copy(world, mode)
+    while ((await copied()) === 0) await world.step()
+    const halfway = await copied()
+    if (mode === 'drafts') {
+      await save(one, 3, 'away')
+      await save(end, 3, 'g')
+    } else {
+      const answer = await handlers.publish(
+        publish.input.parse({ id: one, version: 3, group: [{ id: end, version: 3 }] }),
+        world.context(),
+      )
+      if (answer.outcome !== 'published') throw new Error(JSON.stringify(answer))
+    }
+    await untilDone(world)
+
+    const rows = await world.rows(
+      `SELECT e.translation_group AS draft, e.published_translation_group AS live, r.translation_group AS saved
+        FROM entries e JOIN revisions r ON r.id = e.head_rev
+        WHERE e.site_id = ?1 AND e.collection = 'docs@2' ORDER BY e.slug`,
+      world.key,
+    )
+    const live = mode === 'published' ? 'g' : null
+    expect([halfway, rows.length, rows[0], rows[50]]).toEqual([
+      50,
+      51,
+      { draft: 'g', live, saved: 'g' },
+      { draft: null, live: null, saved: null },
+    ])
+  },
+)
+
+it('puts no page of a later batch in a group that another of its locale already has', async () => {
+  const world = await setUp()
+  for (let at = 0; at < 50; at += 1) {
+    await published(world, `p${100 + at}`, page(`P${at}`, `g${at}`))
+  }
+  const last = await published(world, 'p150', page('Last', 'a'))
+  await published(world, 'primera', page('Primera', 'g0'), { locale: 'es' })
+  await world.rows("UPDATE revisions SET translation_group = 'g0' WHERE entry_id = ?1", last.id)
+
+  await copy(world, 'published')
+  await untilDone(world)
+
+  const rows = await world.rows(
+    `SELECT e.translation_group AS draft, e.published_translation_group AS live, r.translation_group AS saved
+      FROM entries e JOIN revisions r ON r.id = e.head_rev
+      WHERE e.site_id = ?1 AND e.collection = 'docs@2' ORDER BY e.locale, e.slug`,
+    world.key,
+  )
+  expect([rows.length, rows[0], rows[50], rows[51]]).toEqual([
+    52,
+    { draft: 'g0', live: 'g0', saved: 'g0' },
+    { draft: null, live: null, saved: null },
+    { draft: 'g0', live: 'g0', saved: 'g0' },
+  ])
+})
+
+it('reads a batch of pages once, however many pages the version has', async () => {
+  const world = await setUp()
+  for (let at = 0; at < 100; at += 1) await published(world, `p${100 + at}`, page(`P${at}`))
+  await copy(world, 'published')
+  let read = 0
+
+  for (let more = true; more;) {
+    more = await runInDurableObject(world.stub, async (_: SiteStore, { storage }) => {
+      const sql = new Proxy(storage.sql, {
+        get: (target, key) =>
+          key === 'exec'
+            ? (query: string, ...params: unknown[]) => {
+                const cursor = target.exec(query, ...params)
+                if (query.includes('INSERT INTO entries')) read += cursor.rowsRead
+                return cursor
+              }
+            : Reflect.get(target, key, target),
+      })
+      const counted = new Proxy(storage, {
+        get: (target, key) => {
+          if (key === 'sql') return sql
+          const value: unknown = Reflect.get(target, key, target)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+      return (await jobStep(counted, env.DB, NOW)) !== null
+    })
+  }
+
+  expect(await world.rows(SHAPE, world.key, 'docs@2')).toHaveLength(100)
+  expect(read).toBeLessThan(2_000)
+})
+
+it('puts a copied draft in the group it names, which its own page had lost', async () => {
+  const world = await setUp()
+  const one = await published(world, 'one', page('One', 'g'))
+  await world.rows('UPDATE entries SET translation_group = NULL WHERE id = ?1', one.id)
+
+  await copy(world, 'drafts')
+  await untilDone(world)
+
+  const [copied] = await world.rows(
+    `SELECT e.translation_group AS draft, r.translation_group AS saved
+      FROM entries e JOIN revisions r ON r.id = e.head_rev
+      WHERE e.site_id = ?1 AND e.collection = 'docs@2'`,
+    world.key,
+  )
+  expect(copied).toEqual({ draft: 'g', saved: 'g' })
 })
 
 it('copies the last version of each entry as a draft, and nothing an open ChangeSet made or the trash holds', async () => {

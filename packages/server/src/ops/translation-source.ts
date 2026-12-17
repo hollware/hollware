@@ -15,6 +15,46 @@ export interface Translating {
   readonly changeset: string | undefined
 }
 
+export async function memberIn(
+  context: OperationContext,
+  place: {
+    readonly collection: string
+    readonly group: string
+    readonly locale: string
+    readonly changeset: string | undefined
+  },
+  views: readonly View[],
+  stagedOnly = false,
+): Promise<EntrySummaryView | null> {
+  const site = context.site.key
+  const { collection, group, locale, changeset } = place
+  for (const view of views) {
+    const members = (await context.store.listTranslations(site, collection, group, view)).filter(
+      (member) => member.entry.locale === locale,
+    )
+    for (const found of members) {
+      if (changeset === undefined) return found
+      const held = await context.store.findEntryByIdIn(site, changeset, found.entry.id)
+      const staged = held?.revised === true && !held.unpublish
+      const gone = staged && held.entry.translationGroup !== group
+      const taken = held?.unpublish === true && view === 'published'
+      if (stagedOnly && !staged) continue
+      const left = held?.changed === true && found.entry.translationGroup !== group
+      if (!gone && !taken && !left) return found
+    }
+  }
+  return null
+}
+
+export async function takenOver(
+  context: OperationContext,
+  changeset: string | undefined,
+  entry: string,
+): Promise<boolean> {
+  if (changeset === undefined) return false
+  return (await context.store.findEntryByIdIn(context.site.key, changeset, entry))?.changed === true
+}
+
 async function sourceEntry(
   context: OperationContext,
   target: Translating,
@@ -22,13 +62,31 @@ async function sourceEntry(
 ): Promise<EntrySummaryView | null> {
   const group = target.translationGroup
   if (group === null) return null
-  const inView = async (view: View) =>
-    (await context.store.listTranslations(context.site.key, target.collection, group, view)).find(
-      (member) => member.entry.locale === locale,
-    ) ?? null
-  const proposed =
-    target.changeset === undefined ? null : await inView({ changeset: target.changeset })
-  return proposed ?? inView('head')
+  const { collection, changeset } = target
+  const place = { collection, group, locale, changeset }
+  const staged =
+    changeset === undefined ? null : await memberIn(context, place, [{ changeset }], true)
+  return staged ?? memberIn(context, place, ['head', 'published'])
+}
+
+async function isSource(
+  context: OperationContext,
+  { collection, translationGroup: group, changeset }: Translating,
+  source: EntrySummaryView,
+  entry: string,
+): Promise<boolean> {
+  if (entry === source.entry.id) return true
+  if (group === null) return false
+  const place = { collection, group, locale: source.entry.locale, changeset }
+  const others = await Promise.all(
+    (['head', 'published'] as const).map((view) => memberIn(context, place, [view])),
+  )
+  if (others.some((other) => other?.entry.id === entry)) return true
+  const waiting = await context.store.waitingTranslations(context.site.key, collection, group)
+  const waits = waiting.some(
+    ({ entry: member }) => member.id === entry && member.locale === source.entry.locale,
+  )
+  return waits && !(await takenOver(context, changeset, entry))
 }
 
 function refused(message: string, fix: string): HollwareError {
@@ -76,8 +134,11 @@ export async function sourceFor(
     )
   }
   if (asked.revision === undefined) return { locale: asked.locale, revisionId: source.revision.id }
+  if (asked.revision === source.revision.id) {
+    return { locale: asked.locale, revisionId: source.revision.id }
+  }
   const revision = await context.store.findRevision(context.site.key, asked.revision)
-  if (revision === null || revision.entryId !== source.entry.id) {
+  if (revision === null || !(await isSource(context, target, source, revision.entryId))) {
     throw refused(
       `The revision ${asked.revision} is no revision of the entry ${source.entry.id}, in ${asked.locale}.`,
       'Name a revision of that entry, as get_entry or list_revisions give it, or leave revision out for its latest one.',

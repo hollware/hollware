@@ -230,15 +230,19 @@ describe('listEntries and listTranslations', () => {
     expect(prepared).toEqual([sql])
   })
 
-  it.each(['head', 'published'] as const)(
+  it.each([
+    ['head', 2],
+    ['published', 1],
+  ] as const)(
     'send the statement whose plan is read for the translations of a group in the %s view',
-    async (view) => {
+    async (view, statements) => {
       const { sql } = listTranslationsQuery(connect(content), site, 'blog', 'group-5', view).toSQL()
       const { db, prepared } = recordStatements(content)
 
       await sqlStore(db).listTranslations(site, 'blog', 'group-5', view)
 
-      expect(prepared).toEqual([sql])
+      expect(prepared).toHaveLength(statements)
+      expect(prepared.slice(0, 1)).toEqual([sql])
     },
   )
 })

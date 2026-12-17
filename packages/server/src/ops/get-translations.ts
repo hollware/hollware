@@ -14,11 +14,14 @@ export const getTranslations: OperationHandler<'get_translations'> = async (inpu
       'describe_site shows translationGroupField as null for this collection: read its entries with get_entry or list_entries instead.',
     )
   }
-  const group = await context.store.listTranslations(
+  const members = await context.store.listTranslations(
     context.site.key,
     input.collection,
     input.translationGroup,
     context.view,
+  )
+  const group = members.filter(
+    ({ entry }, at) => members.findIndex((member) => member.entry.locale === entry.locale) === at,
   )
   if (group.length === 0) return { outcome: 'not_found' }
   const outdated = await translationOutdated(context, group)

@@ -82,6 +82,8 @@ export const STORE: ContentStore = {
   referrers: unused,
   relatedOf: unused,
   listTranslations: unused,
+  waitingTranslations: unused,
+  holderOfGroup: unused,
   lookup: unused,
   lastPublication: unused,
   publishedAs: unused,

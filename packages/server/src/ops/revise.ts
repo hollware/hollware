@@ -55,7 +55,7 @@ export async function revise(context: OperationContext, input: Revision): Promis
     )
   const kept = async () =>
     input.translatedFrom === undefined ||
-    sameSource(await source(entry.translationGroup), revision.translatedFrom)
+    sameSource(await source(revision.translationGroup), revision.translatedFrom)
   if (input.markdown === revision.markdown && (await kept())) return unchanged
   const { markdown, processed } = await formatFor(context.site, collection, input.markdown)
   if (markdown === revision.markdown && (await kept())) return unchanged
@@ -68,7 +68,7 @@ export async function revise(context: OperationContext, input: Revision): Promis
     { locale: entry.locale, slug: entry.slug, entryId: entry.id, slugPath: entry.slugPath },
     processed.value,
     'write',
-    context.store.lookup(context.site.key, input.changeset ?? null),
+    { changeset: input.changeset ?? null },
   )
   const sectioned = await sectionsFor(context, {
     collection,

@@ -62,11 +62,12 @@ export function descendantsSnapshot(
   rows: readonly {
     readonly id: string
     readonly status: string
+    readonly publishedRevision: string | null
     readonly deletedAt: string | null
   }[],
 ): string {
   return rows
-    .map((row) => `${row.id}:${row.status}:${row.deletedAt ?? ''}`)
+    .map((row) => `${row.id}:${row.status}:${row.publishedRevision ?? ''}:${row.deletedAt ?? ''}`)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     .join(',')
 }

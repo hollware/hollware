@@ -101,3 +101,118 @@ it('counts at version 39 no definition of a ChangeSet below a revision it may ha
   site.exec("UPDATE changeset_versions SET revision = 9 WHERE id = 'csv_new'")
   expect(around()).toEqual([{ writes: 9 }, [{ operation_id: 'opr_a' }, { operation_id: null }]])
 })
+
+interface OldEntry {
+  readonly collection?: string
+  readonly head: string | null
+  readonly live?: string | null
+  readonly reserved: string | null
+  readonly held?: string
+}
+
+function upgradedToTheGroupsOfRevisions(entries: Readonly<Record<string, OldEntry>>) {
+  const site = migratedSite(39)
+  site.exec('PRAGMA foreign_keys = OFF')
+  const at = '2026-12-17T00:00:00.000Z'
+  const archived = { contentVersions: { old: { versions: { old: { maintenance: 'archived' } } } } }
+  site.prepare(`INSERT INTO sites (id, created_at, updated_at) VALUES ('s', ?1, ?1)`).run(at)
+  for (const [id, entry] of Object.entries(entries)) {
+    const live = entry.live === undefined ? entry.head : entry.live
+    for (const [kind, group] of [
+      ['head', entry.head],
+      ['live', live],
+    ] as const) {
+      site
+        .prepare(
+          `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document, comark_version,
+            pipeline_version, word_count, verdict, actor_kind, actor_user_id, translation_group,
+            created_at, updated_at)
+            VALUES (?1, 's', ?2, '', '{}', '{}', '1', '1', 0, '{}', 'user', 'usr_a', ?3, ?4, ?4)`,
+        )
+        .run(`${id}_${kind}`, id, group, at)
+    }
+    const published = entry.live !== null
+    site
+      .prepare(
+        `INSERT INTO entries (id, site_id, collection, locale, slug, slug_path, status, version, head_rev,
+          published_rev, published_at, published_sort_key, translation_group,
+          published_translation_group, created_at, updated_at)
+          VALUES (?1, 's', ?2, ?3, ?1, ?1, ?4, 1, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?10)`,
+      )
+      .run(
+        id,
+        entry.collection ?? 'blog',
+        'en',
+        published ? 'published' : 'draft',
+        `${id}_head`,
+        published ? `${id}_live` : null,
+        published ? at : null,
+        entry.reserved,
+        published ? (entry.held ?? live) : null,
+        at,
+      )
+  }
+  site.prepare('UPDATE sites SET definition = ?1').run(JSON.stringify(archived))
+  const revisions = () =>
+    site.prepare('SELECT id, translation_group FROM revisions ORDER BY id').all()
+  const before = revisions()
+  const writes = () =>
+    Number(site.prepare('SELECT content_version FROM sites').get()?.['content_version'])
+  const since = writes()
+
+  for (const statement of SITE_MIGRATIONS[1] ?? []) site.exec(statement)
+
+  expect(revisions()).toEqual(before)
+  return {
+    site,
+    written: writes() - since,
+    groups: site
+      .prepare(
+        'SELECT id, translation_group AS head, published_translation_group AS live FROM entries ORDER BY id',
+      )
+      .all()
+      .map((row) => Object.values(row)),
+    seq: site.prepare('SELECT activation_seq FROM sites').get()?.['activation_seq'],
+  }
+}
+
+it('writes no entry that is in its groups, at version 40 of a site', () => {
+  const { written } = upgradedToTheGroupsOfRevisions({
+    a: { head: 'g', reserved: 'g' },
+    b: { head: null, reserved: null },
+    c: { head: 'k', live: null, reserved: 'k' },
+    d: { head: 'm', live: 'n', reserved: 'm' },
+  })
+
+  expect(written).toBe(0)
+})
+
+it('puts each entry in the group of its last revision and of the one it publishes, at version 40 of a site', () => {
+  const { site, groups, seq } = upgradedToTheGroupsOfRevisions({
+    a: { head: 'g', reserved: 'h' },
+    b: { head: 'h', reserved: 'g' },
+    c: { head: 'k', reserved: 'k', held: 'w' },
+    d: { head: 'm', live: null, reserved: 'm' },
+    e: { head: 'm', live: null, reserved: 'other' },
+    f: { head: 'n', live: 'g', reserved: 'n' },
+    o: { collection: 'old', head: 'g', reserved: 'h' },
+    x: { head: null, reserved: null },
+    y: { head: null, reserved: null },
+  })
+
+  expect(groups).toEqual([
+    ['a', 'g', 'g'],
+    ['b', 'h', 'h'],
+    ['c', 'k', 'k'],
+    ['d', 'm', null],
+    ['e', null, null],
+    ['f', 'n', 'g'],
+    ['o', 'g', 'g'],
+    ['x', null, null],
+    ['y', null, null],
+  ])
+  expect(seq).toBe(0)
+  expect(() => site.exec("UPDATE entries SET position = 1 WHERE id = 'o'")).toThrow(
+    'hollware: archived',
+  )
+})

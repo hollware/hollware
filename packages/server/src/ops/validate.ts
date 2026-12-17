@@ -2,7 +2,7 @@ import { HollwareError, uniqueSlugViolation, uniqueTranslationViolation } from '
 import { refusalVerdict, verdictView } from './answers.ts'
 import { requireCollection, requireLocale } from './collections.ts'
 import { requireOpen } from './changeset-open.ts'
-import { judge, processFor, translationGroupOf } from './draft.ts'
+import { formatFor, judge, processFor, translationGroupOf } from './draft.ts'
 import type { OperationHandler } from './types.ts'
 
 export const validate: OperationHandler<'validate'> = async (input, context) => {
@@ -44,22 +44,26 @@ export const validate: OperationHandler<'validate'> = async (input, context) => 
     }
   }
   const entryId = changed?.entry.id ?? null
-  const group = translationGroupOf(collection, processed.value.frontmatter)
-  const field = collection.translationGroupField
-  if (group !== null && field !== null) {
-    const translations = await context.store.listTranslations(
-      context.site.key,
-      ref.collection,
-      group,
-      'head',
-    )
-    const taken = translations.find(
-      (other) => other.entry.locale === ref.locale && other.entry.id !== entryId,
-    )
-    if (taken !== undefined) {
+  const saved = changed?.revision
+  const named = translationGroupOf(collection, processed.value.frontmatter)
+  const group =
+    saved !== undefined &&
+    saved.translationGroup !== named &&
+    saved.markdown === (await formatFor(context.site, collection, input.markdown)).markdown
+      ? saved.translationGroup
+      : named
+  if (group !== null) {
+    const taken = await context.store.holderOfGroup(context.site.key, changeset, {
+      collection: ref.collection,
+      locale: ref.locale,
+      translationGroup: group,
+      except: entryId,
+    })
+    if (taken !== null) {
+      const field = collection.translationGroupField ?? 'translationGroup'
       return {
         outcome: 'ok',
-        verdict: refusalVerdict('publish', [uniqueTranslationViolation(taken.entry.id, field)]),
+        verdict: refusalVerdict('publish', [uniqueTranslationViolation(taken, field)]),
       }
     }
   }
@@ -74,7 +78,7 @@ export const validate: OperationHandler<'validate'> = async (input, context) => 
     },
     processed.value,
     'publish',
-    context.store.lookup(context.site.key, changeset),
+    { changeset, saved: { group, staged: false } },
   )
   return { outcome: 'ok', verdict: verdictView(verdict) }
 }

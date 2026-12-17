@@ -22,6 +22,7 @@ const VIEW: EntryView = {
     position: null,
     slugPath: 'a-post',
     translationGroup: 'guide',
+    publishedGroup: null,
     status: 'draft',
     version: 1,
     headRevision: REVISION,
@@ -44,6 +45,7 @@ const VIEW: EntryView = {
     verdict: { ok: true, phase: 'write', errors: [], warnings: [], contractsHash: 'stored' },
     tags: [],
     actor: { kind: 'token', userId: tenant.userId, tokenId: tenant.tokenId, meta: null },
+    translationGroup: null,
     translatedFrom: null,
     createdAt: '2026-10-13T09:00:00.000Z',
   },
@@ -136,12 +138,6 @@ describe('an answer that the call it comes from never gets', () => {
     [
       'unpublish',
       'unpublish',
-      CONFLICT,
-      (store: ContentStore) => callerOver(store).unpublish({ id: NO_ENTRY }),
-    ],
-    [
-      'unpublish',
-      'unpublish',
       TAKEN,
       (store: ContentStore) => callerOver(store).unpublish({ id: NO_ENTRY }),
     ],
@@ -165,6 +161,22 @@ describe('an answer that the call it comes from never gets', () => {
       })
     },
   )
+
+  it('is a conflict to try again for an entry that changes each time it is being unpublished', async () => {
+    const asked: number[] = []
+    const store = scripted({
+      unpublish: async (_site, { expectedVersion }) => {
+        asked.push(expectedVersion)
+        return CONFLICT
+      },
+    })
+
+    await expect(callerOver(store).unpublish({ id: NO_ENTRY })).rejects.toMatchObject({
+      code: 'conflict',
+      fix: 'Try again in a moment.',
+    })
+    expect(asked).toEqual([1, 1, 1])
+  })
 
   it('is an error, not a violation, when the store says a translation group is taken in a collection that has none', async () => {
     const store = scripted({

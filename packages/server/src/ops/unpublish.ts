@@ -1,3 +1,4 @@
+import { HollwareError } from '@hollware/core'
 import { eventFor } from './event.ts'
 import { actorOf } from './actor.ts'
 import { collectionOfEntry } from './collections.ts'
@@ -8,7 +9,7 @@ import { menusLinking } from './menu-read.ts'
 import { notOpen } from './changeset-open.ts'
 import { brokenReferrers, type Retiring } from './referrers.ts'
 import { unexpectedAnswer } from './errors.ts'
-import { childrenView, treeOf } from './tree.ts'
+import { childrenView, TREE_ATTEMPTS, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 function referrersOf(context: OperationContext, entry: Omit<Retiring, 'unpublished'>) {
@@ -26,8 +27,16 @@ export async function blockingReferrers(
   return (await referrersOf(context, entry)).filter(({ verdict }) => !verdict.ok)
 }
 
-export const unpublish: OperationHandler<'unpublish'> = async (input, context) => {
-  if (input.changeset !== undefined) return unpublishIn(input.id, input.changeset, context)
+export const unpublish: OperationHandler<'unpublish'> = async (input, context) =>
+  input.changeset === undefined
+    ? unpublishAttempt(input, context, TREE_ATTEMPTS)
+    : unpublishIn(input.id, input.changeset, context)
+
+async function unpublishAttempt(
+  input: Parameters<OperationHandler<'unpublish'>>[0],
+  context: OperationContext,
+  attempts: number,
+): ReturnType<OperationHandler<'unpublish'>> {
   const actor = actorOf(context)
   const found = await context.store.findEntryById(context.site.key, input.id, 'head')
   if (found === null) return { outcome: 'not_found' }
@@ -52,18 +61,13 @@ export const unpublish: OperationHandler<'unpublish'> = async (input, context) =
     kind: 'entry.unpublished',
     site: context.site,
     collection: collectionOfEntry(context.site, entry),
-    entry: {
-      id: entry.id,
-      collection: entry.collection,
-      locale: entry.locale,
-      slug: entry.slug,
-      translationGroup: entry.translationGroup,
-    },
+    entry,
     slugPath: entry.slugPath,
     at: context.clock.now().toISOString(),
   })
   const written = await context.store.unpublish(context.site.key, {
     entryId: input.id,
+    expectedVersion: entry.version,
     actor,
     event,
     tree: treeOf(context.site, entry.collection, entry.locale),
@@ -81,6 +85,12 @@ export const unpublish: OperationHandler<'unpublish'> = async (input, context) =
     case 'not_found':
       return { outcome: 'not_found' }
     case 'conflict':
+      if (attempts > 1) return unpublishAttempt(input, context, attempts - 1)
+      throw new HollwareError(
+        'conflict',
+        `The entry ${entry.id} kept changing while it was being unpublished, so it was left as it is.`,
+        'Try again in a moment.',
+      )
     case 'taken':
     case 'too_large':
       throw unexpectedAnswer(context, 'unpublish', written)
