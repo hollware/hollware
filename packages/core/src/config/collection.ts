@@ -30,7 +30,6 @@ import type {
   ResolvedFamily,
 } from './types.ts'
 import { CONTENT_VERSION } from './versions.ts'
-import { canonicalRoute } from '../markdown/routes.ts'
 import {
   isRecord,
   itemPath,
@@ -189,7 +188,7 @@ function isRoutePattern(
 }
 
 function claimRoute(route: string, path: string, site: SiteContext, problems: Problems): void {
-  const pattern = canonicalRoute(route)
+  const pattern = route.endsWith('/') ? route.slice(0, -1) : route
   const owner = site.routes.get(pattern)
   if (owner === undefined) {
     site.routes.set(pattern, path)

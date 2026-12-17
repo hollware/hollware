@@ -1,11 +1,4 @@
-import {
-  boundFields,
-  compileSites,
-  layoutOf,
-  layoutProblems,
-  newId,
-  storedRecipe,
-} from '@hollware/core'
+import { boundFields, layoutOf, layoutProblems, newId, storedRecipe } from '@hollware/core'
 
 import { SCOPES, scopeMatch } from '../db/layout-scopes.ts'
 
@@ -14,15 +7,16 @@ import { claimsOf } from '../db/operations.ts'
 import { siteEventFor } from '../ops/event.ts'
 import type { CopyJob, StructureActor } from '../ports.ts'
 import { JOB_ATTEMPTS, JOB_BACKOFF_MS } from '../site/jobs.ts'
-import { withoutStaleIndexNow } from '../structure/compiling.ts'
+import { lostPage } from '../ops/route-owner.ts'
+import { compiledOf, UNDER, underOf } from '../site/reach.ts'
 import { mirror } from '../structure/store.ts'
 
 export const COPY_BATCH = 50
 
 const READY = 'ready'
-const ENDS = new Set([READY, 'cancelled', 'failed', 'unbound', 'invalid'])
+const ENDS = new Set([READY, 'cancelled', 'failed', 'unbound', 'unreachable', 'invalid'])
 
-type End = 'cancelled' | 'failed' | 'unbound' | 'invalid'
+type End = 'cancelled' | 'failed' | 'unbound' | 'unreachable' | 'invalid'
 
 interface Job {
   readonly id: string
@@ -387,15 +381,6 @@ function settled(sql: SqlStorage, job: Job, at: string, state: string): void {
 
 type Layouts = 'held' | 'unbound' | 'invalid'
 
-function compiledOf(site: string, definition: string) {
-  try {
-    const raw = withoutStaleIndexNow(site, JSON.parse(definition), () => undefined)
-    return compileSites({ [site]: raw }).sites.get(site) ?? null
-  } catch {
-    return null
-  }
-}
-
 function laidOut(sql: SqlStorage, job: Job): Layouts {
   const [held] = sql
     .exec<{ definition: string; readied: string }>(
@@ -443,10 +428,34 @@ function laidOut(sql: SqlStorage, job: Job): Layouts {
   return found === undefined ? 'held' : 'unbound'
 }
 
+function hidesPages(sql: SqlStorage, job: Job): boolean {
+  const [held] = sql
+    .exec<{ readied: string | null }>(
+      'SELECT json_set(definition, ?2, ?3) AS readied FROM sites WHERE id = ?1',
+      job.site,
+      stateAt(job.target),
+      READY,
+    )
+    .toArray()
+  const site = compiledOf(job.site, held?.readied ?? null)
+  if (site === null) return false
+  return site.locales.some((locale) => {
+    const reach = { collection: job.target, locale, prefix: '' }
+    return sql
+      .exec<{ path: string }>(UNDER, ...underOf(job.site, reach))
+      .toArray()
+      .some(({ path }) => lostPage(null, site, { ...reach, slugPath: path }) !== null)
+  })
+}
+
 function ready(sql: SqlStorage, job: Job, at: string): void {
   const layouts = laidOut(sql, job)
   if (layouts !== 'held') {
     abandon(sql, job, at, layouts)
+    return
+  }
+  if (hidesPages(sql, job)) {
+    abandon(sql, job, at, 'unreachable')
     return
   }
   settled(sql, job, at, READY)
@@ -489,6 +498,13 @@ const ENDED = {
     receipt: `state = 'failed', outcome = 'conflict', result = json_object('code', 'conflict',
       'message', 'The copy would publish an entry whose layout names a recipe the new version cannot lay out: the version it was preparing is deleted.',
       'fix', 'Name a recipe the new version lays out in each published entry of the version you copy, or pass mode drafts, and create the version again with another key.')`,
+  },
+  unreachable: {
+    state: 'failed',
+    failure: 'The copy would publish a page where another route of the site answers.',
+    receipt: `state = 'failed', outcome = 'conflict', result = json_object('code', 'conflict',
+      'message', 'The copy would publish a page where another route of the site answers: the version it was preparing is deleted.',
+      'fix', 'Free that path, or create the version again with another key.')`,
   },
   invalid: {
     state: 'failed',

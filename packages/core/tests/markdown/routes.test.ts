@@ -238,6 +238,8 @@ describe('the pages of a route whose paths another takes', () => {
     ['/docs/:slug/', '/docs/a/b/:slug/', { mine: 3 }, 'a/b'],
     ['/docs/:slug/', '/docs/secret/', {}, 'secret'],
     ['/docs/:slug/edit/', '/docs/secret/edit/', {}, 'secret'],
+    ['/docs/:slug/edit/show/', '/docs/intro/edit/:slug/', {}, 'intro'],
+    ['/docs/:slug/tips/', '/docs/a/b/tips/', { mine: 3 }, 'a/b'],
     ['/items/p:slug/', '/items/:slug/', {}, ''],
     ['/items/p:slug/', '/items/pone/', {}, ''],
     ['/:slug/', '/:slug/intro/', { mine: 2 }, ''],

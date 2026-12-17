@@ -71,6 +71,32 @@ async function failingItem(
   return null
 }
 
+async function keepsPages(
+  before: OperationContext,
+  after: OperationContext,
+  { definition, items }: NonNullable<Awaited<ReturnType<typeof generationOf>>>,
+): Promise<void> {
+  const { structure } = before
+  if (definition.changes.length === 0 || structure === undefined) return
+  const { pageOf, takeovers } = await import('./route-owner.ts')
+  const leaving = new Set(
+    items.flatMap(({ entry, movedFrom, unpublish }) =>
+      unpublish || movedFrom !== null
+        ? [pageOf({ ...entry, slugPath: movedFrom?.slugPath ?? entry.slugPath })]
+        : [],
+    ),
+  )
+  const [problem] = await takeovers(structure.store, before.site, after.site, (page) =>
+    leaving.has(page),
+  )
+  if (problem === undefined) return
+  throw new HollwareError(
+    'invalid_input',
+    `The ChangeSet changes the structure so that ${problem.path} ${problem.message}.`,
+    problem.fix,
+  )
+}
+
 export async function requestChangesetReview(given: OperationContext, id: string) {
   const generation = await generationOf(given, id)
   if (generation === null) return { outcome: 'not_found' as const }
@@ -98,6 +124,7 @@ export async function requestChangesetReview(given: OperationContext, id: string
   if (layout.blocked !== null) return { outcome: 'blocked' as const, ...layout.blocked }
   const blocks = await brokenBlocksOf(context, id, generation.definition)
   if (blocks !== null) return { outcome: 'blocked' as const, ...blocks }
+  await keepsPages(given, context, generation)
   const asked = await context.store.requestChangesetReview(context.site.key, {
     changeset: id,
     generation: generation.changeset.generation,
@@ -162,6 +189,7 @@ export async function approveChangesetReview(
   if (layout.blocked !== null) {
     return { outcome: 'blocked' as const, changesetReview: review, ...layout.blocked }
   }
+  await keepsPages(context, judged, generation)
   const decided = await context.store.decideChangesetReview(context.site.key, {
     id: review.id,
     status: 'approved',

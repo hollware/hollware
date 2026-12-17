@@ -22,12 +22,6 @@ export function pathnameOf(path: string): string {
   return end === -1 ? path : path.slice(0, end)
 }
 
-export function canonicalRoute(route: string): string {
-  return JSON.stringify(
-    segmentsOf(pathnameOf(route)).map((segment) => segment.split(SLUG).map(safeDecode)),
-  )
-}
-
 function segmentsOf(path: string): string[] {
   const segments = path.slice(1).split('/')
   if (segments[segments.length - 1] === '') segments.pop()
@@ -174,10 +168,9 @@ export function slugsTaken(route: CompiledRoute, other: CompiledRoute): string |
   }
   if (!takesWholeSegment(route)) return ''
   if (!fixed && other.slugAt < route.slugAt) return null
-  const end = fixed
-    ? other.segments.length - (route.segments.length - 1 - route.slugAt)
-    : other.slugAt
-  const slugs = other.segments.slice(route.slugAt, end)
+  const own = Math.max(other.segments.length - route.segments.length + 1, 1)
+  const end = route.slugAt + own
+  const slugs = other.segments.slice(route.slugAt, fixed ? end : Math.min(end, other.slugAt))
   return slugs.every((slug) => WELL_FORMED.test(slug)) ? slugs.join('/') : null
 }
 

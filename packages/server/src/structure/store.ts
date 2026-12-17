@@ -1,4 +1,4 @@
-import { isGuardFailure } from '../db/errors.ts'
+import { isGuardFailure, unreachableRefusal } from '../db/errors.ts'
 import { FORMER_PERSON, newId } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import type { StructureActor, StructureStore } from '../ports.ts'
@@ -138,17 +138,7 @@ export function createStructureStore(
       }
     },
 
-    async write({
-      site,
-      expected,
-      definition,
-      actor,
-      event,
-      depths = [],
-      layouts = [],
-      routes = [],
-      job,
-    }) {
+    async write({ site, expected, definition, actor, event, depths = [], layouts = [], job }) {
       const content = contentOf(site)
       const at = now().toISOString()
       const change = newId('sit')
@@ -162,9 +152,6 @@ export function createStructureStore(
         ...(layouts.length === 0
           ? []
           : (await import('./layout-guards.ts')).layoutGuards(content, site, layouts)),
-        ...(routes.length === 0
-          ? []
-          : (await import('./route-guards.ts')).routeGuards(content, site, routes)),
       ]
       let written
       try {
@@ -198,6 +185,7 @@ export function createStructureStore(
         ])
       } catch (error) {
         if (deeper.length > 0 && isGuardFailure(error)) return 'guarded'
+        if (unreachableRefusal(error) !== null) return 'guarded'
         throw error
       }
       const moved = written[deeper.length]
@@ -332,7 +320,12 @@ export function createStructureStore(
     },
 
     async publishedUnder(site, reach) {
-      return (await import('./route-guards.ts')).publishedUnder(contentOf(site), site, reach)
+      const { UNDER, underOf } = await import('../site/reach.ts')
+      const { results } = await contentOf(site)
+        .prepare(UNDER)
+        .bind(...underOf(site, reach))
+        .all<{ path: string }>()
+      return results.map((row) => row.path)
     },
 
     async frontmatters(site, collection, limit) {

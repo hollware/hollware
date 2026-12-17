@@ -8,18 +8,23 @@ import {
 } from '@hollware/core'
 import type { CopyJob, Structure, StructureActor } from '../ports.ts'
 import { actorOf } from './actor.ts'
-import { assessCandidate, compileCandidate, governedKept, unmendedProblems } from './candidate.ts'
+import {
+  assessCandidate,
+  compileCandidate,
+  governedKept,
+  type Problem,
+  unmendedProblems,
+} from './candidate.ts'
 import { internalError } from './errors.ts'
 import { preparingHeld } from './preparing.ts'
 import { siteEventFor } from './event.ts'
-import type { Takeovers } from './route-owner.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 export const IMPACT_SAMPLE = 500
 
 const EXAMPLES = 3
 
-function structureOf(context: OperationContext): Structure {
+export function structureOf(context: OperationContext): Structure {
   if (context.structure === undefined) {
     throw internalError(
       context,
@@ -187,11 +192,11 @@ async function routesTaken(
   context: OperationContext,
   current: SiteDefinitionData,
   next: SiteDefinitionData,
-): Promise<Takeovers> {
+): Promise<readonly Problem[]> {
   const key = context.site.key
   const before = assessCandidate(key, current).site
   const after = assessCandidate(key, next).site
-  if (before === null || after === null) return { problems: [], scopes: [] }
+  if (before === null || after === null) return []
   const { takeovers } = await import('./route-owner.ts')
   return takeovers(structureOf(context).store, before, after)
 }
@@ -267,8 +272,8 @@ export async function change(
     return { outcome: 'invalid' as const, problems: selections.problems }
   }
   const routes = await routesTaken(context, current.definition, next)
-  if (routes.problems.length > 0) {
-    return { outcome: 'invalid' as const, problems: [...routes.problems] }
+  if (routes.length > 0) {
+    return { outcome: 'invalid' as const, problems: [...routes] }
   }
   const impact = await impactOf(context, structure.store, current.definition, next)
   const touches =
@@ -293,14 +298,13 @@ export async function change(
     event,
     depths: lowered(current.definition, next),
     layouts: selections.scopes,
-    routes: routes.scopes,
     ...(job === undefined ? {} : { job }),
   })
   if (written === 'guarded') {
     const problems = [
       ...(await nestingProblems(context, current.definition, next)),
       ...(await selectionsBroken(context, current.definition, next)).problems,
-      ...(await routesTaken(context, current.definition, next)).problems,
+      ...(await routesTaken(context, current.definition, next)),
     ]
     return problems.length > 0
       ? { outcome: 'invalid' as const, problems }

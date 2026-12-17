@@ -70,7 +70,9 @@ export const validate: OperationHandler<'validate'> = async (input, context) => 
       locale: ref.locale,
       slug: ref.slug,
       entryId,
-      ...(changed === null ? {} : { slugPath: changed.entry.slugPath }),
+      ...(changed === null
+        ? {}
+        : { slugPath: [...changed.entry.slugPath.split('/').slice(0, -1), ref.slug].join('/') }),
     },
     processed.value,
     'publish',

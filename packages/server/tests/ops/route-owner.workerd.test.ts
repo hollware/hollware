@@ -1,13 +1,17 @@
-import { siteDefinitionData, type SiteDefinitionData } from '@hollware/core'
+import { OPERATIONS, siteDefinitionData, type SiteDefinitionData } from '@hollware/core'
+import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Principal } from '../../src/auth/types.ts'
 import { handlers } from '../../src/ops/index.ts'
+import { invoke } from '../../src/ops/invoke.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
-import type { StructureStore } from '../../src/ports.ts'
+import type { ContentStore, StructureStore } from '../../src/ports.ts'
 import { siteDb } from '../../src/site/content.ts'
+import { jobStep } from '../../src/site/jobs.ts'
+import type { SiteStore } from '../../src/site/object.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
 import { createStructureStore } from '../../src/structure/store.ts'
 import { seedSite } from '../support/sites.ts'
@@ -18,6 +22,7 @@ vi.setConfig({ testTimeout: 120_000 })
 beforeAll(warmUpComark, 120_000)
 
 const NOW = new Date('2026-12-17T12:00:00.000Z')
+const CREATE = OPERATIONS.find((operation) => operation.name === 'create_content_version')
 const SCHEMA = { type: 'object', properties: { title: { type: 'string' } } }
 
 const DEFINITION = siteDefinitionData.parse({
@@ -29,7 +34,10 @@ const DEFINITION = siteDefinitionData.parse({
   },
 })
 
-async function setUp(wrap: (store: StructureStore) => StructureStore = (store) => store) {
+async function setUp(
+  wrap: (store: StructureStore) => StructureStore = (store) => store,
+  over: (store: ContentStore) => ContentStore = (store) => store,
+) {
   const key = `routes-${crypto.randomUUID().slice(0, 8)}`
   const seeded = await seedSite(env.DB, key)
   await env.DB.prepare('UPDATE sites SET definition = ?1, version = 1 WHERE id = ?2')
@@ -37,7 +45,7 @@ async function setUp(wrap: (store: StructureStore) => StructureStore = (store) =
     .run()
   const registry = createSiteRegistry({ now: () => NOW, log: () => undefined })
   await registry.refresh(env.DB)
-  const store = storeOf(env.DB, { now: () => NOW })
+  const store = over(storeOf(env.DB, { now: () => NOW }))
   const principal: Principal = {
     kind: 'token',
     userId: seeded.userId,
@@ -52,7 +60,15 @@ async function setUp(wrap: (store: StructureStore) => StructureStore = (store) =
       (site) => siteDb(env, site),
     ),
   )
-  const context = (): OperationContext => {
+  const person: Principal = {
+    kind: 'oauth',
+    userId: seeded.userId,
+    clientId: 'https://hollware.test/admin/oauth-client.json',
+    site: key,
+    scopes: principal.scopes,
+    person: { signIn: 'google', decideWith: null },
+  }
+  const context = (receipts = false): OperationContext => {
     const site = registry.sites.get(key)
     if (site === undefined) throw new Error(`no site ${key}`)
     return {
@@ -63,6 +79,7 @@ async function setUp(wrap: (store: StructureStore) => StructureStore = (store) =
       clock: { now: () => NOW },
       client: { name: 'test-agent' },
       requestId: 'req',
+      receipts,
       structure: { store: structure, changed: () => registry.refresh(env.DB, { force: true }) },
     }
   }
@@ -109,7 +126,67 @@ async function setUp(wrap: (store: StructureStore) => StructureStore = (store) =
         }).collections[name] ?? DEFINITION.collections['blog']!,
     },
   })
-  return { key, context, create, publish, answers, change, route, current }
+  const approver = () => agent({ ...context(), principal: person })
+  const home = (en: string) => (definition: SiteDefinitionData) => ({
+    ...definition,
+    collections: {
+      ...definition.collections,
+      ...siteDefinitionData.parse({
+        ...DEFINITION,
+        collections: { home: { schema: SCHEMA, singleton: true, routes: { en } } },
+      }).collections,
+    },
+  })
+  const open = async () => (await agent(context()).createChangeset({ title: 'Later' })).changeset.id
+  const goLive = async (changeset: string) => {
+    const asked = await agent(context()).requestReview({ changeset })
+    const read = await agent(context()).getChangeset({ id: changeset })
+    const seen = {
+      generation: read.changeset?.generation ?? -1,
+      hash: read.hash ?? '',
+      base: read.base ?? { releaseId: null, activationSeq: -1 },
+    }
+    await approver().approveReview({ id: asked.changesetReview?.id ?? '', seen })
+    const live = await approver().activateChangeset({
+      id: changeset,
+      generation: seen.generation,
+    })
+    if (live.release === undefined) throw new Error(JSON.stringify(live))
+    return live.release.id
+  }
+  const copied = async (contentVersion: string, meanwhile = async () => {}) => {
+    if (CREATE === undefined) throw new Error('no create_content_version')
+    const answer = await invoke(
+      handlers,
+      CREATE,
+      CREATE.input.parse({ collection: 'docs', key: contentVersion, mode: 'published' }),
+      context(true),
+    )
+    await meanwhile()
+    const stub = env.SITES.get(env.SITES.idFromName(key))
+    while (
+      (await runInDurableObject(stub, (_: SiteStore, state) =>
+        jobStep(state.storage, env.DB, NOW),
+      )) !== null
+    );
+    await registry.refresh(env.DB, { force: true })
+    return CREATE.output.parse(answer)
+  }
+  return {
+    key,
+    context,
+    create,
+    publish,
+    answers,
+    change,
+    route,
+    current,
+    approver,
+    home,
+    open,
+    goLive,
+    copied,
+  }
 }
 
 const enable = { collection: 'docs', key: '1.x', urlStrategy: 'clean' } as const
@@ -166,7 +243,7 @@ describe('a route that would answer the page of another', () => {
         {
           contract: 'unique-slug',
           severity: 'error',
-          code: 'route',
+          code: 'unique-slug.route',
           path: '',
           params: { path: '/docs/secret/nested/', collection: 'docs' },
           message: expect.stringContaining('"/docs/secret/nested/"'),
@@ -222,12 +299,16 @@ describe('a route that would answer the page of another', () => {
         ...siteDefinitionData.parse({
           ...DEFINITION,
           collections: {
-            aside: { schema: SCHEMA, routes: { en: '/docs/:slug/tips/' }, nesting: { maxDepth } },
+            aside: {
+              schema: SCHEMA,
+              routes: { en: '/docs/:slug/tips/' },
+              ...(maxDepth === 1 ? {} : { nesting: { maxDepth } }),
+            },
           },
         }).collections,
       },
     })
-    await change(aside(1))
+    const shallow = await change(aside(1))
     await publish('docs', 'guides')
     await publish('docs', 'intro', 'guides')
     await publish('docs', 'tips', 'intro')
@@ -235,6 +316,7 @@ describe('a route that would answer the page of another', () => {
     const deeper = await change(aside(2))
     const enabled = await handlers.enable_content_versions({ ...enable, key: 'guides' }, context())
 
+    expect(shallow.outcome).toBe('updated')
     expect([deeper, enabled]).toMatchObject([
       {
         outcome: 'invalid',
@@ -332,7 +414,7 @@ describe('a route that would answer the page of another', () => {
     const moved = await within(other).getChangeset({ id: changeset.id, item: next })
 
     expect(published.outcome).toBe('published')
-    expect(moved.items?.[0]?.verdict?.errors.map(({ code }) => code)).toEqual(['route'])
+    expect(moved.items?.[0]?.verdict?.errors.map(({ code }) => code)).toEqual(['unique-slug.route'])
   })
 
   it('is refused when a locale of the same collection makes it, with the same slug', async () => {
@@ -495,5 +577,155 @@ describe('a route that would answer the page of another', () => {
 
     expect(moved.outcome).toBe('taken')
     expect(await answers('/docs/tree/leaf/')).toBe('docs leaf')
+  })
+
+  it('is told in validate for the slug it is given, not for the one the page has', async () => {
+    const { context, publish, change, home } = await setUp()
+    const id = await publish('docs', 'old')
+    await change(home('/docs/new/'))
+    const codes = async (slug: string) =>
+      (
+        await agent(context()).validate({
+          id,
+          collection: 'docs',
+          locale: 'en',
+          slug,
+          markdown: '---\ntitle: Old\n---\n\nText.\n',
+        })
+      ).verdict.errors.map(({ code }) => code)
+
+    expect([await codes('new'), await codes('newer')]).toEqual([['unique-slug.route'], []])
+  })
+
+  it('is refused for a copy of the pages of a version, before it starts and when it ends', async () => {
+    const { key, context, publish, change, home, copied, current } = await setUp()
+    await handlers.enable_content_versions(enable, context())
+    await publish('docs', 'intro')
+    await change(home('/docs/two/intro/'))
+
+    const refused = await copied('two')
+    const started = await copied('three', async () => {
+      await change(home('/docs/three/intro/'))
+    })
+
+    const states = Object.values(
+      (await current()).definition.contentVersions['docs']?.versions ?? {},
+    )
+    const jobs = await siteDb(env, key)
+      .prepare("SELECT state, failure FROM jobs WHERE kind = 'content_version_copy'")
+      .all()
+    expect(refused).toMatchObject({
+      outcome: 'invalid',
+      problems: [{ path: `sites.${key}.collections.home.routes` }],
+    })
+    expect(started.outcome).toBe('preparing')
+    expect(states.map((one) => [one.key, one.state])).toEqual([
+      ['1.x', 'ready'],
+      ['three', 'deleted'],
+    ])
+    expect(jobs.results).toEqual([
+      {
+        state: 'failed',
+        failure: 'The copy would publish a page where another route of the site answers.',
+      },
+    ])
+  })
+
+  it('is refused in the review of a ChangeSet that moves the default version, unless it moves the page', async () => {
+    const { context, publish, change, home, open } = await setUp()
+    await handlers.enable_content_versions(enable, context())
+    await handlers.create_content_version(
+      { collection: 'docs', key: '2.x', mode: 'empty' },
+      context(),
+    )
+    const intro = await publish('docs@2', 'intro')
+    await change(home('/docs/intro/'))
+    const changeset = await open()
+    await agent(context()).setContentVersionAlias({
+      collection: 'docs',
+      alias: 'stable',
+      contentVersion: '2.x',
+      changeset,
+    })
+
+    const refused = agent(context()).requestReview({ changeset })
+    await expect(refused).rejects.toMatchObject({
+      code: 'invalid_input',
+      message: expect.stringContaining('would answer "/docs/intro/"'),
+    })
+    await agent(context()).moveEntry({ id: intro, version: 2, slug: 'start', changeset })
+
+    expect((await agent(context()).requestReview({ changeset })).outcome).toBe('pending_review')
+  })
+})
+
+describe('the store of a site', () => {
+  it('refuses a move whose path a route took meanwhile, and a rollback to a page a route hides', async () => {
+    let meanwhile = async () => {}
+    const { context, create, publish, change, home, open, goLive, approver, answers } = await setUp(
+      undefined,
+      (store) => ({
+        ...store,
+        moveEntry: async (site, write) => {
+          await meanwhile()
+          return store.moveEntry(site, write)
+        },
+      }),
+    )
+    const old = await publish('docs', 'old')
+    meanwhile = async () => {
+      await change(home('/docs/new/'))
+    }
+    const moved = agent(context()).moveEntry({ id: old, version: 2, slug: 'new' })
+    await expect(moved).rejects.toMatchObject({
+      code: 'conflict',
+      message: expect.stringContaining('/docs/new/'),
+    })
+    const { id } = await create('docs', 'intro')
+    const first = await open()
+    const edited = await agent(context()).updateDraft({
+      id,
+      version: 1,
+      markdown: '---\ntitle: Intro\n---\n\nLive.\n',
+      changeset: first,
+    })
+    const release = await goLive(first)
+    const second = await open()
+    await agent(context()).unpublish({ id, changeset: second })
+    await goLive(second)
+    await change(home('/docs/intro/'))
+    const { base } = await agent(context()).listReleases({})
+
+    const back = approver().rollbackRelease({ id: release, seen: base })
+
+    expect(edited.outcome).toBe('saved')
+    await expect(back).rejects.toMatchObject({
+      code: 'conflict',
+      message: expect.stringContaining('/docs/intro/'),
+    })
+    expect(await answers('/docs/old/')).toBe('docs old')
+  })
+
+  it('forgets the routes of a change it refused', async () => {
+    let meanwhile = async () => {}
+    const { publish, change, route, answers } = await setUp((store) => ({
+      ...store,
+      write: async (input) => {
+        await meanwhile()
+        return store.write(input)
+      },
+    }))
+    await publish('docs', 'guides')
+    meanwhile = async () => {
+      meanwhile = async () => {}
+      await publish('docs', 'intro', 'guides')
+    }
+
+    const refused = await change(route('guides', '/docs/guides/:slug/'))
+    const other = await change(route('other', '/docs/free/:slug/'))
+    await publish('docs', 'extra', 'guides')
+
+    expect([refused.outcome, other.outcome]).toEqual(['invalid', 'updated'])
+    expect(await answers('/docs/guides/extra/')).toBe('docs extra')
   })
 })

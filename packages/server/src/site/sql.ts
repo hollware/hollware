@@ -23,13 +23,18 @@ function executeOne(sql: SqlStorage, statement: Statement): Executed {
   return { columns: cursor.columnNames, rows, changes: after.changes, lastRowId: after.id }
 }
 
+export function runIn(
+  storage: DurableObjectStorage,
+  statements: readonly Statement[],
+): readonly Executed[] {
+  return statements.map((statement) => executeOne(storage.sql, statement))
+}
+
 export function executeIn(
   storage: DurableObjectStorage,
   statements: readonly Statement[],
 ): readonly Executed[] {
-  return storage.transactionSync(() =>
-    statements.map((statement) => executeOne(storage.sql, statement)),
-  )
+  return storage.transactionSync(() => runIn(storage, statements))
 }
 
 function objectsOf(executed: Executed): Record<string, unknown>[] {

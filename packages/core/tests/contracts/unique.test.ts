@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { REFUSAL_CONTRACT_IDS } from '../../src/contracts/builtin.ts'
+import { isRefusal, REFUSAL_CONTRACT_IDS } from '../../src/contracts/builtin.ts'
 import {
   parentViolation,
+  routeViolation,
   uniqueSlugViolation,
   uniqueTranslationViolation,
 } from '../../src/contracts/unique.ts'
@@ -60,5 +61,15 @@ describe('the violation of a nested entry that cannot go under its parent', () =
     expect(parentViolation('not_nested', { parent: 'billing', maxDepth: null }).fix).toBe(
       'Leave parent out, or give the collection nesting with set_collection.',
     )
+  })
+})
+
+describe('isRefusal', () => {
+  it('holds for a file that is not stored, and not for a path another route answers', () => {
+    expect([
+      isRefusal(uniqueSlugViolation('ent_1')),
+      isRefusal(routeViolation('/docs/new/', { collection: 'home' })),
+      isRefusal({ contract: 'schema' }),
+    ]).toEqual([true, false, false])
   })
 })

@@ -147,6 +147,7 @@ export {
   describeCatalog,
   isBuiltInContract,
   referencedSlugs,
+  isRefusal,
   REFUSAL_CONTRACT_IDS,
   runContracts,
   sizeLimitViolation,

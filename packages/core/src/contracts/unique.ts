@@ -82,7 +82,7 @@ export function routeViolation(path: string, owner: { readonly collection: strin
     path: '',
     message: `Its path ${quote(path)} is one that a route of ${quote(owner.collection)} answers, so readers would not reach this entry there.`,
     fix: 'Give the entry another slug or another parent with move_entry, or change one of the two routes.',
-    code: 'route',
+    code: 'unique-slug.route',
     params: { path, collection: owner.collection },
   }
 }

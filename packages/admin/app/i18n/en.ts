@@ -247,7 +247,7 @@ export const en = {
         cycle: 'An entry cannot go inside itself or one of its children.',
         too_deep: 'It would be deeper than the collection allows.',
         unpublished: 'A published entry cannot go under one that is not published.',
-        taken: 'Another entry has that slug.',
+        taken: 'Another entry has that slug, or another route of the site answers there.',
         conflict: 'Someone changed it since: the tree is up to date again.',
       },
     },
@@ -397,7 +397,8 @@ export const en = {
       'Lowercase letters, digits and hyphens. An entry that was ever published keeps its old URL as a redirect to the new one.',
     moved: 'The URL changed',
     notMoved: 'The URL did not change',
-    slugTaken: 'Another entry of this collection and locale has that slug.',
+    slugTaken:
+      'Another entry of this collection and locale has that slug, or another route of the site answers there.',
     parent: 'Inside',
     parentHelp: 'The entry it goes under; its children move with it.',
     atRoot: 'At the root',

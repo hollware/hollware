@@ -133,7 +133,7 @@ export async function judge(
           collection,
           markdown.frontmatter,
         )
-  const taken = await routeTaken(context, collection, target)
+  const taken = phase === 'publish' ? await routeTaken(context, collection, target) : null
   const found = [
     ...assets.missing,
     ...layouts,

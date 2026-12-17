@@ -306,6 +306,7 @@ describe('the module', () => {
       'describeCatalog',
       'describeContract',
       'isBuiltInContract',
+      'isRefusal',
       'missingAssetViolation',
       'parentViolation',
       'referencedSlugs',

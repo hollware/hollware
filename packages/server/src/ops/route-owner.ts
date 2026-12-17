@@ -8,7 +8,8 @@ import {
   slugsTaken,
   type Violation,
 } from '@hollware/core'
-import type { RouteScope, StructureStore } from '../ports.ts'
+import type { RouteReach, StructureStore } from '../ports.ts'
+import type { Problem } from './candidate.ts'
 import { entryPath } from './event.ts'
 import { routesOf } from './resolve.ts'
 
@@ -48,55 +49,109 @@ export function takenViolation(
   return routeViolation(taken.path, { collection: taken.by.edition?.family ?? taken.by.name })
 }
 
-export interface Takeovers {
-  readonly problems: readonly {
-    readonly path: string
-    readonly message: string
-    readonly fix: string
-  }[]
-  readonly scopes: readonly RouteScope[]
+const readable = (collection: ResolvedCollection | undefined): collection is ResolvedCollection =>
+  collection !== undefined && (collection.edition?.state ?? 'ready') === 'ready'
+
+function heldBefore(before: ResolvedSite) {
+  const held = new Set(
+    routesOf(before)
+      .filter((route) => readable(before.collections.get(route.collection)))
+      .map((route) => JSON.stringify(route)),
+  )
+  return (route: CompiledRoute) => held.has(JSON.stringify(route))
+}
+
+export function reachesOf(before: ResolvedSite, after: ResolvedSite): RouteReach[] {
+  const held = heldBefore(before)
+  const routes = routesOf(after)
+  return routes.flatMap((route) => {
+    if (route.alternate === true || !readable(after.collections.get(route.collection))) return []
+    const prefixes = new Set(
+      routes.flatMap((other) =>
+        other === route || (held(route) && held(other)) ? [] : (slugsTaken(route, other) ?? []),
+      ),
+    )
+    const { collection, locale } = route
+    return (prefixes.has('') ? [''] : [...prefixes]).map((prefix) => ({
+      collection,
+      locale,
+      prefix,
+    }))
+  })
+}
+
+export function lostPage(
+  before: ResolvedSite | null,
+  after: ResolvedSite,
+  page: { readonly collection: string; readonly locale: string; readonly slugPath: string },
+): Taken | null {
+  const collection = after.collections.get(page.collection)
+  if (!readable(collection)) return null
+  const taken = takenFrom(after, collection, page.locale, page.slugPath)
+  const was = before?.collections.get(page.collection)
+  const already =
+    before !== null && readable(was) && takenFrom(before, was, page.locale, page.slugPath) !== null
+  return already ? null : taken
+}
+
+function problemsOf(
+  after: ResolvedSite,
+  name: string,
+  locale: string,
+  lost: readonly Taken[],
+): Problem[] {
+  const [first] = lost
+  if (first === undefined) return []
+  const paths = [...new Set(lost.map(({ path }) => JSON.stringify(path)))]
+  const more = paths.length - EXAMPLES
+  const family = after.collections.get(name)?.edition?.family ?? name
+  return [
+    {
+      path: `sites.${after.key}.collections.${first.by.name}.routes`,
+      message: `would answer ${paths.slice(0, EXAMPLES).join(', ')}${more > 0 ? ` and ${more} more` : ''}, where ${JSON.stringify(family)} publishes pages in ${locale}`,
+      fix: 'Use another route or another key of the version, or move those pages first with move_entry, which leaves redirects.',
+    },
+  ]
+}
+
+export async function copyProblems(
+  store: Pick<StructureStore, 'publishedUnder'>,
+  after: ResolvedSite,
+  source: string,
+  target: string,
+): Promise<readonly Problem[]> {
+  const copy = after.collections.get(target)
+  if (copy === undefined) return []
+  const problems: Problem[] = []
+  for (const locale of after.locales) {
+    const pages = await store.publishedUnder(after.key, { collection: source, locale, prefix: '' })
+    const lost = pages.flatMap((slugPath) => takenFrom(after, copy, locale, slugPath) ?? [])
+    problems.push(...problemsOf(after, target, locale, lost))
+  }
+  return problems
 }
 
 export async function takeovers(
   store: Pick<StructureStore, 'publishedUnder'>,
   before: ResolvedSite,
   after: ResolvedSite,
-): Promise<Takeovers> {
-  const held = new Set(routesOf(before).map((route) => JSON.stringify(route)))
-  const isNew = (route: CompiledRoute) => !held.has(JSON.stringify(route))
-  const problems: Takeovers['problems'][number][] = []
-  const scopes: RouteScope[] = []
-  for (const route of routesOf(after)) {
-    const collection = after.collections.get(route.collection)
-    if (collection === undefined || route.alternate === true) continue
-    if (collection.edition?.state === 'deleted') continue
-    const prefixes = new Set<string>()
-    for (const other of routesOf(after)) {
-      if (other === route || !(isNew(route) || isNew(other))) continue
-      const prefix = slugsTaken(route, other)
-      if (prefix !== null) prefixes.add(prefix)
-    }
-    const { locale } = route
-    for (const prefix of prefixes.has('') ? [''] : prefixes) {
-      const scope = { collection: collection.name, locale, prefix }
-      const known = await store.publishedUnder(after.key, scope)
-      scopes.push({ ...scope, known })
-      const lost = known.flatMap((slugPath) => {
-        const taken = takenFrom(after, collection, locale, slugPath)
-        const was = before.collections.get(collection.name)
-        const already = was !== undefined && takenFrom(before, was, locale, slugPath) !== null
-        return taken === null || already ? [] : [taken]
-      })
-      const [first] = lost
-      if (first === undefined) continue
-      const paths = [...new Set(lost.map(({ path }) => JSON.stringify(path)))]
-      const more = paths.length - EXAMPLES
-      problems.push({
-        path: `sites.${after.key}.collections.${first.by.name}.routes`,
-        message: `would answer ${paths.slice(0, EXAMPLES).join(', ')}${more > 0 ? ` and ${more} more` : ''}, where ${JSON.stringify(collection.edition?.family ?? collection.name)} publishes pages in ${locale}`,
-        fix: 'Use another route or another key of the version, or move those pages first with move_entry, which leaves redirects.',
-      })
-    }
+  leaves: (page: string) => boolean = () => false,
+): Promise<readonly Problem[]> {
+  const problems: Problem[] = []
+  for (const reach of reachesOf(before, after)) {
+    const { collection: name, locale } = reach
+    const pages = await store.publishedUnder(after.key, reach)
+    const lost = pages.flatMap((slugPath) => {
+      if (leaves(pageOf({ collection: name, locale, slugPath }))) return []
+      return lostPage(before, after, { collection: name, locale, slugPath }) ?? []
+    })
+    problems.push(...problemsOf(after, name, locale, lost))
   }
-  return { problems, scopes }
+  return problems
 }
+
+export const pageOf = (page: {
+  readonly collection: string
+  readonly locale: string
+  readonly slugPath: string
+}) => JSON.stringify([page.collection, page.locale, page.slugPath])

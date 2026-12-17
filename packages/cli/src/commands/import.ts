@@ -1,5 +1,5 @@
 import {
-  REFUSAL_CONTRACT_IDS,
+  isRefusal,
   createDraft,
   describeSite,
   getChangeset,
@@ -946,9 +946,7 @@ async function validateAll(
         file,
         found,
         verdict: answer.verdict,
-        refusals: answer.verdict.errors.filter((violation) =>
-          REFUSAL_CONTRACT_IDS.includes(violation.contract),
-        ),
+        refusals: answer.verdict.errors.filter(isRefusal),
         failure: undefined,
       })
     } catch (error) {

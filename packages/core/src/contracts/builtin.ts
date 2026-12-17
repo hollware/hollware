@@ -60,6 +60,14 @@ export const REFUSAL_CONTRACT_IDS: readonly string[] = [
   'entry-parent',
 ]
 
+/** Whether a violation keeps the file from being stored at all, not only from being published. */
+export function isRefusal(violation: {
+  readonly contract: string
+  readonly code?: string | undefined
+}): boolean {
+  return REFUSAL_CONTRACT_IDS.includes(violation.contract) && violation.code !== 'unique-slug.route'
+}
+
 export const SCHEMA_CONTRACT: Omit<Contract<unknown>, 'check'> = {
   id: 'schema',
   severity: 'error',
