@@ -2,6 +2,7 @@ import {
   referenceTarget,
   type EntryLookup,
   type ResolvedCollection,
+  type ResolvedSite,
   type Violation,
 } from '@hollware/core'
 import type { ChangesetEntryView } from '../ports.ts'
@@ -141,4 +142,44 @@ export async function slugReferrers(
     translations: (collection, group) => lookup.translations(collection, group),
   })
   return found.filter(({ verdict }) => !verdict.ok)
+}
+
+export async function stableReferrers(
+  context: OperationContext,
+  was: ResolvedSite,
+  now: ResolvedSite,
+  lookup: EntryLookup,
+  untouched: ReadonlySet<string> = new Set(),
+) {
+  const site = context.site.key
+  const retiring: Retiring[] = []
+  for (const [family, { aliases }] of now.families) {
+    const from = was.families.get(family)?.aliases.get('stable')
+    const to = aliases.get('stable')
+    if (from === undefined || to === undefined || from === to) continue
+    let cursor: string | null = null
+    do {
+      const page: Awaited<ReturnType<typeof context.store.listEntries>> =
+        await context.store.listEntries(site, {
+          collection: from,
+          view: 'published',
+          limit: 100,
+          ...(cursor === null ? {} : { cursor }),
+        })
+      const refs = page.entries.map(({ entry }) => ({
+        collection: to,
+        locale: entry.locale,
+        slug: entry.slug,
+      }))
+      const found = await lookup.lookupMany(refs)
+      refs.forEach((ref, index) => {
+        const entry = page.entries[index]?.entry
+        if (found[index] === null && entry !== undefined) {
+          retiring.push({ ...ref, id: entry.id, unpublished: false })
+        }
+      })
+      cursor = page.nextCursor
+    } while (cursor !== null)
+  }
+  return brokenReferrers({ ...context, site: now }, retiring, lookup, untouched)
 }

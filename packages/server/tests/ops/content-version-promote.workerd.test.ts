@@ -39,6 +39,14 @@ const DEFINITION = siteDefinitionData.parse({
       schema: { type: 'object', properties: { title: { type: 'string' } } },
       routes: { en: '/docs/:slug/' },
     },
+    notes: {
+      schema: {
+        type: 'object',
+        properties: { title: { type: 'string' }, see: { type: 'string' } },
+      },
+      routes: { en: '/notes/:slug/' },
+      rules: [{ rule: 'reference', params: { field: 'see', collection: 'docs' } }],
+    },
   },
 })
 
@@ -325,6 +333,34 @@ describe('a ChangeSet that promotes a content version', () => {
       { fromPath: 'only-old', collection: 'docs', slug: 'only-old' },
       { fromPath: 'setup', collection: 'docs@2', slug: 'install' },
     ])
+  })
+
+  it('keeps the default where it is while a published page of another collection needs a page the new one lacks', async () => {
+    const world = await setUp()
+    const note = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'note',
+      markdown: '---\ntitle: Note\nsee: only-old\n---\n\nA note.\n',
+    })
+    const published = await world
+      .writer()
+      .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    const { id } = await promotion(world)
+    const generation = await approved(world, id)
+
+    const activated = await world.approver().activateChangeset({ id, generation })
+    const direct = await world
+      .writer()
+      .setContentVersionAlias({ collection: 'docs', alias: 'stable', contentVersion: '2.x' })
+
+    expect([published.outcome, activated.outcome, activated.failedEntry, direct.outcome]).toEqual([
+      'published',
+      'blocked',
+      note.entry?.id,
+      'invalid',
+    ])
+    expect(defaultOf(world).stable).toBe('docs')
   })
 
   it('records the move of an alias and the state of a version, which get_changeset lists, without changing the site', async () => {

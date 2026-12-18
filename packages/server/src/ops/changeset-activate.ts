@@ -1,4 +1,4 @@
-import { changesetReferrers } from './referrers.ts'
+import { changesetReferrers, stableReferrers } from './referrers.ts'
 import { HollwareError, newId, type ResolvedCollection, type ResolvedSite } from '@hollware/core'
 import type {
   ActivationItem,
@@ -255,6 +255,23 @@ async function prepare(
   }
   const definition = definitionWrite(site, generation.definition, at)
   if (definition === 'broken') return { answer: { outcome: 'conflict', changeset } }
+  const lost =
+    definition === 'none'
+      ? undefined
+      : (
+          await stableReferrers(
+            context,
+            definition.was,
+            definition.site,
+            context.store.lookup(site, input.id),
+            new Set(generation.items.map((item) => item.entry.id)),
+          )
+        ).find(({ verdict }) => !verdict.ok)
+  if (lost !== undefined) {
+    return {
+      answer: { outcome: 'blocked', changeset, failedEntry: lost.entry.id, verdict: lost.verdict },
+    }
+  }
   const outgoing = definition === 'none' ? context.site : definition.was
   const place = places(context)
   const ordered = generation.items.toSorted(

@@ -300,10 +300,22 @@ export const setContentVersionAlias: OperationHandler<'set_content_version_alias
     input.alias === 'stable' || seen(family.aliases[input.alias]) || seen(input.contentVersion),
     IN_A_CHANGESET,
   )
-  return change(
-    context,
-    current.version,
-    withFamily(current, input.collection, { ...family, aliases }),
-    false,
-  )
+  const definition = withFamily(current, input.collection, { ...family, aliases })
+  const { site: after } = assessCandidate(context.site.key, definition)
+  if (after !== null && input.alias === 'stable') {
+    const { stableReferrers } = await import('./referrers.ts')
+    const lookup = context.store.lookup(context.site.key)
+    const [lost] = (await stableReferrers(context, context.site, after, lookup)).filter(
+      ({ verdict }) => !verdict.ok,
+    )
+    if (lost !== undefined) {
+      return problem(
+        context,
+        at,
+        `would leave ${lost.entry.collection}/${lost.entry.locale}/${lost.entry.slug} without a page it references, which ${JSON.stringify(input.contentVersion)} does not publish`,
+        'Publish that page in the version first, or change the reference.',
+      )
+    }
+  }
+  return change(context, current.version, definition, false)
 }
