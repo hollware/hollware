@@ -7,6 +7,14 @@
     "gzipKiB": 590,
     "reason": "Every module the Worker uploads, gzipped: the plan a site runs on limits it, and an isolate reads what it imports. Raising it needs a reason; what a change saves is taken back from it. Lowered from 659 to 590 on 2026-12-17, as src/identity/webauthn.ts checks a passkey itself (658.99 to 584.04 KiB): the library it replaces carried the X.509 parsing of attestations, which Hollware asks for none of. The tests hold it to the answers of that library."
   },
+  "adminEntry": {
+    "gzipKiB": 227,
+    "reason": "The scripts and the styles the admin's page names: what a browser reads before the first screen, but for its language. A page, the editor, the comparison of two texts and each language load when they are opened."
+  },
+  "admin": {
+    "gzipKiB": 1016,
+    "reason": "Every script and style of the built admin, gzipped one by one: the assets each project uploads and what the npm package of the admin carries."
+  },
   "startup": {
     "ms": 50,
     "reason": "The active time of `wrangler check startup`, the median of 5 runs: what every cold start costs before its first request, out of the 10 ms of CPU the Free plan gives a request and the 1 s a Worker has to start. Set at 50 ms on 2026-12-12, when it measured 25.3 ms on a laptop and 39.9 ms on CI: CI runs slower, and the margin keeps its noise from failing a change. Startup is dominated by evaluating zod and the shared schemas, and by compiling the config."

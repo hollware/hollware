@@ -48,6 +48,11 @@ export const en = {
     activity: 'Activity',
     images: 'Images',
   },
+  filesGone: {
+    title: 'A part of the admin did not load',
+    body: 'Hollware was probably updated. Save or copy what you wrote, then load the page again.',
+    again: 'Load again',
+  },
   person: {
     you: 'You',
     roleOf: (role: string, site: string) => `${role} of ${site}`,

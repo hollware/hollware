@@ -4,12 +4,20 @@ import { useQuery } from '@pinia/colada'
 import { refDebounced, useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { defineShortcuts } from '@nuxt/ui/composables'
+import { defineShortcuts, useToast } from '@nuxt/ui/composables'
 import ShortcutsHelp from './components/ShortcutsHelp.vue'
-import { currentLocale, LANGUAGES, setLocale, uiLocale, useMessages } from './i18n/index.ts'
+import {
+  currentLocale,
+  LANGUAGES,
+  setLocale,
+  uiLocale,
+  useMessages,
+  type Locale,
+} from './i18n/index.ts'
 import { commandGroups } from './lib/commands.ts'
 import { me, useSiteMenu, type Me } from './lib/me.ts'
 import { openEntry } from './lib/open-entry.ts'
+import { filesGone } from './lib/stale.ts'
 import { releaseNotesUrl, type Release } from './lib/release.ts'
 import { admin, operation } from './lib/queries.ts'
 import { settingsGroups } from './lib/settings.ts'
@@ -18,6 +26,27 @@ import { api, auth } from './lib/session.ts'
 
 const route = useRoute()
 const m = useMessages()
+const toast = useToast()
+async function chooseLanguage(locale: Locale) {
+  try {
+    await setLocale(locale)
+  } catch {}
+}
+watch(
+  filesGone,
+  (times) => {
+    if (times === 0) return
+    toast.add({
+      id: 'files-gone',
+      title: m.value.filesGone.title,
+      description: m.value.filesGone.body,
+      color: 'warning',
+      duration: 0,
+      actions: [{ label: m.value.filesGone.again, onClick: () => window.location.reload() }],
+    })
+  },
+  { immediate: true },
+)
 const signed = computed(() => route.matched.length > 0 && route.meta['open'] !== true)
 
 const meQuery = useQuery({ ...admin<Me>('me'), enabled: signed })
@@ -203,7 +232,7 @@ const personItems = computed<DropdownMenuItem[][]>(() => [
           label: name,
           type: 'checkbox' as const,
           checked: currentLocale.value === locale,
-          onSelect: () => setLocale(locale),
+          onSelect: () => void chooseLanguage(locale),
         })),
       ],
     },

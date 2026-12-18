@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref } from 'vue'
-import DiffView from './DiffView.vue'
+import { DiffView } from './lazy.ts'
 import { ApiError } from '../lib/api.ts'
 import { entryPath } from '../lib/entries.ts'
 import { formatDateTime, useMessages } from '../i18n/index.ts'

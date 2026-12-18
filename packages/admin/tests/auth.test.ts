@@ -1,5 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 
+import { en } from '../app/i18n/en.ts'
 import { createAuth, SignInError } from '../app/lib/auth.ts'
 
 const CONFIG = {
@@ -18,6 +19,7 @@ function world(tokenAnswers: (Response | Error)[] = [], configs: Response[] = []
   let now = 1_000_000
   const open = () =>
     createAuth({
+      text: () => en.auth,
       fetch: async (input, init) => {
         const target =
           typeof input === 'string' ? input : input instanceof URL ? input.href : input.url

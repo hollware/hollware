@@ -4,11 +4,17 @@ import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { useDebounceFn } from '@vueuse/core'
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
-import { createRouter, createWebHistory } from 'vue-router'
+import {
+  createRouter,
+  createWebHistory,
+  isNavigationFailure,
+  NavigationFailureType,
+  type RouteLocationNormalized,
+} from 'vue-router'
 import App from './App.vue'
 import { adminBase } from './lib/base.ts'
 import { afterEveryWrite, auth } from './lib/session.ts'
-import { isStaleFile, loadAgainOnce, sessionStore } from './lib/stale.ts'
+import { filesGone, isStaleFile, loadAgainOnce, sessionStore } from './lib/stale.ts'
 import './app.css'
 
 if (__HOLLWARE_ICONS__ !== null) addCollection(__HOLLWARE_ICONS__)
@@ -63,23 +69,22 @@ router.beforeEach(async (to) => {
   return false
 })
 
-let going: string | null = null
+let going: RouteLocationNormalized | null = null
 router.beforeEach((to) => {
-  going = to.fullPath
+  going = to
 })
-router.afterEach(() => {
-  going = null
+router.afterEach((to, _from, failure) => {
+  if (going === to || isNavigationFailure(failure, NavigationFailureType.duplicated)) going = null
 })
-const loadNewVersion = () =>
-  loadAgainOnce(sessionStore(), Date.now(), () => {
-    if (going === null) window.location.reload()
-    else window.location.assign(`${BASE}${going}`)
-  })
-router.onError((error: unknown) => {
-  if (isStaleFile(error)) loadNewVersion()
+router.onError((error: unknown, to) => {
+  const wanted = going === to
+  if (wanted) going = null
+  if (!isStaleFile(error)) return
+  const load = () => window.location.assign(`${BASE}${to.fullPath}`)
+  if (!wanted || !loadAgainOnce(sessionStore(), Date.now(), load)) filesGone.value += 1
 })
-window.addEventListener('vite:preloadError', (event) => {
-  if (loadNewVersion()) event.preventDefault()
+window.addEventListener('vite:preloadError', () => {
+  if (going === null) filesGone.value += 1
 })
 
 const app = createApp(App)

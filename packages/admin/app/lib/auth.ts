@@ -1,4 +1,4 @@
-import { en, type Messages } from '../i18n/en.ts'
+import type { Messages } from '../i18n/en.ts'
 import { challengeOf, randomValue } from './pkce.ts'
 
 export interface AdminConfig {
@@ -27,7 +27,7 @@ export interface AuthDeps {
   readonly navigate: (url: string) => void
   readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
   readonly now: () => number
-  readonly text?: () => Messages['auth']
+  readonly text: () => Messages['auth']
 }
 
 const PENDING = 'hollware:sign-in'
@@ -48,7 +48,7 @@ export function createAuth(deps: AuthDeps) {
   let tokens: Tokens | null = null
   let refreshing: Promise<string | null> | null = null
   let leaving: { readonly weight: number } | null = null
-  const text = deps.text ?? (() => en.auth)
+  const { text } = deps
 
   const loadConfig = (): Promise<AdminConfig> => {
     config ??= deps

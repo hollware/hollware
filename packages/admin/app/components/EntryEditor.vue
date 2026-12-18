@@ -30,6 +30,7 @@ import ComponentView from './editor/ComponentView.vue'
 import ImagePicker from './editor/ImagePicker.vue'
 import InlineComponentView from './editor/InlineComponentView.vue'
 import { needsAssets } from '../lib/images.ts'
+import { failedAs, filesGone } from '../lib/stale.ts'
 import RawView from './editor/RawView.vue'
 import { wrapInline } from '../lib/editor/inline.ts'
 
@@ -131,10 +132,19 @@ watch(
 let writing = Promise.resolve()
 function changed(json: unknown) {
   const doc = json as JSONContent
-  writing = writing.then(async () => {
+  const write = async () => {
     const body = await stringify(fromEditor(doc))
     emitted = body
     emit('update:body', body)
+  }
+  writing = writing.then(write).catch((error: unknown) => {
+    failedAs(
+      error,
+      () => {
+        filesGone.value += 1
+      },
+      () => emit('lossy'),
+    )
   })
 }
 

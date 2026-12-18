@@ -2,7 +2,7 @@
 import { useQuery } from '@pinia/colada'
 import { computed, ref, watch } from 'vue'
 import ChangesetConflicts from './ChangesetConflicts.vue'
-import DiffView from './DiffView.vue'
+import { DiffView } from './lazy.ts'
 import VerdictList from './VerdictList.vue'
 import { itemAt, readKey, type ChangesetItemSummary } from '../lib/changesets.ts'
 import { titleOf } from '../lib/entries.ts'

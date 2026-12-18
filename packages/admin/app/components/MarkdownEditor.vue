@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { markdown } from '@codemirror/lang-markdown'
 import { lintGutter, setDiagnostics } from '@codemirror/lint'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
@@ -7,6 +6,7 @@ import { basicSetup } from 'codemirror'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Diagnostic } from '../lib/diagnostics.ts'
 import { useMessages } from '../i18n/index.ts'
+import { markdownEditing, markdownLanguage } from '../lib/markdown-language.ts'
 import { theme } from './editor-theme.ts'
 
 const props = defineProps<{
@@ -25,8 +25,9 @@ function stateOf(text: string): EditorState {
   return EditorState.create({
     doc: text,
     extensions: [
+      markdownEditing,
       basicSetup,
-      markdown(),
+      markdownLanguage,
       lintGutter(),
       EditorState.lineSeparator.of(text.includes('\r\n') ? '\r\n' : '\n'),
       EditorView.lineWrapping,

@@ -1,7 +1,8 @@
 import { en as uiEn, es as uiEs } from '@nuxt/ui/locale'
-import { computed, ref } from 'vue'
-import { en, type Messages } from './en.ts'
-import { es } from './es.ts'
+import { computed, ref, shallowRef } from 'vue'
+import { latestOf } from '../lib/latest.ts'
+import { filesGone, loadAgainOnce, RELOADED, sessionStore } from '../lib/stale.ts'
+import type { Messages } from './en.ts'
 
 export type Locale = 'en' | 'es'
 
@@ -11,7 +12,10 @@ export const LANGUAGES: readonly { readonly locale: Locale; readonly name: strin
 ]
 
 const KEY = 'hollware.locale'
-const CATALOG: Readonly<Record<Locale, Messages>> = { en, es }
+
+async function catalogOf(locale: Locale): Promise<Messages> {
+  return locale === 'es' ? (await import('./es.ts')).es : (await import('./en.ts')).en
+}
 
 function isLocale(value: unknown): value is Locale {
   return value === 'en' || value === 'es'
@@ -46,7 +50,34 @@ function mark(next: Locale): void {
 }
 mark(locale.value)
 
-const messages = computed(() => CATALOG[locale.value])
+export async function startingCatalog(
+  first: Locale,
+  load: (locale: Locale) => Promise<Messages>,
+  gone: () => void,
+): Promise<{ readonly locale: Locale; readonly catalog: Messages }> {
+  try {
+    return { locale: first, catalog: await load(first) }
+  } catch {
+    const other = first === 'es' ? 'en' : 'es'
+    const catalog = await load(other).catch((error: unknown) => {
+      gone()
+      throw error
+    })
+    return { locale: other, catalog }
+  }
+}
+
+const starting = await startingCatalog(locale.value, catalogOf, () => {
+  const session = sessionStore()
+  if (session?.getItem(RELOADED) !== null) return
+  loadAgainOnce(session, Date.now(), () => globalThis.location.reload())
+})
+if (starting.locale !== locale.value) {
+  locale.value = starting.locale
+  mark(starting.locale)
+  filesGone.value += 1
+}
+const messages = shallowRef(starting.catalog)
 
 export function useMessages() {
   return messages
@@ -56,13 +87,14 @@ export const currentLocale = computed(() => locale.value)
 
 export const uiLocale = computed(() => (locale.value === 'es' ? uiEs : uiEn))
 
-export function setLocale(next: Locale): void {
+export const setLocale = latestOf(catalogOf, (next, catalog) => {
+  messages.value = catalog
   locale.value = next
   try {
     globalThis.localStorage?.setItem(KEY, next)
   } catch {}
   mark(next)
-}
+})
 
 export function formatDateTime(iso: string): string {
   return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(

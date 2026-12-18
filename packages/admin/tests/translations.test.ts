@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
+import { en } from '../app/i18n/en.ts'
 import { createApi } from '../app/lib/api.ts'
 import type { Auth } from '../app/lib/auth.ts'
 import {
@@ -32,6 +33,7 @@ function sourceWorld(compared: unknown, status = 200) {
     'rev-now': { markdown: '# Hola, otra vez', createdAt: '2026-10-30T12:00:00.000Z' },
   }
   const api = createApi({
+    text: () => en.api,
     fetch: async (input, init) => {
       const path = typeof input === 'string' ? input : ''
       const operation = path.slice('/v1/ops/'.length)
@@ -119,6 +121,7 @@ interface Stored {
 function world(stored: readonly Stored[]) {
   const asked: string[] = []
   const api = createApi({
+    text: () => en.api,
     fetch: async (input, init) => {
       const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : ''
       const body: { locale?: string; slug?: string; translationGroup?: string } = JSON.parse(

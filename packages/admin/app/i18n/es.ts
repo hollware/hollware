@@ -44,6 +44,11 @@ export const es: Messages = {
     activity: 'Actividad',
     images: 'Imágenes',
   },
+  filesGone: {
+    title: 'Una parte del admin no se cargó',
+    body: 'Probablemente se actualizó Hollware. Guarda o copia lo que escribiste y vuelve a cargar la página.',
+    again: 'Volver a cargar',
+  },
   person: {
     you: 'Tú',
     roleOf: (role: string, site: string) => `${role} de ${site}`,

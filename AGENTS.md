@@ -73,8 +73,8 @@ new process group, so the child outlives its supervisor.
 - The `Probe` entrypoint of the playground (`apps/playground/src/probe.ts`) and of the example
   (`examples/worker-site/src/probe.ts`), each bound to itself as `PROBE`, is how a Node.js test asks
   a built Worker for its Node.js globals. It is no route, so the gateway's guard has no exception.
-- `budgets.json` holds the ceilings of the built playground Worker, gzipped (startup modules 135 KiB,
-  all 540 KiB; a write's CPU is `vp run bench`'s); raising one says why in its `reason`.
+- `budgets.json` holds the ceilings of the built playground Worker and of the admin, gzipped (a
+  write's CPU is `vp run bench`'s); raising one says why in its `reason`.
   `scripts/check-budgets.ts` keeps `lazyPackages` and `lazySources` out of the startup modules
   (read from the source maps), fails a startup over `startup.ms`, and logs the cost of a write.
 - The conformance Worker (`tests/conformance/worker`) runs under `wrangler dev`, never `vp dev`:

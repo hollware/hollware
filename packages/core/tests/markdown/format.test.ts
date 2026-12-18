@@ -46,6 +46,32 @@ describe('the canonical Markdown', () => {
     ).toBe('See [x](https://example.com) and ```a `` b```.\n')
   })
 
+  it('fences inline code that holds a backtick in each of 200,000 runs', async () => {
+    const content = 'x`'.repeat(200_000)
+
+    const written = await stringifyBody({
+      nodes: [['p', {}, ['code', {}, content]]],
+      frontmatter: {},
+      meta: {},
+    })
+
+    expect([written.slice(0, 5), written.trimEnd().slice(-5), written.length]).toEqual([
+      '`` x`',
+      'x` ``',
+      400_007,
+    ])
+  })
+
+  it('fences inline code past its longest run of backticks, wherever that run is', async () => {
+    const written = await stringifyBody({
+      nodes: [['p', {}, ['code', {}, 'a ``` b ` c']]],
+      frontmatter: {},
+      meta: {},
+    })
+
+    expect(written).toBe('````a ``` b ` c````\n')
+  })
+
   it('leaves a file whose frontmatter does not parse as it is', async () => {
     const broken = '---\ntitle: [an unclosed list\n---\n\nBody\n'
     expect(await canonicalMarkdown(broken)).toBe(broken)

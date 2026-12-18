@@ -3,10 +3,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
+  checkAdmin,
   checkBudgets,
   checkRun,
   checkStartup,
   gzipBytes,
+  measureAdmin,
   measureBuild,
   median,
   packageOfSource,
@@ -35,6 +37,8 @@ function write(path: string, text: string): void {
 const BUDGETS: Budgets = {
   main: { gzipKiB: 250, reason: 'The main module is evaluated at every cold start.' },
   total: { gzipKiB: 400, reason: 'Every module is uploaded.' },
+  adminEntry: { gzipKiB: 200, reason: 'A browser reads it before the first screen.' },
+  admin: { gzipKiB: 900, reason: 'Every project uploads it.' },
   startup: { ms: 30, reason: 'Every cold start pays it.' },
   lazyPackages: {
     packages: ['comark', '@comark/html'],
@@ -81,6 +85,8 @@ describe('budgets.json', () => {
 
     expect(budgets.main.gzipKiB).toBe(138)
     expect(budgets.total.gzipKiB).toBe(590)
+    expect(budgets.adminEntry.gzipKiB).toBe(227)
+    expect(budgets.admin.gzipKiB).toBe(1016)
     expect(budgets.startup.ms).toBe(50)
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',
@@ -490,6 +496,39 @@ describe('measureBuild', () => {
 
     write('.vite/manifest.json', JSON.stringify({ other: { file: 'other.js' } }))
     expect(() => measureBuild(directory)).toThrow('the Vite manifest has no chunk for index.js')
+  })
+})
+
+describe('measureAdmin', () => {
+  it('weighs the scripts and styles of the page as its entry, and every one as the whole', () => {
+    write(
+      'index.html',
+      '<script type="module" src="/admin/assets/a.js"></script><link rel="stylesheet" href="/admin/assets/s.css">',
+    )
+    write('assets/a.js', 'a')
+    write('assets/s.css', 'st')
+    write('assets/deep/later.js', 'late')
+    write('assets/font.woff2', 'font')
+
+    expect(measureAdmin(directory)).toEqual({ entryGzipBytes: 43, totalGzipBytes: 67 })
+  })
+
+  it('refuses a page that names none of its assets', () => {
+    write('index.html', '<p></p>')
+    write('assets/a.js', 'a')
+
+    expect(() => measureAdmin(directory)).toThrow('loads none of its assets')
+  })
+})
+
+describe('checkAdmin', () => {
+  const rules = (entryGzipBytes: number, totalGzipBytes: number) =>
+    checkAdmin({ entryGzipBytes, totalGzipBytes }, BUDGETS).map(({ rule }) => rule)
+
+  it('passes the admin at its ceilings, and fails what is a byte over', () => {
+    expect(rules(200 * KIB, 900 * KIB)).toEqual([])
+    expect(rules(200 * KIB + 1, 900 * KIB)).toEqual(['admin-entry-ceiling'])
+    expect(rules(200 * KIB, 900 * KIB + 1)).toEqual(['admin-ceiling'])
   })
 })
 

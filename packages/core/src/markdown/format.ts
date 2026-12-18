@@ -19,7 +19,8 @@ let formatter: Promise<Formatter> | undefined
 function inlineCode(node: ElementNode): string {
   let content = ''
   for (const child of node.slice(2)) if (typeof child === 'string') content += child
-  const longest = Math.max(0, ...(content.match(/`+/g) ?? []).map((run) => run.length))
+  let longest = 0
+  for (const run of content.match(/`+/g) ?? []) longest = Math.max(longest, run.length)
   const fence = '`'.repeat(longest + 1)
   const pad = content.startsWith('`') || content.endsWith('`') ? ' ' : ''
   return `${fence}${pad}${content}${pad}${fence}`
