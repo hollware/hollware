@@ -83,8 +83,8 @@ describe('budgets.json', () => {
       readFileSync(join(import.meta.dirname, '..', 'budgets.json'), 'utf8'),
     )
 
-    expect(budgets.main.gzipKiB).toBe(138)
-    expect(budgets.total.gzipKiB).toBe(590)
+    expect(budgets.main.gzipKiB).toBe(128)
+    expect(budgets.total.gzipKiB).toBe(580)
     expect(budgets.adminEntry.gzipKiB).toBe(227)
     expect(budgets.admin.gzipKiB).toBe(1016)
     expect(budgets.startup.ms).toBe(50)

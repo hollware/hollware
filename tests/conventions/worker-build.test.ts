@@ -24,22 +24,43 @@ describe('worker build', () => {
   })
 
   describe('self-test: the guard fails on a bad fixture', () => {
-    it('reports a build split at startup', () => {
+    it('reports a startup group that is not the one of the startup', () => {
+      const other = STARTUP.replace("'$initial'", "'$dynamic'")
       expect(
         checkWorkerBuild({
-          playground: config('p/vite.config.ts', '    minify: true,'),
-          starter: config('s/vite.config.ts', '    minify: true,'),
-        }).map((violation) => violation.rule),
-      ).toEqual(['worker-build/one-startup-chunk'])
+          playground: config('p/vite.config.ts', other),
+          starter: config('s/vite.config.ts', other),
+        }),
+      ).toEqual([
+        expect.objectContaining({
+          rule: 'worker-build/one-startup-chunk',
+          file: 'p/vite.config.ts',
+        }),
+      ])
     })
 
     it('reports a starter that builds otherwise', () => {
       expect(
         checkWorkerBuild({
           playground: config('p/vite.config.ts', STARTUP),
-          starter: config('s/vite.config.ts', '    minify: true,'),
-        }).map((violation) => violation.rule),
-      ).toEqual(['worker-build/as-measured'])
+          starter: config('s/vite.config.ts', STARTUP.replace('minify: true', 'minify: false')),
+        }),
+      ).toEqual([
+        expect.objectContaining({ rule: 'worker-build/as-measured', file: 's/vite.config.ts' }),
+      ])
+    })
+
+    it('reads a checkout with CRLF line endings as one with LF', () => {
+      const crlf = (path: string) => {
+        const lf = config(path, STARTUP)
+        return file(path, lf.text.replaceAll('\n', '\r\n'))
+      }
+      expect(
+        checkWorkerBuild({
+          playground: crlf('p/vite.config.ts'),
+          starter: crlf('s/vite.config.ts'),
+        }),
+      ).toEqual([])
     })
   })
 })

@@ -2,7 +2,8 @@ import type { TextFile, Violation } from './types.ts'
 
 const STARTUP_GROUP = "groups: [{ name: 'startup', tags: ['$initial'] }]"
 
-const buildOf = (config: TextFile) => /\n {2}build: \{\n[\s\S]*?\n {2}\},\n/.exec(config.text)?.[0]
+const buildOf = (config: TextFile) =>
+  /\n {2}build: \{\n[\s\S]*?\n {2}\},\n/.exec(config.text.replaceAll('\r\n', '\n'))?.[0]
 
 export function checkWorkerBuild(input: {
   readonly playground: TextFile
