@@ -43,7 +43,7 @@ async function plansOf(run: (db: ReturnType<typeof connect>) => Promise<unknown>
 
 const wholeTables = (plans: readonly string[]) =>
   plans.filter((detail) =>
-    /^SCAN (entries|revisions|changeset_items|schedules|e|r|s|v|i|ci|w|h|g|m)\b/.test(detail),
+    /^SCAN (entries|revisions|changeset_items|schedules|e|r|s|v|i|ci|w|h|g|m|o|c)\b/.test(detail),
   )
 
 const BY_PLACE =
@@ -96,17 +96,38 @@ it('finds the pages of a group in a ChangeSet by the group, and by what the Chan
   expect(wholeTables(plans)).toEqual([])
 })
 
-it('finds what waits for its time in a group from the schedules of the site', async () => {
-  const plans = await plansOf(async (db) => waitingQuery(db, 'plans', 'pages', 'a'))
+it.each([
+  [
+    null,
+    [
+      'SEARCH w USING INDEX schedules_group (site_id=?)',
+      'SEARCH c USING COVERING INDEX schedules_group (site_id=? AND group_id=?)',
+      'SEARCH g USING INDEX schedules_group (site_id=? AND group_id=?)',
+      'SEARCH s USING INDEX entries_id_site (id=? AND site_id=?)',
+      'SEARCH v USING INDEX revisions_id_site (id=? AND site_id=?)',
+    ],
+  ],
+  [
+    'chs_a',
+    [
+      'SEARCH w USING INDEX schedules_group (site_id=?)',
+      'SEARCH s USING INDEX entries_id_site (id=? AND site_id=?)',
+      'SEARCH o USING COVERING INDEX changeset_items_entry (site_id=? AND changeset_id=? AND entry_id=?)',
+      'SEARCH c USING INDEX schedules_group (site_id=? AND group_id=?)',
+      'SEARCH o USING COVERING INDEX changeset_items_entry (site_id=? AND changeset_id=? AND entry_id=?)',
+      'SEARCH g USING INDEX schedules_group (site_id=? AND group_id=?)',
+      'SEARCH v USING INDEX revisions_id_site (id=? AND site_id=?)',
+    ],
+  ],
+])(
+  'finds what waits for its time in a group from the schedules of the site, in the ChangeSet %s',
+  async (changeset, expected) => {
+    const plans = await plansOf(async (db) => waitingQuery(db, 'plans', 'pages', 'a', changeset))
 
-  expect(plans.filter((detail) => /^(SEARCH|SCAN) [wsvg] /.test(detail))).toEqual([
-    'SEARCH w USING INDEX schedules_group (site_id=?)',
-    'SEARCH g USING INDEX schedules_group (site_id=? AND group_id=?)',
-    'SEARCH s USING INDEX entries_id_site (id=? AND site_id=?)',
-    'SEARCH v USING INDEX revisions_id_site (id=? AND site_id=?)',
-  ])
-  expect(wholeTables(plans)).toEqual([])
-})
+    expect(plans.filter((detail) => /^(SEARCH|SCAN) [wsvgoc] /.test(detail))).toEqual(expected)
+    expect(wholeTables(plans)).toEqual([])
+  },
+)
 
 it('finds by the place of the group the other page it publishes in a locale', async () => {
   const plans = await plansOf(async (db) => groupsHeld(db, 'plans', ['ent_a']))
