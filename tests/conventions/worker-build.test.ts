@@ -24,6 +24,24 @@ describe('worker build', () => {
   })
 
   describe('self-test: the guard fails on a bad fixture', () => {
+    it('reports a build with no startup group, in either project', () => {
+      expect(
+        checkWorkerBuild({
+          playground: config('p/vite.config.ts', '    minify: true,'),
+          starter: config('s/vite.config.ts', STARTUP),
+        }).map(({ rule, file }) => [rule, file]),
+      ).toEqual([
+        ['worker-build/one-startup-chunk', 'p/vite.config.ts'],
+        ['worker-build/as-measured', 's/vite.config.ts'],
+      ])
+      expect(
+        checkWorkerBuild({
+          playground: config('p/vite.config.ts', STARTUP),
+          starter: config('s/vite.config.ts', '    minify: true,'),
+        }).map(({ rule, file }) => [rule, file]),
+      ).toEqual([['worker-build/as-measured', 's/vite.config.ts']])
+    })
+
     it('reports a startup group that is not the one of the startup', () => {
       const other = STARTUP.replace("'$initial'", "'$dynamic'")
       expect(
