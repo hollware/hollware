@@ -72,18 +72,40 @@ describe('worker build', () => {
       }
     })
 
+    it('reports groups in another order, or another group before them', () => {
+      const startup = "            { name: 'startup', tags: ['$initial'] },\n"
+      const lazy =
+        "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 },\n"
+      for (const moved of [
+        STARTUP.replace(startup + lazy, lazy + startup),
+        STARTUP.replace(startup, "            { name: 'all', priority: 1 },\n" + startup),
+      ]) {
+        expect(
+          checkWorkerBuild({
+            playground: config('p/vite.config.ts', moved),
+            starter: config('s/vite.config.ts', moved),
+          }).map(({ rule }) => rule),
+        ).toEqual(['worker-build/one-startup-chunk', 'worker-build/merged-lazy-chunks'])
+      }
+      const extra = STARTUP.replace(lazy, lazy + "            { name: 'more', priority: 1 },\n")
+      expect(
+        checkWorkerBuild({
+          playground: config('p/vite.config.ts', extra),
+          starter: config('s/vite.config.ts', extra),
+        }).map(({ rule }) => rule),
+      ).toEqual(['worker-build/merged-lazy-chunks'])
+    })
+
     it('reports a startup group that is not the one of the startup', () => {
       const other = STARTUP.replace("'$initial'", "'$dynamic'")
       expect(
         checkWorkerBuild({
           playground: config('p/vite.config.ts', other),
           starter: config('s/vite.config.ts', other),
-        }),
+        }).map(({ rule, file }) => [rule, file]),
       ).toEqual([
-        expect.objectContaining({
-          rule: 'worker-build/one-startup-chunk',
-          file: 'p/vite.config.ts',
-        }),
+        ['worker-build/one-startup-chunk', 'p/vite.config.ts'],
+        ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
       ])
     })
 
