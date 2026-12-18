@@ -23,11 +23,18 @@ const PAGE = 20
 
 const LINKS = new Set(['internal-links-resolve.missing', 'internal-links-resolve.unpublished'])
 
+type Contract = ResolvedCollection['contracts'][number]
+
+type Counts = (collection: ResolvedCollection, contract: Contract) => boolean
+
+const every: Counts = () => true
+
 function breaks(
   violation: Violation,
-  contracts: ResolvedCollection['contracts'],
+  collection: ResolvedCollection,
   retiring: readonly Retiring[],
   locale: string,
+  counts: Counts,
 ): boolean {
   const { code = '', params = {} } = violation
   if (LINKS.has(code)) {
@@ -37,7 +44,8 @@ function breaks(
         params['entry'] === `${entry.collection}/${entry.locale}/${entry.slug}`,
     )
   }
-  const contract = contracts.find(({ id }) => id === violation.contract)
+  const contract = collection.contracts.find(({ id }) => id === violation.contract)
+  if (contract !== undefined && !counts(collection, contract)) return false
   const target = contract === undefined ? null : referenceTarget(contract)
   const named = target ?? params['collection']
   const at = contract?.rule?.params['locale'] ?? locale
@@ -53,8 +61,10 @@ function names(
   frontmatter: Readonly<Record<string, unknown>>,
   retiring: readonly Retiring[],
   locale: string,
+  counts: Counts,
 ): boolean {
   return collection.contracts.some((contract) => {
+    if (!counts(collection, contract)) return false
     const target = referenceTarget(contract)
     const params = contract.rule?.params ?? {}
     const field = params['field']
@@ -74,12 +84,13 @@ async function judgeReferrer(
   retiring: readonly Retiring[],
   lookup: EntryLookup,
   aimed: boolean,
+  counts: Counts,
 ) {
   const collection = context.site.collections.get(view.entry.collection)
   if (collection === undefined) return null
   const processed = await processStored(context.site, collection, text)
   if (!processed.ok) return null
-  const named = names(collection, processed.value.frontmatter, retiring, view.entry.locale)
+  const named = names(collection, processed.value.frontmatter, retiring, view.entry.locale, counts)
   if (aimed && !named) return null
   const verdict = await judge(
     context,
@@ -97,10 +108,10 @@ async function judgeReferrer(
   const errors = verdict.errors.filter(
     (violation) =>
       (named && violation.contract === 'schema') ||
-      breaks(violation, collection.contracts, retiring, view.entry.locale),
+      breaks(violation, collection, retiring, view.entry.locale, counts),
   )
   const warnings = verdict.warnings.filter((violation) =>
-    breaks(violation, collection.contracts, retiring, view.entry.locale),
+    breaks(violation, collection, retiring, view.entry.locale, counts),
   )
   if (errors.length === 0 && warnings.length === 0) return null
   const summary = (await import('./review-target.ts')).underReviewGrant(context)
@@ -118,6 +129,7 @@ async function judgeReferrers(
   retiring: readonly Retiring[],
   lookup: EntryLookup,
   aimed: boolean,
+  counts: Counts,
 ) {
   if (candidates.length === 0) return []
   const markdown = new Map(candidates.map(({ id, markdown }) => [id, markdown]))
@@ -131,7 +143,7 @@ async function judgeReferrers(
       const text = markdown.get(view.entry.id)
       return text === undefined
         ? Promise.resolve(null)
-        : judgeReferrer(context, view, text, retiring, lookup, aimed)
+        : judgeReferrer(context, view, text, retiring, lookup, aimed, counts)
     }),
   )
   return found.filter((referrer) => referrer !== null)
@@ -151,7 +163,38 @@ export async function brokenReferrers(
       retiring.map((entry) => entry.slug),
     )
   ).filter(({ id }) => !leaving.has(id) && !untouched.has(id))
-  return judgeReferrers(context, candidates, retiring, lookup, false)
+  const skipped = new Set([...leaving, ...untouched, ...candidates.map(({ id }) => id)])
+  return [
+    ...(await judgeReferrers(context, candidates, retiring, lookup, false, every)),
+    ...(await aimedReferrers(context, retiring, lookup, skipped, every)),
+  ]
+}
+
+async function aimedReferrers(
+  context: OperationContext,
+  retiring: readonly Retiring[],
+  lookup: EntryLookup,
+  skipped: ReadonlySet<string>,
+  counts: Counts,
+) {
+  const targets = new Set(retiring.map((entry) => entry.collection))
+  const collections = [...context.site.collections.values()]
+    .filter(
+      (collection) =>
+        (collection.edition === null || collection.edition.state === 'ready') &&
+        collection.contracts.some((contract) => targets.has(referenceTarget(contract) ?? '')),
+    )
+    .map(({ name }) => name)
+  const found: Referrer[] = []
+  let after = ''
+  for (;;) {
+    const page = await context.store.publishedIn(context.site.key, collections, after, PAGE)
+    const last = page.at(-1)
+    if (last === undefined) return found
+    const candidates = page.filter(({ id }) => !skipped.has(id))
+    found.push(...(await judgeReferrers(context, candidates, retiring, lookup, true, counts)))
+    after = last.id
+  }
 }
 
 export function changesetReferrers(
@@ -241,21 +284,7 @@ export async function stableReferrers(
     } while (cursor !== null)
   }
   if (retiring.length === 0) return []
-  const targets = new Set(retiring.map((entry) => entry.collection))
-  const collections = [...now.collections.values()]
-    .filter(({ contracts }) =>
-      contracts.some((contract) => targets.has(referenceTarget(contract) ?? '')),
-    )
-    .map(({ name }) => name)
-  const aimed = { ...context, site: now }
-  const found: Referrer[] = []
-  let after = ''
-  for (;;) {
-    const page = await context.store.publishedIn(site, collections, after, PAGE)
-    const last = page.at(-1)
-    if (last === undefined) return found
-    const candidates = page.filter(({ id }) => !untouched.has(id))
-    found.push(...(await judgeReferrers(aimed, candidates, retiring, lookup, true)))
-    after = last.id
-  }
+  const moves: Counts = (collection, contract) =>
+    was.collections.get(collection.name)?.edition?.family !== contract.rule?.params['collection']
+  return aimedReferrers({ ...context, site: now }, retiring, lookup, untouched, moves)
 }
