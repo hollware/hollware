@@ -100,7 +100,12 @@ export async function record(
   reconciled = false,
 ) {
   const changes = [{ path, value: value === null ? null : canonicalJson(value) }]
-  if ((await recordPending(context, changeset, held, changes, reconciled)) === 'recorded')
+  const { principal } = context
+  const person = principal.kind === 'oauth' && principal.person !== undefined
+  if (
+    (await recordPending(context, changeset, held, changes, reconciled, person && !reconciled)) ===
+    'recorded'
+  )
     return null
   return conflict(revisionIn(heldValue(await heldAt(context, changeset), path)))
 }

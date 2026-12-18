@@ -1059,6 +1059,8 @@ export interface RecordedDefinitionChange extends DefinitionChange {
   readonly expected: number
   /** Whether a change that went stale takes `base` again, reconciled over the live value. */
   readonly reconciled?: boolean
+  /** Recorded only while the live value at its path is at the revision of this base. */
+  readonly live?: string | undefined
 }
 
 export interface DefinitionWrite {

@@ -127,6 +127,17 @@ export async function recordDefinitionChanges(
       guardOf(db, site, sql`${pendingAt(change.path)} <> ${change.expected}`),
     ),
     ...freshRevisions(db, site, changes),
+    ...changes.flatMap(({ path, live }) =>
+      live === undefined
+        ? []
+        : [
+            guardOf(
+              db,
+              site,
+              sql`coalesce(json_extract(${sites.definition}, ${`${jsonPath(path)}.revision`}), 0) <> coalesce(json_extract(${live}, '$[0].revision'), 0)`,
+            ),
+          ],
+    ),
     ...changes.map((change) =>
       db
         .insert(changesetVersions)
