@@ -110,8 +110,6 @@ peerDependencyRules:
     vite: npm:@voidzero-dev/vite-plus-core@8.4.4000
 
 minimumReleaseAge: 1440
-minimumReleaseAgeExclude:
-  - '@cloudflare/vite-plugin@1.72.3' # the owner asked for it on 2026-12-18, an hour before it is 24 hours old; expires 2026-12-19
 trustPolicy: no-downgrade
 auditConfig:
   ignoreGhsas:
