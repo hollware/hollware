@@ -236,11 +236,6 @@ export async function recordPending(
   fresh = false,
 ): Promise<'recorded' | 'conflict'> {
   const current = parsed(held.definition)
-  const stale = ({ path }: DefinitionChange) => {
-    const pending = pendingAt(held, path)
-    return pending !== undefined && isStale(held, pending)
-  }
-  if (fresh && changes.some(stale)) return 'conflict'
   const recorded = await context.store.recordDefinitionChanges(
     context.site.key,
     changeset,

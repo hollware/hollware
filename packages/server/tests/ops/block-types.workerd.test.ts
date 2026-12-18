@@ -415,8 +415,14 @@ describe('a change of a block type and the migration of its blocks', () => {
     const changeset = await w.opened()
 
     const deleted = await w.call('delete_block_type', { changeset, name: 'pricing', revision: 1 })
+    const missing = await w.call('delete_block_type', { changeset, name: 'gallery', revision: 1 })
+    const moved = await w.call('delete_block_type', { changeset, name: 'feature', revision: 2 })
     const unused = await w.call('delete_block_type', { changeset, name: 'feature', revision: 1 })
 
+    expect([missing, moved]).toEqual([
+      { outcome: 'not_found' },
+      { outcome: 'conflict', currentRevision: 1 },
+    ])
     expect(deleted.outcome).toBe('blocked')
     expect(deleted.affected?.entries.map((use) => use.entry)).toEqual([
       (await w.read('plans')).entry?.id,

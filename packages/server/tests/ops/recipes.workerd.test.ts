@@ -970,10 +970,34 @@ describe('a stale recipe that a person of the admin writes', () => {
       crossed('set_recipe', input, w.context(w.person))
     const recipe = { changeset: mine, name: 'landing', label: { en: 'Landing' }, nodes }
 
+    const held = await w.call('get_recipe', { name: 'landing', changeset: mine })
+
     const refused = await person({ ...recipe, revision: 2 })
+    const id = held.recipe?.nodes[0]?.id
+    const same = await person({
+      ...recipe,
+      revision: 2,
+      nodes: [{ depth: 0, kind: 'slot', bind: { body: true }, id }],
+    })
+    const deleted = await crossed(
+      'delete_recipe',
+      { changeset: mine, name: 'landing', revision: 2 },
+      w.context(w.person),
+    )
+    const missing = await crossed(
+      'delete_recipe',
+      { changeset: mine, name: 'hero', revision: 1 },
+      w.context(w.person),
+    )
     const reconciled = await person({ ...recipe, revision: 3, proposal: 2 })
 
-    expect([refused, reconciled].map(({ outcome }) => outcome)).toEqual(['conflict', 'recorded'])
+    expect([refused, same, deleted, missing, reconciled].map(({ outcome }) => outcome)).toEqual([
+      'conflict',
+      'conflict',
+      'conflict',
+      'not_found',
+      'recorded',
+    ])
   })
 })
 

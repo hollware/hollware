@@ -17,7 +17,6 @@ import {
   conflict,
   definitionOf,
   heldAt,
-  heldValue,
   revisionsAt,
   issuesOf,
   localeProblems,
@@ -166,16 +165,7 @@ export const setBlockType: OperationHandler<'set_block_type'> = async (input, co
     revision,
     reconciled,
     refused,
-  } = revisionsAt(
-    held,
-    path,
-    (raw) => {
-      const parsed = storedBlockType.safeParse(raw)
-      return parsed.success ? parsed.data : null
-    },
-    input.revision,
-    input.proposal,
-  )
+  } = revisionsAt(context, held, path, storedBlockType, input.revision, input.proposal)
   if (refused) return conflict(revision)
   const at = `sites.${context.site.key}.blocks.${input.name}`
   const labels = localeProblems(context.site, `${at}.label`, input.label ?? {})
@@ -215,9 +205,9 @@ export const setBlockType: OperationHandler<'set_block_type'> = async (input, co
 export const deleteBlockType: OperationHandler<'delete_block_type'> = async (input, context) => {
   const path = ['blocks', input.name]
   const held = await heldAt(context, input.changeset)
-  const current = storedBlockType.safeParse(heldValue(held, path))
-  if (!current.success) return { outcome: 'not_found' }
-  if (input.revision !== current.data.revision) return conflict(current.data.revision)
+  const found = revisionsAt(context, held, path, storedBlockType, input.revision, undefined)
+  if (found.value === null) return { outcome: 'not_found' }
+  if (found.refused) return conflict(found.revision)
   const uses = await context.store.blockUses(context.site.key, {
     names: [input.name],
     limit: BLOCK_LIMITS.migrations + 1,

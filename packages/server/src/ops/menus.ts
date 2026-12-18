@@ -34,7 +34,14 @@ async function heldMenu(
   const held = await heldAt(context, input.changeset)
   return {
     held,
-    ...revisionsAt(held, ['menus', input.name], menuOf, input.revision, input.proposal),
+    ...revisionsAt(
+      context,
+      held,
+      ['menus', input.name],
+      storedMenu,
+      input.revision,
+      input.proposal,
+    ),
   }
 }
 
