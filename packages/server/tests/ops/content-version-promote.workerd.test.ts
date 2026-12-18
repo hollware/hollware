@@ -346,6 +346,12 @@ describe('a ChangeSet that promotes a content version', () => {
     const published = await world
       .writer()
       .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    await world.writer().createDraft({
+      collection: 'docs@2',
+      locale: 'en',
+      slug: 'only-old',
+      markdown: page('only old, not yet in 2.x'),
+    })
     const { id } = await promotion(world)
     const generation = await approved(world, id)
 
@@ -353,13 +359,33 @@ describe('a ChangeSet that promotes a content version', () => {
     const direct = await world
       .writer()
       .setContentVersionAlias({ collection: 'docs', alias: 'stable', contentVersion: '2.x' })
+    const structure = await handlers.get_structure({}, world.context())
+    const docs = structure.definition.contentVersions?.['docs']
+    if (docs === undefined) throw new Error('docs has no versions')
+    const replaced = await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: false,
+        definition: {
+          ...structure.definition,
+          contentVersions: {
+            docs: {
+              ...docs,
+              aliases: { stable: '2.x' },
+            },
+          },
+        },
+      },
+      world.context(),
+    )
 
-    expect([published.outcome, activated.outcome, activated.failedEntry, direct.outcome]).toEqual([
-      'published',
-      'blocked',
-      note.entry?.id,
-      'invalid',
-    ])
+    expect([
+      published.outcome,
+      activated.outcome,
+      activated.failedEntry,
+      direct.outcome,
+      replaced.outcome,
+    ]).toEqual(['published', 'blocked', note.entry?.id, 'invalid', 'invalid'])
     expect(defaultOf(world).stable).toBe('docs')
   })
 

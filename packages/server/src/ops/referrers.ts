@@ -174,8 +174,8 @@ export async function stableReferrers(
       const found = await lookup.lookupMany(refs)
       refs.forEach((ref, index) => {
         const entry = page.entries[index]?.entry
-        if (found[index] === null && entry !== undefined) {
-          retiring.push({ ...ref, id: entry.id, unpublished: false })
+        if (found[index]?.status !== 'published' && entry !== undefined) {
+          retiring.push({ ...ref, id: '', unpublished: false })
         }
       })
       cursor = page.nextCursor

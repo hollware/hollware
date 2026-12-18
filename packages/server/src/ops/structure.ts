@@ -242,6 +242,37 @@ function deletionsMoved(key: string, before: SiteDefinitionData, after: SiteDefi
   })
 }
 
+async function stableMoving(
+  context: OperationContext,
+  current: SiteDefinitionData,
+  next: SiteDefinitionData,
+): Promise<{ readonly seq: number | null } | { readonly problems: Problem[] }> {
+  const key = context.site.key
+  const was = assessCandidate(key, current).site
+  const now = assessCandidate(key, next).site
+  const moves = [...(now?.families ?? [])].some(
+    ([family, { aliases }]) =>
+      was?.families.get(family)?.aliases.get('stable') !== aliases.get('stable'),
+  )
+  if (was === null || now === null || !moves) return { seq: null }
+  const { activationSeq } = await context.store.productionBase(key)
+  const { stableReferrers } = await import('./referrers.ts')
+  const [lost] = (await stableReferrers(context, was, now, context.store.lookup(key))).filter(
+    ({ verdict }) => !verdict.ok,
+  )
+  if (lost === undefined) return { seq: activationSeq }
+  const { collection, locale, slug } = lost.entry
+  return {
+    problems: [
+      {
+        path: `sites.${key}.contentVersions`,
+        message: `would leave ${collection}/${locale}/${slug} without a page it references, which the new default version does not publish`,
+        fix: 'Publish that page in the new default version first, or change the reference.',
+      },
+    ],
+  }
+}
+
 export async function change(
   context: OperationContext,
   version: number,
@@ -269,6 +300,8 @@ export async function change(
     return { outcome: 'unchanged' as const, version }
   }
   await preparingHeld(context, current.definition, next, job?.target)
+  const moving = await stableMoving(context, current.definition, next)
+  if ('problems' in moving) return { outcome: 'invalid' as const, problems: moving.problems }
   const selections = await selectionsBroken(context, current.definition, next)
   if (selections.problems.length > 0) {
     return { outcome: 'invalid' as const, problems: selections.problems }
@@ -294,6 +327,7 @@ export async function change(
     event,
     depths: lowered(current.definition, next),
     layouts: selections.scopes,
+    ...(moving.seq === null ? {} : { seq: moving.seq }),
     ...(job === undefined ? {} : { job }),
   })
   if (written === 'guarded') {

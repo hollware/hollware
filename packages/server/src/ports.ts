@@ -2362,6 +2362,8 @@ export interface StructureStore {
     readonly depths?: readonly { readonly collection: string; readonly maxDepth: number }[]
     /** The layouts it changes: nothing is written while a published entry breaks one of them. */
     readonly layouts?: readonly LayoutScope[]
+    /** What the site published when the write was judged: `conflict` once a publication moved it. */
+    readonly seq?: number
     /** A copy that starts with the definition, its receipt running, only when the definition is written. */
     readonly job?: CopyJob
   }): Promise<'written' | 'conflict' | 'guarded'>

@@ -171,35 +171,33 @@ describe('the registry of sites', () => {
     const site = key('read-fresh')
     await write(site, withStyle('One.'), 1)
     const time = clock()
-    const registry = createSiteRegistry({ now: time.now, log: () => undefined, pollMs: 60_000 })
-    await registry.refresh(env.DB)
-    const deps = {
-      sites: registry.sites,
-      handlers,
-      clock: time,
-      log: () => undefined,
-      refresh: (db: D1Database, options?: { readonly force?: boolean }) =>
-        registry.refresh(db, options),
-      isCurrent: (db: D1Database, key: string) => registry.isCurrent(db, key),
-    }
     const bindings = { DB: env.DB, SITES: env.SITES }
-    const cached = createRpc(
-      {
-        ...deps,
-        reads: {
-          cache: createReadCache(),
-          tag: (db, content, key) => registry.readTag(db, content, key),
+    const reader = async (cached: boolean) => {
+      const registry = createSiteRegistry({ now: time.now, log: () => undefined, pollMs: 60_000 })
+      await registry.refresh(env.DB)
+      return createRpc(
+        {
+          sites: registry.sites,
+          handlers,
+          clock: time,
+          log: () => undefined,
+          refresh: (db, options) => registry.refresh(db, options),
+          isCurrent: (db, one) => registry.isCurrent(db, one),
+          ...(cached
+            ? {
+                reads: {
+                  cache: createReadCache(),
+                  tag: (db, content, one) => registry.readTag(db, content, one),
+                },
+              }
+            : {}),
         },
-      },
-      bindings,
-    )
-    const plain = createRpc(deps, bindings)
-    const styles = async () =>
-      Promise.all(
-        [cached.describeSite(site), plain.describeSite(site)].map(
-          async (read) => (await read).site.styleGuide,
-        ),
+        bindings,
       )
+    }
+    const readers = [await reader(true), await reader(false)]
+    const styles = async () =>
+      Promise.all(readers.map(async (rpc) => (await rpc.describeSite(site)).site.styleGuide))
     const before = await styles()
 
     await write(site, withStyle('Two.'), 2)
