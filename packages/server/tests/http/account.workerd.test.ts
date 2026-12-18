@@ -784,6 +784,47 @@ describe('a former member', () => {
     },
   )
 
+  it('disconnects at most fifty apps of the site a step, however the apps of other sites fall among them', async () => {
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await person(worker)
+    const apps = `grant:${leaving.userId}:`
+    for (const { name } of (await env.OAUTH_KV.list({ prefix: apps })).keys) {
+      await env.OAUTH_KV.delete(name)
+    }
+    await Promise.all(
+      Array.from({ length: 101 }, (_, at) =>
+        env.OAUTH_KV.put(
+          `${apps}1${String(at).padStart(4, '0')}`,
+          JSON.stringify({
+            id: `1${String(at).padStart(4, '0')}`,
+            userId: leaving.userId,
+            clientId: 'app',
+            scope: [],
+            createdAt: 1,
+            metadata: { site: at === 49 ? 'elsewhere' : SITE_KEY },
+          }),
+        ),
+      ),
+    )
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES ('elsewhere', ?1, ?1)",
+      ).bind(NOW),
+      env.DB.prepare(
+        "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, 'elsewhere', ?2, 'editor', ?3, ?3)",
+      ).bind(`mbr_${leaving.userId}`, leaving.userId, NOW),
+    ])
+    await call(worker, owner.access, '/v1/admin/people/remove', { userId: leaving.userId })
+
+    const step = await call(worker, owner.access, '/v1/admin/people/anonymize', {
+      userId: leaving.userId,
+    })
+
+    expect(await step.json()).toEqual({ outcome: 'anonymized', appsLeft: true })
+    expect((await env.OAUTH_KV.list({ prefix: apps })).keys).toHaveLength(51)
+  })
+
   it('starts the disconnecting over when someone who came back is anonymized again, and lists them only while out', async () => {
     const worker = boot()
     const owner = await person(worker)

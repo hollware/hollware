@@ -92,7 +92,7 @@ const EVERYWHERE = [
 
 const CLEANS = `INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at)
   VALUES (?3, ?1, ?2, NOT EXISTS (SELECT 1 FROM users WHERE id = ?2), ?4, ?4)
-  ON CONFLICT (site_id, user_id) DO UPDATE SET everywhere = excluded.everywhere, cursor = NULL, updated_at = excluded.updated_at`
+  ON CONFLICT (site_id, user_id) DO UPDATE SET id = excluded.id, everywhere = excluded.everywhere, cursor = NULL, updated_at = excluded.updated_at`
 
 export const ERASES: readonly string[] = [
   ...IN_CONTENT,

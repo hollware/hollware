@@ -102,7 +102,7 @@ export async function endGrantsOf(
   let revoked = 0
   for (let page = 0; page < CLEANUP_PAGES && revoked < CLEANUP_PAGE; page++) {
     const listed = await helpers.listUserGrants(input.userId, {
-      limit: CLEANUP_PAGE,
+      limit: CLEANUP_PAGE - revoked,
       ...(cursor === undefined ? {} : { cursor }),
     })
     for (const { id, metadata } of listed.items) {
@@ -112,8 +112,11 @@ export async function endGrantsOf(
     }
     cursor = listed.cursor
     if (cursor === undefined) {
-      await db.prepare('DELETE FROM grant_cleanups WHERE id = ?1').bind(cleanup.id).run()
-      return true
+      const ended = await db
+        .prepare('DELETE FROM grant_cleanups WHERE id = ?1 OR (?2 = 1 AND user_id = ?3)')
+        .bind(cleanup.id, cleanup.everywhere, input.userId)
+        .run()
+      return ended.meta.changes > 0
     }
     await db
       .prepare('UPDATE grant_cleanups SET cursor = ?2, updated_at = ?3 WHERE id = ?1')

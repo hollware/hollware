@@ -540,6 +540,69 @@ describe('the anonymization of a former member', () => {
     ).toEqual({ name: 'Bea Both', email: 1, passkeys: 1, sessions: 1, identities: 1 })
   })
 
+  it('leaves a restarted disconnecting to the request that restarted it, not to one still running', async () => {
+    const world = await newWorld(env.DB, 'anonymize-restart')
+    const elsewhere = await newWorld(env.DB, 'anonymize-restart-kept')
+    const site = world.tenant.key
+    const cy = await seedPerson('Cy Back', [world, elsewhere])
+    await leaves(site, world.tenant.userId, cy.userId)
+    await anonymizePerson(env, { site, userId: cy.userId, now: NOW })
+    const restarted: string[] = []
+
+    const stale = await endGrantsOf(
+      env.DB,
+      {
+        listUserGrants: async () => {
+          await env.DB.prepare(
+            "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, 'editor', ?4, ?4)",
+          )
+            .bind(newId('mbr'), site, cy.userId, NOW)
+            .run()
+          await leaves(site, world.tenant.userId, cy.userId)
+          restarted.push(await anonymizePerson(env, { site, userId: cy.userId, now: NOW }))
+          return { items: [] }
+        },
+        revokeGrant: async () => {},
+      },
+      { site, userId: cy.userId, now: NOW },
+    )
+
+    expect([stale, restarted]).toEqual([false, ['anonymized']])
+    expect(await formerPeople(env.DB, site)).toEqual([{ id: cy.userId, name: 'Cy Back' }])
+  })
+
+  it('ends the disconnecting of every site once the last one disconnects every app, and only then', async () => {
+    const one = await newWorld(env.DB, 'anonymize-first')
+    const two = await newWorld(env.DB, 'anonymize-second')
+    const three = await newWorld(env.DB, 'anonymize-last')
+    const dee = await seedPerson('Dee Everywhere', [one, two, three])
+    const none = { listUserGrants: async () => ({ items: [] }), revokeGrant: async () => {} }
+    const out = async (world: World) => {
+      await leaves(world.tenant.key, world.tenant.userId, dee.userId)
+      return anonymizePerson(env, { site: world.tenant.key, userId: dee.userId, now: NOW })
+    }
+    const end = (world: World) =>
+      endGrantsOf(env.DB, none, { site: world.tenant.key, userId: dee.userId, now: NOW })
+    const listed = async () =>
+      (await Promise.all([one, two].map((world) => formerPeople(env.DB, world.tenant.key)))).map(
+        (people) => people.map(({ id }) => id),
+      )
+
+    const outcomes = [await out(one), await out(two)]
+    const secondEnded = await end(two)
+    const afterSecond = await listed()
+    outcomes.push(await out(three))
+    const lastEnded = await end(three)
+
+    expect([outcomes, secondEnded, lastEnded]).toEqual([
+      ['anonymized', 'anonymized', 'gone'],
+      true,
+      true,
+    ])
+    expect(afterSecond).toEqual([[dee.userId], []])
+    expect(await listed()).toEqual([[], []])
+  })
+
   it('forgets a person whose preview link nobody opened, and the entry they had open', async () => {
     const world = await newWorld(env.DB, 'anonymize-preview')
     const elsewhere = await newWorld(env.DB, 'anonymize-presence')
