@@ -170,7 +170,7 @@ export function createAuth(deps: AuthDeps) {
         code_verifier: pending.verifier,
       })
       if (answer === null) throw new SignInError(text().refused)
-      if (pending.site !== null) deps.storage.setItem(SITE, pending.site)
+      if (typeof pending.site === 'string') deps.storage.setItem(SITE, pending.site)
       keep(answer)
       return pending.returnTo
     },
