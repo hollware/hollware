@@ -218,6 +218,34 @@ describe('the Vectorize index', () => {
     expect(found.map(({ id }) => id)).toEqual(['ent_1:2', 'ent_2:1'])
   })
 
+  it('finds a distinct entry just below the pieces of another that fill a filter’s first matches', async () => {
+    const collections = Array.from({ length: 80 }, (_, at) => `a-long-collection-name-${at}`)
+    const piece = (entry: string, at: number, score: number, collection = collections[0]) => ({
+      id: `${entry}:${at}`,
+      score,
+      metadata: { ...METADATA, entry, piece: at, collection },
+    })
+    const first = [piece('ent_a', 0, 0.99), piece('ent_a', 1, 0.98), piece('ent_b', 0, 0.97)]
+    const asked: number[] = []
+    const index = vectorizeIndex({
+      ...fakeVectorize([]),
+      query: async (_values, { topK }) => {
+        asked.push(topK)
+        return {
+          matches: (asked.length === 1
+            ? first
+            : [piece('ent_c', 0, 0.2, collections.at(-1))]
+          ).slice(0, topK),
+        }
+      },
+    })
+
+    const found = await index.query([1], { topK: 2, site: METADATA.site, collections })
+
+    expect(found.map(({ id }) => id)).toEqual(['ent_a:0', 'ent_b:0'])
+    expect(asked).toEqual([50, 50])
+  })
+
   it('leaves out a match the index answers outside of what was asked', async () => {
     const index = vectorizeIndex(
       fakeVectorize([

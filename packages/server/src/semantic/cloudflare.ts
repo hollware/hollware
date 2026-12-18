@@ -66,6 +66,8 @@ function metadataOf(raw: Record<string, unknown> | undefined): VectorMetadata | 
 
 const FILTER_BYTES = 2_000
 
+const MOST_WITH_METADATA = 50
+
 const encoder = new TextEncoder()
 
 const sizeOf = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength
@@ -127,9 +129,11 @@ export function vectorizeIndex(binding: VectorizeBinding): VectorIndex {
       return found.map((vector) => ({ id: vector.id, values: Array.from(vector.values) }))
     },
     async query(values, options) {
+      const filters = filtersOf(options)
+      const topK = filters.length > 1 ? Math.max(options.topK, MOST_WITH_METADATA) : options.topK
       const answers = await Promise.all(
-        filtersOf(options).map((filter) =>
-          binding.query([...values], { topK: options.topK, returnMetadata: 'all', filter }),
+        filters.map((filter) =>
+          binding.query([...values], { topK, returnMetadata: 'all', filter }),
         ),
       )
       const matches = answers.flatMap((answer) => answer.matches)
