@@ -232,6 +232,13 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
     const stale = await menus()
     const again = await writer.setMenu({ changeset, name: 'main', revision: 2, items: [] })
     const unseen = await writer.setMenu({ changeset, name: 'main', revision: 0, items: [] })
+    const earlier = await writer.setMenu({
+      changeset,
+      name: 'main',
+      revision: 2,
+      proposal: 1,
+      items: [],
+    })
     const replaced = await writer.setMenu({
       changeset,
       name: 'main',
@@ -243,8 +250,9 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
     expect(stale).toEqual([
       { name: 'main', change: 'created', revision: 2, liveRevision: null, stale: true },
     ])
-    expect([again, unseen, replaced]).toEqual([
+    expect([again, unseen, earlier, replaced]).toEqual([
       { outcome: 'unchanged', revision: 2 },
+      { outcome: 'conflict', currentRevision: 2 },
       { outcome: 'conflict', currentRevision: 2 },
       { outcome: 'recorded', revision: 3 },
     ])

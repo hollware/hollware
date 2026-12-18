@@ -1000,6 +1000,7 @@ describe('a recipe or layout written again at the revision that is live', () => 
         'landing',
         stale.layouts?.[0]?.revision ?? -1,
       ),
+      await layout(mine, stale.layouts?.[0]?.revision ?? -1, 'landing', 0),
     ]
     const written = [
       await w.landing(
@@ -1029,7 +1030,7 @@ describe('a recipe or layout written again at the revision that is live', () => 
     ]).toEqual([
       [true],
       [true],
-      ['conflict', 'conflict', 'unchanged'],
+      ['conflict', 'conflict', 'unchanged', 'conflict'],
       ['recorded', 'recorded'],
       [false],
       [false],

@@ -40,6 +40,17 @@ function reconciles(
   return held.stale && (held.live?.revision ?? 0) === revision && proposal === held.revision
 }
 
+function refuses(
+  held: { readonly revision: number },
+  { revision, proposal }: { readonly revision: number; readonly proposal?: number | undefined },
+  reconciled: boolean,
+): boolean {
+  return (
+    (revision !== held.revision && !reconciled) ||
+    (proposal !== undefined && proposal !== held.revision)
+  )
+}
+
 function conflict(currentRevision: number) {
   return { outcome: 'conflict' as const, currentRevision }
 }
@@ -98,7 +109,7 @@ export const setMenu: OperationHandler<'set_menu'> = async (input, context) => {
   const current = await heldMenu(context, input.changeset, input.name)
   const { held, revision } = current
   const reconciled = reconciles(current, input)
-  if (input.revision !== revision && !reconciled) return conflict(revision)
+  if (refuses(current, input, reconciled)) return conflict(revision)
   const menu = reconciled ? current.live : current.menu
   const at = `sites.${site.key}.menus.${input.name}`
   const ids = new Set(menu?.items.map((item) => item.id))
@@ -187,7 +198,7 @@ export const deleteMenu: OperationHandler<'delete_menu'> = async (input, context
   const { held, menu, revision } = found
   const reconciled = reconciles(found, input)
   if (menu === null && !reconciled) return { outcome: 'not_found' }
-  if (input.revision !== revision && !reconciled) return conflict(revision)
+  if (refuses(found, input, reconciled)) return conflict(revision)
   return (
     (await record(context, input.changeset, held, input.name, null, reconciled)) ?? {
       outcome: 'recorded',

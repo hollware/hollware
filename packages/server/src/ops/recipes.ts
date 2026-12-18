@@ -53,7 +53,8 @@ export function revisionsAt<Value extends { readonly revision: number }>(
     value: reconciled ? live : value,
     revision,
     reconciled,
-    refused: given !== revision && !reconciled,
+    refused:
+      (given !== revision && !reconciled) || (proposal !== undefined && proposal !== revision),
   }
 }
 
