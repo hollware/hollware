@@ -46,10 +46,11 @@ function servedVersion(
   context: OperationContext,
   family: string,
   asked: string | undefined,
+  explicit: boolean,
 ): string | null {
   const name = versionNamed(context.site, family, asked ?? 'stable')
   const edition = context.site.collections.get(name ?? '')?.edition ?? null
-  const shown = asked === undefined ? listed(context, edition) : !hidden(edition)
+  const shown = explicit ? !hidden(edition) : listed(context, edition)
   return name === undefined || edition === null || !shown ? null : name
 }
 
@@ -61,11 +62,17 @@ function servedIn(
 ): string | null {
   const site = context.site
   if (!site.families.has(collection)) return site.collections.has(collection) ? collection : null
-  const asked = pinned ?? read
-  const served = asked === undefined ? null : servedVersion(context, collection, asked)
-  return pinned !== undefined || served !== null
-    ? served
-    : servedVersion(context, collection, undefined)
+  if (pinned !== undefined) {
+    const asked = read !== undefined && versionNamed(site, collection, read)
+    return servedVersion(
+      context,
+      collection,
+      pinned,
+      asked === versionNamed(site, collection, pinned),
+    )
+  }
+  const served = read === undefined ? null : servedVersion(context, collection, read, true)
+  return served ?? servedVersion(context, collection, undefined, false)
 }
 
 export async function resolveMenu(

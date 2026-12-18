@@ -85,6 +85,7 @@ const MENU_ITEMS = [
   'mni_01JAB3XQ8ZK4M6N2P5R7S9T0VE',
   'mni_01JAB3XQ8ZK4M6N2P5R7S9T0VF',
   'mni_01JAB3XQ8ZK4M6N2P5R7S9T0VG',
+  'mni_01JAB3XQ8ZK4M6N2P5R7S9T0VH',
 ]
 
 function siteOf(
@@ -255,7 +256,7 @@ async function newWorld(label: string) {
       excerpt: 'The tide',
     },
   }))
-  const linked = ['docs', 'docs@2', 'docs@6', 'docs@7'].map((name) => ({
+  const linked = ['docs', 'docs@2', 'docs@4', 'docs@6', 'docs@7'].map((name) => ({
     entry: idOf(name),
     collection: 'docs',
     contentVersion: name === 'docs' ? '1.x' : name.replace('docs@', '') + '.x',
@@ -544,9 +545,17 @@ describe('what a reader of the site is told', () => {
     const titles = async (...asked: Parameters<HollwareRpc['getMenu']>) =>
       JSON.stringify(await aimed.getMenu(...asked))
     expect(await titles(world.key, 'main')).not.toContain('Shared unlistedword')
-    expect(await titles(world.key, 'main', { contentVersion: '4.x' })).toContain(
-      'Shared unlistedword',
-    )
+    const pinnedTo = async (contentVersion?: string) => {
+      const menu = await aimed.getMenu(
+        world.key,
+        'main',
+        contentVersion === undefined ? {} : { contentVersion },
+      )
+      return 'items' in menu
+        ? (menu.items.find(({ id }) => id === MENU_ITEMS[2])?.href ?? null)
+        : null
+    }
+    expect([await pinnedTo(), await pinnedTo('4.x')]).toEqual([null, '/en/docs/shared/'])
     const version = { contentVersion: '4.x' }
     const { related } = await rpc.getEntry(world.key, 'docs', 'shared', 'en', {
       ...version,
