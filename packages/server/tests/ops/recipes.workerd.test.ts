@@ -64,11 +64,17 @@ async function world(definition: unknown = PAGES) {
     if (answer.entry === undefined) throw new Error(JSON.stringify(answer))
     return answer
   }
-  const landing = async (changeset: string, revision = 0, nodes: RecipeNodes = LANDING) =>
+  const landing = async (
+    changeset: string,
+    revision = 0,
+    nodes: RecipeNodes = LANDING,
+    proposal?: number,
+  ) =>
     call('set_recipe', {
       changeset,
       name: 'landing',
       revision,
+      ...(proposal === undefined ? {} : { proposal }),
       label: { en: 'Landing' },
       nodes,
     })
@@ -955,11 +961,17 @@ describe('a recipe or layout written again at the revision that is live', () => 
     await w.landing(first)
     await w.select(first)
     await w.live(first)
-    const layout = async (changeset: string, revision: number, recipe: string | null) =>
+    const layout = async (
+      changeset: string,
+      revision: number,
+      recipe: string | null,
+      proposal?: number,
+    ) =>
       w.call('set_layout', {
         changeset,
         collection: 'pages',
         revision,
+        ...(proposal === undefined ? {} : { proposal }),
         default: recipe,
         field: recipe === null ? 'layout' : null,
       })
@@ -979,9 +991,30 @@ describe('a recipe or layout written again at the revision that is live', () => 
       props: { size: 'xl' },
     }))
 
-    const written = [
+    const unseen = [
       await w.landing(mine, stale.recipes?.[0]?.liveRevision ?? -1, nodes),
       await layout(mine, stale.layouts?.[0]?.liveRevision ?? -1, null),
+      await layout(
+        mine,
+        stale.layouts?.[0]?.revision ?? -1,
+        'landing',
+        stale.layouts?.[0]?.revision ?? -1,
+      ),
+      await layout(mine, stale.layouts?.[0]?.revision ?? -1, 'landing', 0),
+    ]
+    const written = [
+      await w.landing(
+        mine,
+        stale.recipes?.[0]?.liveRevision ?? -1,
+        nodes,
+        stale.recipes?.[0]?.revision ?? -1,
+      ),
+      await layout(
+        mine,
+        stale.layouts?.[0]?.liveRevision ?? -1,
+        null,
+        stale.layouts?.[0]?.revision ?? -1,
+      ),
     ]
     const read = await w.call('get_changeset', { id: mine })
     const asked = await w.call('request_review', { changeset: mine })
@@ -989,11 +1022,20 @@ describe('a recipe or layout written again at the revision that is live', () => 
     expect([
       stale.recipes?.map((one) => one.stale),
       stale.layouts?.map((one) => one.stale),
+      unseen.map((one) => one.outcome),
       written.map((one) => one.outcome),
       read.recipes?.map((one) => one.stale),
       read.layouts?.map((one) => one.stale),
       asked.outcome,
-    ]).toEqual([[true], [true], ['recorded', 'recorded'], [false], [false], 'pending_review'])
+    ]).toEqual([
+      [true],
+      [true],
+      ['conflict', 'conflict', 'unchanged', 'conflict'],
+      ['recorded', 'recorded'],
+      [false],
+      [false],
+      'pending_review',
+    ])
   })
 })
 

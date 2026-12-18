@@ -190,11 +190,14 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
     const unreconciled = [
       await writer.deleteMenu({ changeset, name: 'main', revision: 0 }),
       await writer.setMenu({ changeset, name: 'footer', revision: 2, items: [] }),
+      await writer.setMenu({ changeset, name: 'footer', revision: 1, proposal: 1, items: [] }),
+      await writer.deleteMenu({ changeset, name: 'main', revision: 1, proposal: 1 }),
+      await writer.setMenu({ changeset, name: 'footer', revision: 2, proposal: 2, items: [] }),
     ]
     const still = await menus()
     const reconciled = [
-      await writer.deleteMenu({ changeset, name: 'main', revision: 1 }),
-      await writer.setMenu({ changeset, name: 'footer', revision: 1, items: [] }),
+      await writer.deleteMenu({ changeset, name: 'main', revision: 1, proposal: 0 }),
+      await writer.setMenu({ changeset, name: 'footer', revision: 1, proposal: 2, items: [] }),
     ]
 
     expect(fresh).toEqual({ outcome: 'conflict', currentRevision: 2 })
@@ -202,7 +205,13 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
       { name: 'footer', change: 'changed', revision: 2, liveRevision: 1, stale: true },
       { name: 'main', change: 'deleted', revision: null, liveRevision: 1, stale: true },
     ])
-    expect(unreconciled).toEqual([{ outcome: 'not_found' }, { outcome: 'unchanged', revision: 2 }])
+    expect(unreconciled).toEqual([
+      { outcome: 'not_found' },
+      { outcome: 'unchanged', revision: 2 },
+      { outcome: 'conflict', currentRevision: 2 },
+      { outcome: 'not_found' },
+      { outcome: 'unchanged', revision: 2 },
+    ])
     expect(still).toEqual(stale)
     expect(reconciled).toEqual([{ outcome: 'recorded' }, { outcome: 'recorded', revision: 3 }])
     expect(await menus()).toEqual([
@@ -222,13 +231,29 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
 
     const stale = await menus()
     const again = await writer.setMenu({ changeset, name: 'main', revision: 2, items: [] })
-    const replaced = await writer.setMenu({ changeset, name: 'main', revision: 0, items: [] })
+    const unseen = await writer.setMenu({ changeset, name: 'main', revision: 0, items: [] })
+    const earlier = await writer.setMenu({
+      changeset,
+      name: 'main',
+      revision: 2,
+      proposal: 1,
+      items: [],
+    })
+    const replaced = await writer.setMenu({
+      changeset,
+      name: 'main',
+      revision: 0,
+      proposal: 2,
+      items: [],
+    })
 
     expect(stale).toEqual([
       { name: 'main', change: 'created', revision: 2, liveRevision: null, stale: true },
     ])
-    expect([again, replaced]).toEqual([
+    expect([again, unseen, earlier, replaced]).toEqual([
       { outcome: 'unchanged', revision: 2 },
+      { outcome: 'conflict', currentRevision: 2 },
+      { outcome: 'conflict', currentRevision: 2 },
       { outcome: 'recorded', revision: 3 },
     ])
     expect(await menus()).toEqual([

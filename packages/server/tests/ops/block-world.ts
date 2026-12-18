@@ -102,7 +102,15 @@ export async function blockWorld() {
     name: string,
     definition: Readonly<Record<string, unknown>>,
     revision = 0,
-  ) => call('set_block_type', { changeset, name, revision, ...definition } as never)
+    proposal?: number,
+  ) =>
+    call('set_block_type', {
+      changeset,
+      name,
+      revision,
+      ...(proposal === undefined ? {} : { proposal }),
+      ...definition,
+    } as never)
   const typesLive = async () => {
     const changeset = await base.opened()
     const one = await define(changeset, 'pricing', PRICING)

@@ -406,6 +406,9 @@
                         "name": {
                           "type": "string"
                         },
+                        "proposal": {
+                          "type": "integer"
+                        },
                         "revision": {
                           "type": "integer"
                         }
@@ -2024,7 +2027,7 @@
                 "type": "string"
               },
               "passages": {
-                "description": "Also answer, for each result, the passage that matched: the whole section of the entry, with its heading, and the URL of the entry. What a model reads to answer with the content and cite it (retrieval-augmented generation).",
+                "description": "Also answer, for each result, the passage that matched: the whole section of the entry, with its heading, and the URL of the entry. What a model reads to answer with the content and cite it (RAG).",
                 "type": "boolean"
               },
               "query": {
@@ -7435,6 +7438,12 @@
             "description": "The name of a menu, such as main: lowercase letters, digits and hyphens.",
             "pattern": "^[a-z][a-z0-9-]{0,62}$",
             "type": "string"
+          },
+          "proposal": {
+            "description": "For a stale change: the revision the ChangeSet had as you read it, 0 for none; revision is then the live one.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "revision": {
             "description": "The revision of the menu you read with get_menu; 0 for a new menu.",
@@ -24772,7 +24781,7 @@
           },
           "passages": {
             "default": false,
-            "description": "Also answer, for each result, the passage that matched: the whole section of the entry, with its heading, and the URL of the entry. What a model reads to answer with the content and cite it (retrieval-augmented generation).",
+            "description": "Also answer, for each result, the passage that matched: the whole section of the entry, with its heading, and the URL of the entry. What a model reads to answer with the content and cite it (RAG).",
             "type": "boolean"
           },
           "query": {
@@ -25064,6 +25073,12 @@
             "description": "The name of a block type, as its component is written in the body: pricing-card.",
             "pattern": "^[a-z][a-z0-9-]{0,62}$",
             "type": "string"
+          },
+          "proposal": {
+            "description": "For a stale change: the revision the ChangeSet had as you read it, 0 for none; revision is then the live one.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "props": {
             "additionalProperties": {},
@@ -26039,6 +26054,12 @@
             "minLength": 1,
             "type": "string"
           },
+          "proposal": {
+            "description": "For a stale change: the revision the ChangeSet had as you read it, 0 for none; revision is then the live one.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "revision": {
             "description": "The revision of its layout describe_site gave; 0 for none.",
             "maximum": 9007199254740991,
@@ -26238,6 +26259,12 @@
             "description": "The name of a menu, such as main: lowercase letters, digits and hyphens.",
             "pattern": "^[a-z][a-z0-9-]{0,62}$",
             "type": "string"
+          },
+          "proposal": {
+            "description": "For a stale change: the revision the ChangeSet had as you read it, 0 for none; revision is then the live one.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "revision": {
             "description": "The revision of the menu you read with get_menu; 0 for a new menu.",
@@ -26470,6 +26497,12 @@
             "maxItems": 200,
             "minItems": 1,
             "type": "array"
+          },
+          "proposal": {
+            "description": "For a stale change: the revision the ChangeSet had as you read it, 0 for none; revision is then the live one.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "revision": {
             "description": "The revision of the recipe you read with get_recipe; 0 for a new recipe.",

@@ -3095,6 +3095,15 @@ export const listOperations = defineOperation({
   outcomes: { ok: { isError: false } },
 })
 
+const proposalRevision = z
+  .number()
+  .int()
+  .min(0)
+  .optional()
+  .describe(
+    'For a stale change: the revision the ChangeSet had as you read it, 0 for none; revision is then the live one.',
+  )
+
 const menuRevision = z
   .number()
   .int()
@@ -3113,12 +3122,13 @@ export const setMenu = defineOperation({
   name: 'set_menu',
   title: 'Set a menu',
   description:
-    'Sets the menu name in an open ChangeSet, to go live with it: a flat list of items, each at a depth at most one below the item before it, with a label per locale and a link to an entry, a path or a URL, or none for a heading. Keep the id of each item you read; a new item has none. Answers recorded with the revision, or conflict when the menu moved since revision. A change get_changeset marks stale is made again over the live menu when set at the revision of the live menu.',
+    'Sets the menu name in an open ChangeSet, to go live with it: a flat list of items, each at a depth at most one below the item before it, with a label per locale and a link to an entry, a path or a URL, or none for a heading. Keep the id of each item you read; a new item has none. Answers recorded with the revision, or conflict when the menu moved since revision. A change get_changeset marks stale is made again over the live one at the live revision, with proposal.',
   input: z.strictObject({
     idempotencyKey,
     changeset: changesetId,
     name: menuName,
     revision: menuRevision,
+    proposal: proposalRevision,
     label: menuLabel.optional(),
     items: z
       .array(
@@ -3156,12 +3166,13 @@ export const deleteMenu = defineOperation({
   name: 'delete_menu',
   title: 'Delete a menu',
   description:
-    'Deletes the menu name in an open ChangeSet, to go live with it. Answers recorded, not_found, or conflict when the menu moved since revision. A change get_changeset marks stale is made again over the live menu when deleted at the revision of the live menu.',
+    'Deletes the menu name in an open ChangeSet, to go live with it. Answers recorded, not_found, or conflict when the menu moved since revision. A change get_changeset marks stale is made again over the live one at the live revision, with proposal.',
   input: z.strictObject({
     idempotencyKey,
     changeset: changesetId,
     name: menuName,
     revision: menuRevision,
+    proposal: proposalRevision,
   }),
   output: menuChange.extend({ outcome: z.enum(['recorded', 'not_found', 'conflict']) }),
   scopes: ['menus:manage'],
@@ -3252,12 +3263,13 @@ export const setRecipe = defineOperation({
   name: 'set_recipe',
   title: 'Set a recipe',
   description:
-    'Sets the recipe name in an open ChangeSet, to go live with it: the layout of a page as a flat list of nodes, each at a depth at most one below the node before it. A node is a stack, grid, heading, text, image, link, button, spacer or slot; its props are tokens only (gap, align, width, tone, padding, columns, collapse, level, size, ratio, fit, variant, name), never CSS. A heading or text binds a field or literal text, an image a field, a link or button a field or a url and holds text; a slot shows the body or one section of it by its heading, or is left for the site to fill. Keep the id of each node you read; a new node has none. Answers recorded with the revision, or conflict when the recipe moved since revision.',
+    'Sets the recipe name in an open ChangeSet, to go live with it: the layout of a page as a flat list of nodes, each at a depth at most one below the node before it. A node is a stack, grid, heading, text, image, link, button, spacer or slot; its props are tokens only (gap, align, width, tone, padding, columns, collapse, level, size, ratio, fit, variant, name), never CSS. A heading or text binds a field or literal text, an image a field, a link or button a field or a url and holds text; a slot shows the body or one section of it by its heading, or is left for the site to fill. Keep the id of each node you read; a new node has none. Answers recorded with the revision, or conflict when the recipe moved since revision. A change get_changeset marks stale is made again over the live one at the live revision, with proposal.',
   input: z.strictObject({
     idempotencyKey,
     changeset: changesetId,
     name: recipeName,
     revision: recipeRevision,
+    proposal: proposalRevision,
     label: recipeLabel.optional(),
     nodes: z
       .array(
@@ -3340,7 +3352,7 @@ export const setLayout = defineOperation({
   name: 'set_layout',
   title: 'Set the layout of a collection',
   description:
-    'Sets which recipe lays out the entries of a collection, every version of it when it has versions, in an open ChangeSet, to go live with it: default, the recipe of an entry that names none, and field, the frontmatter field whose value names another recipe; null for none, and both null takes the layout away. describe_site gives the revision; 0 when the collection has none. Answers recorded with the revision, unchanged, invalid with the problems, or conflict when the layout moved since revision.',
+    'Sets which recipe lays out the entries of a collection, every version of it when it has versions, in an open ChangeSet, to go live with it: default, the recipe of an entry that names none, and field, the frontmatter field whose value names another recipe; null for none, and both null takes the layout away. describe_site gives the revision; 0 when the collection has none. Answers recorded with the revision, unchanged, invalid with the problems, or conflict when the layout moved since revision. A change get_changeset marks stale is made again over the live one at the live revision, with proposal.',
   input: z.strictObject({
     idempotencyKey,
     changeset: changesetId,
@@ -3353,6 +3365,7 @@ export const setLayout = defineOperation({
       .int()
       .min(0)
       .describe('The revision of its layout describe_site gave; 0 for none.'),
+    proposal: proposalRevision,
     default: recipeName.nullable().describe('The recipe of an entry that names none.'),
     field: z
       .string()
@@ -3436,12 +3449,13 @@ export const setBlockType = defineOperation({
   name: 'set_block_type',
   title: 'Set a block type',
   description:
-    'Sets the block type name in an open ChangeSet, to go live with it: a component written in the body as ::name{props} with #slots, whose props follow a JSON Schema of an object with additionalProperties false. slots says what each slot holds: default for the content outside any #slot, blocks the types it takes ("*" for any), markdown whether it holds text, min and max how many blocks. allowedIn names the collections and whether the block stands in the body itself or only in slots. A draft of the ChangeSet may use it at once. Hollware keeps an id for every block of an entry beside it; get_entry with blocks reads them. Answers recorded with the revision and what the change breaks (affected), unchanged, invalid, conflict when the type moved since revision, or blocked when it breaks more than 100 published entries.',
+    'Sets the block type name in an open ChangeSet, to go live with it: a component written in the body as ::name{props} with #slots, whose props follow a JSON Schema of an object with additionalProperties false. slots says what each slot holds: default for the content outside any #slot, blocks the types it takes ("*" for any), markdown whether it holds text, min and max how many blocks. allowedIn names the collections and whether the block stands in the body itself or only in slots. A draft of the ChangeSet may use it at once. Hollware keeps an id for every block of an entry beside it; get_entry with blocks reads them. Answers recorded with the revision and what the change breaks (affected), unchanged, invalid, conflict when the type moved since revision, or blocked when it breaks more than 100 published entries. A change get_changeset marks stale is made again over the live one at the live revision, with proposal.',
   input: z.strictObject({
     idempotencyKey,
     changeset: changesetId,
     name: blockTypeName,
     revision: blockRevision,
+    proposal: proposalRevision,
     label: blockLabel.optional(),
     description: z.string().trim().min(1).max(1000).optional(),
     props: blockProps,
