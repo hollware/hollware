@@ -390,6 +390,35 @@ describe('a ChangeSet that promotes a content version', () => {
     expect(defaultOf(world).stable).toBe('docs')
   })
 
+  it('moves the default when the ChangeSet itself takes the reference out of the page that needs the old one', async () => {
+    const world = await setUp()
+    const note = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'note',
+      markdown: '---\ntitle: Note\nsee: only-old\n---\n\nA note.\n',
+    })
+    const published = await world
+      .writer()
+      .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    const { id } = await promotion(world)
+    const fixed = await world.writer().updateDraft({
+      id: note.entry?.id ?? '',
+      version: published.entry?.version ?? 0,
+      markdown: '---\ntitle: Note\n---\n\nA note.\n',
+      changeset: id,
+    })
+    const generation = await approved(world, id)
+
+    const activated = await world.approver().activateChangeset({ id, generation })
+
+    expect([fixed.outcome, activated.outcome, defaultOf(world).stable]).toEqual([
+      'saved',
+      'activated',
+      'docs@2',
+    ])
+  })
+
   it('checks the pages that reference a collection given versions at once, with a default that lacks their page', async () => {
     const world = await setUp()
     const publishNote = async (slug: string, markdown: string, collection = 'notes') => {
@@ -550,6 +579,111 @@ describe('a ChangeSet that promotes a content version', () => {
       'invalid',
       'updated',
       'invalid',
+    ])
+  })
+
+  it('checks a page whose reference the Markdown spells with a YAML escape, kept as written', async () => {
+    const world = await setUp()
+    const structure = await handlers.get_structure({}, world.context())
+    const notes = structure.definition.collections['notes']
+    if (notes === undefined) throw new Error('no notes')
+    await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: true,
+        definition: {
+          ...structure.definition,
+          collections: {
+            ...structure.definition.collections,
+            notes: { ...notes, maxMarkdownBytes: 100 },
+          },
+        },
+      },
+      world.context(),
+    )
+    for (const index of Array.from({ length: 20 }, (_, at) => at)) {
+      const filler = await world.writer().createDraft({
+        collection: 'notes',
+        locale: 'en',
+        slug: `filler-${index}`,
+        markdown: '---\ntitle: Filler\n---\n\nFiller.\n',
+      })
+      await world
+        .writer()
+        .publish({ id: filler.entry?.id ?? '', version: filler.entry?.version ?? 0 })
+    }
+    const markdown =
+      '---\ntitle: Note\nsee: "only\\x2dold"\n---\n\n[x][ref] [x][ref] [x][ref]\n\n[ref]: https://example.com\n'
+    const note = await world
+      .writer()
+      .createDraft({ collection: 'notes', locale: 'en', slug: 'note', markdown })
+    const published = await world
+      .writer()
+      .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    const context = world.context()
+    const stored = (await context.store.publishedIn(context.site.key, ['notes'], '', 30)).find(
+      ({ id }) => id === note.entry?.id,
+    )
+
+    const moved = await world
+      .writer()
+      .setContentVersionAlias({ collection: 'docs', alias: 'stable', contentVersion: '2.x' })
+
+    expect([published.outcome, stored?.markdown.includes('only-old'), moved.outcome]).toEqual([
+      'published',
+      false,
+      'invalid',
+    ])
+  })
+
+  it('moves the default and unpublishes past a page that names the slug only in its text, whatever its collection asks', async () => {
+    const world = await setUp()
+    const note = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'note',
+      markdown: '---\ntitle: Note\n---\n\nSee only-old.\n',
+    })
+    await world.writer().publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    const structure = await handlers.get_structure({}, world.context())
+    const notes = structure.definition.collections['notes']
+    if (notes === undefined) throw new Error('no notes')
+    const required = await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: true,
+        definition: {
+          ...structure.definition,
+          collections: {
+            ...structure.definition.collections,
+            notes: {
+              ...notes,
+              schema: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  see: { type: 'string' },
+                  extra: { type: 'string' },
+                },
+                required: ['extra'],
+              },
+            },
+          },
+        },
+      },
+      world.context(),
+    )
+
+    const moved = await world
+      .writer()
+      .setContentVersionAlias({ collection: 'docs', alias: 'stable', contentVersion: '2.x' })
+
+    const off = await world.writer().unpublish({ id: world.onlyOld })
+
+    expect([required.outcome, moved.outcome, off.outcome]).toEqual([
+      'updated',
+      'updated',
+      'unpublished',
     ])
   })
 

@@ -1467,6 +1467,13 @@ export interface ContentStore {
     site: string,
     needles: readonly string[],
   ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
+  /** The published entries of these collections after the id `after`, by id, with their published Markdown. */
+  publishedIn(
+    site: string,
+    collections: readonly string[],
+    after: string,
+    limit: number,
+  ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
   /** The children of an entry, or the roots, that the view has, by their position. */
   childrenOf(site: string, ref: SiblingsRef, view: View): Promise<readonly EntrySummaryView[]>
   /** Every entry below the one at `slugPath`, the trash included, by their paths. */

@@ -249,6 +249,12 @@ describe('the registry of sites', () => {
             }
             return answered
           },
+          get_entry: async (input, context) => {
+            if (moving) {
+              await content.prepare('UPDATE sites SET version = 2 WHERE id = ?1').bind(site).run()
+            }
+            return handlers.get_entry(input, context)
+          },
         },
         clock: clock(),
         log: () => undefined,
@@ -265,11 +271,24 @@ describe('the registry of sites', () => {
         (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
       )
 
+    const failed = async () =>
+      rpc.getEntry(site, 'missing', 'missing', 'en').then(
+        () => 'answered',
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
+
     const under = await read()
+    await content.prepare('UPDATE sites SET version = 1 WHERE id = ?1').bind(site).run()
+    const failedUnder = await failed()
     moving = false
     await content.prepare('UPDATE sites SET version = 1 WHERE id = ?1').bind(site).run()
 
-    expect([under, await read()]).toEqual(['unavailable', 'One.'])
+    expect([under, failedUnder, await read(), await failed()]).toEqual([
+      'unavailable',
+      'unavailable',
+      'One.',
+      'unknown_collection',
+    ])
   })
 
   it('gives no tag to a site whose definition moved since its last refresh, nor to one it does not serve', async () => {

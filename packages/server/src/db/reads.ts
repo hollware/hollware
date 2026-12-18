@@ -1,6 +1,20 @@
 import { HollwareError } from '@hollware/core'
 import type { EntryFacts, EntryLookup, EntryRef } from '@hollware/core'
-import { and, asc, desc, eq, gte, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 
 import type {
   ContentStore,
@@ -857,6 +871,34 @@ export async function referrers(
     for (const row of rows) found.set(row.id, row.markdown)
   }
   return [...found].map(([id, markdown]) => ({ id, markdown }))
+}
+
+export async function publishedIn(
+  db: Db,
+  site: string,
+  collections: readonly string[],
+  after: string,
+  limit: number,
+): Promise<readonly { readonly id: string; readonly markdown: string }[]> {
+  if (collections.length === 0) return []
+  return db
+    .select({ id: entries.id, markdown: revisions.markdown })
+    .from(entries)
+    .innerJoin(
+      revisions,
+      and(eq(revisions.siteId, entries.siteId), eq(revisions.id, entries.publishedRev)),
+    )
+    .where(
+      and(
+        eq(entries.siteId, site),
+        isNull(entries.deletedAt),
+        isNull(entries.changesetId),
+        oneOf(entries.collection, collections),
+        gt(entries.id, after),
+      ),
+    )
+    .orderBy(asc(entries.id))
+    .limit(limit)
 }
 
 export function redirectsQuery(

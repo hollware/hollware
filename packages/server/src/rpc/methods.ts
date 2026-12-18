@@ -223,14 +223,19 @@ export async function run<Schema extends z.ZodType, Output>(
         }
   const judged = definitionVersionOf(served)
   const settled = async () => {
-    const answered = await answer()
-    if (judged === undefined) return answered
-    const held = await content
-      .prepare('SELECT version FROM sites WHERE id = ?1')
-      .bind(site)
-      .first<number>('version')
-    if ((held ?? 0) > judged) throw changing()
-    return answered
+    const answered = await answer().then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    )
+    if (judged !== undefined && method !== 'redeem') {
+      const held = await content
+        .prepare('SELECT version FROM sites WHERE id = ?1')
+        .bind(site)
+        .first<number>('version')
+      if ((held ?? 0) > judged) throw changing()
+    }
+    if ('error' in answered) throw answered.error
+    return answered.value
   }
   try {
     const tag = view === 'published' ? await reading : undefined
