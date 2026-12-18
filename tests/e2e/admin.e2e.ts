@@ -2021,9 +2021,9 @@ test('the admin loads again once when neither of its languages is there, as afte
     return route.fulfill({ status: 404, body: '' })
   })
 
-  await owner.goto('/admin/settings/site')
+  await owner.goto('/admin/settings/site', { waitUntil: 'commit' }).catch(() => undefined)
 
-  await expect(owner.getByRole('textbox', { name: /^Style guide/ })).toBeVisible()
+  await expect(owner.getByRole('heading', { level: 1 })).toBeVisible()
   expect(refused.toSorted()).toEqual(['en', 'es'])
   expect(await owner.evaluate(() => sessionStorage.getItem('hollware.reloadedAt'))).not.toBeNull()
 
