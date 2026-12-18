@@ -83,7 +83,11 @@ describe('anonymizing a former member', () => {
     const answers = [true, true, false]
     let asked = 0
 
-    await anonymizeFully(async () => ({ appsLeft: answers[asked++] ?? true }))
+    await anonymizeFully(async () => {
+      const appsLeft = answers[asked++]
+      if (appsLeft === undefined) throw new Error('asked after the apps were disconnected')
+      return { appsLeft }
+    })
 
     expect(asked).toBe(3)
   })
