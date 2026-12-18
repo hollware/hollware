@@ -403,12 +403,15 @@ function literalValue(node: ESTree.Expression): LiteralResult {
   }
 }
 
+function objectOf(node: ESTree.Expression): ESTree.ObjectExpression | undefined {
+  const object = unwrap(node)
+  return object.type === 'ObjectExpression' ? object : undefined
+}
+
 function configObject(argument: ESTree.Expression): ESTree.ObjectExpression | undefined {
   const node = unwrap(argument)
-  if (node.type === 'ObjectExpression') return node
-  if (node.type !== 'ArrowFunctionExpression' || node.body.type === 'BlockStatement')
-    return undefined
-  return configObject(node.body)
+  if (node.type !== 'ArrowFunctionExpression') return objectOf(node)
+  return node.body.type === 'BlockStatement' ? undefined : objectOf(node.body)
 }
 
 export function defaultConfigEntry(path: string, text: string, name: string): LiteralResult {

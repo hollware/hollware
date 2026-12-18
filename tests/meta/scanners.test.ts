@@ -374,6 +374,7 @@ describe('syntax-tree readers', () => {
         '{ build: { a: 1 }, ...other }',
         '{ build: { a: 1 }, [name]: {} }',
         '() => { return { build: { a: 1 } } }',
+        '() => () => ({ build: { a: 1 } })',
         'mergeConfig({ build: { a: 1 } })',
       ]) {
         expect([config, entry(config)]).toEqual([config, { ok: false }])
