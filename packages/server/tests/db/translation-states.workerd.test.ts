@@ -280,7 +280,7 @@ it('lists in each locale what is published, then what waits for its time, then t
     },
     false,
     async (db, site) => {
-      const found = await listTranslations(db, site, 'blog', 'g', 'head')
+      const found = await listTranslations(db, site, 'blog', 'g', 'head', null)
       listed.push(...found.map(({ entry }) => entry.id))
     },
   )

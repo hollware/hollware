@@ -85,7 +85,7 @@ it.each(['published', { changeset: 'chs_a' }] as const)(
 
 it('finds the pages of a group in a ChangeSet by the group, and by what the ChangeSet writes', async () => {
   const plans = await plansOf((db) =>
-    listTranslations(db, 'plans', 'pages', 'a', { changeset: 'chs_a' }),
+    listTranslations(db, 'plans', 'pages', 'a', { changeset: 'chs_a' }, null),
   )
 
   expect(plans.filter((detail) => /^(SEARCH|SCAN) (entries|e) /.test(detail))).toEqual([

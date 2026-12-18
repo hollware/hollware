@@ -29,9 +29,9 @@ export async function memberIn(
   const site = context.site.key
   const { collection, group, locale, changeset } = place
   for (const view of views) {
-    const members = (await context.store.listTranslations(site, collection, group, view)).filter(
-      (member) => member.entry.locale === locale,
-    )
+    const members = (
+      await context.store.listTranslations(site, collection, group, view, changeset)
+    ).filter((member) => member.entry.locale === locale)
     for (const found of members) {
       if (changeset === undefined) return found
       const held = await context.store.findEntryByIdIn(site, changeset, found.entry.id)
@@ -44,15 +44,6 @@ export async function memberIn(
     }
   }
   return null
-}
-
-export async function takenOver(
-  context: OperationContext,
-  changeset: string | undefined,
-  entry: string,
-): Promise<boolean> {
-  if (changeset === undefined) return false
-  return (await context.store.findEntryByIdIn(context.site.key, changeset, entry))?.changed === true
 }
 
 async function sourceEntry(
@@ -82,11 +73,15 @@ async function isSource(
     (['head', 'published'] as const).map((view) => memberIn(context, place, [view])),
   )
   if (others.some((other) => other?.entry.id === entry)) return true
-  const waiting = await context.store.waitingTranslations(context.site.key, collection, group)
-  const waits = waiting.some(
+  const waiting = await context.store.waitingTranslations(
+    context.site.key,
+    collection,
+    group,
+    changeset,
+  )
+  return waiting.some(
     ({ entry: member }) => member.id === entry && member.locale === source.entry.locale,
   )
-  return waits && !(await takenOver(context, changeset, entry))
 }
 
 function refused(message: string, fix: string): HollwareError {

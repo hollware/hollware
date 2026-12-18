@@ -1536,12 +1536,16 @@ export interface ContentStore {
   linkedPages(site: string, query: LinkedPagesQuery): Promise<readonly LinkedPage[]>
   /** The entries closest to one by meaning, closest first; `[]` when it has no vectors. */
   relatedOf(site: string, entryId: string): Promise<readonly RelatedEntry[]>
-  /** The entries of a translation group, one per locale, in the given view. */
+  /**
+   * The entries of a translation group, one per locale, in the given view; in `head`, with what
+   * waits for its time once the ChangeSet named is live.
+   */
   listTranslations(
     site: string,
     collection: string,
     translationGroup: string,
     view: View,
+    changeset?: string,
   ): Promise<readonly EntrySummaryView[]>
   /**
    * The entries of a translation group that go live at their time, as they will be then: with a

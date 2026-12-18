@@ -588,13 +588,13 @@ export function listTranslationsQuery(
 }
 
 export function stands(changeset: string | null): SQL {
-  const kept =
+  const kept = (at: SQL) =>
     changeset === null
       ? sql``
       : sql` and not exists (select 1 from changeset_items as o
-        where o.site_id = c.site_id and o.changeset_id = ${changeset} and o.entry_id = c.entry_id)`
-  return sql`s.version = w.version and (w.group_id is null or (w.group_size = (select count(*) from schedules as c
-    where c.site_id = w.site_id and c.group_id = w.group_id${kept}) and not exists (select 1 from schedules as g
+        where o.site_id = s.site_id and o.changeset_id = ${changeset} and o.entry_id = ${at})`
+  return sql`s.version = w.version${kept(sql`w.entry_id`)} and (w.group_id is null or (w.group_size = (select count(*) from schedules as c
+    where c.site_id = w.site_id and c.group_id = w.group_id${kept(sql`c.entry_id`)}) and not exists (select 1 from schedules as g
     cross join entries as m on m.site_id = g.site_id and m.id = g.entry_id
     where g.site_id = w.site_id and g.group_id = w.group_id and m.version <> g.version)))`
 }
@@ -647,12 +647,13 @@ export async function listTranslations(
   collection: string,
   translationGroup: string,
   view: View,
+  changeset: string | null,
 ): Promise<readonly EntrySummaryView[]> {
   const asked = listTranslationsQuery(db, site, collection, translationGroup, view)
   if (view === 'head') {
     const [held, waiting] = await Promise.all([
       asked,
-      waitingQuery(db, site, collection, translationGroup),
+      waitingQuery(db, site, collection, translationGroup, changeset),
     ])
     const found = new Map([...held, ...waiting].map((row) => [row.entry.id, row]))
     return [...found.values()].map(toEntrySummaryView).toSorted(byPrecedence)

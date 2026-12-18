@@ -224,8 +224,9 @@ describe('compare_translation', () => {
     expect(await naming(second.id)).toBe('saved')
   })
 
-  it('compares against no source scheduled with its translation once the ChangeSet takes the translation off its time', async () => {
+  it('compares against the draft that holds the group, not a source scheduled with its translation once the ChangeSet takes the translation off its time', async () => {
     const { world, source, translation } = await pair('compare-group-taken')
+    const sql = routed(env.DB, world.tenant.key)
     const off = await world.agent.unpublish({ id: source.id })
     await world.agent.publish({
       id: source.id,
@@ -233,16 +234,41 @@ describe('compare_translation', () => {
       group: [at(translation)],
       publishAt: '2099-01-01T00:00:00.000Z',
     })
+    await sql
+      .prepare('UPDATE entries SET translation_group = NULL WHERE id = ?1')
+      .bind(source.id)
+      .run()
+    const draft = await write(world, 'es', 'tercero', 'Tercero', body('Uno'))
     const changeset = (await world.agent.createChangeset({ title: 'Translation' })).changeset.id
     await edit(world, translation.id, 'Source', body('One', 'Two', 'Three'), { changeset })
+    const revision = await sql
+      .prepare('SELECT head_rev FROM entries WHERE id = ?1')
+      .bind(source.id)
+      .first<string>('head_rev')
+    const naming = (within: { changeset?: string }) =>
+      edit(world, translation.id, 'Source', body('One'), {
+        translatedFrom: { locale: 'es', ...(revision === null ? {} : { revision }) },
+        ...within,
+      }).then(
+        () => 'saved',
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
 
     const outside = await world.agent.compareTranslation({ id: translation.id })
     const inside = await world.agent.compareTranslation({ id: translation.id, changeset })
 
-    expect([outside.source?.against === outside.source?.from, inside.source?.against]).toEqual([
-      true,
+    expect([
+      outside.outcome,
+      outside.source?.id,
+      outside.source?.from,
+      outside.source?.against,
+    ]).toEqual(['ok', source.id, revision, revision])
+    expect([inside.outcome, inside.source?.id, inside.source?.against]).toEqual([
+      'ok',
+      draft.id,
       null,
     ])
+    expect([await naming({ changeset }), await naming({})]).toEqual(['invalid_input', 'saved'])
   })
 
   it.each([
