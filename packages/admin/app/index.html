@@ -9,7 +9,26 @@
     <link rel="apple-touch-icon" href="/admin/apple-touch-icon.png" />
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <p
+        role="alert"
+        style="
+          opacity: 0;
+          animation: 0s 3s forwards hollware-late;
+          font-family: system-ui;
+          padding: 2rem;
+        "
+      >
+        The admin did not load. Reload the page in a moment.
+      </p>
+    </div>
+    <style>
+      @keyframes hollware-late {
+        to {
+          opacity: 1;
+        }
+      }
+    </style>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

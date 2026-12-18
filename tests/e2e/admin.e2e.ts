@@ -2026,7 +2026,15 @@ test('the admin loads again once when neither of its languages is there, as afte
   await expect(owner.getByRole('textbox', { name: /^Style guide/ })).toBeVisible()
   expect(refused.toSorted()).toEqual(['en', 'es'])
   expect(await owner.evaluate(() => sessionStorage.getItem('hollware.reloadedAt'))).not.toBeNull()
+
+  refused.length = 0
+  await owner.route(catalogs, (route) => route.fulfill({ status: 404, body: '' }))
+  await owner.goto('/admin/settings/site')
+  await expect(owner.getByRole('alert')).toHaveText(
+    'The admin did not load. Reload the page in a moment.',
+  )
   await owner.unroute(catalogs)
+  await owner.evaluate(() => sessionStorage.removeItem('hollware.reloadedAt'))
 })
 
 test('a page that fails to load after the owner turned back does not take what they write', async () => {
