@@ -43,3 +43,9 @@ export function byKind<Member extends { readonly kind?: 'person' | 'agent' }>(
     agents: members.filter((member) => member.kind === 'agent'),
   }
 }
+
+export async function anonymizeFully(
+  anonymize: () => Promise<{ readonly appsLeft: boolean }>,
+): Promise<void> {
+  while ((await anonymize()).appsLeft);
+}

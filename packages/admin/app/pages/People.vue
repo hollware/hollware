@@ -4,6 +4,7 @@ import DataTable from '../components/DataTable.vue'
 import Page from '../components/Page.vue'
 import { sortable } from '../lib/columns.ts'
 import {
+  anonymizeFully,
   byKind,
   invitationBody,
   invitationNotice,
@@ -199,7 +200,9 @@ async function anonymize() {
   anonymizing.value = null
   if (person === null) return
   try {
-    await api.admin('people/anonymize', { userId: person.id })
+    await anonymizeFully(() =>
+      api.admin<{ appsLeft: boolean }>('people/anonymize', { userId: person.id }),
+    )
     toast.add({ title: m.value.people.anonymized(person.name ?? person.id), color: 'success' })
   } catch (error) {
     toast.add({ title: m.value.people.notAnonymized, description: describe(error), color: 'error' })

@@ -2,6 +2,7 @@ import { FORMER_PERSON } from '@hollware/core'
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
+  anonymizeFully,
   byKind,
   invitationBody,
   invitationNotice,
@@ -74,5 +75,16 @@ describe('the members of a site', () => {
       people: [{ id: 'usr_1', kind: 'person' }, { id: 'usr_3' }],
       agents: [{ id: 'usr_2', kind: 'agent' }],
     })
+  })
+})
+
+describe('anonymizing a former member', () => {
+  it('asks again while the apps they connected are still being disconnected', async () => {
+    const answers = [true, true, false]
+    let asked = 0
+
+    await anonymizeFully(async () => ({ appsLeft: answers[asked++] ?? true }))
+
+    expect(asked).toBe(3)
   })
 })
