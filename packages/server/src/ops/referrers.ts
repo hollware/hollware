@@ -154,7 +154,9 @@ export async function stableReferrers(
   const site = context.site.key
   const retiring: Retiring[] = []
   for (const [family, { aliases }] of now.families) {
-    const from = was.families.get(family)?.aliases.get('stable')
+    const from =
+      was.families.get(family)?.aliases.get('stable') ??
+      (was.collections.has(family) ? family : undefined)
     const to = aliases.get('stable')
     if (from === undefined || to === undefined || from === to) continue
     let cursor: string | null = null

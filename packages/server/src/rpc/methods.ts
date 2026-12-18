@@ -39,7 +39,7 @@ export interface RpcLogEntry {
 export interface RpcDeps {
   readonly sites: ReadonlyMap<string, ResolvedSite>
   readonly refresh?: (db: D1Database, options?: { readonly force?: boolean }) => Promise<void>
-  readonly isCurrent?: (db: D1Database, site: string) => Promise<boolean>
+  readonly isCurrent?: (db: D1Database, content: D1Like, site: string) => Promise<boolean>
   readonly handlers: ReadHandlers
   readonly clock: Clock
   readonly log: (entry: RpcLogEntry) => void
@@ -145,18 +145,30 @@ export async function run<Schema extends z.ZodType, Output>(
   viewOf: (site: string) => Promise<OperationContext['view']> = () => Promise.resolve('published'),
 ): Promise<Output> {
   const requestId = crypto.randomUUID()
-  const reading = UNCACHED_METHODS.has(method)
-    ? undefined
-    : deps.reads?.tag(env.DB, siteDb(env, site), site)
+  const content = siteDb(env, site)
+  const reading = UNCACHED_METHODS.has(method) ? undefined : deps.reads?.tag(env.DB, content, site)
   reading?.catch(() => undefined)
-  const current =
-    reading === undefined
-      ? deps.isCurrent?.(env.DB, site)
-      : reading.then((tag) => tag !== undefined)
-  current?.catch(() => undefined)
   try {
     await deps.refresh?.(env.DB)
-    if ((await current) === false) await deps.refresh?.(env.DB, { force: true })
+  } catch (error) {
+    throw forCaller(deps, requestId, method, error)
+  }
+  if (!deps.sites.has(site)) throw unknownSite(site, deps.sites.keys())
+  try {
+    const current =
+      reading === undefined
+        ? deps.isCurrent?.(env.DB, content, site)
+        : reading.then((tag) => tag !== undefined)
+    if ((await current) === false) {
+      await deps.refresh?.(env.DB, { force: true })
+      if ((await deps.isCurrent?.(env.DB, content, site)) === false) {
+        throw new HollwareError(
+          'unavailable',
+          'The site is changing its definition, and this Worker does not have the new one yet.',
+          'Try again in a minute.',
+        )
+      }
+    }
   } catch (error) {
     throw forCaller(deps, requestId, method, error)
   }

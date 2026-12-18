@@ -80,7 +80,7 @@ export function createHollwareWith(
     handlers: handlers.reads,
     clock,
     refresh,
-    isCurrent: (db: D1Database, site: string) => registry.isCurrent(db, site),
+    isCurrent: registry.isCurrent,
   }
   const gatewayOptions: Omit<GatewayOptions, 'handlers'> = {
     sites,

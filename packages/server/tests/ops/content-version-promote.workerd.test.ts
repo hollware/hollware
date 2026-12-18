@@ -36,8 +36,9 @@ const DEFINITION = siteDefinitionData.parse({
   defaultLocale: 'en',
   collections: {
     docs: {
-      schema: { type: 'object', properties: { title: { type: 'string' } } },
+      schema: { type: 'object', properties: { title: { type: 'string' }, by: { type: 'string' } } },
       routes: { en: '/docs/:slug/' },
+      rules: [{ rule: 'reference', params: { field: 'by', collection: 'notes' } }],
     },
     notes: {
       schema: {
@@ -387,6 +388,58 @@ describe('a ChangeSet that promotes a content version', () => {
       replaced.outcome,
     ]).toEqual(['published', 'blocked', note.entry?.id, 'invalid', 'invalid'])
     expect(defaultOf(world).stable).toBe('docs')
+  })
+
+  it('checks the pages that reference a collection given versions at once, with a default that lacks their page', async () => {
+    const world = await setUp()
+    const publishNote = async (slug: string, markdown: string, collection = 'notes') => {
+      const draft = await world.writer().createDraft({ collection, locale: 'en', slug, markdown })
+      return world
+        .writer()
+        .publish({ id: draft.entry?.id ?? '', version: draft.entry?.version ?? 0 })
+    }
+    await publishNote('ada', '---\ntitle: Ada\n---\n\nAda.\n')
+    const by = await publishNote('by-ada', '---\ntitle: By Ada\nby: ada\n---\n\nBy Ada.\n', 'docs')
+    const structure = await handlers.get_structure({}, world.context())
+    const docs = structure.definition.contentVersions?.['docs']
+    const plain = structure.definition.collections['notes']
+    if (docs === undefined || plain === undefined) throw new Error('no docs versions or notes')
+    const notes = { ...plain, routes: { en: '/notes/:contentVersion/:slug/' } }
+    const version = (name: string) => docs.versions[name.replace('notes', 'docs')]
+    const first = version('notes')
+    const second = version('notes@2')
+    if (first === undefined || second === undefined) throw new Error('no versions to copy')
+
+    const replaced = await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: false,
+        definition: {
+          ...structure.definition,
+          collections: { ...structure.definition.collections, notes, 'notes@2': notes },
+          contentVersions: {
+            ...structure.definition.contentVersions,
+            notes: {
+              ...docs,
+              aliases: { stable: second.key },
+              versions: {
+                notes: { ...first, state: 'ready' },
+                'notes@2': { ...second, state: 'ready' },
+              },
+            },
+          },
+        },
+      },
+      world.context(),
+    )
+
+    expect([by.outcome, replaced]).toEqual([
+      'published',
+      {
+        outcome: 'invalid',
+        problems: [expect.objectContaining({ path: `sites.${world.key}.contentVersions` })],
+      },
+    ])
   })
 
   it('records the move of an alias and the state of a version, which get_changeset lists, without changing the site', async () => {

@@ -118,5 +118,9 @@ it('writes no definition once the site published something since the write was j
       seq,
     })
 
-  expect([await write(1), await write(0)]).toEqual(['conflict', 'written'])
+  expect([await write(1), await write(-1), await write(0)]).toEqual([
+    'conflict',
+    'conflict',
+    'written',
+  ])
 })

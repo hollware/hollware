@@ -1,4 +1,4 @@
-import type { SiteDefinitionInput } from '@hollware/core'
+import { HollwareError, type SiteDefinitionInput } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import type { D1Like } from '../../src/db/d1.ts'
@@ -182,7 +182,7 @@ describe('the registry of sites', () => {
           clock: time,
           log: () => undefined,
           refresh: (db, options) => registry.refresh(db, options),
-          isCurrent: (db, one) => registry.isCurrent(db, one),
+          isCurrent: registry.isCurrent,
           ...(cached
             ? {
                 reads: {
@@ -205,6 +205,27 @@ describe('the registry of sites', () => {
     expect([before, await styles()]).toEqual([
       ['One.', 'One.'],
       ['Two.', 'Two.'],
+    ])
+    const codeOf = async (read: Promise<unknown>) =>
+      read.then(
+        () => 'answered',
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
+    expect(await Promise.all(readers.map((rpc) => codeOf(rpc.describeSite('missing'))))).toEqual([
+      'invalid_input',
+      'invalid_input',
+    ])
+
+    await siteDb(env, site)
+      .prepare(
+        "INSERT INTO sites (id, version, created_at, updated_at) VALUES (?1, 3, 'now', 'now') ON CONFLICT (id) DO UPDATE SET version = 3",
+      )
+      .bind(site)
+      .run()
+
+    expect(await Promise.all(readers.map((rpc) => codeOf(rpc.describeSite(site))))).toEqual([
+      'unavailable',
+      'unavailable',
     ])
   })
 
