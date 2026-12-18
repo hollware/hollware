@@ -100,6 +100,11 @@ async function heldChange(
   )
 }
 
+function auditOf(definition: string | null): string {
+  const parsed: unknown = definition === null ? null : JSON.parse(definition)
+  return JSON.stringify(Reflect.get(Object(parsed), 'audit') ?? null)
+}
+
 export async function mirror(
   db: D1Like,
   site: string,
@@ -147,6 +152,12 @@ export function createStructureStore(
         .prepare('SELECT definition FROM sites WHERE id = ?1')
         .bind(site)
         .first<string | null>('definition')
+      if (auditOf(before) !== auditOf(after)) {
+        await db
+          .prepare('UPDATE sites SET retention_fenced_at = ?2 WHERE id = ?1')
+          .bind(site, at)
+          .run()
+      }
       const deeper = [
         ...guardsOf(content, site, depths),
         ...(layouts.length === 0

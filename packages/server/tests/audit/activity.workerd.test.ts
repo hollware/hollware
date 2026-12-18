@@ -391,6 +391,32 @@ describe('the retention of a site', () => {
     ])
   })
 
+  it('deletes nothing while a change of its retention may not have reached D1, then deletes again', async () => {
+    const site = `fenced-${crypto.randomUUID().slice(0, 8)}`
+    const now = new Date('2026-12-18T10:00:00.000Z')
+    await env.DB.prepare(
+      "INSERT INTO sites (id, definition, created_at, updated_at, retention_fenced_at) VALUES (?1, ?2, 'now', 'now', '2026-12-18T09:50:00.001Z')",
+    )
+      .bind(site, JSON.stringify({ audit: { retentionDays: 30 } }))
+      .run()
+    await env.DB.prepare(
+      "INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, created_at, updated_at) VALUES ('aud_01JAB3XQ8ZK4M6N2P5R7S9T0V4', ?1, 'publish', 'ok', 'user', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z')",
+    )
+      .bind(site)
+      .run()
+    const kept = { key: site, audit: { ipAddresses: 'off', retentionDays: 30 } } as const
+
+    const fenced = await dropExpiredLines(env.DB, kept, now, 0)
+    await env.DB.prepare(
+      "UPDATE sites SET retention_fenced_at = '2026-12-18T09:49:59.999Z' WHERE id = ?1",
+    )
+      .bind(site)
+      .run()
+    const dropped = await dropExpiredLines(env.DB, kept, now, 0)
+
+    expect([fenced, dropped]).toEqual([0, 1])
+  })
+
   it('deletes nothing of a site that is deleted', async () => {
     const site = `gone-${crypto.randomUUID().slice(0, 8)}`
     await env.DB.prepare(

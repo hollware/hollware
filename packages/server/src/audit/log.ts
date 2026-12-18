@@ -187,6 +187,8 @@ export function createAuditLog(request: AuditRequest): AuditLog {
 
 export const EXPIRED_LINES_PER_RUN = 500
 
+const RETENTION_FENCE_MS = 10 * 60_000
+
 export async function dropExpiredLines(
   db: D1Like,
   site: AuditSite,
@@ -199,9 +201,15 @@ export async function dropExpiredLines(
   const [result] = await db.batch([
     db
       .prepare(
-        `DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log WHERE site_id = ?1 AND created_at < ?2 ORDER BY created_at LIMIT ?3) AND EXISTS (SELECT 1 FROM sites WHERE id = ?1 AND version = ?4 AND deleted_at IS NULL)`,
+        `DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log WHERE site_id = ?1 AND created_at < ?2 ORDER BY created_at LIMIT ?3) AND EXISTS (SELECT 1 FROM sites WHERE id = ?1 AND version = ?4 AND deleted_at IS NULL AND (retention_fenced_at IS NULL OR retention_fenced_at < ?5))`,
       )
-      .bind(site.key, before, EXPIRED_LINES_PER_RUN, version),
+      .bind(
+        site.key,
+        before,
+        EXPIRED_LINES_PER_RUN,
+        version,
+        new Date(now.getTime() - RETENTION_FENCE_MS).toISOString(),
+      ),
   ])
   return result?.meta.changes ?? 0
 }
