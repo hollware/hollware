@@ -2,4 +2,4 @@
 '@hollware/server': patch
 ---
 
-Anonymizing a former member records the apps left to disconnect with the anonymization and disconnects them in bounded steps: the answer says `appsLeft` while some remain, and the person stays among the former members until none do, so a step that fails can be repeated.
+Anonymizing a former member no longer disconnects their apps in the request: the anonymization records what is left to disconnect, and the cron disconnects it a bounded step a minute, a failed step again at the next minute. It leaves the apps alone when the person came back or was anonymized again meanwhile, and keeps the person's id only until their apps are disconnected.

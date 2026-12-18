@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { anonymizePerson, ERASES, formerPeople } from '../../src/identity/anonymize.ts'
 import { removeMember } from '../../src/identity/people.ts'
-import { endGrantsOf } from '../../src/oauth/grants.ts'
+import { stepGrantCleanups } from '../../src/oauth/grants.ts'
 import { agent, ALL_SCOPES, blogPost, warmUpComark } from '../ops/support.ts'
 import { newWorld, type World } from '../ops/world.ts'
 import { siteDb } from '../../src/site/content.ts'
@@ -336,20 +336,6 @@ describe('the anonymization of a former member', () => {
       userId: ana.userId,
       now: NOW,
     })
-    const disconnecting = await formerPeople(env.DB, site)
-    const ended = await endGrantsOf(
-      env.DB,
-      { listUserGrants: async () => ({ items: [] }), revokeGrant: async () => {} },
-      { site, userId: ana.userId, now: NOW },
-    )
-    const endedAgain = await endGrantsOf(
-      env.DB,
-      {
-        listUserGrants: async () => ({ items: [], cursor: 'more' }),
-        revokeGrant: async () => {},
-      },
-      { site, userId: ana.userId, now: NOW },
-    )
 
     expect(before).toEqual({
       revisions: 3,
@@ -393,11 +379,6 @@ describe('the anonymization of a former member', () => {
     expect([asMember, whileMember, listedWhileMember]).toEqual(['member', before, []])
     expect(listed).toEqual([{ id: ana.userId, name: 'Ana Former' }])
     expect([outcome, again]).toEqual(['gone', 'not_found'])
-    expect([disconnecting, ended, endedAgain]).toEqual([
-      [{ id: ana.userId, name: null }],
-      true,
-      true,
-    ])
     expect(await tracesOf(site, ana.userId)).toEqual(
       Object.fromEntries(Object.keys(TRACES).map((name) => [name, 0])),
     )
@@ -540,67 +521,47 @@ describe('the anonymization of a former member', () => {
     ).toEqual({ name: 'Bea Both', email: 1, passkeys: 1, sessions: 1, identities: 1 })
   })
 
-  it('leaves a restarted disconnecting to the request that restarted it, not to one still running', async () => {
-    const world = await newWorld(env.DB, 'anonymize-restart')
-    const elsewhere = await newWorld(env.DB, 'anonymize-restart-kept')
-    const site = world.tenant.key
-    const cy = await seedPerson('Cy Back', [world, elsewhere])
-    await leaves(site, world.tenant.userId, cy.userId)
-    await anonymizePerson(env, { site, userId: cy.userId, now: NOW })
-    const restarted: string[] = []
-
-    const stale = await endGrantsOf(
-      env.DB,
-      {
-        listUserGrants: async () => {
-          await env.DB.prepare(
-            "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, 'editor', ?4, ?4)",
-          )
-            .bind(newId('mbr'), site, cy.userId, NOW)
-            .run()
-          await leaves(site, world.tenant.userId, cy.userId)
-          restarted.push(await anonymizePerson(env, { site, userId: cy.userId, now: NOW }))
-          return { items: [] }
-        },
-        revokeGrant: async () => {},
-      },
-      { site, userId: cy.userId, now: NOW },
-    )
-
-    expect([stale, restarted]).toEqual([false, ['anonymized']])
-    expect(await formerPeople(env.DB, site)).toEqual([{ id: cy.userId, name: 'Cy Back' }])
-  })
-
-  it('ends the disconnecting of every site once the last one disconnects every app, and only then', async () => {
-    const one = await newWorld(env.DB, 'anonymize-first')
-    const two = await newWorld(env.DB, 'anonymize-second')
-    const three = await newWorld(env.DB, 'anonymize-last')
-    const dee = await seedPerson('Dee Everywhere', [one, two, three])
-    const none = { listUserGrants: async () => ({ items: [] }), revokeGrant: async () => {} }
-    const out = async (world: World) => {
+  it.each([
+    ['ends the disconnecting of its own site only', 'cleanup-own', [0, 1, 2], 3],
+    ['ends that of every site once the person is gone', 'cleanup-all', [1, 2, 0], 1],
+  ])('%s', async (_, name, order, lists) => {
+    for (let step = 0; step < 20; step++) await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    const worlds = [
+      await newWorld(env.DB, `${name}-1`),
+      await newWorld(env.DB, `${name}-2`),
+      await newWorld(env.DB, `${name}-3`),
+    ]
+    const dee = await seedPerson('Dee Everywhere', worlds)
+    const outcomes: string[] = []
+    for (const [at, world] of worlds.entries()) {
       await leaves(world.tenant.key, world.tenant.userId, dee.userId)
-      return anonymizePerson(env, { site: world.tenant.key, userId: dee.userId, now: NOW })
-    }
-    const end = (world: World) =>
-      endGrantsOf(env.DB, none, { site: world.tenant.key, userId: dee.userId, now: NOW })
-    const listed = async () =>
-      (await Promise.all([one, two].map((world) => formerPeople(env.DB, world.tenant.key)))).map(
-        (people) => people.map(({ id }) => id),
+      outcomes.push(
+        await anonymizePerson(env, { site: world.tenant.key, userId: dee.userId, now: NOW }),
       )
+      await env.DB.prepare('UPDATE grant_cleanups SET created_at = ?1 WHERE site_id = ?2')
+        .bind(`2026-10-28T0${order[at]}:00:00.000Z`, world.tenant.key)
+        .run()
+    }
+    let listed = 0
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, key) => {
+        const value: unknown = Reflect.get(target, key)
+        if (typeof value !== 'function') return value
+        if (key !== 'list') return value.bind(target)
+        return (options: KVNamespaceListOptions) => {
+          if (options.prefix === `grant:${dee.userId}:`) listed += 1
+          return target.list(options)
+        }
+      },
+    })
 
-    const outcomes = [await out(one), await out(two)]
-    const secondEnded = await end(two)
-    const afterSecond = await listed()
-    outcomes.push(await out(three))
-    const lastEnded = await end(three)
+    await stepGrantCleanups(env.DB, kv, NOW)
 
-    expect([outcomes, secondEnded, lastEnded]).toEqual([
-      ['anonymized', 'anonymized', 'gone'],
-      true,
-      true,
-    ])
-    expect(afterSecond).toEqual([[dee.userId], []])
-    expect(await listed()).toEqual([[], []])
+    expect(outcomes).toEqual(['anonymized', 'anonymized', 'gone'])
+    expect(listed).toBe(lists)
+    expect(
+      await env.DB.prepare('SELECT count(*) AS n FROM grant_cleanups').first<number>('n'),
+    ).toBe(0)
   })
 
   it('forgets a person whose preview link nobody opened, and the entry they had open', async () => {

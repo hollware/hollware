@@ -20,6 +20,46 @@ const PAST = '2000-01-01T00:00:00.000Z'
 const FUTURE = '2099-01-01T00:00:00.000Z'
 
 describe('the cron trigger and what of sign-in expired', () => {
+  it('disconnects the apps an anonymization left, and logs a step that failed', async () => {
+    const worker = boot()
+    const tag = crypto.randomUUID().slice(0, 8)
+    const user = `usr_gone_${tag}`
+    await worker.env.DB.batch([
+      worker.env.DB.prepare(
+        'INSERT INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)',
+      ).bind(`cron-apps-${tag}`, PAST),
+      worker.env.DB.prepare(
+        'INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at) VALUES (?1, ?2, ?3, 1, ?4, ?4)',
+      ).bind(`anm_${tag}`, `cron-apps-${tag}`, user, PAST),
+    ])
+    await env.OAUTH_KV.put(`grant:${user}:app`, '{}')
+    const run = () =>
+      worker.worker.scheduled(
+        { scheduledTime: Date.parse(NOW), cron: '* * * * *', noRetry: () => undefined },
+        worker.env,
+        worker.ctx,
+      )
+    const logs = captureLogs()
+    const failing = vi.spyOn(env.OAUTH_KV, 'list').mockRejectedValueOnce(new Error('KV is down'))
+
+    await run()
+    await worker.settle()
+    failing.mockRestore()
+    const kept = await env.OAUTH_KV.get(`grant:${user}:app`)
+    await run()
+    await worker.settle()
+
+    expect(logs.entries()).toContainEqual(
+      expect.objectContaining({ kind: 'cron_failed', step: 'grants' }),
+    )
+    expect([kept === null, await env.OAUTH_KV.get(`grant:${user}:app`)]).toEqual([false, null])
+    expect(
+      await worker.env.DB.prepare('SELECT count(*) AS n FROM grant_cleanups WHERE user_id = ?1')
+        .bind(user)
+        .first<number>('n'),
+    ).toBe(0)
+  })
+
   it('drops the challenges, sessions and agent grants that expired, the revoked grants, and keeps the others', async () => {
     const worker = boot()
     const db = worker.env.DB

@@ -86,42 +86,55 @@ export function siteOf(metadata: unknown): string | null {
   return typeof site === 'string' ? site : null
 }
 
-export async function endGrantsOf(
-  db: D1Database,
-  helpers: Grants,
-  input: { readonly site: string; readonly userId: string; readonly now: string },
-): Promise<boolean> {
-  const cleanup = await db
-    .prepare(
-      'SELECT id, everywhere, cursor FROM grant_cleanups WHERE site_id = ?1 AND user_id = ?2',
-    )
-    .bind(input.site, input.userId)
-    .first<{ id: string; everywhere: number; cursor: string | null }>()
-  if (cleanup === null) return true
-  let cursor = cleanup.cursor ?? undefined
+const HELD = `SELECT EXISTS (SELECT 1 FROM members WHERE site_id = grant_cleanups.site_id AND user_id = grant_cleanups.user_id) AS back
+  FROM grant_cleanups WHERE id = ?1`
+
+export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: string) {
   let revoked = 0
   for (let page = 0; page < CLEANUP_PAGES && revoked < CLEANUP_PAGE; page++) {
-    const listed = await helpers.listUserGrants(input.userId, {
+    const cleanup = await db
+      .prepare(
+        'SELECT id, site_id AS site, user_id AS userId, everywhere, cursor FROM grant_cleanups ORDER BY created_at, id LIMIT 1',
+      )
+      .first<{
+        id: string
+        site: string
+        userId: string
+        everywhere: number
+        cursor: string | null
+      }>()
+    if (cleanup === null) return
+    const prefix = `grant:${cleanup.userId}:`
+    const listed = await kv.list({
+      prefix,
       limit: CLEANUP_PAGE - revoked,
-      ...(cursor === undefined ? {} : { cursor }),
+      ...(cleanup.cursor === null ? {} : { cursor: cleanup.cursor }),
     })
-    for (const { id, metadata } of listed.items) {
-      if (cleanup.everywhere !== 1 && siteOf(metadata) !== input.site) continue
-      await helpers.revokeGrant(id, input.userId)
+    const held = await db.prepare(HELD).bind(cleanup.id).first<{ back: number }>()
+    if (held === null) return
+    if (held.back === 1) {
+      await db.prepare('DELETE FROM grant_cleanups WHERE id = ?1').bind(cleanup.id).run()
+      continue
+    }
+    for (const { name } of listed.keys) {
+      const grant = await kv.get<{ metadata?: unknown }>(name, 'json')
+      if (cleanup.everywhere !== 1 && siteOf(grant?.metadata) !== cleanup.site) continue
+      const tokens = await kv.list({
+        prefix: `token:${cleanup.userId}:${name.slice(prefix.length)}:`,
+      })
+      for (const token of tokens.keys) await kv.delete(token.name)
+      await kv.delete(name)
       revoked += 1
     }
-    cursor = listed.cursor
-    if (cursor === undefined) {
-      const ended = await db
-        .prepare('DELETE FROM grant_cleanups WHERE id = ?1 OR (?2 = 1 AND user_id = ?3)')
-        .bind(cleanup.id, cleanup.everywhere, input.userId)
-        .run()
-      return ended.meta.changes > 0
-    }
-    await db
-      .prepare('UPDATE grant_cleanups SET cursor = ?2, updated_at = ?3 WHERE id = ?1')
-      .bind(cleanup.id, cursor, input.now)
-      .run()
+    const written = await (
+      listed.list_complete
+        ? db
+            .prepare('DELETE FROM grant_cleanups WHERE id = ?1 OR (?2 = 1 AND user_id = ?3)')
+            .bind(cleanup.id, cleanup.everywhere, cleanup.userId)
+        : db
+            .prepare('UPDATE grant_cleanups SET cursor = ?2, updated_at = ?3 WHERE id = ?1')
+            .bind(cleanup.id, listed.cursor, now)
+    ).run()
+    if (written.meta.changes === 0) return
   }
-  return false
 }
