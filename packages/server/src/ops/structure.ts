@@ -250,13 +250,13 @@ async function stableMoving(
   const key = context.site.key
   const was = assessCandidate(key, current).site
   const now = assessCandidate(key, next).site
-  const moves = [...(now?.families ?? [])].some(
-    ([family, { aliases }]) =>
-      was?.families.get(family)?.aliases.get('stable') !== aliases.get('stable'),
-  )
-  if (was === null || now === null || !moves) return { seq: null }
+  if (was === null || now === null) return { seq: null }
+  const { stableOf, stableReferrers } = await import('./referrers.ts')
+  const families = new Set([...was.families.keys(), ...now.families.keys()])
+  if (![...families].some((family) => stableOf(was, family) !== stableOf(now, family))) {
+    return { seq: null }
+  }
   const { activationSeq } = await context.store.productionBase(key)
-  const { stableReferrers } = await import('./referrers.ts')
   const [lost] = (await stableReferrers(context, was, now, context.store.lookup(key))).filter(
     ({ verdict }) => !verdict.ok,
   )

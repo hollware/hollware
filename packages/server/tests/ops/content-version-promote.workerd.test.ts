@@ -442,6 +442,117 @@ describe('a ChangeSet that promotes a content version', () => {
     ])
   })
 
+  it('checks the pages that reference a collection whose versions are taken away, back to its first one', async () => {
+    const world = await setUp()
+    const { id } = await promotion(world)
+    const activated = await world
+      .approver()
+      .activateChangeset({ id, generation: await approved(world, id) })
+    const note = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'note',
+      markdown: '---\ntitle: Note\nsee: brand-new\n---\n\nA note.\n',
+    })
+    const published = await world
+      .writer()
+      .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    const structure = await handlers.get_structure({}, world.context())
+    const { 'docs@2': _second, docs, ...others } = structure.definition.collections
+    const { docs: _family, ...families } = structure.definition.contentVersions ?? {}
+    if (docs === undefined) throw new Error('no docs')
+
+    const removed = await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: true,
+        definition: {
+          ...structure.definition,
+          collections: {
+            ...others,
+            docs: {
+              ...docs,
+              routes: Object.fromEntries(
+                Object.entries(docs.routes).map(([locale, route]) => [
+                  locale,
+                  route.replace(':contentVersion/', ''),
+                ]),
+              ),
+            },
+          },
+          contentVersions: families,
+        },
+      },
+      world.context(),
+    )
+
+    expect([activated.outcome, published.outcome, removed]).toEqual([
+      'activated',
+      'published',
+      {
+        outcome: 'invalid',
+        problems: [expect.objectContaining({ path: `sites.${world.key}.contentVersions` })],
+      },
+    ])
+  })
+
+  it('checks a page that references the old default though it no longer fits its collection', async () => {
+    const world = await setUp()
+    const note = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'note',
+      markdown: '---\ntitle: Note\nsee: only-old\n---\n\nA note.\n',
+    })
+    await world.writer().publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    const reshape = async (change: (notes: Record<string, unknown>) => Record<string, unknown>) => {
+      const structure = await handlers.get_structure({}, world.context())
+      const notes = structure.definition.collections['notes']
+      if (notes === undefined) throw new Error('no notes')
+      return handlers.update_site(
+        {
+          version: structure.version,
+          confirm: true,
+          definition: {
+            ...structure.definition,
+            collections: {
+              ...structure.definition.collections,
+              notes: { ...notes, ...change(notes) },
+            },
+          },
+        },
+        world.context(),
+      )
+    }
+    const move = () =>
+      world
+        .writer()
+        .setContentVersionAlias({ collection: 'docs', alias: 'stable', contentVersion: '2.x' })
+
+    const smaller = await reshape(() => ({ maxMarkdownBytes: 10 }))
+    const tooLong = await move()
+    const required = await reshape(() => ({
+      maxMarkdownBytes: null,
+      schema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          see: { type: 'string' },
+          extra: { type: 'string' },
+        },
+        required: ['extra'],
+      },
+    }))
+    const unfit = await move()
+
+    expect([smaller.outcome, tooLong.outcome, required.outcome, unfit.outcome]).toEqual([
+      'updated',
+      'invalid',
+      'updated',
+      'invalid',
+    ])
+  })
+
   it('records the move of an alias and the state of a version, which get_changeset lists, without changing the site', async () => {
     const world = await setUp()
     const before = await world.writer().createChangeset({ title: 'Promote 2.x' })

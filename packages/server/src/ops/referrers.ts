@@ -7,7 +7,7 @@ import {
 } from '@hollware/core'
 import type { ChangesetEntryView } from '../ports.ts'
 import { entrySummary, publishedSummary, verdictView } from './answers.ts'
-import { judge, processFor } from './draft.ts'
+import { judge, processStored } from './draft.ts'
 import type { OperationContext } from './types.ts'
 
 export interface Retiring {
@@ -71,7 +71,7 @@ export async function brokenReferrers(
       const collection = context.site.collections.get(view.entry.collection)
       const text = markdown.get(view.entry.id)
       if (collection === undefined || text === undefined) return null
-      const processed = await processFor(context.site, collection, text)
+      const processed = await processStored(context.site, collection, text)
       if (!processed.ok) return null
       const verdict = await judge(
         context,
@@ -86,8 +86,11 @@ export async function brokenReferrers(
         'publish',
         { changeset: null, entries: lookup },
       )
-      const errors = verdict.errors.filter((violation) =>
-        breaks(violation, collection.contracts, retiring, view.entry.locale),
+      const references = collection.contracts.some((contract) => referenceTarget(contract) !== null)
+      const errors = verdict.errors.filter(
+        (violation) =>
+          (references && violation.contract === 'schema') ||
+          breaks(violation, collection.contracts, retiring, view.entry.locale),
       )
       const warnings = verdict.warnings.filter((violation) =>
         breaks(violation, collection.contracts, retiring, view.entry.locale),
@@ -144,6 +147,13 @@ export async function slugReferrers(
   return found.filter(({ verdict }) => !verdict.ok)
 }
 
+export function stableOf(site: ResolvedSite, family: string): string | undefined {
+  return (
+    site.families.get(family)?.aliases.get('stable') ??
+    (site.collections.has(family) ? family : undefined)
+  )
+}
+
 export async function stableReferrers(
   context: OperationContext,
   was: ResolvedSite,
@@ -153,12 +163,10 @@ export async function stableReferrers(
 ) {
   const site = context.site.key
   const retiring: Retiring[] = []
-  for (const [family, { aliases }] of now.families) {
-    const from =
-      was.families.get(family)?.aliases.get('stable') ??
-      (was.collections.has(family) ? family : undefined)
-    const to = aliases.get('stable')
-    if (from === undefined || to === undefined || from === to) continue
+  for (const family of new Set([...was.families.keys(), ...now.families.keys()])) {
+    const from = stableOf(was, family)
+    const to = stableOf(now, family) ?? family
+    if (from === undefined || from === to) continue
     let cursor: string | null = null
     do {
       const page: Awaited<ReturnType<typeof context.store.listEntries>> =

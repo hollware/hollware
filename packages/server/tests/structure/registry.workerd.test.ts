@@ -229,6 +229,49 @@ describe('the registry of sites', () => {
     ])
   })
 
+  it('answers no read whose content the site changed its definition under, nor keeps it', async () => {
+    const site = key('read-under')
+    await write(site, withStyle('One.'), 1)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    await registry.refresh(env.DB)
+    const content = siteDb(env, site)
+    await content.prepare('UPDATE sites SET version = 1 WHERE id = ?1').bind(site).run()
+    let moving = true
+    const rpc = createRpc(
+      {
+        sites: registry.sites,
+        handlers: {
+          ...handlers,
+          describe_site: async (input, context) => {
+            const answered = await handlers.describe_site(input, context)
+            if (moving) {
+              await content.prepare('UPDATE sites SET version = 2 WHERE id = ?1').bind(site).run()
+            }
+            return answered
+          },
+        },
+        clock: clock(),
+        log: () => undefined,
+        reads: {
+          cache: createReadCache(),
+          tag: (db, held, one) => registry.readTag(db, held, one),
+        },
+      },
+      { DB: env.DB, SITES: env.SITES },
+    )
+    const read = async () =>
+      rpc.describeSite(site).then(
+        ({ site: described }) => described.styleGuide,
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
+
+    const under = await read()
+    moving = false
+    await content.prepare('UPDATE sites SET version = 1 WHERE id = ?1').bind(site).run()
+
+    expect([under, await read()]).toEqual(['unavailable', 'One.'])
+  })
+
   it('gives no tag to a site whose definition moved since its last refresh, nor to one it does not serve', async () => {
     const [moved, bare] = [key('moved'), key('untagged')]
     await write(moved, BLOG, 1)
