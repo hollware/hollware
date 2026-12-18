@@ -301,10 +301,12 @@ describe('a grant a person issues an agent to review one ChangeSet', () => {
 
     const stale = await issue(owner.access, mine)
     const live = await op(worker, owner.token, 'get_recipe', { name: 'landing' })
+    const held = await op(worker, owner.token, 'get_recipe', { name: 'landing', changeset: mine })
     const resolved = await op(worker, owner.token, 'set_recipe', {
       changeset: mine,
       name: 'landing',
       revision: Reflect.get(Object(live.body['recipe']), 'revision'),
+      proposal: Reflect.get(Object(held.body['recipe']), 'revision'),
       label: { en: 'Landing' },
       nodes: [{ depth: 0, kind: 'slot', bind: { body: true } }],
     })
@@ -325,7 +327,7 @@ describe('a grant a person issues an agent to review one ChangeSet', () => {
       body: {
         code: 'conflict',
         message: `The ChangeSet ${mine} is no more as its pending review asked: a block type, recipe or layout it changes moved live since, or what it holds changed.`,
-        fix: 'Resolve the stale definition: call set_block_type, set_recipe or set_layout in the ChangeSet again with the revision that is live now, which takes what is live as its base. Then request the review again, and issue the grant.',
+        fix: 'Resolve the stale definition: call set_block_type, set_recipe or set_layout in the ChangeSet again with revision, the one that is live now, and proposal, the one the ChangeSet has, which takes what is live as its base. Then request the review again, and issue the grant.',
       },
     })
   })

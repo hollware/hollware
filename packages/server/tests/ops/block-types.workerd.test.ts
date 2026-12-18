@@ -439,15 +439,23 @@ describe('a block type written again at the revision that is live', () => {
     const stale = await w.call('get_changeset', { id: mine })
     const live = (await w.call('get_block_type', { name: 'pricing' })).blockType?.revision ?? -1
 
-    const written = await w.define(mine, 'pricing', described, live)
+    const unseen = await w.define(mine, 'pricing', described, live)
+    const written = await w.define(
+      mine,
+      'pricing',
+      described,
+      live,
+      stale.blocks?.[0]?.revision ?? -1,
+    )
     const read = await w.call('get_changeset', { id: mine })
     const asked = await w.call('request_review', { changeset: mine })
 
     expect([
       stale.blocks?.map((one) => one.stale),
+      unseen.outcome,
       written.outcome,
       read.blocks?.map((one) => one.stale),
       asked.outcome,
-    ]).toEqual([[true], 'recorded', [false], 'pending_review'])
+    ]).toEqual([[true], 'conflict', 'recorded', [false], 'pending_review'])
   })
 })

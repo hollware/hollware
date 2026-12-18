@@ -37,6 +37,7 @@ export function revisionsAt<Value extends { readonly revision: number }>(
   path: Path,
   parse: (value: unknown) => Value | null,
   given: number,
+  proposal: number | undefined,
 ) {
   const pending = pendingAt(held, path)
   const text = valueAt(definitionOf(held), path)
@@ -44,7 +45,10 @@ export function revisionsAt<Value extends { readonly revision: number }>(
   const value = parse(heldValue(held, path))
   const revision = value?.revision ?? 0
   const reconciled =
-    pending !== undefined && isStale(held, pending) && given === (live?.revision ?? 0)
+    pending !== undefined &&
+    isStale(held, pending) &&
+    given === (live?.revision ?? 0) &&
+    proposal === revision
   return {
     value: reconciled ? live : value,
     revision,
@@ -152,6 +156,7 @@ export const setRecipe: OperationHandler<'set_recipe'> = async (input, context) 
       return parsed.success ? parsed.data : null
     },
     input.revision,
+    input.proposal,
   )
   if (refused) return conflict(revision)
   const at = `sites.${site.key}.recipes.${input.name}`
@@ -296,6 +301,7 @@ export const setLayout: OperationHandler<'set_layout'> = async (input, context) 
       return parsed.success ? parsed.data : null
     },
     input.revision,
+    input.proposal,
   )
   if (refused) return conflict(revision)
   const none = input.default === null && input.field === null

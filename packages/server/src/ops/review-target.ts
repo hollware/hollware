@@ -122,6 +122,6 @@ export function staleAtIssue(changeset: string): {
   return {
     code: 'conflict',
     message: `The ChangeSet ${changeset} is no more as its pending review asked: a block type, recipe or layout it changes moved live since, or what it holds changed.`,
-    fix: 'Resolve the stale definition: call set_block_type, set_recipe or set_layout in the ChangeSet again with the revision that is live now, which takes what is live as its base. Then request the review again, and issue the grant.',
+    fix: 'Resolve the stale definition: call set_block_type, set_recipe or set_layout in the ChangeSet again with revision, the one that is live now, and proposal, the one the ChangeSet has, which takes what is live as its base. Then request the review again, and issue the grant.',
   }
 }

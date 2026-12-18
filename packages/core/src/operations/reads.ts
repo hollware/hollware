@@ -212,7 +212,7 @@ export const search = defineOperation({
       .boolean()
       .default(false)
       .describe(
-        'Also answer, for each result, the passage that matched: the whole section of the entry, with its heading, and the URL of the entry. What a model reads to answer with the content and cite it (retrieval-augmented generation).',
+        'Also answer, for each result, the passage that matched: the whole section of the entry, with its heading, and the URL of the entry. What a model reads to answer with the content and cite it (RAG).',
       ),
     minScore: z
       .number()

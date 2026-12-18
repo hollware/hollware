@@ -174,6 +174,7 @@ export const setBlockType: OperationHandler<'set_block_type'> = async (input, co
       return parsed.success ? parsed.data : null
     },
     input.revision,
+    input.proposal,
   )
   if (refused) return conflict(revision)
   const at = `sites.${context.site.key}.blocks.${input.name}`
