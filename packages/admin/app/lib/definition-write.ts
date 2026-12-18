@@ -70,7 +70,7 @@ export function useDefinitionPage<Answer>(options: {
   const staleQuery = useQuery(() => ({
     key: ['stale', options.kind, name.value ?? '', chosen.value],
     query: () => staleIn(api, chosen.value, options.kind, name.value ?? ''),
-    enabled: name.value !== null && chosen.value !== NEW_CHANGESET,
+    enabled: name.value !== null,
   }))
   return {
     ...writes,
@@ -87,7 +87,7 @@ export function useDefinitionPage<Answer>(options: {
     ]),
     query,
     read: computed(() => query.data.value ?? null),
-    stale: computed(() => chosen.value !== NEW_CHANGESET && staleQuery.data.value === true),
+    stale: computed(() => staleQuery.data.value === true),
     open: (value: string) =>
       void router.replace({ query: { ...route.query, [options.param]: value } }),
   }

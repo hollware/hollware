@@ -17,6 +17,7 @@ import {
   deleteMenu,
   menuItems,
   menuRows,
+  NEW_CHANGESET,
   saveMenu,
   staleIn,
   type StoredMenu,
@@ -192,20 +193,36 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
     ])
   })
 
-  it('is shown stale when the ChangeSet lists it stale by its kind and name', async () => {
-    const { api } = world({
-      get_changeset: {
-        outcome: 'ok',
-        menus: [{ name: 'main', change: 'changed', revision: 3, liveRevision: 5, stale: true }],
-        recipes: [{ name: 'main', change: 'changed', revision: 3, liveRevision: 3, stale: false }],
-      },
-    })
+  it.each([
+    ['menus', 'blocks'],
+    ['recipes', 'menus'],
+    ['blocks', 'recipes'],
+  ] as const)(
+    'marks %s stale only when the ChangeSet lists it stale under that kind and name',
+    async (kind, other) => {
+      const change = { change: 'changed', revision: 3, liveRevision: 5 }
+      const { api, sent } = world({
+        get_changeset: {
+          outcome: 'ok',
+          [kind]: [
+            { name: 'stale', ...change, stale: true },
+            { name: 'fresh', ...change, stale: false },
+          ],
+          [other]: [{ name: 'elsewhere', ...change, stale: true }],
+        },
+      })
 
-    expect([
-      await staleIn(api, CHANGESET, 'menus', 'main'),
-      await staleIn(api, CHANGESET, 'menus', 'footer'),
-      await staleIn(api, CHANGESET, 'recipes', 'main'),
-      await staleIn(api, CHANGESET, 'blocks', 'main'),
-    ]).toEqual([true, false, false, false])
-  })
+      const marks = [
+        await staleIn(api, CHANGESET, kind, 'stale'),
+        await staleIn(api, CHANGESET, kind, 'fresh'),
+        await staleIn(api, CHANGESET, kind, 'elsewhere'),
+        await staleIn(api, NEW_CHANGESET, kind, 'stale'),
+      ]
+
+      expect([marks, sent.map(({ body }) => body['id'])]).toEqual([
+        [true, false, false, false],
+        [CHANGESET, CHANGESET, CHANGESET],
+      ])
+    },
+  )
 })
