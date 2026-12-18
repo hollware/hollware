@@ -306,6 +306,27 @@ describe('a ChangeSet that promotes a content version', () => {
     ])
   })
 
+  it('leaves a redirect of the new default where it was sent, though that page has a twin there', async () => {
+    const world = await setUp()
+    await world.rows(
+      `INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id, created_at, updated_at)
+       VALUES ('rdr_CHOSEN', ?1, 'docs@2', 'en', 'chosen', 'chosen', ?2, 'now', 'now')`,
+      world.key,
+      world.intro,
+    )
+    const { id } = await promotion(world)
+
+    const generation = await approved(world, id)
+    const answer = await world.approver().activateChangeset({ id, generation })
+
+    expect(answer.outcome).toBe('activated')
+    expect(await world.rows(REDIRECTS, world.key)).toEqual([
+      { fromPath: 'chosen', collection: 'docs', slug: 'intro' },
+      { fromPath: 'only-old', collection: 'docs', slug: 'only-old' },
+      { fromPath: 'setup', collection: 'docs@2', slug: 'install' },
+    ])
+  })
+
   it('records the move of an alias and the state of a version, which get_changeset lists, without changing the site', async () => {
     const world = await setUp()
     const before = await world.writer().createChangeset({ title: 'Promote 2.x' })

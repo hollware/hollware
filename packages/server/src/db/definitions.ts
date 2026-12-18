@@ -197,7 +197,7 @@ function promotionStatements(
 ) {
   const inTo = and(eq(redirects.siteId, site), eq(redirects.collection, to))
   const twin = sql`(select "n"."id" from "entries" as "o" join "entries" as "n" on "n"."site_id" = "o"."site_id" and "n"."locale" = "o"."locale" and "n"."page_key" = "o"."page_key"
-    where "o"."site_id" = "redirects"."site_id" and "o"."id" = "redirects"."entry_id" and "n"."collection" = ${to} and ${live('n')} order by "n"."id" limit 1)`
+    where "o"."site_id" = ${site} and "o"."id" = "p"."value" ->> 0 and "n"."collection" = ${to} and ${live('n')} order by "n"."id" limit 1)`
   return [
     db.delete(redirects).where(
       and(
@@ -217,7 +217,7 @@ function promotionStatements(
     ),
     ...paths.map((list) =>
       db.insert(redirects).select(
-        sql`select 'rdr_' || upper(hex(randomblob(13))), ${site}, ${to}, "p"."value" ->> 1, "p"."value" ->> 2, "p"."value" ->> 3, "p"."value" ->> 0, ${now}, ${now}
+        sql`select 'rdr_' || upper(hex(randomblob(13))), ${site}, ${to}, "p"."value" ->> 1, "p"."value" ->> 2, "p"."value" ->> 3, coalesce(${twin}, "p"."value" ->> 0), ${now}, ${now}
         from json_each(${list}) as "p"
         where not exists (select 1 from "redirects" as "r" where "r"."site_id" = ${site} and "r"."collection" = ${to}
             and "r"."locale" = "p"."value" ->> 1 and "r"."from_path" = "p"."value" ->> 3)
@@ -225,10 +225,6 @@ function promotionStatements(
             and "s"."locale" = "p"."value" ->> 1 and "s"."slug_path" = "p"."value" ->> 3 and ${live('s')})`,
       ),
     ),
-    db
-      .update(redirects)
-      .set({ entryId: twin, updatedAt: now })
-      .where(and(inTo, sql`${twin} is not null`)),
   ]
 }
 
