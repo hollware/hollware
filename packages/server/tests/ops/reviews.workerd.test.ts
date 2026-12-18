@@ -210,6 +210,21 @@ describe('a pending review', () => {
     })
   })
 
+  it('answers the translation group it published, when the draft holds none', async () => {
+    const world = await newWorld(env.DB, 'review-drift')
+    const { en, answer } = await asked(world)
+    await world.db
+      .prepare('UPDATE entries SET translation_group = NULL WHERE id = ?1')
+      .bind(en.id)
+      .run()
+
+    const approved = await agentFor(
+      world.context({ principal: await editor(world) }),
+    ).approveReview({ id: answer.review?.id ?? '' })
+
+    expect(approved.entry?.translationGroup).toBe('edge-caching-guide')
+  })
+
   it.for(['published before', 'scheduled'] as const)(
     'answers the entry as it stands after an approval, when it was %s',
     async (was) => {
