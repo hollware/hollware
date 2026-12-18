@@ -14,7 +14,7 @@ catalog:
   '@cfworker/json-schema': 4.1.9
   '@changesets/changelog-github': 2.0.1
   '@changesets/cli': 3.2.0
-  '@cloudflare/vite-plugin': 1.72.3
+  '@cloudflare/vite-plugin': 1.72.2
   '@cloudflare/vitest-plugin': 1.12.1
   '@cloudflare/workers-oauth-provider': 1.4.2
   '@codemirror/commands': 6.11.2
@@ -110,8 +110,6 @@ peerDependencyRules:
     vite: npm:@voidzero-dev/vite-plus-core@8.4.4000
 
 minimumReleaseAge: 1440
-minimumReleaseAgeExclude:
-  - '@cloudflare/vite-plugin@1.72.3' # the latest 1.x, the line the starter's config is written for (2.x reads another config); Sergio asked for the latest of every dependency on 2026-12-18; expires 2026-12-19
 trustPolicy: no-downgrade
 auditConfig:
   ignoreGhsas:
