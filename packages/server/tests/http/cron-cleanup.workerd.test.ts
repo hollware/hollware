@@ -835,6 +835,94 @@ describe('the consumer of the events Queue', () => {
     },
   )
 
+  it('defers the events of a site whose version it cannot read before one of them, and delivers the others', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const logs = captureLogs()
+    const made = `queue-unread-${crypto.randomUUID().slice(0, 8)}`
+    await seedSite(env.DB, made)
+    await env.DB.prepare(
+      "UPDATE sites SET version = 1, definition = (SELECT json_set(definition, '$.events', json(?3)) FROM sites WHERE id = ?2) WHERE id = ?1",
+    )
+      .bind(
+        made,
+        SITE_KEY,
+        JSON.stringify({
+          webhooks: [{ name: 'hook', url: 'https://hooks.example.com/in', secret: 'HOOK' }],
+        }),
+      )
+      .run()
+    const ids = ['evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V2']
+    for (const id of ids) {
+      await routed(env.DB, made)
+        .prepare(
+          "INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at) VALUES (?1, ?2, 'site.changed', NULL, ?4, ?3, ?3, ?3)",
+        )
+        .bind(id, made, NOW, JSON.stringify({ id, kind: 'site.changed', site: made, at: NOW }))
+        .run()
+    }
+    let reads = 0
+    const SITES = new Proxy(env.SITES, {
+      get: (target, name) => {
+        if (name !== 'get') {
+          const value: unknown = Reflect.get(target, name)
+          return typeof value === 'function' ? value.bind(target) : value
+        }
+        return (id: DurableObjectId) => ({
+          run: async (...args: Parameters<SiteStore['run']>) => {
+            const version = args[1][0]?.query === 'SELECT version FROM sites WHERE id = ?1'
+            if (version && id.equals(env.SITES.idFromName(made)) && ++reads === 3) {
+              throw new Error('the store is away')
+            }
+            return target.get(id).run(...args)
+          },
+        })
+      },
+    })
+    const sent: string[] = []
+    vi.stubGlobal('fetch', async (request: Request) => {
+      if (request.url === 'https://hooks.example.com/in') {
+        sent.push(JSON.parse(await request.text()).id)
+      }
+      return new Response(null, { status: 200 })
+    })
+    const verdicts: string[] = []
+    const again: object[] = []
+    const healthy = { site: SITE_KEY, id: 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW' }
+
+    await worker.worker.queue(
+      {
+        queue: 'hollware-events',
+        messages: [...ids.map((id) => ({ site: made, id })), healthy].map((body) => ({
+          body,
+          ack: () => verdicts.push(`ack ${body.id}`),
+          retry: () => verdicts.push(`retry ${body.id}`),
+        })),
+      },
+      {
+        ...worker.env,
+        SITES,
+        EVENTS: {
+          sendBatch: async (messages: Iterable<object>) => {
+            again.push(...messages)
+          },
+        },
+      },
+      worker.ctx,
+    )
+    vi.unstubAllGlobals()
+
+    expect({ sent, verdicts, again }).toEqual({
+      sent: [ids[0]],
+      verdicts: [`ack ${ids[0]}`, `ack ${healthy.id}`, `ack ${ids[1]}`],
+      again: [{ body: { site: made, id: ids[1] }, delaySeconds: 60 }],
+    })
+    expect(
+      logs.entries().filter((line) => Reflect.get(Object(line), 'kind') === 'events_deferred'),
+    ).toEqual([{ kind: 'events_deferred', site: made, message: 'Error: the store is away' }])
+  })
+
   it('acks a message of a site the deployment does not serve, and throws nothing', async () => {
     const worker = boot()
     const verdicts: string[] = []

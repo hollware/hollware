@@ -388,7 +388,11 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           (event, error) => {
             writeLog({ kind: 'event_failed', ...event, message: String(error) })
           },
-          behind,
+          (key) =>
+            behind(key).catch((error: unknown) => {
+              writeLog({ kind: 'events_deferred', site: key, message: String(error) })
+              return true
+            }),
         )
         await sendLater(env.EVENTS, moved)
         return
