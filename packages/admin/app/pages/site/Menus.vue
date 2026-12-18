@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import DefinitionOver from '../../components/DefinitionOver.vue'
 import Page from '../../components/Page.vue'
 import { useQuery } from '@pinia/colada'
 import { refDebounced } from '@vueuse/core'
@@ -28,7 +27,6 @@ import {
   type MenuRow,
   type StoredMenu,
 } from '../../lib/menus.ts'
-import type { Reconciling } from '../../lib/over.ts'
 import { operation } from '../../lib/queries.ts'
 import { api } from '../../lib/session.ts'
 
@@ -46,13 +44,14 @@ const {
   changesets,
   query: menuQuery,
   read,
-  held: menu,
+  stale,
   open: openMenu,
 } = useDefinitionPage({
   param: 'menu',
   kind: 'menus',
   read: (shown, changeset) => readMenu(api, shown, changeset),
 })
+const menu = computed(() => read.value?.menu ?? null)
 const newName = ref('')
 
 function createMenu() {
@@ -177,7 +176,7 @@ function write(
   send: (
     changeset: string,
     shown: string,
-    held: Held<Reconciling<StoredMenu> | null>,
+    held: Held<StoredMenu | null>,
   ) => Promise<Output<'set_menu'> | Output<'delete_menu'>>,
 ) {
   const shown = name.value
@@ -189,6 +188,7 @@ function write(
     title: m.value.menus.newTitle(shown),
     done,
     send: (changeset, held) => send(changeset, shown, held),
+    named: { kind: 'menus', name: shown },
     start: () => {
       problems.value = []
     },
@@ -250,7 +250,7 @@ function remove() {
         <h2 class="font-mono text-lg font-semibold">{{ m.menus.editing(name) }}</h2>
         <p v-if="read === null" class="text-muted">{{ m.common.loading }}</p>
         <template v-else>
-          <DefinitionOver v-if="menu?.over !== undefined" :over="menu.over" />
+          <UAlert v-if="stale" color="warning" variant="subtle" :title="m.definition.stale" />
           <p v-if="rows.length === 0" class="text-sm text-muted">{{ m.menus.noItems }}</p>
           <ol v-else class="space-y-2" :aria-label="m.menus.items">
             <li
@@ -402,6 +402,7 @@ function remove() {
               icon="i-lucide-save"
               color="secondary"
               :loading="busy"
+              :disabled="stale"
               @click="save"
             />
             <UButton
@@ -411,6 +412,7 @@ function remove() {
               color="error"
               variant="soft"
               :loading="busy"
+              :disabled="stale"
               @click="remove"
             />
           </div>

@@ -1,7 +1,6 @@
 import { recipeName } from '@hollware/core'
 import type { Api, Input, Output } from './api.ts'
 import type { Held } from './draft.ts'
-import { proposedRevision, readOver, revisionOf, type ReadOver, type Reconciling } from './over.ts'
 
 export type StoredRecipe = NonNullable<Output<'get_recipe'>['recipe']>
 type RecipeNode = Input<'set_recipe'>['nodes'][number]
@@ -32,15 +31,8 @@ export function readRecipe(
   api: Api,
   name: string,
   changeset: string | null,
-): Promise<ReadOver<Output<'get_recipe'>, StoredRecipe>> {
-  return readOver(
-    api,
-    'recipes',
-    name,
-    changeset,
-    (at) => api.call('get_recipe', at === null ? { name } : { name, changeset: at }),
-    (answer) => answer.recipe ?? null,
-  )
+): Promise<Output<'get_recipe'>> {
+  return api.call('get_recipe', changeset === null ? { name } : { name, changeset })
 }
 
 export function recipeSource(recipe: StoredRecipe | null): string {
@@ -71,13 +63,13 @@ export function saveRecipe(
   api: Api,
   changeset: string,
   name: string,
-  { read: recipe }: Held<Reconciling<StoredRecipe> | null>,
+  { read: recipe }: Held<StoredRecipe | null>,
   nodes: readonly RecipeNode[],
 ): Promise<Output<'set_recipe'>> {
   return api.call('set_recipe', {
     changeset,
     name,
-    ...revisionOf(recipe),
+    revision: recipe?.revision ?? 0,
     ...(recipe === null ? {} : { label: recipe.label }),
     nodes: [...nodes],
   })
@@ -87,13 +79,9 @@ export function deleteRecipe(
   api: Api,
   changeset: string,
   name: string,
-  { read: recipe }: Held<Reconciling<StoredRecipe> | null>,
+  { read: recipe }: Held<StoredRecipe | null>,
 ): Promise<Output<'delete_recipe'>> {
-  return api.call('delete_recipe', {
-    changeset,
-    name,
-    revision: proposedRevision(recipe),
-  })
+  return api.call('delete_recipe', { changeset, name, revision: recipe?.revision ?? 0 })
 }
 
 export function saveLayout(

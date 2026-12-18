@@ -63,7 +63,7 @@ function world(answer: unknown) {
         url: typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
         body: JSON.parse(typeof init?.body === 'string' ? init.body : 'null'),
       })
-      return Response.json(answer)
+      return Response.json(typeof answer === 'function' ? answer(sent.at(-1)?.url) : answer)
     },
     auth,
     here: () => '/admin/settings/site/menus',
@@ -80,7 +80,6 @@ it('reads a menu as the site has it, or as a ChangeSet has it', async () => {
   expect(sent).toEqual([
     { url: '/v1/ops/get_menu', body: { name: 'main' } },
     { url: '/v1/ops/get_menu', body: { name: 'main', changeset: CHANGESET } },
-    { url: '/v1/ops/get_changeset', body: { id: CHANGESET, limit: 1 } },
   ])
 })
 
@@ -257,7 +256,7 @@ describe('saving a menu to a ChangeSet', () => {
       saveMenu(api, changeset, 'main', heldOf(null), []),
     )
 
-    expect(saved.changeset).toBe(CHANGESET)
+    expect(saved?.changeset).toBe(CHANGESET)
     expect(sent).toEqual([
       { url: '/v1/ops/create_changeset', body: { title: 'Menu main' } },
       {
@@ -276,6 +275,95 @@ describe('saving a menu to a ChangeSet', () => {
 
     expect(saved).toEqual({ changeset: CHANGESET, answer: { outcome: 'recorded', revision: 4 } })
     expect(sent.map((one) => one.url)).toEqual(['/v1/ops/delete_menu'])
+  })
+})
+
+describe('a menu, recipe or block type the site changed since the ChangeSet did', () => {
+  const listed = (stale: boolean) => (url: string) =>
+    url === '/v1/ops/get_changeset'
+      ? {
+          outcome: 'ok',
+          menus: [
+            { name: 'main', change: 'changed', revision: 3, liveRevision: 2, stale },
+            { name: 'footer', change: 'changed', revision: 1, liveRevision: 2, stale: true },
+          ],
+          recipes: [{ name: 'main', change: 'changed', revision: 3, liveRevision: 2, stale: true }],
+        }
+      : { outcome: 'recorded', revision: 4 }
+
+  it('is neither set nor deleted in that ChangeSet', async () => {
+    const { api, sent } = world(listed(true))
+
+    const answers = [
+      await saveToChangeset(
+        api,
+        CHANGESET,
+        'Menu main',
+        (changeset) => saveMenu(api, changeset, 'main', heldOf(MENU), []),
+        { kind: 'menus', name: 'main' },
+      ),
+      await saveToChangeset(
+        api,
+        CHANGESET,
+        'Menu main',
+        (changeset) => deleteMenu(api, changeset, 'main', heldOf(MENU)),
+        { kind: 'menus', name: 'main' },
+      ),
+    ]
+
+    expect(answers).toEqual([null, null])
+    expect(sent).toEqual([
+      { url: '/v1/ops/get_changeset', body: { id: CHANGESET, limit: 1 } },
+      { url: '/v1/ops/get_changeset', body: { id: CHANGESET, limit: 1 } },
+    ])
+  })
+
+  it('is set when another menu went stale, and refused when the recipe of its name did', async () => {
+    const { api, sent } = world(listed(false))
+
+    const saved = await saveToChangeset(
+      api,
+      CHANGESET,
+      'Menu main',
+      (changeset) => deleteMenu(api, changeset, 'main', heldOf(MENU)),
+      { kind: 'menus', name: 'main' },
+    )
+
+    const recipe = await saveToChangeset(
+      api,
+      CHANGESET,
+      'Recipe main',
+      (changeset) => deleteMenu(api, changeset, 'main', heldOf(MENU)),
+      { kind: 'recipes', name: 'main' },
+    )
+
+    expect([saved, recipe]).toEqual([
+      { changeset: CHANGESET, answer: { outcome: 'recorded', revision: 4 } },
+      null,
+    ])
+    expect(sent.map((one) => one.url)).toEqual([
+      '/v1/ops/get_changeset',
+      '/v1/ops/delete_menu',
+      '/v1/ops/get_changeset',
+    ])
+  })
+
+  it('asks nothing of a new ChangeSet, which holds no change yet', async () => {
+    const { api, sent } = world((url: string) =>
+      url === '/v1/ops/create_changeset'
+        ? { outcome: 'opened', changeset: { id: CHANGESET } }
+        : { outcome: 'recorded', revision: 1 },
+    )
+
+    await saveToChangeset(
+      api,
+      NEW_CHANGESET,
+      'Menu main',
+      (changeset) => saveMenu(api, changeset, 'main', heldOf(null), []),
+      { kind: 'menus', name: 'main' },
+    )
+
+    expect(sent.map((one) => one.url)).toEqual(['/v1/ops/create_changeset', '/v1/ops/set_menu'])
   })
 })
 

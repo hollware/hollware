@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import DefinitionOver from '../../components/DefinitionOver.vue'
 import Page from '../../components/Page.vue'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref, watch } from 'vue'
@@ -21,7 +20,6 @@ import {
   type StoredBlockType,
 } from '../../lib/block-types.ts'
 import { NEW_CHANGESET } from '../../lib/menus.ts'
-import type { Reconciling } from '../../lib/over.ts'
 import { api } from '../../lib/session.ts'
 
 type Answer = Output<'set_block_type'> | Output<'delete_block_type'>
@@ -40,13 +38,14 @@ const {
   changesets,
   query: blockQuery,
   read,
-  held: blockType,
+  stale,
   open: openBlockType,
 } = useDefinitionPage({
   param: 'block',
   kind: 'blocks',
   read: (shown, changeset) => readBlockType(api, shown, changeset),
 })
+const blockType = computed(() => read.value?.blockType ?? null)
 const newName = ref('')
 
 function createBlockType() {
@@ -84,11 +83,7 @@ const ready = computed(() => (affected.value === null ? [] : migratable(affected
 
 function write(
   done: string,
-  send: (
-    changeset: string,
-    shown: string,
-    held: Held<Reconciling<StoredBlockType> | null>,
-  ) => Promise<Answer>,
+  send: (changeset: string, shown: string, held: Held<StoredBlockType | null>) => Promise<Answer>,
 ) {
   const shown = name.value
   if (shown === null) return
@@ -99,6 +94,7 @@ function write(
     title: m.value.blockTypes.newTitle(shown),
     done,
     send: (changeset, held) => send(changeset, shown, held),
+    named: { kind: 'blocks', name: shown },
     start: () => {
       problems.value = []
       conflicts.value = []
@@ -202,7 +198,7 @@ async function migrate() {
         <h2 class="font-mono text-lg font-semibold">{{ m.blockTypes.editing(name) }}</h2>
         <p v-if="read === null" class="text-muted">{{ m.common.loading }}</p>
         <template v-else>
-          <DefinitionOver v-if="blockType?.over !== undefined" :over="blockType.over" />
+          <UAlert v-if="stale" color="warning" variant="subtle" :title="m.definition.stale" />
           <UFormField
             :label="m.blockTypes.definition"
             :help="m.blockTypes.definitionHelp"
@@ -231,7 +227,7 @@ async function migrate() {
               icon="i-lucide-save"
               color="secondary"
               :loading="busy"
-              :disabled="parsed === null"
+              :disabled="stale || parsed === null"
               @click="save"
             />
             <UButton
@@ -241,6 +237,7 @@ async function migrate() {
               color="error"
               variant="soft"
               :loading="busy"
+              :disabled="stale"
               @click="remove"
             />
           </div>

@@ -5,8 +5,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../i18n/index.ts'
 import { ApiError } from './api.ts'
 import type { Draft, Held } from './draft.ts'
-import { menuNames, NEW_CHANGESET, saveToChangeset } from './menus.ts'
-import type { OverKind, ReadOver } from './over.ts'
+import {
+  menuNames,
+  NEW_CHANGESET,
+  saveToChangeset,
+  staleIn,
+  type DefinitionKind,
+  type Named,
+} from './menus.ts'
 import { usePicked } from './picked.ts'
 import { operation } from './queries.ts'
 import { api } from './session.ts'
@@ -26,6 +32,7 @@ export interface DefinitionWrite<Read, Answer extends Answered> {
   readonly refusal: (answer: Answer) => string | null
   readonly start: () => void
   readonly seen?: (answer: Answer) => void
+  readonly named?: Named
 }
 
 export function useDefinitionWrite() {
@@ -88,9 +95,15 @@ export function useDefinitionWrite() {
     busy.value = true
     input.start()
     try {
-      const { changeset, answer } = await saveToChangeset(api, asked, input.title, (one) =>
-        input.send(one, held),
+      const saved = await saveToChangeset(
+        api,
+        asked,
+        input.title,
+        (one) => input.send(one, held),
+        input.named,
       )
+      if (saved === null) return refused(m.value.definition.stale, null, reads)
+      const { changeset, answer } = saved
       if (asked !== changeset) await pick(changeset)
       input.seen?.(answer)
       if (answer.outcome === 'recorded' || answer.outcome === 'unchanged') {
@@ -121,10 +134,10 @@ export function useDefinitionWrite() {
   return { busy, chosen, pick, describe, failed, write }
 }
 
-export function useDefinitionPage<Answer, Value>(options: {
+export function useDefinitionPage<Answer>(options: {
   readonly param: string
-  readonly kind: OverKind
-  readonly read: (name: string, changeset: string | null) => Promise<ReadOver<Answer, Value>>
+  readonly kind: DefinitionKind
+  readonly read: (name: string, changeset: string | null) => Promise<Answer>
 }) {
   const m = useMessages()
   const route = useRoute()
@@ -145,6 +158,11 @@ export function useDefinitionPage<Answer, Value>(options: {
       options.read(name.value ?? '', chosen.value === NEW_CHANGESET ? null : chosen.value),
     enabled: name.value !== null,
   }))
+  const staleQuery = useQuery(() => ({
+    key: ['stale', options.kind, name.value ?? '', chosen.value],
+    query: () => staleIn(api, chosen.value, { kind: options.kind, name: name.value ?? '' }),
+    enabled: name.value !== null && chosen.value !== NEW_CHANGESET,
+  }))
   return {
     ...writes,
     siteQuery,
@@ -159,8 +177,8 @@ export function useDefinitionPage<Answer, Value>(options: {
       })),
     ]),
     query,
-    read: computed(() => query.data.value?.answer ?? null),
-    held: computed(() => query.data.value?.value ?? null),
+    read: computed(() => query.data.value ?? null),
+    stale: computed(() => chosen.value !== NEW_CHANGESET && staleQuery.data.value === true),
     open: (value: string) =>
       void router.replace({ query: { ...route.query, [options.param]: value } }),
   }

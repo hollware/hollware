@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import DefinitionOver from '../../components/DefinitionOver.vue'
 import LayoutPick from '../../components/LayoutPick.vue'
 import Page from '../../components/Page.vue'
 import { useQuery } from '@pinia/colada'
@@ -8,8 +7,7 @@ import { useMessages } from '../../i18n/index.ts'
 import type { Output } from '../../lib/api.ts'
 import { useDefinitionPage } from '../../lib/definition-write.ts'
 import { arrived, useDraft, type Draft, type Held } from '../../lib/draft.ts'
-import { NEW_CHANGESET } from '../../lib/menus.ts'
-import type { Reconciling } from '../../lib/over.ts'
+import { NEW_CHANGESET, type Named } from '../../lib/menus.ts'
 import { useKept } from '../../lib/kept.ts'
 import {
   deleteRecipe,
@@ -42,13 +40,14 @@ const {
   changesets,
   query: recipeQuery,
   read,
-  held: recipe,
+  stale,
   open: openRecipe,
 } = useDefinitionPage({
   param: 'recipe',
   kind: 'recipes',
   read: (shown, changeset) => readRecipe(api, shown, changeset),
 })
+const recipe = computed(() => read.value?.recipe ?? null)
 const newName = ref('')
 
 function createRecipe() {
@@ -100,6 +99,7 @@ function write<Read>(
   title: string,
   done: string,
   send: (changeset: string, held: Held<Read>) => Promise<Answer>,
+  named?: Named,
 ) {
   return saveDefinition({
     form,
@@ -108,6 +108,7 @@ function write<Read>(
     title,
     done,
     send,
+    ...(named === undefined ? {} : { named }),
     start: () => {
       problems.value = []
       usedBy.value = []
@@ -124,11 +125,7 @@ function write<Read>(
 
 function writeRecipe(
   done: string,
-  send: (
-    changeset: string,
-    shown: string,
-    held: Held<Reconciling<StoredRecipe> | null>,
-  ) => Promise<Answer>,
+  send: (changeset: string, shown: string, held: Held<StoredRecipe | null>) => Promise<Answer>,
 ) {
   const shown = name.value
   if (shown === null) return
@@ -139,6 +136,7 @@ function writeRecipe(
     m.value.recipes.newTitle(shown),
     done,
     (changeset, held) => send(changeset, shown, held),
+    { kind: 'recipes', name: shown },
   )
 }
 
@@ -220,7 +218,7 @@ function writeLayout(
         <h2 class="font-mono text-lg font-semibold">{{ m.recipes.editing(name) }}</h2>
         <p v-if="read === null" class="text-muted">{{ m.common.loading }}</p>
         <template v-else>
-          <DefinitionOver v-if="recipe?.over !== undefined" :over="recipe.over" />
+          <UAlert v-if="stale" color="warning" variant="subtle" :title="m.definition.stale" />
           <UFormField
             :label="m.recipes.nodes"
             :help="m.recipes.nodesHelp"
@@ -256,7 +254,7 @@ function writeLayout(
               icon="i-lucide-save"
               color="secondary"
               :loading="busy"
-              :disabled="parsed === null"
+              :disabled="stale || parsed === null"
               @click="save"
             />
             <UButton
@@ -266,6 +264,7 @@ function writeLayout(
               color="error"
               variant="soft"
               :loading="busy"
+              :disabled="stale"
               @click="remove"
             />
           </div>

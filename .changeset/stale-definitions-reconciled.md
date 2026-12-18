@@ -2,4 +2,4 @@
 '@hollware/admin': patch
 ---
 
-The admin opens a menu, recipe or block type that the site changed since the ChangeSet did as the ChangeSet proposes it, shows what the site has now, and saves it over the live revision with `proposal`, so the review no longer stays in conflict.
+The admin no longer saves or deletes a menu, recipe or block type that the site changed since a ChangeSet did, in that ChangeSet: it says so, as such a save left the review in conflict, and an agent sets it again over the live one with `proposal`.

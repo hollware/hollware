@@ -1,7 +1,6 @@
 import { menuName } from '@hollware/core'
 import type { Api, Input, Output } from './api.ts'
 import type { Held } from './draft.ts'
-import { readOver, revisionOf, type ReadOver, type Reconciling } from './over.ts'
 
 export type StoredMenu = NonNullable<Output<'get_menu'>['menu']>
 type MenuItem = Input<'set_menu'>['items'][number]
@@ -10,15 +9,8 @@ export function readMenu(
   api: Api,
   name: string,
   changeset: string | null,
-): Promise<ReadOver<Output<'get_menu'>, StoredMenu>> {
-  return readOver(
-    api,
-    'menus',
-    name,
-    changeset,
-    (at) => api.call('get_menu', at === null ? { name } : { name, changeset: at }),
-    (answer) => answer.menu ?? null,
-  )
+): Promise<Output<'get_menu'>> {
+  return api.call('get_menu', changeset === null ? { name } : { name, changeset })
 }
 
 export function editableItems(menu: StoredMenu): MenuItem[] {
@@ -40,13 +32,13 @@ export function saveMenu(
   api: Api,
   changeset: string,
   name: string,
-  { read: menu }: Held<Reconciling<StoredMenu> | null>,
+  { read: menu }: Held<StoredMenu | null>,
   items: readonly MenuItem[],
 ): Promise<Output<'set_menu'>> {
   return api.call('set_menu', {
     changeset,
     name,
-    ...revisionOf(menu),
+    revision: menu?.revision ?? 0,
     ...(menu === null ? {} : { label: menu.label }),
     items: [...items],
   })
@@ -56,9 +48,9 @@ export function deleteMenu(
   api: Api,
   changeset: string,
   name: string,
-  { read: menu }: Held<Reconciling<StoredMenu> | null>,
+  { read: menu }: Held<StoredMenu | null>,
 ): Promise<Output<'delete_menu'>> {
-  return api.call('delete_menu', { changeset, name, ...revisionOf(menu) })
+  return api.call('delete_menu', { changeset, name, revision: menu?.revision ?? 0 })
 }
 
 export type MenuLink = NonNullable<MenuItem['link']>
@@ -177,12 +169,28 @@ export function labelMissing(row: MenuRow, defaultLocale: string): boolean {
 
 export const NEW_CHANGESET = 'new'
 
+export type DefinitionKind = 'menus' | 'recipes' | 'blocks'
+
+export interface Named {
+  readonly kind: DefinitionKind
+  readonly name: string
+}
+
+export async function staleIn(api: Api, changeset: string, { kind, name }: Named) {
+  const read = await api.call('get_changeset', { id: changeset, limit: 1 })
+  return read[kind]?.some((change) => change.name === name && change.stale) === true
+}
+
 export async function saveToChangeset<Answer>(
   api: Api,
   chosen: string,
   title: string,
   save: (changeset: string) => Promise<Answer>,
-): Promise<{ changeset: string; answer: Answer }> {
+  named?: Named,
+): Promise<{ changeset: string; answer: Answer } | null> {
+  if (chosen !== NEW_CHANGESET && named !== undefined && (await staleIn(api, chosen, named))) {
+    return null
+  }
   const changeset =
     chosen === NEW_CHANGESET ? (await api.call('create_changeset', { title })).changeset.id : chosen
   return { changeset, answer: await save(changeset) }

@@ -1221,6 +1221,8 @@ export const en = {
       'This deployment has no HOLLWARE_SECRET to keep the key sealed. hollware deploy makes one.',
   },
   definition: {
+    stale:
+      'The site changed it since this ChangeSet did, and rebasing brings only entries up to date: an agent sets it again over the live one with proposal, or change it in another ChangeSet.',
     saved: 'Saved to the ChangeSet. It goes live with it.',
     deleted: 'Deleted in the ChangeSet. It goes live with it.',
     unchanged: 'The ChangeSet holds it as it is.',

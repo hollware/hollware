@@ -1247,6 +1247,8 @@ export const es: Messages = {
       'Este despliegue no tiene HOLLWARE_SECRET para guardar la clave sellada. hollware deploy crea uno.',
   },
   definition: {
+    stale:
+      'El sitio lo cambió después que este ChangeSet, y rebasar actualiza solo las entradas: un agente lo fija de nuevo sobre el vivo con proposal, o cámbialo en otro ChangeSet.',
     saved: 'Guardado en el ChangeSet. Sale en vivo con él.',
     deleted: 'Eliminado en el ChangeSet. Sale en vivo con él.',
     unchanged: 'El ChangeSet ya lo tiene así.',
