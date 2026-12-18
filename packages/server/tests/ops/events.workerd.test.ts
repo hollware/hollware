@@ -368,4 +368,26 @@ describe('the sweep of the cron trigger', () => {
     ])
     expect((await outboxOf(direct))[0]?.sent_at).not.toBe(null)
   })
+
+  it('counts as swept only the events it delivered before the site moved', async () => {
+    const world = await newWorld(env.DB, 'sweep-moved')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const net = network()
+    const sweep = (answers: boolean[]) =>
+      sweepOutbox({
+        queue: undefined,
+        deps: deps(world, net.fetch),
+        ids: [event?.id ?? '', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW'],
+        current: async () => answers.shift() ?? false,
+      })
+
+    const swept = [await sweep([]), await sweep([true])]
+
+    expect(swept).toEqual([{ swept: 0 }, { swept: 1 }])
+    expect(net.sent.map((sent) => sent.url)).toEqual([
+      'https://hooks.example.com/in',
+      INDEXNOW_ENDPOINT,
+    ])
+  })
 })

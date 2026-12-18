@@ -69,12 +69,14 @@ export async function sweepOutbox(input: {
     await enqueue({ queue, db: deps.db, site: deps.site.key, ids, clock: deps.clock })
     return { swept: ids.length }
   }
+  let swept = 0
   for (const id of ids) {
     if (!(await input.current())) break
+    swept += 1
     const result = await deliverEvent(deps, id)
     if (result.failed.length === 0) await markSent(deps.db, deps.site.key, [id], now)
   }
-  return { swept: ids.length }
+  return { swept }
 }
 
 export interface EventDelivery {
