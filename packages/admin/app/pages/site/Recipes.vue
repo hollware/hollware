@@ -10,6 +10,7 @@ import { ApiError, type Output } from '../../lib/api.ts'
 import { arrived, useDraft, type Draft, type Held } from '../../lib/draft.ts'
 import { menuNames, NEW_CHANGESET, saveToChangeset } from '../../lib/menus.ts'
 import { operation } from '../../lib/queries.ts'
+import { useKept } from '../../lib/kept.ts'
 import { usePicked } from '../../lib/picked.ts'
 import {
   deleteRecipe,
@@ -85,7 +86,7 @@ watch(name, () => {
 
 const parsed = computed(() => recipeNodes(source.value))
 
-const collections = computed(() => (site.value?.collections ?? []).map((one) => one.name))
+const kept = useKept(() => (site.value?.collections ?? []).map((one) => one.name))
 const layoutsQuery = useQuery(() => ({
   key: ['layouts', chosen.value],
   query: () => readLayouts(api, chosen.value),
@@ -350,7 +351,7 @@ async function writeLayout(
           :description="describe(layoutsQuery.error.value)"
         />
         <LayoutPick
-          v-for="collection in collections"
+          v-for="collection in kept.shown.value"
           :key="collection"
           :collection="collection"
           :layout="layoutOf(collection)"
@@ -358,6 +359,7 @@ async function writeLayout(
           :recipes="names"
           :busy="busy || layoutsQuery.asyncStatus.value === 'loading'"
           @save="(layout, choice) => writeLayout(collection, layout, choice)"
+          @typing="(on) => kept.typing(collection, on)"
         />
       </section>
     </div>

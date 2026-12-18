@@ -2543,6 +2543,15 @@ test('the conflict of a subscription the owner leaves goes with it', async () =>
   await name.fill('segunda')
 
   await expect(conflict).toHaveCount(0)
+  await form.getByRole('button', { name: 'Cancelar' }).click()
+
+  const required = owner.getByRole('switch', {
+    name: 'Las aprobaciones esperan a los agentes necesarios',
+  })
+  await expect(required).not.toBeChecked()
+  await required.click()
+  await expect(conflict).toBeVisible()
+  await expect(required).not.toBeChecked()
   await owner.unroute('**/v1/ops/update_site')
 })
 

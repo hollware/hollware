@@ -72,7 +72,10 @@ export function createDraft<Read, Part>(options: DraftOptions<Read, Part>): Draf
     reload: async (read) => {
       const arrived = await read()
       if (arrived) drop()
-      else overtaken = true
+      else {
+        if (base !== null) base = { ...base, shown: shown() }
+        overtaken = true
+      }
       return arrived
     },
     again: (reload) => {

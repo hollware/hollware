@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useMessages } from '../i18n/index.ts'
 import { useDraft, type Draft } from '../lib/draft.ts'
 import { layoutChoice, type CollectionLayout, type LayoutChoice } from '../lib/recipes.ts'
@@ -13,7 +13,10 @@ const props = defineProps<{
   recipes: readonly string[]
   busy: boolean
 }>()
-const emit = defineEmits<{ save: [draft: Draft<CollectionLayout | null>, choice: LayoutChoice] }>()
+const emit = defineEmits<{
+  save: [draft: Draft<CollectionLayout | null>, choice: LayoutChoice]
+  typing: [on: boolean]
+}>()
 
 const m = useMessages()
 const recipe = ref(NONE)
@@ -32,6 +35,12 @@ const draft = useDraft<CollectionLayout | null, LayoutChoice>({
   },
   values: choice,
 })
+const typed = computed(() => {
+  if (props.layout === undefined) return false
+  const stored = layoutChoice(props.layout)
+  return recipe.value !== (stored.default ?? NONE) || field.value !== stored.field
+})
+watch(typed, (on) => emit('typing', on))
 const choices = computed(() => [
   { label: m.value.recipes.none, value: NONE },
   ...[...new Set([...props.recipes, recipe.value])]
