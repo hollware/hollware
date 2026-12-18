@@ -11,17 +11,15 @@ const { entry, components = {}, nodes } = Astro.props
 const list = nodes ?? contentNodes(entry)
 ---
 
-{
-  list.map((node) => {
-    if (typeof node === 'string') return node
-    const element = elementOf(node, components)
-    if (element === null) return null
-    const Tag = element.tag as string
-    if (element.empty) return <Tag {...element.props} />
-    return (
-      <Tag {...element.props}>
-        <Astro.self nodes={element.children} components={components} />
-      </Tag>
-    )
-  })
-}
+{list.map((node) => {
+  if (typeof node === 'string') return node
+  const element = elementOf(node, components)
+  if (element === null) return null
+  const Tag = element.tag as string
+  if (element.empty) return <Tag {...element.props} />
+  return (
+    <Tag {...element.props}>
+      <Astro.self nodes={element.children} components={components} />
+    </Tag>
+  )
+})}

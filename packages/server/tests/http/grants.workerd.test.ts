@@ -216,11 +216,8 @@ describe('a grant a person issues to an agent from the admin', () => {
 
   it('refuses a grant a prerelease of 2.2 stored with collections or paths, and takes one whose bounds are null', async () => {
     const { worker, owner, agentNamed, issue, tokenOf, grantOf } = await world()
-    const issued = await Promise.all([
-      issue(owner.access, { agent: await agentNamed() }),
-      issue(owner.access, { agent: await agentNamed() }),
-      issue(owner.access, { agent: await agentNamed() }),
-    ])
+    const agents = [await agentNamed(), await agentNamed(), await agentNamed()]
+    const issued = await Promise.all(agents.map((agent) => issue(owner.access, { agent })))
     const stored = [
       { collections: ['guides'], paths: null },
       { collections: null, paths: ['docs'] },

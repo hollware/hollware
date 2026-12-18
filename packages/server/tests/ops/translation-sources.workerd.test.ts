@@ -91,11 +91,12 @@ describe('the source of a translation', () => {
         (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
       )
 
+    const revision = await headOf(world, other.id)
     expect(
       await Promise.all([
         refusal({ locale: 'en' }, source.id),
         refusal({ locale: 'en' }),
-        refusal({ locale: 'es', revision: await headOf(world, other.id) }),
+        refusal({ locale: 'es', revision }),
       ]),
     ).toEqual(['invalid_input', 'invalid_input', 'invalid_input'])
     expect(await refusal({ locale: 'fr' })).toBe('unknown_locale')

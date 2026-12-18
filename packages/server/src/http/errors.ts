@@ -30,27 +30,27 @@ export function installErrorHandling(
   app: Hono<GatewayEnv>,
   log: (entry: GatewayLogEntry) => void,
 ): void {
-  app.onError((c) => {
+  app.onError((error, c) => {
     const requestId = c.get('requestId')
     log({
       kind: 'request_error',
       requestId,
       method: c.req.method,
       path: c.req.path,
-      detail: describeError(c.error),
+      detail: describeError(error),
     })
-    if (c.error instanceof UnmovedSiteError) {
+    if (error instanceof UnmovedSiteError) {
       return gatewayError(503, { code: 'not_migrated', message: UNMOVED_MESSAGE, fix: UNMOVED_FIX })
     }
-    if (isMissingMigration(c.error)) {
+    if (isMissingMigration(error)) {
       return gatewayError(503, {
         code: 'not_migrated',
         message: 'The database of this Hollware lacks the migrations of its release.',
         fix: 'Apply them: "hollware migrate --local" in local development, "hollware migrate --remote" (or "hollware deploy") for a deployment. Then try again.',
       })
     }
-    if (c.error instanceof HollwareError && c.error.code !== 'internal') {
-      const { code, message, fix } = c.error
+    if (error instanceof HollwareError && error.code !== 'internal') {
+      const { code, message, fix } = error
       return Response.json(
         { code, message, fix },
         { status: ERROR_STATUSES[code], headers: { 'cache-control': 'no-store' } },

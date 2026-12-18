@@ -22,13 +22,16 @@ if (error || !entry) {
 }
 if (entry.id !== path) return Astro.redirect(`/ayuda/${entry.id}/`, 301)
 
-const navigation = await hollwareNavigation({
-  site: 'playground',
-  collection: 'help',
-  locale: 'es',
-  reader: () => hollwareBinding(env.HOLLWARE),
-  preview: () => hollwarePreviewBinding(env.HOLLWARE_PREVIEW),
-}, changeset)
+const navigation = await hollwareNavigation(
+  {
+    site: 'playground',
+    collection: 'help',
+    locale: 'es',
+    reader: () => hollwareBinding(env.HOLLWARE),
+    preview: () => hollwarePreviewBinding(env.HOLLWARE_PREVIEW),
+  },
+  changeset,
+)
 const listed: unknown = entry.rendered?.metadata?.['ancestors']
 const ancestors: PageAncestor[] = Array.isArray(listed)
   ? listed.filter(
@@ -42,13 +45,23 @@ const title = String(entry.data['title'] ?? slug)
 <Page title={title}>
   <div class="help">
     <nav aria-label="Help">
-      {navigation.groups.map((group) => <section><HelpTree entries={group.entries} current={slug} /></section>)}
+      {navigation.groups.map((group) => (
+        <section>
+          <HelpTree entries={group.entries} current={slug} />
+        </section>
+      ))}
     </nav>
     <article>
       <nav aria-label="Breadcrumbs">
         <ol>
-          {ancestors.map((ancestor) => <li><a href={ancestor.path ?? undefined}>{ancestor.title}</a></li>)}
-          <li><span aria-current="page">{title}</span></li>
+          {ancestors.map((ancestor) => (
+            <li>
+              <a href={ancestor.path ?? undefined}>{ancestor.title}</a>
+            </li>
+          ))}
+          <li>
+            <span aria-current="page">{title}</span>
+          </li>
         </ol>
       </nav>
       <h1>{title}</h1>

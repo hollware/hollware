@@ -11,16 +11,14 @@ const { entry, field, ...rest } = Astro.props
 const image = imageOf(entry, field)
 ---
 
-{
-  image && (
-    <img
-      src={image.src}
-      alt={image.alt ?? ''}
-      srcset={image.srcset}
-      sizes={image.sizes}
-      width={image.width}
-      height={image.height}
-      {...rest}
-    />
-  )
-}
+{image && (
+  <img
+    src={image.src}
+    alt={image.alt ?? ''}
+    srcset={image.srcset}
+    sizes={image.sizes}
+    width={image.width}
+    height={image.height}
+    {...rest}
+  />
+)}

@@ -241,15 +241,16 @@ describe('the rollback of a release', () => {
       ),
     )
     await publishNow('envios', 'Por barco.')
+    const mixedSeen = await world.base()
     const mixed = await Promise.allSettled([
       world.operator.rollbackRelease({
         id: first.release,
-        seen: await world.base(),
+        seen: mixedSeen,
         idempotencyKey: 'mixed',
       }),
       world.operator.rollbackRelease({
         id: second.release,
-        seen: await world.base(),
+        seen: mixedSeen,
         idempotencyKey: 'mixed',
       }),
     ])
