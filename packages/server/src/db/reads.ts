@@ -864,6 +864,7 @@ export function lookup(db: Db, site: string, changeset: string | null = null): E
 export async function referrers(
   db: Db,
   site: string,
+  collections: readonly string[],
   needles: readonly string[],
 ): Promise<readonly { readonly id: string; readonly markdown: string }[]> {
   const wanted = [...new Set(needles)].filter((needle) => needle !== '')
@@ -881,6 +882,7 @@ export async function referrers(
           eq(entries.siteId, site),
           isNull(entries.deletedAt),
           isNull(entries.changesetId),
+          oneOf(entries.collection, collections),
           or(...some.map((needle) => sql`instr(${revisions.markdown}, ${needle}) > 0`)),
         ),
       )
@@ -897,7 +899,6 @@ export async function referencingIn(
   after: string,
   limit: number,
 ): Promise<readonly { readonly id: string; readonly markdown: string }[]> {
-  const pairs = JSON.stringify(fields.map(({ collection, field }) => [collection, field]))
   return db
     .select({ id: entries.id, markdown: revisions.markdown })
     .from(entries)
@@ -914,7 +915,7 @@ export async function referencingIn(
           entries.collection,
           fields.map(({ collection }) => collection),
         ),
-        sql`exists (select 1 from json_each(${pairs}) p, json_each(${revisions.frontmatter}) j, json_each(iif(j.type = 'array', j.value, json_array(j.value))) v where json_extract(p.value, '$[0]') = ${entries.collection} and j.key = json_extract(p.value, '$[1]') and ${oneOf(sql`v.value`, slugs)})`,
+        sql`exists (select 1 from json_each(${JSON.stringify(fields)}) p, json_each(${revisions.frontmatter}) j, json_each(iif(j.type = 'array', j.value, json_array(j.value))) v where json_extract(p.value, '$.collection') = ${entries.collection} and j.key = json_extract(p.value, '$.field') and ${oneOf(sql`v.value`, slugs)})`,
         gt(entries.id, after),
       ),
     )

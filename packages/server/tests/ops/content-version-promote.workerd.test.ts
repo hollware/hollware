@@ -175,6 +175,22 @@ async function setUp(wrap: (store: ContentStore) => ContentStore = (store) => st
 
 type World = Awaited<ReturnType<typeof setUp>>
 
+const reading =
+  (read: string[]) =>
+  (store: ContentStore): ContentStore => ({
+    ...store,
+    referrers: async (...args) => {
+      const found = await store.referrers(...args)
+      read.push(...found.map(({ id }) => id))
+      return found
+    },
+    referencingIn: async (...args) => {
+      const found = await store.referencingIn(...args)
+      read.push(...found.map(({ id }) => id))
+      return found
+    },
+  })
+
 async function promotion(world: World) {
   const id = (await world.writer().createChangeset({ title: 'Promote 2.x' })).changeset.id
   for (const slug of ['fresh', 'brand-new']) {
@@ -699,36 +715,25 @@ describe('a ChangeSet that promotes a content version', () => {
 
   it('reads no Markdown of the pages whose references name another page or another collection, to unpublish one', async () => {
     const read: string[] = []
-    const world = await setUp((store) => ({
-      ...store,
-      referencingIn: async (...args) => {
-        const found = await store.referencingIn(...args)
-        read.push(...found.map(({ id }) => id))
-        return found
-      },
-    }))
+    const world = await setUp(reading(read))
+    const outcomes = new Set<string>()
+    const publishDraft = async (collection: string, slug: string, markdown: string) => {
+      const draft = await world.writer().createDraft({ collection, locale: 'en', slug, markdown })
+      const published = await world
+        .writer()
+        .publish({ id: draft.entry?.id ?? '', version: draft.entry?.version ?? 0 })
+      outcomes.add(published.outcome)
+    }
     for (const index of Array.from({ length: 25 }, (_, at) => at)) {
-      const note = await world.writer().createDraft({
-        collection: 'notes',
-        locale: 'en',
-        slug: `note-${index}`,
-        markdown: '---\ntitle: Note\nsee: intro\n---\n\nA note.\n',
-      })
-      await world.writer().publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+      await publishDraft('notes', `note-${index}`, '---\ntitle: Note\nsee: intro\n---\n\nA note.\n')
     }
     await world.publish('notes', 'only-old')
-    const by = await world.writer().createDraft({
-      collection: 'docs',
-      locale: 'en',
-      slug: 'by-only',
-      markdown: '---\ntitle: By\nby: only-old\n---\n\nBy a note.\n',
-    })
-    await world.writer().publish({ id: by.entry?.id ?? '', version: by.entry?.version ?? 0 })
+    await publishDraft('docs', 'by-only', '---\ntitle: By\nby: only-old\n---\n\nBy only-old.\n')
     read.length = 0
 
     const off = await world.writer().unpublish({ id: world.onlyOld })
 
-    expect([off.outcome, read]).toEqual(['unpublished', []])
+    expect([[...outcomes], off.outcome, read]).toEqual([['published'], 'unpublished', []])
   })
 
   it('keeps a page that a published reference spells with a YAML escape from being unpublished or renamed', async () => {
@@ -775,13 +780,21 @@ describe('a ChangeSet that promotes a content version', () => {
     ]).toEqual(['published', false, 'blocked', ['note'], 'blocked', ['note']])
   })
 
-  it('unpublishes and moves the default past published pages of a deleted version that need what goes', async () => {
-    const world = await setUp()
+  it('unpublishes and moves the default past published pages of a deleted version that need what goes, reading none', async () => {
+    const read: string[] = []
+    const world = await setUp(reading(read))
     const structure = await handlers.get_structure({}, world.context())
     const docs = structure.definition.contentVersions?.['docs']
     const plain = structure.definition.collections['notes']
     if (docs === undefined || plain === undefined) throw new Error('no docs versions or notes')
-    const notes = { ...plain, routes: { en: '/notes/:contentVersion/:slug/' } }
+    const notes = {
+      ...plain,
+      routes: { en: '/notes/:contentVersion/:slug/' },
+      rules: [
+        ...(plain.rules ?? []),
+        { rule: 'internal-links-resolve', severity: 'error' as const, params: {} },
+      ],
+    }
     const first = docs.versions['docs']
     const second = docs.versions['docs@2']
     if (first === undefined || second === undefined) throw new Error('no versions to copy')
@@ -808,26 +821,21 @@ describe('a ChangeSet that promotes a content version', () => {
       world.context(),
     )
     await world.registry.refresh(env.DB, { force: true })
-    await world.publish('notes', 'note')
-    const note = await world.writer().createDraft({
-      collection: 'notes@2',
-      locale: 'en',
-      slug: 'note',
-      markdown: '---\ntitle: Note\nsee: only-old\n---\n\nA note.\n',
-    })
-    const published = await world
-      .writer()
-      .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
-    await world.publish('notes', 'other')
-    const other = await world.writer().createDraft({
-      collection: 'notes@2',
-      locale: 'en',
-      slug: 'other',
-      markdown: '---\ntitle: Other\nsee: fresh\n---\n\nAnother note.\n',
-    })
-    const also = await world
-      .writer()
-      .publish({ id: other.entry?.id ?? '', version: other.entry?.version ?? 0 })
+    const outcomes = new Set<string>()
+    const publishNote = async (slug: string, markdown: string) => {
+      await world.publish('notes', slug)
+      const note = await world
+        .writer()
+        .createDraft({ collection: 'notes@2', locale: 'en', slug, markdown })
+      const published = await world
+        .writer()
+        .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+      outcomes.add(published.outcome)
+    }
+    for (const index of Array.from({ length: 21 }, (_, at) => at)) {
+      await publishNote(`note-${index}`, '---\ntitle: Note\nsee: only-old\n---\n\nA note.\n')
+    }
+    await publishNote('other', '---\ntitle: Other\n---\n\nSee [fresh](/docs/fresh/).\n')
     const deleted = await handlers.delete_content_version(
       { collection: 'notes', contentVersion: second.key, redirectTo: first.key },
       world.context(world.person),
@@ -836,6 +844,7 @@ describe('a ChangeSet that promotes a content version', () => {
     const [fresh] = await world.rows(
       "SELECT id FROM entries WHERE collection = 'docs' AND slug = 'fresh'",
     )
+    read.length = 0
 
     const off = await world.writer().unpublish({ id: String(fresh?.['id']) })
     const moved = await world
@@ -844,12 +853,12 @@ describe('a ChangeSet that promotes a content version', () => {
 
     expect([
       versioned.outcome,
-      published.outcome,
-      also.outcome,
+      [...outcomes],
       deleted.outcome,
       off.outcome,
       moved.outcome,
-    ]).toEqual(['updated', 'published', 'published', 'updated', 'unpublished', 'updated'])
+      read,
+    ]).toEqual(['updated', ['published'], 'updated', 'unpublished', 'updated', []])
   })
 
   it('moves the default past pages whose references were already broken, to their own version or one named', async () => {

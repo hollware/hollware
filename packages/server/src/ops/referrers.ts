@@ -29,6 +29,8 @@ type Counts = (collection: ResolvedCollection, contract: Contract) => boolean
 
 const every: Counts = () => true
 
+const served = ({ edition }: ResolvedCollection) => edition === null || edition.state === 'ready'
+
 function breaks(
   violation: Violation,
   collection: ResolvedCollection,
@@ -61,10 +63,8 @@ function names(
   frontmatter: Readonly<Record<string, unknown>>,
   retiring: readonly Retiring[],
   locale: string,
-  counts: Counts,
 ): boolean {
   return collection.contracts.some((contract) => {
-    if (!counts(collection, contract)) return false
     const target = referenceTarget(contract)
     const params = contract.rule?.params ?? {}
     const field = params['field']
@@ -88,10 +88,9 @@ async function judgeReferrer(
 ) {
   const collection = context.site.collections.get(view.entry.collection)
   if (collection === undefined) return null
-  if (collection.edition !== null && collection.edition.state !== 'ready') return null
   const processed = await processStored(context.site, collection, text)
   if (!processed.ok) return null
-  const named = names(collection, processed.value.frontmatter, retiring, view.entry.locale, counts)
+  const named = names(collection, processed.value.frontmatter, retiring, view.entry.locale)
   if (aimed && !named) return null
   const verdict = await judge(
     context,
@@ -161,6 +160,13 @@ export async function brokenReferrers(
   const candidates = (
     await context.store.referrers(
       context.site.key,
+      [...context.site.collections.values()]
+        .filter(
+          (collection) =>
+            served(collection) &&
+            collection.contracts.some(({ rule }) => rule?.name === 'internal-links-resolve'),
+        )
+        .map(({ name }) => name),
       retiring.map((entry) => entry.slug),
     )
   ).filter(({ id }) => !leaving.has(id) && !untouched.has(id))
@@ -179,9 +185,11 @@ async function aimedReferrers(
   counts: Counts,
 ) {
   const targets = new Set(retiring.map((entry) => entry.collection))
-  const fields = [...context.site.collections.values()].flatMap((collection) =>
+  const fields = [...context.site.collections.values()].filter(served).flatMap((collection) =>
     collection.contracts
-      .filter((contract) => targets.has(referenceTarget(contract) ?? ''))
+      .filter(
+        (contract) => counts(collection, contract) && targets.has(referenceTarget(contract) ?? ''),
+      )
       .map((contract) => ({
         collection: collection.name,
         field: String(contract.rule?.params['field']),
