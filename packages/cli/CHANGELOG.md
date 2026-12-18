@@ -1,5 +1,13 @@
 # hollware
 
+## 2.3.0
+
+### Patch Changes
+
+- [#272](https://github.com/hollware/hollware/pull/272) [`f6ee1dd`](https://github.com/hollware/hollware/commit/f6ee1dd07617d0e0959382b62bcd44c8fdf7c0e9) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A published page keeps its path on the site. A change of the structure whose routes would answer it is refused, with the pages it would take: a new content version named as a page with children, a new collection, another route, a deeper nesting, or a ChangeSet that makes another version the default. A page whose path another route answers is blocked from being published, with `unique-slug.route`, and a published one is not moved to such a path: `move_entry` answers `taken`. The store of the site checks it once more at the end of every write, so neither a rollback, a restored version, a copy nor two writes at once hides a page: that write is refused with `conflict`. The routes of a deleted content version and its depth no longer change, so its old paths keep their redirects unless another route takes them, and a route is read without its query. `import` saves a draft whose path another route answers, as `create_draft` does.
+- Updated dependencies [[`f7e61a1`](https://github.com/hollware/hollware/commit/f7e61a158422ec6882e8d863076dcdef09e139d9), [`070e813`](https://github.com/hollware/hollware/commit/070e8134df7f02800713bfa9a49b81622b853a69), [`3624b0a`](https://github.com/hollware/hollware/commit/3624b0ae0ebad55b81f3d8ff6ddff9fa4428e12f), [`10aaf17`](https://github.com/hollware/hollware/commit/10aaf17227f7046458344abd6893cb55ab216d5f), [`55198a2`](https://github.com/hollware/hollware/commit/55198a208d7ee3f6fb68ddeb8b7acbc8001670a2), [`66e563c`](https://github.com/hollware/hollware/commit/66e563cbb6c9b5f10672d91b0a463ccf234497e0), [`70a6fdd`](https://github.com/hollware/hollware/commit/70a6fddb1d9ce126fba6683e8b7d75f5b088f55b), [`f6ee1dd`](https://github.com/hollware/hollware/commit/f6ee1dd07617d0e0959382b62bcd44c8fdf7c0e9)]:
+  - @hollware/core@2.3.0
+
 ## 2.2.2
 
 ### Patch Changes
