@@ -780,6 +780,7 @@ export async function approveReview(
       write.publishes.map((one) => one.entryId),
     ),
     ...placeGuards(db, site, write.publishes),
+    ...targetGuards(db, site, write.publishes),
     ...treeGuards(db, site, [
       ...write.publishes.map((one) => one.tree),
       ...write.unpublishes.map((one) => one.tree),

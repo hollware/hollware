@@ -257,6 +257,58 @@ describe('the tree under writes at the same time', () => {
     },
   )
 
+  it('approves no review whose entry links to another of it renamed while the review is checked', async () => {
+    let world: Help | undefined
+    let armed = false
+    world = await newHelp('race-approval-target', (store) => ({
+      ...store,
+      findEntryById: async (...args: Parameters<ContentStore['findEntryById']>) => {
+        const target = armed ? await world?.current('target') : undefined
+        if (target !== undefined && args[1] === target.id) {
+          armed = false
+          await agent(world?.context({}, world.plain) ?? never()).moveEntry({
+            id: target.id,
+            version: target.version,
+            slug: 'elsewhere',
+          })
+        }
+        return store.findEntryById(...args)
+      },
+    }))
+    const linking = await world.page('linking')
+    const target = await world.page('target')
+    await world.writer.updateDraft({
+      id: linking.id,
+      version: linking.version,
+      markdown: '---\ntitle: Linking\n---\n\nRead [this](/ayuda/target/).\n',
+    })
+    const { version } = await world.current('linking')
+    const asked = await agent(
+      world.context({
+        principal: {
+          kind: 'token',
+          userId: world.tenant.userId,
+          tokenId: world.tenant.tokenId,
+          site: world.tenant.key,
+          scopes: ['content:read', 'content:write'],
+        },
+      }),
+    ).publish({
+      id: linking.id,
+      version,
+      group: [{ id: target.id, version: target.version }],
+    })
+    armed = true
+
+    const approved = await world.approver.approveReview({ id: asked.review?.id ?? '' })
+
+    expect([approved.outcome, approved.verdict?.errors.map((error) => error.code)]).toEqual([
+      'blocked',
+      ['internal-links-resolve.missing'],
+    ])
+    expect((await world.current('linking')).status).toBe('draft')
+  })
+
   it('keeps an entry live when another that links to it is published while it is unpublished', async () => {
     let world: Help | undefined
     world = await newHelp(
