@@ -25,23 +25,6 @@ export function uniqueTranslationViolation(holder: string, field: string): Viola
   }
 }
 
-/**
- * Another entry of the collection and locale holds the translation group in `field` where this one
- * would be published. The draft is stored all the same: only publishing waits until that entry
- * leaves the group, alone or in the same publication.
- */
-export function publishedTranslationViolation(holder: string, field: string): Violation {
-  return {
-    contract: 'unique-translation',
-    severity: 'error',
-    path: `/frontmatter${pointer([field])}`,
-    message: `Another entry of this collection and locale, ${holder}, holds this translation group, so this entry cannot be published in it.`,
-    fix: `Publish it once ${holder} leaves the group, in one publication with it if need be, or give ${quote(field)} another value: a translation group publishes one entry per locale.`,
-    code: 'unique-translation.publication',
-    params: { holder, field },
-  }
-}
-
 /** A nested entry that cannot go under the parent it names. */
 export function parentViolation(
   reason: 'not_nested' | 'missing' | 'too_deep' | 'unpublished' | 'changed',

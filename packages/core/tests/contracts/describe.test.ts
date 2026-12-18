@@ -309,7 +309,6 @@ describe('the module', () => {
       'isRefusal',
       'missingAssetViolation',
       'parentViolation',
-      'publishedTranslationViolation',
       'referenceTarget',
       'referencedSlugs',
       'routeViolation',
