@@ -80,6 +80,7 @@ it('reads a menu as the site has it, or as a ChangeSet has it', async () => {
   expect(sent).toEqual([
     { url: '/v1/ops/get_menu', body: { name: 'main' } },
     { url: '/v1/ops/get_menu', body: { name: 'main', changeset: CHANGESET } },
+    { url: '/v1/ops/get_changeset', body: { id: CHANGESET, limit: 1 } },
   ])
 })
 

@@ -1,12 +1,11 @@
 <script setup lang="ts">
+import DefinitionOver from '../../components/DefinitionOver.vue'
 import Page from '../../components/Page.vue'
 import { useToast } from '@nuxt/ui/composables'
-import { useQuery } from '@pinia/colada'
 import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../../i18n/index.ts'
 import type { Output } from '../../lib/api.ts'
-import { useDefinitionWrite } from '../../lib/definition-write.ts'
+import { useDefinitionPage } from '../../lib/definition-write.ts'
 import { arrived, useDraft, type Held } from '../../lib/draft.ts'
 import {
   blockDefinition,
@@ -15,59 +14,52 @@ import {
   migratable,
   migrationOf,
   proposeMigration,
+  readBlockType,
   saveBlockType,
   validBlockTypeName,
   type BlockAffected,
   type StoredBlockType,
 } from '../../lib/block-types.ts'
-import { menuNames, NEW_CHANGESET } from '../../lib/menus.ts'
-import { operation } from '../../lib/queries.ts'
-import { usePicked } from '../../lib/picked.ts'
+import { NEW_CHANGESET } from '../../lib/menus.ts'
+import type { Reconciling } from '../../lib/over.ts'
 import { api } from '../../lib/session.ts'
 
 type Answer = Output<'set_block_type'> | Output<'delete_block_type'>
 
 const m = useMessages()
 const toast = useToast()
-const route = useRoute()
-const router = useRouter()
-const { busy, chosen, pick: pickChangeset, failed, write: saveDefinition } = useDefinitionWrite()
+const {
+  busy,
+  chosen,
+  pick: pickChangeset,
+  failed,
+  write: saveDefinition,
+  site,
+  name,
+  names,
+  changesets,
+  query: blockQuery,
+  read,
+  held: blockType,
+  open: openBlockType,
+} = useDefinitionPage({
+  param: 'block',
+  kind: 'blocks',
+  read: (shown, changeset) => readBlockType(api, shown, changeset),
+})
+const newName = ref('')
 
-const siteQuery = useQuery(operation('describe_site', {}))
-const site = computed(() => siteQuery.data.value?.site ?? null)
-
-const queried = (key: string) => {
-  const value = route.query[key]
-  return typeof value === 'string' && value !== '' ? value : null
+function createBlockType() {
+  if (!validBlockTypeName(newName.value)) return
+  openBlockType(newName.value)
+  newName.value = ''
 }
-const described = computed(() => site.value?.blocks ?? [])
-const name = usePicked(() => queried('block'), described)
-const names = computed(() => menuNames(described.value, name.value))
-
-const openQuery = useQuery(operation('list_changesets', { status: 'open', limit: 100 }))
-const changesets = computed(() => [
-  { label: m.value.blockTypes.newChangeset, value: NEW_CHANGESET },
-  ...(openQuery.data.value?.changesets ?? []).map((one) => ({ label: one.title, value: one.id })),
-])
-
-const blockQuery = useQuery(() => ({
-  ...operation(
-    'get_block_type',
-    chosen.value === NEW_CHANGESET
-      ? { name: name.value ?? '' }
-      : { name: name.value ?? '', changeset: chosen.value },
-  ),
-  enabled: name.value !== null,
-}))
-const read = computed(() => blockQuery.data.value ?? null)
-const blockType = computed(() => read.value?.blockType ?? null)
 
 const source = ref('')
 const migrationSource = ref('{ "rename": {}, "defaults": {}, "drop": [] }')
 const problems = ref<{ path: string; message: string; fix: string }[]>([])
 const answered = ref<BlockAffected | null>(null)
 const conflicts = ref<string[]>([])
-const newName = ref('')
 
 const draft = useDraft({
   read: () => (read.value === null ? undefined : blockType.value),
@@ -90,19 +82,13 @@ const migration = computed(() => migrationOf(migrationSource.value))
 const affected = computed(() => answered.value ?? read.value?.affected ?? null)
 const ready = computed(() => (affected.value === null ? [] : migratable(affected.value)))
 
-function openBlockType(value: string) {
-  void router.replace({ query: { ...route.query, block: value } })
-}
-
-function createBlockType() {
-  if (!validBlockTypeName(newName.value)) return
-  openBlockType(newName.value)
-  newName.value = ''
-}
-
 function write(
   done: string,
-  send: (changeset: string, shown: string, held: Held<StoredBlockType | null>) => Promise<Answer>,
+  send: (
+    changeset: string,
+    shown: string,
+    held: Held<Reconciling<StoredBlockType> | null>,
+  ) => Promise<Answer>,
 ) {
   const shown = name.value
   if (shown === null) return
@@ -201,7 +187,7 @@ async function migrate() {
             :disabled="!validBlockTypeName(newName)"
           />
         </form>
-        <UFormField :label="m.blockTypes.changeset">
+        <UFormField :label="m.definition.changeset">
           <USelect
             :model-value="chosen"
             :items="changesets"
@@ -216,6 +202,7 @@ async function migrate() {
         <h2 class="font-mono text-lg font-semibold">{{ m.blockTypes.editing(name) }}</h2>
         <p v-if="read === null" class="text-muted">{{ m.common.loading }}</p>
         <template v-else>
+          <DefinitionOver v-if="blockType?.over !== undefined" :over="blockType.over" />
           <UFormField
             :label="m.blockTypes.definition"
             :help="m.blockTypes.definitionHelp"
@@ -240,7 +227,7 @@ async function migrate() {
           </UAlert>
           <div class="flex flex-wrap gap-3">
             <UButton
-              :label="m.blockTypes.save"
+              :label="m.definition.save"
               icon="i-lucide-save"
               color="secondary"
               :loading="busy"
@@ -249,7 +236,7 @@ async function migrate() {
             />
             <UButton
               v-if="blockType !== null"
-              :label="m.blockTypes.delete"
+              :label="m.definition.delete"
               icon="i-lucide-trash-2"
               color="error"
               variant="soft"

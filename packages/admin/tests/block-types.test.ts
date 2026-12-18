@@ -106,6 +106,7 @@ it('edits a block type as JSON without its revision, and sends it back at the re
   expect(sent).toEqual([
     { url: '/v1/ops/get_block_type', body: { name: 'pricing' } },
     { url: '/v1/ops/get_block_type', body: { name: 'pricing', changeset: CHANGESET } },
+    { url: '/v1/ops/get_changeset', body: { id: CHANGESET, limit: 1 } },
     {
       url: '/v1/ops/set_block_type',
       body: {

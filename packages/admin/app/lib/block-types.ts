@@ -1,6 +1,7 @@
 import { blockMigration, blockTypeName } from '@hollware/core'
 import type { Api, Input, Output } from './api.ts'
 import type { Held } from './draft.ts'
+import { proposedRevision, readOver, revisionOf, type ReadOver, type Reconciling } from './over.ts'
 
 export type StoredBlockType = NonNullable<Output<'get_block_type'>['blockType']>
 export type BlockAffected = NonNullable<Output<'get_block_type'>['affected']>
@@ -11,11 +12,18 @@ export function readBlockType(
   api: Api,
   name: string,
   changeset: string | null,
-): Promise<Output<'get_block_type'>> {
-  return api.call('get_block_type', changeset === null ? { name } : { name, changeset })
+): Promise<ReadOver<Output<'get_block_type'>, StoredBlockType>> {
+  return readOver(
+    api,
+    'blocks',
+    name,
+    changeset,
+    (at) => api.call('get_block_type', at === null ? { name } : { name, changeset: at }),
+    (answer) => answer.blockType ?? null,
+  )
 }
 
-export function blockTypeSource(blockType: StoredBlockType | null): string {
+export function blockTypeSource(blockType: Reconciling<StoredBlockType> | null): string {
   if (blockType === null) {
     return JSON.stringify(
       {
@@ -26,7 +34,7 @@ export function blockTypeSource(blockType: StoredBlockType | null): string {
       2,
     )
   }
-  const { revision: _revision, ...definition } = blockType
+  const { revision: _revision, over: _over, ...definition } = blockType
   return JSON.stringify(definition, null, 2)
 }
 
@@ -57,14 +65,14 @@ export function saveBlockType(
   api: Api,
   changeset: string,
   name: string,
-  { read: blockType }: Held<StoredBlockType | null>,
+  { read: blockType }: Held<Reconciling<StoredBlockType> | null>,
   definition: BlockDefinition,
 ): Promise<Output<'set_block_type'>> {
   return api.call('set_block_type', {
     ...definition,
     changeset,
     name,
-    revision: blockType?.revision ?? 0,
+    ...revisionOf(blockType),
   })
 }
 
@@ -72,9 +80,13 @@ export function deleteBlockType(
   api: Api,
   changeset: string,
   name: string,
-  { read: blockType }: Held<StoredBlockType | null>,
+  { read: blockType }: Held<Reconciling<StoredBlockType> | null>,
 ): Promise<Output<'delete_block_type'>> {
-  return api.call('delete_block_type', { changeset, name, revision: blockType?.revision ?? 0 })
+  return api.call('delete_block_type', {
+    changeset,
+    name,
+    revision: proposedRevision(blockType),
+  })
 }
 
 export function migratable(affected: BlockAffected): { id: string; revision: string }[] {

@@ -1,12 +1,12 @@
 <script setup lang="ts">
+import DefinitionOver from '../../components/DefinitionOver.vue'
 import Page from '../../components/Page.vue'
 import { useQuery } from '@pinia/colada'
 import { refDebounced } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../../i18n/index.ts'
 import type { Output } from '../../lib/api.ts'
-import { useDefinitionWrite } from '../../lib/definition-write.ts'
+import { useDefinitionPage } from '../../lib/definition-write.ts'
 import { arrived, useDraft, type Held } from '../../lib/draft.ts'
 import {
   addRow,
@@ -15,12 +15,11 @@ import {
   labelMissing,
   linkKind,
   menuItems,
-  menuNames,
   menuRows,
   moveRowDown,
   moveRowUp,
-  NEW_CHANGESET,
   outdentRow,
+  readMenu,
   removeRow,
   saveMenu,
   validMenuName,
@@ -29,52 +28,44 @@ import {
   type MenuRow,
   type StoredMenu,
 } from '../../lib/menus.ts'
+import type { Reconciling } from '../../lib/over.ts'
 import { operation } from '../../lib/queries.ts'
-import { usePicked } from '../../lib/picked.ts'
 import { api } from '../../lib/session.ts'
 
 type Problem = NonNullable<Output<'set_menu'>['problems']>[number]
 
 const m = useMessages()
-const route = useRoute()
-const router = useRouter()
-const { busy, chosen, pick: pickChangeset, write: saveDefinition } = useDefinitionWrite()
+const {
+  busy,
+  chosen,
+  pick: pickChangeset,
+  write: saveDefinition,
+  site,
+  name,
+  names,
+  changesets,
+  query: menuQuery,
+  read,
+  held: menu,
+  open: openMenu,
+} = useDefinitionPage({
+  param: 'menu',
+  kind: 'menus',
+  read: (shown, changeset) => readMenu(api, shown, changeset),
+})
+const newName = ref('')
 
-const siteQuery = useQuery(operation('describe_site', {}))
-const site = computed(() => siteQuery.data.value?.site ?? null)
+function createMenu() {
+  if (!validMenuName(newName.value)) return
+  openMenu(newName.value)
+  newName.value = ''
+}
 const locales = computed(() => site.value?.locales ?? [])
 const defaultLocale = computed(() => site.value?.defaultLocale ?? '')
-
-const queried = (key: string) => {
-  const value = route.query[key]
-  return typeof value === 'string' && value !== '' ? value : null
-}
-const described = computed(() => site.value?.menus ?? [])
-const name = usePicked(() => queried('menu'), described)
-const names = computed(() => menuNames(described.value, name.value))
-
-const openQuery = useQuery(operation('list_changesets', { status: 'open', limit: 100 }))
-const changesets = computed(() => [
-  { label: m.value.menus.newChangeset, value: NEW_CHANGESET },
-  ...(openQuery.data.value?.changesets ?? []).map((one) => ({ label: one.title, value: one.id })),
-])
-
-const menuQuery = useQuery(() => ({
-  ...operation(
-    'get_menu',
-    chosen.value === NEW_CHANGESET
-      ? { name: name.value ?? '' }
-      : { name: name.value ?? '', changeset: chosen.value },
-  ),
-  enabled: name.value !== null,
-}))
-const read = computed(() => menuQuery.data.value ?? null)
-const menu = computed(() => read.value?.menu ?? null)
 
 const rows = ref<MenuRow[]>([])
 const problems = ref<Problem[]>([])
 const fresh = ref(0)
-const newName = ref('')
 
 const draft = useDraft({
   read: () => (read.value === null ? undefined : menu.value),
@@ -181,22 +172,12 @@ function pick(entry: { id: string; frontmatter: Record<string, unknown>; slugPat
   picking.value = null
 }
 
-function openMenu(value: string) {
-  void router.replace({ query: { ...route.query, menu: value } })
-}
-
-function createMenu() {
-  if (!validMenuName(newName.value)) return
-  openMenu(newName.value)
-  newName.value = ''
-}
-
 function write(
   done: string,
   send: (
     changeset: string,
     shown: string,
-    held: Held<StoredMenu | null>,
+    held: Held<Reconciling<StoredMenu> | null>,
   ) => Promise<Output<'set_menu'> | Output<'delete_menu'>>,
 ) {
   const shown = name.value
@@ -269,6 +250,7 @@ function remove() {
         <h2 class="font-mono text-lg font-semibold">{{ m.menus.editing(name) }}</h2>
         <p v-if="read === null" class="text-muted">{{ m.common.loading }}</p>
         <template v-else>
+          <DefinitionOver v-if="menu?.over !== undefined" :over="menu.over" />
           <p v-if="rows.length === 0" class="text-sm text-muted">{{ m.menus.noItems }}</p>
           <ol v-else class="space-y-2" :aria-label="m.menus.items">
             <li
@@ -407,7 +389,7 @@ function remove() {
           </UAlert>
 
           <div class="flex flex-wrap items-end gap-3 border-t border-default pt-4">
-            <UFormField :label="m.menus.changeset">
+            <UFormField :label="m.definition.changeset">
               <USelect
                 :model-value="chosen"
                 :items="changesets"
@@ -416,7 +398,7 @@ function remove() {
               />
             </UFormField>
             <UButton
-              :label="m.menus.save"
+              :label="m.definition.save"
               icon="i-lucide-save"
               color="secondary"
               :loading="busy"
@@ -424,7 +406,7 @@ function remove() {
             />
             <UButton
               v-if="menu !== null"
-              :label="m.menus.delete"
+              :label="m.definition.delete"
               icon="i-lucide-trash-2"
               color="error"
               variant="soft"

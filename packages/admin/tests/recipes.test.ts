@@ -65,6 +65,7 @@ it('reads a recipe as the site has it, or as a ChangeSet has it', async () => {
   expect(sent).toEqual([
     { url: '/v1/ops/get_recipe', body: { name: 'landing' } },
     { url: '/v1/ops/get_recipe', body: { name: 'landing', changeset: CHANGESET } },
+    { url: '/v1/ops/get_changeset', body: { id: CHANGESET, limit: 1 } },
   ])
 })
 

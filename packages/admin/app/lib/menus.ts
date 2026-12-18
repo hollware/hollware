@@ -1,6 +1,7 @@
 import { menuName } from '@hollware/core'
 import type { Api, Input, Output } from './api.ts'
 import type { Held } from './draft.ts'
+import { readOver, revisionOf, type ReadOver, type Reconciling } from './over.ts'
 
 export type StoredMenu = NonNullable<Output<'get_menu'>['menu']>
 type MenuItem = Input<'set_menu'>['items'][number]
@@ -9,8 +10,15 @@ export function readMenu(
   api: Api,
   name: string,
   changeset: string | null,
-): Promise<Output<'get_menu'>> {
-  return api.call('get_menu', changeset === null ? { name } : { name, changeset })
+): Promise<ReadOver<Output<'get_menu'>, StoredMenu>> {
+  return readOver(
+    api,
+    'menus',
+    name,
+    changeset,
+    (at) => api.call('get_menu', at === null ? { name } : { name, changeset: at }),
+    (answer) => answer.menu ?? null,
+  )
 }
 
 export function editableItems(menu: StoredMenu): MenuItem[] {
@@ -32,13 +40,13 @@ export function saveMenu(
   api: Api,
   changeset: string,
   name: string,
-  { read: menu }: Held<StoredMenu | null>,
+  { read: menu }: Held<Reconciling<StoredMenu> | null>,
   items: readonly MenuItem[],
 ): Promise<Output<'set_menu'>> {
   return api.call('set_menu', {
     changeset,
     name,
-    revision: menu?.revision ?? 0,
+    ...revisionOf(menu),
     ...(menu === null ? {} : { label: menu.label }),
     items: [...items],
   })
@@ -48,9 +56,9 @@ export function deleteMenu(
   api: Api,
   changeset: string,
   name: string,
-  { read: menu }: Held<StoredMenu | null>,
+  { read: menu }: Held<Reconciling<StoredMenu> | null>,
 ): Promise<Output<'delete_menu'>> {
-  return api.call('delete_menu', { changeset, name, revision: menu?.revision ?? 0 })
+  return api.call('delete_menu', { changeset, name, ...revisionOf(menu) })
 }
 
 export type MenuLink = NonNullable<MenuItem['link']>

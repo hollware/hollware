@@ -1,10 +1,14 @@
 import { useToast } from '@nuxt/ui/composables'
+import { useQuery } from '@pinia/colada'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../i18n/index.ts'
 import { ApiError } from './api.ts'
 import type { Draft, Held } from './draft.ts'
-import { NEW_CHANGESET, saveToChangeset } from './menus.ts'
+import { menuNames, NEW_CHANGESET, saveToChangeset } from './menus.ts'
+import type { OverKind, ReadOver } from './over.ts'
+import { usePicked } from './picked.ts'
+import { operation } from './queries.ts'
 import { api } from './session.ts'
 
 interface Answered {
@@ -115,4 +119,49 @@ export function useDefinitionWrite() {
   }
 
   return { busy, chosen, pick, describe, failed, write }
+}
+
+export function useDefinitionPage<Answer, Value>(options: {
+  readonly param: string
+  readonly kind: OverKind
+  readonly read: (name: string, changeset: string | null) => Promise<ReadOver<Answer, Value>>
+}) {
+  const m = useMessages()
+  const route = useRoute()
+  const router = useRouter()
+  const writes = useDefinitionWrite()
+  const { chosen } = writes
+  const siteQuery = useQuery(operation('describe_site', {}))
+  const site = computed(() => siteQuery.data.value?.site ?? null)
+  const described = computed(() => site.value?.[options.kind] ?? [])
+  const name = usePicked(() => {
+    const value = route.query[options.param]
+    return typeof value === 'string' && value !== '' ? value : null
+  }, described)
+  const openQuery = useQuery(operation('list_changesets', { status: 'open', limit: 100 }))
+  const query = useQuery(() => ({
+    key: [options.param, name.value ?? '', chosen.value],
+    query: () =>
+      options.read(name.value ?? '', chosen.value === NEW_CHANGESET ? null : chosen.value),
+    enabled: name.value !== null,
+  }))
+  return {
+    ...writes,
+    siteQuery,
+    site,
+    name,
+    names: computed(() => menuNames(described.value, name.value)),
+    changesets: computed(() => [
+      { label: m.value.definition.newChangeset, value: NEW_CHANGESET },
+      ...(openQuery.data.value?.changesets ?? []).map((one) => ({
+        label: one.title,
+        value: one.id,
+      })),
+    ]),
+    query,
+    read: computed(() => query.data.value?.answer ?? null),
+    held: computed(() => query.data.value?.value ?? null),
+    open: (value: string) =>
+      void router.replace({ query: { ...route.query, [options.param]: value } }),
+  }
 }
