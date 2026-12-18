@@ -2008,6 +2008,27 @@ test('a language or an editor that does not load is told, and the page keeps wha
   await owner.unroute(gone)
 })
 
+test('the admin loads again once when neither of its languages is there, as after a new deployment', async () => {
+  await owner.goto('/admin/')
+  await owner.evaluate(() => sessionStorage.removeItem('hollware.reloadedAt'))
+  const refused: string[] = []
+  const catalogs = /\/admin\/assets\/(en|es)-[\w-]+\.js$/
+  await owner.route(catalogs, async (route) => {
+    const response = await route.fetch()
+    const catalog = (await response.text()).includes('filesGone')
+    if (!catalog || refused.length >= 2) return route.fulfill({ response })
+    refused.push(new URL(route.request().url()).pathname.split('/').at(-1)?.slice(0, 2) ?? '')
+    return route.fulfill({ status: 404, body: '' })
+  })
+
+  await owner.goto('/admin/settings/site')
+
+  await expect(owner.getByRole('textbox', { name: /^Style guide/ })).toBeVisible()
+  expect(refused.toSorted()).toEqual(['en', 'es'])
+  expect(await owner.evaluate(() => sessionStorage.getItem('hollware.reloadedAt'))).not.toBeNull()
+  await owner.unroute(catalogs)
+})
+
 test('a page that fails to load after the owner turned back does not take what they write', async () => {
   const reviews = /\/admin\/assets\/Reviews-[\w-]+\.js$/
   const asked = Promise.withResolvers<void>()

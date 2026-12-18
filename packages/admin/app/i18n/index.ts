@@ -1,7 +1,7 @@
 import { en as uiEn, es as uiEs } from '@nuxt/ui/locale'
 import { computed, ref, shallowRef } from 'vue'
 import { latestOf } from '../lib/latest.ts'
-import { filesGone } from '../lib/stale.ts'
+import { filesGone, loadAgainOnce, sessionStore } from '../lib/stale.ts'
 import type { Messages } from './en.ts'
 
 export type Locale = 'en' | 'es'
@@ -50,14 +50,32 @@ function mark(next: Locale): void {
 }
 mark(locale.value)
 
-const messages = shallowRef(
-  await catalogOf(locale.value).catch(() => {
-    locale.value = locale.value === 'es' ? 'en' : 'es'
-    mark(locale.value)
-    filesGone.value += 1
-    return catalogOf(locale.value)
-  }),
-)
+export async function startingCatalog(
+  first: Locale,
+  load: (locale: Locale) => Promise<Messages>,
+  gone: () => void,
+): Promise<{ readonly locale: Locale; readonly catalog: Messages }> {
+  try {
+    return { locale: first, catalog: await load(first) }
+  } catch {
+    const other = first === 'es' ? 'en' : 'es'
+    const catalog = await load(other).catch((error: unknown) => {
+      gone()
+      throw error
+    })
+    return { locale: other, catalog }
+  }
+}
+
+const starting = await startingCatalog(locale.value, catalogOf, () => {
+  loadAgainOnce(sessionStore(), Date.now(), () => globalThis.location.reload())
+})
+if (starting.locale !== locale.value) {
+  locale.value = starting.locale
+  mark(starting.locale)
+  filesGone.value += 1
+}
+const messages = shallowRef(starting.catalog)
 
 export function useMessages() {
   return messages
