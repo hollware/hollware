@@ -35,22 +35,23 @@ const fencedAt = async (site: string) =>
     .bind(site)
     .first<string | null>('retention_fenced_at')
 
+const away = (method: 'batch' | 'prepare') => (site: string) =>
+  new Proxy(siteDb(env, site), {
+    get: (db, name) => {
+      if (name === method) {
+        return () => {
+          throw new Error('the store of the site is away')
+        }
+      }
+      const value: unknown = Reflect.get(db, name)
+      return typeof value === 'function' ? value.bind(db) : value
+    },
+  })
+
 it('fences the purge of the activity in D1 before the store of the site takes a new retention', async () => {
   const owner = await siteKeeping('fence-first', 30)
-  const away = (site: string) =>
-    new Proxy(siteDb(env, site), {
-      get: (db, name) => {
-        if (name === 'batch') {
-          return async () => {
-            throw new Error('the store of the site is away')
-          }
-        }
-        const value: unknown = Reflect.get(db, name)
-        return typeof value === 'function' ? value.bind(db) : value
-      },
-    })
 
-  const written = await createStructureStore(env.DB, () => new Date(NOW), away)
+  const written = await createStructureStore(env.DB, () => new Date(NOW), away('batch'))
     .write({
       site: owner.site,
       expected: 1,
@@ -83,4 +84,20 @@ it('fences nothing when the retention stays as it was', async () => {
   })
 
   expect([written, await fencedAt(owner.site)]).toEqual(['written', null])
+})
+
+it('fences the purge of the activity in D1 before the store of the site goes to the trash', async () => {
+  const owner = await siteKeeping('fence-trash', 30)
+
+  const trashed = await createStructureStore(env.DB, () => new Date(NOW), away('prepare'))
+    .trash(owner.site, { userId: owner.actor.userId, meta: null })
+    .then(
+      () => 'trashed',
+      (error: unknown) => String(error),
+    )
+
+  expect([trashed, await fencedAt(owner.site)]).toEqual([
+    'Error: the store of the site is away',
+    NOW,
+  ])
 })
