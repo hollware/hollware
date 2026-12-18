@@ -286,9 +286,18 @@ export function contentVersionsSuite(): void {
           rpc.getEntry(SITE_KEY, 'help', 'cuenta', 'es', { contentVersion: '4.x' }),
         ),
       ).toEqual(['unknown_content_version', 'The collection "help" has no version "4.x".'])
-      expect(await rpc.resolvePath(SITE_KEY, '/ayuda/4.x/cuenta/')).toEqual({
-        outcome: 'not_found',
-      })
+      const asUnknown = {
+        outcome: 'redirect',
+        collection: 'help',
+        contentVersion: '1.x',
+        locale: 'es',
+        path: '/ayuda/cuenta/',
+        slug: 'cuenta',
+      }
+      expect([
+        await rpc.resolvePath(SITE_KEY, '/ayuda/4.x/cuenta/'),
+        await rpc.resolvePath(SITE_KEY, '/ayuda/8.x/cuenta/'),
+      ]).toEqual([asUnknown, asUnknown])
       expect(await overHttp(false)).toEqual([404, 'unknown_content_version'])
       expect(await overHttp(true)).toEqual([200, '4.x'])
     })
@@ -401,11 +410,20 @@ export function contentVersionsSuite(): void {
         (read) =>
           field(read, 'progress', 'copied') === 50 && field(read, 'progress', 'retries') === 1,
       )
+      const asUnknown = {
+        outcome: 'redirect',
+        collection: 'help',
+        contentVersion: '1.x',
+        locale: 'es',
+        path: '/ayuda/pagina-001/',
+        slug: 'pagina-001',
+      }
       const hidden = [
         await refusal(async () =>
           rpc.getEntry(SITE_KEY, 'help', 'pagina-001', 'es', { contentVersion: '6.x' }),
         ),
         await rpc.resolvePath(SITE_KEY, '/ayuda/6.x/pagina-001/'),
+        await rpc.resolvePath(SITE_KEY, '/ayuda/9.x/pagina-001/'),
       ]
       await inSiteStore(server, SITE_KEY, [
         { query: 'DROP TRIGGER copy_breaks', params: [] },
@@ -457,7 +475,8 @@ export function contentVersionsSuite(): void {
       ])
       expect(hidden).toEqual([
         ['unknown_content_version', 'The collection "help" has no version "6.x".'],
-        { outcome: 'not_found' },
+        asUnknown,
+        asUnknown,
       ])
       expect([field(ended, 'answer', 'outcome'), field(ended, 'progress')]).toEqual([
         'updated',
