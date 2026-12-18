@@ -107,7 +107,7 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
       const current = compiled.get(row.id)
       if (
         row.served === 1 &&
-        !stale.includes(row) &&
+        (!stale.includes(row) || fetched.some(({ id }) => id === row.id)) &&
         current !== undefined &&
         current.version >= row.version
       ) {

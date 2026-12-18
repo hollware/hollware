@@ -34,19 +34,22 @@ async function write(site: string, definition: unknown, version: number) {
     .run()
 }
 
-function before(
+function around(
   statement: D1PreparedStatement,
   first: () => Promise<unknown>,
+  then: () => Promise<unknown> = async () => undefined,
 ): D1PreparedStatement {
   return new Proxy(statement, {
     get: (target, name) => {
       if (name === 'bind') {
-        return (...values: unknown[]) => before(target.bind(...values), first)
+        return (...values: unknown[]) => around(target.bind(...values), first, then)
       }
       if (name === 'all') {
         return async () => {
           await first()
-          return target.all()
+          const results = await target.all()
+          await then()
+          return results
         }
       }
       const value: unknown = Reflect.get(target, name)
@@ -204,7 +207,7 @@ describe('the registry of sites', () => {
       const changing: D1Like = {
         prepare: (query) =>
           query.includes('WHERE id IN')
-            ? before(env.DB.prepare(query), async () => {
+            ? around(env.DB.prepare(query), async () => {
                 await registry.refresh(env.DB, { force: true })
                 served.push(registry.keys.has(site))
                 await env.DB.prepare(`UPDATE sites SET ${change} WHERE id = ?1`).bind(site).run()
@@ -223,6 +226,30 @@ describe('the registry of sites', () => {
       ])
     },
   )
+
+  it('keeps the newer version another refresh compiled while its own read of the definition was on its way', async () => {
+    const site = key('overtaken')
+    await write(site, withStyle('One.'), 1)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    const late: D1Like = {
+      prepare: (query) =>
+        query.includes('WHERE id IN')
+          ? around(
+              env.DB.prepare(query),
+              async () => undefined,
+              async () => {
+                await write(site, withStyle('Two.'), 2)
+                await registry.refresh(env.DB, { force: true })
+              },
+            )
+          : env.DB.prepare(query),
+      batch: (statements) => env.DB.batch(statements),
+    }
+
+    await registry.refresh(late)
+
+    expect(registry.sites.get(site)?.styleGuide).toBe('Two.')
+  })
 
   describe('a cached read, as the definition moves under it', () => {
     async function reader(
