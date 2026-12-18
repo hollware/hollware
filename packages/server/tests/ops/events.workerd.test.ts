@@ -369,7 +369,7 @@ describe('the sweep of the cron trigger', () => {
     expect((await outboxOf(direct))[0]?.sent_at).not.toBe(null)
   })
 
-  it('counts as swept only the events it delivered before the site moved', async () => {
+  it('counts as swept only the events it delivered, before the site moved and to every subscriber', async () => {
     const world = await newWorld(env.DB, 'sweep-moved')
     await published(world)
     const [event] = await outboxOf(world)
@@ -382,12 +382,20 @@ describe('the sweep of the cron trigger', () => {
         current: async () => answers.shift() ?? false,
       })
 
+    const failing = network({ 'https://hooks.example.com/in': 503 })
+    const refused = await sweepOutbox({
+      queue: undefined,
+      deps: deps(world, failing.fetch),
+      ids: [event?.id ?? ''],
+      current: async () => true,
+    })
     const swept = [await sweep([]), await sweep([true])]
 
-    expect(swept).toEqual([{ swept: 0 }, { swept: 1 }])
-    expect(net.sent.map((sent) => sent.url)).toEqual([
+    expect([refused, ...swept]).toEqual([{ swept: 0 }, { swept: 0 }, { swept: 1 }])
+    expect([...failing.sent, ...net.sent].map((sent) => sent.url)).toEqual([
       'https://hooks.example.com/in',
       INDEXNOW_ENDPOINT,
+      'https://hooks.example.com/in',
     ])
   })
 })

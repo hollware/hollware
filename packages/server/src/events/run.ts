@@ -72,9 +72,11 @@ export async function sweepOutbox(input: {
   let swept = 0
   for (const id of ids) {
     if (!(await input.current())) break
-    swept += 1
     const result = await deliverEvent(deps, id)
-    if (result.failed.length === 0) await markSent(deps.db, deps.site.key, [id], now)
+    if (result.failed.length === 0) {
+      await markSent(deps.db, deps.site.key, [id], now)
+      swept += 1
+    }
   }
   return { swept }
 }
