@@ -8,5 +8,8 @@ export default defineConfig({
   server: { port: 5199, strictPort: true },
   build: {
     minify: true,
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'startup', tags: ['$initial'] }] } },
+    },
   },
 })
