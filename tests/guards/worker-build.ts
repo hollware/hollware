@@ -1,6 +1,7 @@
 import type { TextFile, Violation } from './types.ts'
 
-const STARTUP_GROUP = "groups: [{ name: 'startup', tags: ['$initial'] }]"
+const STARTUP_GROUP = "{ name: 'startup', tags: ['$initial'] },"
+const LAZY_GROUP = "{ name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 },"
 
 const buildOf = (config: TextFile) =>
   /\n {2}build: \{\n[\s\S]*?\n {2}\},\n/.exec(config.text.replaceAll('\r\n', '\n'))?.[0]
@@ -17,6 +18,13 @@ export function checkWorkerBuild(input: {
       rule: 'worker-build/one-startup-chunk',
       file: playground.path,
       message: `Build the Worker with \`${STARTUP_GROUP}\` in \`build.rolldownOptions.output.codeSplitting\`: what runs at startup is one chunk, smaller gzipped than the many it would be split into.`,
+    })
+  }
+  if (measured === undefined || !measured.includes(LAZY_GROUP)) {
+    violations.push({
+      rule: 'worker-build/merged-lazy-chunks',
+      file: playground.path,
+      message: `Build the Worker with \`${LAZY_GROUP}\` after the startup group: the lazy chunks of the same routes are merged up to 16 KiB, about 10 KiB less gzipped in all.`,
     })
   }
   if (buildOf(starter) !== measured) {

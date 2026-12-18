@@ -9,7 +9,14 @@ export default defineConfig({
   build: {
     minify: true,
     rolldownOptions: {
-      output: { codeSplitting: { groups: [{ name: 'startup', tags: ['$initial'] }] } },
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'startup', tags: ['$initial'] },
+            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 },
+          ],
+        },
+      },
     },
   },
 })

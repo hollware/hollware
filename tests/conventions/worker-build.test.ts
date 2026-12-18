@@ -11,11 +11,18 @@ const config = (path: string, build: string) =>
 
 const STARTUP = `    minify: true,
     rolldownOptions: {
-      output: { codeSplitting: { groups: [{ name: 'startup', tags: ['$initial'] }] } },
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'startup', tags: ['$initial'] },
+            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 },
+          ],
+        },
+      },
     },`
 
 describe('worker build', () => {
-  it('the starter builds its Worker as the playground that budgets.json measures, in one startup chunk', () => {
+  it('the starter builds its Worker as the playground that budgets.json measures, in one startup chunk and merged lazy ones', () => {
     const violations = checkWorkerBuild({
       playground: read('apps/playground/vite.config.ts'),
       starter: read('templates/starter/vite.config.ts'),
@@ -32,6 +39,7 @@ describe('worker build', () => {
         }).map(({ rule, file }) => [rule, file]),
       ).toEqual([
         ['worker-build/one-startup-chunk', 'p/vite.config.ts'],
+        ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
         ['worker-build/as-measured', 's/vite.config.ts'],
       ])
       expect(
@@ -40,6 +48,28 @@ describe('worker build', () => {
           starter: config('s/vite.config.ts', '    minify: true,'),
         }).map(({ rule, file }) => [rule, file]),
       ).toEqual([['worker-build/as-measured', 's/vite.config.ts']])
+    })
+
+    it('reports a build whose lazy chunks are not merged, or merged up to another size', () => {
+      for (const unmerged of [
+        STARTUP.replace(
+          "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 },\n",
+          '',
+        ),
+        STARTUP.replace('16_384', '0'),
+      ]) {
+        expect(
+          checkWorkerBuild({
+            playground: config('p/vite.config.ts', unmerged),
+            starter: config('s/vite.config.ts', unmerged),
+          }),
+        ).toEqual([
+          expect.objectContaining({
+            rule: 'worker-build/merged-lazy-chunks',
+            file: 'p/vite.config.ts',
+          }),
+        ])
+      }
     })
 
     it('reports a startup group that is not the one of the startup', () => {
