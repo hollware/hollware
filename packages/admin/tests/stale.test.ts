@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { isStaleFile, loadAgainOnce } from '../app/lib/stale.ts'
+import { failedAs, isStaleFile, loadAgainOnce } from '../app/lib/stale.ts'
 
 describe('a file of the code that failed to load', () => {
   it('is told from other errors, in the words of each browser', () => {
@@ -55,4 +55,19 @@ describe('a file of the code that failed to load', () => {
     ])
     expect(loads).toBe(0)
   })
+})
+
+it.each([
+  [new TypeError('Failed to fetch dynamically imported module: /admin/assets/a.js'), 'gone'],
+  [new RangeError('Maximum call stack size exceeded'), 'otherwise'],
+])('tells a write that failed for %s as %s', (error, told) => {
+  const said: string[] = []
+
+  failedAs(
+    error,
+    () => said.push('gone'),
+    () => said.push('otherwise'),
+  )
+
+  expect(said).toEqual([told])
 })

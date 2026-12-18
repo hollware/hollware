@@ -2,7 +2,7 @@ import { ref } from 'vue'
 
 export const filesGone = ref(0)
 
-const KEY = 'hollware.reloadedAt'
+export const RELOADED = 'hollware.reloadedAt'
 const AT_MOST_EVERY = 10_000
 
 export function isStaleFile(error: unknown): boolean {
@@ -12,6 +12,11 @@ export function isStaleFile(error: unknown): boolean {
   )
 }
 
+export function failedAs(error: unknown, gone: () => void, otherwise: () => void): void {
+  if (isStaleFile(error)) gone()
+  else otherwise()
+}
+
 export function loadAgainOnce(
   storage: Pick<Storage, 'getItem' | 'setItem'> | undefined,
   now: number,
@@ -19,14 +24,14 @@ export function loadAgainOnce(
 ): boolean {
   let last = 0
   try {
-    last = Number(storage?.getItem(KEY) ?? 0)
+    last = Number(storage?.getItem(RELOADED) ?? 0)
   } catch {
     last = 0
   }
   if (now - last < AT_MOST_EVERY) return false
   try {
-    storage?.setItem(KEY, String(now))
-    if (storage?.getItem(KEY) !== String(now)) return false
+    storage?.setItem(RELOADED, String(now))
+    if (storage?.getItem(RELOADED) !== String(now)) return false
   } catch {
     return false
   }

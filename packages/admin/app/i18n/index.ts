@@ -1,7 +1,7 @@
 import { en as uiEn, es as uiEs } from '@nuxt/ui/locale'
 import { computed, ref, shallowRef } from 'vue'
 import { latestOf } from '../lib/latest.ts'
-import { filesGone, loadAgainOnce, sessionStore } from '../lib/stale.ts'
+import { filesGone, loadAgainOnce, RELOADED, sessionStore } from '../lib/stale.ts'
 import type { Messages } from './en.ts'
 
 export type Locale = 'en' | 'es'
@@ -68,7 +68,9 @@ export async function startingCatalog(
 }
 
 const starting = await startingCatalog(locale.value, catalogOf, () => {
-  loadAgainOnce(sessionStore(), Date.now(), () => globalThis.location.reload())
+  const session = sessionStore()
+  if (session?.getItem(RELOADED) !== null) return
+  loadAgainOnce(session, Date.now(), () => globalThis.location.reload())
 })
 if (starting.locale !== locale.value) {
   locale.value = starting.locale

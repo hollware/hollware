@@ -30,7 +30,7 @@ import ComponentView from './editor/ComponentView.vue'
 import ImagePicker from './editor/ImagePicker.vue'
 import InlineComponentView from './editor/InlineComponentView.vue'
 import { needsAssets } from '../lib/images.ts'
-import { filesGone } from '../lib/stale.ts'
+import { failedAs, filesGone } from '../lib/stale.ts'
 import RawView from './editor/RawView.vue'
 import { wrapInline } from '../lib/editor/inline.ts'
 
@@ -137,8 +137,14 @@ function changed(json: unknown) {
     emitted = body
     emit('update:body', body)
   }
-  writing = writing.then(write).catch(() => {
-    filesGone.value += 1
+  writing = writing.then(write).catch((error: unknown) => {
+    failedAs(
+      error,
+      () => {
+        filesGone.value += 1
+      },
+      () => emit('lossy'),
+    )
   })
 }
 

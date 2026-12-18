@@ -2028,11 +2028,18 @@ test('the admin loads again once when neither of its languages is there, as afte
   expect(await owner.evaluate(() => sessionStorage.getItem('hollware.reloadedAt'))).not.toBeNull()
 
   refused.length = 0
-  await owner.route(catalogs, (route) => route.fulfill({ status: 404, body: '' }))
+  await owner.evaluate(() => sessionStorage.setItem('hollware.reloadedAt', '1'))
+  await owner.route(catalogs, async (route) => {
+    const response = await route.fetch()
+    if (!(await response.text()).includes('filesGone')) return route.fulfill({ response })
+    refused.push('again')
+    return route.fulfill({ status: 404, body: '' })
+  })
   await owner.goto('/admin/settings/site')
-  await expect(owner.getByRole('alert')).toHaveText(
-    'The admin did not load. Reload the page in a moment.',
-  )
+  const alert = owner.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toHaveText('The admin did not load. Reload the page in a moment.')
+  expect(refused).toEqual(['again', 'again'])
   await owner.unroute(catalogs)
   await owner.evaluate(() => sessionStorage.removeItem('hollware.reloadedAt'))
 })
