@@ -359,11 +359,12 @@ export async function proveAddress(
     }
     if (open.length > 0) {
       const ids = open.map(({ id }) => id)
-      await db
+      const revoked = await db
         .update(agentGrants)
         .set({ revokedAt: now, updatedAt: now })
-        .where(oneOf(agentGrants.id, ids))
-      ended += open.length
+        .where(and(oneOf(agentGrants.id, ids), isNull(agentGrants.revokedAt)))
+        .returning({ id: agentGrants.id })
+      ended += revoked.length
     }
     const [waiting] = await db.select({ id: users.id }).from(users).where(unproved)
     if (waiting === undefined) return
