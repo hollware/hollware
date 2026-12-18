@@ -2,6 +2,7 @@ import { newId } from '@hollware/core'
 import { describe, expect, it } from 'vitest'
 
 import type { Actor } from '../../src/ports.ts'
+import { contentFixture } from '../../../../tests/fixtures/content.ts'
 import { seedSite, type SeededEntry, type SeededSite } from '../support/sites.ts'
 import { fixedClock, newRevision } from './support.ts'
 import { contentDb, sqlStore } from '../support/store.ts'
@@ -123,6 +124,8 @@ describe.each(['home', 'stranger'] as const)(
       expect(page.entries.map((view) => view.entry.id).toSorted()).toEqual(
         [mine.spanish.id, mine.draft.id].toSorted(),
       )
+      const published = await store.publishedIn(caller.site, ['blog'], '', 20)
+      expect(published.map(({ id }) => id)).toEqual([mine.spanish.id])
     })
 
     it('finds no revision and no review of the other site by its id', async () => {
@@ -340,6 +343,36 @@ describe.each(['home', 'stranger'] as const)(
         mine.spanish.id,
       ])
       expect(group.map((entry) => entry.id)).toEqual([mine.english.id, mine.spanish.id])
+    })
+
+    it('pages the published Markdown of its own collections only', async () => {
+      const { caller, mine, store } = await seedPair(callerIs)
+      const own = [mine.english.id, mine.spanish.id].sort()
+      const edited = await store.appendRevision(caller.site, {
+        entryId: mine.english.id,
+        expectedVersion: 1,
+        translationGroup: mine.english.translationGroup,
+        revision: newRevision(actorOf(caller)),
+      })
+
+      const all = await store.publishedIn(caller.site, ['docs', 'blog'], '', 20)
+      const first = await store.publishedIn(caller.site, ['blog'], '', 1)
+      const next = await store.publishedIn(caller.site, ['blog'], own[0] ?? '', 20)
+
+      expect(edited.outcome).toBe('saved')
+      expect(all.map(({ id, markdown }) => [id, markdown])).toEqual(
+        [
+          [mine.english.id, contentFixture('blog/en/edge-caching-basics.md')],
+          [mine.spanish.id, contentFixture('blog/es/cache-en-el-borde.md')],
+        ].toSorted(([a = ''], [b = '']) => (a < b ? -1 : 1)),
+      )
+      const last = await store.publishedIn(caller.site, ['blog'], own[1] ?? '', 20)
+      expect([first.map(({ id }) => id), next.map(({ id }) => id), last]).toEqual([
+        own.slice(0, 1),
+        own.slice(1),
+        [],
+      ])
+      expect(await store.publishedIn(caller.site, ['docs'], '', 20)).toEqual([])
     })
 
     it('reads the last publication of its own entries only', async () => {
