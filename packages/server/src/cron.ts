@@ -206,7 +206,9 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
             due: !behind,
             run: async () => {
               const one = await current()
-              if (one !== null) await dropExpiredLines(env.DB, one, clock.now())
+              if (one !== null) {
+                await dropExpiredLines(env.DB, one, clock.now(), definitionVersionOf(one) ?? 0)
+              }
             },
           },
           {
@@ -370,17 +372,18 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         const site = sites.get(key)
         return site === undefined ? undefined : deliveryDeps(env, site)
       }
+      const waits = ({ body }: { readonly body: unknown }) =>
+        isEventMessage(body) && late.has(body.site)
+      const ready = batch.messages.filter((message) => !waits(message))
       if (!isDeadLetters(batch.queue)) {
-        const waits = ({ body }: { readonly body: unknown }) =>
-          isEventMessage(body) && late.has(body.site)
         await sendLater(env.EVENTS, batch.messages.filter(waits))
-        const ready = batch.messages.filter((message) => !waits(message))
         await consumeEvents(ready, depsOf, (event, error) => {
           writeLog({ kind: 'event_failed', ...event, message: String(error) })
         })
         return
       }
-      await abandonEvents(batch.messages, depsOf, async (site, event) => {
+      for (const message of batch.messages.filter(waits)) message.retry()
+      await abandonEvents(ready, depsOf, async (site, event) => {
         const requestId = `queue_${crypto.randomUUID()}`
         writeLog({ kind: 'event_abandoned', requestId, site: site.key, event })
         if (site.agents.length > 0) {

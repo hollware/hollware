@@ -376,16 +376,42 @@ describe('the retention of a site', () => {
     await write('aud_01JAB3XQ8ZK4M6N2P5R7S9T0V1', 31)
     await write('aud_01JAB3XQ8ZK4M6N2P5R7S9T0V2', 29)
 
-    const dropped = await dropExpiredLines(
-      env.DB,
-      { key: site, audit: { ipAddresses: 'off', retentionDays: 30 } },
-      now,
-    )
+    const kept = { key: site, audit: { ipAddresses: 'off', retentionDays: 30 } } as const
+
+    const behind = await dropExpiredLines(env.DB, kept, now, 1)
+    const dropped = await dropExpiredLines(env.DB, kept, now, 0)
 
     const { results } = await env.DB.prepare('SELECT id FROM audit_log WHERE site_id = ?1')
       .bind(site)
       .all<{ id: string }>()
-    expect([dropped, results.map((row) => row.id)]).toEqual([1, ['aud_01JAB3XQ8ZK4M6N2P5R7S9T0V2']])
+    expect([behind, dropped, results.map((row) => row.id)]).toEqual([
+      0,
+      1,
+      ['aud_01JAB3XQ8ZK4M6N2P5R7S9T0V2'],
+    ])
+  })
+
+  it('deletes nothing of a site that is deleted', async () => {
+    const site = `gone-${crypto.randomUUID().slice(0, 8)}`
+    await env.DB.prepare(
+      "INSERT INTO sites (id, definition, created_at, updated_at, deleted_at) VALUES (?1, '{}', 'now', 'now', 'now')",
+    )
+      .bind(site)
+      .run()
+    await env.DB.prepare(
+      "INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, created_at, updated_at) VALUES ('aud_01JAB3XQ8ZK4M6N2P5R7S9T0V3', ?1, 'publish', 'ok', 'user', '2000-01-01T00:00:00.000Z', '2000-01-01T00:00:00.000Z')",
+    )
+      .bind(site)
+      .run()
+
+    expect(
+      await dropExpiredLines(
+        env.DB,
+        { key: site, audit: { ipAddresses: 'off', retentionDays: 30 } },
+        new Date('2040-01-01T00:00:00.000Z'),
+        0,
+      ),
+    ).toBe(0)
   })
 
   it('deletes nothing of a site that keeps every line', async () => {
@@ -394,6 +420,7 @@ describe('the retention of a site', () => {
         env.DB,
         { key: SITE_KEY, audit: { ipAddresses: 'off', retentionDays: null } },
         new Date('2040-01-01T00:00:00.000Z'),
+        0,
       ),
     ).toBe(0)
   })

@@ -625,21 +625,29 @@ describe('the consumer of the events Queue', () => {
   )
 
   it.for([
-    ['a Worker that has read no site', 'cold', 'hollware-events', ['ack'], 1],
-    ['a Worker that read them a while ago', 'warm', 'hollware-events', ['ack'], 1],
-    ['the dead-letter queue', 'cold', 'hollware-events-dlq', [], 0],
+    ['a Worker that has read no site', 'cold', 'hollware-events', 'done', ['ack'], 1],
+    ['a Worker that read them a while ago', 'warm', 'hollware-events', 'done', ['ack'], 1],
+    ['the dead-letter queue', 'cold', 'hollware-events-dlq', 'failed', [], 0],
+    [
+      'the dead-letter queue of a Worker that has just read them',
+      'fresh',
+      'hollware-events-dlq',
+      'done',
+      ['retry'],
+      0,
+    ],
   ] as const)(
     'keeps the events of a site it cannot read while D1 is away, for %s',
-    async ([, start, queue, verdicts, later]) => {
+    async ([, start, queue, outcome, verdicts, later]) => {
       const worker = boot()
       const made = `queue-away-${crypto.randomUUID().slice(0, 8)}`
       const taken: string[] = []
       const again: object[] = []
-      if (start === 'warm') {
+      if (start !== 'cold') {
         await worker.ready()
         await worker.worker.queue({ queue, messages: [] }, worker.env, worker.ctx)
-        worker.clock.set('2099-01-01T00:00:00.000Z')
       }
+      if (start === 'warm') worker.clock.set('2099-01-01T00:00:00.000Z')
       const DB = new Proxy(env.DB, {
         get: (db, name) => {
           if (name === 'prepare') {
@@ -670,7 +678,7 @@ describe('the consumer of the events Queue', () => {
         () => 'failed',
       )
 
-      expect([ran, taken, again.length]).toEqual([later === 1 ? 'done' : 'failed', verdicts, later])
+      expect([ran, taken, again.length]).toEqual([outcome, verdicts, later])
     },
   )
 
