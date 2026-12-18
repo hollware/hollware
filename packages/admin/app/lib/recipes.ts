@@ -84,23 +84,18 @@ export function deleteRecipe(
   return api.call('delete_recipe', { changeset, name, revision: recipe?.revision ?? 0 })
 }
 
-export async function saveLayout(
+export function saveLayout(
   api: Api,
   changeset: string,
   collection: string,
   { read: layout }: Held<CollectionLayout | null>,
   chosen: LayoutChoice,
 ): Promise<Output<'set_layout'>> {
-  if (layout?.proposed !== undefined) {
-    const now = (await readLayouts(api, changeset))[collection] ?? null
-    if (now?.proposed !== layout.proposed) {
-      return { outcome: 'conflict', currentRevision: now?.revision ?? 0 }
-    }
-  }
   return api.call('set_layout', {
     changeset,
     collection,
     revision: layout?.revision ?? 0,
+    ...(layout?.proposed === undefined ? {} : { proposal: layout.proposed }),
     default: chosen.default,
     field: chosen.field.trim() === '' ? null : chosen.field.trim(),
   })

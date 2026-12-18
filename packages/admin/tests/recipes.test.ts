@@ -240,45 +240,26 @@ it.each([
   },
 )
 
-it.each([
-  {
-    now: 2,
-    sent: ['get_changeset', 'get_changeset', 'set_layout'],
-    answered: { outcome: 'recorded', revision: 5 },
-  },
-  {
-    now: 4,
-    sent: ['get_changeset', 'get_changeset'],
-    answered: { outcome: 'conflict', currentRevision: 3 },
-  },
-])(
-  'sets a layout the site moved past only while the ChangeSet still proposes revision 2, now $now',
-  async ({ now, sent: urls, answered }) => {
-    const stale = { ...HELD, layouts: [{ name: 'pages', stale: true }] }
-    const { api, sent } = world((body: unknown) =>
-      isLayout(body)
-        ? {
-            ...stale,
-            definition: {
-              value: { revision: now, default: 'landing', field: null },
-              was: { revision: 3, default: 'plain', field: null },
-            },
-          }
-        : Object.hasOwn(Object(body), 'collection')
-          ? { outcome: 'recorded', revision: 5 }
-          : stale,
-    )
-    const read = { revision: 3, default: 'landing', field: null, proposed: 2 }
+it('sets a layout the site moved past at the live revision, naming the proposal it read', async () => {
+  const { api, sent } = world({ outcome: 'recorded', revision: 5 })
+  const read = { revision: 3, default: 'landing', field: null, proposed: 2 }
 
-    const answer = await saveLayout(api, CHANGESET, 'pages', heldOf(read), {
-      default: 'landing',
-      field: '',
-    })
+  await saveLayout(api, CHANGESET, 'pages', heldOf(read), { default: 'landing', field: '' })
 
-    expect(sent.map((one) => one.url.replace('/v1/ops/', ''))).toEqual(urls)
-    expect(answer).toEqual(answered)
-  },
-)
+  expect(sent).toEqual([
+    {
+      url: '/v1/ops/set_layout',
+      body: {
+        changeset: CHANGESET,
+        collection: 'pages',
+        revision: 3,
+        proposal: 2,
+        default: 'landing',
+        field: null,
+      },
+    },
+  ])
+})
 
 it('reads no layout of a ChangeSet that was not found', async () => {
   const { api } = world({ outcome: 'not_found' })
