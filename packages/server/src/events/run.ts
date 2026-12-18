@@ -1,6 +1,6 @@
 import { chunk } from '../db/chunks.ts'
 import type { Db } from '../db/d1.ts'
-import { abandonEvent, markSent, unsentEvents } from '../db/events.ts'
+import { abandonEvent, markSent } from '../db/events.ts'
 import type { Clock } from '../ports.ts'
 import { deliverEvent, type DeliveryDeps } from './deliver.ts'
 
@@ -13,7 +13,9 @@ export interface EventMessage {
 }
 
 export interface EventQueue {
-  sendBatch(messages: Iterable<{ readonly body: EventMessage }>): Promise<unknown>
+  sendBatch(
+    messages: Iterable<{ readonly body: EventMessage; readonly delaySeconds?: number }>,
+  ): Promise<unknown>
 }
 
 export async function enqueue(input: {
@@ -30,13 +32,38 @@ export async function enqueue(input: {
   }
 }
 
+const LATE_DELAY_SECONDS = 60
+
+export async function sendLater(
+  queue: EventQueue | undefined,
+  messages: readonly EventDelivery[],
+): Promise<void> {
+  if (messages.length === 0) return
+  const sent =
+    queue !== undefined &&
+    (await queue
+      .sendBatch(
+        messages.flatMap(({ body }) =>
+          isEventMessage(body) ? [{ body, delaySeconds: LATE_DELAY_SECONDS }] : [],
+        ),
+      )
+      .then(
+        () => true,
+        () => false,
+      ))
+  for (const message of messages) {
+    if (sent) message.ack()
+    else message.retry()
+  }
+}
+
 export async function sweepOutbox(input: {
   readonly queue: EventQueue | undefined
   readonly deps: DeliveryDeps
+  readonly ids: readonly string[]
 }): Promise<{ readonly swept: number }> {
-  const { deps, queue } = input
+  const { deps, queue, ids } = input
   const now = deps.clock.now().toISOString()
-  const ids = await unsentEvents(deps.db, deps.site.key, now)
   if (queue !== undefined) {
     await enqueue({ queue, db: deps.db, site: deps.site.key, ids, clock: deps.clock })
     return { swept: ids.length }
@@ -54,7 +81,7 @@ export interface EventDelivery {
   retry(): void
 }
 
-function isEventMessage(body: unknown): body is EventMessage {
+export function isEventMessage(body: unknown): body is EventMessage {
   return (
     typeof body === 'object' &&
     body !== null &&
@@ -68,6 +95,7 @@ function isEventMessage(body: unknown): body is EventMessage {
 export async function consumeEvents(
   messages: readonly EventDelivery[],
   depsOf: (site: string) => DeliveryDeps | undefined,
+  failed: (event: EventMessage, error: unknown) => void,
 ): Promise<void> {
   for (const message of messages) {
     const { body } = message
@@ -76,8 +104,14 @@ export async function consumeEvents(
       message.ack()
       continue
     }
-    const result = await deliverEvent(deps, body.id)
-    if (result.failed.length === 0) message.ack()
+    const delivered = await deliverEvent(deps, body.id).then(
+      (result) => result.failed.length === 0,
+      (error: unknown) => {
+        failed(body, error)
+        return false
+      },
+    )
+    if (delivered) message.ack()
     else message.retry()
   }
 }

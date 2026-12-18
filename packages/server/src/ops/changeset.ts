@@ -17,7 +17,7 @@ import {
 import { collectionOfEntry } from './collections.ts'
 import { judge, processFor, sortKeyOf } from './draft.ts'
 import { eventFor } from './event.ts'
-import { judgedBasis } from './layout-basis.ts'
+import { productionBasis } from './layout-basis.ts'
 import { menusLinking } from './menu-read.ts'
 import { brokenReferrers, type Retiring } from './referrers.ts'
 import { treeOf } from './tree.ts'
@@ -56,6 +56,23 @@ export function refuseOverlap(publish: readonly Member[], unpublish: readonly Me
       'Name each entry once: in id or group to publish it, or in unpublish to take it off the site.',
     )
   }
+}
+
+export function countedOn(lookup: EntryLookup) {
+  const found = new Map<string, { readonly id: string; readonly slugPath: string }>()
+  const entries: EntryLookup = {
+    lookupMany: async (refs) => {
+      const facts = await lookup.lookupMany(refs)
+      for (const one of facts) {
+        if (one?.status === 'published' && one.slugPath !== undefined) {
+          found.set(`${one.id} ${one.slugPath}`, { id: one.id, slugPath: one.slugPath })
+        }
+      }
+      return facts
+    },
+    translations: (collection, group) => lookup.translations(collection, group),
+  }
+  return { entries, targets: () => [...found.values()] }
 }
 
 export function lookupFor(
@@ -97,7 +114,8 @@ export async function checkChangeset(
   const site = context.site.key
   const actor = actorOf(context)
   const now = context.clock.now().toISOString()
-  const basis = await judgedBasis(context)
+  const whole = await productionBasis(context)
+  const basis = { version: whole.version }
   const lookup = lookupFor(
     context.store.lookup(site),
     new Set(input.publish.map((member) => member.id)),
@@ -201,6 +219,7 @@ export async function checkChangeset(
         failedEntry: member.id,
       }
     }
+    const counted = countedOn(lookup)
     const verdict = await judge(
       context,
       collection,
@@ -209,7 +228,7 @@ export async function checkChangeset(
       'publish',
       {
         changeset: null,
-        entries: lookup,
+        entries: counted.entries,
         changing,
         saved: { group: revision.translationGroup, staged: false },
       },
@@ -244,6 +263,8 @@ export async function checkChangeset(
         sortKey: sortKeyOf(collection, processed.value.frontmatter) ?? entry.publishedAt ?? now,
         tree: treeOf(context.site, entry.collection, entry.locale),
         basis,
+        place: { slugPath: entry.slugPath, position: entry.position },
+        targets: counted.targets(),
       },
     })
   }
@@ -278,5 +299,5 @@ export async function checkChangeset(
       failedEntry: broken.entry.id,
     }
   }
-  return { outcome: 'checked' as const, checked, unpublishes }
+  return { outcome: 'checked' as const, checked, unpublishes, basis: whole }
 }

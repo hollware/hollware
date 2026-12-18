@@ -22,6 +22,7 @@ export const sites = sqliteTable('sites', {
   version: integer('version').notNull().default(0),
   deletedAt: text('deleted_at'),
   ...timestamps(),
+  retentionFencedAt: text('retention_fenced_at'),
 })
 
 export const users = sqliteTable(

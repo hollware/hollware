@@ -4,15 +4,23 @@ import type { ResolvedSite } from '@hollware/core'
 import type { HollwareEnv, HollwareWorker } from './index.ts'
 import type { Handlers } from './ops/types.ts'
 import type { Actor, Clock } from './ports.ts'
-import { connect } from './db/d1.ts'
+import { connect, type D1Like } from './db/d1.ts'
 import { contentStore, siteDb } from './site/content.ts'
-import { dueWork } from './site/tick.ts'
+import { dueWork, type DueWork } from './site/tick.ts'
 import { dropOperations } from './db/operations.ts'
+import { unsentEvents } from './db/events.ts'
 import { dropExpired } from './identity/store.ts'
 import { createAuditLog, dropExpiredLines, systemActor, type AuditActor } from './audit/log.ts'
 import type { DeliveryDeps } from './events/deliver.ts'
 import { failAgentRuns } from './events/agents.ts'
-import { abandonEvents, consumeEvents, isDeadLetters, sweepOutbox } from './events/run.ts'
+import {
+  abandonEvents,
+  consumeEvents,
+  isDeadLetters,
+  isEventMessage,
+  sendLater,
+  sweepOutbox,
+} from './events/run.ts'
 import { backupBucketOf, backUpSite } from './backup/run.ts'
 import { reparseRevisions } from './derived/reparse.ts'
 import { backfillSections } from './derived/sections.ts'
@@ -21,7 +29,9 @@ import { mayActivate, scopesNow } from './schedule/standing.ts'
 import { runDueActivations, runDueSchedules, runDueUnpublishes } from './schedule/run.ts'
 import { semanticOfEnv } from './semantic/cloudflare.ts'
 import { healVectors, refreshRelated } from './semantic/index-entry.ts'
+import { definitionVersionOf } from './structure/compiling.ts'
 import type { SiteRegistry } from './structure/registry.ts'
+import { heldVersion, listedSite, repairDefinition } from './structure/repair.ts'
 import { openSealed } from './structure/seal.ts'
 import { createSecretStore, createStructureStore } from './structure/store.ts'
 
@@ -39,6 +49,11 @@ export interface CronDeps {
 }
 
 export type Cron = Pick<HollwareWorker, 'scheduled' | 'queue'>
+
+const TRASHED_PER_RUN = 5
+
+export const IN_TRASH = `SELECT id FROM sites WHERE deleted_at IS NOT NULL ORDER BY id LIMIT ?2
+  OFFSET (?1 * ?2) % max(1, (SELECT count(*) FROM sites WHERE deleted_at IS NOT NULL))`
 
 export function createCron({ registry, clock, handlers, log: writeLog }: CronDeps): Cron {
   const { sites } = registry
@@ -75,11 +90,71 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
     publicUrl: env.HOLLWARE_PUBLIC_URL,
     binding: (name) => Reflect.get(env, name),
   })
+  const restoreLate = async (env: HollwareEnv, minute: number) => {
+    const { results } = await env.DB.prepare(IN_TRASH)
+      .bind(minute, TRASHED_PER_RUN)
+      .all<{ id: string }>()
+    for (const { id } of results) {
+      const repaired = await repairDefinition(env.DB, siteDb(env, id), id, clock.now()).catch(
+        (error: unknown) => {
+          writeLog({ kind: 'cron_failed', site: id, step: 'definition', message: String(error) })
+        },
+      )
+      if (repaired === true) writeLog({ kind: 'definition_repaired', site: id })
+    }
+  }
   return {
     scheduled: async (controller, env, ctx) => {
-      const each = async (site: ResolvedSite) => {
+      const standing = async (given: ResolvedSite, content: D1Like, work: DueWork) => {
+        const failed = (error: unknown) => {
+          writeLog({
+            kind: 'cron_failed',
+            site: given.key,
+            step: 'definition',
+            message: String(error),
+          })
+        }
+        if (work.definition) {
+          const repaired = await repairDefinition(env.DB, content, given.key, clock.now()).catch(
+            failed,
+          )
+          if (repaired === true) writeLog({ kind: 'definition_repaired', site: given.key })
+        }
+        if (work.version > (definitionVersionOf(given) ?? 0)) {
+          await refresh(env.DB, { force: true }).catch(failed)
+        }
+        return sites.get(given.key)
+      }
+      const each = async (given: ResolvedSite) => {
+        const content = siteDb(env, given.key)
+        const semantic = semanticOfEnv(env)
+        const work = await dueWork(content, {
+          site: given.key,
+          now: clock.now(),
+          version: definitionVersionOf(given) ?? 0,
+          model: semantic?.embedder.model ?? null,
+          indexed: indexedFieldsOf(given),
+        })
+        const site = await standing(given, content, work)
+        if (site === undefined) return
+        const behind = work.version > (definitionVersionOf(site) ?? 0)
+        let told = false
+        const deferred = () => {
+          if (told) return
+          told = true
+          writeLog({ kind: 'cron_deferred', site: site.key, reason: 'definition_behind' })
+        }
+        if (behind) deferred()
+        const current = async (): Promise<ResolvedSite | null> => {
+          const one = sites.get(site.key)
+          if (one === undefined) return null
+          if ((await heldVersion(content, site.key)) <= (definitionVersionOf(one) ?? 0)) return one
+          deferred()
+          return null
+        }
         const due = {
-          site,
+          key: site.key,
+          site: current,
           store: contentStore(env, { clock }),
           handlers,
           clock,
@@ -97,57 +172,142 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
               log: writeLog,
             }),
         }
-        const content = siteDb(env, site.key)
-        const semantic = semanticOfEnv(env)
-        const work = await dueWork(content, {
-          site: site.key,
-          now: clock.now(),
-          model: semantic?.embedder.model ?? null,
-          indexed: indexedFieldsOf(site),
-        })
-        if (work.schedules) await runDueSchedules(due)
-        if (work.unpublishes) await runDueUnpublishes(due)
-        const activated =
-          work.activations &&
-          (await runDueActivations({
-            ...due,
-            mayActivate: (userId, askedAt) => mayActivate(env.DB, site.key, userId, askedAt),
-            structure: {
-              store: createStructureStore(
-                env.DB,
-                () => clock.now(),
-                (key) => siteDb(env, key),
-              ),
-              changed: () => refresh(env.DB, { force: true }),
+        const now = () => clock.now().toISOString()
+        const steps: readonly {
+          readonly step: string
+          readonly due: boolean
+          readonly run: () => Promise<unknown>
+        }[] = [
+          { step: 'schedules', due: work.schedules && !behind, run: () => runDueSchedules(due) },
+          {
+            step: 'unpublishes',
+            due: work.unpublishes && !behind,
+            run: () => runDueUnpublishes(due),
+          },
+          {
+            step: 'activations',
+            due: work.activations && !behind,
+            run: () =>
+              runDueActivations({
+                ...due,
+                mayActivate: (userId, askedAt) => mayActivate(env.DB, site.key, userId, askedAt),
+                structure: {
+                  store: createStructureStore(
+                    env.DB,
+                    () => clock.now(),
+                    (key) => siteDb(env, key),
+                  ),
+                  changed: () => refresh(env.DB, { force: true }),
+                },
+              }),
+          },
+          {
+            step: 'activity',
+            due: !behind,
+            run: async () => {
+              const one = await current()
+              if (one !== null) {
+                await dropExpiredLines(env.DB, one, clock.now(), definitionVersionOf(one) ?? 0)
+              }
             },
-          })) > 0
-        const published = work.schedules || work.unpublishes || activated
-        await dropExpiredLines(env.DB, site, clock.now())
-        if (work.operations) await dropOperations(content, site.key, clock.now())
-        if (work.copies) await env.SITES.get(env.SITES.idFromName(site.key)).wake(site.key)
-        const media = mediaOfEnv(env, content)
-        if (media !== null && work.uploads) await abortExpiredUploads(media, site.key, clock.now())
-        const backups = backupBucketOf(env)
-        if (backups !== undefined) {
-          const backup = await backUpSite(
-            content,
-            backups,
-            site,
-            new Date(controller.scheduledTime),
-          )
-          if (backup === 'made') writeLog({ kind: 'backup', site: site.key, outcome: backup })
-        }
-        if (work.revisions)
-          await reparseRevisions(content, site, clock.now().toISOString(), writeLog)
-        if (work.sections) await backfillSections(content, site, clock.now().toISOString())
-        if (work.fields) await fillFieldIndex(content, site, clock.now().toISOString())
-        if (work.outbox || published)
-          await sweepOutbox({ queue: env.EVENTS, deps: deliveryDeps(env, site) })
-        if (semantic !== null) {
-          const now = clock.now().toISOString()
-          if (work.vectors) await healVectors(connect(content), semantic, { site: site.key, now })
-          if (work.related)
-            await refreshRelated(connect(content), semantic, { site: site.key, now })
+          },
+          {
+            step: 'operations',
+            due: work.operations,
+            run: () => dropOperations(content, site.key, clock.now()),
+          },
+          {
+            step: 'copies',
+            due: work.copies,
+            run: async () => env.SITES.get(env.SITES.idFromName(site.key)).wake(site.key),
+          },
+          {
+            step: 'uploads',
+            due: work.uploads,
+            run: async () => {
+              const media = mediaOfEnv(env, content)
+              if (media !== null) await abortExpiredUploads(media, site.key, clock.now())
+            },
+          },
+          {
+            step: 'backup',
+            due: !behind,
+            run: async () => {
+              const backups = backupBucketOf(env)
+              const one = backups === undefined ? null : await current()
+              if (backups === undefined || one === null) return
+              const at = new Date(controller.scheduledTime)
+              const backup = await backUpSite(
+                content,
+                backups,
+                one,
+                at,
+                async () => (await current()) === one,
+              )
+              if (backup === 'made') writeLog({ kind: 'backup', site: site.key, outcome: backup })
+            },
+          },
+          {
+            step: 'revisions',
+            due: work.revisions,
+            run: async () => {
+              const one = await current()
+              if (one !== null) await reparseRevisions(content, one, now(), writeLog)
+            },
+          },
+          {
+            step: 'sections',
+            due: work.sections,
+            run: async () => {
+              const one = await current()
+              if (one !== null) await backfillSections(content, one, now())
+            },
+          },
+          {
+            step: 'fields',
+            due: work.fields,
+            run: async () => {
+              const one = await current()
+              if (one !== null) await fillFieldIndex(content, one, now())
+            },
+          },
+          {
+            step: 'outbox',
+            due:
+              !behind &&
+              (work.outbox ||
+                work.definition ||
+                work.schedules ||
+                work.unpublishes ||
+                work.activations),
+            run: async () => {
+              const ids = await unsentEvents(connect(content), site.key, now())
+              const one = ids.length === 0 ? null : await current()
+              if (one === null) return
+              await sweepOutbox({ queue: env.EVENTS, deps: deliveryDeps(env, one), ids })
+            },
+          },
+          {
+            step: 'vectors',
+            due: work.vectors,
+            run: async () => {
+              if (semantic !== null)
+                await healVectors(connect(content), semantic, { site: site.key, now: now() })
+            },
+          },
+          {
+            step: 'related',
+            due: work.related,
+            run: async () => {
+              if (semantic !== null)
+                await refreshRelated(connect(content), semantic, { site: site.key, now: now() })
+            },
+          },
+        ]
+        for (const { step, run } of steps.filter((one) => one.due)) {
+          await run().catch((error: unknown) => {
+            writeLog({ kind: 'cron_failed', site: site.key, step, message: String(error) })
+          })
         }
       }
       const agents: unknown = env.AGENTS
@@ -165,8 +325,15 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           await dropExpired(connect(env.DB), clock.now()).catch((error: unknown) => {
             writeLog({ kind: 'cron_failed', site: null, message: String(error) })
           })
+          await restoreLate(env, Math.floor(controller.scheduledTime / 60_000)).catch(
+            (error: unknown) => {
+              writeLog({ kind: 'cron_failed', site: null, message: String(error) })
+            },
+          )
           await refresh(env.DB)
-          for (const site of sites.values()) {
+          for (const key of Array.from(sites.keys())) {
+            const site = sites.get(key)
+            if (site === undefined) continue
             await each(site).catch((error: unknown) => {
               writeLog({ kind: 'cron_failed', site: site.key, message: String(error) })
             })
@@ -175,16 +342,48 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
       )
     },
     queue: async (batch, env) => {
-      await refresh(env.DB)
+      await refresh(env.DB).catch((error: unknown) => {
+        if (isDeadLetters(batch.queue)) throw error
+        writeLog({ kind: 'cron_failed', site: null, message: String(error) })
+      })
+      const behind = async (key: string) => {
+        const site = sites.get(key)
+        const held = () => heldVersion(siteDb(env, key), key)
+        if (site !== undefined) return (await held()) > (definitionVersionOf(site) ?? 0)
+        const listed = await listedSite(env.DB, key)
+        return listed !== null && (listed.served === 1 || (await held()) > listed.version)
+      }
+      const isLate = async (key: string) => {
+        if (sites.has(key) && !(await behind(key))) return false
+        await refresh(env.DB, { force: true })
+        return behind(key)
+      }
+      const late = new Set<string>()
+      for (const key of new Set(
+        batch.messages.flatMap(({ body }) => (isEventMessage(body) ? [body.site] : [])),
+      )) {
+        const waits = await isLate(key).catch((error: unknown) => {
+          writeLog({ kind: 'events_deferred', site: key, message: String(error) })
+          return true
+        })
+        if (waits) late.add(key)
+      }
       const depsOf = (key: string) => {
         const site = sites.get(key)
         return site === undefined ? undefined : deliveryDeps(env, site)
       }
+      const waits = ({ body }: { readonly body: unknown }) =>
+        isEventMessage(body) && late.has(body.site)
+      const ready = batch.messages.filter((message) => !waits(message))
       if (!isDeadLetters(batch.queue)) {
-        await consumeEvents(batch.messages, depsOf)
+        await sendLater(env.EVENTS, batch.messages.filter(waits))
+        await consumeEvents(ready, depsOf, (event, error) => {
+          writeLog({ kind: 'event_failed', ...event, message: String(error) })
+        })
         return
       }
-      await abandonEvents(batch.messages, depsOf, async (site, event) => {
+      for (const message of batch.messages.filter(waits)) message.retry()
+      await abandonEvents(ready, depsOf, async (site, event) => {
         const requestId = `queue_${crypto.randomUUID()}`
         writeLog({ kind: 'event_abandoned', requestId, site: site.key, event })
         if (site.agents.length > 0) {

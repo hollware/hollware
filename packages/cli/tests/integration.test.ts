@@ -181,6 +181,7 @@ describe('hollware on a real local D1', () => {
         deleted_at: null,
         created_at: NOW,
         updated_at: NOW,
+        retention_fenced_at: null,
       },
     ])
     const definition: unknown = JSON.parse(String(sites?.[0]?.['definition']))

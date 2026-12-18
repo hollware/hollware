@@ -76,6 +76,7 @@ function scripted(writes: Partial<ContentStore>): ContentStore {
     findEntryById: async () => VIEW,
     unitsOf: async () => null,
     listTranslations: async () => [],
+    productionBase: async () => ({ releaseId: null, activationSeq: 0 }),
     changesetDefinition: async () => ({ version: 1, definition: null, changes: [] }),
     lookup: () => ({
       lookupMany: async (refs) => refs.map(() => null),
@@ -173,7 +174,7 @@ describe('an answer that the call it comes from never gets', () => {
 
     await expect(callerOver(store).unpublish({ id: NO_ENTRY })).rejects.toMatchObject({
       code: 'conflict',
-      fix: 'Try again in a moment.',
+      fix: 'Make the change again: it is judged against what the site has now.',
     })
     expect(asked).toEqual([1, 1, 1])
   })

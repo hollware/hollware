@@ -100,6 +100,15 @@ async function heldChange(
   )
 }
 
+async function fencePurge(db: D1Like, site: string, at: string): Promise<void> {
+  await db.prepare('UPDATE sites SET retention_fenced_at = ?2 WHERE id = ?1').bind(site, at).run()
+}
+
+function auditOf(definition: string | null): string {
+  const parsed: unknown = definition === null ? null : JSON.parse(definition)
+  return JSON.stringify(Reflect.get(Object(parsed), 'audit') ?? null)
+}
+
 export async function mirror(
   db: D1Like,
   site: string,
@@ -147,6 +156,7 @@ export function createStructureStore(
         .prepare('SELECT definition FROM sites WHERE id = ?1')
         .bind(site)
         .first<string | null>('definition')
+      if (auditOf(before) !== auditOf(after)) await fencePurge(db, site, at)
       const deeper = [
         ...guardsOf(content, site, depths),
         ...(layouts.length === 0
@@ -242,6 +252,7 @@ export function createStructureStore(
     async trash(site, actor) {
       const content = contentOf(site)
       const at = now().toISOString()
+      await fencePurge(db, site, at)
       const moved = await content
         .prepare(
           'UPDATE sites SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL AND definition IS NOT NULL RETURNING version, definition',

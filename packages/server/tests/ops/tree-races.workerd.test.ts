@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers'
+import { compiledAtVersion } from '../../src/structure/compiling.ts'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { handlers } from '../../src/ops/index.ts'
@@ -14,16 +15,19 @@ beforeAll(warmUpComark, 120_000)
 
 type Help = Awaited<ReturnType<typeof newHelp>>
 
-function before<Method extends 'publish' | 'moveEntry' | 'publishGroup'>(
+function before<
+  Method extends 'publish' | 'moveEntry' | 'publishGroup' | 'approveReview' | 'unpublish',
+>(
   method: Method,
   intervene: () => Promise<unknown>,
+  times = 1,
 ): (store: ContentStore) => ContentStore {
-  let done = false
+  let left = times
   return (store) => ({
     ...store,
     [method]: async (...args: Parameters<ContentStore[Method]>) => {
-      if (!done) {
-        done = true
+      if (left > 0) {
+        left -= 1
         await intervene()
       }
       return Reflect.apply(store[method], store, args)
@@ -158,6 +162,246 @@ describe('the tree under writes at the same time', () => {
       .bind(world.tenant.key)
       .all<{ path: string }>()
     expect(results.map((row) => row.path)).toContain('/ayuda/madre/hija/')
+  })
+
+  it.for(['one', 'group'] as const)(
+    'sends the event of %s at the path it has, when its parent is renamed while it is published',
+    async (how) => {
+      let world: Help | undefined
+      world = await newHelp(
+        `race-place-${how}`,
+        before(how === 'one' ? 'publish' : 'publishGroup', async () => {
+          const padre = await world?.current('padre')
+          if (padre !== undefined) {
+            await agent(world?.context({}, world.plain) ?? never()).moveEntry({
+              id: padre.id,
+              version: padre.version,
+              slug: 'madre',
+            })
+          }
+        }),
+      )
+      await world.page('padre')
+      await world.page('hija', 'padre')
+      await world.page('suelta')
+      const padre = await world.current('padre')
+      await agent(world.context({}, world.plain)).publish({ id: padre.id, version: padre.version })
+      const [hija, suelta] = [await world.current('hija'), await world.current('suelta')]
+
+      const answer = await world.writer.publish({
+        id: hija.id,
+        version: hija.version,
+        ...(how === 'one' ? {} : { group: [{ id: suelta.id, version: suelta.version }] }),
+      })
+
+      const { results } = await routed(env.DB, world.tenant.key)
+        .prepare(
+          "SELECT json_extract(payload, '$.path') AS path FROM outbox WHERE kind = 'entry.published' AND entry_id = ?1",
+        )
+        .bind(hija.id)
+        .all<{ path: string }>()
+      expect([answer.outcome, answer.entry?.slugPath]).toEqual(['published', 'madre/hija'])
+      expect(results.map((row) => row.path)).toEqual(['/ayuda/madre/hija/'])
+    },
+  )
+
+  it.for([
+    ['one', 'unpublished'],
+    ['group', 'unpublished'],
+    ['one', 'moved'],
+  ] as const)(
+    'publishes %s with no link to an entry %s while it is published',
+    async ([how, change]) => {
+      let world: Help | undefined
+      world = await newHelp(
+        `race-${how}-${change}`,
+        before(how === 'one' ? 'publish' : 'publishGroup', async () => {
+          const target = await world?.current('target')
+          if (target === undefined) return
+          const other = agent(world?.context({}, world.plain) ?? never())
+          await (change === 'moved'
+            ? other.moveEntry({ id: target.id, version: target.version, slug: 'elsewhere' })
+            : other.unpublish({ id: target.id }))
+        }),
+      )
+      await world.page('target')
+      const target = await world.current('target')
+      await agent(world.context({}, world.plain)).publish({
+        id: target.id,
+        version: target.version,
+      })
+      const suelta = await world.page('suelta')
+      const linking = await world.page('linking')
+      await world.writer.updateDraft({
+        id: linking.id,
+        version: linking.version,
+        markdown: '---\ntitle: Linking\n---\n\nRead [this](/ayuda/target/).\n',
+      })
+      const { version } = await world.current('linking')
+
+      const answer = await world.writer.publish({
+        id: linking.id,
+        version,
+        ...(how === 'one' ? {} : { group: [{ id: suelta.id, version: suelta.version }] }),
+      })
+
+      expect([answer.outcome, answer.verdict?.errors.map((error) => error.code)]).toEqual([
+        'blocked',
+        [
+          change === 'moved'
+            ? 'internal-links-resolve.missing'
+            : 'internal-links-resolve.unpublished',
+        ],
+      ])
+      expect((await world.current('linking')).status).toBe('draft')
+    },
+  )
+
+  it('approves no review whose entry links to another of it renamed while the review is checked', async () => {
+    let world: Help | undefined
+    let armed = false
+    world = await newHelp('race-approval-target', (store) => ({
+      ...store,
+      findEntryById: async (...args: Parameters<ContentStore['findEntryById']>) => {
+        const target = armed ? await world?.current('target') : undefined
+        if (target !== undefined && args[1] === target.id) {
+          armed = false
+          await agent(world?.context({}, world.plain) ?? never()).moveEntry({
+            id: target.id,
+            version: target.version,
+            slug: 'elsewhere',
+          })
+        }
+        return store.findEntryById(...args)
+      },
+    }))
+    const linking = await world.page('linking')
+    const target = await world.page('target')
+    await world.writer.updateDraft({
+      id: linking.id,
+      version: linking.version,
+      markdown: '---\ntitle: Linking\n---\n\nRead [this](/ayuda/target/).\n',
+    })
+    const { version } = await world.current('linking')
+    const asked = await agent(
+      world.context({
+        principal: {
+          kind: 'token',
+          userId: world.tenant.userId,
+          tokenId: world.tenant.tokenId,
+          site: world.tenant.key,
+          scopes: ['content:read', 'content:write'],
+        },
+      }),
+    ).publish({
+      id: linking.id,
+      version,
+      group: [{ id: target.id, version: target.version }],
+    })
+    armed = true
+
+    const approved = await world.approver.approveReview({ id: asked.review?.id ?? '' })
+
+    expect([approved.outcome, approved.verdict?.errors.map((error) => error.code)]).toEqual([
+      'blocked',
+      ['internal-links-resolve.missing'],
+    ])
+    expect((await world.current('linking')).status).toBe('draft')
+  })
+
+  it('keeps an entry live when another that links to it is published while it is unpublished', async () => {
+    let world: Help | undefined
+    world = await newHelp(
+      'race-referrer',
+      before('unpublish', async () => {
+        const linking = await world?.current('linking')
+        if (linking !== undefined) {
+          await agent(world?.context({}, world.plain) ?? never()).publish({
+            id: linking.id,
+            version: linking.version,
+          })
+        }
+      }),
+    )
+    const target = await world.page('target')
+    await world.publishAll('target')
+    const linking = await world.page('linking')
+    await world.writer.updateDraft({
+      id: linking.id,
+      version: linking.version,
+      markdown: '---\ntitle: Linking\n---\n\nRead [this](/ayuda/target/).\n',
+    })
+
+    const answer = await world.writer.unpublish({ id: target.id })
+
+    expect([answer.outcome, answer.referrers?.map(({ entry }) => entry.slug)]).toEqual([
+      'blocked',
+      ['linking'],
+    ])
+    expect((await world.current('target')).status).toBe('published')
+  })
+
+  it('writes nothing and says so when the site never stops changing while a review is approved', async () => {
+    let world: Help | undefined
+    world = await newHelp(
+      'race-approval-always',
+      before(
+        'approveReview',
+        async () => {
+          const b = await world?.current('b')
+          const a = await world?.current('a')
+          if (a === undefined || b === undefined) return
+          await agent(world?.context({}, world.plain) ?? never()).moveEntry({
+            id: b.id,
+            version: b.version,
+            index: (b.position ?? 0) < (a.position ?? 0) ? 1 : 0,
+          })
+        },
+        3,
+      ),
+    )
+    const a = await world.page('a')
+    await world.page('b')
+    const asked = await world.writer.requestReview({ id: a.id, version: a.version })
+
+    await expect(world.approver.approveReview({ id: asked.review?.id ?? '' })).rejects.toThrow(
+      'Other entries of the site changed while the approval of',
+    )
+    expect((await world.current('a')).status).toBe('draft')
+  })
+
+  it('answers the place an entry has when its siblings are reordered while its review is approved', async () => {
+    let world: Help | undefined
+    world = await newHelp(
+      'race-approval',
+      before('approveReview', async () => {
+        const b = await world?.current('b')
+        if (b !== undefined) {
+          await agent(world?.context({}, world.plain) ?? never()).moveEntry({
+            id: b.id,
+            version: b.version,
+            index: 0,
+          })
+        }
+      }),
+    )
+    const a = await world.page('a')
+    await world.page('b')
+    const asked = await agent(
+      world.context({
+        principal: {
+          kind: 'token',
+          userId: world.tenant.userId,
+          tokenId: world.tenant.tokenId,
+          site: world.tenant.key,
+          scopes: ['content:read', 'content:write'],
+        },
+      }),
+    ).publish({ id: a.id, version: a.version })
+
+    const approved = await world.approver.approveReview({ id: asked.review?.id ?? '' })
+
+    expect([approved.outcome, approved.entry?.position]).toEqual(['published', 1])
   })
 
   it('reads the depth of the definition of the site as it is now, not as the Worker compiled it', async () => {
@@ -304,18 +548,38 @@ describe('reviews, schedules and the trash of a nested collection', () => {
     await world.writer.scheduleUnpublish({ id: padre.id, unpublishAt: '2026-10-13T10:30:00.000Z' })
     world.time.set('2026-10-13T11:00:00.000Z')
     const lines: object[] = []
-    const run = await runDueUnpublishes({
-      site: world.tenant.site,
-      store: world.plain,
-      handlers,
-      clock: world.time.clock,
-      log: (line) => lines.push(line),
-      scopesOf: () => Promise.resolve(['content:read', 'content:write', 'content:publish']),
-    })
+    const due = (held: readonly boolean[]) => {
+      const left = [...held]
+      return runDueUnpublishes({
+        key: world.tenant.site.key,
+        site: async () => ((left.shift() ?? true) ? world.tenant.site : null),
+        store: world.plain,
+        handlers,
+        clock: world.time.clock,
+        log: (line) => lines.push(line),
+        scopesOf: () => Promise.resolve(['content:read', 'content:write', 'content:publish']),
+      })
+    }
+    const atVersion = async (version: number) =>
+      routed(env.DB, world.tenant.key)
+        .prepare('UPDATE sites SET version = ?1 WHERE id = ?2')
+        .bind(version, world.tenant.key)
+        .run()
+    const waited = [await due([false])]
+    compiledAtVersion(world.tenant.site, 1)
+    await atVersion(2)
+    waited.push(await due([]))
+    await atVersion(1)
+    lines.length = 0
+    const run = await due([])
 
     expect([now.outcome, now.children?.map((child) => child.slug)]).toEqual([
       'has_children',
       ['hija'],
+    ])
+    expect(waited).toEqual([
+      { published: 0, cancelled: 0 },
+      { published: 0, cancelled: 0 },
     ])
     expect(run).toEqual({ published: 0, cancelled: 1 })
     expect(lines).toEqual([expect.objectContaining({ outcome: 'has_children' })])

@@ -118,7 +118,11 @@ describe('the events of a review', () => {
     world.time.set(T2)
     const sent: { url: string; body: string }[] = []
 
+    const { results: unsent } = await world.db
+      .prepare('SELECT id FROM outbox')
+      .all<{ id: string }>()
     await sweepOutbox({
+      ids: unsent.map(({ id }) => id),
       queue: undefined,
       deps: {
         db: connect(world.db),

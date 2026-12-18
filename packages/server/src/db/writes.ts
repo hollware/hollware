@@ -38,6 +38,7 @@ import {
   revisions,
   schedules,
   sites,
+  unpublishes,
 } from './site-schema.ts'
 import { tooLarge } from './size.ts'
 import { valuesOf } from './statements.ts'
@@ -53,7 +54,7 @@ import {
   publicationRow,
   revisionRow,
 } from './statements.ts'
-import { oneOf } from './lists.ts'
+import { listsOf, oneOf } from './lists.ts'
 
 type Taken = Extract<WriteRefusal, { outcome: 'taken' }>
 
@@ -453,6 +454,8 @@ export async function publish(
     db.batch([
       ...writes,
       groupsHeld(db, site, [write.entryId]),
+      ...placeGuards(db, site, [write]),
+      ...targetGuards(db, site, [write]),
       ...treeGuards(db, site, [write.tree]),
       ...basisGuards(db, site, [write.basis]),
     ]),
@@ -541,10 +544,16 @@ export function basisGuards(
   site: string,
   bases: readonly (DefinitionBasis | undefined)[],
 ): BatchItem<'sqlite'>[] {
-  const versions = [
-    ...new Set(bases.flatMap((basis) => (basis === undefined ? [] : [basis.version]))),
-  ]
-  return versions.map((version) => guardOf(db, site, sql`${sites.version} <> ${version}`))
+  const given = new Map(
+    bases.flatMap((basis) => (basis === undefined ? [] : [[JSON.stringify(basis), basis]])),
+  )
+  return [...given.values()].map((basis) => guardOf(db, site, movedFrom(basis)))
+}
+
+function movedFrom({ version, seq }: DefinitionBasis): SQL {
+  return seq === undefined
+    ? sql`(${sites.version} <> ${version} or ${sites.deletedAt} is not null)`
+    : sql`(${sites.version} <> ${version} or ${sites.deletedAt} is not null or ${sites.activationSeq} <> ${seq})`
 }
 
 async function definitionMoved(
@@ -554,8 +563,11 @@ async function definitionMoved(
 ): Promise<boolean> {
   const versions = bases.flatMap((basis) => (basis === undefined ? [] : [basis.version]))
   if (versions.length === 0) return false
-  const [row] = await db.select({ version: sites.version }).from(sites).where(eq(sites.id, site))
-  return versions.some((version) => row?.version !== version)
+  const [row] = await db
+    .select({ version: sites.version, deletedAt: sites.deletedAt })
+    .from(sites)
+    .where(eq(sites.id, site))
+  return row?.deletedAt !== null || versions.some((version) => row.version !== version)
 }
 
 export function treeGuards(
@@ -569,6 +581,48 @@ export function treeGuards(
       seen.set(`${tree.collection}\u0000${tree.locale}`, tree)
   }
   return [...seen.values()].map((tree) => guardOf(db, site, treeBroken(site, tree)))
+}
+
+function placeGuards(db: Db, site: string, writes: readonly PublishWrite[]): BatchItem<'sqlite'>[] {
+  return writes.flatMap(({ entryId, place }) =>
+    place === undefined
+      ? []
+      : [
+          guardOf(
+            db,
+            site,
+            sql`exists (select 1 from ${entries} where ${and(
+              eq(entries.siteId, site),
+              eq(entries.id, entryId),
+              sql`(${entries.slugPath} <> ${place.slugPath} or ${entries.position} is not ${place.position})`,
+            )})`,
+          ),
+        ],
+  )
+}
+
+function targetGuards(
+  db: Db,
+  site: string,
+  writes: readonly PublishWrite[],
+): BatchItem<'sqlite'>[] {
+  const targets = writes.flatMap((write) =>
+    (write.targets ?? []).map(({ id, slugPath }) => JSON.stringify([id, slugPath])),
+  )
+  if (targets.length === 0) return []
+  return listsOf(targets).map((list) =>
+    guardOf(
+      db,
+      site,
+      sql`exists (select 1 from json_each(${list}) as "target" where not exists (select 1 from ${entries} where ${and(
+        eq(entries.siteId, site),
+        sql`${entries.id} = json_extract("target"."value", '$[0]')`,
+        eq(entries.status, 'published'),
+        isNull(entries.deletedAt),
+        sql`${entries.slugPath} = json_extract("target"."value", '$[1]')`,
+      )}))`,
+    ),
+  )
 }
 
 function publicationsMissing(site: string, ids: readonly string[]) {
@@ -622,6 +676,8 @@ export async function publishGroup(
         site,
         group.map((write) => write.entryId),
       ),
+      ...placeGuards(db, site, group),
+      ...targetGuards(db, site, group),
       ...treeGuards(
         db,
         site,
@@ -665,6 +721,7 @@ export async function approveReview(
     readonly publishes: readonly PublishWrite[]
     readonly unpublishes: readonly UnpublishWrite[]
     readonly excluded: readonly string[]
+    readonly basis?: DefinitionBasis
   },
 ): Promise<
   | { readonly outcome: 'approved' | 'not_pending'; readonly review: StoredReview }
@@ -673,6 +730,7 @@ export async function approveReview(
   | (WriteRefusal & { readonly entryId: string })
 > {
   const now = clock.now().toISOString()
+  const bases = [write.basis, ...write.publishes.map((one) => one.basis)]
   const pending = and(
     eq(reviews.id, write.reviewId),
     eq(reviews.siteId, site),
@@ -680,6 +738,7 @@ export async function approveReview(
   )
   const statements: BatchItem<'sqlite'>[] = [
     guardOf(db, site, sql`not exists (select 1 from ${reviews} where ${pending})`),
+    ...basisGuards(db, site, bases),
   ]
   const appended: string[] = []
   for (const publish of write.publishes) {
@@ -720,15 +779,12 @@ export async function approveReview(
       site,
       write.publishes.map((one) => one.entryId),
     ),
+    ...placeGuards(db, site, write.publishes),
+    ...targetGuards(db, site, write.publishes),
     ...treeGuards(db, site, [
       ...write.publishes.map((one) => one.tree),
       ...write.unpublishes.map((one) => one.tree),
     ]),
-    ...basisGuards(
-      db,
-      site,
-      write.publishes.map((one) => one.basis),
-    ),
   ]
   try {
     if (first !== undefined) await db.batch([first, ...rest])
@@ -737,15 +793,7 @@ export async function approveReview(
     const review = await findReview(db, site, write.reviewId)
     if (review === null) return { outcome: 'not_found' }
     if (review.status !== 'pending') return { outcome: 'not_pending', review }
-    if (
-      await definitionMoved(
-        db,
-        site,
-        write.publishes.map((one) => one.basis),
-      )
-    ) {
-      return { outcome: 'definition_changed' }
-    }
+    if (await definitionMoved(db, site, bases)) return { outcome: 'definition_changed' }
     const moved = await movedOf(db, site, [...write.publishes, ...write.unpublishes])
     if (moved !== null) return moved
     return { outcome: 'tree_changed' }
@@ -765,9 +813,13 @@ export async function unpublish(
     readonly actor: Actor
     readonly event?: OutboxEvent | null
     readonly tree?: TreeScope | null
+    readonly due?: string
+    readonly basis?: DefinitionBasis
   },
 ): Promise<
-  { readonly outcome: 'unpublished' | 'has_children'; readonly view: EntryView } | WriteRefusal
+  | { readonly outcome: 'unpublished' | 'has_children'; readonly view: EntryView }
+  | { readonly outcome: 'superseded' | 'definition_changed' | 'production_changed' }
+  | WriteRefusal
 > {
   const now = clock.now().toISOString()
   const row = publicationRow({
@@ -779,13 +831,20 @@ export async function unpublish(
   })
   const refusal = tooLarge(row)
   if (refusal !== null) return refusal
+  const { due } = write
+  const isDue =
+    due === undefined
+      ? sql`1`
+      : sql`exists (select 1 from ${unpublishes} where ${and(eq(unpublishes.siteId, site), eq(unpublishes.id, due))})`
   const done = await guarded(
     db.batch([
+      guardOf(db, site, sql`not ${isDue}`),
       guardOf(
         db,
         site,
         sql`exists (select 1 from ${entries} where ${and(eq(entries.id, write.entryId), eq(entries.siteId, site), ne(entries.version, write.expectedVersion))})`,
       ),
+      ...basisGuards(db, site, [write.basis]),
       hasChildren(db, site, write.entryId, true),
       insertUnpublishIfPublished(db, row),
       insertEventWhere(db, site, write.entryId, write.event ?? null, 'entry.unpublished', now, [
@@ -813,6 +872,16 @@ export async function unpublish(
       ...treeGuards(db, site, [write.tree]),
     ]),
   )
+  if ('guardFailed' in done) {
+    const [held] = await db
+      .select({ due: isDue, seq: sites.activationSeq })
+      .from(sites)
+      .where(eq(sites.id, site))
+    if (held?.due !== 1) return { outcome: 'superseded' }
+    if (await definitionMoved(db, site, [write.basis])) return { outcome: 'definition_changed' }
+    const seq = write.basis?.seq
+    if (seq !== undefined && held.seq !== seq) return { outcome: 'production_changed' }
+  }
   const view = await findEntryById(db, site, write.entryId, 'head')
   if (view === null) return { outcome: 'not_found' }
   if (!('guardFailed' in done)) return { outcome: 'unpublished', view }

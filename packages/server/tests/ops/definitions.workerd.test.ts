@@ -99,7 +99,8 @@ describe('the site a ChangeSet would leave', () => {
       world.context(world.person),
     )
     const ran = await runDueActivations({
-      site: world.context().site,
+      key: world.context().site.key,
+      site: async () => world.context().site,
       store: world.store,
       clock: { now: () => new Date('2026-12-15T13:00:01.000Z') },
       mayActivate: async (userId) => userId === world.seeded.userId,
@@ -138,7 +139,8 @@ describe('the site a ChangeSet would leave', () => {
     const logged: object[] = []
 
     const ran = await runDueActivations({
-      site: world.context().site,
+      key: world.context().site.key,
+      site: async () => world.context().site,
       store: world.store,
       clock: { now: () => new Date('2026-12-15T13:00:01.000Z') },
       mayActivate: async (userId) => userId === world.seeded.userId,
@@ -358,8 +360,7 @@ describe('a write of the definition outside a ChangeSet', () => {
         event: siteEventFor({
           site: world.key,
           at: NOW.toISOString(),
-          collections: [],
-          locales: [],
+          definitions: [],
         }),
         ...(fresh ? { fresh } : {}),
       })

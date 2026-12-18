@@ -1,7 +1,7 @@
 import { compileSites } from '@hollware/core'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { eventFor } from '../../src/ops/event.ts'
+import { eventFor, siteEventFor } from '../../src/ops/event.ts'
 
 const docs = {
   schema: { type: 'object', properties: { title: { type: 'string' } } },
@@ -59,5 +59,45 @@ describe('the event of an entry of a version of the content', () => {
       url: 'https://example.com/docs/2.x/guide/',
       cacheTags: ['entry:ent_1', 'list:docs:en:2.x', 'list:docs:*:2.x', 'group:docs:guides:2.x'],
     })
+  })
+})
+
+describe('the event of a change of the site', () => {
+  it('names the lists of every version and locale, before and after, as readers know them', () => {
+    const versions = (...keys: string[]) => ({
+      docs: {
+        versions: Object.fromEntries(
+          keys.map((key, at) => [at === 0 ? 'docs' : `docs@${at + 1}`, { key }]),
+        ),
+      },
+    })
+    const event = siteEventFor({
+      site: 'docs',
+      at: '2026-12-13T10:00:00.000Z',
+      definitions: [
+        { locales: ['en'], collections: { docs: {}, notes: {} }, contentVersions: versions('1.x') },
+        {
+          locales: ['fr'],
+          collections: { docs: {}, 'docs@2': {} },
+          contentVersions: versions('1.x', '2.x'),
+        },
+      ],
+    })
+
+    expect(JSON.parse(event.payload).cacheTags).toEqual([
+      'site',
+      'list:docs:en',
+      'list:docs:fr',
+      'list:docs:*',
+      'list:notes:en',
+      'list:notes:fr',
+      'list:notes:*',
+      'list:docs:en:1.x',
+      'list:docs:fr:1.x',
+      'list:docs:*:1.x',
+      'list:docs:en:2.x',
+      'list:docs:fr:2.x',
+      'list:docs:*:2.x',
+    ])
   })
 })

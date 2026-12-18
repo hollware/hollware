@@ -1,4 +1,6 @@
 import {
+  EVERY_LOCALE,
+  listTag,
   newId,
   tagsOfChange,
   tagsOfSiteChange,
@@ -8,6 +10,7 @@ import {
   type ResolvedSite,
   type SiteEvent,
 } from '@hollware/core'
+import * as z from 'zod'
 import type { OutboxEvent, StoredEntry } from '../ports.ts'
 
 export type EntryEventKind = EntryEvent['kind']
@@ -68,19 +71,54 @@ export function eventFor(input: {
   return { id, payload: JSON.stringify(payload) }
 }
 
+const named = z.looseObject({
+  collections: z.record(z.string(), z.unknown()).default({}),
+  locales: z.array(z.string()).default([]),
+  contentVersions: z
+    .record(
+      z.string(),
+      z.looseObject({ versions: z.record(z.string(), z.looseObject({ key: z.string() })) }),
+    )
+    .default({}),
+})
+
+function namedIn(definitions: readonly unknown[]) {
+  const read = definitions.map((definition) => named.parse(definition))
+  const versions = new Map(
+    read.flatMap(({ contentVersions }) =>
+      Object.entries(contentVersions).flatMap(([family, { versions: all }]) =>
+        Object.values(all).map(({ key }) => [`${family}@${key}`, { family, key }] as const),
+      ),
+    ),
+  )
+  const unique = (all: readonly string[]) => [...new Set(all)]
+  return {
+    collections: unique(
+      read.flatMap((one) => Object.keys(one.collections).map((name) => name.split('@')[0] ?? name)),
+    ),
+    locales: unique(read.flatMap((one) => one.locales)),
+    versions: [...versions.values()],
+  }
+}
+
 export function siteEventFor(input: {
   readonly site: string
   readonly at: string
-  readonly collections: readonly string[]
-  readonly locales: readonly string[]
+  readonly definitions: readonly unknown[]
 }): OutboxEvent {
   const id = newId('evt')
+  const { collections, locales, versions } = namedIn(input.definitions)
   const payload: SiteEventPayload = {
     id,
     kind: 'site.changed',
     site: input.site,
     at: input.at,
-    cacheTags: tagsOfSiteChange(input.collections, input.locales),
+    cacheTags: [
+      ...tagsOfSiteChange(collections, locales),
+      ...versions.flatMap(({ family, key }) =>
+        [...locales, EVERY_LOCALE].map((locale) => listTag(family, locale, key)),
+      ),
+    ],
   }
   return { id, payload: JSON.stringify(payload) }
 }

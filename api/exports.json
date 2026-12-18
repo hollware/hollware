@@ -804,6 +804,7 @@
       "DefinitionChange": "type",
       "DefinitionWrite": "type",
       "DueActivation": "type",
+      "DueWorkId": "type",
       "EditionComparison": "type",
       "EditionComparisonQuery": "type",
       "EditionDeletion": "type",

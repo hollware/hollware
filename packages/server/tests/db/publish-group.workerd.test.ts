@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import type { D1Like } from '../../src/db/d1.ts'
 import type { PublishWrite } from '../../src/ports.ts'
 import { seedSite, type SeededEntry, type SeededSite } from '../support/sites.ts'
 import { fixedClock, VERDICT } from './support.ts'
@@ -85,5 +86,52 @@ describe('publishGroup', () => {
 
     expect(answer).toEqual({ outcome: 'not_found', entryId: missing.id })
     expect(await state(site.site)).toEqual({ entries: BEFORE, publications: 2 })
+  })
+
+  it('publishes none while one counts on another path of an entry than the site serves', async () => {
+    const { site, english, draft, store } = await seeded()
+    const counting = (last: string, first: string) =>
+      store.publishGroup(site.site, [
+        { ...write(site, draft), targets: [{ id: english.id, slugPath: first }] },
+        { ...write(site, english), targets: [{ id: english.id, slugPath: last }] },
+      ])
+
+    expect((await counting(english.slug, 'before')).outcome).toBe('tree_changed')
+    expect(await state(site.site)).toEqual({ entries: BEFORE, publications: 2 })
+    expect((await counting(english.slug, english.slug)).outcome).toBe('published')
+  })
+
+  it('asks for what it counts on in values the database takes, and for all of it', async () => {
+    const { site, english, draft } = await seeded()
+    const sizes: number[] = []
+    const measured: D1Like = {
+      batch: (statements) => content.batch(statements),
+      prepare: (query) => {
+        const statement = content.prepare(query)
+        return new Proxy(statement, {
+          get: (one, name) => {
+            const value: unknown = Reflect.get(one, name)
+            if (name !== 'bind') return typeof value === 'function' ? value.bind(one) : value
+            return (...values: unknown[]) => {
+              sizes.push(...values.map((each) => String(each).length))
+              return one.bind(...values)
+            }
+          },
+        })
+      },
+    }
+    const targets = Array.from({ length: 12_000 }, (_, at) => ({
+      id: english.id,
+      slugPath: `${'a'.repeat(190)}-${at}`,
+    }))
+
+    const answer = await sqlStore(measured, { clock: fixedClock(NOW).clock }).publishGroup(
+      site.site,
+      [{ ...write(site, draft), targets }],
+    )
+
+    expect(answer.outcome).toBe('tree_changed')
+    expect(sizes.filter((size) => size > 2_000_000)).toEqual([])
+    expect(sizes.filter((size) => size > 100_000).length).toBeGreaterThan(1)
   })
 })

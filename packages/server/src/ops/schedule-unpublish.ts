@@ -1,17 +1,8 @@
 import { actorOf } from './actor.ts'
 import { entrySummary } from './answers.ts'
 import { menusLinking } from './menu-read.ts'
-import type { OperationContext, OperationHandler } from './types.ts'
+import type { OperationHandler } from './types.ts'
 import { blockingReferrers, unpublish } from './unpublish.ts'
-
-export async function unpublishAccepting(context: OperationContext, id: string) {
-  const first = await unpublish({ id, acknowledgeWarnings: [] }, context)
-  if (first.outcome !== 'needs_acknowledgement') return first
-  const acknowledgeWarnings = (first.referrers ?? []).flatMap(({ verdict }) =>
-    verdict.warnings.map(({ contract, path }) => ({ contract, path })),
-  )
-  return unpublish({ id, acknowledgeWarnings }, context)
-}
 
 export const scheduleUnpublish: OperationHandler<'schedule_unpublish'> = async (input, context) => {
   const site = context.site.key
@@ -25,7 +16,10 @@ export const scheduleUnpublish: OperationHandler<'schedule_unpublish'> = async (
     return { outcome: 'not_published', entry: entrySummary(found) }
   const at = new Date(input.unpublishAt)
   if (at.getTime() <= context.clock.now().getTime()) {
-    const now = await unpublishAccepting(context, input.id)
+    const now = await unpublish(
+      { id: input.id, acknowledgeWarnings: [] },
+      { ...context, warningsAccepted: true },
+    )
     switch (now.outcome) {
       case 'unpublished':
         return { outcome: 'unpublished', ...(now.entry === undefined ? {} : { entry: now.entry }) }

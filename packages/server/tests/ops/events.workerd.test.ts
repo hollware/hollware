@@ -230,14 +230,53 @@ describe('deliveries', () => {
     const served = (fetch: DeliveryDeps['fetch']) => (site: string) =>
       site === world.tenant.key ? deps(world, fetch) : undefined
 
+    const failures: string[] = []
+    const failed = (_: EventMessage, error: unknown) => void failures.push(String(error))
+
     await consumeEvents(
       [message({ site: world.tenant.key, id })],
       served(network({ [INDEXNOW_ENDPOINT]: 500 }).fetch),
+      failed,
     )
-    await consumeEvents([message({ site: world.tenant.key, id })], served(network().fetch))
-    await consumeEvents([message({ site: 'another-site', id })], served(network().fetch))
+    await consumeEvents([message({ site: world.tenant.key, id })], served(network().fetch), failed)
 
-    expect(verdicts).toEqual([`retry ${id}`, `ack ${id}`, `ack ${id}`])
+    expect(verdicts).toEqual([`retry ${id}`, `ack ${id}`])
+    expect(failures).toEqual([])
+  })
+
+  it('one that throws is retried, and leaves the others of its batch delivered', async () => {
+    const world = await newWorld(env.DB, 'consume-alone')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const id = event?.id ?? ''
+    const verdicts: string[] = []
+    const failures: string[] = []
+    const message = (site: string) => ({
+      body: { site, id },
+      ack: () => verdicts.push(`ack ${site}`),
+      retry: () => verdicts.push(`retry ${site}`),
+    })
+    const { sent, fetch } = network()
+    const healthy = deps(world, fetch)
+    const sites: Record<string, DeliveryDeps> = {
+      broken: {
+        ...healthy,
+        get db(): never {
+          throw new Error('the store of the site is away')
+        },
+      },
+      [world.tenant.key]: healthy,
+    }
+
+    await consumeEvents(
+      [message('broken'), message(world.tenant.key)],
+      (site) => sites[site],
+      ({ site }, error) => void failures.push(`${site} ${String(error)}`),
+    )
+
+    expect(verdicts).toEqual(['retry broken', `ack ${world.tenant.key}`])
+    expect(sent.map(({ url }) => url)).toContain(INDEXNOW_ENDPOINT)
+    expect(failures).toEqual(['broken Error: the store of the site is away'])
   })
 })
 
@@ -299,12 +338,17 @@ describe('the sweep of the cron trigger', () => {
     await sweepOutbox({
       queue: { sendBatch: async (messages) => void sentBatches.push([...messages]) },
       deps: deps(queued, network().fetch),
+      ids: (await outboxOf(queued)).map((row) => row.id),
     })
 
     const direct = await newWorld(env.DB, 'sweep-direct')
     await published(direct)
     const net = network()
-    await sweepOutbox({ queue: undefined, deps: deps(direct, net.fetch) })
+    await sweepOutbox({
+      queue: undefined,
+      deps: deps(direct, net.fetch),
+      ids: (await outboxOf(direct)).map((row) => row.id),
+    })
 
     const [queuedEvent] = await outboxOf(queued)
     expect(sentBatches).toEqual([[{ body: { site: queued.tenant.key, id: queuedEvent?.id } }]])

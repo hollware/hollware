@@ -9,6 +9,8 @@ const NOW = new Date('2026-12-10T12:00:00.000Z')
 const MODEL = '@cf/test/embedder'
 
 const IDLE: DueWork = {
+  version: 0,
+  definition: false,
   schedules: false,
   unpublishes: false,
   uploads: false,
@@ -171,6 +173,9 @@ const copy = (seeded: SeededSite, updated: string, state: string) =>
     state,
     updated,
   )
+
+const defined = (seeded: SeededSite, version: number, updated: string) =>
+  run('UPDATE sites SET version = ?2, updated_at = ?3 WHERE id = ?1', seeded.site, version, updated)
 
 const embedding = (seeded: SeededSite, set: string, ...params: unknown[]) =>
   run(
@@ -407,6 +412,42 @@ const CASES: readonly {
     change: (seeded) => embedding(seeded, "updated_at = '2026-12-09T12:00:00.001Z'"),
     due: {},
   },
+  {
+    name: 'a definition newer than the one of D1 for a minute',
+    change: (seeded) => defined(seeded, 2, '2026-12-10T11:59:00.000Z'),
+    due: { definition: true, version: 2 },
+  },
+  {
+    name: 'a definition newer than the one of D1 for a millisecond under a minute',
+    change: (seeded) => defined(seeded, 2, '2026-12-10T11:59:00.001Z'),
+    due: { version: 2 },
+  },
+  {
+    name: 'a definition D1 has',
+    change: (seeded) => defined(seeded, 1, '2026-12-10T11:00:00.000Z'),
+    due: { version: 1 },
+  },
+  {
+    name: 'a definition newer than the one of D1 while a copy carries it',
+    change: async (seeded) => {
+      await defined(seeded, 2, '2026-12-10T11:00:00.000Z')
+      await copy(seeded, '2026-12-10T11:59:59.000Z', 'running')
+    },
+    due: { version: 2 },
+  },
+  {
+    name: 'a definition newer than the one of D1 that a copy made owes it',
+    change: async (seeded) => {
+      await defined(seeded, 2, '2026-12-10T11:00:00.000Z')
+      await copy(seeded, '2026-12-10T11:59:59.000Z', 'done')
+      await run(
+        'UPDATE jobs SET mirror_next_at = ?2 WHERE site_id = ?1',
+        seeded.site,
+        '2026-12-10T13:00:00.000Z',
+      )
+    },
+    due: { version: 2 },
+  },
 ]
 
 describe('the work a site has due when the cron ticks', () => {
@@ -415,7 +456,13 @@ describe('the work a site has due when the cron ticks', () => {
     await change(seeded)
 
     expect(
-      await dueWork(db, { site: seeded.site, now: NOW, model: MODEL, indexed: INDEXED }),
+      await dueWork(db, {
+        site: seeded.site,
+        now: NOW,
+        version: 1,
+        model: MODEL,
+        indexed: INDEXED,
+      }),
     ).toEqual({
       ...IDLE,
       ...due,
@@ -427,7 +474,7 @@ describe('the work a site has due when the cron ticks', () => {
     await run('DELETE FROM entry_embeddings WHERE site_id = ?1', seeded.site)
 
     expect(
-      await dueWork(db, { site: seeded.site, now: NOW, model: null, indexed: INDEXED }),
+      await dueWork(db, { site: seeded.site, now: NOW, version: 1, model: null, indexed: INDEXED }),
     ).toEqual(IDLE)
   })
 
@@ -451,7 +498,7 @@ describe('the work a site has due when the cron ticks', () => {
     const other = await idleSite()
 
     expect(
-      await dueWork(db, { site: other.site, now: NOW, model: MODEL, indexed: INDEXED }),
+      await dueWork(db, { site: other.site, now: NOW, version: 1, model: MODEL, indexed: INDEXED }),
     ).toEqual(IDLE)
   })
 })

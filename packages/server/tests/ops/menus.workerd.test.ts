@@ -5,7 +5,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { handlers } from '../../src/ops/index.ts'
 import { routed } from '../support/store.ts'
 import { DEFINITION, LIVE, setUp } from './definition-world.ts'
-import { warmUpComark } from './support.ts'
+import { agent, warmUpComark } from './support.ts'
+import type { ContentStore } from '../../src/ports.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -14,6 +15,94 @@ const ID = /^mni_[0-9A-HJKMNP-TV-Z]{26}$/
 
 const UPDATE_SITE = OPERATIONS.find((operation) => operation.name === 'update_site')
 const GET_STRUCTURE = OPERATIONS.find((operation) => operation.name === 'get_structure')
+
+const moving = (
+  world: Awaited<ReturnType<typeof setUp>>,
+  method: 'unpublish' | 'approveReview',
+  definition: unknown,
+) => {
+  const context = world.context()
+  let moved = false
+  const store: ContentStore = {
+    ...context.store,
+    [method]: async (...args: never[]) => {
+      if (!moved) await world.define(definition, 2)
+      moved = true
+      return Reflect.apply(context.store[method], context.store, args)
+    },
+  }
+  return agent({ ...context, store })
+}
+
+describe('a definition that changes while a write goes by it', () => {
+  it('keeps live an entry a menu links to since its unpublication was checked', async () => {
+    const world = await setUp()
+    const intro = await world.published('intro')
+    const items = [{ id: LIVE.items[0]?.id, depth: 0, link: { entry: intro, collection: 'docs' } }]
+    const linked = { ...DEFINITION, menus: { main: { ...LIVE, items } } }
+
+    const answer = await moving(world, 'unpublish', linked).unpublish({ id: intro })
+    const read = await world.writer().getEntry({ collection: 'docs', locale: 'en', slug: 'intro' })
+
+    expect([answer.outcome, answer.menus?.map((menu) => menu.name)]).toEqual(['blocked', ['main']])
+    expect(read.entry?.status).toBe('published')
+  })
+
+  it('keeps it live too when a review only unpublishes it, as what it publishes was left out', async () => {
+    const world = await setUp()
+    const intro = await world.published('intro')
+    const other = await world.draft('other')
+    const items = [{ id: LIVE.items[0]?.id, depth: 0, link: { entry: intro, collection: 'docs' } }]
+    const asked = await world.writer().requestReview({
+      id: other.id,
+      version: other.version,
+      unpublish: [{ id: intro, version: 2 }],
+    })
+
+    const answer = await moving(world, 'approveReview', {
+      ...DEFINITION,
+      menus: { main: { ...LIVE, items } },
+    }).approveReview({ id: asked.review?.id ?? '', exclude: [other.id] })
+    const read = await world.writer().getEntry({ collection: 'docs', locale: 'en', slug: 'intro' })
+
+    expect([answer.outcome, read.entry?.status]).toEqual(['blocked', 'published'])
+  })
+
+  it('waits for an agent the site requires since the approval was checked', async () => {
+    const world = await setUp()
+    const entry = await world.draft('intro')
+    const asked = await agent({
+      ...world.context(),
+      principal: {
+        kind: 'token',
+        userId: world.seeded.userId,
+        tokenId: world.seeded.tokenId,
+        site: world.key,
+        scopes: ['content:read', 'content:write'],
+      },
+    }).publish({ id: entry.id, version: entry.version })
+    const agents = [
+      {
+        name: 'reviewer',
+        member: world.seeded.userId,
+        events: ['review.requested'],
+        delivery: { kind: 'binding', binding: 'AGENTS' },
+        required: true,
+      },
+    ]
+
+    const answer = await moving(world, 'approveReview', {
+      ...DEFINITION,
+      agents,
+      review: { requireAgents: true },
+    }).approveReview({ id: asked.review?.id ?? '' })
+
+    expect([answer.outcome, answer.agents?.map(({ name }) => name)]).toEqual([
+      'agents_pending',
+      ['reviewer'],
+    ])
+  })
+})
 
 describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
   it('records a new menu at revision 1 with an mni_ id for each item, which only its ChangeSet reads', async () => {

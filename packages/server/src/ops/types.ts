@@ -65,6 +65,8 @@ export interface OperationContext {
    * Worker serves: a publication judged against it is refused once the site's store holds another.
    */
   readonly definitionVersion?: number
+  /** The cron trigger runs it: it is judged by the definition of `site`, or left for a later run. */
+  readonly scheduled?: true
   /** The run, parent operation and person a client declared for this call; absent when it declared none. */
   readonly run?: RunDeclaration
   /** Who the members of the sites are, so a change made for a person checks that they are one. */
@@ -75,6 +77,10 @@ export interface OperationContext {
   readonly writes?: WriteLimiter | null
   /** The receipt this change runs under, where it takes one. */
   readonly receipt?: OperationStamp
+  /** The scheduled unpublication the cron trigger runs: once it was replaced, nothing is written. */
+  readonly due?: string
+  /** What was asked for a later time takes the entry down with its warnings accepted. */
+  readonly warningsAccepted?: true
   /** The ChangeSet as its grant was checked against it: a read of it that moved since is refused. */
   readonly pinned?: Pinned
 }

@@ -137,10 +137,12 @@ async function dropOld(
   site: string,
   retentionDays: number,
   now: Date,
+  stillHeld: () => Promise<boolean>,
 ): Promise<void> {
   const cutoff = new Date(now.getTime() - retentionDays * 86_400_000).toISOString().slice(0, 10)
   const old = (await listBackups(bucket, site)).filter((backup) => backup.date < cutoff)
-  if (old.length > 0) await bucket.delete(old.map((backup) => backupKey(site, backup.date)))
+  if (old.length > 0 && (await stillHeld()))
+    await bucket.delete(old.map((backup) => backupKey(site, backup.date)))
 }
 
 export async function backUpSite(
@@ -148,14 +150,15 @@ export async function backUpSite(
   bucket: BackupBucket,
   site: Pick<ResolvedSite, 'key' | 'backups' | 'collections'>,
   now: Date,
+  stillHeld: () => Promise<boolean>,
 ): Promise<'made' | 'not_yet' | 'done' | 'off'> {
   if (!site.backups.enabled) {
     if (now.getUTCHours() === BACKUP_HOUR_UTC && now.getUTCMinutes() < 5) {
-      await dropOld(bucket, site.key, site.backups.retentionDays, now)
+      await dropOld(bucket, site.key, site.backups.retentionDays, now, stillHeld)
     }
     return 'off'
   }
-  return backUp(db, bucket, site, now)
+  return backUp(db, bucket, site, now, stillHeld)
 }
 
 async function redirectsOf(
@@ -241,6 +244,7 @@ async function backUp(
   bucket: BackupBucket,
   resolved: Pick<ResolvedSite, 'key' | 'backups' | 'collections'>,
   now: Date,
+  stillHeld: () => Promise<boolean>,
 ): Promise<'made' | 'not_yet' | 'done'> {
   if (now.getUTCHours() < BACKUP_HOUR_UTC) return 'not_yet'
   const site = resolved.key
@@ -278,6 +282,6 @@ async function backUp(
   await bucket.put(key, JSON.stringify(backup), {
     httpMetadata: { contentType: 'application/json' },
   })
-  await dropOld(bucket, site, resolved.backups.retentionDays, now)
+  await dropOld(bucket, site, resolved.backups.retentionDays, now, stillHeld)
   return 'made'
 }

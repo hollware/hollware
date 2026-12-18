@@ -1,0 +1,1 @@
+ALTER TABLE `sites` ADD `retention_fenced_at` text;

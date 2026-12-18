@@ -1,3 +1,4 @@
+import { HollwareError } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -5,8 +6,11 @@ import { handlers } from '../../src/ops/index.ts'
 import { runDueSchedules, runDueUnpublishes } from '../../src/schedule/run.ts'
 import { scopesNow } from '../../src/schedule/standing.ts'
 import { createAuditLog, type AuditActor } from '../../src/audit/log.ts'
+import { compiledAtVersion } from '../../src/structure/compiling.ts'
+import { routed } from '../support/store.ts'
 import { agent as agentFor, blogFrontmatter, warmUpComark } from './support.ts'
 import { createPost, entryColumns, newWorld, publicationsOf, type World } from './world.ts'
+import type { Handlers } from '../../src/ops/types.ts'
 import type { ContentStore } from '../../src/ports.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -34,21 +38,37 @@ async function post(world: World) {
   return created.entry.id
 }
 
-function run(world: World, audited = false) {
+interface Meanwhile {
+  readonly meanwhile?: () => Promise<unknown>
+  readonly handlers?: Handlers
+  readonly log?: (entry: object) => void
+  readonly held?: readonly boolean[]
+  readonly store?: World['store']
+}
+
+function heldFor(world: World, held: readonly boolean[] = []) {
+  const left = [...held]
+  return async () => ((left.shift() ?? true) ? world.tenant.site : null)
+}
+
+function run(world: World, audited = false, options: Meanwhile = {}) {
   return runDueSchedules({
-    site: world.tenant.site,
-    store: world.store,
-    handlers,
+    key: world.tenant.site.key,
+    site: heldFor(world, options.held),
+    store: options.store ?? world.store,
+    handlers: options.handlers ?? handlers,
     clock: world.time.clock,
-    log: () => {},
-    scopesOf: (actor, askedAt) =>
-      scopesNow(
+    log: options.log ?? (() => {}),
+    scopesOf: async (actor, askedAt) => {
+      await options.meanwhile?.()
+      return scopesNow(
         { db: env.DB, kv: env.OAUTH_KV },
         actor,
         world.tenant.key,
         world.time.clock.now(),
         askedAt,
-      ),
+      )
+    },
     ...(audited
       ? {
           audit: (actor: AuditActor, requestId: string) =>
@@ -66,21 +86,29 @@ function run(world: World, audited = false) {
   })
 }
 
-function unpublishRun(world: World, audited = false) {
+function unpublishRun(
+  world: World,
+  audited = false,
+  meanwhile?: () => Promise<unknown>,
+  log: (line: object) => void = () => {},
+) {
   return runDueUnpublishes({
-    site: world.tenant.site,
+    key: world.tenant.site.key,
+    site: heldFor(world),
     store: world.store,
     handlers,
     clock: world.time.clock,
-    log: () => {},
-    scopesOf: (actor, askedAt) =>
-      scopesNow(
+    log,
+    scopesOf: async (actor, askedAt) => {
+      await meanwhile?.()
+      return scopesNow(
         { db: env.DB, kv: env.OAUTH_KV },
         actor,
         world.tenant.key,
         world.time.clock.now(),
         askedAt,
-      ),
+      )
+    },
     ...(audited
       ? {
           audit: (actor: AuditActor, requestId: string) =>
@@ -449,6 +477,162 @@ describe('publishAt', () => {
     expect(await publicationsOf(world.db, id)).toEqual([])
   })
 
+  it('keeps the new time of an entry scheduled again while the cron runs the old one', async () => {
+    const world = await newWorld(env.DB, 'schedule-replaced')
+    const id = await scheduled(world)
+    const outcomes: unknown[] = []
+    const later = '2026-10-15T12:00:00.000Z'
+
+    world.time.set(LATER)
+    const ran = await run(world, true, {
+      log: (line) => outcomes.push(Reflect.get(line, 'outcome')),
+      meanwhile: () =>
+        world.agent.publish({ id, version: 2, publishAt: later, acknowledgeWarnings: [TITLE_ACK] }),
+    })
+
+    expect(ran).toEqual({ published: 0, cancelled: 0 })
+    expect(outcomes).toEqual(['superseded'])
+    expect((await entryColumns(world.db, id))?.status).toBe('scheduled')
+    world.time.set(later)
+    expect(await run(world)).toEqual({ published: 1, cancelled: 0 })
+    const { results } = await env.DB.prepare(
+      "SELECT outcome FROM audit_log WHERE site_id = ?1 AND action = 'schedule.publish'",
+    )
+      .bind(world.tenant.key)
+      .all()
+    expect(results).toEqual([])
+  })
+
+  it('publishes the others when one fails, tries that one again for a day, and then takes it back to a draft', async () => {
+    const world = await newWorld(env.DB, 'schedule-alone')
+    const broken = await scheduled(world)
+    const other = await createPost(world, { slug: 'other', group: 'other' })
+    await createPost(world, { slug: 'otro', locale: 'es', group: 'other' })
+    await world.agent.publish({ id: other.id, version: 1, publishAt: LATER })
+    const lines: unknown[][] = []
+    const failing: Handlers = {
+      ...handlers,
+      publish: async (input, context) => {
+        if (input.id === broken) throw new Error('the store of the site is away')
+        return handlers.publish(input, context)
+      },
+    }
+    const ran = (at: string) => {
+      world.time.set(at)
+      return run(world, false, {
+        handlers: failing,
+        log: (line) => {
+          if (Reflect.get(line, 'entryId') !== broken) return
+          lines.push([Reflect.get(line, 'outcome'), Reflect.get(line, 'again')])
+        },
+      })
+    }
+
+    expect(await ran(LATER)).toEqual({ published: 1, cancelled: 0 })
+    expect(await ran('2026-10-14T12:00:00.000Z')).toEqual({ published: 0, cancelled: 0 })
+    expect((await entryColumns(world.db, broken))?.status).toBe('scheduled')
+    expect(await ran('2026-10-14T12:01:00.000Z')).toEqual({ published: 0, cancelled: 1 })
+    expect((await entryColumns(world.db, broken))?.status).toBe('draft')
+    expect(lines).toEqual([
+      ['internal', true],
+      ['internal', true],
+      ['internal', false],
+      ['internal', undefined],
+    ])
+  })
+
+  const trashed = async (world: World, at: string | null) =>
+    routed(env.DB, world.tenant.key)
+      .prepare('UPDATE sites SET deleted_at = ?2 WHERE id = ?1')
+      .bind(world.tenant.key, at)
+      .run()
+
+  it.for(['before it runs', 'while it runs'] as const)(
+    'waits for a later run when the site goes to the trash %s',
+    async (when) => {
+      const world = await newWorld(env.DB, `schedule-trashed-${when.length}`)
+      const id = await scheduled(world)
+      await world.agent.updateDraft({
+        id,
+        version: 2,
+        markdown: `${blogFrontmatter({ title: JSON.stringify(TITLE) })}\nChanged.\n`,
+      })
+      world.time.set(LATER)
+
+      const first = await run(world, false, {
+        held: [when === 'while it runs'],
+        meanwhile: () => trashed(world, LATER),
+      })
+      const status = (await entryColumns(world.db, id))?.status
+      await trashed(world, null)
+      const second = await run(world)
+
+      expect([first, status, second, (await entryColumns(world.db, id))?.status]).toEqual([
+        { published: 0, cancelled: 0 },
+        'scheduled',
+        { published: 0, cancelled: 1 },
+        'draft',
+      ])
+    },
+  )
+
+  it.for(['unknown_collection', 'conflict'] as const)(
+    'waits, however late it is, when it is refused with %s by a definition the site has left',
+    async (code) => {
+      const world = await newWorld(env.DB, `schedule-refused-${code.length}`)
+      const id = await scheduled(world)
+      world.time.set('2026-10-16T12:00:00.000Z')
+      const refusing: Handlers = {
+        ...handlers,
+        publish: async () => {
+          throw new HollwareError(code, 'The site refuses it.', 'Try another.')
+        },
+      }
+      const atVersion = async (version: number) =>
+        routed(env.DB, world.tenant.key)
+          .prepare('UPDATE sites SET version = ?2 WHERE id = ?1')
+          .bind(world.tenant.key, version)
+          .run()
+      await atVersion(1)
+      compiledAtVersion(world.tenant.site, 1)
+      const again: unknown[] = []
+
+      const first = await run(world, false, {
+        handlers: refusing,
+        meanwhile: () => atVersion(2),
+        log: (line) => again.push(Reflect.get(line, 'again')),
+      })
+      const status = (await entryColumns(world.db, id))?.status
+      compiledAtVersion(world.tenant.site, 2)
+      const second = await run(world, false, { handlers: refusing })
+
+      expect([first, status, again, second]).toEqual([
+        { published: 0, cancelled: 0 },
+        'scheduled',
+        [false, true],
+        { published: 0, cancelled: 1 },
+      ])
+    },
+  )
+
+  it('stays scheduled when others change at every try, and is published on a later run', async () => {
+    const world = await newWorld(env.DB, 'schedule-always')
+    const id = await scheduled(world)
+    world.time.set(LATER)
+
+    const first = await run(world, false, {
+      store: { ...world.store, publish: async () => ({ outcome: 'tree_changed' }) },
+    })
+    const status = (await entryColumns(world.db, id))?.status
+    const second = await run(world)
+
+    expect([first, status, second]).toEqual([
+      { published: 0, cancelled: 0 },
+      'scheduled',
+      { published: 1, cancelled: 0 },
+    ])
+  })
+
   it('is refused for an entry that is published', async () => {
     const world = await newWorld(env.DB, 'schedule-refused')
     const id = await post(world)
@@ -495,7 +679,8 @@ describe('publishAt with a group', () => {
 
     expect(
       await runDueSchedules({
-        site: world.tenant.site,
+        key: world.tenant.site.key,
+        site: async () => world.tenant.site,
         store: world.store,
         handlers,
         clock: world.time.clock,
@@ -543,6 +728,66 @@ describe('publishAt with a group', () => {
       (await entryColumns(world.db, es.id))?.status,
     ]).toEqual(['draft', 'draft'])
     expect(await world.store.dueSchedules(world.tenant.key, LATER)).toEqual([])
+  })
+
+  it('publishes none of the group once one of them was taken out of it', async () => {
+    const world = await newWorld(env.DB, 'schedule-group-smaller')
+    const { en, es } = await pair(world)
+    await world.agent.publish({
+      id: en.id,
+      version: 1,
+      group: [{ id: es.id, version: 1 }],
+      publishAt: LATER,
+    })
+    await world.agent.unpublish({ id: es.id })
+    const outcomes: unknown[] = []
+
+    world.time.set(LATER)
+    const ran = await run(world, false, {
+      log: (line) => outcomes.push(Reflect.get(line, 'outcome')),
+    })
+
+    expect(ran).toEqual({ published: 0, cancelled: 1 })
+    expect(outcomes).toEqual(['group_changed'])
+    expect(await publicationsOf(world.db, en.id)).toEqual([])
+    expect((await entryColumns(world.db, en.id))?.status).toBe('draft')
+  })
+
+  it('publishes none of a group scheduled before the size of a group was kept', async () => {
+    const world = await newWorld(env.DB, 'schedule-group-old')
+    const { en, es } = await pair(world)
+    await world.agent.publish({
+      id: en.id,
+      version: 1,
+      group: [{ id: es.id, version: 1 }],
+      publishAt: LATER,
+    })
+    await world.db.prepare('UPDATE schedules SET group_size = NULL').run()
+
+    world.time.set(LATER)
+
+    expect(await run(world)).toEqual({ published: 0, cancelled: 2 })
+    expect(await publicationsOf(world.db, en.id)).toEqual([])
+  })
+
+  it('goes behind what is due after it once it fails, all of it', async () => {
+    const world = await newWorld(env.DB, 'schedule-group-behind')
+    const { en, es } = await pair(world)
+    const next = await createPost(world, { slug: 'next', group: 'next' })
+    await createPost(world, { slug: 'siguiente', locale: 'es', group: 'next' })
+    await world.agent.publish({
+      id: en.id,
+      version: 1,
+      group: [{ id: es.id, version: 1 }],
+      publishAt: LATER,
+    })
+    await world.agent.publish({ id: next.id, version: 1, publishAt: '2026-10-13T12:01:30.000Z' })
+    world.time.set('2026-10-13T12:01:00.000Z')
+    await run(world, false, { meanwhile: () => Promise.reject(new Error('D1 is away')) })
+
+    const due = await world.store.dueSchedules(world.tenant.key, '2026-10-13T12:02:00.000Z')
+
+    expect(due.map(({ entryId }) => entryId)).toEqual([next.id, en.id, es.id])
   })
 
   it('schedules nothing when an entry of the group is not at the version given', async () => {
@@ -676,6 +921,94 @@ describe('schedule_unpublish', () => {
     world.time.set(LATER)
 
     expect(await unpublishRun(world)).toEqual({ published: 0, cancelled: 0 })
+    expect((await entryColumns(world.db, id))?.status).toBe('published')
+  })
+
+  it('leaves the entry live when its unpublication is cancelled or moved while the cron runs', async () => {
+    const { world, id } = await published('unpublish-superseded')
+    const later = '2026-10-15T12:00:00.000Z'
+    await world.agent.scheduleUnpublish({ id, unpublishAt: LATER })
+    world.time.set(LATER)
+
+    const outcomes: unknown[] = []
+    const moved = await unpublishRun(
+      world,
+      true,
+      () => world.agent.scheduleUnpublish({ id, unpublishAt: later }),
+      (line) => outcomes.push(Reflect.get(line, 'outcome')),
+    )
+    const dueLater = (await world.store.dueUnpublishes(world.tenant.key, later)).map(
+      (one) => one.unpublishAt,
+    )
+    world.time.set(later)
+    const cancelled = await unpublishRun(world, true, () =>
+      world.agent.scheduleUnpublish({ id, unpublishAt: null }),
+    )
+
+    expect([moved, cancelled]).toEqual([
+      { published: 0, cancelled: 0 },
+      { published: 0, cancelled: 0 },
+    ])
+    expect(outcomes).toEqual(['superseded'])
+    expect(dueLater).toEqual([later])
+    expect((await entryColumns(world.db, id))?.status).toBe('published')
+  })
+
+  it('goes behind what is due after it once it fails', async () => {
+    const { world, id } = await published('unpublish-behind')
+    const next = await createPost(world, { slug: 'next', group: 'next' })
+    await createPost(world, { slug: 'siguiente', locale: 'es', group: 'next' })
+    await world.agent.publish({ id: next.id, version: 1 })
+    await world.agent.scheduleUnpublish({ id, unpublishAt: LATER })
+    await world.agent.scheduleUnpublish({ id: next.id, unpublishAt: '2026-10-13T12:01:30.000Z' })
+    world.time.set('2026-10-13T12:01:00.000Z')
+    await unpublishRun(world, false, () => Promise.reject(new Error('D1 is away')))
+
+    const due = await world.store.dueUnpublishes(world.tenant.key, '2026-10-13T12:02:00.000Z')
+    for (const [at, one] of [
+      ['2026-10-13T12:02:00.000Z', due[0]],
+      ['2026-10-13T12:03:00.000Z', due[1]],
+    ] as const) {
+      world.time.set(at)
+      await world.store.putBack(world.tenant.key, { kind: 'unpublish', id: one?.id ?? '' })
+    }
+    const again = await world.store.dueUnpublishes(world.tenant.key, '2026-10-13T12:04:00.000Z')
+
+    expect(due.map(({ entryId }) => entryId)).toEqual([next.id, id])
+    expect(again.map(({ entryId }) => entryId)).toEqual([next.id, id])
+  })
+
+  it('goes before one that failed, even when its own time passed while it was written', async () => {
+    const { world, id } = await published('unpublish-late')
+    const next = await createPost(world, { slug: 'next', group: 'next' })
+    await createPost(world, { slug: 'siguiente', locale: 'es', group: 'next' })
+    await world.agent.publish({ id: next.id, version: 1 })
+    await world.agent.scheduleUnpublish({ id, unpublishAt: LATER })
+    world.time.set('2026-10-13T12:01:00.000Z')
+    await unpublishRun(world, false, () => Promise.reject(new Error('D1 is away')))
+    world.time.set('2026-10-13T12:02:00.000Z')
+    await world.store.scheduleUnpublish(world.tenant.key, {
+      entryId: next.id,
+      at: '2026-10-13T12:01:59.000Z',
+      actor: {
+        kind: 'token',
+        userId: world.tenant.userId,
+        tokenId: world.tenant.tokenId,
+        meta: null,
+      },
+    })
+
+    const due = await world.store.dueUnpublishes(world.tenant.key, '2026-10-13T12:02:00.000Z')
+
+    expect(due.map(({ entryId }) => entryId)).toEqual([next.id, id])
+  })
+
+  it('answers a conflict when it runs for an unpublication that is gone, and writes nothing', async () => {
+    const { world, id } = await published('unpublish-gone')
+
+    await expect(
+      agentFor({ ...world.context(), due: 'unp_gone' }).unpublish({ id }),
+    ).rejects.toThrow('was replaced or cancelled while it ran')
     expect((await entryColumns(world.db, id))?.status).toBe('published')
   })
 

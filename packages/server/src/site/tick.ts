@@ -3,11 +3,14 @@ import { CHUNKER_VERSION, COMARK_VERSION, PIPELINE_VERSION } from '@hollware/cor
 import type { D1Like } from '../db/d1.ts'
 import { OPERATION_RETENTION_DAYS } from '../db/operations.ts'
 import { CLAIM_MINUTES } from '../ops/uploads.ts'
+import { BEHIND, DEFINITION_STALE_MS } from '../structure/repair.ts'
 import { RELATED_REFRESH_MS, RELATED_RETRY_MS } from '../semantic/index-entry.ts'
 
 export const COPY_STALE_MS = 60_000
 
 export interface DueWork {
+  readonly version: number
+  readonly definition: boolean
   readonly schedules: boolean
   readonly unpublishes: boolean
   readonly uploads: boolean
@@ -22,6 +25,8 @@ export interface DueWork {
   readonly copies: boolean
 }
 
+const VERSION_AT = 11
+
 const exists = (query: string) => `SELECT EXISTS (${query}) AS due`
 
 export async function dueWork(
@@ -29,6 +34,7 @@ export async function dueWork(
   input: {
     readonly site: string
     readonly now: Date
+    readonly version: number
     readonly model: string | null
     readonly indexed: string
   },
@@ -98,6 +104,8 @@ export async function dueWork(
         ),
       )
       .bind(site, at(COPY_STALE_MS), now),
+    db.prepare(exists(BEHIND)).bind(site, input.version, at(DEFINITION_STALE_MS)),
+    db.prepare('SELECT coalesce((SELECT version FROM sites WHERE id = ?1), 0) AS due').bind(site),
   ]
   if (model !== null) {
     statements.push(
@@ -128,9 +136,11 @@ export async function dueWork(
         .bind(site, at(RELATED_RETRY_MS), at(RELATED_REFRESH_MS)),
     )
   }
-  const due = (await db.batch<{ due: number }>(statements)).map(
-    (result) => result.results[0]?.due === 1,
+  const found = (await db.batch<{ due: number }>(statements)).map(
+    (result) => result.results[0]?.due ?? 0,
   )
+  const version = found.splice(VERSION_AT, 1)[0] ?? 0
+  const due = found.map((one) => one === 1)
   const [
     schedules = false,
     unpublishes = false,
@@ -142,10 +152,13 @@ export async function dueWork(
     activations = false,
     operations = false,
     copies = false,
+    definition = false,
     vectors = false,
     related = false,
   ] = due
   return {
+    version,
+    definition,
     schedules,
     unpublishes,
     uploads,
