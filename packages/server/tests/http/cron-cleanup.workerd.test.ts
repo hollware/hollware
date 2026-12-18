@@ -738,6 +738,103 @@ describe('the consumer of the events Queue', () => {
     expect(again).toEqual([{ body, delaySeconds: 60 }])
   })
 
+  it.for([
+    ['the Queue', 'hollware-events'],
+    ['the sweep of the cron trigger, with no Queue', null],
+  ] as const)(
+    'stops delivering by a definition the site moved past while %s delivered its events',
+    async ([, queue]) => {
+      const worker = boot()
+      Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+      await worker.ready()
+      const made = `queue-moving-${crypto.randomUUID().slice(0, 8)}`
+      await seedSite(env.DB, made)
+      await env.DB.prepare(
+        "UPDATE sites SET version = 1, definition = (SELECT json_set(definition, '$.events', json(?3)) FROM sites WHERE id = ?2) WHERE id = ?1",
+      )
+        .bind(
+          made,
+          SITE_KEY,
+          JSON.stringify({
+            webhooks: [{ name: 'hook', url: 'https://hooks.example.com/in', secret: 'HOOK' }],
+          }),
+        )
+        .run()
+      const ids = ['evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V2']
+      for (const id of ids) {
+        await routed(env.DB, made)
+          .prepare(
+            "INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at) VALUES (?1, ?2, 'site.changed', NULL, ?4, ?5, ?3, ?3)",
+          )
+          .bind(
+            id,
+            made,
+            NOW,
+            JSON.stringify({ id, kind: 'site.changed', site: made, at: NOW }),
+            queue === null ? null : NOW,
+          )
+          .run()
+      }
+      const sent: string[] = []
+      vi.stubGlobal('fetch', async (request: Request) => {
+        if (request.url === 'https://hooks.example.com/in') {
+          sent.push(JSON.parse(await request.text()).id)
+          await siteDb(env, made)
+            .prepare('UPDATE sites SET version = 2 WHERE id = ?1')
+            .bind(made)
+            .run()
+        }
+        return new Response(null, { status: 200 })
+      })
+      const verdicts: string[] = []
+      const again: object[] = []
+
+      if (queue === null) {
+        await worker.worker.scheduled(
+          { scheduledTime: Date.parse(NOW), cron: '* * * * *', noRetry: () => undefined },
+          worker.env,
+          worker.ctx,
+        )
+        await worker.settle()
+      } else {
+        await worker.worker.queue(
+          {
+            queue,
+            messages: ids.map((id) => ({
+              body: { site: made, id },
+              ack: () => verdicts.push(`ack ${id}`),
+              retry: () => verdicts.push(`retry ${id}`),
+            })),
+          },
+          {
+            ...worker.env,
+            EVENTS: {
+              sendBatch: async (messages: Iterable<object>) => {
+                again.push(...messages)
+              },
+            },
+          },
+          worker.ctx,
+        )
+      }
+      vi.unstubAllGlobals()
+
+      const { results: unsent } = await routed(env.DB, made)
+        .prepare('SELECT id FROM outbox WHERE sent_at IS NULL ORDER BY id')
+        .all<{ id: string }>()
+      expect({ sent, verdicts, again, unsent: unsent.map(({ id }) => id) }).toEqual(
+        queue === null
+          ? { sent: [ids[0]], verdicts: [], again: [], unsent: [ids[1]] }
+          : {
+              sent: [ids[0]],
+              verdicts: ids.map((id) => `ack ${id}`),
+              again: [{ body: { site: made, id: ids[1] }, delaySeconds: 60 }],
+              unsent: [],
+            },
+      )
+    },
+  )
+
   it('acks a message of a site the deployment does not serve, and throws nothing', async () => {
     const worker = boot()
     const verdicts: string[] = []

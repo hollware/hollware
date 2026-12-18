@@ -124,6 +124,7 @@ describe('the events of a review', () => {
     await sweepOutbox({
       ids: unsent.map(({ id }) => id),
       queue: undefined,
+      current: async () => true,
       deps: {
         db: connect(world.db),
         people: connect(env.DB),

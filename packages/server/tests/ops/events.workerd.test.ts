@@ -237,8 +237,14 @@ describe('deliveries', () => {
       [message({ site: world.tenant.key, id })],
       served(network({ [INDEXNOW_ENDPOINT]: 500 }).fetch),
       failed,
+      async () => false,
     )
-    await consumeEvents([message({ site: world.tenant.key, id })], served(network().fetch), failed)
+    await consumeEvents(
+      [message({ site: world.tenant.key, id })],
+      served(network().fetch),
+      failed,
+      async () => false,
+    )
 
     expect(verdicts).toEqual([`retry ${id}`, `ack ${id}`])
     expect(failures).toEqual([])
@@ -272,6 +278,7 @@ describe('deliveries', () => {
       [message('broken'), message(world.tenant.key)],
       (site) => sites[site],
       ({ site }, error) => void failures.push(`${site} ${String(error)}`),
+      async () => false,
     )
 
     expect(verdicts).toEqual(['retry broken', `ack ${world.tenant.key}`])
@@ -339,6 +346,7 @@ describe('the sweep of the cron trigger', () => {
       queue: { sendBatch: async (messages) => void sentBatches.push([...messages]) },
       deps: deps(queued, network().fetch),
       ids: (await outboxOf(queued)).map((row) => row.id),
+      current: async () => true,
     })
 
     const direct = await newWorld(env.DB, 'sweep-direct')
@@ -348,6 +356,7 @@ describe('the sweep of the cron trigger', () => {
       queue: undefined,
       deps: deps(direct, net.fetch),
       ids: (await outboxOf(direct)).map((row) => row.id),
+      current: async () => true,
     })
 
     const [queuedEvent] = await outboxOf(queued)

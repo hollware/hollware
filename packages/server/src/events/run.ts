@@ -61,6 +61,7 @@ export async function sweepOutbox(input: {
   readonly queue: EventQueue | undefined
   readonly deps: DeliveryDeps
   readonly ids: readonly string[]
+  readonly current: () => Promise<boolean>
 }): Promise<{ readonly swept: number }> {
   const { deps, queue, ids } = input
   const now = deps.clock.now().toISOString()
@@ -69,6 +70,7 @@ export async function sweepOutbox(input: {
     return { swept: ids.length }
   }
   for (const id of ids) {
+    if (!(await input.current())) break
     const result = await deliverEvent(deps, id)
     if (result.failed.length === 0) await markSent(deps.db, deps.site.key, [id], now)
   }
@@ -96,12 +98,18 @@ export async function consumeEvents(
   messages: readonly EventDelivery[],
   depsOf: (site: string) => DeliveryDeps | undefined,
   failed: (event: EventMessage, error: unknown) => void,
-): Promise<void> {
+  moved: (site: string) => Promise<boolean>,
+): Promise<EventDelivery[]> {
+  const later: EventDelivery[] = []
   for (const message of messages) {
     const { body } = message
     const deps = isEventMessage(body) ? depsOf(body.site) : undefined
     if (!isEventMessage(body) || deps === undefined) {
       message.ack()
+      continue
+    }
+    if (await moved(body.site)) {
+      later.push(message)
       continue
     }
     const delivered = await deliverEvent(deps, body.id).then(
@@ -114,6 +122,7 @@ export async function consumeEvents(
     if (delivered) message.ack()
     else message.retry()
   }
+  return later
 }
 
 export function isDeadLetters(queue: string | undefined): boolean {

@@ -284,7 +284,12 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
               const ids = await unsentEvents(connect(content), site.key, now())
               const one = ids.length === 0 ? null : await current()
               if (one === null) return
-              await sweepOutbox({ queue: env.EVENTS, deps: deliveryDeps(env, one), ids })
+              await sweepOutbox({
+                queue: env.EVENTS,
+                deps: deliveryDeps(env, one),
+                ids,
+                current: async () => (await current()) === one,
+              })
             },
           },
           {
@@ -377,9 +382,15 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
       const ready = batch.messages.filter((message) => !waits(message))
       if (!isDeadLetters(batch.queue)) {
         await sendLater(env.EVENTS, batch.messages.filter(waits))
-        await consumeEvents(ready, depsOf, (event, error) => {
-          writeLog({ kind: 'event_failed', ...event, message: String(error) })
-        })
+        const moved = await consumeEvents(
+          ready,
+          depsOf,
+          (event, error) => {
+            writeLog({ kind: 'event_failed', ...event, message: String(error) })
+          },
+          behind,
+        )
+        await sendLater(env.EVENTS, moved)
         return
       }
       for (const message of batch.messages.filter(waits)) message.retry()
