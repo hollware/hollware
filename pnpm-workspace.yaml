@@ -99,7 +99,6 @@ overrides:
   fontless>esbuild: 0.28.2
   semver@>=6.0.0 <6.3.2: 6.3.2
   semver@>=7.0.0 <7.8.6: 7.8.6
-  tsrs@7.1.0-beta.tsrs4: 7.1.0-beta.tsrs5
   vite@*: 'catalog:'
   zod@4.6.6: 'catalog:'
   js-yaml@5.6.0: 'catalog:'
@@ -118,7 +117,6 @@ auditConfig:
   ignoreGhsas:
     - GHSA-vfj7-8cjw-p6xm # braces <=3.0.3, through nitropack's globs of the build config, in apps/web and examples/nuxt-blog only; no release fixes it yet (3.0.3 is the latest on 2026-11-19), micromatch/braces#70; expires 2026-12-19
 trustPolicyExclude:
-  - tsrs@7.1.0-beta.tsrs5 # the latest beta of oxc's TypeScript port (oxc-project/tsrs, published by its lead), in place of the one vite-plus 1.8.0 pins; npm lists it with a weaker provenance than an earlier beta; expires 2026-12-25
   - semver@6.3.1 # @babel/core 7 (through nuxt's vite-builder) pins the semver 6 line, published before npm had provenance; expires 2026-12-19
 
 allowBuilds:
