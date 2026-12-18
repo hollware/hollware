@@ -50,7 +50,6 @@
     "@fontsource-variable/schibsted-grotesk": "catalog:",
     "@hollware/core": "workspace:*",
     "@iconify-json/lucide": "catalog:",
-    "@iconify/utils": "catalog:",
     "@iconify/vue": "catalog:",
     "@lezer/highlight": "catalog:",
     "@nuxt/ui": "catalog:",

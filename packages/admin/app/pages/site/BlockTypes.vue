@@ -5,7 +5,8 @@ import { useQuery } from '@pinia/colada'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../../i18n/index.ts'
-import { ApiError, type Output } from '../../lib/api.ts'
+import type { Output } from '../../lib/api.ts'
+import { useDefinitionWrite } from '../../lib/definition-write.ts'
 import { arrived, useDraft, type Held } from '../../lib/draft.ts'
 import {
   blockDefinition,
@@ -19,7 +20,7 @@ import {
   type BlockAffected,
   type StoredBlockType,
 } from '../../lib/block-types.ts'
-import { menuNames, NEW_CHANGESET, saveToChangeset } from '../../lib/menus.ts'
+import { menuNames, NEW_CHANGESET } from '../../lib/menus.ts'
 import { operation } from '../../lib/queries.ts'
 import { usePicked } from '../../lib/picked.ts'
 import { api } from '../../lib/session.ts'
@@ -30,6 +31,7 @@ const m = useMessages()
 const toast = useToast()
 const route = useRoute()
 const router = useRouter()
+const { busy, chosen, pick: pickChangeset, failed, write: saveDefinition } = useDefinitionWrite()
 
 const siteQuery = useQuery(operation('describe_site', {}))
 const site = computed(() => siteQuery.data.value?.site ?? null)
@@ -41,7 +43,6 @@ const queried = (key: string) => {
 const described = computed(() => site.value?.blocks ?? [])
 const name = usePicked(() => queried('block'), described)
 const names = computed(() => menuNames(described.value, name.value))
-const chosen = computed(() => queried('changeset') ?? NEW_CHANGESET)
 
 const openQuery = useQuery(operation('list_changesets', { status: 'open', limit: 100 }))
 const changesets = computed(() => [
@@ -66,7 +67,6 @@ const migrationSource = ref('{ "rename": {}, "defaults": {}, "drop": [] }')
 const problems = ref<{ path: string; message: string; fix: string }[]>([])
 const answered = ref<BlockAffected | null>(null)
 const conflicts = ref<string[]>([])
-const busy = ref(false)
 const newName = ref('')
 
 const draft = useDraft({
@@ -90,12 +90,6 @@ const migration = computed(() => migrationOf(migrationSource.value))
 const affected = computed(() => answered.value ?? read.value?.affected ?? null)
 const ready = computed(() => (affected.value === null ? [] : migratable(affected.value)))
 
-function pickChangeset(value: string) {
-  return router.replace({
-    query: { ...route.query, changeset: value === NEW_CHANGESET ? undefined : value },
-  })
-}
-
 function openBlockType(value: string) {
   void router.replace({ query: { ...route.query, block: value } })
 }
@@ -106,96 +100,48 @@ function createBlockType() {
   newName.value = ''
 }
 
-function describe(error: unknown): string {
-  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-}
-
-async function retry() {
-  if (!busy.value) await reload()
-}
-
-async function reload() {
-  busy.value = true
-  try {
-    return await draft.reload(() => arrived(blockQuery.refetch()))
-  } finally {
-    busy.value = false
-  }
-}
-
-function refused(description: string, again: boolean) {
-  toast.add({
-    title: m.value.blockTypes.notSaved,
-    description,
-    color: 'warning',
-    ...(again ? { actions: [{ label: m.value.menus.reload, onClick: draft.again(retry) }] } : {}),
-  })
-}
-
-async function write(
+function write(
   done: string,
   send: (changeset: string, shown: string, held: Held<StoredBlockType | null>) => Promise<Answer>,
 ) {
   const shown = name.value
   if (shown === null) return
-  const held = draft.held()
-  if (held === null) {
-    return refused(m.value.blockTypes.conflict(blockType.value?.revision ?? 0), true)
-  }
-  const asked = chosen.value
-  busy.value = true
-  problems.value = []
-  conflicts.value = []
-  try {
-    const { changeset, answer } = await saveToChangeset(
-      api,
-      asked,
-      m.value.blockTypes.newTitle(shown),
-      (changeset) => send(changeset, shown, held),
-    )
-    if (asked !== changeset) await pickChangeset(changeset)
-    answered.value = answer.affected ?? null
-    if (answer.outcome === 'recorded' || answer.outcome === 'unchanged') {
-      await reload()
-      toast.add({
-        title: answer.outcome === 'unchanged' ? m.value.blockTypes.unchanged : done,
-        color: 'success',
-        actions: [
-          {
-            label: m.value.blockTypes.openChangeset,
-            to: { path: '/changesets', query: { id: changeset } },
-          },
-        ],
-      })
-    } else if (answer.outcome === 'invalid') {
+  return saveDefinition({
+    form: draft,
+    reads: () => arrived(blockQuery.refetch()),
+    revision: () => blockType.value?.revision ?? 0,
+    title: m.value.blockTypes.newTitle(shown),
+    done,
+    send: (changeset, held) => send(changeset, shown, held),
+    start: () => {
+      problems.value = []
+      conflicts.value = []
+    },
+    seen: (answer) => {
+      answered.value = answer.affected ?? null
+    },
+    refusal: (answer) => {
+      if (answer.outcome !== 'invalid') {
+        return answer.outcome === 'blocked'
+          ? m.value.blockTypes.blocked
+          : m.value.blockTypes.notFound
+      }
       problems.value = answer.problems ?? []
-    } else {
-      refused(
-        answer.outcome === 'conflict'
-          ? m.value.blockTypes.conflict(answer.currentRevision ?? 0)
-          : answer.outcome === 'blocked'
-            ? m.value.blockTypes.blocked
-            : m.value.blockTypes.notFound,
-        answer.outcome === 'conflict',
-      )
-    }
-  } catch (error) {
-    toast.add({ title: m.value.blockTypes.notSaved, description: describe(error), color: 'error' })
-  } finally {
-    busy.value = false
-  }
+      return null
+    },
+  })
 }
 
 function save() {
   const definition = parsed.value
   if (definition === null) return
-  return write(m.value.blockTypes.saved, (changeset, shown, held) =>
+  return write(m.value.definition.saved, (changeset, shown, held) =>
     saveBlockType(api, changeset, shown, held, definition),
   )
 }
 
 function remove() {
-  return write(m.value.blockTypes.deleted, (changeset, shown, held) =>
+  return write(m.value.definition.deleted, (changeset, shown, held) =>
     deleteBlockType(api, changeset, shown, held),
   )
 }
@@ -219,7 +165,7 @@ async function migrate() {
       toast.add({ title: m.value.blockTypes.notOpen, color: 'warning' })
     }
   } catch (error) {
-    toast.add({ title: m.value.blockTypes.notSaved, description: describe(error), color: 'error' })
+    failed(error)
   } finally {
     busy.value = false
   }

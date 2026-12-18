@@ -1640,9 +1640,7 @@ test('a form the owner types in keeps their words when an agent changes the same
     await readAgain('get_menu', 'Del agente')
     await expect(label).toHaveValue('Mío')
     await editor.getByRole('button', { name: 'Save to ChangeSet' }).click()
-    await expect(
-      owner.getByText(/^The menu is at revision 2 since you read it/).first(),
-    ).toBeVisible()
+    await expect(owner.getByText(/^It is at revision 2 since you read it/).first()).toBeVisible()
     await expect(label).toHaveValue('Mío')
     expect(await stored('get_menu', 'shared')).toContain('Del agente')
     await owner.getByRole('button', { name: 'Load it again' }).first().click()
@@ -1650,6 +1648,23 @@ test('a form the owner types in keeps their words when an agent changes the same
     await label.fill('Mío')
     await editor.getByRole('button', { name: 'Save to ChangeSet' }).click()
     await expect.poll(() => stored('get_menu', 'shared')).toContain('Mío')
+    await label.fill('Tarde')
+    const rewritten: number[] = []
+    await owner.route('**/v1/ops/set_menu', async (route) => {
+      const sent: unknown = route.request().postDataJSON()
+      rewritten.push(Number(Reflect.get(Object(sent), 'revision')))
+      await route.continue({ postData: JSON.stringify({ ...Object(sent), revision: 1 }) })
+    })
+    await editor.getByRole('button', { name: 'Save to ChangeSet' }).click()
+    const late = owner
+      .getByRole('region', { name: /^Notifications/ })
+      .getByRole('listitem')
+      .filter({ hasText: 'It is at revision 3 since you read it' })
+    await expect(late).toBeVisible()
+    expect(rewritten).toEqual([3])
+    await owner.unroute('**/v1/ops/set_menu')
+    await late.getByRole('button', { name: 'Load it again' }).click()
+    await expect(label).toHaveValue('Mío')
 
     const recipe = await agent.call('set_recipe', {
       changeset: id,

@@ -5,5 +5,3 @@ declare module '*.vue' {
 }
 
 declare module '*.css'
-
-declare const __HOLLWARE_ICONS__: Parameters<typeof import('@iconify/vue').addCollection>[0] | null

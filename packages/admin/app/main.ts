@@ -1,4 +1,3 @@
-import { addCollection } from '@iconify/vue'
 import ui from '@nuxt/ui/vue-plugin'
 import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { useDebounceFn } from '@vueuse/core'
@@ -16,8 +15,6 @@ import { adminBase } from './lib/base.ts'
 import { afterEveryWrite, auth } from './lib/session.ts'
 import { filesGone, isStaleFile, loadAgainOnce, sessionStore } from './lib/stale.ts'
 import './app.css'
-
-if (__HOLLWARE_ICONS__ !== null) addCollection(__HOLLWARE_ICONS__)
 
 const BASE = adminBase(window.location.pathname)
 

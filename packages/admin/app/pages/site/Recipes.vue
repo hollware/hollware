@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import LayoutPick from '../../components/LayoutPick.vue'
 import Page from '../../components/Page.vue'
-import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../../i18n/index.ts'
-import { ApiError, type Output } from '../../lib/api.ts'
+import type { Output } from '../../lib/api.ts'
+import { useDefinitionWrite } from '../../lib/definition-write.ts'
 import { arrived, useDraft, type Draft, type Held } from '../../lib/draft.ts'
-import { menuNames, NEW_CHANGESET, saveToChangeset } from '../../lib/menus.ts'
+import { menuNames, NEW_CHANGESET } from '../../lib/menus.ts'
 import { operation } from '../../lib/queries.ts'
 import { useKept } from '../../lib/kept.ts'
 import { usePicked } from '../../lib/picked.ts'
@@ -29,9 +29,9 @@ import { api } from '../../lib/session.ts'
 type Answer = Output<'set_recipe'> | Output<'delete_recipe'> | Output<'set_layout'>
 
 const m = useMessages()
-const toast = useToast()
 const route = useRoute()
 const router = useRouter()
+const { busy, chosen, pick: pickChangeset, describe, write: saveDefinition } = useDefinitionWrite()
 
 const siteQuery = useQuery(operation('describe_site', {}))
 const site = computed(() => siteQuery.data.value?.site ?? null)
@@ -43,7 +43,6 @@ const queried = (key: string) => {
 const described = computed(() => site.value?.recipes ?? [])
 const name = usePicked(() => queried('recipe'), described)
 const names = computed(() => menuNames(described.value, name.value))
-const chosen = computed(() => queried('changeset') ?? NEW_CHANGESET)
 
 const openQuery = useQuery(operation('list_changesets', { status: 'open', limit: 100 }))
 const changesets = computed(() => [
@@ -66,7 +65,6 @@ const recipe = computed(() => read.value?.recipe ?? null)
 const source = ref('[]')
 const problems = ref<{ path: string; message: string; fix: string }[]>([])
 const usedBy = ref<string[]>([])
-const busy = ref(false)
 const newName = ref('')
 
 const draft = useDraft({
@@ -101,12 +99,6 @@ function layoutOf(collection: string): CollectionLayout | null | undefined {
   return held === undefined ? undefined : Object.hasOwn(held, collection) ? held[collection] : live
 }
 
-function pickChangeset(value: string) {
-  return router.replace({
-    query: { ...route.query, changeset: value === NEW_CHANGESET ? undefined : value },
-  })
-}
-
 function openRecipe(value: string) {
   void router.replace({ query: { ...route.query, recipe: value } })
 }
@@ -117,130 +109,81 @@ function createRecipe() {
   newName.value = ''
 }
 
-function describe(error: unknown): string {
-  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-}
-
-function refused(description: string, reload: (() => Promise<void>) | null) {
-  toast.add({
-    title: m.value.recipes.notSaved,
-    description,
-    color: 'warning',
-    ...(reload === null ? {} : { actions: [{ label: m.value.menus.reload, onClick: reload }] }),
+function write<Read>(
+  form: Draft<Read>,
+  reads: () => Promise<boolean>,
+  revision: () => number,
+  title: string,
+  done: string,
+  send: (changeset: string, held: Held<Read>) => Promise<Answer>,
+) {
+  return saveDefinition({
+    form,
+    reads,
+    revision,
+    title,
+    done,
+    send,
+    start: () => {
+      problems.value = []
+      usedBy.value = []
+    },
+    refusal: (answer) => {
+      if (answer.outcome === 'invalid') problems.value = answer.problems ?? []
+      else if (answer.outcome === 'blocked') {
+        usedBy.value = [...(answer.usedBy?.collections ?? []), ...(answer.usedBy?.entries ?? [])]
+      } else return m.value.recipes.notFound
+      return null
+    },
   })
 }
 
-async function reading(reload: () => Promise<boolean>) {
-  if (busy.value) return
-  busy.value = true
-  try {
-    await reload()
-  } finally {
-    busy.value = false
-  }
-}
-
-async function write<Read>(
-  title: string,
+function writeRecipe(
   done: string,
-  form: Draft<Read>,
-  reads: () => Promise<boolean>,
-  send: (changeset: string) => Promise<Answer>,
-): Promise<void> {
-  const asked = chosen.value
-  busy.value = true
-  problems.value = []
-  usedBy.value = []
-  try {
-    const { changeset, answer } = await saveToChangeset(api, asked, title, send)
-    if (asked !== changeset) await pickChangeset(changeset)
-    if (answer.outcome === 'recorded' || answer.outcome === 'unchanged') {
-      await form.reload(reads)
-      toast.add({
-        title: answer.outcome === 'unchanged' ? m.value.recipes.unchanged : done,
-        color: 'success',
-        actions: [
-          {
-            label: m.value.recipes.openChangeset,
-            to: { path: '/changesets', query: { id: changeset } },
-          },
-        ],
-      })
-    } else if (answer.outcome === 'invalid') {
-      problems.value = answer.problems ?? []
-    } else if (answer.outcome === 'blocked') {
-      usedBy.value = [...(answer.usedBy?.collections ?? []), ...(answer.usedBy?.entries ?? [])]
-    } else {
-      refused(
-        answer.outcome === 'conflict'
-          ? m.value.recipes.conflict(answer.currentRevision ?? 0)
-          : m.value.recipes.notFound,
-        answer.outcome === 'conflict' ? form.again(() => reading(() => form.reload(reads))) : null,
-      )
-    }
-  } catch (error) {
-    toast.add({ title: m.value.recipes.notSaved, description: describe(error), color: 'error' })
-  } finally {
-    busy.value = false
-  }
-}
-
-async function writeRecipe(
-  done: string,
-  send: (
-    changeset: string,
-    shown: string,
-    held: Held<StoredRecipe | null>,
-  ) => Promise<Output<'set_recipe'> | Output<'delete_recipe'>>,
+  send: (changeset: string, shown: string, held: Held<StoredRecipe | null>) => Promise<Answer>,
 ) {
   const shown = name.value
   if (shown === null) return
-  const reads = () => arrived(recipeQuery.refetch())
-  const held = draft.held()
-  if (held === null) {
-    return refused(
-      m.value.recipes.conflict(recipe.value?.revision ?? 0),
-      draft.again(() => reading(() => draft.reload(reads))),
-    )
-  }
-  const title = m.value.recipes.newTitle(shown)
-  await write(title, done, draft, reads, (changeset) => send(changeset, shown, held))
+  return write(
+    draft,
+    () => arrived(recipeQuery.refetch()),
+    () => recipe.value?.revision ?? 0,
+    m.value.recipes.newTitle(shown),
+    done,
+    (changeset, held) => send(changeset, shown, held),
+  )
 }
 
 function save() {
   const nodes = parsed.value
   if (nodes === null) return
-  return writeRecipe(m.value.recipes.saved, (changeset, shown, held) =>
+  return writeRecipe(m.value.definition.saved, (changeset, shown, held) =>
     saveRecipe(api, changeset, shown, held, nodes),
   )
 }
 
 function remove() {
-  return writeRecipe(m.value.recipes.deleted, (changeset, shown, held) =>
+  return writeRecipe(m.value.definition.deleted, (changeset, shown, held) =>
     deleteRecipe(api, changeset, shown, held),
   )
 }
 
-async function writeLayout(
+function writeLayout(
   collection: string,
   layout: Draft<CollectionLayout | null>,
   choice: LayoutChoice,
 ) {
-  const reads = () =>
-    arrived(
-      siteQuery.refetch(),
-      ...(chosen.value === NEW_CHANGESET ? [] : [layoutsQuery.refetch()]),
-    )
-  const held = layout.held()
-  if (held === null) {
-    return refused(
-      m.value.recipes.conflict(layoutOf(collection)?.revision ?? 0),
-      layout.again(() => reading(() => layout.reload(reads))),
-    )
-  }
-  const title = m.value.recipes.layoutTitle(collection)
-  await write(title, m.value.recipes.saved, layout, reads, (changeset) =>
-    saveLayout(api, changeset, collection, held, choice),
+  return write(
+    layout,
+    () =>
+      arrived(
+        siteQuery.refetch(),
+        ...(chosen.value === NEW_CHANGESET ? [] : [layoutsQuery.refetch()]),
+      ),
+    () => layoutOf(collection)?.revision ?? 0,
+    m.value.recipes.layoutTitle(collection),
+    m.value.definition.saved,
+    (changeset, held) => saveLayout(api, changeset, collection, held, choice),
   )
 }
 </script>
