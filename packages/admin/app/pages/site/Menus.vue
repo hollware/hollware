@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import Page from '../../components/Page.vue'
-import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
 import { refDebounced } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../../i18n/index.ts'
-import { ApiError, type Output } from '../../lib/api.ts'
+import type { Output } from '../../lib/api.ts'
+import { useDefinitionWrite } from '../../lib/definition-write.ts'
+import { arrived, useDraft, type Held } from '../../lib/draft.ts'
 import {
   addRow,
   deleteMenu,
@@ -22,21 +23,22 @@ import {
   outdentRow,
   removeRow,
   saveMenu,
-  saveToChangeset,
   validMenuName,
   type LinkKind,
   type MenuLink,
   type MenuRow,
+  type StoredMenu,
 } from '../../lib/menus.ts'
 import { operation } from '../../lib/queries.ts'
+import { usePicked } from '../../lib/picked.ts'
 import { api } from '../../lib/session.ts'
 
 type Problem = NonNullable<Output<'set_menu'>['problems']>[number]
 
 const m = useMessages()
-const toast = useToast()
 const route = useRoute()
 const router = useRouter()
+const { busy, chosen, pick: pickChangeset, write: saveDefinition } = useDefinitionWrite()
 
 const siteQuery = useQuery(operation('describe_site', {}))
 const site = computed(() => siteQuery.data.value?.site ?? null)
@@ -47,9 +49,9 @@ const queried = (key: string) => {
   const value = route.query[key]
   return typeof value === 'string' && value !== '' ? value : null
 }
-const names = computed(() => menuNames(site.value?.menus ?? [], queried('menu')))
-const name = computed(() => queried('menu') ?? names.value[0] ?? null)
-const chosen = computed(() => queried('changeset') ?? NEW_CHANGESET)
+const described = computed(() => site.value?.menus ?? [])
+const name = usePicked(() => queried('menu'), described)
+const names = computed(() => menuNames(described.value, name.value))
 
 const openQuery = useQuery(operation('list_changesets', { status: 'open', limit: 100 }))
 const changesets = computed(() => [
@@ -70,23 +72,23 @@ const read = computed(() => menuQuery.data.value ?? null)
 const menu = computed(() => read.value?.menu ?? null)
 
 const rows = ref<MenuRow[]>([])
-const edited = ref(false)
 const problems = ref<Problem[]>([])
-const busy = ref(false)
 const fresh = ref(0)
 const newName = ref('')
 
+const draft = useDraft({
+  read: () => (read.value === null ? undefined : menu.value),
+  at: () => chosen.value,
+  part: menuRows,
+  fill: (stored) => {
+    rows.value = stored
+  },
+  values: () => rows.value,
+})
 watch(name, () => {
-  edited.value = false
+  draft.drop()
   problems.value = []
 })
-watch(
-  [read, edited],
-  ([now, changed]) => {
-    if (!changed && now !== null) rows.value = menuRows(now.menu ?? null)
-  },
-  { immediate: true },
-)
 
 const entryNames = ref(new Map<string, string>())
 watch(read, (now) => {
@@ -100,7 +102,6 @@ watch(read, (now) => {
 function change(next: MenuRow[] | null) {
   if (next === null) return
   rows.value = next
-  edited.value = true
 }
 
 function patch(index: number, part: Partial<MenuRow>) {
@@ -180,12 +181,6 @@ function pick(entry: { id: string; frontmatter: Record<string, unknown>; slugPat
   picking.value = null
 }
 
-function pickChangeset(value: string) {
-  void router.replace({
-    query: { ...route.query, changeset: value === NEW_CHANGESET ? undefined : value },
-  })
-}
-
 function openMenu(value: string) {
   void router.replace({ query: { ...route.query, menu: value } })
 }
@@ -196,84 +191,50 @@ function createMenu() {
   newName.value = ''
 }
 
-function describe(error: unknown): string {
-  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-}
-
-async function write(
+function write(
   done: string,
-  send: (changeset: string) => Promise<Output<'set_menu'> | Output<'delete_menu'>>,
+  send: (
+    changeset: string,
+    shown: string,
+    held: Held<StoredMenu | null>,
+  ) => Promise<Output<'set_menu'> | Output<'delete_menu'>>,
 ) {
   const shown = name.value
   if (shown === null) return
-  busy.value = true
-  problems.value = []
-  try {
-    const { changeset, answer } = await saveToChangeset(
-      api,
-      chosen.value,
-      m.value.menus.newTitle(shown),
-      send,
-    )
-    if (chosen.value !== changeset) pickChangeset(changeset)
-    if (answer.outcome === 'recorded' || answer.outcome === 'unchanged') {
-      edited.value = false
-      toast.add({
-        title: answer.outcome === 'unchanged' ? m.value.menus.unchanged : done,
-        color: 'success',
-        actions: [
-          {
-            label: m.value.menus.openChangeset,
-            to: { path: '/changesets', query: { id: changeset } },
-          },
-        ],
-      })
-    } else if (answer.outcome === 'conflict') {
-      toast.add({
-        title: m.value.menus.notSaved,
-        description: m.value.menus.conflict(answer.currentRevision ?? 0),
-        color: 'warning',
-        actions: [{ label: m.value.menus.reload, onClick: reload }],
-      })
-    } else if (answer.outcome === 'invalid') {
+  return saveDefinition({
+    form: draft,
+    reads: () => arrived(menuQuery.refetch()),
+    revision: () => menu.value?.revision ?? 0,
+    title: m.value.menus.newTitle(shown),
+    done,
+    send: (changeset, held) => send(changeset, shown, held),
+    start: () => {
+      problems.value = []
+    },
+    refusal: (answer) => {
+      if (answer.outcome !== 'invalid') return m.value.menus.notFound
       problems.value = answer.problems ?? []
-    } else {
-      toast.add({
-        title: m.value.menus.notSaved,
-        description: m.value.menus.notFound,
-        color: 'warning',
-      })
-    }
-  } catch (error) {
-    toast.add({ title: m.value.menus.notSaved, description: describe(error), color: 'error' })
-  } finally {
-    busy.value = false
-  }
+      return null
+    },
+  })
 }
 
 function save() {
-  const shown = name.value
-  if (shown === null) return
-  return write(m.value.menus.saved, (changeset) =>
-    saveMenu(api, changeset, shown, menu.value, menuItems(rows.value)),
+  const items = menuItems(rows.value)
+  return write(m.value.definition.saved, (changeset, shown, held) =>
+    saveMenu(api, changeset, shown, held, items),
   )
 }
 
 function remove() {
-  const shown = name.value
-  const stored = menu.value
-  if (shown === null || stored === null) return
-  return write(m.value.menus.deleted, (changeset) => deleteMenu(api, changeset, shown, stored))
-}
-
-function reload() {
-  edited.value = false
-  void menuQuery.refetch()
+  return write(m.value.definition.deleted, (changeset, shown, held) =>
+    deleteMenu(api, changeset, shown, held),
+  )
 }
 </script>
 
 <template>
-  <Page :title="m.settings.sections.menus" :description="m.menus.help">
+  <Page :title="m.settings.sections.menus" :description="m.menus.help" :frozen="busy">
     <p v-if="site === null" class="text-muted">{{ m.common.loading }}</p>
     <div v-else class="max-w-3xl space-y-6">
       <div class="flex flex-wrap items-end gap-3">

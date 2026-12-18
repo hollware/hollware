@@ -7,6 +7,16 @@ import { MEDIA_MAX_WIDTH, MEDIA_MIN_WIDTH } from '@hollware/core'
 import { megabytesOf, parseMaxMegabytes, parseWidths } from '../../lib/media.ts'
 import { useSiteSettings } from '../../lib/site-settings.ts'
 
+interface ImagesForm {
+  readonly format: 'webp' | 'avif' | 'original'
+  readonly quality: number | undefined
+  readonly maxWidth: number | undefined
+  readonly widths: string
+  readonly keepOriginals: boolean
+  readonly maxMegabytes: number | undefined
+  readonly maxBytes: number
+}
+
 const m = useMessages()
 const imageFormat = ref<'webp' | 'avif' | 'original'>('webp')
 const imageQuality = ref<number | undefined>(85)
@@ -15,27 +25,40 @@ const imageWidths = ref('')
 const keepOriginals = ref(true)
 const imageWidthsError = ref<string | null>(null)
 const maxMegabytes = ref<number | undefined>(100)
+const maxBytes = ref(0)
 const maxMegabytesError = ref<string | null>(null)
 
-const { structure, change, load, save } = useSiteSettings({
-  fill: (read) => {
-    imageFormat.value = read.definition.media.format
-    imageQuality.value = read.definition.media.quality
-    imageMaxWidth.value = read.definition.media.maxWidth
-    imageWidths.value = read.definition.media.widths.join(', ')
-    keepOriginals.value = read.definition.media.keepOriginals
+const { structure, change, load, section } = useSiteSettings()
+const { save } = section<ImagesForm>({
+  part: ({ media }) => ({
+    format: media.format,
+    quality: media.quality,
+    maxWidth: media.maxWidth,
+    widths: media.widths.join(', '),
+    keepOriginals: media.keepOriginals,
+    maxMegabytes: megabytesOf(media.maxBytes),
+    maxBytes: media.maxBytes,
+  }),
+  fill: (form) => {
+    imageFormat.value = form.format
+    imageQuality.value = form.quality
+    imageMaxWidth.value = form.maxWidth
+    imageWidths.value = form.widths
+    keepOriginals.value = form.keepOriginals
     imageWidthsError.value = null
-    maxMegabytes.value = megabytesOf(read.definition.media.maxBytes)
+    maxMegabytes.value = form.maxMegabytes
+    maxBytes.value = form.maxBytes
     maxMegabytesError.value = null
   },
-  values: () => [
-    imageFormat.value,
-    imageQuality.value,
-    imageMaxWidth.value,
-    imageWidths.value,
-    keepOriginals.value,
-    maxMegabytes.value,
-  ],
+  values: () => ({
+    format: imageFormat.value,
+    quality: imageQuality.value,
+    maxWidth: imageMaxWidth.value,
+    widths: imageWidths.value,
+    keepOriginals: keepOriginals.value,
+    maxMegabytes: maxMegabytes.value,
+    maxBytes: maxBytes.value,
+  }),
 })
 
 async function saveImages() {
@@ -45,7 +68,7 @@ async function saveImages() {
     return
   }
   imageWidthsError.value = null
-  const most = parseMaxMegabytes(maxMegabytes.value)
+  const most = parseMaxMegabytes(maxMegabytes.value, maxBytes.value)
   if (!most.ok) {
     maxMegabytesError.value = m.value.site.maxMegabytesInvalid(most.most)
     return
@@ -66,7 +89,11 @@ async function saveImages() {
 </script>
 
 <template>
-  <Page :title="m.settings.sections.images" :description="m.site.imagesNote">
+  <Page
+    :title="m.settings.sections.images"
+    :description="m.site.imagesNote"
+    :frozen="change.busy.value"
+  >
     <div v-if="structure !== null" class="max-w-2xl space-y-4">
       <StructureDialogs
         :impact="change.impact.value"

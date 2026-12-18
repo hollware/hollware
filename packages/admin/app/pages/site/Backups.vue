@@ -19,13 +19,15 @@ const backupsError = ref<string | null>(null)
 const backupsQuery = useQuery(operation('list_backups', {}))
 const backupList = computed(() => backupsQuery.data.value ?? null)
 
-const { structure, change, load, save } = useSiteSettings({
-  fill: (read) => {
-    backupsOn.value = read.definition.backups.enabled
-    backupsDays.value = read.definition.backups.retentionDays
+const { structure, change, load, section } = useSiteSettings()
+const { save } = section<{ on: boolean; days: number | undefined }>({
+  part: ({ backups }) => ({ on: backups.enabled, days: backups.retentionDays }),
+  fill: ({ on, days }) => {
+    backupsOn.value = on
+    backupsDays.value = days
     backupsError.value = null
   },
-  values: () => [backupsOn.value, backupsDays.value],
+  values: () => ({ on: backupsOn.value, days: backupsDays.value }),
 })
 
 async function saveBackups() {
@@ -71,7 +73,11 @@ async function downloadBackup(date: string) {
 </script>
 
 <template>
-  <Page :title="m.settings.sections.backups" :description="m.site.backupsHelp">
+  <Page
+    :title="m.settings.sections.backups"
+    :description="m.site.backupsHelp"
+    :frozen="change.busy.value"
+  >
     <div v-if="structure !== null && backupList !== null" class="max-w-2xl space-y-4">
       <StructureDialogs
         :impact="change.impact.value"

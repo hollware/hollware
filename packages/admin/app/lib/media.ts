@@ -30,7 +30,8 @@ export type MaxBytes =
   | { readonly ok: true; readonly bytes: number }
   | { readonly ok: false; readonly most: number }
 
-export function parseMaxMegabytes(megabytes: number | undefined): MaxBytes {
+export function parseMaxMegabytes(megabytes: number | undefined, stored: number): MaxBytes {
+  if (megabytes === megabytesOf(stored)) return { ok: true, bytes: stored }
   const most = Math.floor(MAX_FILE_BYTES / MEBIBYTE)
   if (
     megabytes === undefined ||

@@ -1,0 +1,98 @@
+import { watch } from 'vue'
+
+class HeldRead<Read> {
+  readonly #read: Read
+
+  constructor(read: Read) {
+    this.#read = read
+  }
+
+  get read(): Read {
+    return this.#read
+  }
+}
+
+export type Held<Read> = HeldRead<Read>
+
+export interface DraftOptions<Read, Part> {
+  readonly read: () => Read | undefined
+  readonly at?: () => string
+  readonly part: (read: Read) => Part
+  readonly fill: (part: Part) => void
+  readonly values: () => Part
+}
+
+export interface Draft<Read> {
+  readonly settle: () => void
+  readonly held: () => Held<Read> | null
+  readonly drop: () => void
+  readonly reload: (read: () => Promise<boolean>) => Promise<boolean>
+  readonly again: (reload: () => Promise<unknown>) => () => Promise<void>
+}
+
+interface Base<Read> {
+  readonly at: string
+  readonly read: Read
+  readonly part: string
+  readonly shown: string
+}
+
+export function createDraft<Read, Part>(options: DraftOptions<Read, Part>): Draft<Read> {
+  const at = options.at ?? (() => '')
+  let base: Base<Read> | null = null
+  let form = 0
+  let overtaken = false
+  const shown = () => JSON.stringify(options.values())
+
+  function settle() {
+    const read = options.read()
+    if (read === undefined) return
+    const part = options.part(read)
+    const stored = JSON.stringify([read === null, part])
+    const typed = base !== null && shown() !== base.shown ? base : null
+    if (typed !== null && stored !== typed.part) {
+      overtaken = true
+      return
+    }
+    overtaken = false
+    if (typed === null) options.fill(part)
+    base = { at: at(), read, part: stored, shown: typed?.shown ?? shown() }
+  }
+
+  function drop() {
+    base = null
+    form += 1
+    settle()
+  }
+
+  return {
+    settle,
+    held: () => (base === null || base.at !== at() || overtaken ? null : new HeldRead(base.read)),
+    drop,
+    reload: async (read) => {
+      const arrived = await read()
+      if (arrived) drop()
+      else {
+        if (base !== null) base = { ...base, part: '', shown: shown() }
+        overtaken = true
+      }
+      return arrived
+    },
+    again: (reload) => {
+      const asked = [form, at()]
+      return async () => {
+        if (asked[0] === form && asked[1] === at()) await reload()
+      }
+    },
+  }
+}
+
+export function useDraft<Read, Part>(options: DraftOptions<Read, Part>): Draft<Read> {
+  const draft = createDraft(options)
+  watch([options.read, options.at ?? (() => '')], draft.settle, { immediate: true })
+  return draft
+}
+
+export async function arrived(...reads: readonly Promise<{ readonly status: string }>[]) {
+  return (await Promise.all(reads)).every(({ status }) => status === 'success')
+}

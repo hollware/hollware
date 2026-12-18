@@ -16,6 +16,8 @@ import {
   type StoredBlockType,
 } from '../app/lib/block-types.ts'
 
+import { heldOf } from './held.ts'
+
 const CHANGESET = 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
 const PUBLISHED = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VA'
 const DRAFTED = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VB'
@@ -85,15 +87,21 @@ it('edits a block type as JSON without its revision, and sends it back at the re
 
   await readBlockType(api, 'pricing', null)
   await readBlockType(api, 'pricing', CHANGESET)
-  await saveBlockType(api, CHANGESET, 'pricing', PRICING, blockDefinition(source) ?? PRICING)
+  await saveBlockType(
+    api,
+    CHANGESET,
+    'pricing',
+    heldOf(PRICING),
+    blockDefinition(source) ?? PRICING,
+  )
   await saveBlockType(
     api,
     CHANGESET,
     'fresh',
-    null,
+    heldOf(null),
     blockDefinition(blockTypeSource(null)) ?? PRICING,
   )
-  await deleteBlockType(api, CHANGESET, 'pricing', PRICING)
+  await deleteBlockType(api, CHANGESET, 'pricing', heldOf(PRICING))
 
   expect(sent).toEqual([
     { url: '/v1/ops/get_block_type', body: { name: 'pricing' } },

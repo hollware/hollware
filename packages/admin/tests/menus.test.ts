@@ -25,6 +25,8 @@ import {
   type MenuRow,
 } from '../app/lib/menus.ts'
 
+import { heldOf } from './held.ts'
+
 const CHANGESET = 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
 const ENTRY = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
 const ABOUT = 'mni_01JAB3XQ8ZK4M6N2P5R7S9T0VA'
@@ -84,7 +86,7 @@ it('reads a menu as the site has it, or as a ChangeSet has it', async () => {
 it('sends the items it read back without the collection the server fills, at the revision it read', async () => {
   const { api, sent } = world({ outcome: 'recorded', revision: 4 })
 
-  const answer = await saveMenu(api, CHANGESET, 'main', MENU, editableItems(MENU))
+  const answer = await saveMenu(api, CHANGESET, 'main', heldOf(MENU), editableItems(MENU))
 
   expect(answer).toEqual({ outcome: 'recorded', revision: 4 })
   expect(sent).toEqual([
@@ -107,8 +109,8 @@ it('sends the items it read back without the collection the server fills, at the
 it('makes a new menu at revision 0, and deletes one at the revision it read', async () => {
   const { api, sent } = world({ outcome: 'recorded' })
 
-  await saveMenu(api, CHANGESET, 'footer', null, [])
-  await deleteMenu(api, CHANGESET, 'main', MENU)
+  await saveMenu(api, CHANGESET, 'footer', heldOf(null), [])
+  await deleteMenu(api, CHANGESET, 'main', heldOf(MENU))
 
   expect(sent).toEqual([
     {
@@ -251,7 +253,7 @@ describe('saving a menu to a ChangeSet', () => {
     })
 
     const saved = await saveToChangeset(api, NEW_CHANGESET, 'Menu main', (changeset) =>
-      saveMenu(api, changeset, 'main', null, []),
+      saveMenu(api, changeset, 'main', heldOf(null), []),
     )
 
     expect(saved.changeset).toBe(CHANGESET)
@@ -268,7 +270,7 @@ describe('saving a menu to a ChangeSet', () => {
     const { api, sent } = world({ outcome: 'recorded', revision: 4 })
 
     const saved = await saveToChangeset(api, CHANGESET, 'Menu main', (changeset) =>
-      deleteMenu(api, changeset, 'main', MENU),
+      deleteMenu(api, changeset, 'main', heldOf(MENU)),
     )
 
     expect(saved).toEqual({ changeset: CHANGESET, answer: { outcome: 'recorded', revision: 4 } })

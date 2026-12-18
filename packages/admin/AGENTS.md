@@ -23,6 +23,7 @@ The review and approval UI. Boundary rules for this package:
   `vue` catalog: TypeScript 7 has no API for it to call. Logic still goes in `app/lib/`, where tests reach it.
 - What the server holds is read with `useQuery` of Pinia Colada (`operation`, `admin` of
   `app/lib/queries.ts`), never into a page's own `ref`: every write invalidates every query, so no page
-  reloads by hand, and a form keeps its own copy, which a refetch never overwrites while it has edits.
+  reloads by hand. A form is a `useDraft`: a refetch never overwrites what was typed, and a save goes at the
+  revision it was typed over, as the save functions take only what the draft `held`; its page is `frozen` until what was saved is read again.
 - It lives on the Worker's own origin, at `/admin` or at `/` (`admin.path`), and never on a path of a
   site's domain: it keeps its token in `sessionStorage`, which any script of that origin can read.

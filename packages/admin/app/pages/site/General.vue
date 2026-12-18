@@ -39,38 +39,58 @@ const newLocales = ref<string[]>(['en'])
 const newPreset = ref<Preset>('blog')
 const busy = ref(false)
 
-const { structure, change, load, save } = useSiteSettings({
-  fill: (read) => {
-    locales.value = [...read.definition.locales]
-    defaultLocale.value = read.definition.defaultLocale
-    fallbacks.value = chainsToEdit(
-      read.definition.locales,
-      read.definition.defaultLocale,
-      read.definition.localeFallbacks,
-    )
-    url.value = read.definition.url ?? ''
-    origins.value = [...read.definition.cors.origins]
-    styleGuide.value = read.definition.styleGuide ?? ''
-    ipAddresses.value = read.definition.audit.ipAddresses
-    keepForever.value = read.definition.audit.retentionDays === null
-    retentionDays.value = read.definition.audit.retentionDays ?? undefined
+const { structure, change, load, section } = useSiteSettings()
+const settings = section({
+  part: ({ locales, defaultLocale, localeFallbacks, url, cors, styleGuide }) => ({
+    locales: [...locales],
+    defaultLocale,
+    fallbacks: chainsToEdit(locales, defaultLocale, localeFallbacks),
+    url: url ?? '',
+    origins: [...cors.origins],
+    styleGuide: styleGuide ?? '',
+  }),
+  fill: (form) => {
+    locales.value = form.locales
+    defaultLocale.value = form.defaultLocale
+    fallbacks.value = form.fallbacks
+    url.value = form.url
+    origins.value = form.origins
+    styleGuide.value = form.styleGuide
+  },
+  values: () => ({
+    locales: locales.value,
+    defaultLocale: defaultLocale.value,
+    fallbacks: fallbacks.value,
+    url: url.value,
+    origins: origins.value,
+    styleGuide: styleGuide.value,
+  }),
+})
+const activity = section<{
+  ipAddresses: 'off' | 'hashed'
+  keepForever: boolean
+  days: number | undefined
+}>({
+  part: ({ audit }) => ({
+    ipAddresses: audit.ipAddresses,
+    keepForever: audit.retentionDays === null,
+    days: audit.retentionDays ?? undefined,
+  }),
+  fill: (form) => {
+    ipAddresses.value = form.ipAddresses
+    keepForever.value = form.keepForever
+    retentionDays.value = form.days
     retentionError.value = null
   },
-  values: () => [
-    locales.value,
-    defaultLocale.value,
-    fallbacks.value,
-    url.value,
-    origins.value,
-    styleGuide.value,
-    ipAddresses.value,
-    keepForever.value,
-    retentionDays.value,
-  ],
+  values: () => ({
+    ipAddresses: ipAddresses.value,
+    keepForever: keepForever.value,
+    days: retentionDays.value,
+  }),
 })
 
 async function saveSettings() {
-  await save((definition) => ({
+  await settings.save((definition) => ({
     ...withChains(definition, chainsToSave(locales.value, defaultLocale.value, fallbacks.value)),
     locales: [...locales.value],
     defaultLocale: defaultLocale.value,
@@ -87,7 +107,7 @@ async function saveActivity() {
     return
   }
   retentionError.value = null
-  await save((definition) => ({
+  await activity.save((definition) => ({
     ...definition,
     audit: { ipAddresses: ipAddresses.value, retentionDays: retention.days },
   }))
@@ -152,6 +172,7 @@ const PRESETS = computed(() => [
 
 <template>
   <Page
+    :frozen="change.busy.value"
     :title="m.settings.sections.general"
     :description="
       structure === null || me === null

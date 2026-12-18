@@ -1,5 +1,6 @@
 import { blockMigration, blockTypeName } from '@hollware/core'
 import type { Api, Input, Output } from './api.ts'
+import type { Held } from './draft.ts'
 
 export type StoredBlockType = NonNullable<Output<'get_block_type'>['blockType']>
 export type BlockAffected = NonNullable<Output<'get_block_type'>['affected']>
@@ -56,7 +57,7 @@ export function saveBlockType(
   api: Api,
   changeset: string,
   name: string,
-  blockType: StoredBlockType | null,
+  { read: blockType }: Held<StoredBlockType | null>,
   definition: BlockDefinition,
 ): Promise<Output<'set_block_type'>> {
   return api.call('set_block_type', {
@@ -71,9 +72,9 @@ export function deleteBlockType(
   api: Api,
   changeset: string,
   name: string,
-  blockType: StoredBlockType,
+  { read: blockType }: Held<StoredBlockType | null>,
 ): Promise<Output<'delete_block_type'>> {
-  return api.call('delete_block_type', { changeset, name, revision: blockType.revision })
+  return api.call('delete_block_type', { changeset, name, revision: blockType?.revision ?? 0 })
 }
 
 export function migratable(affected: BlockAffected): { id: string; revision: string }[] {

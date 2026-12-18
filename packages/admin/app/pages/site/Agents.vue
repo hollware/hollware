@@ -49,12 +49,27 @@ const editing = ref<string | null>(null)
 const tried = ref(false)
 const requireAgents = ref(false)
 
-const { structure, change, load, save } = useSiteSettings({
-  fill: (read) => {
-    requireAgents.value = read.definition.review.requireAgents
+const { structure, change, load, section, whole } = useSiteSettings()
+const review = section({
+  part: ({ review }) => review.requireAgents,
+  fill: (on) => {
+    requireAgents.value = on
   },
-  values: () => null,
+  values: () => requireAgents.value,
 })
+const edition = section<AgentForm | null>({
+  part: ({ agents }) => {
+    const agent = agents.find(({ name }) => name === editing.value)
+    return agent === undefined ? null : agentForm(agent)
+  },
+  fill: (stored) => {
+    if (editing.value === null) return
+    form.value = stored
+    if (stored === null) editing.value = null
+  },
+  values: () => form.value,
+})
+const removal = whole()
 
 function describe(error: unknown): string {
   return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
@@ -129,18 +144,21 @@ function startNew() {
   form.value = emptyAgentForm(members.value[0]?.id ?? '')
   editing.value = null
   tried.value = false
+  edition.drop()
 }
 
 function startEdit(agent: AgentSubscription) {
   form.value = agentForm(agent)
   editing.value = agent.name
   tried.value = false
+  edition.drop()
 }
 
 function stopEditing() {
   form.value = null
   editing.value = null
   tried.value = false
+  edition.drop()
 }
 
 function update(patch: Partial<AgentForm>) {
@@ -151,29 +169,37 @@ function toggleIn<Item>(list: readonly Item[], item: Item, on: boolean): Item[] 
   return on ? [...list.filter((other) => other !== item), item] : list.filter((o) => o !== item)
 }
 
-async function saveAgents(next: AgentSubscription[]) {
-  await save((definition) => ({ ...definition, agents: next }))
+function removeSubscription(name: string) {
+  return removal.save((definition) => ({
+    ...definition,
+    agents: withoutAgent(definition.agents, name),
+  }))
 }
 
 async function saveForm() {
   tried.value = true
   if (form.value === null || problems.value.length > 0) return
   const agent = agentOf(form.value)
-  const isNew = editing.value === null
-  await saveAgents(withAgent(subscriptions.value, agent, editing.value))
-  const settled =
-    change.problems.value.length === 0 &&
-    change.failure.value === null &&
-    !change.conflict.value &&
-    change.impact.value === null
-  if (!settled) return
+  const was = editing.value
+  const isNew = was === null
+  const saved = await edition.save((definition) => ({
+    ...definition,
+    agents: withAgent(definition.agents, agent, was),
+  }))
+  if (!saved) return
   stopEditing()
   if (isNew && needsSecret(agent)) await makeSecret(agent.name)
 }
 
 async function saveRequireAgents(on: boolean) {
   requireAgents.value = on
-  await save((definition) => ({ ...definition, review: { requireAgents: on } }))
+  const saved = await review.save((definition) => ({
+    ...definition,
+    review: { requireAgents: on },
+  }))
+  if (saved) return
+  if (change.conflict.value) requireAgents.value = !on
+  else if (change.impact.value === null) review.drop()
 }
 
 async function makeSecret(webhook: string) {
@@ -223,7 +249,11 @@ function deliveryLine(delivery: AgentDeliveryRow): string {
 </script>
 
 <template>
-  <Page :title="m.settings.sections.agents" :description="m.agents.note">
+  <Page
+    :title="m.settings.sections.agents"
+    :description="m.agents.note"
+    :frozen="change.busy.value"
+  >
     <div v-if="structure !== null" class="max-w-2xl space-y-8">
       <StructureDialogs
         :impact="change.impact.value"
@@ -373,7 +403,8 @@ function deliveryLine(delivery: AgentDeliveryRow): string {
               variant="ghost"
               size="xs"
               :aria-label="m.agents.remove(agent.name)"
-              @click="saveAgents(withoutAgent(subscriptions, agent.name))"
+              :disabled="change.busy.value"
+              @click="removeSubscription(agent.name)"
             />
           </li>
         </ul>

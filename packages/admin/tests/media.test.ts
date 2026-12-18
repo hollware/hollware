@@ -21,13 +21,19 @@ describe('parseWidths', () => {
 describe('the largest video or PDF, in megabytes', () => {
   it('shows the bytes of the site in megabytes and writes back the bytes', () => {
     expect(megabytesOf(104857600)).toBe(100)
-    expect(parseMaxMegabytes(100)).toEqual({ ok: true, bytes: 104857600 })
-    expect(parseMaxMegabytes(4768)).toEqual({ ok: true, bytes: 4999610368 })
+    expect(parseMaxMegabytes(100, 5242880)).toEqual({ ok: true, bytes: 104857600 })
+    expect(parseMaxMegabytes(4768, 5242880)).toEqual({ ok: true, bytes: 4999610368 })
+  })
+
+  it('keeps the exact bytes of the site while the megabytes it shows are the same', () => {
+    expect(parseMaxMegabytes(100, 104800000)).toEqual({ ok: true, bytes: 104800000 })
+    expect(parseMaxMegabytes(0, 1000)).toEqual({ ok: true, bytes: 1000 })
+    expect(parseMaxMegabytes(200, 104800000)).toEqual({ ok: true, bytes: 209715200 })
   })
 
   it('refuses what is empty, not whole, under 1 or past what one R2 put holds', () => {
     for (const megabytes of [undefined, 0, 2.5, 4769]) {
-      expect(parseMaxMegabytes(megabytes)).toEqual({ ok: false, most: 4768 })
+      expect(parseMaxMegabytes(megabytes, 104857600)).toEqual({ ok: false, most: 4768 })
     }
   })
 })
