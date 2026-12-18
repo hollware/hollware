@@ -348,6 +348,10 @@ describe('syntax-tree readers', () => {
         ok: true,
         value: { b: 2 },
       })
+      expect(entry('{ ...defaults, [name]: {}, build: { a: 1 } }')).toEqual({
+        ok: true,
+        value: { a: 1 },
+      })
     })
 
     it('reads nothing that is not a literal, or could be replaced', () => {

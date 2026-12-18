@@ -412,18 +412,17 @@ function configObject(argument: ESTree.Expression): ESTree.ObjectExpression | un
 }
 
 export function defaultConfigEntry(path: string, text: string, name: string): LiteralResult {
-  let found: LiteralResult = NOT_LITERAL
   for (const statement of parseSync(path, text).program.body) {
     if (statement.type !== 'ExportDefaultDeclaration') continue
     const call = statement.declaration
     if (call.type !== 'CallExpression' || calleeName(call.callee) !== 'defineConfig') continue
     const [argument] = call.arguments
     if (argument === undefined || argument.type === 'SpreadElement') continue
-    for (const property of configObject(argument)?.properties ?? []) {
+    for (const property of (configObject(argument)?.properties ?? []).toReversed()) {
       const entry = entryOf(property)
       if (entry === undefined) return NOT_LITERAL
-      if (entry.key === name) found = literalValue(entry.value)
+      if (entry.key === name) return literalValue(entry.value)
     }
   }
-  return found
+  return NOT_LITERAL
 }
