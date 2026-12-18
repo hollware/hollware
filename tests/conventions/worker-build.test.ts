@@ -96,6 +96,40 @@ describe('worker build', () => {
       ).toEqual(['worker-build/merged-lazy-chunks'])
     })
 
+    it('reports groups that are disabled, or not written as a literal', () => {
+      const groups = STARTUP.slice(STARTUP.indexOf('groups: ['), STARTUP.indexOf('],') + 2)
+      for (const hidden of [
+        STARTUP.replace('codeSplitting: {', 'codeSplitting: false && {'),
+        STARTUP.replace(groups, 'groups,'),
+        STARTUP.replace("tags: ['$initial']", "tags: ['$initial', ...more]"),
+      ]) {
+        expect(
+          checkWorkerBuild({
+            playground: config('p/vite.config.ts', hidden),
+            starter: config('s/vite.config.ts', hidden),
+          }).map(({ rule, file }) => [rule, file]),
+        ).toEqual([
+          ['worker-build/one-startup-chunk', 'p/vite.config.ts'],
+          ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
+        ])
+      }
+    })
+
+    it('reads the build of a config written as a function of the command', () => {
+      const build = config('p/vite.config.ts', STARTUP).text
+      expect(
+        checkWorkerBuild({
+          playground: file('p/vite.config.ts', build),
+          starter: file(
+            's/vite.config.ts',
+            build
+              .replace('defineConfig({', 'defineConfig(({ command }) => ({')
+              .replace('})\n', '}))\n'),
+          ),
+        }),
+      ).toEqual([])
+    })
+
     it('reports a startup group that is not the one of the startup', () => {
       const other = STARTUP.replace("'$initial'", "'$dynamic'")
       expect(
