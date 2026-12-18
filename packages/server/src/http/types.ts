@@ -49,6 +49,7 @@ export type GatewayLogEntry =
   | OAuthErrorLog
   | RateLimitedLog
   | RefreshReusedLog
+  | RotationUnrecordedLog
   | FederationRefusedLog
   | AppsLeftLog
   | InvitationMailFailedLog
@@ -56,6 +57,12 @@ export type GatewayLogEntry =
 
 export interface RefreshReusedLog {
   readonly kind: 'refresh_reused'
+  readonly requestId: string
+  readonly grantId: string
+}
+
+export interface RotationUnrecordedLog {
+  readonly kind: 'rotation_unrecorded'
   readonly requestId: string
   readonly grantId: string
 }
