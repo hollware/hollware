@@ -1,5 +1,5 @@
-import { changesetReferrers } from './referrers.ts'
-import { HollwareError, newId, type ResolvedCollection } from '@hollware/core'
+import { changesetReferrers, stableReferrers } from './referrers.ts'
+import { HollwareError, newId, type ResolvedCollection, type ResolvedSite } from '@hollware/core'
 import type {
   ActivationItem,
   ActivationWrite,
@@ -64,6 +64,7 @@ async function itemOf(
   view: ChangesetEntryView,
   verdict: NonNullable<Awaited<ReturnType<typeof itemsAnswer>>[number]['verdict']> | null,
   production: EntryView | null,
+  outgoing: ResolvedSite,
   place: ReturnType<typeof places>,
   at: string,
 ): Promise<ActivationItem> {
@@ -81,13 +82,17 @@ async function itemOf(
             sortKeyOf(collection, view.revision.frontmatter) ?? production?.entry.publishedAt ?? at,
         }
       : null
-  const event = (kind: 'entry.published' | 'entry.unpublished') =>
+  const event = (
+    kind: 'entry.published' | 'entry.unpublished',
+    site: ResolvedSite,
+    { slug, slugPath }: { readonly slug: string; readonly slugPath: string },
+  ) =>
     eventFor({
       kind,
-      site: context.site,
-      collection,
-      entry,
-      slugPath: entry.slugPath,
+      site,
+      collection: collectionOfEntry(site, entry),
+      entry: { ...entry, slug },
+      slugPath,
       at,
     })
   const common = {
@@ -97,10 +102,10 @@ async function itemOf(
     revision,
     unpublish: view.unpublish,
     event: view.unpublish
-      ? event('entry.unpublished')
+      ? event('entry.unpublished', outgoing, production?.entry ?? entry)
       : revision === null
         ? null
-        : event('entry.published'),
+        : event('entry.published', context.site, entry),
   }
   if (view.born || production === null) {
     return {
@@ -248,6 +253,26 @@ async function prepare(
       },
     }
   }
+  const definition = definitionWrite(site, generation.definition, at)
+  if (definition === 'broken') return { answer: { outcome: 'conflict', changeset } }
+  const lost =
+    definition === 'none'
+      ? undefined
+      : (
+          await stableReferrers(
+            context,
+            definition.was,
+            definition.site,
+            context.store.lookup(site, input.id),
+            new Set(generation.items.map((item) => item.entry.id)),
+          )
+        ).find(({ verdict }) => !verdict.ok)
+  if (lost !== undefined) {
+    return {
+      answer: { outcome: 'blocked', changeset, failedEntry: lost.entry.id, verdict: lost.verdict },
+    }
+  }
+  const outgoing = definition === 'none' ? context.site : definition.was
   const place = places(context)
   const ordered = generation.items.toSorted(
     (a, b) => depth(a) - depth(b) || (a.entry.id < b.entry.id ? -1 : 1),
@@ -265,13 +290,19 @@ async function prepare(
     }
     if (replaced(view, production)) replacedDrafts.push(view.entry.id)
     items.push(
-      await itemOf(context, view, verdicts.get(view.entry.id) ?? null, production, place, at),
+      await itemOf(
+        context,
+        view,
+        verdicts.get(view.entry.id) ?? null,
+        production,
+        outgoing,
+        place,
+        at,
+      ),
     )
     const tree = treeOf(context.site, view.entry.collection, view.entry.locale)
     if (tree !== null) trees.set(`${tree.collection}\u0000${tree.locale}`, tree)
   }
-  const definition = definitionWrite(site, generation.definition, at)
-  if (definition === 'broken') return { answer: { outcome: 'conflict', changeset } }
   if (definition !== 'none') {
     await preparingHeld(
       context,

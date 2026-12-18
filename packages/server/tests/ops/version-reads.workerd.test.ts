@@ -12,7 +12,9 @@ import * as z from 'zod'
 import { backUpSite, backupKey, type Backup } from '../../src/backup/run.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
+import { asReader } from '../../src/ops/readers.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
+import type { OperationContext } from '../../src/ops/types.ts'
 import { fixedClock } from '../db/support.ts'
 import { routed, storeOf } from '../support/store.ts'
 import {
@@ -87,7 +89,7 @@ async function newDocs(label: string, urlStrategy: 'clean' | 'prefixed' = 'clean
   const context = (options: Partial<ContextOptions> = {}) =>
     contextFor(tenant, store, { clock: time.clock, ...options })
   const writer = agent(context())
-  const reader = { ...context({ view: 'published', principal: BINDING }), reader: true }
+  const reader = asReader(context({ view: 'published', principal: BINDING }))
   const db = routed(env.DB, owner.key)
   const publish = async (collection: string, slug: string, title = `Página ${slug}`) => {
     const created = await writer.createDraft({
@@ -190,7 +192,17 @@ describe('resolvePath in a collection with versions, under clean URLs', () => {
     const world = await newDocs('versions-private')
     await guideInEveryVersion(world)
 
-    expect(await world.resolve('/docs/4.x/guia/')).toEqual({ outcome: 'not_found' })
+    const toStable = {
+      outcome: 'redirect',
+      collection: 'docs@2',
+      locale: 'es',
+      slug: 'guia',
+      path: '/docs/guia/',
+    }
+    expect([
+      await world.resolve('/docs/4.x/guia/'),
+      await world.resolve('/docs/8.x/guia/'),
+    ]).toEqual([toStable, toStable])
     expect(await world.resolve('/docs/4.x/guia/', world.context())).toMatchObject({
       outcome: 'ok',
       collection: 'docs@4',
@@ -574,7 +586,7 @@ describe('the links of a version that is not the default', () => {
         },
       },
     }
-    const read = (contentVersion: string, slug = 'indice') =>
+    const read = (contentVersion: string, slug = 'indice', context: OperationContext = counted) =>
       invoke(
         handlers,
         getEntrySpec,
@@ -585,7 +597,7 @@ describe('the links of a version that is not the default', () => {
           slug,
           formats: ['markdown', 'document', 'html'],
         }),
-        counted,
+        context,
       ).then((answer) => getEntrySpec.output.parse(answer).entry)
     const hrefs = (node: unknown): unknown[] =>
       Array.isArray(node)
@@ -611,6 +623,24 @@ describe('the links of a version that is not the default', () => {
     expect(asked).toHaveLength(1)
     await read('1.x', 'propia')
     expect(asked).toHaveLength(1)
+
+    const { site } = world.reader
+    const collections = new Map(
+      [...site.collections].map(([name, collection]) => [
+        name,
+        name === 'docs@2' && collection.edition !== null
+          ? { ...collection, edition: { ...collection.edition, visibility: 'private' as const } }
+          : collection,
+      ]),
+    )
+    const closed = asReader({ ...counted, site: { ...site, collections } })
+    const alone = await read('1.x', 'indice', closed)
+    expect(closed.site.collections.has('docs@2')).toBe(false)
+    expect(alone?.document?.nodes.flatMap(hrefs).slice(0, 3)).toEqual([
+      '/docs/1.x/guia-vieja/#mareas',
+      '/docs/1.x/guia-vieja/?v=1',
+      '/docs/solo-dos/',
+    ])
   })
 })
 

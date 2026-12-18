@@ -258,4 +258,25 @@ describe('a published entry another published entry links to or names', () => {
     expect((await live('help', 'pagos'))?.status).toBe('published')
     expect((await live('authors', 'ana'))?.slug).toBe('ana')
   })
+
+  it('is named by the slug the site publishes when a ChangeSet renames it and takes it off', async () => {
+    const { world, ana } = await linked('referrers-renamed-off')
+    const id = (await world.writer.createChangeset({ title: 'Off' })).changeset.id
+    await world.writer.moveEntry({
+      id: ana.id,
+      version: ana.version,
+      slug: 'anita',
+      changeset: id,
+    })
+    await world.writer.unpublish({ id: ana.id, changeset: id })
+
+    const read = await world.writer.getChangeset({ id })
+
+    expect(
+      read.referrers?.map(({ entry, verdict }) => [
+        entry.slug,
+        verdict.errors.map((error) => error.code),
+      ]),
+    ).toEqual([['libro', ['reference.missing']]])
+  })
 })

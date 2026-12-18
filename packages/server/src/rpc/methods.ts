@@ -15,10 +15,12 @@ import {
 import type * as z from 'zod'
 import type { Principal } from '../auth/types.ts'
 import type { D1Like } from '../db/d1.ts'
+import { definitionVersionOf } from '../structure/compiling.ts'
 import { contentStore, siteDb } from '../site/content.ts'
 import type { HollwareEnv, HollwareRpc } from '../index.ts'
 import { describeError } from '../mcp/errors.ts'
 import { getNavigation } from '../ops/navigation.ts'
+import { asReader } from '../ops/readers.ts'
 import { resolvePath } from '../ops/resolve.ts'
 import type { ReadHandlers } from '../ops/read-handlers.ts'
 import type { OperationContext } from '../ops/types.ts'
@@ -37,7 +39,8 @@ export interface RpcLogEntry {
 
 export interface RpcDeps {
   readonly sites: ReadonlyMap<string, ResolvedSite>
-  readonly refresh?: (db: D1Database) => Promise<void>
+  readonly refresh?: (db: D1Database, options?: { readonly force?: boolean }) => Promise<void>
+  readonly isCurrent?: (db: D1Database, content: D1Like, site: string) => Promise<boolean>
   readonly handlers: ReadHandlers
   readonly clock: Clock
   readonly log: (entry: RpcLogEntry) => void
@@ -59,6 +62,14 @@ const BINDING_PRINCIPAL: Principal = Object.freeze({
   kind: 'binding',
   scopes: Object.freeze(['content:read'] as const),
 } as const)
+
+function changing(): HollwareError {
+  return new HollwareError(
+    'unavailable',
+    'The site is changing its definition, and this Worker does not have the new one yet.',
+    'Try again in a minute.',
+  )
+}
 
 function unknownSite(site: string, served: Iterable<string>): HollwareError {
   const keys = [...served].map((key) => `"${key}"`).join(', ')
@@ -143,12 +154,26 @@ export async function run<Schema extends z.ZodType, Output>(
   viewOf: (site: string) => Promise<OperationContext['view']> = () => Promise.resolve('published'),
 ): Promise<Output> {
   const requestId = crypto.randomUUID()
-  const reading = UNCACHED_METHODS.has(method)
-    ? undefined
-    : deps.reads?.tag(env.DB, siteDb(env, site), site)
+  const content = siteDb(env, site)
+  const reading = UNCACHED_METHODS.has(method) ? undefined : deps.reads?.tag(env.DB, content, site)
   reading?.catch(() => undefined)
   try {
     await deps.refresh?.(env.DB)
+  } catch (error) {
+    throw forCaller(deps, requestId, method, error)
+  }
+  if (!deps.sites.has(site)) throw unknownSite(site, deps.sites.keys())
+  try {
+    const current =
+      reading === undefined
+        ? deps.isCurrent?.(env.DB, content, site)
+        : reading.then((tag) => tag !== undefined)
+    if ((await current) === false) {
+      await deps.refresh?.(env.DB, { force: true })
+      if ((await deps.isCurrent?.(env.DB, content, site)) === false) {
+        throw changing()
+      }
+    }
   } catch (error) {
     throw forCaller(deps, requestId, method, error)
   }
@@ -177,7 +202,7 @@ export async function run<Schema extends z.ZodType, Output>(
   } catch (error) {
     throw forCaller(deps, requestId, method, error)
   }
-  const context: OperationContext = {
+  const context = asReader({
     site: resolved,
     principal: BINDING_PRINCIPAL,
     view,
@@ -187,8 +212,7 @@ export async function run<Schema extends z.ZodType, Output>(
     requestId,
     semantic: semanticOfEnv(env),
     media: mediaOfEnv(env, siteDb(env, site)),
-    reader: true,
-  }
+  })
   const answer =
     resolved.families.size === 0 && Reflect.get(Object(input), 'contentVersion') === undefined
       ? () => handler(input, context)
@@ -197,11 +221,27 @@ export async function run<Schema extends z.ZodType, Output>(
           const internal = versions.toInternal(context, { name: method, effect: 'read' }, input)
           return versions.toPublic(resolved, await handler(internal as typeof input, context))
         }
+  const judged = definitionVersionOf(served)
+  const settled = async () => {
+    const answered = await answer().then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    )
+    if (judged !== undefined && method !== 'redeem') {
+      const held = await content
+        .prepare('SELECT version FROM sites WHERE id = ?1')
+        .bind(site)
+        .first<number>('version')
+      if ((held ?? 0) > judged) throw changing()
+    }
+    if ('error' in answered) throw answered.error
+    return answered.value
+  }
   try {
     const tag = view === 'published' ? await reading : undefined
     return deps.reads === undefined || tag === undefined
-      ? await answer()
-      : await deps.reads.cache.remember(JSON.stringify([site, tag, method, input]), answer)
+      ? await settled()
+      : await deps.reads.cache.remember(JSON.stringify([site, tag, method, input]), settled)
   } catch (error) {
     throw forCaller(deps, requestId, method, error)
   }

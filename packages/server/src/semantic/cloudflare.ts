@@ -64,6 +64,48 @@ function metadataOf(raw: Record<string, unknown> | undefined): VectorMetadata | 
   return { site, entry, collection, locale, piece, excerpt }
 }
 
+const FILTER_BYTES = 2_000
+
+const encoder = new TextEncoder()
+
+const sizeOf = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength
+
+function within(values: readonly string[], bytes: number): string[][] {
+  const parts: string[][] = [[]]
+  let held = 0
+  for (const value of values) {
+    const size = sizeOf(value) + 1
+    if (held > 0 && held + size > bytes) {
+      parts.push([])
+      held = 0
+    }
+    parts.at(-1)?.push(value)
+    held += size
+  }
+  return parts
+}
+
+type Filter = Record<string, string | number | { $in: string[] }>
+
+function filtersOf(options: Parameters<VectorIndex['query']>[1]): Filter[] {
+  const locales = options.locales ?? (options.locale === undefined ? undefined : [options.locale])
+  const base: Filter = {
+    site: options.site,
+    ...(options.summariesOnly === true ? { piece: 0 } : {}),
+  }
+  const left = FILTER_BYTES - sizeOf({ ...base, collection: { $in: [] }, locale: { $in: [] } })
+  const named = within(locales ?? [], left / 2)
+  return named.flatMap((some) =>
+    within(options.collections ?? [], left - sizeOf(some)).map((collections) => ({
+      ...base,
+      ...(options.collections === undefined ? {} : { collection: { $in: collections } }),
+      ...(locales === undefined
+        ? {}
+        : { locale: options.locales === undefined ? options.locale : { $in: some } }),
+    })),
+  )
+}
+
 export function vectorizeIndex(binding: VectorizeBinding): VectorIndex {
   return {
     async upsert(vectors) {
@@ -85,23 +127,26 @@ export function vectorizeIndex(binding: VectorizeBinding): VectorIndex {
       return found.map((vector) => ({ id: vector.id, values: Array.from(vector.values) }))
     },
     async query(values, options) {
-      const answer = await binding.query([...values], {
-        topK: options.topK,
-        returnMetadata: 'all',
-        filter: {
-          site: options.site,
-          ...(options.collections === undefined
-            ? {}
-            : { collection: { $in: [...options.collections] } }),
-          ...(options.locale === undefined ? {} : { locale: options.locale }),
-          ...(options.locales === undefined ? {} : { locale: { $in: [...options.locales] } }),
-          ...(options.summariesOnly === true ? { piece: 0 } : {}),
-        },
-      })
-      return answer.matches.flatMap((match) => {
+      const answers = await Promise.all(
+        filtersOf(options).map((filter) =>
+          binding.query([...values], { topK: options.topK, returnMetadata: 'all', filter }),
+        ),
+      )
+      const matches = answers.flatMap((answer) => answer.matches)
+      if (answers.length > 1) matches.sort((a, b) => b.score - a.score)
+      const held = new Set<string>()
+      const kept = matches.flatMap((match) => {
         const metadata = metadataOf(match.metadata)
-        return metadata === null ? [] : [{ id: match.id, score: match.score, metadata }]
+        if (metadata === null || metadata.site !== options.site) return []
+        if (options.summariesOnly === true && metadata.piece !== 0) return []
+        if (options.collections?.includes(metadata.collection) === false) return []
+        if (!(options.locales ?? [options.locale ?? metadata.locale]).includes(metadata.locale))
+          return []
+        if (answers.length > 1 && held.has(metadata.entry)) return []
+        held.add(metadata.entry)
+        return [{ id: match.id, score: match.score, metadata }]
       })
+      return kept.slice(0, options.topK)
     },
   }
 }

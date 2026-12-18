@@ -148,6 +148,7 @@ export {
   isBuiltInContract,
   referencedSlugs,
   isRefusal,
+  referenceTarget,
   REFUSAL_CONTRACT_IDS,
   runContracts,
   sizeLimitViolation,

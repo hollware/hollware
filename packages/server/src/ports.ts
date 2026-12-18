@@ -526,9 +526,18 @@ export interface NewRevision {
   readonly translatedFrom: TranslationSource | null
 }
 
+/** The collections a redirect may leave, those it may reach, and the locales of both. */
+export interface RedirectPlaces {
+  readonly from: readonly string[]
+  readonly to: readonly string[]
+  readonly locales: readonly string[]
+}
+
 export interface ListQuery {
   readonly collection: string
   readonly locale?: string
+  /** Without `locale`, the only locales listed. */
+  readonly locales?: readonly string[]
   readonly tag?: string
   readonly status?: StoredEntry['status']
   /** The entries in the trash instead of the others; the published view has none. */
@@ -1458,6 +1467,13 @@ export interface ContentStore {
     site: string,
     needles: readonly string[],
   ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
+  /** The published entries of these collections after the id `after`, by id, with their published Markdown. */
+  publishedIn(
+    site: string,
+    collections: readonly string[],
+    after: string,
+    limit: number,
+  ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
   /** The children of an entry, or the roots, that the view has, by their position. */
   childrenOf(site: string, ref: SiblingsRef, view: View): Promise<readonly EntrySummaryView[]>
   /** Every entry below the one at `slugPath`, the trash included, by their paths. */
@@ -1732,6 +1748,8 @@ export interface ContentStore {
     query: {
       readonly collection?: string
       readonly locale?: string
+      /** The only places a redirect may leave and reach, or any. */
+      readonly within?: RedirectPlaces
       readonly limit: number
       readonly cursor: { readonly createdAt: string; readonly id: string } | null
       readonly view: View
@@ -2351,6 +2369,8 @@ export interface StructureStore {
     readonly depths?: readonly { readonly collection: string; readonly maxDepth: number }[]
     /** The layouts it changes: nothing is written while a published entry breaks one of them. */
     readonly layouts?: readonly LayoutScope[]
+    /** What the site published when the write was judged: `conflict` once a publication moved it. */
+    readonly seq?: number
     /** A copy that starts with the definition, its receipt running, only when the definition is written. */
     readonly job?: CopyJob
   }): Promise<'written' | 'conflict' | 'guarded'>

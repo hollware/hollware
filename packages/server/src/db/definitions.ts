@@ -13,6 +13,7 @@ import type {
 } from '../ports.ts'
 import type { Db } from './d1.ts'
 import { isGuardFailure } from './errors.ts'
+import { listsOf } from './lists.ts'
 import { changesets, outbox, redirects, sites } from './site-schema.ts'
 import { valuesOf } from './statements.ts'
 import { changesetVersions, definitionChanges } from './versions-schema.ts'
@@ -164,28 +165,68 @@ export async function recordDefinitionChanges(
   return 'recorded'
 }
 
-function promotionOf(db: Db, site: string, from: string, to: string, now: string) {
-  return db.insert(redirects).select(
-    sql`select 'rdr_' || upper(hex(randomblob(13))), "o"."site_id", ${to}, "o"."locale", "o"."slug", "o"."slug_path",
-      coalesce((select "n"."id" from "entries" as "n" where "n"."site_id" = "o"."site_id" and "n"."collection" = ${to}
-        and "n"."locale" = "o"."locale" and "n"."page_key" = "o"."page_key" and "n"."status" = 'published'
-        and "n"."changeset_id" is null and "n"."deleted_at" is null order by "n"."id" limit 1), "o"."id"),
-      ${now}, ${now}
-    from "entries" as "o"
-    where "o"."site_id" = ${site} and "o"."collection" = ${from} and "o"."status" = 'published'
-      and "o"."changeset_id" is null and "o"."deleted_at" is null
-      and not exists (select 1 from "entries" as "s" where "s"."site_id" = "o"."site_id" and "s"."collection" = ${to}
-        and "s"."locale" = "o"."locale" and "s"."slug_path" = "o"."slug_path" and "s"."status" = 'published'
-        and "s"."changeset_id" is null and "s"."deleted_at" is null)
-      and not exists (select 1 from "redirects" as "r" where "r"."site_id" = "o"."site_id" and "r"."collection" = ${to}
-        and "r"."locale" = "o"."locale" and "r"."from_path" = "o"."slug_path")`,
-  )
-}
-
 const live = (alias: string) =>
   sql.raw(
     `"${alias}"."status" = 'published' and "${alias}"."changeset_id" is null and "${alias}"."deleted_at" is null`,
   )
+
+export async function pathsOfPromoted(
+  db: Db,
+  site: string,
+  promotions: DefinitionWrite['promotions'],
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  const paths = new Map<string, readonly string[]>()
+  for (const { from, to } of promotions) {
+    const rows = await db
+      .select({
+        path: sql<string>`json_array("o"."id", "o"."locale", "o"."slug", "o"."slug_path")`,
+      })
+      .from(sql`"entries" as "o"`)
+      .where(sql`"o"."site_id" = ${site} and "o"."collection" = ${from} and ${live('o')}`)
+    paths.set(to, listsOf(rows.map(({ path }) => path)))
+  }
+  return paths
+}
+
+function promotionStatements(
+  db: Db,
+  site: string,
+  { to }: DefinitionWrite['promotions'][number],
+  paths: readonly string[],
+  now: string,
+) {
+  const inTo = and(eq(redirects.siteId, site), eq(redirects.collection, to))
+  const twin = sql`(select "n"."id" from "entries" as "o" join "entries" as "n" on "n"."site_id" = "o"."site_id" and "n"."locale" = "o"."locale" and "n"."page_key" = "o"."page_key"
+    where "o"."site_id" = ${site} and "o"."id" = "p"."value" ->> 0 and "n"."collection" = ${to} and ${live('n')} order by "n"."id" limit 1)`
+  return [
+    db.delete(redirects).where(
+      and(
+        inTo,
+        sql`exists (select 1 from "entries" as "s" where "s"."site_id" = "redirects"."site_id" and "s"."collection" = ${to}
+          and "s"."locale" = "redirects"."locale" and "s"."slug_path" = "redirects"."from_path" and ${live('s')})`,
+      ),
+    ),
+    ...paths.map((list) =>
+      db.delete(redirects).where(
+        and(
+          inTo,
+          sql`exists (select 1 from json_each(${list}) as "p" where "p"."value" ->> 1 = "redirects"."locale" and "p"."value" ->> 3 = "redirects"."from_path")
+          and not exists (select 1 from "entries" as "s" where "s"."site_id" = "redirects"."site_id" and "s"."id" = "redirects"."entry_id" and ${live('s')})`,
+        ),
+      ),
+    ),
+    ...paths.map((list) =>
+      db.insert(redirects).select(
+        sql`select 'rdr_' || upper(hex(randomblob(13))), ${site}, ${to}, "p"."value" ->> 1, "p"."value" ->> 2, "p"."value" ->> 3, coalesce(${twin}, "p"."value" ->> 0), ${now}, ${now}
+        from json_each(${list}) as "p"
+        where not exists (select 1 from "redirects" as "r" where "r"."site_id" = ${site} and "r"."collection" = ${to}
+            and "r"."locale" = "p"."value" ->> 1 and "r"."from_path" = "p"."value" ->> 3)
+          and not exists (select 1 from "entries" as "s" where "s"."site_id" = ${site} and "s"."collection" = ${to}
+            and "s"."locale" = "p"."value" ->> 1 and "s"."slug_path" = "p"."value" ->> 3 and ${live('s')})`,
+      ),
+    ),
+  ]
+}
 
 function landing(to: EditionDeletion['to']) {
   if ('entry' in to) {
@@ -275,6 +316,7 @@ export function definitionStatements(
   site: string,
   write: DefinitionWrite,
   now: string,
+  outgoing: ReadonlyMap<string, readonly string[]> = new Map(),
 ): BatchItem<'sqlite'>[] {
   const atSite = eq(sites.id, site)
   return [
@@ -309,7 +351,9 @@ export function definitionStatements(
         })} from ${sites} where ${atSite}`,
       ),
     ),
-    ...write.promotions.map(({ from, to }) => promotionOf(db, site, from, to, now)),
+    ...write.promotions.flatMap((promotion) =>
+      promotionStatements(db, site, promotion, outgoing.get(promotion.to) ?? [], now),
+    ),
     ...write.deletions.flatMap((deletion) => deletionStatements(db, site, deletion, now)),
     db.insert(outbox).values({
       id: write.event.id,

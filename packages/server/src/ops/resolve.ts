@@ -3,13 +3,12 @@ import {
   compileRoutes,
   matchRoute,
   pathnameOf,
-  type ResolvedCollection,
   type ResolvedPath,
   type resolvePathInput,
   type ResolvedSite,
 } from '@hollware/core'
 import type * as z from 'zod'
-import { fallbacksOf } from './collections.ts'
+import { fallbacksOf, hidden } from './collections.ts'
 import { entryPath } from './event.ts'
 import type { EntryView } from '../ports.ts'
 import type { OperationContext } from './types.ts'
@@ -43,12 +42,6 @@ async function singletonOf(context: OperationContext, collection: string, locale
   return page.entries[0]
 }
 
-const versions = () => import('./versions.ts')
-
-export async function hiddenFrom(context: OperationContext, collection: ResolvedCollection) {
-  return collection.edition !== null && (await versions()).hidden(context, collection.edition)
-}
-
 export async function resolvePath(
   input: z.output<typeof resolvePathInput>,
   context: OperationContext,
@@ -59,7 +52,7 @@ export async function resolvePath(
   if (collection === undefined) return { outcome: 'not_found' }
   const edition = collection.edition
   const gone = edition?.state === 'deleted'
-  if (!gone && (await hiddenFrom(context, collection))) return { outcome: 'not_found' }
+  if (!gone && hidden(edition)) return { outcome: 'not_found' }
   const visible = <V extends Pick<EntryView, 'entry'>>(view: V | null | undefined) =>
     view !== null && view !== undefined && view.entry.status === 'published' ? view : null
   const fallbacks = gone ? [] : fallbacksOf(context, matched.locale, input.fallback)
@@ -100,7 +93,7 @@ export async function resolvePath(
         : visible(await context.store.findEntryById(context.site.key, moved.entryId, context.view))
   const owner = target === null ? undefined : context.site.collections.get(target.entry.collection)
   const path =
-    target === null || owner === undefined || (await hiddenFrom(context, owner))
+    target === null || owner === undefined || hidden(owner.edition)
       ? null
       : entryPath(owner, target.entry.locale, target.entry.slugPath)
   if (target === null || owner === undefined || path === null) {

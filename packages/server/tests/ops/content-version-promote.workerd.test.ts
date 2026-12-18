@@ -36,8 +36,17 @@ const DEFINITION = siteDefinitionData.parse({
   defaultLocale: 'en',
   collections: {
     docs: {
-      schema: { type: 'object', properties: { title: { type: 'string' } } },
+      schema: { type: 'object', properties: { title: { type: 'string' }, by: { type: 'string' } } },
       routes: { en: '/docs/:slug/' },
+      rules: [{ rule: 'reference', params: { field: 'by', collection: 'notes' } }],
+    },
+    notes: {
+      schema: {
+        type: 'object',
+        properties: { title: { type: 'string' }, see: { type: 'string' } },
+      },
+      routes: { en: '/notes/:slug/' },
+      rules: [{ rule: 'reference', params: { field: 'see', collection: 'docs' } }],
     },
   },
 })
@@ -156,6 +165,7 @@ async function setUp(wrap: (store: ContentStore) => ContentStore = (store) => st
     sql,
     writer,
     approver,
+    publish,
     intro,
     onlyOld,
     copied: Object.fromEntries(copied.map((row) => [String(row['slug']), String(row['id'])])),
@@ -219,6 +229,464 @@ const REDIRECTS = `SELECT d.from_path AS fromPath, e.collection, e.slug FROM red
   WHERE d.site_id = ?1 AND d.collection = 'docs@2' ORDER BY d.from_path`
 
 describe('a ChangeSet that promotes a content version', () => {
+  it('keeps the paths readers knew, whatever it does to the pages of the outgoing version', async () => {
+    const world = await setUp()
+    const { id } = await promotion(world)
+    const { entry } = await world.writer().getEntry({
+      collection: 'docs',
+      locale: 'en',
+      slug: 'only-old',
+    })
+    await world.writer().moveEntry({
+      id: world.onlyOld,
+      version: entry?.version ?? 0,
+      slug: 'only-renamed',
+      changeset: id,
+    })
+    await world.writer().createDraft({
+      collection: 'docs',
+      locale: 'en',
+      slug: 'never-seen',
+      markdown: page('never seen'),
+      changeset: id,
+    })
+
+    const generation = await approved(world, id)
+    const answer = await world.approver().activateChangeset({ id, generation })
+
+    expect(answer.outcome).toBe('activated')
+    expect(await world.rows(REDIRECTS, world.key)).toEqual([
+      { fromPath: 'only-old', collection: 'docs', slug: 'only-renamed' },
+      { fromPath: 'setup', collection: 'docs@2', slug: 'install' },
+    ])
+  })
+
+  it('keeps a path readers knew though the ChangeSet puts a page of the new default there and unpublishes it', async () => {
+    const world = await setUp()
+    const { id } = await promotion(world)
+    const page = world.copied['intro'] ?? ''
+    const held = await world
+      .writer()
+      .getEntry({ collection: 'docs@2', locale: 'en', slug: 'intro' })
+    const moved = await world.writer().moveEntry({
+      id: page,
+      version: held.entry?.version ?? 0,
+      slug: 'only-old',
+      changeset: id,
+    })
+    const left = await world.writer().unpublish({ id: page, changeset: id })
+
+    const generation = await approved(world, id)
+    const answer = await world.approver().activateChangeset({ id, generation })
+
+    expect([moved.outcome, left.outcome, answer.outcome]).toEqual([
+      'moved',
+      'unpublished',
+      'activated',
+    ])
+    expect(await world.rows(REDIRECTS, world.key)).toEqual([
+      { fromPath: 'intro', collection: 'docs', slug: 'intro' },
+      { fromPath: 'only-old', collection: 'docs', slug: 'only-old' },
+      { fromPath: 'setup', collection: 'docs@2', slug: 'install' },
+    ])
+  })
+
+  it('leaves to the new default the redirects it has, over the paths of the outgoing version too', async () => {
+    const world = await setUp()
+    const move = async (id: string, version: number, slug: string) => {
+      const moved = await world.writer().moveEntry({ id, version, slug })
+      if (moved.outcome !== 'moved') throw new Error(JSON.stringify(moved))
+    }
+    const over = await world.publish('docs@2', 'only-old')
+    await move(over, 2, 'renamed')
+    const off = await world.publish('docs@2', 'late')
+    await move(off, 2, 'later')
+    await world.writer().unpublish({ id: off })
+    const { id } = await promotion(world)
+
+    const generation = await approved(world, id)
+    const answer = await world.approver().activateChangeset({ id, generation })
+
+    expect(answer.outcome).toBe('activated')
+    expect(await world.rows(REDIRECTS, world.key)).toEqual([
+      { fromPath: 'late', collection: 'docs@2', slug: 'later' },
+      { fromPath: 'only-old', collection: 'docs@2', slug: 'renamed' },
+      { fromPath: 'setup', collection: 'docs@2', slug: 'install' },
+    ])
+  })
+
+  it('leaves a redirect of the new default where it was sent, though that page has a twin there', async () => {
+    const world = await setUp()
+    await world.rows(
+      `INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id, created_at, updated_at)
+       VALUES ('rdr_CHOSEN', ?1, 'docs@2', 'en', 'chosen', 'chosen', ?2, 'now', 'now')`,
+      world.key,
+      world.intro,
+    )
+    const { id } = await promotion(world)
+
+    const generation = await approved(world, id)
+    const answer = await world.approver().activateChangeset({ id, generation })
+
+    expect(answer.outcome).toBe('activated')
+    expect(await world.rows(REDIRECTS, world.key)).toEqual([
+      { fromPath: 'chosen', collection: 'docs', slug: 'intro' },
+      { fromPath: 'only-old', collection: 'docs', slug: 'only-old' },
+      { fromPath: 'setup', collection: 'docs@2', slug: 'install' },
+    ])
+  })
+
+  it('keeps the default where it is while a published page of another collection needs a page the new one lacks', async () => {
+    const world = await setUp()
+    const note = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'note',
+      markdown: '---\ntitle: Note\nsee: only-old\n---\n\nA note.\n',
+    })
+    const published = await world
+      .writer()
+      .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    await world.writer().createDraft({
+      collection: 'docs@2',
+      locale: 'en',
+      slug: 'only-old',
+      markdown: page('only old, not yet in 2.x'),
+    })
+    const { id } = await promotion(world)
+    const generation = await approved(world, id)
+
+    const activated = await world.approver().activateChangeset({ id, generation })
+    const direct = await world
+      .writer()
+      .setContentVersionAlias({ collection: 'docs', alias: 'stable', contentVersion: '2.x' })
+    const structure = await handlers.get_structure({}, world.context())
+    const docs = structure.definition.contentVersions?.['docs']
+    if (docs === undefined) throw new Error('docs has no versions')
+    const replaced = await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: false,
+        definition: {
+          ...structure.definition,
+          contentVersions: {
+            docs: {
+              ...docs,
+              aliases: { stable: '2.x' },
+            },
+          },
+        },
+      },
+      world.context(),
+    )
+
+    expect([
+      published.outcome,
+      activated.outcome,
+      activated.failedEntry,
+      direct.outcome,
+      replaced.outcome,
+    ]).toEqual(['published', 'blocked', note.entry?.id, 'invalid', 'invalid'])
+    expect(defaultOf(world).stable).toBe('docs')
+  })
+
+  it('moves the default when the ChangeSet itself takes the reference out of the page that needs the old one', async () => {
+    const world = await setUp()
+    const note = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'note',
+      markdown: '---\ntitle: Note\nsee: only-old\n---\n\nA note.\n',
+    })
+    const published = await world
+      .writer()
+      .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    const { id } = await promotion(world)
+    const fixed = await world.writer().updateDraft({
+      id: note.entry?.id ?? '',
+      version: published.entry?.version ?? 0,
+      markdown: '---\ntitle: Note\n---\n\nA note.\n',
+      changeset: id,
+    })
+    const generation = await approved(world, id)
+
+    const activated = await world.approver().activateChangeset({ id, generation })
+
+    expect([fixed.outcome, activated.outcome, defaultOf(world).stable]).toEqual([
+      'saved',
+      'activated',
+      'docs@2',
+    ])
+  })
+
+  it('checks the pages that reference a collection given versions at once, with a default that lacks their page', async () => {
+    const world = await setUp()
+    const publishNote = async (slug: string, markdown: string, collection = 'notes') => {
+      const draft = await world.writer().createDraft({ collection, locale: 'en', slug, markdown })
+      return world
+        .writer()
+        .publish({ id: draft.entry?.id ?? '', version: draft.entry?.version ?? 0 })
+    }
+    await publishNote('ada', '---\ntitle: Ada\n---\n\nAda.\n')
+    const by = await publishNote('by-ada', '---\ntitle: By Ada\nby: ada\n---\n\nBy Ada.\n', 'docs')
+    const structure = await handlers.get_structure({}, world.context())
+    const docs = structure.definition.contentVersions?.['docs']
+    const plain = structure.definition.collections['notes']
+    if (docs === undefined || plain === undefined) throw new Error('no docs versions or notes')
+    const notes = { ...plain, routes: { en: '/notes/:contentVersion/:slug/' } }
+    const version = (name: string) => docs.versions[name.replace('notes', 'docs')]
+    const first = version('notes')
+    const second = version('notes@2')
+    if (first === undefined || second === undefined) throw new Error('no versions to copy')
+
+    const replaced = await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: false,
+        definition: {
+          ...structure.definition,
+          collections: { ...structure.definition.collections, notes, 'notes@2': notes },
+          contentVersions: {
+            ...structure.definition.contentVersions,
+            notes: {
+              ...docs,
+              aliases: { stable: second.key },
+              versions: {
+                notes: { ...first, state: 'ready' },
+                'notes@2': { ...second, state: 'ready' },
+              },
+            },
+          },
+        },
+      },
+      world.context(),
+    )
+
+    expect([by.outcome, replaced]).toEqual([
+      'published',
+      {
+        outcome: 'invalid',
+        problems: [expect.objectContaining({ path: `sites.${world.key}.contentVersions` })],
+      },
+    ])
+  })
+
+  it('checks the pages that reference a collection whose versions are taken away, back to its first one', async () => {
+    const world = await setUp()
+    const { id } = await promotion(world)
+    const activated = await world
+      .approver()
+      .activateChangeset({ id, generation: await approved(world, id) })
+    const note = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'note',
+      markdown: '---\ntitle: Note\nsee: brand-new\n---\n\nA note.\n',
+    })
+    const published = await world
+      .writer()
+      .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    const structure = await handlers.get_structure({}, world.context())
+    const { 'docs@2': _second, docs, ...others } = structure.definition.collections
+    const { docs: _family, ...families } = structure.definition.contentVersions ?? {}
+    if (docs === undefined) throw new Error('no docs')
+
+    const removed = await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: true,
+        definition: {
+          ...structure.definition,
+          collections: {
+            ...others,
+            docs: {
+              ...docs,
+              routes: Object.fromEntries(
+                Object.entries(docs.routes).map(([locale, route]) => [
+                  locale,
+                  route.replace(':contentVersion/', ''),
+                ]),
+              ),
+            },
+          },
+          contentVersions: families,
+        },
+      },
+      world.context(),
+    )
+
+    expect([activated.outcome, published.outcome, removed]).toEqual([
+      'activated',
+      'published',
+      {
+        outcome: 'invalid',
+        problems: [expect.objectContaining({ path: `sites.${world.key}.contentVersions` })],
+      },
+    ])
+  })
+
+  it('checks a page that references the old default though it no longer fits its collection', async () => {
+    const world = await setUp()
+    const note = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'note',
+      markdown: '---\ntitle: Note\nsee: only-old\n---\n\nA note.\n',
+    })
+    await world.writer().publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    const reshape = async (change: (notes: Record<string, unknown>) => Record<string, unknown>) => {
+      const structure = await handlers.get_structure({}, world.context())
+      const notes = structure.definition.collections['notes']
+      if (notes === undefined) throw new Error('no notes')
+      return handlers.update_site(
+        {
+          version: structure.version,
+          confirm: true,
+          definition: {
+            ...structure.definition,
+            collections: {
+              ...structure.definition.collections,
+              notes: { ...notes, ...change(notes) },
+            },
+          },
+        },
+        world.context(),
+      )
+    }
+    const move = () =>
+      world
+        .writer()
+        .setContentVersionAlias({ collection: 'docs', alias: 'stable', contentVersion: '2.x' })
+
+    const smaller = await reshape(() => ({ maxMarkdownBytes: 10 }))
+    const tooLong = await move()
+    const required = await reshape(() => ({
+      maxMarkdownBytes: null,
+      schema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          see: { type: 'string' },
+          extra: { type: 'string' },
+        },
+        required: ['extra'],
+      },
+    }))
+    const unfit = await move()
+
+    expect([smaller.outcome, tooLong.outcome, required.outcome, unfit.outcome]).toEqual([
+      'updated',
+      'invalid',
+      'updated',
+      'invalid',
+    ])
+  })
+
+  it('checks a page whose reference the Markdown spells with a YAML escape, kept as written', async () => {
+    const world = await setUp()
+    const structure = await handlers.get_structure({}, world.context())
+    const notes = structure.definition.collections['notes']
+    if (notes === undefined) throw new Error('no notes')
+    await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: true,
+        definition: {
+          ...structure.definition,
+          collections: {
+            ...structure.definition.collections,
+            notes: { ...notes, maxMarkdownBytes: 100 },
+          },
+        },
+      },
+      world.context(),
+    )
+    for (const index of Array.from({ length: 20 }, (_, at) => at)) {
+      const filler = await world.writer().createDraft({
+        collection: 'notes',
+        locale: 'en',
+        slug: `filler-${index}`,
+        markdown: '---\ntitle: Filler\n---\n\nFiller.\n',
+      })
+      await world
+        .writer()
+        .publish({ id: filler.entry?.id ?? '', version: filler.entry?.version ?? 0 })
+    }
+    const markdown =
+      '---\ntitle: Note\nsee: "only\\x2dold"\n---\n\n[x][ref] [x][ref] [x][ref]\n\n[ref]: https://example.com\n'
+    const note = await world
+      .writer()
+      .createDraft({ collection: 'notes', locale: 'en', slug: 'note', markdown })
+    const published = await world
+      .writer()
+      .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    const context = world.context()
+    const stored = (await context.store.publishedIn(context.site.key, ['notes'], '', 30)).find(
+      ({ id }) => id === note.entry?.id,
+    )
+
+    const moved = await world
+      .writer()
+      .setContentVersionAlias({ collection: 'docs', alias: 'stable', contentVersion: '2.x' })
+
+    expect([published.outcome, stored?.markdown.includes('only-old'), moved.outcome]).toEqual([
+      'published',
+      false,
+      'invalid',
+    ])
+  })
+
+  it('moves the default and unpublishes past a page that names the slug only in its text, whatever its collection asks', async () => {
+    const world = await setUp()
+    const note = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'note',
+      markdown: '---\ntitle: Note\n---\n\nSee only-old.\n',
+    })
+    await world.writer().publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    const structure = await handlers.get_structure({}, world.context())
+    const notes = structure.definition.collections['notes']
+    if (notes === undefined) throw new Error('no notes')
+    const required = await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: true,
+        definition: {
+          ...structure.definition,
+          collections: {
+            ...structure.definition.collections,
+            notes: {
+              ...notes,
+              schema: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  see: { type: 'string' },
+                  extra: { type: 'string' },
+                },
+                required: ['extra'],
+              },
+            },
+          },
+        },
+      },
+      world.context(),
+    )
+
+    const moved = await world
+      .writer()
+      .setContentVersionAlias({ collection: 'docs', alias: 'stable', contentVersion: '2.x' })
+
+    const off = await world.writer().unpublish({ id: world.onlyOld })
+
+    expect([required.outcome, moved.outcome, off.outcome]).toEqual([
+      'updated',
+      'updated',
+      'unpublished',
+    ])
+  })
+
   it('records the move of an alias and the state of a version, which get_changeset lists, without changing the site', async () => {
     const world = await setUp()
     const before = await world.writer().createChangeset({ title: 'Promote 2.x' })
@@ -362,6 +830,117 @@ describe('a ChangeSet that promotes a content version', () => {
     ])
   })
 
+  it('tells in each event whether readers see the page once it is written, live or back', async () => {
+    const world = await setUp()
+    const id = (await world.writer().createChangeset({ title: 'Hide 2.x' })).changeset.id
+    const read = await world
+      .writer()
+      .getEntry({ collection: 'docs@2', locale: 'en', slug: 'intro', changeset: id })
+    await world.writer().updateDraft({
+      id: read.entry?.id ?? '',
+      version: read.entry?.version ?? 0,
+      markdown: page('hidden'),
+      changeset: id,
+    })
+    await world.writer().updateContentVersion({
+      collection: 'docs',
+      contentVersion: '2.x',
+      visibility: 'private',
+      changeset: id,
+    })
+    const last = async () => {
+      const [row] = await world.rows(
+        'SELECT payload FROM outbox WHERE site_id = ?1 AND entry_id = ?2 ORDER BY rowid DESC LIMIT 1',
+        world.key,
+        read.entry?.id,
+      )
+      const { kind, url, listed } = JSON.parse(String(row?.['payload']))
+      return [kind, url, listed]
+    }
+    const generation = await approved(world, id)
+    const activated = await world.approver().activateChangeset({ id, generation })
+    const hidden = await last()
+    const { base } = await world.writer().listReleases({})
+    await world.approver().rollbackRelease({ id: activated.release?.previousId ?? '', seen: base })
+
+    expect([hidden, await last()]).toEqual([
+      ['entry.published', null, false],
+      ['entry.published', 'https://docs.example/docs/2.x/intro/', true],
+    ])
+  })
+
+  it('gives the address of a page it takes back while readers still open it', async () => {
+    const world = await setUp()
+    const docs = { collection: 'docs', contentVersion: '2.x' } as const
+    await world.approver().updateContentVersion({ ...docs, visibility: 'private' })
+    const id = (await world.writer().createChangeset({ title: 'Show 2.x' })).changeset.id
+    await world.writer().updateContentVersion({ ...docs, visibility: 'public', changeset: id })
+    const made = await world.writer().createDraft({
+      collection: 'docs@2',
+      locale: 'en',
+      slug: 'news',
+      markdown: page('news'),
+      changeset: id,
+    })
+    const generation = await approved(world, id)
+    const activated = await world.approver().activateChangeset({ id, generation })
+    const { base } = await world.writer().listReleases({})
+    await world.approver().rollbackRelease({ id: activated.release?.previousId ?? '', seen: base })
+    const rows = await world.rows(
+      'SELECT payload FROM outbox WHERE site_id = ?1 AND entry_id = ?2 ORDER BY rowid',
+      world.key,
+      made.entry?.id,
+    )
+
+    const told = rows.map(({ payload }) => {
+      const { kind, url, listed } = JSON.parse(String(payload))
+      return [kind, url, listed]
+    })
+    expect(told).toEqual([
+      ['entry.published', 'https://docs.example/docs/2.x/news/', true],
+      ['entry.unpublished', 'https://docs.example/docs/2.x/news/', true],
+    ])
+  })
+
+  it('takes a page back as readers knew it, when it shows the version and renames the page too', async () => {
+    const world = await setUp()
+    const docs = { collection: 'docs', contentVersion: '2.x' } as const
+    const unpublishes = async (from: 'private' | 'unlisted', to: 'public', slug: string) => {
+      await world.approver().updateContentVersion({ ...docs, visibility: from })
+      const id = (await world.writer().createChangeset({ title: 'Show 2.x' })).changeset.id
+      const read = await world
+        .writer()
+        .getEntry({ collection: 'docs@2', locale: 'en', slug, changeset: id })
+      const entry = { id: read.entry?.id ?? '', version: read.entry?.version ?? 0, changeset: id }
+      await world.writer().moveEntry({ ...entry, slug: `${slug}-renamed` })
+      await world.writer().unpublish({ id: entry.id, changeset: id })
+      await world.writer().updateContentVersion({ ...docs, visibility: to, changeset: id })
+      const generation = await approved(world, id)
+      const done = await world.approver().activateChangeset({ id, generation })
+      const [row] = await world.rows(
+        "SELECT payload FROM outbox WHERE site_id = ?1 AND entry_id = ?2 AND kind = 'entry.unpublished'",
+        world.key,
+        entry.id,
+      )
+      const { url, listed, path, entry: told } = JSON.parse(String(row?.['payload']))
+      return [done.outcome, told.slug, path, url, listed]
+    }
+
+    expect([
+      await unpublishes('private', 'public', 'intro'),
+      await unpublishes('unlisted', 'public', 'install'),
+    ]).toEqual([
+      ['activated', 'intro', '/docs/2.x/intro/', null, false],
+      [
+        'activated',
+        'install',
+        '/docs/2.x/install/',
+        'https://docs.example/docs/2.x/install/',
+        false,
+      ],
+    ])
+  })
+
   it('rolls back a release that archived a version with a last edit of it, the version first', async () => {
     const world = await setUp()
     const id = (await world.writer().createChangeset({ title: 'Last edit of 1.x' })).changeset.id
@@ -424,6 +1003,47 @@ describe('a ChangeSet that promotes a content version', () => {
     expect(
       world.registry.sites.get(world.key)?.collections.get('docs@2')?.edition?.maintenance,
     ).toBe('deprecated')
+  })
+
+  it('tells in a rollback no URL of a version that went private after the Worker read the site', async () => {
+    const world = await setUp()
+    const id = (await world.writer().createChangeset({ title: 'Another intro' })).changeset.id
+    const read = await world.writer().getEntry({ collection: 'docs', locale: 'en', slug: 'intro' })
+    await world.writer().updateDraft({
+      id: world.intro,
+      version: read.entry?.version ?? 0,
+      markdown: page('another intro'),
+      changeset: id,
+    })
+    const activated = await world
+      .approver()
+      .activateChangeset({ id, generation: await approved(world, id) })
+    const behind = world.approver()
+    await world.writer().updateContentVersion({
+      collection: 'docs',
+      contentVersion: '1.x',
+      visibility: 'private',
+    })
+    const { base } = await world.writer().listReleases({})
+
+    const rolled = await behind.rollbackRelease({
+      id: activated.release?.previousId ?? '',
+      seen: base,
+    })
+
+    const [last] = await world.rows(
+      "SELECT payload FROM outbox WHERE site_id = ?1 AND kind = 'entry.published' ORDER BY rowid DESC LIMIT 1",
+      world.key,
+    )
+    expect(rolled.outcome).toBe('rolled_back')
+    expect(JSON.parse(String(last?.['payload']))).toMatchObject({
+      entry: { id: world.intro },
+      url: null,
+      listed: false,
+    })
+    expect(world.registry.sites.get(world.key)?.collections.get('docs')?.edition?.visibility).toBe(
+      'private',
+    )
   })
 
   it('rolls back a release that took a version out of the archive, its entries first', async () => {

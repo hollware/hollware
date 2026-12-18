@@ -15,15 +15,15 @@ export const search: OperationHandler<'search'> = async (input, context) => {
     input.collection !== undefined
       ? [input.collection]
       : context.site.families.size === 0 && input.contentVersion === undefined
-        ? undefined
+        ? [...context.site.collections.keys()]
         : (await import('./versions.ts')).searchScope(context, input.contentVersion)
   const fallbacks =
     input.locale === undefined ? [] : fallbacksOf(context, input.locale, input.fallback)
-  const chain = input.locale === undefined ? [] : [input.locale, ...fallbacks]
+  const chain = input.locale === undefined ? context.site.locales : [input.locale, ...fallbacks]
   const query = {
     text: input.query,
     collections,
-    ...(fallbacks.length === 0 ? { locale: input.locale } : { locales: chain }),
+    ...(chain.length === 1 ? { locale: chain[0] } : { locales: chain }),
     limit: input.limit,
     minScore: input.minScore,
   }

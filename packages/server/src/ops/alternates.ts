@@ -6,6 +6,7 @@ import {
 } from '@hollware/core'
 import type { AlternatesQuery, EntryView, LinkedPagesQuery } from '../ports.ts'
 import { entryPath } from './event.ts'
+import { wholeSite } from './readers.ts'
 import { routesOf } from './resolve.ts'
 import type { OperationContext } from './types.ts'
 
@@ -105,7 +106,8 @@ export async function linksInVersion(
   const family = collection.edition?.family
   if (family === undefined || collection.edition?.default !== false) return found
   const document = found.revision.document
-  const routes = routesOf(site)
+  const everyVersion = wholeSite(site)
+  const routes = routesOf(everyVersion)
   const named = new Map<string, { page: LinkedPagesQuery['pages'][number]; rest: string }>()
   for (const href of hrefsIn(document.nodes, new Set())) {
     const end = href.search(/[?#]/)
@@ -114,7 +116,7 @@ export async function linksInVersion(
       matched === undefined ||
       matched.slug === '' ||
       matched.collection === collection.name ||
-      site.collections.get(matched.collection)?.edition?.family !== family
+      everyVersion.collections.get(matched.collection)?.edition?.family !== family
     ) {
       continue
     }

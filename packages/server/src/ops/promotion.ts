@@ -76,9 +76,28 @@ function promotionsOf(before: ResolvedSite, after: ResolvedSite) {
   return [...after.families].flatMap(([name, family]) => {
     const from = before.families.get(name)?.aliases.get('stable')
     const to = family.aliases.get('stable')
-    return family.urlStrategy !== 'clean' || from === undefined || to === undefined || from === to
+    const known = [before, after].every(
+      (site) => site.collections.get(from ?? '')?.edition?.visibility === 'public',
+    )
+    return family.urlStrategy !== 'clean' ||
+      from === undefined ||
+      to === undefined ||
+      from === to ||
+      !known
       ? []
       : [{ from, to }]
+  })
+}
+
+const SEEN = { private: 0, unlisted: 1, public: 2 } as const
+
+function showsDeletedOtherwise(before: ResolvedSite, after: ResolvedSite): boolean {
+  return [...after.collections].some(([name, { edition }]) => {
+    const was = before.collections.get(name)?.edition
+    if (edition?.state !== 'deleted' || was === undefined || was === null) return false
+    return was.state === 'deleted'
+      ? edition.visibility !== was.visibility
+      : SEEN[edition.visibility] > SEEN[was.visibility]
   })
 }
 
@@ -91,7 +110,7 @@ function deletedIn(before: ResolvedSite, after: ResolvedSite, next: unknown): De
   return [...after.collections].flatMap(([name, collection]) => {
     const edition = collection.edition
     if (edition?.state !== 'deleted') return []
-    if (before.collections.get(name)?.edition?.state === 'deleted') return []
+    if (before.collections.get(name)?.edition?.state !== 'ready') return []
     const redirectTo = parsed(
       valueAt(next, ['contentVersions', edition.family, 'versions', name, 'redirectTo']),
     )
@@ -102,6 +121,7 @@ function deletedIn(before: ResolvedSite, after: ResolvedSite, next: unknown): De
 export interface MadeWrite {
   readonly write: DefinitionWrite
   readonly before: string
+  readonly was: ResolvedSite
   readonly site: ResolvedSite
   readonly deleted: readonly DeletedEdition[]
 }
@@ -123,9 +143,10 @@ export function definitionWrite(
   )
   const was = compiled(key, current)
   const now = compiled(key, next)
-  if (was === null || now === null) return 'broken'
+  if (was === null || now === null || showsDeletedOtherwise(was, now)) return 'broken'
   return {
     before: held.definition,
+    was,
     site: now,
     deleted: deletedIn(was, now, next),
     write: {

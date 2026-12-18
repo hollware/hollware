@@ -147,7 +147,7 @@ export function createStructureStore(
       }
     },
 
-    async write({ site, expected, definition, actor, event, depths = [], layouts = [], job }) {
+    async write({ site, expected, definition, actor, event, depths = [], layouts = [], seq, job }) {
       const content = contentOf(site)
       const at = now().toISOString()
       const change = newId('sit')
@@ -169,9 +169,9 @@ export function createStructureStore(
           ...deeper,
           content
             .prepare(
-              'UPDATE sites SET definition = ?1, version = version + 1, updated_at = ?2 WHERE id = ?3 AND version = ?4 AND deleted_at IS NULL',
+              'UPDATE sites SET definition = ?1, version = version + 1, updated_at = ?2 WHERE id = ?3 AND version = ?4 AND deleted_at IS NULL AND (?5 IS NULL OR activation_seq = ?5)',
             )
-            .bind(after, at, site, expected),
+            .bind(after, at, site, expected, seq ?? null),
           ...(event === undefined
             ? []
             : [

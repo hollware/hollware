@@ -220,6 +220,7 @@ function deletionsMoved(key: string, before: SiteDefinitionData, after: SiteDefi
         to ?? null,
         Object.fromEntries(routesHeld(definition, name)),
         definition.collections[name]?.nesting ?? null,
+        one.visibility,
       ])
     }
     return Object.keys({ ...was, ...is })
@@ -234,11 +235,42 @@ function deletionsMoved(key: string, before: SiteDefinitionData, after: SiteDefi
             }
           : {
               message:
-                'is deleted, and a change of the definition neither brings it back, removes it nor moves where its pages go',
+                'is deleted, and a change of the definition neither brings it back, removes it, changes who could read it nor moves where its pages go',
               fix: 'Send it as get_structure answers it, and leave the version its redirectTo names under the key it has.',
             }),
       }))
   })
+}
+
+async function stableMoving(
+  context: OperationContext,
+  current: SiteDefinitionData,
+  next: SiteDefinitionData,
+): Promise<{ readonly seq: number | null } | { readonly problems: Problem[] }> {
+  const key = context.site.key
+  const was = assessCandidate(key, current).site
+  const now = assessCandidate(key, next).site
+  if (was === null || now === null) return { seq: null }
+  const { stableOf, stableReferrers } = await import('./referrers.ts')
+  const families = new Set([...was.families.keys(), ...now.families.keys()])
+  if (![...families].some((family) => stableOf(was, family) !== stableOf(now, family))) {
+    return { seq: null }
+  }
+  const { activationSeq } = await context.store.productionBase(key)
+  const [lost] = (await stableReferrers(context, was, now, context.store.lookup(key))).filter(
+    ({ verdict }) => !verdict.ok,
+  )
+  if (lost === undefined) return { seq: activationSeq }
+  const { collection, locale, slug } = lost.entry
+  return {
+    problems: [
+      {
+        path: `sites.${key}.contentVersions`,
+        message: `would leave ${collection}/${locale}/${slug} without a page it references, which the new default version does not publish`,
+        fix: 'Publish that page in the new default version first, or change the reference.',
+      },
+    ],
+  }
 }
 
 export async function change(
@@ -268,6 +300,8 @@ export async function change(
     return { outcome: 'unchanged' as const, version }
   }
   await preparingHeld(context, current.definition, next, job?.target)
+  const moving = await stableMoving(context, current.definition, next)
+  if ('problems' in moving) return { outcome: 'invalid' as const, problems: moving.problems }
   const selections = await selectionsBroken(context, current.definition, next)
   if (selections.problems.length > 0) {
     return { outcome: 'invalid' as const, problems: selections.problems }
@@ -293,6 +327,7 @@ export async function change(
     event,
     depths: lowered(current.definition, next),
     layouts: selections.scopes,
+    ...(moving.seq === null ? {} : { seq: moving.seq }),
     ...(job === undefined ? {} : { job }),
   })
   if (written === 'guarded') {

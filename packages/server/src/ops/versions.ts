@@ -5,6 +5,7 @@ import {
   type ResolvedSite,
   type SiteDescription,
 } from '@hollware/core'
+import { hidden, listed } from './collections.ts'
 import type { OperationContext } from './types.ts'
 
 type Reading = Pick<OperationContext, 'site' | 'reader' | 'view'>
@@ -41,17 +42,10 @@ function editionOf(site: ResolvedSite, name: string | undefined): ResolvedEditio
   return name === undefined ? null : (site.collections.get(name)?.edition ?? null)
 }
 
-export function hidden(context: Reading, edition: ResolvedEdition): boolean {
-  return (
-    edition.state !== 'ready' ||
-    (edition.visibility === 'private' && context.reader === true && context.view === 'published')
-  )
-}
-
 function keysOf(context: Reading, family: string): string {
   return (context.site.families.get(family)?.versions ?? [])
     .map((name) => editionOf(context.site, name))
-    .filter((edition) => edition !== null && !hidden(context, edition))
+    .filter((edition) => edition !== null && listed(context, edition))
     .map((edition) => JSON.stringify(edition?.key))
     .join(', ')
 }
@@ -106,27 +100,30 @@ export function toInternal(
       `Pass the key of a version: ${keysOf(context, collection)}.`,
     )
   }
-  return { ...rest, collection: versionIn(context, collection, key ?? 'stable') }
+  return { ...rest, collection: versionIn(context, collection, key) }
 }
 
-export function versionIn(context: Reading, collection: string, key: string): string {
+export function versionIn(context: Reading, collection: string, asked: string | undefined): string {
   const family = context.site.families.get(collection)
+  const key = asked ?? 'stable'
   const name =
     family?.aliases.get(key) ??
     family?.versions.find((one) => editionOf(context.site, one)?.key === key)
   const edition = editionOf(context.site, name)
-  if (name === undefined || edition === null || hidden(context, edition)) {
+  const shown = asked === undefined ? listed(context, edition) : !hidden(edition)
+  if (name === undefined || edition === null || !shown) {
     throw unknownVersion(context, collection, key)
   }
   return name
 }
 
-function walk(site: ResolvedSite, value: unknown): unknown {
+function walk(site: ResolvedSite, value: unknown, named = false): unknown {
   if (Array.isArray(value)) return value.map((item) => walk(site, item))
   if (!isRecord(value)) return value
   const answer: Record<string, unknown> = {}
   for (const [key, inner] of Object.entries(value)) {
-    answer[key] = OPAQUE.has(key) ? inner : walk(site, inner)
+    const opaque = key === 'contentVersions' ? isRecord(inner) : OPAQUE.has(key)
+    answer[key] = opaque && !named ? inner : walk(site, inner, key === 'references')
   }
   const collection = value['collection']
   const edition = typeof collection === 'string' ? editionOf(site, collection) : null
@@ -149,8 +146,10 @@ export function searchScope(context: Reading, contentVersion: string | undefined
         ? undefined
         : (family.aliases.get(contentVersion) ??
           family.versions.find((name) => editionOf(site, name)?.key === contentVersion))
-    if (chosen !== undefined && editionOf(site, chosen)?.state === 'ready') named = true
-    const name = chosen ?? family.aliases.get('stable')
+    const asked = editionOf(site, chosen)
+    const known = asked !== null && !hidden(asked)
+    if (known) named = true
+    const name = known ? chosen : family.aliases.get('stable')
     const edition = editionOf(site, name)
     if (name !== undefined && edition?.visibility === 'public' && edition.state === 'ready') {
       scope.push(name)
@@ -176,18 +175,34 @@ function contentVersionsOf(context: Reading, name: string) {
   const versions = (family?.versions ?? []).flatMap((internal) => {
     const edition = editionOf(context.site, internal)
     if (edition === null) return []
-    if (context.reader === true && (edition.visibility !== 'public' || edition.state !== 'ready'))
-      return []
+    if (context.reader === true && !listed(context, edition)) return []
     const { key, label, order, copiedFrom, maintenance, visibility, indexing, state } = edition
     return [{ key, label, order, copiedFrom, maintenance, visibility, indexing, state }]
   })
-  const listed = new Set(versions.map((version) => version.key))
+  const keys = new Set(versions.map((version) => version.key))
   const aliases: Record<string, string> = {}
   for (const [alias, internal] of family?.aliases ?? []) {
     const key = editionOf(context.site, internal)?.key
-    if (key !== undefined && listed.has(key)) aliases[alias] = key
+    if (key !== undefined && keys.has(key)) aliases[alias] = key
   }
-  return { urlStrategy: family?.urlStrategy ?? 'clean', versions, aliases }
+  return {
+    urlStrategy: family?.urlStrategy ?? 'clean',
+    versions: versions.map((version) =>
+      version.copiedFrom !== null && !keys.has(version.copiedFrom)
+        ? { ...version, copiedFrom: null }
+        : version,
+    ),
+    aliases,
+  }
+}
+
+function defaultFor(context: Reading, name: string): string | undefined {
+  const family = context.site.families.get(name)
+  const stable = family?.aliases.get('stable')
+  return [stable, ...(family?.versions ?? []).toReversed()].find((one) => {
+    const edition = editionOf(context.site, one)
+    return edition !== null && listed(context, edition)
+  })
 }
 
 export function describeVersions(
@@ -204,10 +219,7 @@ export function describeVersions(
       collections.push(one)
       continue
     }
-    const shown =
-      picked?.family === edition.family
-        ? chosen
-        : site.families.get(edition.family)?.aliases.get('stable')
+    const shown = picked?.family === edition.family ? chosen : defaultFor(context, edition.family)
     if (shown !== one.name) continue
     collections.push({
       ...one,
@@ -215,7 +227,16 @@ export function describeVersions(
       contentVersions: contentVersionsOf(context, edition.family),
     })
   }
-  return { ...described, collections }
+  const { layouts, ...rest } = described
+  const names = new Set(collections.map(({ name }) => name))
+  const kept = Object.entries(layouts ?? {}).filter(
+    ([name]) => context.reader !== true || names.has(name),
+  )
+  return {
+    ...rest,
+    collections,
+    ...(kept.length === 0 ? {} : { layouts: Object.fromEntries(kept) }),
+  }
 }
 
 export function refuseVersionSlug(

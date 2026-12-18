@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { PreviewScope } from '../../src/index.ts'
 import { handlers } from '../../src/ops/index.ts'
+import { compiledAtVersion } from '../../src/structure/compiling.ts'
 import { previewGrantsOf } from '../../src/preview/grants.ts'
 import { dropExpired } from '../../src/identity/store.ts'
 import { connect } from '../../src/db/d1.ts'
@@ -166,6 +167,15 @@ describe('the preview of a ChangeSet', () => {
     expect((await refusal(textOf({ ...scope, origin: 'https://otro.example' }))).code).toBe(
       'invalid_preview',
     )
+  })
+
+  it('opens its link once, though the site changes its definition while it opens', async () => {
+    const { world, id, site, preview, ticketOf } = await previewWorld('preview-moving')
+    compiledAtVersion(world.tenant.site, -1)
+
+    const opened = await preview.redeem(site, (await ticketOf()).ticket, ORIGIN)
+
+    expect(opened.changeset).toBe(id)
   })
 
   it('falls back to the locales of localeFallbacks, in what the ChangeSet would publish', async () => {

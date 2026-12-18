@@ -1,9 +1,24 @@
 import { HollwareError } from '@hollware/core'
 import type { EntryFacts, EntryLookup, EntryRef } from '@hollware/core'
-import { and, asc, desc, eq, gte, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 
 import type {
   ContentStore,
+  RedirectPlaces,
   PublishedStamp,
   EntrySummaryView,
   EntryView,
@@ -94,7 +109,13 @@ export const pageKey = sql<string>`coalesce(${entries.pageKey}, ${entries.id})`
 export async function pagesOf(db: Db, site: string, ids: readonly string[], view: View) {
   const changeset = changesetOf(view)
   const query = db
-    .select({ id: entries.id, locale: entries.locale, pageKey, group: groupOf(view) })
+    .select({
+      id: entries.id,
+      collection: entries.collection,
+      locale: entries.locale,
+      pageKey,
+      group: groupOf(view),
+    })
     .from(entries)
     .$dynamic()
   return (changeset === null ? query : query.leftJoin(itemsOf(view), itemJoin(changeset)))
@@ -280,6 +301,9 @@ export function listEntriesQuery(
       eq(entries.siteId, site),
       eq(entries.collection, query.collection),
       query.locale === undefined ? undefined : eq(entries.locale, query.locale),
+      query.locale !== undefined || query.locales === undefined
+        ? undefined
+        : oneOf(entries.locale, query.locales),
       query.view === 'head' && query.status !== undefined
         ? eq(entries.status, query.status)
         : undefined,
@@ -849,12 +873,41 @@ export async function referrers(
   return [...found].map(([id, markdown]) => ({ id, markdown }))
 }
 
+export async function publishedIn(
+  db: Db,
+  site: string,
+  collections: readonly string[],
+  after: string,
+  limit: number,
+): Promise<readonly { readonly id: string; readonly markdown: string }[]> {
+  if (collections.length === 0) return []
+  return db
+    .select({ id: entries.id, markdown: revisions.markdown })
+    .from(entries)
+    .innerJoin(
+      revisions,
+      and(eq(revisions.siteId, entries.siteId), eq(revisions.id, entries.publishedRev)),
+    )
+    .where(
+      and(
+        eq(entries.siteId, site),
+        isNull(entries.deletedAt),
+        isNull(entries.changesetId),
+        oneOf(entries.collection, collections),
+        gt(entries.id, after),
+      ),
+    )
+    .orderBy(asc(entries.id))
+    .limit(limit)
+}
+
 export function redirectsQuery(
   db: Db,
   site: string,
   query: {
     readonly collection?: string
     readonly locale?: string
+    readonly within?: RedirectPlaces
     readonly limit: number
     readonly cursor: { readonly createdAt: string; readonly id: string } | null
     readonly view: View
@@ -888,6 +941,14 @@ export function redirectsQuery(
         eq(redirects.siteId, site),
         query.collection === undefined ? undefined : eq(redirects.collection, query.collection),
         query.locale === undefined ? undefined : eq(redirects.locale, query.locale),
+        ...(query.within === undefined
+          ? []
+          : [
+              oneOf(redirects.collection, query.within.from),
+              oneOf(redirects.locale, query.within.locales),
+              oneOf(entries.collection, query.within.to),
+              oneOf(entries.locale, query.within.locales),
+            ]),
         query.cursor === null
           ? undefined
           : or(

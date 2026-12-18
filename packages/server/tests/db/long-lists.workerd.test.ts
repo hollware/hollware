@@ -128,7 +128,7 @@ const READS: Record<string, (seed: Seeded) => Promise<readonly [unknown, unknown
         },
         'published',
       )
-    ).map((row) => [row.entry, row.target.entry.id]),
+    ).map((row) => [row.entry, row.target?.entry.id]),
     [[live.id, translation.id]],
   ],
   findSummaries: async ({ db, site, live }) => [
@@ -226,7 +226,7 @@ describe('lists longer than the parameters a statement takes', () => {
 
     const found = await menuTargets(db, site, { locale: 'en', links }, 'published')
 
-    expect(found.map((row) => [row.entry, row.target.entry.id])).toEqual(
+    expect(found.map((row) => [row.entry, row.target?.entry.id])).toEqual(
       links.map(({ entry }, at) => [entry, `ent_${at % 5}_${at}`]),
     )
   })

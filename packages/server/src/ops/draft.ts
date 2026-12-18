@@ -53,6 +53,17 @@ export function processFor(
   return processMarkdown(markdown, optionsFor(site, collection))
 }
 
+export function processStored(
+  site: ResolvedSite,
+  collection: ResolvedCollection,
+  markdown: string,
+): Promise<ProcessResult> {
+  return processMarkdown(markdown, {
+    ...optionsFor(site, collection),
+    maxMarkdownBytes: Number.POSITIVE_INFINITY,
+  })
+}
+
 export function formatFor(
   site: ResolvedSite,
   collection: ResolvedCollection,

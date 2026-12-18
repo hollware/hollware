@@ -101,3 +101,26 @@ it('fences the purge of the activity in D1 before the store of the site goes to 
     NOW,
   ])
 })
+
+it('writes no definition once the site published something since the write was judged', async () => {
+  const owner = await siteKeeping('judged-seq', 30)
+  const store = createStructureStore(
+    env.DB,
+    () => new Date(NOW),
+    (site) => siteDb(env, site),
+  )
+  const write = (seq: number) =>
+    store.write({
+      site: owner.site,
+      expected: 1,
+      definition: definition(30, 'Another title'),
+      actor: { userId: owner.actor.userId, meta: null },
+      seq,
+    })
+
+  expect([await write(1), await write(-1), await write(0)]).toEqual([
+    'conflict',
+    'conflict',
+    'written',
+  ])
+})

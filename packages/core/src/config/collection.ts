@@ -3,6 +3,7 @@ import { readNavigation } from './navigation.ts'
 import { readBody, readFieldMeta } from './fields.ts'
 import { readNesting } from './nesting.ts'
 import { BUILT_IN_CONTRACT_IDS, isBuiltInContract } from '../contracts/index.ts'
+import { aimedReference } from '../contracts/rules.ts'
 import type { Contract, Phase, Severity } from '../contracts/types.ts'
 import type { Problems } from './config-error.ts'
 import {
@@ -638,17 +639,28 @@ function servedRoutes(
   return { routes: served, alternateRoutes }
 }
 
-function ownReferences(
-  fields: ResolvedCollection['fields'],
-  family: string,
+function referenceTarget(
+  site: SiteContext,
+  edition: ResolvedEdition | null,
   name: string,
+): (named: string) => string {
+  return (named) =>
+    named === edition?.family ? name : (site.families.get(named)?.aliases.get('stable') ?? named)
+}
+
+function aimedFields(
+  fields: ResolvedCollection['fields'],
+  target: (named: string) => string,
 ): ResolvedCollection['fields'] {
   return Object.fromEntries(
     Object.entries(fields).map(([field, meta]) => [
       field,
-      meta.reference?.collection === family
-        ? { ...meta, reference: { ...meta.reference, collection: name } }
-        : meta,
+      meta.reference === null
+        ? meta
+        : {
+            ...meta,
+            reference: { ...meta.reference, collection: target(meta.reference.collection) },
+          },
     ]),
   )
 }
@@ -754,6 +766,7 @@ export function readCollection(
     problems,
   )
   const served = edition === null ? null : servedRoutes(routes, edition, site)
+  const target = referenceTarget(site, edition, name)
   return {
     name,
     schema: schema.schema,
@@ -764,12 +777,12 @@ export function readCollection(
     sortByField,
     automaticFields,
     components,
-    contracts,
+    contracts: contracts.map((contract) => aimedReference(contract, target)),
     maxMarkdownBytes,
     styleGuide,
     navigation,
     nesting,
-    fields: edition === null ? fields : ownReferences(fields, edition.family, name),
+    fields: aimedFields(fields, target),
     body,
     edition,
     alternateRoutes: served?.alternateRoutes ?? {},

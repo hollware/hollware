@@ -139,6 +139,27 @@ describe('the rollback of a release', () => {
     })
   })
 
+  it('tells the address it takes off, not the one the page had in the release', async () => {
+    const { world, goLive } = await released('rollback-told')
+    const nueva = await world.page('nueva')
+    const second = await goLive('Con efectivo.')
+    await world.publishAll('nueva')
+    const { version } = await world.current('nueva')
+    await world.writer.moveEntry({ id: nueva.id, version, slug: 'novedad' })
+
+    await world.approver.rollbackRelease({ id: second.release, seen: await world.base() })
+
+    const [told] = await rows<{ payload: string }>(
+      world.tenant.key,
+      `SELECT payload FROM outbox WHERE site_id = ?1 AND entry_id = '${nueva.id}'
+        AND kind = 'entry.unpublished'`,
+    )
+    expect(JSON.parse(told?.payload ?? '{}')).toMatchObject({
+      entry: { slug: 'novedad' },
+      path: '/ayuda/novedad/',
+    })
+  })
+
   it('goes forward again to a later release, and answers unchanged when nothing moved since', async () => {
     const { world, first, goLive, live } = await released('rollback-forward')
     const second = await goLive('Con efectivo.')

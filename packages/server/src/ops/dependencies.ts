@@ -1,5 +1,6 @@
 import {
   referencedSlugs,
+  referenceTarget,
   type DependencyConflict,
   type DependencyTarget,
   type EntryFacts,
@@ -32,8 +33,9 @@ function referenceFields(collection: ResolvedCollection, locale: string) {
   )
   const contracts = collection.contracts.flatMap((contract) => {
     const params = contract.rule?.params ?? {}
-    const [field, target] = [params['field'], params['collection']]
-    if (typeof field !== 'string' || typeof target !== 'string') return []
+    const field = params['field']
+    const target = referenceTarget(contract)
+    if (typeof field !== 'string' || target === null) return []
     const at = typeof params['locale'] === 'string' ? params['locale'] : locale
     return [{ field, collection: target, locale: at, by: 'slug' as const }]
   })

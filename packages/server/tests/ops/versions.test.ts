@@ -4,12 +4,14 @@ import {
   describeSite,
   getEntry,
   HollwareError,
+  type ResolvedEdition,
   type ResolvedSite,
 } from '@hollware/core'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
+import { asReader } from '../../src/ops/readers.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { toInternal, toPublic } from '../../src/ops/versions.ts'
 import { ENTRY, fakeHandlers } from '../mcp/support.ts'
@@ -61,11 +63,8 @@ const TENANT = {
   tokenId: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VB',
 }
 const AGENT = contextFor(TENANT, UNTOUCHED, { clock: CLOCK })
-const READER: OperationContext = { ...AGENT, view: 'published', reader: true }
-const PREVIEW: OperationContext = {
-  ...READER,
-  view: { changeset: 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VX' },
-}
+const READER = asReader({ ...AGENT, view: 'published' })
+const PREVIEW = asReader({ ...AGENT, view: { changeset: 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VX' } })
 
 const READ = { name: 'get_entry', effect: 'read' } as const
 const WRITE = { name: 'create_draft', effect: 'write' } as const
@@ -186,12 +185,24 @@ describe('toPublic', () => {
         entry: { collection: 'docs@2', frontmatter: { collection: 'docs@2' } },
         entries: [{ collection: 'docs' }, { collection: 'pages' }],
         schema: { collection: 'docs' },
+        contentVersions: { aliases: { collection: 'docs' }, label: { collection: 'docs' } },
+        references: {
+          aliases: [{ collection: 'docs@2' }],
+          contentVersions: [{ collection: 'docs@2' }],
+          fields: [{ collection: 'docs@2' }],
+        },
       }),
     ).toEqual({
       outcome: 'ok',
       entry: { collection: 'docs', contentVersion: '2.x', frontmatter: { collection: 'docs@2' } },
       entries: [{ collection: 'docs', contentVersion: '1.x' }, { collection: 'pages' }],
       schema: { collection: 'docs' },
+      contentVersions: { aliases: { collection: 'docs' }, label: { collection: 'docs' } },
+      references: {
+        aliases: [{ collection: 'docs', contentVersion: '2.x' }],
+        contentVersions: [{ collection: 'docs', contentVersion: '2.x' }],
+        fields: [{ collection: 'docs', contentVersion: '2.x' }],
+      },
     })
   })
 
@@ -319,6 +330,54 @@ describe('describe_site on a site with versions', () => {
           aliases: { stable: '2.x' },
         },
       },
+    ])
+  })
+
+  it('shows a preview the private versions too, and none that is not ready', async () => {
+    const [docs] = await described(PREVIEW, { collection: 'docs' })
+
+    expect(docs?.contentVersions?.versions.map(({ key }) => key)).toEqual(['1.x', '2.x', '3.x'])
+  })
+
+  it('tells a reader the layouts of what it lists only', async () => {
+    const layout = { revision: 1, default: null, field: 'layout' }
+    const LAYOUTS = { docs: layout, 'docs@2': layout, pages: layout }
+    const told = async (
+      [first, others]: readonly ResolvedEdition['visibility'][],
+      reads: typeof asReader,
+    ) => {
+      const collections = new Map(
+        [...SITE.collections].map(([name, collection]) => [
+          name,
+          collection.edition === null || first === undefined || others === undefined
+            ? collection
+            : {
+                ...collection,
+                edition: { ...collection.edition, visibility: name === 'docs' ? first : others },
+              },
+        ]),
+      )
+      const answer = await invoke(
+        handlers,
+        describeSite,
+        describeSite.input.parse({}),
+        reads({ ...AGENT, site: { ...SITE, collections, layouts: LAYOUTS }, view: 'published' }),
+      )
+      return Object.keys(describeSite.output.parse(answer).site.layouts ?? {})
+    }
+
+    expect([
+      await told(['public', 'public'], asReader),
+      await told(['private', 'public'], asReader),
+      await told(['unlisted', 'unlisted'], asReader),
+      await told(['private', 'private'], asReader),
+      await told(['private', 'private'], (context) => context),
+    ]).toEqual([
+      ['docs', 'pages'],
+      ['docs', 'pages'],
+      ['pages'],
+      ['pages'],
+      ['docs', 'docs@2', 'pages'],
     ])
   })
 })

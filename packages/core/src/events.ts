@@ -29,7 +29,18 @@ export const entryEvent = z.object({
     .string()
     .nullable()
     .describe('The path of the entry on the site, from the route of its collection and locale.'),
-  url: z.string().nullable().describe('The URL of the entry, when the site has a url.'),
+  url: z
+    .string()
+    .nullable()
+    .describe(
+      'The URL of the entry, when the site has a url and the version of the entry is not private.',
+    ),
+  listed: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether readers found the entry in listings and search then: not in an unlisted or private version.',
+    ),
 })
 
 /** A change of the site's structure: no entry, the tags to purge. */

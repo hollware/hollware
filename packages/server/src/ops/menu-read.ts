@@ -14,8 +14,8 @@ import {
 } from '@hollware/core'
 import type * as z from 'zod'
 import type { View } from '../ports.ts'
+import { hidden, listed } from './collections.ts'
 import { entryPath } from './event.ts'
-import { hidden } from './versions.ts'
 import type { OperationContext } from './types.ts'
 
 export interface Unresolved {
@@ -30,13 +30,28 @@ export interface ResolvedMenu {
   readonly tags: string[]
 }
 
-export function familyHas(site: ResolvedSite, family: string, key: string): boolean {
+function versionNamed(site: ResolvedSite, family: string, key: string): string | undefined {
   const versions = site.families.get(family)
-  if (versions === undefined) return false
   return (
-    versions.aliases.has(key) ||
-    versions.versions.some((name) => site.collections.get(name)?.edition?.key === key)
+    versions?.aliases.get(key) ??
+    versions?.versions.find((name) => site.collections.get(name)?.edition?.key === key)
   )
+}
+
+export function familyHas(site: ResolvedSite, family: string, key: string): boolean {
+  return versionNamed(site, family, key) !== undefined
+}
+
+function servedVersion(
+  context: OperationContext,
+  family: string,
+  asked: string | undefined,
+  explicit: boolean,
+): string | null {
+  const name = versionNamed(context.site, family, asked ?? 'stable')
+  const edition = context.site.collections.get(name ?? '')?.edition ?? null
+  const shown = explicit ? !hidden(edition) : listed(context, edition)
+  return name === undefined || edition === null || !shown ? null : name
 }
 
 function servedIn(
@@ -46,14 +61,18 @@ function servedIn(
   read: string | undefined,
 ): string | null {
   const site = context.site
-  const family = site.families.get(collection)
-  if (family === undefined) return site.collections.has(collection) ? collection : null
-  const key = pinned ?? (read !== undefined && familyHas(site, collection, read) ? read : 'stable')
-  const name =
-    family.aliases.get(key) ??
-    family.versions.find((one) => site.collections.get(one)?.edition?.key === key)
-  const edition = site.collections.get(name ?? '')?.edition ?? null
-  return name === undefined || edition === null || hidden(context, edition) ? null : name
+  if (!site.families.has(collection)) return site.collections.has(collection) ? collection : null
+  if (pinned !== undefined) {
+    const asked = read !== undefined && versionNamed(site, collection, read)
+    return servedVersion(
+      context,
+      collection,
+      pinned,
+      asked === versionNamed(site, collection, pinned),
+    )
+  }
+  const served = read === undefined ? null : servedVersion(context, collection, read, true)
+  return served ?? servedVersion(context, collection, undefined, false)
 }
 
 export async function resolveMenu(
@@ -77,15 +96,31 @@ export async function resolveMenu(
   for (const item of menu.items) {
     const { link } = item
     if (link === null || !('entry' in link)) continue
-    tags.add(entryTag(link.entry))
     const served = servedIn(context, link.collection, link.contentVersion, input.contentVersion)
     const routed = served === null ? undefined : site.collections.get(served)?.routes[locale]
     if (served === null) unresolved.push({ id: item.id, reason: 'version' })
     else if (routed === undefined) unresolved.push({ id: item.id, reason: 'route' })
     else links.push({ item: item.id, entry: link.entry, collection: served })
   }
-  const rows =
-    links.length === 0 ? [] : await context.store.menuTargets(site.key, { locale, links }, view)
+  const named = [...new Set(links.map(({ entry }) => entry))]
+  const [rows, found] =
+    named.length === 0
+      ? [[], []]
+      : await Promise.all([
+          context.store.menuTargets(site.key, { locale, links }, view),
+          context.store.findSummaries(site.key, named, view),
+        ])
+  const sources = new Map(found.map(({ entry }) => [entry.id, entry]))
+  for (const { entry } of links) {
+    const from = sources.get(entry)
+    const source = site.collections.get(from?.collection ?? '')
+    const known =
+      from === undefined ||
+      (site.locales.includes(from.locale) &&
+        source !== undefined &&
+        listed(context, source.edition))
+    if (known) tags.add(entryTag(entry))
+  }
   const targets = new Map<string, MenuTarget | null>()
   for (const link of links) {
     const row = rows.find((one) => one.entry === link.entry && one.collection === link.collection)

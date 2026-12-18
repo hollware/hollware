@@ -35,6 +35,7 @@ export interface SiteRegistry {
   readonly keys: ReadonlySet<string>
   refresh(db: D1Like, options?: { readonly force?: boolean }): Promise<void>
   readTag(db: D1Like, content: D1Like, site: string): Promise<string | undefined>
+  readonly isCurrent: (db: D1Like, content: D1Like, site: string) => Promise<boolean>
 }
 
 async function moveConfig(
@@ -136,24 +137,36 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
     polledAt = now.getTime()
   }
 
+  const listedVersion = (db: D1Like, site: string) =>
+    db
+      .prepare('SELECT version FROM sites WHERE id = ?1 AND deleted_at IS NULL')
+      .bind(site)
+      .first<number>('version')
+
+  const heldOf = (content: D1Like, site: string) =>
+    content
+      .prepare('SELECT version, content_version AS content FROM sites WHERE id = ?1')
+      .bind(site)
+      .first<{ version: number; content: number }>()
+
+  const behind = (site: string, listed: number | null, held: number | undefined) => {
+    const version = compiled.get(site)?.version
+    return listed === null || version !== listed || (held ?? 0) > version
+  }
+
   const readTag = async (
     db: D1Like,
     content: D1Like,
     site: string,
   ): Promise<string | undefined> => {
-    const [version, held] = await Promise.all([
-      db
-        .prepare('SELECT version FROM sites WHERE id = ?1 AND deleted_at IS NULL')
-        .bind(site)
-        .first<number>('version'),
-      content
-        .prepare('SELECT content_version FROM sites WHERE id = ?1')
-        .bind(site)
-        .first<number>('content_version'),
-    ])
-    if (version === null || compiled.get(site)?.version !== version) return undefined
-    return `${version}.${held ?? 0}`
+    const [listed, held] = await Promise.all([listedVersion(db, site), heldOf(content, site)])
+    return behind(site, listed, held?.version) ? undefined : `${listed}.${held?.content ?? 0}`
   }
 
-  return { sites, keys, refresh, readTag }
+  const isCurrent = async (db: D1Like, content: D1Like, site: string): Promise<boolean> => {
+    const [listed, held] = await Promise.all([listedVersion(db, site), heldOf(content, site)])
+    return !behind(site, listed, held?.version)
+  }
+
+  return { sites, keys, refresh, readTag, isCurrent }
 }

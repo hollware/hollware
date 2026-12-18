@@ -1,7 +1,9 @@
-import type { SiteDefinitionInput } from '@hollware/core'
+import { HollwareError, type SiteDefinitionInput } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import type { D1Like } from '../../src/db/d1.ts'
+import { handlers } from '../../src/ops/index.ts'
+import { createReadCache, createRpc } from '../../src/rpc/index.ts'
 import { siteDb } from '../../src/site/content.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
 
@@ -163,6 +165,130 @@ describe('the registry of sites', () => {
 
     expect(first).toBe('1.0')
     expect(await registry.readTag(env.DB, content, site)).toBe('1.1')
+  })
+
+  it('answers a read by the definition D1 holds before its poll is stale, cached or not', async () => {
+    const site = key('read-fresh')
+    await write(site, withStyle('One.'), 1)
+    const time = clock()
+    const bindings = { DB: env.DB, SITES: env.SITES }
+    const reader = async (cached: boolean) => {
+      const registry = createSiteRegistry({ now: time.now, log: () => undefined, pollMs: 60_000 })
+      await registry.refresh(env.DB)
+      return createRpc(
+        {
+          sites: registry.sites,
+          handlers,
+          clock: time,
+          log: () => undefined,
+          refresh: (db, options) => registry.refresh(db, options),
+          isCurrent: registry.isCurrent,
+          ...(cached
+            ? {
+                reads: {
+                  cache: createReadCache(),
+                  tag: (db, content, one) => registry.readTag(db, content, one),
+                },
+              }
+            : {}),
+        },
+        bindings,
+      )
+    }
+    const readers = [await reader(true), await reader(false)]
+    const styles = async () =>
+      Promise.all(readers.map(async (rpc) => (await rpc.describeSite(site)).site.styleGuide))
+    const before = await styles()
+
+    await write(site, withStyle('Two.'), 2)
+
+    expect([before, await styles()]).toEqual([
+      ['One.', 'One.'],
+      ['Two.', 'Two.'],
+    ])
+    const codeOf = async (read: Promise<unknown>) =>
+      read.then(
+        () => 'answered',
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
+    expect(await Promise.all(readers.map((rpc) => codeOf(rpc.describeSite('missing'))))).toEqual([
+      'invalid_input',
+      'invalid_input',
+    ])
+
+    await siteDb(env, site)
+      .prepare(
+        "INSERT INTO sites (id, version, created_at, updated_at) VALUES (?1, 3, 'now', 'now') ON CONFLICT (id) DO UPDATE SET version = 3",
+      )
+      .bind(site)
+      .run()
+
+    expect(await Promise.all(readers.map((rpc) => codeOf(rpc.describeSite(site))))).toEqual([
+      'unavailable',
+      'unavailable',
+    ])
+  })
+
+  it('answers no read whose content the site changed its definition under, nor keeps it', async () => {
+    const site = key('read-under')
+    await write(site, withStyle('One.'), 1)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    await registry.refresh(env.DB)
+    const content = siteDb(env, site)
+    await content.prepare('UPDATE sites SET version = 1 WHERE id = ?1').bind(site).run()
+    let moving = true
+    const rpc = createRpc(
+      {
+        sites: registry.sites,
+        handlers: {
+          ...handlers,
+          describe_site: async (input, context) => {
+            const answered = await handlers.describe_site(input, context)
+            if (moving) {
+              await content.prepare('UPDATE sites SET version = 2 WHERE id = ?1').bind(site).run()
+            }
+            return answered
+          },
+          get_entry: async (input, context) => {
+            if (moving) {
+              await content.prepare('UPDATE sites SET version = 2 WHERE id = ?1').bind(site).run()
+            }
+            return handlers.get_entry(input, context)
+          },
+        },
+        clock: clock(),
+        log: () => undefined,
+        reads: {
+          cache: createReadCache(),
+          tag: (db, held, one) => registry.readTag(db, held, one),
+        },
+      },
+      { DB: env.DB, SITES: env.SITES },
+    )
+    const read = async () =>
+      rpc.describeSite(site).then(
+        ({ site: described }) => described.styleGuide,
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
+
+    const failed = async () =>
+      rpc.getEntry(site, 'missing', 'missing', 'en').then(
+        () => 'answered',
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
+
+    const under = await read()
+    await content.prepare('UPDATE sites SET version = 1 WHERE id = ?1').bind(site).run()
+    const failedUnder = await failed()
+    moving = false
+    await content.prepare('UPDATE sites SET version = 1 WHERE id = ?1').bind(site).run()
+
+    expect([under, failedUnder, await read(), await failed()]).toEqual([
+      'unavailable',
+      'unavailable',
+      'One.',
+      'unknown_collection',
+    ])
   })
 
   it('gives no tag to a site whose definition moved since its last refresh, nor to one it does not serve', async () => {
