@@ -21,6 +21,7 @@ import type {
   RedirectPlaces,
   PublishedStamp,
   EntrySummaryView,
+  ReferenceField,
   EntryView,
   ListQuery,
   RelatedEntry,
@@ -894,8 +895,8 @@ export async function referrers(
 export async function referencingIn(
   db: Db,
   site: string,
-  fields: readonly { readonly collection: string; readonly field: string }[],
-  slugs: readonly string[],
+  fields: readonly ReferenceField[],
+  keys: readonly string[],
   after: string,
   limit: number,
 ): Promise<readonly { readonly id: string; readonly markdown: string }[]> {
@@ -911,11 +912,7 @@ export async function referencingIn(
         eq(entries.siteId, site),
         isNull(entries.deletedAt),
         isNull(entries.changesetId),
-        oneOf(
-          entries.collection,
-          fields.map(({ collection }) => collection),
-        ),
-        sql`exists (select 1 from json_each(${JSON.stringify(fields)}) p, json_each(${revisions.frontmatter}) j, json_each(iif(j.type = 'array', j.value, json_array(j.value))) v where json_extract(p.value, '$.collection') = ${entries.collection} and j.key = json_extract(p.value, '$.field') and ${oneOf(sql`v.value`, slugs)})`,
+        sql`exists (select 1 from json_each(${JSON.stringify(fields)}) p, json_each(${revisions.frontmatter}) j, json_each(iif(j.type = 'array', j.value, json_array(j.value))) v where p.value ->> 0 = ${entries.collection} and j.key = p.value ->> 1 and ${oneOf(sql`p.value ->> 2 || '/' || coalesce(p.value ->> 3, ${entries.locale}) || '/' || v.value`, keys)})`,
         gt(entries.id, after),
       ),
     )

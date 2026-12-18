@@ -11,7 +11,12 @@ const content = contentDb()
 
 const NOW = '2026-10-12T10:00:00.000Z'
 
-const BLOG_TAGS = [{ collection: 'blog', field: 'tags' }]
+const named = (collection: string, field = 'tags', locale?: string) =>
+  [collection, field, 'topics', locale] as const
+
+const BLOG_TAGS = [named('blog')]
+
+const CMS = ['topics/en/cms', 'topics/es/cms']
 
 interface Entries {
   readonly english: SeededEntry
@@ -126,7 +131,7 @@ describe.each(['home', 'stranger'] as const)(
       expect(page.entries.map((view) => view.entry.id).toSorted()).toEqual(
         [mine.spanish.id, mine.draft.id].toSorted(),
       )
-      const published = await store.referencingIn(caller.site, BLOG_TAGS, ['cms'], '', 20)
+      const published = await store.referencingIn(caller.site, BLOG_TAGS, CMS, '', 20)
       expect(published.map(({ id }) => id)).toEqual([mine.spanish.id])
     })
 
@@ -359,13 +364,13 @@ describe.each(['home', 'stranger'] as const)(
 
       const all = await store.referencingIn(
         caller.site,
-        [{ collection: 'docs', field: 'tags' }, ...BLOG_TAGS],
-        ['other', 'cms'],
+        [named('docs'), ...BLOG_TAGS],
+        ['topics/en/other', ...CMS],
         '',
         20,
       )
-      const first = await store.referencingIn(caller.site, BLOG_TAGS, ['cms'], '', 1)
-      const next = await store.referencingIn(caller.site, BLOG_TAGS, ['cms'], own[0] ?? '', 20)
+      const first = await store.referencingIn(caller.site, BLOG_TAGS, CMS, '', 1)
+      const next = await store.referencingIn(caller.site, BLOG_TAGS, CMS, own[0] ?? '', 20)
 
       expect(edited.outcome).toBe('saved')
       expect(all.map(({ id, markdown }) => [id, markdown])).toEqual(
@@ -374,39 +379,31 @@ describe.each(['home', 'stranger'] as const)(
           [mine.spanish.id, contentFixture('blog/es/cache-en-el-borde.md')],
         ].toSorted(([a = ''], [b = '']) => (a < b ? -1 : 1)),
       )
-      const last = await store.referencingIn(caller.site, BLOG_TAGS, ['cms'], own[1] ?? '', 20)
+      const last = await store.referencingIn(caller.site, BLOG_TAGS, CMS, own[1] ?? '', 20)
       expect([first.map(({ id }) => id), next.map(({ id }) => id), last]).toEqual([
         own.slice(0, 1),
         own.slice(1),
         [],
       ])
       expect([
+        await store.referencingIn(caller.site, [named('docs')], CMS, '', 20),
+        await store.referencingIn(caller.site, [named('blog', 'title')], CMS, '', 20),
+        await store.referencingIn(caller.site, BLOG_TAGS, ['topics/en/cloudflare'], '', 20),
         await store.referencingIn(
           caller.site,
-          [{ collection: 'docs', field: 'tags' }],
-          ['cms'],
+          [named('docs'), named('blog', 'title')],
+          CMS,
           '',
           20,
         ),
-        await store.referencingIn(
-          caller.site,
-          [{ collection: 'blog', field: 'title' }],
-          ['cms'],
-          '',
-          20,
-        ),
-        await store.referencingIn(caller.site, BLOG_TAGS, ['cloudflare'], '', 20),
-        await store.referencingIn(
-          caller.site,
-          [
-            { collection: 'docs', field: 'tags' },
-            { collection: 'blog', field: 'title' },
-          ],
-          ['cms'],
-          '',
-          20,
-        ),
-      ]).toEqual([[], [], [], []])
+        await store.referencingIn(caller.site, BLOG_TAGS, ['other/en/cms', 'other/es/cms'], '', 20),
+      ]).toEqual([[], [], [], [], []])
+      const ids = async (fields: ReturnType<typeof named>[], keys: string[]) =>
+        (await store.referencingIn(caller.site, fields, keys, '', 20)).map(({ id }) => id)
+      expect([
+        await ids(BLOG_TAGS, ['topics/en/cms']),
+        await ids([named('blog', 'tags', 'es')], ['topics/es/cms']),
+      ]).toEqual([[mine.english.id], own])
     })
 
     it('reads the last publication of its own entries only', async () => {

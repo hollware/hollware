@@ -25,6 +25,14 @@ export type CandidateView = { readonly changeset: string } | { readonly entry: s
  */
 export type View = 'head' | 'published' | CandidateView
 
+/** A field of a collection that names entries of `target` by slug, in `locale` when it says one. */
+export type ReferenceField = readonly [
+  collection: string,
+  field: unknown,
+  target: string | null,
+  locale: unknown,
+]
+
 /** What a client declares of the run an operation is part of: each `null` when it says nothing. */
 export interface RunDeclaration {
   readonly run: string | null
@@ -1472,12 +1480,13 @@ export interface ContentStore {
   ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
   /**
    * The published entries after the id `after`, by id, with their published Markdown, whose
-   * published frontmatter names one of the slugs in a field given for their collection.
+   * published frontmatter names in a field given for their collection one of the keys,
+   * `target/locale/slug`, the locale the field's or else the entry's.
    */
   referencingIn(
     site: string,
-    fields: readonly { readonly collection: string; readonly field: string }[],
-    slugs: readonly string[],
+    fields: readonly ReferenceField[],
+    keys: readonly string[],
     after: string,
     limit: number,
   ): Promise<readonly { readonly id: string; readonly markdown: string }[]>

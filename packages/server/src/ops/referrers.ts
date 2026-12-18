@@ -6,7 +6,7 @@ import {
   type ResolvedSite,
   type Violation,
 } from '@hollware/core'
-import type { ChangesetEntryView, EntrySummaryView } from '../ports.ts'
+import type { ChangesetEntryView, EntrySummaryView, ReferenceField } from '../ports.ts'
 import { entrySummary, publishedSummary, verdictView } from './answers.ts'
 import { judge, processStored } from './draft.ts'
 import type { OperationContext } from './types.ts'
@@ -167,7 +167,7 @@ export async function brokenReferrers(
             collection.contracts.some(({ rule }) => rule?.name === 'internal-links-resolve'),
         )
         .map(({ name }) => name),
-      retiring.map((entry) => entry.slug),
+      retiring.filter((entry) => entry.unpublished).map((entry) => entry.slug),
     )
   ).filter(({ id }) => !leaving.has(id) && !untouched.has(id))
   const skipped = new Set([...leaving, ...untouched, ...candidates.map(({ id }) => id)])
@@ -185,21 +185,26 @@ async function aimedReferrers(
   counts: Counts,
 ) {
   const targets = new Set(retiring.map((entry) => entry.collection))
-  const fields = [...context.site.collections.values()].filter(served).flatMap((collection) =>
-    collection.contracts
-      .filter(
-        (contract) => counts(collection, contract) && targets.has(referenceTarget(contract) ?? ''),
-      )
-      .map((contract) => ({
-        collection: collection.name,
-        field: String(contract.rule?.params['field']),
-      })),
-  )
-  const slugs = retiring.map((entry) => entry.slug)
+  const fields = [...context.site.collections.values()]
+    .filter(served)
+    .flatMap((collection) =>
+      collection.contracts
+        .filter(
+          (contract) =>
+            counts(collection, contract) && targets.has(referenceTarget(contract) ?? ''),
+        )
+        .map((contract): ReferenceField => [
+          collection.name,
+          contract.rule?.params['field'],
+          referenceTarget(contract),
+          contract.rule?.params['locale'],
+        ]),
+    )
+  const keys = retiring.map((entry) => `${entry.collection}/${entry.locale}/${entry.slug}`)
   const found: Referrer[] = []
   let after = ''
   for (;;) {
-    const page = await context.store.referencingIn(context.site.key, fields, slugs, after, PAGE)
+    const page = await context.store.referencingIn(context.site.key, fields, keys, after, PAGE)
     const last = page.at(-1)
     if (last === undefined) return found
     const candidates = page.filter(({ id }) => !skipped.has(id))

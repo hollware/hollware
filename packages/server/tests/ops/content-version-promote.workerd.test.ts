@@ -675,22 +675,36 @@ describe('a ChangeSet that promotes a content version', () => {
           ...structure.definition,
           collections: {
             ...structure.definition.collections,
-            notes: { ...notes, maxMarkdownBytes: 100 },
+            notes: {
+              ...notes,
+              maxMarkdownBytes: 100,
+              rules: [
+                ...(notes.rules ?? []),
+                {
+                  id: 'hint',
+                  rule: 'reference',
+                  severity: 'warning' as const,
+                  params: { field: 'hint', collection: 'docs' },
+                },
+              ],
+            },
           },
         },
       },
       world.context(),
     )
+    const outcomes = new Set<string>()
     for (const index of Array.from({ length: 20 }, (_, at) => at)) {
       const filler = await world.writer().createDraft({
         collection: 'notes',
         locale: 'en',
         slug: `filler-${index}`,
-        markdown: '---\ntitle: Filler\n---\n\nFiller.\n',
+        markdown: '---\ntitle: Filler\nhint: only-old\n---\n\nFiller.\n',
       })
-      await world
+      const shown = await world
         .writer()
         .publish({ id: filler.entry?.id ?? '', version: filler.entry?.version ?? 0 })
+      outcomes.add(shown.outcome)
     }
     const markdown =
       '---\ntitle: Note\nsee: "only\\x2dold"\n---\n\n[x][ref] [x][ref] [x][ref]\n\n[ref]: https://example.com\n'
@@ -707,10 +721,11 @@ describe('a ChangeSet that promotes a content version', () => {
       .setContentVersionAlias({ collection: 'docs', alias: 'stable', contentVersion: '2.x' })
 
     expect([
+      [...outcomes],
       published.outcome,
       String(stored?.['markdown']).includes('only-old'),
       moved.outcome,
-    ]).toEqual(['published', false, 'invalid'])
+    ]).toEqual([['published'], 'published', false, 'invalid'])
   })
 
   it('reads no Markdown of the pages whose references name another page or another collection, to unpublish one', async () => {

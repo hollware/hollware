@@ -2,6 +2,7 @@ import { catalogRule, contracts, defineCollection } from '@hollware/core'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
+import type { ContentStore } from '../../src/ports.ts'
 import { newHelp } from './help.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { runDueUnpublishes } from '../../src/schedule/run.ts'
@@ -13,6 +14,10 @@ beforeAll(warmUpComark, 120_000)
 const referenceRule = catalogRule('reference')
 if (referenceRule === undefined) throw new Error('no reference rule')
 const authorOf = referenceRule.make({ field: 'author', collection: 'authors' }, 'error')
+const spanishAuthorOf = referenceRule.make(
+  { field: 'author', collection: 'authors', locale: 'es' },
+  'error',
+)
 
 const more = {
   authors: defineCollection({
@@ -24,6 +29,11 @@ const more = {
     routes: { es: '/libros/:slug/', en: '/en/books/:slug/' },
     contracts: [authorOf],
   }),
+  quotes: defineCollection({
+    schema: z.looseObject({ title: z.string().min(1), author: z.string() }),
+    routes: { es: '/citas/:slug/', en: '/en/quotes/:slug/' },
+    contracts: [spanishAuthorOf],
+  }),
   memos: defineCollection({
     schema: z.looseObject({ title: z.string().min(1) }),
     routes: { es: '/memos/:slug/', en: '/en/memos/:slug/' },
@@ -31,8 +41,24 @@ const more = {
   }),
 }
 
-async function linked(label: string) {
-  const world = await newHelp(label, undefined, undefined, more)
+const reading =
+  (read: string[]) =>
+  (store: ContentStore): ContentStore => ({
+    ...store,
+    referrers: async (...args) => {
+      const found = await store.referrers(...args)
+      read.push(...found.map(({ id }) => id))
+      return found
+    },
+    referencingIn: async (...args) => {
+      const found = await store.referencingIn(...args)
+      read.push(...found.map(({ id }) => id))
+      return found
+    },
+  })
+
+async function linked(label: string, read: string[] = []) {
+  const world = await newHelp(label, reading(read), undefined, more)
   const write = async (collection: string, slug: string, markdown: string) => {
     const created = await world.writer.createDraft({ collection, locale: 'es', slug, markdown })
     const entry = created.entry
@@ -150,7 +176,8 @@ describe('a published entry another published entry links to or names', () => {
   })
 
   it('keeps its slug while a reference by slug of error severity names it, as a redirect does not serve a reference', async () => {
-    const { world, ana, live } = await linked('referrers-move')
+    const read: string[] = []
+    const { world, ana, live } = await linked('referrers-move', read)
     const refused = await world.writer.moveEntry({
       id: ana.id,
       version: ana.version,
@@ -166,12 +193,68 @@ describe('a published entry another published entry links to or names', () => {
     expect((await live('authors', 'ana'))?.slug).toBe('ana')
 
     const pagos = await live('help', 'pagos')
+    read.length = 0
     const moved = await world.writer.moveEntry({
       id: pagos?.id ?? '',
       version: pagos?.version ?? 0,
       slug: 'cobros',
     })
-    expect(moved.outcome).toBe('moved')
+    expect([moved.outcome, read]).toEqual(['moved', []])
+  })
+
+  it('keeps its slug while a reference fixed to its locale names it from another', async () => {
+    const { world, ana } = await linked('referrers-fixed-locale')
+    const created = await world.writer.createDraft({
+      collection: 'quotes',
+      locale: 'en',
+      slug: 'quote',
+      markdown: '---\ntitle: Quote\nauthor: ana\n---\n\nSaid.\n',
+    })
+    const published = await world.writer.publish({
+      id: created.entry?.id ?? '',
+      version: created.entry?.version ?? 0,
+    })
+
+    const refused = await world.writer.moveEntry({
+      id: ana.id,
+      version: ana.version,
+      slug: 'anita',
+    })
+
+    expect([
+      published.outcome,
+      refused.outcome,
+      refused.referrers?.map(({ entry }) => entry.slug),
+    ]).toEqual(['published', 'blocked', ['libro', 'quote']])
+  })
+
+  it('leaves the site reading none of the pages that name its slug in another locale', async () => {
+    const read: string[] = []
+    const { world } = await linked('referrers-locale', read)
+    const outcomes = new Set<string>()
+    const publish = async (collection: string, locale: string, slug: string, markdown: string) => {
+      const created = await world.writer.createDraft({ collection, locale, slug, markdown })
+      const published = await world.writer.publish({
+        id: created.entry?.id ?? '',
+        version: created.entry?.version ?? 0,
+      })
+      outcomes.add(published.outcome)
+      return created.entry?.id ?? ''
+    }
+    const english = await publish('authors', 'en', 'ana', '---\ntitle: Ana\n---\n\nWrites.\n')
+    for (const index of Array.from({ length: 21 }, (_, at) => at)) {
+      await publish(
+        'books',
+        'es',
+        `libro-${index}`,
+        '---\ntitle: Libro\nauthor: ana\n---\n\nUno.\n',
+      )
+    }
+    read.length = 0
+
+    const off = await world.writer.unpublish({ id: english })
+
+    expect([[...outcomes], off.outcome, read]).toEqual([['published'], 'unpublished', []])
   })
 
   it('is not taken off by a review that leaves a link of error severity behind', async () => {
