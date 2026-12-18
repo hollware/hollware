@@ -22,7 +22,7 @@ import type { Context, Hono } from 'hono'
 import { insufficientScope } from '../auth/index.ts'
 import { isRole, mayAssign, ROLES, type Role } from '../auth/roles.ts'
 import { languageOf, sendInvitation } from '../identity/invitation-mail.ts'
-import { anonymizePerson, formerPeople } from '../identity/anonymize.ts'
+import { anonymizePerson, cleaningAfter, formerPeople } from '../identity/anonymize.ts'
 import { removeMember, setRole, type PeopleChange } from '../identity/people.ts'
 import type { Principal, RequestPrincipal } from '../auth/types.ts'
 import type { AuditAction } from '@hollware/core'
@@ -59,7 +59,7 @@ import {
   signInsSince,
 } from '../identity/store.ts'
 import { adminClient } from '../oauth/admin.ts'
-import { everyGrant, grantsOf, openSince } from '../oauth/grants.ts'
+import { endGrantsOf, everyGrant, grantsOf, openSince, siteOf } from '../oauth/grants.ts'
 import {
   ACTIVITY_CSV_COLUMNS,
   ActivityInputError,
@@ -218,12 +218,6 @@ function deliveryView(row: FailedDelivery) {
     triedAt: row.triedAt,
     abandonedAt: row.abandonedAt,
   }
-}
-
-function siteOf(metadata: unknown): string | null {
-  if (typeof metadata !== 'object' || metadata === null) return null
-  const site: unknown = Reflect.get(metadata, 'site')
-  return typeof site === 'string' ? site : null
 }
 
 export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions): void {
@@ -802,11 +796,15 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         if (typeof userId !== 'string') {
           return refused('Give the userId of a former member.', 'Send { "userId": "usr_…" }.')
         }
-        const outcome = await anonymizePerson(c.env, {
+        const anonymized = await anonymizePerson(c.env, {
           site: person.site,
           userId,
           now: options.clock.now().toISOString(),
         })
+        const outcome =
+          anonymized === 'not_found'
+            ? ((await cleaningAfter(c.env.DB, person.site, userId)) ?? anonymized)
+            : anonymized
         if (outcome === 'member') {
           return refused(
             'That person is still a member of this site.',
@@ -822,13 +820,12 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           )
         }
         const { helpers } = await grantsApi(c)
-        const left = await everyGrant(
-          helpers,
+        const ended = await endGrantsOf(c.env.DB, helpers, {
+          site: person.site,
           userId,
-          ({ metadata }) => outcome === 'gone' || siteOf(metadata) === person.site,
-        )
-        for (const { id } of left) await helpers.revokeGrant(id, userId)
-        return json({ outcome })
+          now: options.clock.now().toISOString(),
+        })
+        return json({ outcome, appsLeft: !ended })
       },
       { owner: true },
     ),

@@ -8,6 +8,10 @@ const DROPPED = 100
 
 const DROP_PAGES = 3
 
+const CLEANUP_PAGE = 50
+
+const CLEANUP_PAGES = 3
+
 export function openSince(held: unknown, since: string | null): boolean {
   if (since === null) return true
   const at: unknown =
@@ -74,4 +78,47 @@ export async function dropClosed(helpers: Grants, userId: string, since: string)
     pages: DROP_PAGES,
   })
   for (const { id } of closed) await helpers.revokeGrant(id, userId)
+}
+
+export function siteOf(metadata: unknown): string | null {
+  if (typeof metadata !== 'object' || metadata === null) return null
+  const site: unknown = Reflect.get(metadata, 'site')
+  return typeof site === 'string' ? site : null
+}
+
+export async function endGrantsOf(
+  db: D1Database,
+  helpers: Grants,
+  input: { readonly site: string; readonly userId: string; readonly now: string },
+): Promise<boolean> {
+  const cleanup = await db
+    .prepare(
+      'SELECT id, everywhere, cursor FROM grant_cleanups WHERE site_id = ?1 AND user_id = ?2',
+    )
+    .bind(input.site, input.userId)
+    .first<{ id: string; everywhere: number; cursor: string | null }>()
+  if (cleanup === null) return true
+  let cursor = cleanup.cursor ?? undefined
+  let revoked = 0
+  for (let page = 0; page < CLEANUP_PAGES && revoked < CLEANUP_PAGE; page++) {
+    const listed = await helpers.listUserGrants(input.userId, {
+      limit: CLEANUP_PAGE,
+      ...(cursor === undefined ? {} : { cursor }),
+    })
+    for (const { id, metadata } of listed.items) {
+      if (cleanup.everywhere !== 1 && siteOf(metadata) !== input.site) continue
+      await helpers.revokeGrant(id, input.userId)
+      revoked += 1
+    }
+    cursor = listed.cursor
+    if (cursor === undefined) {
+      await db.prepare('DELETE FROM grant_cleanups WHERE id = ?1').bind(cleanup.id).run()
+      return true
+    }
+    await db
+      .prepare('UPDATE grant_cleanups SET cursor = ?2, updated_at = ?3 WHERE id = ?1')
+      .bind(cleanup.id, cursor, input.now)
+      .run()
+  }
+  return false
 }

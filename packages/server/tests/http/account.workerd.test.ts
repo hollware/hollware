@@ -688,7 +688,7 @@ describe('a former member', () => {
     const again = await anonymize(owner.access)
 
     expect([early.status, refused.status, done.status, again.status]).toEqual([409, 403, 200, 404])
-    expect(await done.json()).toEqual({ outcome: 'gone' })
+    expect(await done.json()).toEqual({ outcome: 'gone', appsLeft: false })
     expect(listedEarly.map((one) => one.id)).not.toContain(leaving.userId)
     expect(listed).toContainEqual({ id: leaving.userId, name: 'Test user' })
     expect((await former()).map((one) => one.id)).not.toContain(leaving.userId)
@@ -701,12 +701,24 @@ describe('a former member', () => {
   })
 
   it.each([
-    ['anonymized', 1000, ['elsewhere']],
-    ['gone', 0, []],
+    ['anonymized', 1000, 0, ['elsewhere'], 7],
+    ['gone', 0, 0, [], 1],
+    ['gone', 0, 119, [], 3],
   ])(
-    'answers %s, and keeps of their apps those of the sites they are still in, after %i others too',
-    async (outcome, others, kept) => {
-      const worker = boot()
+    'answers %s, and keeps of their apps those of the sites they are still in, after %i others and %i more of the site, in %i bounded steps',
+    async (outcome, others, more, kept, steps) => {
+      let operations = 0
+      const kv = new Proxy(env.OAUTH_KV, {
+        get: (target, name) => {
+          const value: unknown = Reflect.get(target, name)
+          if (typeof value !== 'function') return value
+          return (...args: unknown[]) => {
+            operations += 1
+            return value.apply(target, args)
+          }
+        },
+      })
+      const worker = boot({ bindings: { OAUTH_KV: kv } })
       const owner = await person(worker)
       const leaving = await person(worker)
       const apps = `grant:${leaving.userId}:`
@@ -727,6 +739,8 @@ describe('a former member', () => {
         )
       const first = Array.from({ length: others }, (_, at) => `0${String(at).padStart(4, '0')}`)
       await Promise.all(first.map((id) => connect(id, 'elsewhere')))
+      const ours = Array.from({ length: more }, (_, at) => `1${String(at).padStart(4, '0')}`)
+      await Promise.all(ours.map((id) => connect(id, SITE_KEY)))
       await connect(SITE_KEY, SITE_KEY)
       await connect('elsewhere', 'elsewhere')
       if (outcome === 'anonymized') {
@@ -741,13 +755,25 @@ describe('a former member', () => {
       }
 
       await call(worker, owner.access, '/v1/admin/people/remove', { userId: leaving.userId })
-      const done = await call(worker, owner.access, '/v1/admin/people/anonymize', {
-        userId: leaving.userId,
-      })
+      const answers: unknown[] = []
+      const counted: number[] = []
+      for (let left = true; left && answers.length < 20;) {
+        operations = 0
+        const done = await call(worker, owner.access, '/v1/admin/people/anonymize', {
+          userId: leaving.userId,
+        })
+        counted.push(operations)
+        const answer = await done.json<{ appsLeft: boolean }>()
+        answers.push(answer)
+        left = answer.appsLeft
+      }
 
-      expect(await done.json()).toEqual({ outcome })
+      expect(answers).toHaveLength(steps)
+      expect(answers.at(-1)).toEqual({ outcome, appsLeft: false })
+      expect(Math.max(...counted)).toBeLessThan(200)
       const listed = await env.OAUTH_KV.list({ prefix: `${apps}0` })
       expect(listed.keys).toHaveLength(others)
+      expect((await env.OAUTH_KV.list({ prefix: `${apps}1` })).keys).toEqual([])
       const left = await Promise.all(
         [SITE_KEY, 'elsewhere'].map(async (id) => {
           const grant = await env.OAUTH_KV.get(`${apps}${id}`)
@@ -757,6 +783,110 @@ describe('a former member', () => {
       expect(left.flat()).toEqual(kept)
     },
   )
+
+  it('starts the disconnecting over when someone who came back is anonymized again, and lists them only while out', async () => {
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await person(worker)
+    const apps = `grant:${leaving.userId}:`
+    for (const { name } of (await env.OAUTH_KV.list({ prefix: apps })).keys) {
+      await env.OAUTH_KV.delete(name)
+    }
+    const connect = (id: string) =>
+      env.OAUTH_KV.put(
+        `${apps}${id}`,
+        JSON.stringify({
+          id,
+          userId: leaving.userId,
+          clientId: 'app',
+          scope: [],
+          createdAt: 1,
+          metadata: { site: SITE_KEY },
+        }),
+      )
+    await Promise.all(
+      Array.from({ length: 60 }, (_, at) => connect(`1${String(at).padStart(4, '0')}`)),
+    )
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES ('elsewhere', ?1, ?1)",
+      ).bind(NOW),
+      env.DB.prepare(
+        "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, 'elsewhere', ?2, 'editor', ?3, ?3)",
+      ).bind(`mbr_${leaving.userId}`, leaving.userId, NOW),
+    ])
+    const former = async () =>
+      (
+        await (
+          await call(worker, owner.access, '/v1/admin/people')
+        ).json<{ former: { id: string }[] }>()
+      ).former.map((one) => one.id)
+    const anonymize = async () =>
+      (
+        await call(worker, owner.access, '/v1/admin/people/anonymize', { userId: leaving.userId })
+      ).json()
+    await call(worker, owner.access, '/v1/admin/people/remove', { userId: leaving.userId })
+
+    const partly = await anonymize()
+    await env.DB.prepare(
+      "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, 'editor', ?4, ?4)",
+    )
+      .bind(`mbr_back_${leaving.userId}`, SITE_KEY, leaving.userId, NOW)
+      .run()
+    const whileBack = await former()
+    await connect('00000')
+    await call(worker, owner.access, '/v1/admin/people/remove', { userId: leaving.userId })
+    const again = await anonymize()
+
+    expect([partly, again]).toEqual([
+      { outcome: 'anonymized', appsLeft: true },
+      { outcome: 'anonymized', appsLeft: false },
+    ])
+    expect(whileBack).not.toContain(leaving.userId)
+    expect((await env.OAUTH_KV.list({ prefix: apps })).keys).toEqual([])
+  })
+
+  it('finishes disconnecting their apps when asked again after KV failed, listed until then', async () => {
+    let failing = false
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        return (...args: unknown[]) => {
+          if (failing && name === 'delete' && String(args[0]).startsWith('grant:')) {
+            failing = false
+            return Promise.reject(new Error('KV is down'))
+          }
+          return value.apply(target, args)
+        }
+      },
+    })
+    const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
+    const owner = await person(worker)
+    const leaving = await person(worker)
+    const app = await connectApp(worker, leaving.cookie, 'Their agent')
+    const former = async () =>
+      (
+        await (
+          await call(worker, owner.access, '/v1/admin/people')
+        ).json<{ former: { id: string; name: string | null }[] }>()
+      ).former
+    const anonymize = () =>
+      call(worker, owner.access, '/v1/admin/people/anonymize', { userId: leaving.userId })
+    await call(worker, owner.access, '/v1/admin/people/remove', { userId: leaving.userId })
+    failing = true
+
+    const broken = await anonymize()
+    const listed = await former()
+    const retried = await anonymize()
+    const again = await anonymize()
+
+    expect([broken.status, retried.status, again.status]).toEqual([500, 200, 404])
+    expect(listed).toContainEqual({ id: leaving.userId, name: null })
+    expect(await retried.json()).toEqual({ outcome: 'gone', appsLeft: false })
+    expect((await former()).map((one) => one.id)).not.toContain(leaving.userId)
+    expect(await refreshStatus(worker, app.clientId, app.refresh)).toBe(400)
+  })
 
   it('is anonymized in the SiteStore of the site, in the assets they uploaded', async () => {
     const worker = boot({ config: WITH_REGISTRATION })
@@ -776,7 +906,7 @@ describe('a former member', () => {
       userId: leaving.userId,
     })
 
-    expect(await done.json()).toEqual({ outcome: 'gone' })
+    expect(await done.json()).toEqual({ outcome: 'gone', appsLeft: false })
     expect(
       await object
         .prepare("SELECT created_by FROM assets WHERE id = 'ast_theirs'")

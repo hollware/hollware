@@ -90,6 +90,10 @@ const EVERYWHERE = [
   `DELETE FROM users WHERE id = ?1 AND ${GONE}`,
 ]
 
+const CLEANS = `INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at)
+  VALUES (?3, ?1, ?2, NOT EXISTS (SELECT 1 FROM users WHERE id = ?2), ?4, ?4)
+  ON CONFLICT (site_id, user_id) DO UPDATE SET everywhere = excluded.everywhere, cursor = NULL, updated_at = excluded.updated_at`
+
 export const ERASES: readonly string[] = [
   ...IN_CONTENT,
   JOBS_CANCEL,
@@ -110,6 +114,10 @@ export async function formerPeople(db: D1Database, site: string): Promise<Former
       `SELECT id, name FROM users
         WHERE id IN (${REMOVED}) AND id <> ${FORMER}
           AND id NOT IN (SELECT user_id FROM members WHERE site_id = ?1)
+      UNION SELECT grant_cleanups.user_id AS id, users.name AS name FROM grant_cleanups
+        LEFT JOIN users ON users.id = grant_cleanups.user_id
+        WHERE grant_cleanups.site_id = ?1
+          AND grant_cleanups.user_id NOT IN (SELECT user_id FROM members WHERE site_id = ?1)
         ORDER BY name, id`,
     )
     .bind(site)
@@ -154,10 +162,24 @@ export async function anonymizePerson(
     ...IN_D1.map((statement) => db.prepare(statement).bind(input.site, input.userId)),
     db.prepare(CLOSES).bind(input.site, input.userId),
     ...EVERYWHERE.map((statement) => db.prepare(statement).bind(input.userId)),
+    db.prepare(CLEANS).bind(input.site, input.userId, newId('anm'), input.now),
   ])
   const left = await db
     .prepare('SELECT 1 AS found FROM users WHERE id = ?1')
     .bind(input.userId)
     .first<{ found: number }>()
   return left === null ? 'gone' : 'anonymized'
+}
+
+export async function cleaningAfter(
+  db: D1Database,
+  site: string,
+  userId: string,
+): Promise<'anonymized' | 'gone' | null> {
+  const everywhere = await db
+    .prepare('SELECT everywhere FROM grant_cleanups WHERE site_id = ?1 AND user_id = ?2')
+    .bind(site, userId)
+    .first<number>('everywhere')
+  if (everywhere === null) return null
+  return everywhere === 1 ? 'gone' : 'anonymized'
 }

@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { anonymizePerson, ERASES, formerPeople } from '../../src/identity/anonymize.ts'
 import { removeMember } from '../../src/identity/people.ts'
+import { endGrantsOf } from '../../src/oauth/grants.ts'
 import { agent, ALL_SCOPES, blogPost, warmUpComark } from '../ops/support.ts'
 import { newWorld, type World } from '../ops/world.ts'
 import { siteDb } from '../../src/site/content.ts'
@@ -59,6 +60,7 @@ const TRACES = {
 
 const KEPT = {
   'members.user_id': 'a member is refused before anything is erased',
+  'grant_cleanups.user_id': 'the apps the person connected, until they are disconnected',
   'grants.agent_user_id': 'the account of an agent, which is no person',
 }
 
@@ -334,6 +336,20 @@ describe('the anonymization of a former member', () => {
       userId: ana.userId,
       now: NOW,
     })
+    const disconnecting = await formerPeople(env.DB, site)
+    const ended = await endGrantsOf(
+      env.DB,
+      { listUserGrants: async () => ({ items: [] }), revokeGrant: async () => {} },
+      { site, userId: ana.userId, now: NOW },
+    )
+    const endedAgain = await endGrantsOf(
+      env.DB,
+      {
+        listUserGrants: async () => ({ items: [], cursor: 'more' }),
+        revokeGrant: async () => {},
+      },
+      { site, userId: ana.userId, now: NOW },
+    )
 
     expect(before).toEqual({
       revisions: 3,
@@ -377,6 +393,11 @@ describe('the anonymization of a former member', () => {
     expect([asMember, whileMember, listedWhileMember]).toEqual(['member', before, []])
     expect(listed).toEqual([{ id: ana.userId, name: 'Ana Former' }])
     expect([outcome, again]).toEqual(['gone', 'not_found'])
+    expect([disconnecting, ended, endedAgain]).toEqual([
+      [{ id: ana.userId, name: null }],
+      true,
+      true,
+    ])
     expect(await tracesOf(site, ana.userId)).toEqual(
       Object.fromEntries(Object.keys(TRACES).map((name) => [name, 0])),
     )
