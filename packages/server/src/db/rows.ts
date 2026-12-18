@@ -19,6 +19,7 @@ export const entryFields = {
   position: entries.position,
   slugPath: entries.slugPath,
   translationGroup: entries.translationGroup,
+  publishedTranslationGroup: entries.publishedTranslationGroup,
   status: entries.status,
   version: entries.version,
   headRev: entries.headRev,
@@ -44,6 +45,7 @@ export const revisionFields = {
   actorUserId: revisions.actorUserId,
   actorTokenId: revisions.actorTokenId,
   actorMeta: revisions.actorMeta,
+  translationGroup: revisions.translationGroup,
   sourceLocale: revisions.sourceLocale,
   sourceRevisionId: revisions.sourceRevisionId,
   createdAt: revisions.createdAt,
@@ -118,6 +120,7 @@ export function toEntry(row: EntryRow): StoredEntry {
     position: row.position,
     slugPath: row.slugPath,
     translationGroup: row.translationGroup,
+    publishedGroup: row.publishedTranslationGroup,
     status: entryStatus(row.status),
     version: row.version,
     headRevision: row.headRev,
@@ -167,6 +170,7 @@ export function toRevision(row: RevisionRow, tagsJson: string): StoredRevision {
     verdict,
     tags: parseTags(tagsJson),
     actor: toActor(row),
+    translationGroup: row.translationGroup,
     translatedFrom:
       row.sourceLocale === null
         ? null

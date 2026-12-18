@@ -1,10 +1,11 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, type SQL, sql } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { ActivationAnswer, ActivationItem, ActivationWrite, Clock } from '../ports.ts'
 import { revisionBlocks } from './blocks-schema.ts'
 import type { Db } from './d1.ts'
 import { definitionStatements } from './definitions.ts'
 import { isGuardFailure, isUniqueViolation } from './errors.ts'
+import { oneOf } from './lists.ts'
 import { cancelPendingReview } from './reviews.ts'
 import { dropSchedule, dropUnpublish } from './schedules.ts'
 import {
@@ -55,6 +56,18 @@ function copyRevision(db: Db, site: string, from: string, id: string, now: strin
   ]
 }
 
+function unscheduled(db: Db, entry: SQL | undefined, now: string) {
+  return db
+    .update(entries)
+    .set({
+      status: 'draft',
+      scheduledAt: null,
+      version: sql`${entries.version} + 1`,
+      updatedAt: now,
+    })
+    .where(and(entry, eq(entries.status, 'scheduled')))
+}
+
 function itemStatements(
   db: Db,
   site: string,
@@ -100,16 +113,7 @@ function itemStatements(
         .where(born),
     )
   } else {
-    const version = item.version ?? 0
-    statements.push(
-      guardOf(
-        db,
-        site,
-        sql`not exists (select 1 from ${entries} where ${and(entry, eq(entries.version, version))})`,
-      ),
-      cancelPendingReview(db, site, item.entryId, version, now),
-    )
-    let at = version
+    let at = item.version ?? 0
     if (item.move !== null) {
       statements.push(
         ...moveStatements(db, site, { ...item, ...item.move.from }, item.move.write, now),
@@ -135,7 +139,11 @@ function itemStatements(
           .where(and(entry, eq(entries.version, at))),
       )
     }
-    statements.push(dropSchedule(db, site, item.entryId), dropUnpublish(db, site, item.entryId))
+    statements.push(
+      dropSchedule(db, site, item.entryId),
+      dropUnpublish(db, site, item.entryId),
+      unscheduled(db, entry, now),
+    )
   }
   if (item.revision !== null && !item.unpublish) {
     const row = publicationRow({
@@ -155,6 +163,19 @@ function itemStatements(
     )
   }
   return statements
+}
+
+function takeOver(db: Db, site: string, items: readonly ActivationItem[], now: string) {
+  return items
+    .filter((item) => !item.born)
+    .flatMap(({ entryId, version }) => {
+      const at = version ?? 0
+      const entry = and(eq(entries.id, entryId), eq(entries.siteId, site), eq(entries.version, at))
+      return [
+        guardOf(db, site, sql`not exists (select 1 from ${entries} where ${entry})`),
+        cancelPendingReview(db, site, entryId, at, now),
+      ]
+    })
 }
 
 function jobStatements(db: Db, site: string, job: string, release: string, now: string) {
@@ -185,6 +206,14 @@ function lastApproval(site: string, write: ActivationWrite) {
     eq(changesetReviews.status, 'approved'),
     sql`${changesetReviews.decision} = (select max("d"."decision") from "changeset_reviews" as "d" where "d"."site_id" = ${site} and "d"."changeset_id" = ${write.changeset})`,
   )})`
+}
+
+function freeGroups(db: Db, site: string, items: readonly ActivationItem[]) {
+  const revised = items.filter(({ revision }) => revision !== null).map(({ entryId }) => entryId)
+  return db
+    .update(entries)
+    .set({ translationGroup: null })
+    .where(and(eq(entries.siteId, site), oneOf(entries.id, revised)))
 }
 
 export async function activateChangeset(
@@ -219,6 +248,8 @@ export async function activateChangeset(
       .update(sites)
       .set({ releaseId: write.genesisId })
       .where(and(atSite, sql`${sites.releaseId} is null`)),
+    ...takeOver(db, site, write.items, now),
+    freeGroups(db, site, write.items),
     ...write.items.flatMap((item) => itemStatements(db, site, write, item, now)),
     ...(write.definition === null ? [] : definitionStatements(db, site, write.definition, now)),
     db

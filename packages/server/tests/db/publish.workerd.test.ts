@@ -109,6 +109,7 @@ describe('publish', () => {
       position: null,
       slugPath: 'a',
       translationGroup: 'g1',
+      publishedGroup: 'g1',
       status: 'published',
       version: 2,
       headRevision: id('rev_a'),
@@ -353,7 +354,7 @@ describe('unpublish', () => {
     const { owner, id, entryId, store } = await seedPublished('unpublish')
     const actor: Actor = { ...owner.actor, meta: { client: 'claude-code' } }
 
-    const result = await store.unpublish(owner.site, { entryId, actor })
+    const result = await store.unpublish(owner.site, { entryId, expectedVersion: 2, actor })
 
     if (result.outcome !== 'unpublished')
       throw new Error(`Not unpublished: ${JSON.stringify(result)}`)
@@ -367,6 +368,7 @@ describe('unpublish', () => {
       position: null,
       slugPath: 'a',
       translationGroup: 'g1',
+      publishedGroup: null,
       status: 'draft',
       version: 3,
       headRevision: id('rev_a'),
@@ -424,7 +426,11 @@ describe('unpublish', () => {
     const { owner, id, entryId, store } = await seedDraft('unpublish-draft')
     const before = await entryRow(content, entryId)
 
-    const result = await store.unpublish(owner.site, { entryId, actor: owner.actor })
+    const result = await store.unpublish(owner.site, {
+      entryId,
+      expectedVersion: 2,
+      actor: owner.actor,
+    })
 
     if (result.outcome !== 'unpublished')
       throw new Error(`Not unpublished: ${JSON.stringify(result)}`)
@@ -436,10 +442,14 @@ describe('unpublish', () => {
 
   it('takes an entry off once: unpublishing it again changes nothing and appends nothing', async () => {
     const { owner, entryId, store } = await seedPublished('unpublish-twice')
-    await store.unpublish(owner.site, { entryId, actor: owner.actor })
+    await store.unpublish(owner.site, { entryId, expectedVersion: 2, actor: owner.actor })
     const afterFirst = await entryRow(content, entryId)
 
-    const second = await store.unpublish(owner.site, { entryId, actor: owner.actor })
+    const second = await store.unpublish(owner.site, {
+      entryId,
+      expectedVersion: 2,
+      actor: owner.actor,
+    })
 
     expect(second).toMatchObject({ outcome: 'unpublished', view: { entry: { version: 3 } } })
     expect(await entryRow(content, entryId)).toEqual(afterFirst)
@@ -451,6 +461,7 @@ describe('unpublish', () => {
 
     const answer = await store.unpublish(owner.site, {
       entryId: id('ent_missing'),
+      expectedVersion: 1,
       actor: owner.actor,
     })
 
@@ -462,8 +473,8 @@ describe('unpublish', () => {
     const { owner, entryId, store } = await seedPublished('unpublish-race')
 
     const answers = await Promise.all([
-      store.unpublish(owner.site, { entryId, actor: owner.actor }),
-      store.unpublish(owner.site, { entryId, actor: owner.actor }),
+      store.unpublish(owner.site, { entryId, expectedVersion: 2, actor: owner.actor }),
+      store.unpublish(owner.site, { entryId, expectedVersion: 2, actor: owner.actor }),
     ])
 
     expect(answers.map((answer) => answer.outcome)).toEqual(['unpublished', 'unpublished'])
@@ -477,7 +488,7 @@ describe('unpublish', () => {
   it('keeps the first publication time through publish, unpublish and publish again', async () => {
     const { owner, entryId, time, store } = await seedPublished('unpublish-republish')
     time.set(T3)
-    await store.unpublish(owner.site, { entryId, actor: owner.actor })
+    await store.unpublish(owner.site, { entryId, expectedVersion: 2, actor: owner.actor })
 
     time.set(T4)
     const again = await store.publish(
@@ -500,6 +511,7 @@ describe('unpublish', () => {
 
     const answer = await store.unpublish(owner.site, {
       entryId,
+      expectedVersion: 2,
       actor: { ...owner.actor, meta: { client: 'x'.repeat(1_950_000) } },
     })
 

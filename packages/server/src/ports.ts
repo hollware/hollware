@@ -274,6 +274,8 @@ export interface StoredEntry {
   /** The slugs of its ancestors and its own, joined by `/`. */
   readonly slugPath: string
   readonly translationGroup: string | null
+  /** The translation group readers see it in, or `null` when it is not published or has none. */
+  readonly publishedGroup: string | null
   readonly status: 'draft' | 'scheduled' | 'published'
   /** Moves on every change of the entry; a write against an older one is a conflict. */
   readonly version: number
@@ -357,6 +359,8 @@ export interface StoredRevision {
   readonly verdict: Verdict
   readonly tags: readonly string[]
   readonly actor: Actor
+  /** The translation group it was written in, which its publication puts the entry in. */
+  readonly translationGroup: string | null
   /** What it translates, or `null` for a revision that is no translation. */
   readonly translatedFrom: TranslationSource | null
   readonly createdAt: string
@@ -1211,10 +1215,9 @@ export interface RollbackPlan {
     readonly collection: string
     readonly locale: string
     readonly before: EntryProduction
-    readonly now: EntryProduction & {
-      readonly trashed: boolean
-      readonly translationGroup: string | null
-    }
+    readonly now: EntryProduction & { readonly trashed: boolean }
+    /** The translation group readers see it in at each. */
+    readonly groups: { readonly before: string | null; readonly now: string | null }
   }[]
   readonly redirects: readonly {
     readonly id: string
@@ -1505,6 +1508,26 @@ export interface ContentStore {
     translationGroup: string,
     view: View,
   ): Promise<readonly EntrySummaryView[]>
+  /** The entries of a translation group that go live at their time, as they will be then. */
+  waitingTranslations(
+    site: string,
+    collection: string,
+    translationGroup: string,
+  ): Promise<readonly EntrySummaryView[]>
+  /**
+   * The entry that holds a translation group in a locale once the ChangeSet is live, or now
+   * without one: no other may take it, whatever readers see.
+   */
+  holderOfGroup(
+    site: string,
+    changeset: string | null,
+    place: {
+      readonly collection: string
+      readonly locale: string
+      readonly translationGroup: string
+      readonly except: string | null
+    },
+  ): Promise<string | null>
   /** What cross-entry contracts read, scoped to the site. */
   lookup(site: string, changeset?: string | null): EntryLookup
   /** The latest publish or unpublish of an entry, or `null`. */
@@ -2076,6 +2099,7 @@ export interface ContentStore {
     site: string,
     write: {
       readonly entryId: string
+      readonly expectedVersion: number
       readonly actor: Actor
       readonly event?: OutboxEvent | null
       readonly tree?: TreeScope | null

@@ -106,7 +106,7 @@ async function plan(
     { locale: entry.locale, slug: entry.slug, entryId: entry.id, slugPath: entry.slugPath },
     processed.value,
     'publish',
-    context.store.lookup(context.site.key, input.changeset),
+    { changeset: input.changeset },
   )
   if (!verdict.ok) {
     return {

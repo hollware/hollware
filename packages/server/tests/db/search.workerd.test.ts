@@ -120,7 +120,7 @@ describe('full-text search', () => {
       title: 'Their lighthouse',
       text: 'Lighthouse.',
     })
-    await store.unpublish(owner.site, { entryId: gone, actor: owner.actor })
+    await store.unpublish(owner.site, { entryId: gone, expectedVersion: 2, actor: owner.actor })
 
     expect(await store.searchEntries(owner.site, { text: 'lighthouse', limit: 10 })).toEqual([])
     expect(

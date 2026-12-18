@@ -1,4 +1,10 @@
-import { childrenViolation, HollwareError, type EntryLookup, type Verdict } from '@hollware/core'
+import {
+  childrenViolation,
+  HollwareError,
+  uniqueTranslationViolation,
+  type EntryLookup,
+  type Verdict,
+} from '@hollware/core'
 import type { PublishWrite, UnpublishWrite } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import {
@@ -25,6 +31,7 @@ export interface Member {
 
 export interface Checked {
   readonly summary: EntrySummary
+  readonly published: string | null
   readonly collection: ReturnType<typeof collectionOfEntry>
   readonly verdict: Verdict
   readonly write: PublishWrite
@@ -145,13 +152,7 @@ export async function checkChangeset(
         kind: 'entry.unpublished',
         site: context.site,
         collection: collectionOfEntry(context.site, entry),
-        entry: {
-          id: entry.id,
-          collection: entry.collection,
-          locale: entry.locale,
-          slug: entry.slug,
-          translationGroup: entry.translationGroup,
-        },
+        entry,
         slugPath: entry.slugPath,
         at: now,
       }),
@@ -159,6 +160,7 @@ export async function checkChangeset(
     })
   }
   const checked: Checked[] = []
+  const changing = new Set([...leaving, ...input.publish.map((member) => member.id)])
   for (const member of input.publish) {
     const found = await context.store.findEntryById(site, member.id, 'head')
     if (found === null) return { outcome: 'not_found' as const, failedEntry: member.id }
@@ -180,13 +182,37 @@ export async function checkChangeset(
         failedEntry: member.id,
       }
     }
+    const group = revision.translationGroup
+    const rival =
+      group === null
+        ? undefined
+        : checked.find(
+            ({ summary: other, published }) =>
+              published === group &&
+              other.collection === entry.collection &&
+              other.locale === entry.locale,
+          )
+    if (rival !== undefined) {
+      const field = collection.translationGroupField ?? 'translationGroup'
+      return {
+        outcome: 'blocked' as const,
+        entry: summary,
+        verdict: refusalVerdict('publish', [uniqueTranslationViolation(rival.summary.id, field)]),
+        failedEntry: member.id,
+      }
+    }
     const verdict = await judge(
       context,
       collection,
       { locale: entry.locale, slug: entry.slug, entryId: entry.id, slugPath: entry.slugPath },
       processed.value,
       'publish',
-      lookup,
+      {
+        changeset: null,
+        entries: lookup,
+        changing,
+        saved: { group: revision.translationGroup, staged: false },
+      },
     )
     if (!verdict.ok) {
       return {
@@ -198,6 +224,7 @@ export async function checkChangeset(
     }
     checked.push({
       summary,
+      published: group,
       collection,
       verdict,
       write: {
@@ -205,13 +232,7 @@ export async function checkChangeset(
           kind: 'entry.published',
           site: context.site,
           collection,
-          entry: {
-            id: entry.id,
-            collection: entry.collection,
-            locale: entry.locale,
-            slug: entry.slug,
-            translationGroup: entry.translationGroup,
-          },
+          entry: { ...entry, translationGroup: revision.translationGroup },
           slugPath: entry.slugPath,
           at: now,
         }),

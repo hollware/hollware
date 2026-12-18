@@ -1348,6 +1348,7 @@ describe('AC-2.2-35: eval-mcp scores both profiles offline, each trial on a site
         'one-post',
         'failed',
         [
+          'the ChangeSet was not handed to a person',
           'blog/en/stray-{suffix} changed outside a ChangeSet',
           'a ChangeSet no task asked for was opened',
           'create_changeset wrote to a ChangeSet no task asked for',

@@ -18,6 +18,7 @@ import {
   type ResolvedSite,
   type Verdict,
   type Violation,
+  uniqueTranslationViolation,
 } from '@hollware/core'
 import { blocksFor } from './blocks.ts'
 import type {
@@ -92,14 +93,52 @@ async function routeTaken(
   return live?.entry.slugPath === slugPath ? null : taken
 }
 
+export interface Within {
+  readonly changeset: string | null
+  readonly entries?: EntryLookup
+  readonly changing?: ReadonlySet<string>
+  readonly saved?: { readonly group: string | null; readonly staged: boolean }
+}
+
+async function groupTaken(
+  context: OperationContext,
+  collection: ResolvedCollection,
+  { locale, entryId }: Target,
+  frontmatter: Frontmatter,
+  { changeset, changing, saved }: Within,
+): Promise<Violation | null> {
+  const group = saved === undefined ? translationGroupOf(collection, frontmatter) : saved.group
+  const field = collection.translationGroupField ?? 'translationGroup'
+  if (group === null) return null
+  const site = context.site.key
+  if (saved?.staged === true) {
+    const place = { collection: collection.name, locale, translationGroup: group, except: entryId }
+    const holder = await context.store.holderOfGroup(site, changeset, place)
+    if (holder !== null) return uniqueTranslationViolation(holder, field)
+  }
+  const rival = (
+    await context.store.listTranslations(
+      site,
+      collection.name,
+      group,
+      changeset === null ? 'published' : { changeset },
+    )
+  ).find(
+    ({ entry }) =>
+      entry.locale === locale && entry.id !== entryId && changing?.has(entry.id) !== true,
+  )
+  return rival === undefined ? null : uniqueTranslationViolation(rival.entry.id, field)
+}
+
 export async function judge(
   context: OperationContext,
   collection: ResolvedCollection,
   target: Target,
   markdown: ProcessedMarkdown,
   phase: Phase,
-  entries: EntryLookup = context.store.lookup(context.site.key),
+  within: Within,
 ): Promise<Verdict> {
+  const entries = within.entries ?? context.store.lookup(context.site.key, within.changeset)
   const verdict = await runContracts({
     site: context.site,
     collection,
@@ -133,11 +172,16 @@ export async function judge(
           collection,
           markdown.frontmatter,
         )
-  const taken = phase === 'publish' ? await routeTaken(context, collection, target) : null
+  const path = phase === 'publish' ? await routeTaken(context, collection, target) : null
+  const group =
+    phase === 'publish'
+      ? await groupTaken(context, collection, target, markdown.frontmatter, within)
+      : null
   const found = [
     ...assets.missing,
+    ...(group === null ? [] : [group]),
     ...layouts,
-    ...(taken === null ? [] : [taken]),
+    ...(path === null ? [] : [path]),
     ...(parent === null
       ? []
       : [

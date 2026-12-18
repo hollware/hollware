@@ -1,4 +1,4 @@
-import { unifiedDiff } from '@hollware/core'
+import { unifiedDiff, uniqueTranslationViolation } from '@hollware/core'
 import type { ChangesetEntryView } from '../ports.ts'
 import { entrySummary, refusalVerdict, type VerdictOutput, verdictView } from './answers.ts'
 import { judge, processFor } from './draft.ts'
@@ -24,6 +24,7 @@ async function verdictOf(
   if (collection === undefined) return null
   const processed = await processFor(context.site, collection, markdown)
   if (!processed.ok) return refusalVerdict('publish', processed.violations)
+  const group = view.revised ? view.entry.translationGroup : null
   const verdict = await judge(
     context,
     collection,
@@ -35,9 +36,28 @@ async function verdictOf(
     },
     processed.value,
     'publish',
-    context.store.lookup(context.site.key, changeset),
+    {
+      changeset,
+      saved: { group, staged: view.revised },
+    },
   )
   return verdictView(verdict)
+}
+
+async function draftVerdict(
+  context: OperationContext,
+  changeset: string,
+  { entry }: ChangesetEntryView,
+) {
+  const { collection, locale, translationGroup } = entry
+  if (translationGroup === null) return null
+  const place = { collection, locale, translationGroup, except: entry.id }
+  const holder = await context.store.holderOfGroup(context.site.key, changeset, place)
+  if (holder === null) return null
+  const field = context.site.collections.get(collection)?.translationGroupField
+  return refusalVerdict('publish', [
+    uniqueTranslationViolation(holder, field ?? 'translationGroup'),
+  ])
 }
 
 function layoutsHeld(verdict: VerdictOutput | null): VerdictOutput | null {
@@ -89,9 +109,11 @@ export async function itemsAnswer(
       const proposed = item.revised ? item.revision.markdown : null
       const live = proposed ?? published ?? item.revision.markdown
       const judged =
-        item.unpublish || !(item.revised || published !== null)
-          ? null
-          : await verdictOf(context, changeset, item, live)
+        item.unpublish && item.born
+          ? await draftVerdict(context, changeset, item)
+          : item.unpublish || !(item.revised || published !== null)
+            ? null
+            : await verdictOf(context, changeset, item, live)
       const verdict = item.born || item.revised ? judged : layoutsHeld(judged)
       return {
         entry: entrySummary(item),

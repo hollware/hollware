@@ -134,6 +134,37 @@ describe('the source of a translation', () => {
     expect(edited?.revision.id).not.toBe(await headOf(world, source.id))
   })
 
+  it('is the draft of a published source the ChangeSet only moves', async () => {
+    const world = await newWorld(env.DB, 'sources-moved')
+    const source = await createPost(world, { slug: 'origen', locale: 'es', group: 'pair' })
+    await world.agent.publish({ id: source.id, version: 1 })
+    await save(world, source.id, 'Más nuevo')
+    const draft = await headOf(world, source.id)
+    const changeset = (await world.agent.createChangeset({ title: 'Moved' })).changeset.id
+    const found = await world.store.findEntryById(world.tenant.key, source.id, 'head')
+    await world.agent.moveEntry({
+      id: source.id,
+      version: found?.entry.version ?? 0,
+      slug: 'movido',
+      changeset,
+    })
+
+    const translated = await world.agent.createDraft({
+      collection: 'blog',
+      locale: 'en',
+      slug: 'source',
+      changeset,
+      markdown: blogPost({ title: 'In the ChangeSet', translationGroup: 'pair' }),
+    })
+    const made = await world.store.findEntryByIdIn(
+      world.tenant.key,
+      changeset,
+      translated.entry?.id ?? '',
+    )
+
+    expect(made?.revision.translatedFrom).toEqual({ locale: 'es', revisionId: draft })
+  })
+
   it('goes live with the revision a ChangeSet puts live', async () => {
     const world = await newWorld(env.DB, 'sources-activated')
     const source = await createPost(world, { slug: 'origen', locale: 'es', group: 'pair' })

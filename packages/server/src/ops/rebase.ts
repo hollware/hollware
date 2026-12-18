@@ -161,7 +161,7 @@ export async function planMerge(
     { locale: entry.locale, slug: entry.slug, entryId: entry.id, slugPath: entry.slugPath },
     processed.value,
     'write',
-    context.store.lookup(context.site.key, changeset),
+    { changeset },
   )
   const next = await hashedSections(markdown, processed.value, collection.body.split)
   const sections =

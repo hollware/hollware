@@ -69,7 +69,7 @@ export async function brokenReferrers(
         },
         processed.value,
         'publish',
-        lookup,
+        { changeset: null, entries: lookup },
       )
       const errors = verdict.errors.filter((violation) => breaks(violation, retiring))
       const warnings = verdict.warnings.filter((violation) => breaks(violation, retiring))

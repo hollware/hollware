@@ -45,7 +45,10 @@ function overlayQuery(
 ) {
   return db
     .select({
-      entry: entryFields,
+      entry: {
+        ...entryFields,
+        translationGroup: revisions.translationGroup,
+      },
       revision: revisionFields,
       tags: tagsOf(revisions),
       item: changesetItems.id,
@@ -61,6 +64,7 @@ function overlayQuery(
       portRevision: changesetItems.portRevisionId,
       blockMigration: changesetItems.blockMigration,
       born: entries.changesetId,
+      ownGroup: entries.translationGroup,
       changedAt: changesetItems.updatedAt,
     })
     .from(entries)
@@ -113,6 +117,7 @@ function overlayView(row: OverlayRow): ChangesetEntryView {
       ...(row.unpublish === true
         ? { status: 'draft' as const, publishedRevision: null, scheduledAt: null }
         : {}),
+      ...(row.unpublish === true && row.born !== null ? { translationGroup: row.ownGroup } : {}),
     },
     revision: toRevision(row.revision, row.tags),
     born: row.born !== null,

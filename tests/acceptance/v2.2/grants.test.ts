@@ -95,11 +95,11 @@ describe('AC-2.2-11: a grant a person issues in the admin bounds what its agent 
     const owned = agentWith(server, owner)
     const opened = await owned.call('create_changeset', { title: 'Of a person' })
     const theirs = String(field(opened.output, 'changeset', 'id'))
+    const issued = await granted({})
     const bounded = await Promise.all([
       granted({ collections: ['help'] }),
       granted({ paths: ['launch'] }),
     ])
-    const issued = await granted({})
     const agent = agentWith(server, issued.token)
 
     const help = await agent.call('create_draft', {

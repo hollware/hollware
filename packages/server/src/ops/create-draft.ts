@@ -36,7 +36,7 @@ export const createDraft: OperationHandler<'create_draft'> = async (input, conte
     { locale: input.locale, slug: input.slug, entryId: null, slugPath: input.slug },
     processed.value,
     'write',
-    context.store.lookup(context.site.key, input.changeset ?? null),
+    { changeset: input.changeset ?? null },
   )
   const sectioned = await sectionsFor(context, {
     collection,
