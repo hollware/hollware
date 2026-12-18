@@ -42,6 +42,7 @@ export type {
 export {
   childrenViolation,
   parentViolation,
+  publishedTranslationViolation,
   routeViolation,
   uniqueSlugViolation,
   uniqueTranslationViolation,

@@ -884,7 +884,9 @@ describe('the one page a group publishes in a locale', () => {
       'blocked',
       ['unique-translation'],
     ])
-    expect(errorsOf(checked.verdict)).toEqual(['unique-translation'])
+    expect(checked.verdict?.errors.map(({ contract, code }) => [contract, code])).toEqual([
+      ['unique-translation', 'unique-translation.publication'],
+    ])
     expect(together.outcome).toBe('published')
   })
 

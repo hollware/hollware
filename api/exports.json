@@ -609,6 +609,7 @@
       "previewEntry": "value",
       "processMarkdown": "value",
       "publish": "value",
+      "publishedTranslationViolation": "value",
       "rebaseChangeset": "value",
       "recipeBind": "value",
       "recipeLabel": "value",

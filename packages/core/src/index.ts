@@ -154,6 +154,7 @@ export {
   sizeLimitViolation,
   uniqueSlugViolation,
   parentViolation,
+  publishedTranslationViolation,
   routeViolation,
   childrenViolation,
   uniqueTranslationViolation,

@@ -18,6 +18,7 @@ import {
   type ResolvedSite,
   type Verdict,
   type Violation,
+  publishedTranslationViolation,
   uniqueTranslationViolation,
 } from '@hollware/core'
 import { blocksFor } from './blocks.ts'
@@ -138,7 +139,7 @@ async function groupTaken(
     ({ entry }) =>
       entry.locale === locale && entry.id !== entryId && changing?.has(entry.id) !== true,
   )
-  return rival === undefined ? null : uniqueTranslationViolation(rival.entry.id, field)
+  return rival === undefined ? null : publishedTranslationViolation(rival.entry.id, field)
 }
 
 export async function judge(

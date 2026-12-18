@@ -205,6 +205,34 @@ describe('hollware import validates every file first and writes nothing when one
     expect(stub.entries.size).toBe(0)
   })
 
+  it('refuses a file whose translation group a draft holds, and not one that only waits to be published with the holder', async () => {
+    const group = {
+      contract: 'unique-translation',
+      severity: 'error' as const,
+      path: '/frontmatter/translationGroup',
+      message: 'Taken.',
+      fix: 'Wait.',
+    }
+    const stub = await serve({
+      findings: (file) =>
+        file.slug === 'a'
+          ? { errors: [group] }
+          : { errors: [{ ...group, code: 'unique-translation.publication' }] },
+    })
+    const dir = temp.make({ 'blog/en/a.md': post('A'), 'blog/en/b.md': post('B') })
+
+    const { code, err } = await runImport(dir, stub.url)
+
+    expect(code).toBe(1)
+    expect(err).toEqual([
+      [
+        'hollware import: 1 of 2 files would be refused, so nothing was written:',
+        '  blog/en/a.md: error [unique-translation] /frontmatter/translationGroup: Taken. Fix: Wait.',
+        'Fix them and run the import again.',
+      ].join('\n'),
+    ])
+  })
+
   it('does not write either when a validate call fails in words, and lists that file too', async () => {
     const stub = await serve({
       toolError: (call) =>
