@@ -10,7 +10,7 @@ const DROP_PAGES = 3
 
 const CLEANUP_PAGE = 50
 
-const CLEANUP_PAGES = 3
+const CLEANUP_OPERATIONS = 200
 
 export function openSince(held: unknown, since: string | null): boolean {
   if (since === null) return true
@@ -86,12 +86,8 @@ export function siteOf(metadata: unknown): string | null {
   return typeof site === 'string' ? site : null
 }
 
-const HELD = `SELECT EXISTS (SELECT 1 FROM members WHERE site_id = grant_cleanups.site_id AND user_id = grant_cleanups.user_id) AS back
-  FROM grant_cleanups WHERE id = ?1`
-
 export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: string) {
-  let revoked = 0
-  for (let page = 0; page < CLEANUP_PAGES && revoked < CLEANUP_PAGE; page++) {
+  for (let spent = 0; spent < CLEANUP_OPERATIONS - 3;) {
     const cleanup = await db
       .prepare(
         'SELECT id, site_id AS site, user_id AS userId, everywhere, cursor FROM grant_cleanups ORDER BY created_at, id LIMIT 1',
@@ -107,24 +103,34 @@ export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: st
     const prefix = `grant:${cleanup.userId}:`
     const listed = await kv.list({
       prefix,
-      limit: CLEANUP_PAGE - revoked,
+      limit: CLEANUP_PAGE,
       ...(cleanup.cursor === null ? {} : { cursor: cleanup.cursor }),
     })
-    const held = await db.prepare(HELD).bind(cleanup.id).first<{ back: number }>()
-    if (held === null) return
-    if (held.back === 1) {
-      await db.prepare('DELETE FROM grant_cleanups WHERE id = ?1').bind(cleanup.id).run()
-      continue
-    }
+    spent += 4
+    if (
+      (await db.prepare('SELECT 1 FROM grant_cleanups WHERE id = ?1').bind(cleanup.id).first()) ===
+      null
+    )
+      return
     for (const { name } of listed.keys) {
+      if (spent >= CLEANUP_OPERATIONS) return
       const grant = await kv.get<{ metadata?: unknown }>(name, 'json')
-      if (cleanup.everywhere !== 1 && siteOf(grant?.metadata) !== cleanup.site) continue
-      const tokens = await kv.list({
-        prefix: `token:${cleanup.userId}:${name.slice(prefix.length)}:`,
-      })
-      for (const token of tokens.keys) await kv.delete(token.name)
+      spent += 1
+      if (grant === null) return
+      if (cleanup.everywhere !== 1 && siteOf(grant.metadata) !== cleanup.site) continue
+      for (let left = true; left;) {
+        const room = CLEANUP_OPERATIONS - spent - 2
+        if (room < 1) return
+        const tokens = await kv.list({
+          prefix: `token:${cleanup.userId}:${name.slice(prefix.length)}:`,
+          limit: room,
+        })
+        for (const token of tokens.keys) await kv.delete(token.name)
+        spent += 1 + tokens.keys.length
+        left = !tokens.list_complete
+      }
       await kv.delete(name)
-      revoked += 1
+      spent += 1
     }
     const written = await (
       listed.list_complete
