@@ -1,5 +1,15 @@
 # create-hollware
 
+## 2.3.0
+
+### Patch Changes
+
+- [#284](https://github.com/hollware/hollware/pull/284) [`e838801`](https://github.com/hollware/hollware/commit/e8388018f2d2f516f61fe496cba63e5e4f041629) Thanks [@sergioazoc](https://github.com/sergioazoc)! - New projects build with `@cloudflare/vite-plugin` 1.72.3.
+
+- [#281](https://github.com/hollware/hollware/pull/281) [`3624b0a`](https://github.com/hollware/hollware/commit/3624b0ae0ebad55b81f3d8ff6ddff9fa4428e12f) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The dependencies are the latest of 2026-12-18: hono 5.0.3, the stable 5.0, with its fixes of a trailing slash that skipped middleware and of a validator that read no body under a repeated `Content-Type`; `@simplewebauthn/server` 14.2.1, `@levischuck/tiny-cbor` 0.4.2 with bounds checks, `@cloudflare/workers-oauth-provider` 1.4.2 and `@cfworker/json-schema` 4.1.9. The starter builds its Worker with a second `codeSplitting` group that merges the lazy chunks the same entries load, up to 16 KiB, about 12 KiB less in all; a project copies the `build` block of its `vite.config.ts` to have it.
+
+- [#279](https://github.com/hollware/hollware/pull/279) [`f7534ec`](https://github.com/hollware/hollware/commit/f7534ec3944c85b78ddb12f4ecacd0b89bc74ad2) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A new project builds the modules its Worker imports at startup into one chunk. On the playground that is 14 KiB less gzipped in all, and 12 KiB less gzipped in the modules a cold start imports. A project you already have takes the same `build.rolldownOptions` in its `vite.config.ts`.
+
 ## 2.2.2
 
 No changes in this release.
