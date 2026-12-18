@@ -35,7 +35,7 @@ export interface SiteRegistry {
   readonly keys: ReadonlySet<string>
   refresh(db: D1Like, options?: { readonly force?: boolean }): Promise<void>
   readTag(db: D1Like, content: D1Like, site: string): Promise<string | undefined>
-  isCurrent(db: D1Like, content: D1Like, site: string): Promise<boolean>
+  readonly isCurrent: (db: D1Like, content: D1Like, site: string) => Promise<boolean>
 }
 
 async function moveConfig(
