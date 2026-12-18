@@ -222,26 +222,36 @@ export async function run<Schema extends z.ZodType, Output>(
           return versions.toPublic(resolved, await handler(internal as typeof input, context))
         }
   const judged = definitionVersionOf(served)
+  const unmoved = async () => {
+    if (judged === undefined || method === 'redeem') return
+    const held = await content
+      .prepare('SELECT version FROM sites WHERE id = ?1')
+      .bind(site)
+      .first<number>('version')
+    if ((held ?? 0) > judged) throw changing()
+  }
   const settled = async () => {
     const answered = await answer().then(
       (value) => ({ value }),
       (error: unknown) => ({ error }),
     )
-    if (judged !== undefined && method !== 'redeem') {
-      const held = await content
-        .prepare('SELECT version FROM sites WHERE id = ?1')
-        .bind(site)
-        .first<number>('version')
-      if ((held ?? 0) > judged) throw changing()
-    }
+    await unmoved()
     if ('error' in answered) throw answered.error
     return answered.value
   }
   try {
     const tag = view === 'published' ? await reading : undefined
-    return deps.reads === undefined || tag === undefined
-      ? await settled()
-      : await deps.reads.cache.remember(JSON.stringify([site, tag, method, input]), settled)
+    if (deps.reads === undefined || tag === undefined) return await settled()
+    let kept = true
+    const value = await deps.reads.cache.remember(
+      JSON.stringify([site, judged, tag, method, input]),
+      () => {
+        kept = false
+        return settled()
+      },
+    )
+    if (kept) await unmoved()
+    return value
   } catch (error) {
     throw forCaller(deps, requestId, method, error)
   }

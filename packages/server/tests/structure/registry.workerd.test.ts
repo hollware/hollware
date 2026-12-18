@@ -5,7 +5,8 @@ import type { D1Like } from '../../src/db/d1.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { createReadCache, createRpc } from '../../src/rpc/index.ts'
 import { siteDb } from '../../src/site/content.ts'
-import { createSiteRegistry } from '../../src/structure/registry.ts'
+import type { SiteStore } from '../../src/site/object.ts'
+import { createSiteRegistry, type SiteRegistry } from '../../src/structure/registry.ts'
 
 const BLOG: SiteDefinitionInput = {
   locales: ['en'],
@@ -201,6 +202,93 @@ describe('the registry of sites', () => {
       expect([registry.keys.has(site), registry.sites.has(site), logs]).toEqual([false, false, []])
     },
   )
+
+  describe('a cached read, as the definition moves under it', () => {
+    async function reader(
+      site: string,
+      moving: (content: D1Like, registry: SiteRegistry) => Promise<void>,
+    ) {
+      await write(site, withStyle('One.'), 1)
+      const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+      await registry.refresh(env.DB)
+      const content = siteDb(env, site)
+      const asked: string[] = []
+      const SITES = new Proxy(env.SITES, {
+        get: (target, name) => {
+          if (name !== 'get') {
+            const value: unknown = Reflect.get(target, name)
+            return typeof value === 'function' ? value.bind(target) : value
+          }
+          return (id: DurableObjectId) => ({
+            run: async (...args: Parameters<SiteStore['run']>) => {
+              asked.push(...args[1].map((statement) => statement.query))
+              return target.get(id).run(...args)
+            },
+          })
+        },
+      })
+      let move = false
+      const rpc = createRpc(
+        {
+          sites: registry.sites,
+          handlers,
+          clock: clock(),
+          log: () => undefined,
+          refresh: (db, options) => registry.refresh(db, options),
+          isCurrent: registry.isCurrent,
+          reads: {
+            cache: createReadCache(),
+            tag: async (db, held, one) => {
+              const tag = await registry.readTag(db, held, one)
+              if (move) await moving(content, registry)
+              return tag
+            },
+          },
+        },
+        { DB: env.DB, SITES },
+      )
+      const read = async () =>
+        rpc.describeSite(site).then(
+          ({ site: described }) => described.styleGuide,
+          (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+        )
+      const first = await read()
+      move = true
+      return { first, read, asked }
+    }
+
+    it('answers by the definition it serves, which moved after the read tag was read', async () => {
+      const site = key('cached-moved')
+      const { first, read } = await reader(site, async (content, registry) => {
+        await write(site, withStyle('Two.'), 2)
+        await content.prepare('UPDATE sites SET version = 2 WHERE id = ?1').bind(site).run()
+        await registry.refresh(env.DB, { force: true })
+      })
+
+      expect([first, await read()]).toEqual(['One.', 'Two.'])
+    })
+
+    it('answers unavailable when the site holds a newer definition than the one it kept the answer by', async () => {
+      const site = key('cached-held')
+      const { first, read } = await reader(site, async (content) => {
+        await content.prepare('UPDATE sites SET version = 2 WHERE id = ?1').bind(site).run()
+      })
+
+      expect([first, await read()]).toEqual(['One.', 'unavailable'])
+    })
+
+    it('asks the site the version it holds once per read, kept or not', async () => {
+      const site = key('cached-asked')
+      const { first, read, asked } = await reader(site, async () => undefined)
+      await read()
+
+      expect(first).toBe('One.')
+      expect(asked.filter((query) => query === 'SELECT version FROM sites WHERE id = ?1')).toEqual([
+        'SELECT version FROM sites WHERE id = ?1',
+        'SELECT version FROM sites WHERE id = ?1',
+      ])
+    })
+  })
 
   it('reads the tag of a served site from D1 at each call: the version of its definition and its content version', async () => {
     const site = key('tagged')
