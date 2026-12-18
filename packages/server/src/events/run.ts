@@ -105,13 +105,13 @@ export async function consumeEvents(
   const later: EventDelivery[] = []
   for (const message of messages) {
     const { body } = message
+    if (isEventMessage(body) && (await moved(body.site))) {
+      later.push(message)
+      continue
+    }
     const deps = isEventMessage(body) ? depsOf(body.site) : undefined
     if (!isEventMessage(body) || deps === undefined) {
       message.ack()
-      continue
-    }
-    if (await moved(body.site)) {
-      later.push(message)
       continue
     }
     const delivered = await deliverEvent(deps, body.id).then(

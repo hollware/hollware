@@ -6,6 +6,7 @@ import * as z from 'zod'
 import { backupKey } from '../../src/backup/run.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { seedSite, type SeededSite } from '../support/sites.ts'
+import type { HollwareEnv } from '../../src/index.ts'
 import { siteDb } from '../../src/site/content.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { routed, siteSql } from '../support/store.ts'
@@ -835,15 +836,11 @@ describe('the consumer of the events Queue', () => {
     },
   )
 
-  it('defers the events of a site whose version it cannot read before one of them, and delivers the others', async () => {
-    const worker = boot()
-    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
-    await worker.ready()
-    const logs = captureLogs()
-    const made = `queue-unread-${crypto.randomUUID().slice(0, 8)}`
+  async function hookedSite(prefix: string, ids: readonly string[], deletedAt: string | null) {
+    const made = `${prefix}-${crypto.randomUUID().slice(0, 8)}`
     await seedSite(env.DB, made)
     await env.DB.prepare(
-      "UPDATE sites SET version = 1, definition = (SELECT json_set(definition, '$.events', json(?3)) FROM sites WHERE id = ?2) WHERE id = ?1",
+      "UPDATE sites SET version = 1, deleted_at = ?4, definition = (SELECT json_set(definition, '$.events', json(?3)) FROM sites WHERE id = ?2) WHERE id = ?1",
     )
       .bind(
         made,
@@ -851,9 +848,9 @@ describe('the consumer of the events Queue', () => {
         JSON.stringify({
           webhooks: [{ name: 'hook', url: 'https://hooks.example.com/in', secret: 'HOOK' }],
         }),
+        deletedAt,
       )
       .run()
-    const ids = ['evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V2']
     for (const id of ids) {
       await routed(env.DB, made)
         .prepare(
@@ -862,6 +859,58 @@ describe('the consumer of the events Queue', () => {
         .bind(id, made, NOW, JSON.stringify({ id, kind: 'site.changed', site: made, at: NOW }))
         .run()
     }
+    return made
+  }
+
+  async function consumed(
+    worker: ReturnType<typeof boot>,
+    bodies: readonly { readonly site: string; readonly id: string }[],
+    bindings: Partial<HollwareEnv>,
+    sending: () => Promise<unknown>,
+  ) {
+    const sent: string[] = []
+    vi.stubGlobal('fetch', async (request: Request) => {
+      if (request.url === 'https://hooks.example.com/in') {
+        sent.push(JSON.parse(await request.text()).id)
+        await sending()
+      }
+      return new Response(null, { status: 200 })
+    })
+    const verdicts: string[] = []
+    const again: object[] = []
+    await worker.worker.queue(
+      {
+        queue: 'hollware-events',
+        messages: bodies.map((body) => ({
+          body,
+          ack: () => verdicts.push(`ack ${body.id}`),
+          retry: () => verdicts.push(`retry ${body.id}`),
+        })),
+      },
+      {
+        ...worker.env,
+        ...bindings,
+        EVENTS: {
+          sendBatch: async (messages: Iterable<object>) => {
+            again.push(...messages)
+          },
+        },
+      },
+      worker.ctx,
+    )
+    vi.unstubAllGlobals()
+    return { sent, verdicts, again }
+  }
+
+  it('defers the events of a site whose version it cannot read before one of them, and delivers the others', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const logs = captureLogs()
+    const ids = ['evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V2']
+    const made = await hookedSite('queue-unread', ids, null)
+    const other = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V3'
+    const healthy = await hookedSite('queue-healthy', [other], null)
     let reads = 0
     const SITES = new Proxy(env.SITES, {
       get: (target, name) => {
@@ -880,47 +929,51 @@ describe('the consumer of the events Queue', () => {
         })
       },
     })
-    const sent: string[] = []
-    vi.stubGlobal('fetch', async (request: Request) => {
-      if (request.url === 'https://hooks.example.com/in') {
-        sent.push(JSON.parse(await request.text()).id)
-      }
-      return new Response(null, { status: 200 })
-    })
-    const verdicts: string[] = []
-    const again: object[] = []
-    const healthy = { site: SITE_KEY, id: 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW' }
 
-    await worker.worker.queue(
-      {
-        queue: 'hollware-events',
-        messages: [...ids.map((id) => ({ site: made, id })), healthy].map((body) => ({
-          body,
-          ack: () => verdicts.push(`ack ${body.id}`),
-          retry: () => verdicts.push(`retry ${body.id}`),
-        })),
-      },
-      {
-        ...worker.env,
-        SITES,
-        EVENTS: {
-          sendBatch: async (messages: Iterable<object>) => {
-            again.push(...messages)
-          },
-        },
-      },
-      worker.ctx,
+    const outcome = await consumed(
+      worker,
+      [...ids.map((id) => ({ site: made, id })), { site: healthy, id: other }],
+      { SITES },
+      async () => undefined,
     )
-    vi.unstubAllGlobals()
 
-    expect({ sent, verdicts, again }).toEqual({
-      sent: [ids[0]],
-      verdicts: [`ack ${ids[0]}`, `ack ${healthy.id}`, `ack ${ids[1]}`],
+    expect(outcome).toEqual({
+      sent: [ids[0], other],
+      verdicts: [`ack ${ids[0]}`, `ack ${other}`, `ack ${ids[1]}`],
       again: [{ body: { site: made, id: ids[1] }, delaySeconds: 60 }],
     })
     expect(
       logs.entries().filter((line) => Reflect.get(Object(line), 'kind') === 'events_deferred'),
     ).toEqual([{ kind: 'events_deferred', site: made, message: 'Error: the store is away' }])
+  })
+
+  it('defers the event of a site restored while the batch delivers, which it read in the trash', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const first = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1'
+    const back = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V2'
+    const hooked = await hookedSite('queue-first', [first], null)
+    const restored = await hookedSite('queue-restored', [back], NOW)
+
+    const outcome = await consumed(
+      worker,
+      [
+        { site: hooked, id: first },
+        { site: restored, id: back },
+      ],
+      {},
+      () =>
+        env.DB.prepare('UPDATE sites SET deleted_at = NULL, version = 2 WHERE id = ?1')
+          .bind(restored)
+          .run(),
+    )
+
+    expect(outcome).toEqual({
+      sent: [first],
+      verdicts: [`ack ${first}`, `ack ${back}`],
+      again: [{ body: { site: restored, id: back }, delaySeconds: 60 }],
+    })
   })
 
   it('acks a message of a site the deployment does not serve, and throws nothing', async () => {
