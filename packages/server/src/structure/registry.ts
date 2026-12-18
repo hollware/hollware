@@ -105,7 +105,12 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
     const next = new Map<string, Compiled>()
     for (const row of versions) {
       const current = compiled.get(row.id)
-      if (row.served === 1 && current !== undefined && current.version >= row.version) {
+      if (
+        row.served === 1 &&
+        !stale.includes(row) &&
+        current !== undefined &&
+        current.version >= row.version
+      ) {
         next.set(row.id, current)
       }
     }

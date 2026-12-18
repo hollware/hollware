@@ -81,6 +81,19 @@ describe('the registry of sites', () => {
     ]).toEqual([true, false, false])
   })
 
+  it('stops serving a site D1 puts in the trash, even at the version it compiled', async () => {
+    const site = key('trashed-same')
+    await write(site, BLOG, 1)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    await registry.refresh(env.DB)
+    const before = registry.keys.has(site)
+
+    await env.DB.prepare("UPDATE sites SET deleted_at = 'now' WHERE id = ?1").bind(site).run()
+    await registry.refresh(env.DB, { force: true })
+
+    expect([before, registry.keys.has(site)]).toEqual([true, false])
+  })
+
   it('compiles a site again when its version moves, once its poll is stale', async () => {
     const site = key('moving')
     await write(site, withStyle('One.'), 1)
@@ -176,7 +189,7 @@ describe('the registry of sites', () => {
     ['trashed', "deleted_at = 'now', version = version + 1"],
     ['left without a definition', 'definition = NULL, version = version + 1'],
   ] as const)(
-    'serves no site %s between the two reads of a cold refresh, and logs nothing',
+    'serves no site %s between the two reads of a cold refresh, nor by another refresh that read it meanwhile, and logs nothing',
     async ([, change]) => {
       const site = key('between')
       await write(site, BLOG, 1)
@@ -187,19 +200,27 @@ describe('the registry of sites', () => {
           if (Reflect.get(entry, 'site') === site) logs.push(entry)
         },
       })
+      const served: boolean[] = []
       const changing: D1Like = {
         prepare: (query) =>
           query.includes('WHERE id IN')
-            ? before(env.DB.prepare(query), () =>
-                env.DB.prepare(`UPDATE sites SET ${change} WHERE id = ?1`).bind(site).run(),
-              )
+            ? before(env.DB.prepare(query), async () => {
+                await registry.refresh(env.DB, { force: true })
+                served.push(registry.keys.has(site))
+                await env.DB.prepare(`UPDATE sites SET ${change} WHERE id = ?1`).bind(site).run()
+              })
             : env.DB.prepare(query),
         batch: (statements) => env.DB.batch(statements),
       }
 
       await registry.refresh(changing)
 
-      expect([registry.keys.has(site), registry.sites.has(site), logs]).toEqual([false, false, []])
+      expect([served, registry.keys.has(site), registry.sites.has(site), logs]).toEqual([
+        [true],
+        false,
+        false,
+        [],
+      ])
     },
   )
 
