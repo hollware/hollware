@@ -170,5 +170,5 @@ What each guard binds, and how to write one, is in `tests/AGENTS.md`. A new guar
 3. Run `pnpm install`, then `vp run check:push`.
 4. Read the changelogs of anything 0.x or pre-release before committing, and
    record notable changes in the commit message.
-5. hono stays a 5.0 candidate (fallback 4.13.13); `@modelcontextprotocol/conformance`
-   an alpha, as only 0.2 has the 2026-07-28 requirements.
+5. Held (see git log): comark 0.9, `@cloudflare/vite-plugin` 1, `@astrojs/cloudflare`
+   14, `@nuxt/ui` 4.12.0, h3 1, `@tanstack/vue-table` 8, `@types/node` 24, MCP 2.4, js-yaml 5.5.

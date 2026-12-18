@@ -110,6 +110,7 @@ describe('the options of a ceremony', () => {
         userName: 'usr_1',
         userID: userHandle,
         attestationType: 'none',
+        supportedAlgorithmIDs: [-8, -7, -257],
         excludeCredentials: [{ id: 'AQID' }],
         authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' },
       })),

@@ -40,6 +40,7 @@ import { getLiveEntry, render } from 'astro:content'
 const { entry } = await getLiveEntry('blog', Astro.params.slug!)
 const { Content } = await render(entry!)
 ---
+
 <h1>{entry.data.title}</h1>
 <Content />
 ```

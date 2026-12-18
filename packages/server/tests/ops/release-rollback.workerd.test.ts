@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers'
+import { HollwareError } from '@hollware/core'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { routed } from '../support/store.ts'
@@ -241,15 +242,16 @@ describe('the rollback of a release', () => {
       ),
     )
     await publishNow('envios', 'Por barco.')
+    const mixedSeen = await world.base()
     const mixed = await Promise.allSettled([
       world.operator.rollbackRelease({
         id: first.release,
-        seen: await world.base(),
+        seen: mixedSeen,
         idempotencyKey: 'mixed',
       }),
       world.operator.rollbackRelease({
         id: second.release,
-        seen: await world.base(),
+        seen: mixedSeen,
         idempotencyKey: 'mixed',
       }),
     ])
@@ -262,10 +264,13 @@ describe('the rollback of a release', () => {
         .map((settled) =>
           settled.status === 'fulfilled'
             ? settled.value.outcome
-            : String(Reflect.get(Object(settled.reason), 'code')),
+            : settled.reason instanceof HollwareError &&
+                settled.reason.message.includes('idempotencyKey mixed')
+              ? `${settled.reason.code} of the key`
+              : String(settled.reason),
         )
         .toSorted(),
-    ).toEqual(['conflict', 'rolled_back'])
+    ).toEqual(['conflict of the key', 'rolled_back'])
   })
 
   it('answers a retry with the same key as the rollback it made, replayed, and refuses that key for another release', async () => {

@@ -2458,6 +2458,7 @@ test('the owner sets the narrower copies the images of the site get, in Images',
       name: /^(Save the image settings|Guardar la configuración de imágenes)$/,
     })
     .click()
+  await expect(owner.locator('[inert]')).toHaveCount(0)
   await expectAccessible(owner)
 })
 
