@@ -34,6 +34,26 @@ describe('a problem the contracts find', () => {
     })
   })
 
+  it('tells in Spanish a translation group another entry holds where this one would be published', () => {
+    expect(
+      explain(
+        {
+          contract: 'unique-translation',
+          code: 'unique-translation.publication',
+          params: { holder: 'ent_1', field: 'group' },
+          message:
+            'Another entry of this collection and locale, ent_1, holds this translation group.',
+          fix: 'Publish it once ent_1 leaves the group.',
+        },
+        es.verdictTexts,
+      ),
+    ).toEqual({
+      message:
+        'Otra entrada de esta colección e idioma, ent_1, ya se publica en este grupo de traducción.',
+      fix: 'Publica ambas a la vez, o dale otro valor a «group»: un grupo de traducción tiene una entrada por idioma.',
+    })
+  })
+
   it('takes the words of its contract for a kind it has no words for', () => {
     expect(
       explain(
