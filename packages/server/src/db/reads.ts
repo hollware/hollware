@@ -587,9 +587,10 @@ export function listTranslationsQuery(
   ]).orderBy(entries.locale, ...stagedFirst(view))
 }
 
-export const stands = sql`s.version = w.version and (w.group_id is null or not exists (select 1 from schedules as g
+export const stands = sql`s.version = w.version and (w.group_id is null or (w.group_size = (select count(*) from schedules as c
+  where c.site_id = w.site_id and c.group_id = w.group_id) and not exists (select 1 from schedules as g
   cross join entries as m on m.site_id = g.site_id and m.id = g.entry_id
-  where g.site_id = w.site_id and g.group_id = w.group_id and m.version <> g.version))`
+  where g.site_id = w.site_id and g.group_id = w.group_id and m.version <> g.version)))`
 
 export function waitingQuery(db: Db, site: string, collection: string, translationGroup: string) {
   return summaryQuery(db, 'head', [

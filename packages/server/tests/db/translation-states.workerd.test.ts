@@ -19,7 +19,7 @@ interface Source {
   readonly publishedGroup?: string
   readonly deleted?: true
   readonly born?: true
-  readonly scheduled?: { readonly version?: number; readonly with?: string }
+  readonly scheduled?: { readonly version?: number; readonly with?: string; readonly size?: number }
   readonly item?: { readonly group?: string; readonly unpublish?: true }
 }
 
@@ -82,8 +82,8 @@ async function sourceOf(
       statements.push(
         sql
           .prepare(
-            `INSERT INTO schedules (id, site_id, entry_id, scheduled_at, version, group_id, acknowledged, actor_kind, actor_user_id, created_at, updated_at)
-              VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', 'user', 'usr_a', ?4, ?4)`,
+            `INSERT INTO schedules (id, site_id, entry_id, scheduled_at, version, group_id, group_size, acknowledged, actor_kind, actor_user_id, created_at, updated_at)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '[]', 'user', 'usr_a', ?4, ?4)`,
           )
           .bind(
             `sch_${name}`,
@@ -92,6 +92,7 @@ async function sourceOf(
             NOW,
             source.scheduled?.version ?? 1,
             source.scheduled?.with ?? null,
+            source.scheduled?.size ?? null,
           ),
       )
     }
@@ -180,9 +181,9 @@ it.each<[string, Readonly<Record<string, Source>>, string | null, string | null]
   [
     'not one that goes live with another written since',
     {
-      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both' } },
-      b: { status: 'scheduled', group: 'x', scheduled: { version: 2, with: 'both' } },
-      c: { status: 'scheduled', group: 'y', scheduled: { version: 2, with: 'other' } },
+      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both', size: 2 } },
+      b: { status: 'scheduled', group: 'x', scheduled: { version: 2, with: 'both', size: 2 } },
+      c: { status: 'scheduled', group: 'y', scheduled: { version: 2, with: 'other', size: 1 } },
     },
     null,
     null,
@@ -190,12 +191,30 @@ it.each<[string, Readonly<Record<string, Source>>, string | null, string | null]
   [
     'one that goes live with another, whatever becomes of the rest',
     {
-      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both' } },
-      b: { status: 'scheduled', group: 'x', scheduled: { with: 'both' } },
-      c: { status: 'scheduled', group: 'y', scheduled: { version: 2, with: 'other' } },
+      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both', size: 2 } },
+      b: { status: 'scheduled', group: 'x', scheduled: { with: 'both', size: 2 } },
+      c: { status: 'scheduled', group: 'y', scheduled: { version: 2, with: 'other', size: 1 } },
     },
     'rev_a_head',
     'rev_a_head',
+  ],
+  [
+    'not one that goes live with another whose time was taken away',
+    {
+      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both', size: 2 } },
+      b: { status: 'draft', group: 'x' },
+    },
+    null,
+    null,
+  ],
+  [
+    'not one that goes live in a group scheduled before its size was kept',
+    {
+      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both' } },
+      b: { status: 'scheduled', group: 'x', scheduled: { with: 'both' } },
+    },
+    null,
+    null,
   ],
   ['not one in the trash', { a: { status: 'scheduled', group: 'g', deleted: true } }, null, null],
   [
