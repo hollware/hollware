@@ -888,14 +888,15 @@ export async function referrers(
   return [...found].map(([id, markdown]) => ({ id, markdown }))
 }
 
-export async function publishedIn(
+export async function referencingIn(
   db: Db,
   site: string,
-  collections: readonly string[],
+  fields: readonly { readonly collection: string; readonly field: string }[],
+  slugs: readonly string[],
   after: string,
   limit: number,
 ): Promise<readonly { readonly id: string; readonly markdown: string }[]> {
-  if (collections.length === 0) return []
+  const pairs = JSON.stringify(fields.map(({ collection, field }) => [collection, field]))
   return db
     .select({ id: entries.id, markdown: revisions.markdown })
     .from(entries)
@@ -908,7 +909,11 @@ export async function publishedIn(
         eq(entries.siteId, site),
         isNull(entries.deletedAt),
         isNull(entries.changesetId),
-        oneOf(entries.collection, collections),
+        oneOf(
+          entries.collection,
+          fields.map(({ collection }) => collection),
+        ),
+        sql`exists (select 1 from json_each(${pairs}) p, json_each(${revisions.frontmatter}) j, json_each(iif(j.type = 'array', j.value, json_array(j.value))) v where json_extract(p.value, '$[0]') = ${entries.collection} and j.key = json_extract(p.value, '$[1]') and ${oneOf(sql`v.value`, slugs)})`,
         gt(entries.id, after),
       ),
     )

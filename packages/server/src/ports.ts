@@ -1467,10 +1467,14 @@ export interface ContentStore {
     site: string,
     needles: readonly string[],
   ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
-  /** The published entries of these collections after the id `after`, by id, with their published Markdown. */
-  publishedIn(
+  /**
+   * The published entries after the id `after`, by id, with their published Markdown, whose
+   * published frontmatter names one of the slugs in a field given for their collection.
+   */
+  referencingIn(
     site: string,
-    collections: readonly string[],
+    fields: readonly { readonly collection: string; readonly field: string }[],
+    slugs: readonly string[],
     after: string,
     limit: number,
   ): Promise<readonly { readonly id: string; readonly markdown: string }[]>

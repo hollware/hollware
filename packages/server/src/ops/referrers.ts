@@ -88,6 +88,7 @@ async function judgeReferrer(
 ) {
   const collection = context.site.collections.get(view.entry.collection)
   if (collection === undefined) return null
+  if (collection.edition !== null && collection.edition.state !== 'ready') return null
   const processed = await processStored(context.site, collection, text)
   if (!processed.ok) return null
   const named = names(collection, processed.value.frontmatter, retiring, view.entry.locale, counts)
@@ -178,17 +179,19 @@ async function aimedReferrers(
   counts: Counts,
 ) {
   const targets = new Set(retiring.map((entry) => entry.collection))
-  const collections = [...context.site.collections.values()]
-    .filter(
-      (collection) =>
-        (collection.edition === null || collection.edition.state === 'ready') &&
-        collection.contracts.some((contract) => targets.has(referenceTarget(contract) ?? '')),
-    )
-    .map(({ name }) => name)
+  const fields = [...context.site.collections.values()].flatMap((collection) =>
+    collection.contracts
+      .filter((contract) => targets.has(referenceTarget(contract) ?? ''))
+      .map((contract) => ({
+        collection: collection.name,
+        field: String(contract.rule?.params['field']),
+      })),
+  )
+  const slugs = retiring.map((entry) => entry.slug)
   const found: Referrer[] = []
   let after = ''
   for (;;) {
-    const page = await context.store.publishedIn(context.site.key, collections, after, PAGE)
+    const page = await context.store.referencingIn(context.site.key, fields, slugs, after, PAGE)
     const last = page.at(-1)
     if (last === undefined) return found
     const candidates = page.filter(({ id }) => !skipped.has(id))

@@ -243,7 +243,7 @@ describe('POST /v1/admin/preview/document', () => {
       ['h1', { id: 'hello' }, 'Hello'],
       ['p', {}, 'Not saved yet.'],
     ])
-    expect([stored.entry.id, stored.entry.frontmatter]).toEqual([idOf(DRAFT), {}])
+    expect([stored.entry.id, stored.entry.frontmatter]).toEqual([idOf(DRAFT), { tags: ['cms'] }])
   })
 
   it('refuses Markdown that makes no page, an entry of another site and a body without both', async () => {
