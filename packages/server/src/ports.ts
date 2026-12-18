@@ -1539,11 +1539,15 @@ export interface ContentStore {
     translationGroup: string,
     view: View,
   ): Promise<readonly EntrySummaryView[]>
-  /** The entries of a translation group that go live at their time, as they will be then. */
+  /**
+   * The entries of a translation group that go live at their time, as they will be then: with a
+   * ChangeSet, once it is live, which takes its entries out of their scheduled groups.
+   */
   waitingTranslations(
     site: string,
     collection: string,
     translationGroup: string,
+    changeset?: string,
   ): Promise<readonly EntrySummaryView[]>
   /**
    * The entry that holds a translation group in a locale once the ChangeSet is live, or now

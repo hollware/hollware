@@ -39,6 +39,7 @@ export const compareTranslation: OperationHandler<'compare_translation'> = async
       context.site.key,
       entry.collection,
       group,
+      input.changeset,
     )) {
       if (waiting.entry.locale !== from.locale) continue
       if (!(await takenOver(context, input.changeset, waiting.entry.id))) {

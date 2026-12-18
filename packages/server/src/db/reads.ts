@@ -587,19 +587,32 @@ export function listTranslationsQuery(
   ]).orderBy(entries.locale, ...stagedFirst(view))
 }
 
-export const stands = sql`s.version = w.version and (w.group_id is null or (w.group_size = (select count(*) from schedules as c
-  where c.site_id = w.site_id and c.group_id = w.group_id) and not exists (select 1 from schedules as g
-  cross join entries as m on m.site_id = g.site_id and m.id = g.entry_id
-  where g.site_id = w.site_id and g.group_id = w.group_id and m.version <> g.version)))`
+export function stands(changeset: string | null): SQL {
+  const kept =
+    changeset === null
+      ? sql``
+      : sql` and not exists (select 1 from changeset_items as o
+        where o.site_id = c.site_id and o.changeset_id = ${changeset} and o.entry_id = c.entry_id)`
+  return sql`s.version = w.version and (w.group_id is null or (w.group_size = (select count(*) from schedules as c
+    where c.site_id = w.site_id and c.group_id = w.group_id${kept}) and not exists (select 1 from schedules as g
+    cross join entries as m on m.site_id = g.site_id and m.id = g.entry_id
+    where g.site_id = w.site_id and g.group_id = w.group_id and m.version <> g.version)))`
+}
 
-export function waitingQuery(db: Db, site: string, collection: string, translationGroup: string) {
+export function waitingQuery(
+  db: Db,
+  site: string,
+  collection: string,
+  translationGroup: string,
+  changeset: string | null = null,
+) {
   return summaryQuery(db, 'head', [
     eq(entries.siteId, site),
     eq(entries.collection, collection),
     sql`${entries.id} in (select w.entry_id from schedules as w
       cross join entries as s on s.site_id = w.site_id and s.id = w.entry_id
       cross join revisions as v on v.site_id = s.site_id and v.id = s.head_rev
-      where w.site_id = ${site} and v.translation_group = ${translationGroup} and ${stands})`,
+      where w.site_id = ${site} and v.translation_group = ${translationGroup} and ${stands(changeset)})`,
   ])
 }
 
@@ -608,8 +621,9 @@ export async function waitingTranslations(
   site: string,
   collection: string,
   translationGroup: string,
+  changeset: string | null,
 ): Promise<readonly EntrySummaryView[]> {
-  const waiting = await waitingQuery(db, site, collection, translationGroup)
+  const waiting = await waitingQuery(db, site, collection, translationGroup, changeset)
   return waiting.map(toEntrySummaryView).toSorted(byPlace)
 }
 

@@ -224,6 +224,27 @@ describe('compare_translation', () => {
     expect(await naming(second.id)).toBe('saved')
   })
 
+  it('compares against no source scheduled with its translation once the ChangeSet takes the translation off its time', async () => {
+    const { world, source, translation } = await pair('compare-group-taken')
+    const off = await world.agent.unpublish({ id: source.id })
+    await world.agent.publish({
+      id: source.id,
+      version: off.entry?.version ?? 0,
+      group: [at(translation)],
+      publishAt: '2099-01-01T00:00:00.000Z',
+    })
+    const changeset = (await world.agent.createChangeset({ title: 'Translation' })).changeset.id
+    await edit(world, translation.id, 'Source', body('One', 'Two', 'Three'), { changeset })
+
+    const outside = await world.agent.compareTranslation({ id: translation.id })
+    const inside = await world.agent.compareTranslation({ id: translation.id, changeset })
+
+    expect([outside.source?.against === outside.source?.from, inside.source?.against]).toEqual([
+      true,
+      null,
+    ])
+  })
+
   it.each([
     ['unpublishes', 'origen'],
     ['moves', 'movido'],

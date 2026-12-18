@@ -208,6 +208,20 @@ it.each<[string, Readonly<Record<string, Source>>, string | null, string | null]
     null,
   ],
   [
+    'one that goes live with another, until the ChangeSet takes the other out of its time',
+    {
+      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both', size: 2 } },
+      b: {
+        status: 'scheduled',
+        group: 'x',
+        scheduled: { with: 'both', size: 2 },
+        item: { group: 'x' },
+      },
+    },
+    'rev_a_head',
+    null,
+  ],
+  [
     'not one that goes live in a group scheduled before its size was kept',
     {
       a: { status: 'scheduled', group: 'g', scheduled: { with: 'both' } },
@@ -243,7 +257,7 @@ it('lists what goes live at its time by locale, without what was written since',
     },
     false,
     async (db, site) => {
-      const found = await waitingTranslations(db, site, 'blog', 'g')
+      const found = await waitingTranslations(db, site, 'blog', 'g', null)
       listed.push(...found.map(({ entry }) => entry.id))
     },
   )
@@ -273,4 +287,34 @@ it('lists in each locale what is published, then what waits for its time, then t
 
   expect(listed).toEqual(['ent_y', 'ent_z', 'ent_a', 'ent_c', 'ent_b'])
   expect(current).toBeNull()
+})
+
+it('lists what goes live with another at its time only while no ChangeSet takes the other out of it', async () => {
+  const listed: string[][] = []
+
+  await sourceOf(
+    {
+      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both', size: 2 } },
+      b: { status: 'scheduled', group: 'g', locale: 'en', scheduled: { with: 'both', size: 2 } },
+      d: { status: 'scheduled', group: 'g', locale: 'es', scheduled: { with: 'two', size: 2 } },
+      e: {
+        status: 'scheduled',
+        group: 'h',
+        scheduled: { with: 'two', size: 2 },
+        item: { group: 'h' },
+      },
+    },
+    false,
+    async (db, site) => {
+      for (const changeset of [null, 'chs_a']) {
+        const found = await waitingTranslations(db, site, 'blog', 'g', changeset)
+        listed.push(found.map(({ entry }) => entry.id))
+      }
+    },
+  )
+
+  expect(listed).toEqual([
+    ['ent_a', 'ent_b', 'ent_d'],
+    ['ent_a', 'ent_b'],
+  ])
 })
