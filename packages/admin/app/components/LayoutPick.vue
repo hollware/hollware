@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useMessages } from '../i18n/index.ts'
 import { useDraft, type Draft } from '../lib/draft.ts'
+import { useTypedOver } from '../lib/kept.ts'
 import { layoutChoice, type CollectionLayout, type LayoutChoice } from '../lib/recipes.ts'
 
 const NONE = '-'
@@ -35,11 +36,13 @@ const draft = useDraft<CollectionLayout | null, LayoutChoice>({
   },
   values: choice,
 })
-const typed = computed(() => {
-  if (props.layout === undefined) return false
-  const stored = layoutChoice(props.layout)
-  return recipe.value !== (stored.default ?? NONE) || field.value !== stored.field
-})
+const typed = useTypedOver(
+  () => props.layout,
+  (layout) => {
+    const stored = layoutChoice(layout)
+    return recipe.value !== (stored.default ?? NONE) || field.value !== stored.field
+  },
+)
 watch(typed, (on) => emit('typing', on))
 const choices = computed(() => [
   { label: m.value.recipes.none, value: NONE },

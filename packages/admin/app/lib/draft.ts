@@ -73,7 +73,7 @@ export function createDraft<Read, Part>(options: DraftOptions<Read, Part>): Draf
       const arrived = await read()
       if (arrived) drop()
       else {
-        if (base !== null) base = { ...base, shown: shown() }
+        if (base !== null) base = { ...base, part: '', shown: shown() }
         overtaken = true
       }
       return arrived

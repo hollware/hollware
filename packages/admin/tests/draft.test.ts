@@ -105,6 +105,17 @@ describe('a form over something others change too', () => {
     expect(state()).toEqual(['One', null])
   })
 
+  it('does not take a read that went back to the old content after a save whose read failed', async () => {
+    const { draft, title, arrives, state } = form({ revision: 1, title: 'One' })
+    title.value = 'Two'
+
+    await draft.reload(async () => false)
+    title.value = 'Three'
+    await arrives({ revision: 3, title: 'One' })
+
+    expect(state()).toEqual(['Three', null])
+  })
+
   it('does not take another content at the revision it was typed over for its own', async () => {
     const { title, arrives, state } = form({ revision: 1, title: 'One' })
     title.value = 'Mine'

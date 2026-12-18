@@ -1702,8 +1702,10 @@ test('a form the owner types in keeps their words when an agent changes the same
     await expect(moved).toBeVisible()
     await expect(ours).toContainText('Default recipe: none. Field: title.')
     await expect(ours.getByRole('textbox')).toHaveValue('description')
+    const over = owner.waitForResponse((answer) => answer.url().endsWith('/v1/ops/set_layout'))
     const reread = owner.waitForResponse('**/v1/ops/get_changeset')
     await ours.getByRole('button', { name: 'Save the layout' }).click()
+    expect(await (await over).json()).toMatchObject({ outcome: 'recorded' })
     await reread
     await expect(moved).toHaveCount(0)
     await expect(ours.getByRole('textbox')).toHaveValue('description')
