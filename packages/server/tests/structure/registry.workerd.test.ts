@@ -33,6 +33,27 @@ async function write(site: string, definition: unknown, version: number) {
     .run()
 }
 
+function before(
+  statement: D1PreparedStatement,
+  first: () => Promise<unknown>,
+): D1PreparedStatement {
+  return new Proxy(statement, {
+    get: (target, name) => {
+      if (name === 'bind') {
+        return (...values: unknown[]) => before(target.bind(...values), first)
+      }
+      if (name === 'all') {
+        return async () => {
+          await first()
+          return target.all()
+        }
+      }
+      const value: unknown = Reflect.get(target, name)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
 function clock(start = 0) {
   let now = start
   return { now: () => new Date(now), advance: (ms: number) => (now += ms) }
@@ -149,6 +170,37 @@ describe('the registry of sites', () => {
       { site_id: bare, version: 1, actor_user_id: null, before: null },
     ])
   })
+
+  it.for([
+    ['trashed', "deleted_at = 'now', version = version + 1"],
+    ['left without a definition', 'definition = NULL, version = version + 1'],
+  ] as const)(
+    'serves no site %s between the two reads of a cold refresh, and logs nothing',
+    async ([, change]) => {
+      const site = key('between')
+      await write(site, BLOG, 1)
+      const logs: object[] = []
+      const registry = createSiteRegistry({
+        now: () => new Date(0),
+        log: (entry) => {
+          if (Reflect.get(entry, 'site') === site) logs.push(entry)
+        },
+      })
+      const changing: D1Like = {
+        prepare: (query) =>
+          query.includes('WHERE id IN')
+            ? before(env.DB.prepare(query), () =>
+                env.DB.prepare(`UPDATE sites SET ${change} WHERE id = ?1`).bind(site).run(),
+              )
+            : env.DB.prepare(query),
+        batch: (statements) => env.DB.batch(statements),
+      }
+
+      await registry.refresh(changing)
+
+      expect([registry.keys.has(site), registry.sites.has(site), logs]).toEqual([false, false, []])
+    },
+  )
 
   it('reads the tag of a served site from D1 at each call: the version of its definition and its content version', async () => {
     const site = key('tagged')

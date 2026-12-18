@@ -92,10 +92,12 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
     const stale = versions.filter(
       (row) => row.served === 1 && compiled.get(row.id)?.version !== row.version,
     )
-    const fetched: { id: string; version: number; definition: string | null }[] = []
+    const fetched: { id: string; version: number; definition: string }[] = []
     for (const ids of stale.length === 0 ? [] : listsOf(stale.map((row) => row.id))) {
       const { results } = await db
-        .prepare(`SELECT id, version, definition FROM sites WHERE id IN (${LISTED}(?1))`)
+        .prepare(
+          `SELECT id, version, definition FROM sites WHERE id IN (${LISTED}(?1)) AND definition IS NOT NULL AND deleted_at IS NULL`,
+        )
         .bind(ids)
         .all<(typeof fetched)[number]>()
       fetched.push(...results)
@@ -108,7 +110,7 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
       }
     }
     for (const row of fetched) {
-      if (row.definition === null || (next.get(row.id)?.version ?? -1) >= row.version) continue
+      if ((next.get(row.id)?.version ?? -1) >= row.version) continue
       try {
         const definition = withoutStaleIndexNow(row.id, JSON.parse(row.definition), options.log)
         const site = compileSites({ [row.id]: definition }).sites.get(row.id)
