@@ -171,12 +171,7 @@ export const NEW_CHANGESET = 'new'
 
 export type DefinitionKind = 'menus' | 'recipes' | 'blocks'
 
-export interface Named {
-  readonly kind: DefinitionKind
-  readonly name: string
-}
-
-export async function staleIn(api: Api, changeset: string, { kind, name }: Named) {
+export async function staleIn(api: Api, changeset: string, kind: DefinitionKind, name: string) {
   const read = await api.call('get_changeset', { id: changeset, limit: 1 })
   return read[kind]?.some((change) => change.name === name && change.stale) === true
 }
@@ -186,11 +181,7 @@ export async function saveToChangeset<Answer>(
   chosen: string,
   title: string,
   save: (changeset: string) => Promise<Answer>,
-  named?: Named,
-): Promise<{ changeset: string; answer: Answer } | null> {
-  if (chosen !== NEW_CHANGESET && named !== undefined && (await staleIn(api, chosen, named))) {
-    return null
-  }
+): Promise<{ changeset: string; answer: Answer }> {
   const changeset =
     chosen === NEW_CHANGESET ? (await api.call('create_changeset', { title })).changeset.id : chosen
   return { changeset, answer: await save(changeset) }

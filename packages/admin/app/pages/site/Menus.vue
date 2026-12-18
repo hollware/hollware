@@ -188,7 +188,6 @@ function write(
     title: m.value.menus.newTitle(shown),
     done,
     send: (changeset, held) => send(changeset, shown, held),
-    named: { kind: 'menus', name: shown },
     start: () => {
       problems.value = []
     },

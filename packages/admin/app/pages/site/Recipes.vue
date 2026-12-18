@@ -7,7 +7,7 @@ import { useMessages } from '../../i18n/index.ts'
 import type { Output } from '../../lib/api.ts'
 import { useDefinitionPage } from '../../lib/definition-write.ts'
 import { arrived, useDraft, type Draft, type Held } from '../../lib/draft.ts'
-import { NEW_CHANGESET, type Named } from '../../lib/menus.ts'
+import { NEW_CHANGESET } from '../../lib/menus.ts'
 import { useKept } from '../../lib/kept.ts'
 import {
   deleteRecipe,
@@ -99,7 +99,6 @@ function write<Read>(
   title: string,
   done: string,
   send: (changeset: string, held: Held<Read>) => Promise<Answer>,
-  named?: Named,
 ) {
   return saveDefinition({
     form,
@@ -108,7 +107,6 @@ function write<Read>(
     title,
     done,
     send,
-    ...(named === undefined ? {} : { named }),
     start: () => {
       problems.value = []
       usedBy.value = []
@@ -136,7 +134,6 @@ function writeRecipe(
     m.value.recipes.newTitle(shown),
     done,
     (changeset, held) => send(changeset, shown, held),
-    { kind: 'recipes', name: shown },
   )
 }
 

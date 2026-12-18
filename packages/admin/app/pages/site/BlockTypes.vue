@@ -94,7 +94,6 @@ function write(
     title: m.value.blockTypes.newTitle(shown),
     done,
     send: (changeset, held) => send(changeset, shown, held),
-    named: { kind: 'blocks', name: shown },
     start: () => {
       problems.value = []
       conflicts.value = []

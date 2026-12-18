@@ -3,37 +3,13 @@ import { useQuery } from '@pinia/colada'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../i18n/index.ts'
-import { ApiError } from './api.ts'
-import type { Draft, Held } from './draft.ts'
-import {
-  menuNames,
-  NEW_CHANGESET,
-  saveToChangeset,
-  staleIn,
-  type DefinitionKind,
-  type Named,
-} from './menus.ts'
+import { definitionWriter } from './definition-writer.ts'
+import { menuNames, NEW_CHANGESET, staleIn, type DefinitionKind } from './menus.ts'
 import { usePicked } from './picked.ts'
 import { operation } from './queries.ts'
 import { api } from './session.ts'
 
-interface Answered {
-  readonly outcome: string
-  readonly currentRevision?: number | undefined
-}
-
-export interface DefinitionWrite<Read, Answer extends Answered> {
-  readonly form: Draft<Read>
-  readonly reads: () => Promise<boolean>
-  readonly revision: () => number
-  readonly title: string
-  readonly done: string
-  readonly send: (changeset: string, held: Held<Read>) => Promise<Answer>
-  readonly refusal: (answer: Answer) => string | null
-  readonly start: () => void
-  readonly seen?: (answer: Answer) => void
-  readonly named?: Named
-}
+export type { DefinitionWrite } from './definition-writer.ts'
 
 export function useDefinitionWrite() {
   const m = useMessages()
@@ -52,86 +28,19 @@ export function useDefinitionWrite() {
     })
   }
 
-  function describe(error: unknown) {
-    return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
+  return {
+    busy,
+    chosen,
+    pick,
+    ...definitionWriter({
+      api,
+      text: () => m.value.definition,
+      chosen: () => chosen.value,
+      pick,
+      notify: (notice) => void toast.add(notice),
+      busy,
+    }),
   }
-
-  function failed(error: unknown) {
-    toast.add({ title: m.value.definition.notSaved, description: describe(error), color: 'error' })
-  }
-
-  function refused<Read>(
-    description: string,
-    form: Draft<Read> | null,
-    reads: () => Promise<boolean>,
-  ) {
-    const again =
-      form === null
-        ? null
-        : form.again(async () => {
-            if (busy.value) return
-            busy.value = true
-            try {
-              await form.reload(reads)
-            } finally {
-              busy.value = false
-            }
-          })
-    toast.add({
-      title: m.value.definition.notSaved,
-      description,
-      color: 'warning',
-      ...(again === null
-        ? {}
-        : { actions: [{ label: m.value.definition.reload, onClick: () => void again() }] }),
-    })
-  }
-
-  async function write<Read, Answer extends Answered>(input: DefinitionWrite<Read, Answer>) {
-    const { form, reads } = input
-    const held = form.held()
-    if (held === null) return refused(m.value.definition.conflict(input.revision()), form, reads)
-    const asked = chosen.value
-    busy.value = true
-    input.start()
-    try {
-      const saved = await saveToChangeset(
-        api,
-        asked,
-        input.title,
-        (one) => input.send(one, held),
-        input.named,
-      )
-      if (saved === null) return refused(m.value.definition.stale, null, reads)
-      const { changeset, answer } = saved
-      if (asked !== changeset) await pick(changeset)
-      input.seen?.(answer)
-      if (answer.outcome === 'recorded' || answer.outcome === 'unchanged') {
-        await form.reload(reads)
-        toast.add({
-          title: answer.outcome === 'unchanged' ? m.value.definition.unchanged : input.done,
-          color: 'success',
-          actions: [
-            {
-              label: m.value.definition.openChangeset,
-              to: { path: '/changesets', query: { id: changeset } },
-            },
-          ],
-        })
-      } else if (answer.outcome === 'conflict') {
-        refused(m.value.definition.conflict(answer.currentRevision ?? 0), form, reads)
-      } else {
-        const refusal = input.refusal(answer)
-        if (refusal !== null) refused(refusal, null, reads)
-      }
-    } catch (error) {
-      failed(error)
-    } finally {
-      busy.value = false
-    }
-  }
-
-  return { busy, chosen, pick, describe, failed, write }
 }
 
 export function useDefinitionPage<Answer>(options: {
@@ -160,7 +69,7 @@ export function useDefinitionPage<Answer>(options: {
   }))
   const staleQuery = useQuery(() => ({
     key: ['stale', options.kind, name.value ?? '', chosen.value],
-    query: () => staleIn(api, chosen.value, { kind: options.kind, name: name.value ?? '' }),
+    query: () => staleIn(api, chosen.value, options.kind, name.value ?? ''),
     enabled: name.value !== null && chosen.value !== NEW_CHANGESET,
   }))
   return {
