@@ -6,7 +6,9 @@ import {
   type ResolvedSite,
   type Violation,
 } from '@hollware/core'
-import type { ChangesetEntryView, EntrySummaryView, ReferenceField } from '../ports.ts'
+import type { ChangesetEntryView, ContentStore, EntrySummaryView } from '../ports.ts'
+
+type ReferenceField = Parameters<ContentStore['referencingIn']>[1][number]
 import { entrySummary, publishedSummary, verdictView } from './answers.ts'
 import { judge, processStored } from './draft.ts'
 import type { OperationContext } from './types.ts'

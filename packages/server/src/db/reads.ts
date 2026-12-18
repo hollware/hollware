@@ -21,7 +21,6 @@ import type {
   RedirectPlaces,
   PublishedStamp,
   EntrySummaryView,
-  ReferenceField,
   EntryView,
   ListQuery,
   RelatedEntry,
@@ -895,7 +894,7 @@ export async function referrers(
 export async function referencingIn(
   db: Db,
   site: string,
-  fields: readonly ReferenceField[],
+  fields: Parameters<ContentStore['referencingIn']>[1],
   keys: readonly string[],
   after: string,
   limit: number,

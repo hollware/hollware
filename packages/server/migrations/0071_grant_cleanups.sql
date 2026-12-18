@@ -10,4 +10,8 @@ CREATE TABLE `grant_cleanups` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `grant_cleanups_id_site` ON `grant_cleanups` (`id`,`site_id`);--> statement-breakpoint
-CREATE UNIQUE INDEX `grant_cleanups_person` ON `grant_cleanups` (`site_id`,`user_id`);
+CREATE UNIQUE INDEX `grant_cleanups_person` ON `grant_cleanups` (`site_id`,`user_id`);--> statement-breakpoint
+CREATE TRIGGER `members_end_grant_cleanups` AFTER INSERT ON `members`
+BEGIN
+  DELETE FROM `grant_cleanups` WHERE `site_id` = NEW.`site_id` AND `user_id` = NEW.`user_id`;
+END;

@@ -25,8 +25,7 @@ export type CandidateView = { readonly changeset: string } | { readonly entry: s
  */
 export type View = 'head' | 'published' | CandidateView
 
-/** A field of a collection that names entries of `target` by slug, in `locale` when it says one. */
-export type ReferenceField = readonly [
+type ReferenceField = readonly [
   collection: string,
   field: unknown,
   target: string | null,
