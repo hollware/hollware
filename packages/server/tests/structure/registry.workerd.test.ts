@@ -2,6 +2,8 @@ import type { SiteDefinitionInput } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import type { D1Like } from '../../src/db/d1.ts'
+import { handlers } from '../../src/ops/index.ts'
+import { createReadCache, createRpc } from '../../src/rpc/index.ts'
 import { siteDb } from '../../src/site/content.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
 
@@ -163,6 +165,49 @@ describe('the registry of sites', () => {
 
     expect(first).toBe('1.0')
     expect(await registry.readTag(env.DB, content, site)).toBe('1.1')
+  })
+
+  it('answers a read by the definition D1 holds before its poll is stale, cached or not', async () => {
+    const site = key('read-fresh')
+    await write(site, withStyle('One.'), 1)
+    const time = clock()
+    const registry = createSiteRegistry({ now: time.now, log: () => undefined, pollMs: 60_000 })
+    await registry.refresh(env.DB)
+    const deps = {
+      sites: registry.sites,
+      handlers,
+      clock: time,
+      log: () => undefined,
+      refresh: (db: D1Database, options?: { readonly force?: boolean }) =>
+        registry.refresh(db, options),
+      isCurrent: (db: D1Database, key: string) => registry.isCurrent(db, key),
+    }
+    const bindings = { DB: env.DB, SITES: env.SITES }
+    const cached = createRpc(
+      {
+        ...deps,
+        reads: {
+          cache: createReadCache(),
+          tag: (db, content, key) => registry.readTag(db, content, key),
+        },
+      },
+      bindings,
+    )
+    const plain = createRpc(deps, bindings)
+    const styles = async () =>
+      Promise.all(
+        [cached.describeSite(site), plain.describeSite(site)].map(
+          async (read) => (await read).site.styleGuide,
+        ),
+      )
+    const before = await styles()
+
+    await write(site, withStyle('Two.'), 2)
+
+    expect([before, await styles()]).toEqual([
+      ['One.', 'One.'],
+      ['Two.', 'Two.'],
+    ])
   })
 
   it('gives no tag to a site whose definition moved since its last refresh, nor to one it does not serve', async () => {

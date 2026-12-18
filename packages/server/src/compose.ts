@@ -75,7 +75,13 @@ export function createHollwareWith(
       return (await endpoint()).fetch(request, call)
     },
   }
-  const readDeps = { sites, handlers: handlers.reads, clock }
+  const readDeps = {
+    sites,
+    handlers: handlers.reads,
+    clock,
+    refresh,
+    isCurrent: (db: D1Database, site: string) => registry.isCurrent(db, site),
+  }
   const gatewayOptions: Omit<GatewayOptions, 'handlers'> = {
     sites,
     siteKeys: registry.keys,

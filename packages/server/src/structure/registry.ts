@@ -35,6 +35,7 @@ export interface SiteRegistry {
   readonly keys: ReadonlySet<string>
   refresh(db: D1Like, options?: { readonly force?: boolean }): Promise<void>
   readTag(db: D1Like, content: D1Like, site: string): Promise<string | undefined>
+  isCurrent(db: D1Like, site: string): Promise<boolean>
 }
 
 async function moveConfig(
@@ -136,16 +137,19 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
     polledAt = now.getTime()
   }
 
+  const listedVersion = (db: D1Like, site: string) =>
+    db
+      .prepare('SELECT version FROM sites WHERE id = ?1 AND deleted_at IS NULL')
+      .bind(site)
+      .first<number>('version')
+
   const readTag = async (
     db: D1Like,
     content: D1Like,
     site: string,
   ): Promise<string | undefined> => {
     const [version, held] = await Promise.all([
-      db
-        .prepare('SELECT version FROM sites WHERE id = ?1 AND deleted_at IS NULL')
-        .bind(site)
-        .first<number>('version'),
+      listedVersion(db, site),
       content
         .prepare('SELECT content_version FROM sites WHERE id = ?1')
         .bind(site)
@@ -155,5 +159,8 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
     return `${version}.${held ?? 0}`
   }
 
-  return { sites, keys, refresh, readTag }
+  const isCurrent = async (db: D1Like, site: string): Promise<boolean> =>
+    (await listedVersion(db, site)) === (compiled.get(site)?.version ?? null)
+
+  return { sites, keys, refresh, readTag, isCurrent }
 }

@@ -38,7 +38,8 @@ export interface RpcLogEntry {
 
 export interface RpcDeps {
   readonly sites: ReadonlyMap<string, ResolvedSite>
-  readonly refresh?: (db: D1Database) => Promise<void>
+  readonly refresh?: (db: D1Database, options?: { readonly force?: boolean }) => Promise<void>
+  readonly isCurrent?: (db: D1Database, site: string) => Promise<boolean>
   readonly handlers: ReadHandlers
   readonly clock: Clock
   readonly log: (entry: RpcLogEntry) => void
@@ -148,8 +149,14 @@ export async function run<Schema extends z.ZodType, Output>(
     ? undefined
     : deps.reads?.tag(env.DB, siteDb(env, site), site)
   reading?.catch(() => undefined)
+  const current =
+    reading === undefined
+      ? deps.isCurrent?.(env.DB, site)
+      : reading.then((tag) => tag !== undefined)
+  current?.catch(() => undefined)
   try {
     await deps.refresh?.(env.DB)
+    if ((await current) === false) await deps.refresh?.(env.DB, { force: true })
   } catch (error) {
     throw forCaller(deps, requestId, method, error)
   }

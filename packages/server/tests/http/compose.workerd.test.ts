@@ -131,4 +131,28 @@ describe('createHollwareWith', () => {
     expect(Math.abs((first ?? 0) - Date.now())).toBeLessThan(60_000)
     expect(second).toBeGreaterThan(first ?? Number.POSITIVE_INFINITY)
   })
+
+  it('reads by the definition D1 holds, before the poll of the registry is stale', async () => {
+    const worker = boot()
+    const { token } = await seedToken(env.DB, SITE_KEY)
+    await worker.send('/v1/site', { token })
+    const row = await env.DB.prepare('SELECT definition, version FROM sites WHERE id = ?1')
+      .bind(SITE_KEY)
+      .first<{ definition: string; version: number }>()
+    if (row === null) throw new Error('the site is not in D1')
+    await env.DB.prepare('UPDATE sites SET definition = ?2, version = ?3 WHERE id = ?1')
+      .bind(
+        SITE_KEY,
+        JSON.stringify({ ...JSON.parse(row.definition), styleGuide: 'Fresh.' }),
+        row.version + 1,
+      )
+      .run()
+
+    await worker.send('/v1/site', { token })
+
+    expect(worker.seen.map(({ context }) => context.site.styleGuide)).toEqual([
+      'Plain words, short sentences.',
+      'Fresh.',
+    ])
+  })
 })
