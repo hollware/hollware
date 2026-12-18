@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { connect } from '../../src/db/d1.ts'
 import { addPasskey, createSession } from '../../src/identity/store.ts'
 import { stepGrantCleanups } from '../../src/oauth/grants.ts'
+import { createOAuth } from '../../src/oauth/server.ts'
 import { siteDb } from '../../src/site/content.ts'
 import { seedToken } from '../auth/support.ts'
 import { callRaw, INPUTS } from '../mcp/support.ts'
@@ -956,6 +957,48 @@ describe('a former member', () => {
 
     expect([failed, held, await pending()]).toEqual(['failed', 1, 0])
     expect(await leaving.left()).toEqual([])
+  })
+
+  it('has the cron end the app they connected, as the OAuth provider itself sees it', async () => {
+    await drain()
+    const worker = boot({ config: WITH_REGISTRATION })
+    const owner = await person(worker)
+    const leaving = await person(worker)
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES ('elsewhere', ?1, ?1)",
+      ).bind(NOW),
+      env.DB.prepare(
+        "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, 'elsewhere', ?2, 'editor', ?3, ?3)",
+      ).bind(`mbr_${leaving.userId}`, leaving.userId, NOW),
+    ])
+    const app = await connectApp(worker, leaving.cookie, 'Their agent')
+    const provider = createOAuth({
+      sites: new Set([SITE_KEY]),
+      clock: { now: () => new Date(NOW) },
+      dynamicClientRegistration: true,
+      decideWith: null,
+      adminPath: '/admin',
+      log: () => {},
+    })(PUBLIC_URL).authorizationServer.getOAuthApi(worker.env)
+    const seen = async () => [
+      (await provider.listUserGrants(leaving.userId)).items.map(({ clientId }) => clientId).sort(),
+      (await provider.unwrapToken(app.access)) === null,
+    ]
+    const before = await seen()
+    await call(worker, owner.access, '/v1/admin/people/remove', { userId: leaving.userId })
+    const done = await call(worker, owner.access, '/v1/admin/people/anonymize', {
+      userId: leaving.userId,
+    })
+
+    await drain()
+
+    expect(await done.json()).toEqual({ outcome: 'anonymized' })
+    expect([before, await seen()]).toEqual([
+      [[leaving.adminClient, app.clientId].sort(), false],
+      [[], true],
+    ])
+    expect(await refreshStatus(worker, app.clientId, app.refresh)).toBe(400)
   })
 
   it('is anonymized in the SiteStore of the site, in the assets they uploaded', async () => {
