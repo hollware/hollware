@@ -228,7 +228,7 @@ export async function run<Schema extends z.ZodType, Output>(
       .prepare('SELECT version FROM sites WHERE id = ?1')
       .bind(site)
       .first<number>('version')
-    if ((held ?? 0) > judged) throw changing()
+    if ((held ?? 0) > judged || deps.sites.get(site) !== served) throw changing()
   }
   const settled = async () => {
     const answered = await answer().then(

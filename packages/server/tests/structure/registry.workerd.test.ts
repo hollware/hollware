@@ -25,12 +25,12 @@ function key(name: string): string {
   return `${name}-${crypto.randomUUID().slice(0, 8)}`
 }
 
-async function write(site: string, definition: unknown, version: number) {
+async function write(site: string, definition: unknown, version: number, createdAt = 'now') {
   await env.DB.prepare(
-    `INSERT INTO sites (id, definition, version, created_at, updated_at) VALUES (?1, ?2, ?3, 'now', 'now')
+    `INSERT INTO sites (id, definition, version, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'now')
      ON CONFLICT (id) DO UPDATE SET definition = excluded.definition, version = excluded.version`,
   )
-    .bind(site, definition === null ? null : JSON.stringify(definition), version)
+    .bind(site, definition === null ? null : JSON.stringify(definition), version, createdAt)
     .run()
 }
 
@@ -97,6 +97,46 @@ describe('the registry of sites', () => {
     await registry.refresh(env.DB, { force: true })
 
     expect([before, registry.keys.has(site)]).toEqual([true, false])
+  })
+
+  it('serves the definition of a site made again that one cold refresh read, not the one another read before', async () => {
+    const site = key('made-again-cold')
+    await write(site, withStyle('One.'), 1)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    const paused = (
+      reached: () => void,
+      gate: Promise<unknown>,
+      read: 'after' | 'before',
+    ): D1Like => ({
+      prepare: (query) => {
+        if (!query.includes('WHERE id IN')) return env.DB.prepare(query)
+        const pause = async () => {
+          reached()
+          await gate
+        }
+        return read === 'after'
+          ? around(env.DB.prepare(query), async () => undefined, pause)
+          : around(env.DB.prepare(query), pause)
+      },
+      batch: (statements) => env.DB.batch(statements),
+    })
+    const [listed, listedGate] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    const [read, readGate] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    const listing = registry.refresh(paused(listed.resolve, listedGate.promise, 'before'))
+    await listed.promise
+    const reading = registry.refresh(paused(read.resolve, readGate.promise, 'after'), {
+      force: true,
+    })
+    await read.promise
+    await env.DB.prepare('DELETE FROM sites WHERE id = ?1').bind(site).run()
+    await write(site, withStyle('Two.'), 1, 'again')
+
+    listedGate.resolve()
+    await listing
+    readGate.resolve()
+    await reading
+
+    expect(registry.sites.get(site)?.styleGuide).toBe('Two.')
   })
 
   it('compiles a site again when its version moves, once its poll is stale', async () => {
@@ -327,6 +367,11 @@ describe('the registry of sites', () => {
     async function reader(
       site: string,
       moving: (content: D1Like, registry: SiteRegistry) => Promise<void>,
+      ran: (
+        queries: readonly string[],
+        content: D1Like,
+        registry: SiteRegistry,
+      ) => Promise<void> = async () => undefined,
     ) {
       await write(site, withStyle('One.'), 1)
       const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
@@ -341,8 +386,11 @@ describe('the registry of sites', () => {
           }
           return (id: DurableObjectId) => ({
             run: async (...args: Parameters<SiteStore['run']>) => {
-              asked.push(...args[1].map((statement) => statement.query))
-              return target.get(id).run(...args)
+              const queries = args[1].map((statement) => statement.query)
+              asked.push(...queries)
+              const answered = await target.get(id).run(...args)
+              if (move) await ran(queries, content, registry)
+              return answered
             },
           })
         },
@@ -396,6 +444,30 @@ describe('the registry of sites', () => {
 
       expect([first, await read()]).toEqual(['One.', 'unavailable'])
     })
+
+    it.for([
+      ['a newer definition', 'version = 2'],
+      ['no definition, in the trash', "deleted_at = 'now', version = 2"],
+    ] as const)(
+      'answers unavailable when the registry takes %s after the last read of the version the site holds',
+      async ([, change]) => {
+        const site = key('cached-after')
+        let moved = false
+        const { first, read } = await reader(
+          site,
+          async () => undefined,
+          async (queries, content, registry) => {
+            if (moved || !queries.includes('SELECT version FROM sites WHERE id = ?1')) return
+            moved = true
+            await env.DB.prepare(`UPDATE sites SET ${change} WHERE id = ?1`).bind(site).run()
+            await content.prepare('UPDATE sites SET version = 2 WHERE id = ?1').bind(site).run()
+            await registry.refresh(env.DB, { force: true })
+          },
+        )
+
+        expect([first, await read(), moved]).toEqual(['One.', 'unavailable', true])
+      },
+    )
 
     it('asks the site the version it holds once per read, kept or not', async () => {
       const site = key('cached-asked')
