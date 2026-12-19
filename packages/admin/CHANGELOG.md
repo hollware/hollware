@@ -1,5 +1,25 @@
 # @hollware/admin
 
+## 2.3.1
+
+### Patch Changes
+
+- [#285](https://github.com/hollware/hollware/pull/285) [`35d74fc`](https://github.com/hollware/hollware/commit/35d74fccdb5ee1d522c388b686f267742b55f469) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A menu, recipe or block type is read again when the site puts another ChangeSet live between the reads of its own; a block type proposes no migration while its writes are locked, and a page whose first read failed shows the error without a loading line.
+
+- [#285](https://github.com/hollware/hollware/pull/285) [`35d74fc`](https://github.com/hollware/hollware/commit/35d74fccdb5ee1d522c388b686f267742b55f469) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A menu, recipe or block type is read between two reads of its ChangeSet and read again while another write moves it, then told as an error to try again; a ChangeSet that is no longer open is told the same way, and a stale one shows its warning above the definition, which stays on the page to read.
+
+- [#285](https://github.com/hollware/hollware/pull/285) [`35d74fc`](https://github.com/hollware/hollware/commit/35d74fccdb5ee1d522c388b686f267742b55f469) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A menu, recipe or block type opens in a ChangeSet only once the admin knows whether it is stale: until then nothing can be saved or deleted, and when that read fails the admin says why and offers to try again.
+
+- [#285](https://github.com/hollware/hollware/pull/285) [`35d74fc`](https://github.com/hollware/hollware/commit/35d74fccdb5ee1d522c388b686f267742b55f469) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The pages of menus, recipes and block types tell a failed read of the site, with a way to try again, instead of loading forever, and what a block type's change breaks follows the ChangeSet and the proposal read, not an earlier save.
+
+- [#285](https://github.com/hollware/hollware/pull/285) [`35d74fc`](https://github.com/hollware/hollware/commit/35d74fccdb5ee1d522c388b686f267742b55f469) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A menu, recipe or block type is saved or deleted in a ChangeSet only while the admin knows it fresh: not while it is read again, nor after that read failed, which the page shows with a way to try again. A definition the ChangeSet moved while it was read is read again, and the menus page keeps its ChangeSet picker while it loads.
+
+- [#285](https://github.com/hollware/hollware/pull/285) [`35d74fc`](https://github.com/hollware/hollware/commit/35d74fccdb5ee1d522c388b686f267742b55f469) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The admin tells in Spanish that another entry is published in the translation group an entry would be published in.
+
+- [#285](https://github.com/hollware/hollware/pull/285) [`35d74fc`](https://github.com/hollware/hollware/commit/35d74fccdb5ee1d522c388b686f267742b55f469) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A sign-in to the admin started before it named a site no longer keeps the text `undefined` as the site of the tab, which made every later sign-in in it ask for an unknown site.
+
+- [#285](https://github.com/hollware/hollware/pull/285) [`35d74fc`](https://github.com/hollware/hollware/commit/35d74fccdb5ee1d522c388b686f267742b55f469) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A person of the admin no longer saves or deletes, without `proposal`, a menu, recipe, block type or layout that the site changed since a ChangeSet did, in that ChangeSet: the server answers conflict, checked in the same write, as such a save left the review in conflict, and the admin says so. A write with `proposal` still sets it over the live one: the layout editor of the admin sends it, at the live revision, to reconcile a stale layout, and an agent may too.
+
 ## 2.3.0
 
 ### Patch Changes

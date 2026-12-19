@@ -1,5 +1,11 @@
 # create-hollware
 
+## 2.3.1
+
+### Patch Changes
+
+- [#285](https://github.com/hollware/hollware/pull/285) [`35d74fc`](https://github.com/hollware/hollware/commit/35d74fccdb5ee1d522c388b686f267742b55f469) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A new project names the chunks of its Worker by their hash, about 4 KiB less gzipped than the names that list their modules.
+
 ## 2.3.0
 
 ### Patch Changes
