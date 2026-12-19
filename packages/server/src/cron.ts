@@ -369,6 +369,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         return behind(key)
       }
       const late = new Set<string>()
+      const seen = new Map<string, ResolvedSite | undefined>()
       for (const key of new Set(
         batch.messages.flatMap(({ body }) => (isEventMessage(body) ? [body.site] : [])),
       )) {
@@ -377,6 +378,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           return true
         })
         if (waits) late.add(key)
+        seen.set(key, sites.get(key))
       }
       const depsOf = (key: string) => {
         const site = sites.get(key)
@@ -393,7 +395,8 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           (event, error) => {
             writeLog({ kind: 'event_failed', ...event, message: String(error) })
           },
-          (key) =>
+          async (key) =>
+            sites.get(key) !== seen.get(key) ||
             behind(key).catch((error: unknown) => {
               writeLog({ kind: 'events_deferred', site: key, message: String(error) })
               return true

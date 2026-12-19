@@ -1018,6 +1018,43 @@ describe('the consumer of the events Queue', () => {
     })
   })
 
+  it('defers the events of a site trashed while the batch delivers, after the Worker read its sites again', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const ids = ['evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V2']
+    const trashed = await hookedSite('queue-trashed', ids, null)
+    let trashing = true
+
+    const outcome = await consumed(
+      worker,
+      ids.map((id) => ({ site: trashed, id })),
+      {},
+      async () => {
+        if (!trashing) return
+        trashing = false
+        for (const db of [env.DB, siteDb(env, trashed)]) {
+          await db
+            .prepare('UPDATE sites SET deleted_at = ?2, version = 2 WHERE id = ?1')
+            .bind(trashed, NOW)
+            .run()
+        }
+        worker.clock.set('2026-10-13T12:00:05.000Z')
+        await worker.worker.queue(
+          { queue: 'hollware-events', messages: [] },
+          worker.env,
+          worker.ctx,
+        )
+      },
+    )
+
+    expect(outcome).toEqual({
+      sent: [ids[0]],
+      verdicts: ids.map((id) => `ack ${id}`),
+      again: [{ body: { site: trashed, id: ids[1] }, delaySeconds: 60 }],
+    })
+  })
+
   it('acks a message of a site the deployment does not serve, and throws nothing', async () => {
     const worker = boot()
     const verdicts: string[] = []
