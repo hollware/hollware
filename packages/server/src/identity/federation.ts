@@ -1,3 +1,4 @@
+import { base64url } from './secrets.ts'
 import {
   admitsEmail,
   emailAddress,
@@ -59,17 +60,13 @@ export class FederationRefused extends Error {
 type Redirecting = Exclude<ResolvedProvider, { kind: 'cloudflare-access' }>
 
 function random(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(32))
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return base64url(crypto.getRandomValues(new Uint8Array(32)))
 }
 
 async function challengeOf(verifier: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-  let binary = ''
-  for (const byte of new Uint8Array(digest)) binary += String.fromCharCode(byte)
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return base64url(
+    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))),
+  )
 }
 
 function redirectUri(federation: Federation, provider: ResolvedProvider): string {

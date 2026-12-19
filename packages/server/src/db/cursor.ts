@@ -1,3 +1,4 @@
+import { base64url } from '../identity/secrets.ts'
 import { HollwareError } from '@hollware/core'
 
 import type { View } from '../ports.ts'
@@ -16,9 +17,7 @@ function invalidCursor(): HollwareError {
 }
 
 function encodeBase64Url(text: string): string {
-  let binary = ''
-  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte)
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+  return base64url(new TextEncoder().encode(text))
 }
 
 function decodeBase64Url(text: string): string | null {

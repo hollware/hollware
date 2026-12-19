@@ -1,3 +1,4 @@
+import { hex } from './digest.ts'
 import {
   canonicalJson,
   compileSites,
@@ -306,11 +307,7 @@ const encoder = new TextEncoder()
 async function weighed(value: unknown) {
   if (value === null) return { bytes: null, hash: null }
   const bytes = encoder.encode(canonicalJson(value))
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-  return {
-    bytes: bytes.length,
-    hash: Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join(''),
-  }
+  return { bytes: bytes.length, hash: hex(await crypto.subtle.digest('SHA-256', bytes)) }
 }
 
 async function weighedChange({ summary, value, was }: ReturnType<typeof changesAt>[number]) {

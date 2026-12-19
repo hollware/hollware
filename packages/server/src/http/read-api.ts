@@ -1,3 +1,4 @@
+import { hashSecret } from '../identity/secrets.ts'
 import { HollwareError, type FieldFilter } from '@hollware/core'
 import type { Context, Hono } from 'hono'
 import type { HollwareEnv, HollwarePreviewRpc, HollwareRpc } from '../index.ts'
@@ -89,11 +90,7 @@ function fallbackOf(c: Context<GatewayEnv>): { readonly fallback?: boolean } {
 }
 
 async function etagOf(body: string): Promise<string> {
-  const digest = new Uint8Array(
-    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)),
-  )
-  const hex = Array.from(digest.slice(0, 16), (byte) => byte.toString(16).padStart(2, '0'))
-  return `W/"${hex.join('')}"`
+  return `W/"${(await hashSecret(body)).slice(0, 32)}"`
 }
 
 function matches(header: string | undefined, etag: string): boolean {

@@ -114,6 +114,7 @@ describe('D1 schema and SiteStore schema', () => {
       'preview_grants',
       'production_changes',
       'publications',
+      'published_links',
       'redirects',
       'releases',
       'review_agent_runs',

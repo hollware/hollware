@@ -349,6 +349,12 @@ export interface MoveWrite {
   /** The paths the entry and its descendants take: redirects from them are dropped. */
   readonly livePaths: readonly string[]
   readonly tree: TreeScope | null
+  /** The references of error severity to the slug it leaves, which none of the published entries of these locales may hold when it is written. */
+  readonly naming?: {
+    readonly fields: readonly ReferenceField[]
+    readonly keys: readonly string[]
+    readonly locales: readonly string[]
+  }
 }
 
 /** An entry of a subtree, as a move rewrites its path. */
@@ -1476,28 +1482,54 @@ export interface ContentStore {
     ids: readonly string[],
     view: View,
   ): Promise<readonly EntrySummaryView[]>
-  /** The redirects to these entries: the collection, locale and slug each leaves. */
-  redirectsTo(
-    site: string,
-    ids: readonly string[],
-  ): Promise<
-    readonly {
-      readonly collection: string
-      readonly locale: string
-      readonly fromSlug: string
-      readonly entryId: string
-    }[]
-  >
-  /** The published entries of these collections after the id `after`, by id, whose published Markdown holds any of these texts, with that Markdown. */
-  referrers(
+  /**
+   * Up to `limit` published entries of these collections whose links the store holds for no
+   * routes `routes` of their published revision: the id, that revision and the href of each link
+   * of its body.
+   */
+  unlinked(
     site: string,
     collections: readonly string[],
-    needles: readonly string[],
-    after: string,
+    routes: string,
     limit: number,
-  ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
+  ): Promise<
+    readonly { readonly id: string; readonly revision: string; readonly hrefs: readonly string[] }[]
+  >
+  /** Holds the links of these revisions, by the entry each names under the routes `routes`, in place of every link held for their entries. */
+  recordLinks(
+    site: string,
+    routes: string,
+    read: readonly {
+      readonly id: string
+      readonly revision: string
+      readonly links: readonly { readonly target: string; readonly href: string }[]
+    }[],
+  ): Promise<void>
   /**
-   * The published entries after the id `after`, by id, with their published Markdown, whose
+   * The published entries of these collections after the id `after`, by id, with their collection,
+   * locale and the href of each link held under `routes` that names one of the keys, `collection/locale/slug`, or a slug
+   * a redirect to one of the entries `to` leaves.
+   */
+  linksTo(
+    site: string,
+    query: {
+      readonly collections: readonly string[]
+      readonly routes: string
+      readonly keys: readonly string[]
+      readonly to: readonly string[]
+      readonly after: string
+      readonly limit: number
+    },
+  ): Promise<
+    readonly {
+      readonly id: string
+      readonly collection: string
+      readonly locale: string
+      readonly hrefs: readonly string[]
+    }[]
+  >
+  /**
+   * The published entries after the id `after`, by id, with their collection, locale and published frontmatter, whose
    * published frontmatter names in a field given for their collection one of the keys,
    * `target/locale/slug`, the locale the field's or else the entry's.
    */
@@ -1507,7 +1539,14 @@ export interface ContentStore {
     keys: readonly string[],
     after: string,
     limit: number,
-  ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
+  ): Promise<
+    readonly {
+      readonly id: string
+      readonly collection: string
+      readonly locale: string
+      readonly frontmatter: string
+    }[]
+  >
   /** The children of an entry, or the roots, that the view has, by their position. */
   childrenOf(site: string, ref: SiblingsRef, view: View): Promise<readonly EntrySummaryView[]>
   /** Every entry below the one at `slugPath`, the trash included, by their paths. */

@@ -1,3 +1,5 @@
+import { sha256Hex } from './contracts/hash.ts'
+
 export const PERSONAL_TOKEN_PREFIX = 'hw_pat_'
 
 export const READ_TOKEN_PREFIX = 'hw_read_'
@@ -81,7 +83,6 @@ export function isPreviewTicket(value: string): boolean {
 }
 
 /** The SHA-256 of a token, in lowercase hex: what the `tokens` table stores and looks up. */
-export async function hashPersonalToken(token: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+export function hashPersonalToken(token: string): Promise<string> {
+  return sha256Hex(token)
 }

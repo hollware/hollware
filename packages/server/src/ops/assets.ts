@@ -1,3 +1,4 @@
+import { hex } from './digest.ts'
 import {
   assetIdOf,
   checkSvg,
@@ -200,8 +201,7 @@ export function base64Of(bytes: Uint8Array): string {
 }
 
 async function sha256Of(bytes: Uint8Array): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  return hex(await crypto.subtle.digest('SHA-256', bytes))
 }
 
 const IMAGES_NOT_AN_IMAGE = 9412

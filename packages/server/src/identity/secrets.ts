@@ -8,9 +8,12 @@ export function newSecret(prefix: 'hw_inv' | 'hw_ses'): string {
   return `${prefix}_${base64url(crypto.getRandomValues(new Uint8Array(32)))}`
 }
 
+export function hex(bytes: ArrayBuffer | Uint8Array): string {
+  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 export async function hashSecret(secret: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret))
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)))
 }
 
 export function userHandle(userId: string): Uint8Array<ArrayBuffer> {

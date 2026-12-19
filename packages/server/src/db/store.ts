@@ -26,6 +26,8 @@ const grants = () => import('./grants.ts')
 
 const evidence = () => import('./evidence.ts')
 
+const links = () => import('./links.ts')
+
 const systemClock: Clock = { now: () => new Date() }
 
 export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } = {}): SiteContent {
@@ -43,9 +45,11 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     redirectOf: (site, ref) => reads.redirectOf(database, site, ref),
     searchEntries: (site, query) => reads.searchEntries(database, site, query),
     findSummaries: (site, ids, view) => reads.findSummaries(database, site, ids, view),
-    redirectsTo: (site, ids) => reads.redirectsTo(database, site, ids),
-    referrers: (site, collections, needles, after, limit) =>
-      reads.referrers(database, site, collections, needles, after, limit),
+    unlinked: async (site, collections, routes, limit) =>
+      (await links()).unlinked(db, site, collections, routes, limit),
+    recordLinks: async (site, routes, read) =>
+      (await links()).recordLinks(db, site, routes, read, clock.now().toISOString()),
+    linksTo: async (site, query) => (await links()).linksTo(db, site, query),
     referencingIn: (site, fields, slugs, after, limit) =>
       reads.referencingIn(database, site, fields, slugs, after, limit),
     relatedOf: (site, entryId) => reads.relatedOf(database, site, entryId),

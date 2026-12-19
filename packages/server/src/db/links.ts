@@ -1,0 +1,84 @@
+import type { ContentStore } from '../ports.ts'
+import type { D1Like } from './d1.ts'
+import { LISTED, listsOf } from './lists.ts'
+
+const PUBLISHED = `e.site_id = ?1 AND e.deleted_at IS NULL AND e.changeset_id IS NULL AND e.collection IN (${LISTED}(?2))`
+
+function parsed<Row extends { hrefs: string }>(rows: Row[]) {
+  return rows.map((row) => ({ ...row, hrefs: JSON.parse(row.hrefs) as string[] }))
+}
+
+export async function unlinked(
+  db: D1Like,
+  site: string,
+  collections: readonly string[],
+  routes: string,
+  limit: number,
+): ReturnType<ContentStore['unlinked']> {
+  const { results } = await db
+    .prepare(
+      `SELECT e.id AS id, e.published_rev AS revision, (SELECT json_group_array(n.value) FROM json_tree(r.document, '$.nodes') n WHERE n.key = 'href' AND n.type = 'text' AND n.path LIKE '%[1]' AND json_extract(r.document, substr(n.path, 1, length(n.path) - 3) || '[0]') = 'a') AS hrefs
+        FROM entries e JOIN revisions r ON r.site_id = e.site_id AND r.id = e.published_rev
+        WHERE ${PUBLISHED} AND NOT EXISTS (SELECT 1 FROM published_links l WHERE l.site_id = e.site_id AND l.entry_id = e.id AND l.revision_id = e.published_rev AND l.routes = ?3 AND l.href IS NULL)
+        LIMIT ?4`,
+    )
+    .bind(site, JSON.stringify(collections), routes, limit)
+    .all<{ id: string; revision: string; hrefs: string }>()
+  return parsed(results)
+}
+
+export async function recordLinks(
+  db: D1Like,
+  site: string,
+  routes: string,
+  read: Parameters<ContentStore['recordLinks']>[2],
+  now: string,
+): Promise<void> {
+  const rows = read.flatMap(({ id, revision, links }) =>
+    [{ target: null, href: null }, ...links].map(({ target, href }) =>
+      JSON.stringify([id, revision, target, href]),
+    ),
+  )
+  await db.batch([
+    ...listsOf(read.map(({ id }) => id)).map((ids) =>
+      db
+        .prepare(`DELETE FROM published_links WHERE site_id = ?1 AND entry_id IN (${LISTED}(?2))`)
+        .bind(site, ids),
+    ),
+    ...listsOf(rows).map((list) =>
+      db
+        .prepare(
+          `INSERT INTO published_links (id, site_id, entry_id, revision_id, routes, target, href, created_at, updated_at)
+            SELECT 'pln_' || lower(hex(randomblob(13))), ?1, j.value ->> 0, j.value ->> 1, ?2, j.value ->> 2, j.value ->> 3, ?3, ?3 FROM json_each(?4) j`,
+        )
+        .bind(site, routes, now, list),
+    ),
+  ])
+}
+
+export async function linksTo(
+  db: D1Like,
+  site: string,
+  query: Parameters<ContentStore['linksTo']>[1],
+): ReturnType<ContentStore['linksTo']> {
+  const { results } = await db
+    .prepare(
+      `WITH t (target) AS (SELECT value FROM json_each(?4) UNION SELECT d.collection || '/' || d.locale || '/' || d.from_slug FROM redirects d WHERE d.site_id = ?1 AND d.entry_id IN (${LISTED}(?5)))
+        SELECT l.entry_id AS id, e.collection, e.locale, json_group_array(l.href) AS hrefs
+        FROM t CROSS JOIN published_links l CROSS JOIN entries e
+        WHERE l.site_id = ?1 AND l.target = t.target AND l.routes = ?3 AND +l.entry_id > ?6
+          AND e.id = l.entry_id AND e.site_id = l.site_id AND e.published_rev = l.revision_id AND ${PUBLISHED}
+        GROUP BY l.entry_id ORDER BY l.entry_id LIMIT ?7`,
+    )
+    .bind(
+      site,
+      JSON.stringify(query.collections),
+      query.routes,
+      JSON.stringify(query.keys),
+      JSON.stringify(query.to),
+      query.after,
+      query.limit,
+    )
+    .all<{ id: string; collection: string; locale: string; hrefs: string }>()
+  return parsed(results)
+}

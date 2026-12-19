@@ -240,7 +240,7 @@ async function prepare(
       }
     }
   }
-  const broken = (await changesetReferrers(context, input.id, generation.items)).find(
+  const broken = (await changesetReferrers(context, input.id, generation.items, given)).find(
     ({ verdict }) => !verdict.ok,
   )
   if (broken !== undefined) {

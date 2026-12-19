@@ -289,4 +289,10 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'DROP INDEX `outbox_unsent`',
     'CREATE INDEX `outbox_pending` ON `outbox` (`state`,`created_at`)',
   ],
+  [
+    'CREATE TABLE published_links ( id text PRIMARY KEY NOT NULL, site_id text NOT NULL, entry_id text NOT NULL, revision_id text NOT NULL, routes text NOT NULL, target text, href text, created_at text NOT NULL, updated_at text NOT NULL, FOREIGN KEY (site_id) REFERENCES sites(id) )',
+    'CREATE UNIQUE INDEX published_links_id_site ON published_links (id,site_id)',
+    'CREATE INDEX published_links_target ON published_links (site_id,target)',
+    'CREATE INDEX published_links_entry ON published_links (site_id,entry_id,revision_id,routes)',
+  ],
 ]

@@ -1,4 +1,4 @@
-import { slugReferrers } from './referrers.ts'
+import { namingOf, slugReferrers } from './referrers.ts'
 import { HollwareError, type Scope } from '@hollware/core'
 import type { EntryParent, StoredRedirect } from '../ports.ts'
 import { conflictAt, entrySummary } from './answers.ts'
@@ -105,7 +105,8 @@ async function moveOnce(
       'Move it in a ChangeSet and ask for a review, or ask someone who may publish.',
     )
   }
-  if (entry.status === 'published' && slug !== entry.slug) {
+  const leaves = entry.status === 'published' && slug !== entry.slug
+  if (leaves) {
     const referrers = await slugReferrers(context, entry)
     if (referrers.length > 0) return { outcome: 'blocked', entry: entrySummary(found), referrers }
   }
@@ -170,6 +171,7 @@ async function moveOnce(
     descendants: descendantsSnapshot(descendants),
     livePaths: planned.livePaths,
     tree: treeOf(context.site, entry.collection, entry.locale),
+    ...(leaves ? { naming: namingOf(context, entry) } : {}),
   })
   switch (written.outcome) {
     case 'moved': {

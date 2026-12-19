@@ -24,7 +24,7 @@ import type {
 } from '../ports.ts'
 import type { Db } from './d1.ts'
 import { GUARD_FAILED, isGuardFailure, isUniqueViolation } from './errors.ts'
-import { descendantRange, findEntryById, findRevision } from './reads.ts'
+import { descendantRange, findEntryById, findRevision, referenced } from './reads.ts'
 import { approvePendingReview, cancelPendingReview, findReview } from './reviews.ts'
 import { dropSchedule, dropUnpublish } from './schedules.ts'
 import { entryFields, toEntry } from './rows.ts'
@@ -1204,6 +1204,7 @@ export async function moveEntry(
   const statements: BatchItem<'sqlite'>[] = [
     ...moveStatements(db, site, entry, write, now),
     ...treeGuards(db, site, [write.tree]),
+    ...(write.naming === undefined ? [] : [guardOf(db, site, referenced(db, site, write.naming))]),
   ]
   const [first, ...rest] = statements
   if (first === undefined) throw new Error('A move has no statements')

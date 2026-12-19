@@ -2,7 +2,6 @@ import { newId } from '@hollware/core'
 import { describe, expect, it } from 'vitest'
 
 import type { Actor } from '../../src/ports.ts'
-import { contentFixture } from '../../../../tests/fixtures/content.ts'
 import { seedSite, type SeededEntry, type SeededSite } from '../support/sites.ts'
 import { fixedClock, newRevision } from './support.ts'
 import { contentDb, sqlStore } from '../support/store.ts'
@@ -352,7 +351,7 @@ describe.each(['home', 'stranger'] as const)(
       expect(group.map((entry) => entry.id)).toEqual([mine.english.id, mine.spanish.id])
     })
 
-    it('pages the published Markdown of its own entries only that name a slug in a field given', async () => {
+    it('pages the published frontmatter of its own entries only that name a slug in a field given', async () => {
       const { caller, mine, store } = await seedPair(callerIs)
       const own = [mine.english.id, mine.spanish.id].sort()
       const edited = await store.appendRevision(caller.site, {
@@ -373,10 +372,12 @@ describe.each(['home', 'stranger'] as const)(
       const next = await store.referencingIn(caller.site, BLOG_TAGS, CMS, own[0] ?? '', 20)
 
       expect(edited.outcome).toBe('saved')
-      expect(all.map(({ id, markdown }) => [id, markdown])).toEqual(
+      expect(
+        all.map(({ id, collection, locale, frontmatter }) => [id, collection, locale, frontmatter]),
+      ).toEqual(
         [
-          [mine.english.id, contentFixture('blog/en/edge-caching-basics.md')],
-          [mine.spanish.id, contentFixture('blog/es/cache-en-el-borde.md')],
+          [mine.english.id, 'blog', 'en', '{"tags":["cms"]}'],
+          [mine.spanish.id, 'blog', 'es', '{"tags":["cms"]}'],
         ].toSorted(([a = ''], [b = '']) => (a < b ? -1 : 1)),
       )
       const last = await store.referencingIn(caller.site, BLOG_TAGS, CMS, own[1] ?? '', 20)
@@ -404,19 +405,11 @@ describe.each(['home', 'stranger'] as const)(
         await ids(BLOG_TAGS, ['topics/en/cms']),
         await ids([named('blog', 'tags', 'es')], ['topics/es/cms']),
       ]).toEqual([[mine.english.id], own])
-      const texts = async (collections: string[], needles: string[], after: string, limit = 20) =>
-        (await store.referrers(caller.site, collections, needles, after, limit)).map(({ id }) => id)
-      expect([
-        await texts(['blog'], ['caching', 'borde'], ''),
-        await texts(['blog'], ['caching', 'borde'], '', 1),
-        await texts(['blog'], ['caching', 'borde'], own[0] ?? ''),
-        await texts(['blog'], ['borde'], ''),
-        await texts(['docs'], ['caching', 'borde'], ''),
-      ]).toEqual([own, own.slice(0, 1), own.slice(1), [mine.spanish.id], []])
     })
 
-    it('reads the redirects to its own entries only', async () => {
+    it('holds and reads the links of its own published entries only, and of the redirects to them', async () => {
       const { caller, other, mine, theirs, store } = await seedPair(callerIs)
+      const own = [mine.english.id, mine.spanish.id].sort()
       for (const [site, entry, from] of [
         [caller.site, mine.english.id, 'old-mine'],
         [other.site, theirs.english.id, 'old-theirs'],
@@ -429,11 +422,63 @@ describe.each(['home', 'stranger'] as const)(
           .bind(`rdr_${crypto.randomUUID()}`, site, from, entry, NOW)
           .run()
       }
+      const links = [
+        { target: 'blog/en/old-mine', href: '/en/blog/old-mine/' },
+        { target: 'blog/en/old-theirs', href: '/en/blog/old-theirs/' },
+        { target: 'blog/es/cache-en-el-borde', href: '/blog/cache-en-el-borde/' },
+      ]
+      const unread = (site: string) => store.unlinked(site, ['blog'], 'r1', 20)
+      const before = await unread(caller.site)
 
-      const found = await store.redirectsTo(caller.site, [mine.english.id, theirs.english.id])
+      await store.recordLinks(caller.site, 'r1', [
+        { id: mine.english.id, revision: mine.english.revisionId, links },
+        { id: mine.spanish.id, revision: mine.spanish.revisionId, links: [] },
+      ])
+      await store.recordLinks(other.site, 'r1', [
+        { id: theirs.english.id, revision: theirs.english.revisionId, links },
+      ])
+      const linked = (query: { keys?: string[]; to?: string[]; after?: string; routes?: string }) =>
+        store.linksTo(caller.site, {
+          collections: ['blog'],
+          routes: query.routes ?? 'r1',
+          keys: query.keys ?? [],
+          to: query.to ?? [],
+          after: query.after ?? '',
+          limit: 20,
+        })
 
-      expect(found).toEqual([
-        { collection: 'blog', locale: 'en', fromSlug: 'old-mine', entryId: mine.english.id },
+      expect(
+        before
+          .map(({ id, revision, hrefs }) => [id, revision, hrefs])
+          .toSorted(([a], [b]) => (String(a) < String(b) ? -1 : 1)),
+      ).toEqual(
+        [
+          [mine.english.id, mine.english.revisionId, []],
+          [mine.spanish.id, mine.spanish.revisionId, []],
+        ].toSorted(([a = ''], [b = '']) => (a < b ? -1 : 1)),
+      )
+      expect([
+        await unread(caller.site),
+        (await store.unlinked(caller.site, ['blog'], 'r2', 20)).map(({ id }) => id).sort(),
+        await store.unlinked(caller.site, ['docs'], 'r1', 20),
+      ]).toEqual([[], own, []])
+      expect([
+        await linked({ to: [mine.english.id, theirs.english.id] }),
+        await linked({ keys: ['blog/es/cache-en-el-borde'], to: [theirs.english.id] }),
+        await linked({ keys: ['blog/es/cache-en-el-borde'], after: mine.english.id }),
+        await linked({ keys: ['blog/es/cache-en-el-borde'], routes: 'r2' }),
+      ]).toEqual([
+        [{ id: mine.english.id, collection: 'blog', locale: 'en', hrefs: ['/en/blog/old-mine/'] }],
+        [
+          {
+            id: mine.english.id,
+            collection: 'blog',
+            locale: 'en',
+            hrefs: ['/blog/cache-en-el-borde/'],
+          },
+        ],
+        [],
+        [],
       ])
     })
 

@@ -42,6 +42,57 @@ async function singletonOf(context: OperationContext, collection: string, locale
   return page.entries[0]
 }
 
+const visible = <V extends Pick<EntryView, 'entry'>>(view: V | null | undefined) =>
+  view !== null && view !== undefined && view.entry.status === 'published' ? view : null
+
+export async function landing(
+  context: OperationContext,
+  matched: NonNullable<ReturnType<typeof matchRoute>>,
+  gone: boolean,
+) {
+  const ref = { collection: matched.collection, locale: matched.locale, slug: matched.slug }
+  const live = gone
+    ? null
+    : visible(await context.store.findEntry(context.site.key, ref, context.view))
+  const here = live !== null && live.entry.slugPath === matched.slugPath
+  const moved = here
+    ? null
+    : await context.store.redirectOf(context.site.key, { ...ref, slugPath: matched.slugPath })
+  const target =
+    here || (moved !== null && !moved.exact && live !== null)
+      ? live
+      : moved === null
+        ? live
+        : visible(await context.store.findEntryById(context.site.key, moved.entryId, context.view))
+  return { live, here, exact: moved?.exact === true, target }
+}
+
+export function linkTarget(site: ResolvedSite, href: string) {
+  let at = 0
+  while (at < href.length && href.charCodeAt(at) <= 0x20) at++
+  const value = href.slice(at)
+  return value.startsWith('/') && !value.startsWith('//')
+    ? matchRoute(pathnameOf(value), routesOf(site))
+    : undefined
+}
+
+export async function reached(context: OperationContext, href: string) {
+  const matched = linkTarget(context.site, href)
+  const collection = matched && context.site.collections.get(matched.collection)
+  if (matched === undefined || collection === undefined) return null
+  const gone = collection.edition?.state === 'deleted'
+  if (!gone && hidden(collection.edition)) return null
+  if (matched.slug === '') {
+    const one = visible(await singletonOf(context, matched.collection, matched.locale))
+    return one && { id: one.entry.id, exact: false, matched }
+  }
+  const { target, exact } = await landing(context, matched, gone)
+  const owner = target === null ? undefined : context.site.collections.get(target.entry.collection)
+  return target === null || owner === undefined || hidden(owner.edition)
+    ? null
+    : { id: target.entry.id, exact, matched }
+}
+
 export async function resolvePath(
   input: z.output<typeof resolvePathInput>,
   context: OperationContext,
@@ -53,8 +104,6 @@ export async function resolvePath(
   const edition = collection.edition
   const gone = edition?.state === 'deleted'
   if (!gone && hidden(edition)) return { outcome: 'not_found' }
-  const visible = <V extends Pick<EntryView, 'entry'>>(view: V | null | undefined) =>
-    view !== null && view !== undefined && view.entry.status === 'published' ? view : null
   const fallbacks = gone ? [] : fallbacksOf(context, matched.locale, input.fallback)
   if (matched.slug === '') {
     const own = visible(await singletonOf(context, matched.collection, matched.locale))
@@ -77,20 +126,7 @@ export async function resolvePath(
           ...(own === null ? { fallbackFor: matched.locale } : {}),
         }
   }
-  const ref = { collection: matched.collection, locale: matched.locale, slug: matched.slug }
-  const live = gone
-    ? null
-    : visible(await context.store.findEntry(context.site.key, ref, context.view))
-  const here = live !== null && live.entry.slugPath === matched.slugPath
-  const moved = here
-    ? null
-    : await context.store.redirectOf(context.site.key, { ...ref, slugPath: matched.slugPath })
-  const target =
-    here || (moved !== null && !moved.exact && live !== null)
-      ? live
-      : moved === null
-        ? live
-        : visible(await context.store.findEntryById(context.site.key, moved.entryId, context.view))
+  const { live, here, target } = await landing(context, matched, gone)
   const owner = target === null ? undefined : context.site.collections.get(target.entry.collection)
   const path =
     target === null || owner === undefined || hidden(owner.edition)
