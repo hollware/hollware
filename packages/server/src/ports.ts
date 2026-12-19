@@ -1476,7 +1476,6 @@ export interface ContentStore {
     ids: readonly string[],
     view: View,
   ): Promise<readonly EntrySummaryView[]>
-  /** The published entries of these collections after the id `after`, by id, whose published Markdown holds any of these texts, with that Markdown. */
   /** The redirects to these entries: the collection, locale and slug each leaves. */
   redirectsTo(
     site: string,
@@ -1489,6 +1488,7 @@ export interface ContentStore {
       readonly entryId: string
     }[]
   >
+  /** The published entries of these collections after the id `after`, by id, whose published Markdown holds any of these texts, with that Markdown. */
   referrers(
     site: string,
     collections: readonly string[],
