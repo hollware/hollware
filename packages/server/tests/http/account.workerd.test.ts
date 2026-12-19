@@ -766,23 +766,38 @@ describe('a former member', () => {
   }
 
   const counting = () => {
-    const spent = { calls: 0 }
-    const count = <Binding extends object>(binding: Binding, calls: readonly string[]) =>
-      new Proxy(binding, {
+    const spent = { kv: 0, db: 0 }
+    const statement = (prepared: D1PreparedStatement): D1PreparedStatement =>
+      new Proxy(prepared, {
         get: (target, name) => {
           const value: unknown = Reflect.get(target, name)
           if (typeof value !== 'function') return value
           return (...args: unknown[]) => {
-            if (calls.includes(String(name))) spent.calls += 1
-            return value.apply(target, args)
+            if (name === 'bind') return statement(Reflect.apply(value, target, args))
+            if (['first', 'run', 'all', 'raw'].includes(String(name))) spent.db += 1
+            return Reflect.apply(value, target, args)
           }
         },
       })
-    return {
-      spent,
-      db: count(env.DB, ['prepare']),
-      kv: count(env.OAUTH_KV, ['get', 'list', 'put', 'delete']),
-    }
+    const db = new Proxy(env.DB, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== 'prepare') return value.bind(target)
+        return (query: string) => statement(target.prepare(query))
+      },
+    })
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        return (...args: unknown[]) => {
+          if (['get', 'list', 'put', 'delete'].includes(String(name))) spent.kv += 1
+          return Reflect.apply(value, target, args)
+        }
+      },
+    })
+    return { spent, db, kv }
   }
 
   it.each([
@@ -807,16 +822,18 @@ describe('a former member', () => {
       if (outcome === 'anonymized') await leaving.stays()
 
       const answer = await leaving.leaves()
-      const counted: number[] = []
+      const counted: number[][] = []
       while ((await pending()) > 0 && counted.length < 20) {
-        spent.calls = 0
+        spent.kv = 0
+        spent.db = 0
         await stepGrantCleanups(db, kv, NOW)
-        counted.push(spent.calls)
+        counted.push([spent.kv, spent.db])
       }
 
       expect(answer).toEqual({ outcome })
       expect(counted).toHaveLength(steps)
-      expect(Math.max(...counted)).toBeLessThanOrEqual(200)
+      expect(Math.max(...counted.map(([operations]) => operations ?? 0))).toBeLessThanOrEqual(200)
+      expect(Math.max(...counted.map(([, queries]) => queries ?? 0))).toBeLessThanOrEqual(10)
       expect(await leaving.left('0')).toHaveLength(others)
       expect(await leaving.left('1')).toEqual([])
       expect(await leaving.tokens()).toBe(kept.length * 2)
@@ -829,7 +846,7 @@ describe('a former member', () => {
     },
   )
 
-  it('spends at most 200 operations on many cleanups in one step, and leaves the rest to the next', async () => {
+  it('spends 9 D1 queries on three cleanups in one step, and leaves the rest to the next', async () => {
     await drain()
     const worker = boot()
     const owner = await person(worker)
@@ -852,7 +869,7 @@ describe('a former member', () => {
 
     await stepGrantCleanups(db, kv, NOW)
 
-    expect([spent.calls, await pending()]).toEqual([197, 11])
+    expect([spent.kv, spent.db, await pending()]).toEqual([4, 9, 57])
     await drain()
   })
 
@@ -866,17 +883,55 @@ describe('a former member', () => {
     const { spent, db, kv } = counting()
 
     await stepGrantCleanups(db, kv, NOW)
-    const first = [spent.calls, await leaving.left(), await leaving.tokens(), await pending()]
-    spent.calls = 0
+    const first = [
+      spent.kv,
+      spent.db,
+      await leaving.left(),
+      await leaving.tokens(),
+      await pending(),
+    ]
+    spent.kv = 0
+    spent.db = 0
     await stepGrantCleanups(db, kv, NOW)
 
-    expect(first).toEqual([198, [SITE_KEY], 107, 1])
-    expect([spent.calls, await leaving.left(), await leaving.tokens(), await pending()]).toEqual([
-      115,
-      [],
-      0,
-      0,
-    ])
+    expect(first).toEqual([199, 2, [SITE_KEY], 104, 1])
+    expect([
+      spent.kv,
+      spent.db,
+      await leaving.left(),
+      await leaving.tokens(),
+      await pending(),
+    ]).toEqual([108, 4, [], 0, 0])
+  })
+
+  it('follows the tokens of an app past a page KV answers empty but not complete', async () => {
+    await drain()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await leaving.connect(SITE_KEY, SITE_KEY, 1)
+    await leaving.leaves()
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== 'list') return value.bind(target)
+        return (options: KVNamespaceListOptions) => {
+          if (!options.prefix?.startsWith('token:')) return target.list(options)
+          if (options.cursor === 'empty') return target.list({ prefix: options.prefix })
+          return Promise.resolve({
+            keys: [],
+            list_complete: false,
+            cursor: 'empty',
+            cacheStatus: null,
+          })
+        }
+      },
+    })
+
+    await stepGrantCleanups(env.DB, kv, NOW)
+
+    expect([await leaving.left(), await leaving.tokens(), await pending()]).toEqual([[], 0, 0])
   })
 
   it('stops its step at an app KV lists but cannot read yet, and takes it at the next minute', async () => {

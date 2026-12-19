@@ -133,6 +133,8 @@ export const grantCleanups = sqliteTable(
   (t) => [
     unique('grant_cleanups_id_site').on(t.id, t.siteId),
     unique('grant_cleanups_person').on(t.siteId, t.userId),
+    index('grant_cleanups_order').on(t.createdAt, t.id),
+    index('grant_cleanups_user').on(t.userId),
     foreignKey({ name: 'grant_cleanups_site', columns: [t.siteId], foreignColumns: [sites.id] }),
   ],
 )

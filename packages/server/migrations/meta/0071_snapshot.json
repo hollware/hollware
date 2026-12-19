@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "52d871d0-2bb7-4343-8f3c-944b04749d12",
+  "id": "28a140bb-4311-4a29-951e-eef4cb3d9d79",
   "prevId": "fc6ee390-1038-4fa5-a892-c1a387f1fb29",
   "tables": {
     "agent_grants": {
@@ -647,6 +647,21 @@
         }
       },
       "indexes": {
+        "grant_cleanups_order": {
+          "name": "grant_cleanups_order",
+          "columns": [
+            "created_at",
+            "id"
+          ],
+          "isUnique": false
+        },
+        "grant_cleanups_user": {
+          "name": "grant_cleanups_user",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": false
+        },
         "grant_cleanups_id_site": {
           "name": "grant_cleanups_id_site",
           "columns": [

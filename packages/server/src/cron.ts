@@ -331,11 +331,6 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           await dropExpired(connect(env.DB), clock.now()).catch((error: unknown) => {
             writeLog({ kind: 'cron_failed', site: null, message: String(error) })
           })
-          await stepGrantCleanups(env.DB, env.OAUTH_KV, clock.now().toISOString()).catch(
-            (error: unknown) => {
-              writeLog({ kind: 'cron_failed', site: null, step: 'grants', message: String(error) })
-            },
-          )
           await restoreLate(env, Math.floor(controller.scheduledTime / 60_000)).catch(
             (error: unknown) => {
               writeLog({ kind: 'cron_failed', site: null, message: String(error) })
@@ -349,6 +344,11 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
               writeLog({ kind: 'cron_failed', site: site.key, message: String(error) })
             })
           }
+          await stepGrantCleanups(env.DB, env.OAUTH_KV, clock.now().toISOString()).catch(
+            (error: unknown) => {
+              writeLog({ kind: 'cron_failed', site: null, step: 'grants', message: String(error) })
+            },
+          )
         })(),
       )
     },

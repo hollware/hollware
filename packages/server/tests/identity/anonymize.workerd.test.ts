@@ -564,6 +564,38 @@ describe('the anonymization of a former member', () => {
     ).toBe(0)
   })
 
+  it('hands the cron no disconnecting when the person comes back while D1 anonymizes them', async () => {
+    const world = await newWorld(env.DB, 'cleanup-back')
+    const site = world.tenant.key
+    const eli = await seedPerson('Eli Back', [world])
+    await leaves(site, world.tenant.userId, eli.userId)
+    const DB = new Proxy(env.DB, {
+      get: (db, name) => {
+        if (name === 'batch') {
+          return async (statements: D1PreparedStatement[]) => {
+            await db
+              .prepare(
+                "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES ('mbr_eli_back', ?1, ?2, 'editor', ?3, ?3)",
+              )
+              .bind(site, eli.userId, NOW)
+              .run()
+            return db.batch(statements)
+          }
+        }
+        const value: unknown = Reflect.get(db, name)
+        return typeof value === 'function' ? value.bind(db) : value
+      },
+    })
+
+    await anonymizePerson({ ...env, DB }, { site, userId: eli.userId, now: NOW })
+
+    expect(
+      await env.DB.prepare('SELECT count(*) AS n FROM grant_cleanups WHERE user_id = ?1')
+        .bind(eli.userId)
+        .first<number>('n'),
+    ).toBe(0)
+  })
+
   it('forgets a person whose preview link nobody opened, and the entry they had open', async () => {
     const world = await newWorld(env.DB, 'anonymize-preview')
     const elsewhere = await newWorld(env.DB, 'anonymize-presence')

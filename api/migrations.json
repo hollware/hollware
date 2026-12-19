@@ -70,5 +70,6 @@
   "0068_review_grant_snapshot.sql": "7140e5c801843a1edbb037e335e0494f90d3ac292d57848f2a832df667fc4458",
   "0069_sign_ins_since.sql": "78280fd666b1522720cb338c8e91d01036b34084220268b2fd4dc478c4774b19",
   "0070_retention_fence.sql": "32566491bde8fd81605e2ccc84d0f62a8204eda1a12a7556bc177233a35c3284",
-  "0071_grant_cleanups.sql": "df59e561937e1c6452c6df32475fd9a57570f18e8c25186533d76cca4a1b4d20"
+  "0071_grant_cleanups.sql": "d6f0fb6d70dedfac9c6e18fc98a1cd34b99dfe245d008747caa7efc27969a8ab",
+  "0072_grant_cleanups_rejoin.sql": "a42b7d2a9fd64ea0df9213dfe92262f7ea631f2cad85bcd1170b0d1a742851e0"
 }
