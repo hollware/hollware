@@ -150,6 +150,8 @@ export interface DeliveryResult {
   readonly failed: readonly string[]
 }
 
+const OPEN = new Set(['pending', 'queued'])
+
 export async function deliverEvent(
   deps: DeliveryDeps,
   eventId: string,
@@ -157,7 +159,7 @@ export async function deliverEvent(
 ): Promise<DeliveryResult> {
   const current = async () => {
     const event = await findEvent(deps.db, deps.site.key, eventId)
-    return event?.abandonedAt === null && event.generation === generation ? event : null
+    return event?.generation === generation && OPEN.has(event.state) ? event : null
   }
   const event = await current()
   const delivered: string[] = []

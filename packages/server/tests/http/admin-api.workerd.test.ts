@@ -420,7 +420,7 @@ describe("the admin's own routes", () => {
     ) =>
       routed(env.DB, site)
         .prepare(
-          'INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, abandoned_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?6, ?6)',
+          "INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, abandoned_at, state, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, iif(?7 IS NULL, 'delivered', 'abandoned'), ?6, ?6)",
         )
         .bind(id, site, kind, kind === 'site.changed' ? null : 'ent_1', payload, NOW, abandoned)
     const delivery = (id: string, site: string, deliveredAt: string | null) =>

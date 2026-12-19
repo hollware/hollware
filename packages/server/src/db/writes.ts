@@ -1043,6 +1043,7 @@ export function insertEventWhere(
     createdAt: now,
     updatedAt: now,
     generation: 0,
+    state: 'pending',
   }
   return db
     .insert(outbox)

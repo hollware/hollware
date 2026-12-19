@@ -9,7 +9,7 @@ import { seedSite, type SeededSite } from '../support/sites.ts'
 import type { HollwareEnv } from '../../src/index.ts'
 import { enqueue, type EventMessage } from '../../src/events/run.ts'
 import { connect } from '../../src/db/d1.ts'
-import { sendAgain, unsentEvents } from '../../src/db/events.ts'
+import { failedDeliveries, sendAgain, unsentEvents } from '../../src/db/events.ts'
 import { siteDb } from '../../src/site/content.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { routed, siteSql } from '../support/store.ts'
@@ -452,32 +452,30 @@ describe('the daily backup of the cron', () => {
 describe('the consumer of the events Queue', () => {
   it('gives up on the event of a message from the dead-letter queue, and says so in the activity log', async () => {
     const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
     await worker.ready()
-    const id = `evt_${crypto.randomUUID().replaceAll('-', '').slice(0, 26).toUpperCase()}`
-    await routed(worker.env.DB, SITE_KEY)
-      .prepare(
-        "INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at) VALUES (?1, ?2, 'site.changed', NULL, '{}', ?3, ?3, ?3)",
-      )
-      .bind(id, SITE_KEY, NOW)
-      .run()
-    await failedAt(SITE_KEY, [id])
+    const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1'
+    const site = await hookedSite('queue-gives-up', [id], null)
+    await failedAt(site, [id])
     const abandonedAt = async () =>
       (
-        await routed(worker.env.DB, SITE_KEY)
+        await routed(env.DB, site)
           .prepare('SELECT abandoned_at FROM outbox WHERE id = ?1')
           .bind(id)
           .first<{ abandoned_at: string | null }>()
       )?.abandoned_at
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 503 }))
     const batch = (queue: string) => ({
       queue,
-      messages: [{ body: { site: SITE_KEY, id }, ack: () => undefined, retry: () => undefined }],
+      messages: [{ body: { site, id }, ack: () => undefined, retry: () => undefined }],
     })
 
     await worker.worker.queue(batch('hollware-events'), worker.env, worker.ctx)
     const kept = await abandonedAt()
     await worker.worker.queue(batch('hollware-events-dlq'), worker.env, worker.ctx)
+    vi.unstubAllGlobals()
 
-    const lines = await routed(worker.env.DB, SITE_KEY)
+    const lines = await routed(worker.env.DB, site)
       .prepare(
         'SELECT action, outcome, actor_kind, target_type FROM audit_log WHERE target_id = ?1',
       )
@@ -891,7 +889,7 @@ describe('the consumer of the events Queue', () => {
     for (const id of ids) {
       await routed(env.DB, made)
         .prepare(
-          "INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at) VALUES (?1, ?2, 'site.changed', NULL, ?4, ?3, ?3, ?3)",
+          "INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, state, created_at, updated_at) VALUES (?1, ?2, 'site.changed', NULL, ?4, ?3, 'queued', ?3, ?3)",
         )
         .bind(id, made, NOW, JSON.stringify({ id, kind: 'site.changed', site: made, at: NOW }))
         .run()
@@ -1130,7 +1128,9 @@ describe('the consumer of the events Queue', () => {
           .then(({ results }) => results.map(({ id }) => id))
 
       if (queue === null) {
-        await routed(env.DB, trashed).prepare('UPDATE outbox SET sent_at = NULL').run()
+        await routed(env.DB, trashed)
+          .prepare("UPDATE outbox SET state = 'pending', sent_at = NULL")
+          .run()
         vi.stubGlobal('fetch', async (request: Request) => {
           if (request.url === 'https://hooks.example.com/in') {
             sent.push(JSON.parse(await request.text()).id)
@@ -1220,7 +1220,7 @@ describe('the consumer of the events Queue', () => {
     const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1'
     const site = await hookedSite('sweep-abandoned', [id], null)
     await routed(env.DB, site)
-      .prepare('UPDATE outbox SET sent_at = NULL, abandoned_at = ?1')
+      .prepare("UPDATE outbox SET state = 'abandoned', sent_at = NULL, abandoned_at = ?1")
       .bind(NOW)
       .run()
     const sent: string[] = []
@@ -1316,7 +1316,9 @@ describe('the consumer of the events Queue', () => {
     const worker = boot()
     await worker.ready()
     const { id, site, db } = await failedOnce('queue-late-mark')
-    await routed(env.DB, site).prepare('UPDATE outbox SET sent_at = NULL, generation = 1').run()
+    await routed(env.DB, site)
+      .prepare("UPDATE outbox SET state = 'pending', sent_at = NULL, generation = 1")
+      .run()
 
     await enqueue({
       queue: {
@@ -1508,7 +1510,9 @@ describe('the consumer of the events Queue', () => {
     Reflect.set(worker.env, 'HOOK', 'whsec_hook')
     await worker.ready()
     const { site } = await failedOnce('sweep-again')
-    await routed(env.DB, site).prepare('UPDATE outbox SET sent_at = NULL, generation = 1').run()
+    await routed(env.DB, site)
+      .prepare("UPDATE outbox SET state = 'pending', sent_at = NULL, generation = 1")
+      .run()
     const sent: string[] = []
     vi.stubGlobal('fetch', async (request: Request) => {
       sent.push(request.url)
@@ -1524,6 +1528,135 @@ describe('the consumer of the events Queue', () => {
     vi.unstubAllGlobals()
 
     expect(sent.filter((url) => url === 'https://hooks.example.com/in')).toHaveLength(1)
+  })
+
+  it('lists for sending again an event whose every attempt failed before it was recorded, once its dead letter gave up', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1'
+    const failing = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V2'
+    const site = await hookedSite('queue-unrecorded', [id, failing], null)
+    await failedAt(site, [failing])
+    const db = connect(siteDb(env, site))
+    const SITES = new Proxy(env.SITES, {
+      get: (target, name) => {
+        if (name !== 'get') {
+          const value: unknown = Reflect.get(target, name)
+          return typeof value === 'function' ? value.bind(target) : value
+        }
+        return (stub: DurableObjectId) => ({
+          run: async (...args: Parameters<SiteStore['run']>) => {
+            if (args[1][0]?.query.includes('from "outbox"')) throw new Error('the store is away')
+            return target.get(stub).run(...args)
+          },
+        })
+      },
+    })
+    const verdicts: string[] = []
+    const run = (queue: string, bindings: Partial<HollwareEnv>) =>
+      worker.worker.queue(
+        {
+          queue,
+          messages: [
+            {
+              body: { site, id, generation: 0 },
+              ack: () => verdicts.push(`ack ${queue}`),
+              retry: () => verdicts.push(`retry ${queue}`),
+            },
+          ],
+        },
+        { ...worker.env, ...bindings },
+        worker.ctx,
+      )
+
+    await run('hollware-events', { SITES })
+    worker.clock.set('2026-10-13T12:05:00.000Z')
+    await run('hollware-events-dlq', {})
+    const listed = await failedDeliveries(db, site, 10)
+    const again = await sendAgain(db, site, id, NOW)
+
+    expect({ verdicts, listed, again }).toEqual({
+      verdicts: ['retry hollware-events', 'ack hollware-events-dlq'],
+      listed: [
+        {
+          event: id,
+          kind: 'site.changed',
+          payload: JSON.stringify({ id, kind: 'site.changed', site, at: NOW }),
+          subscriber: '',
+          attempts: 0,
+          lastError: null,
+          triedAt: '2026-10-13T12:05:00.000Z',
+          abandonedAt: '2026-10-13T12:05:00.000Z',
+        },
+        {
+          event: failing,
+          kind: 'site.changed',
+          payload: JSON.stringify({ id: failing, kind: 'site.changed', site, at: NOW }),
+          subscriber: 'webhook:hook',
+          attempts: 5,
+          lastError: 'HTTP 503',
+          triedAt: NOW,
+          abandonedAt: null,
+        },
+      ],
+      again: { id, generation: 1 },
+    })
+  })
+
+  it('keeps abandoned an event its dead letter gave up on while its last attempt was delivering, and completes it once sent again', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const { id, site, db } = await failedOnce('queue-abandoned-late')
+    const message = (generation: number) => ({
+      body: { site, id, generation },
+      ack: () => {},
+      retry: () => {},
+    })
+    let calls = 0
+    vi.stubGlobal('fetch', async (request: Request) => {
+      if (request.url !== 'https://hooks.example.com/in') return new Response(null, { status: 200 })
+      calls += 1
+      await worker.worker.queue(
+        { queue: 'hollware-events-dlq', messages: [message(0)] },
+        worker.env,
+        worker.ctx,
+      )
+      return new Response(null, { status: 200 })
+    })
+    const state = () =>
+      routed(env.DB, site)
+        .prepare(
+          'SELECT o.state, o.generation, d.delivered_at FROM outbox AS o JOIN deliveries AS d ON d.event_id = o.id WHERE o.id = ?1',
+        )
+        .bind(id)
+        .first()
+
+    await worker.worker.queue(
+      { queue: 'hollware-events', messages: [message(0)] },
+      worker.env,
+      worker.ctx,
+    )
+    const abandoned = await state()
+    const listed = (await failedDeliveries(db, site, 10)).map(({ event, subscriber }) => [
+      event,
+      subscriber,
+    ])
+    await sendAgain(db, site, id, NOW)
+    await worker.worker.queue(
+      { queue: 'hollware-events', messages: [message(1)] },
+      worker.env,
+      worker.ctx,
+    )
+    vi.unstubAllGlobals()
+
+    expect({ calls, abandoned, listed, completed: await state() }).toEqual({
+      calls: 1,
+      abandoned: { state: 'abandoned', generation: 0, delivered_at: NOW },
+      listed: [[id, '']],
+      completed: { state: 'delivered', generation: 1, delivered_at: NOW },
+    })
   })
 
   it('acks a message of a site the deployment does not serve, and throws nothing', async () => {

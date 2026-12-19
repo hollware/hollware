@@ -1,14 +1,22 @@
 import { newId } from '@hollware/core'
-import { and, desc, eq, isNull, lte, sql } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm'
+import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
 import type { Db } from './d1.ts'
 import { deliveries, outbox } from './site-schema.ts'
 import { oneOf } from './lists.ts'
+
+export type DispatchState = (typeof outbox.$inferSelect)['state']
 
 export interface StoredEvent {
   readonly id: string
   readonly kind: string
   readonly payload: string
-  readonly abandonedAt: string | null
+  readonly state: DispatchState
+  readonly generation: number
+}
+
+export interface EventRef {
+  readonly id: string
   readonly generation: number
 }
 
@@ -18,7 +26,7 @@ export async function findEvent(db: Db, site: string, id: string): Promise<Store
       id: outbox.id,
       kind: outbox.kind,
       payload: outbox.payload,
-      abandonedAt: outbox.abandonedAt,
+      state: outbox.state,
       generation: outbox.generation,
     })
     .from(outbox)
@@ -31,20 +39,23 @@ export function unsentEvents(db: Db, site: string, before: string, limit = 100) 
   return db
     .select({ id: outbox.id, generation: outbox.generation })
     .from(outbox)
-    .where(and(eq(outbox.siteId, site), isNull(outbox.sentAt), lte(outbox.createdAt, before)))
+    .where(and(eq(outbox.siteId, site), eq(outbox.state, 'pending'), lte(outbox.createdAt, before)))
     .orderBy(outbox.createdAt)
     .limit(limit)
 }
 
-export async function markSent(
+const OPEN = ['pending', 'queued'] as const
+
+async function move(
   db: Db,
   site: string,
-  events: readonly { readonly id: string; readonly generation: number }[],
-  now: string,
+  events: readonly EventRef[],
+  from: readonly DispatchState[],
+  to: SQLiteUpdateSetSource<typeof outbox>,
 ) {
   const rows = await db
     .update(outbox)
-    .set({ sentAt: now, updatedAt: now })
+    .set(to)
     .where(
       and(
         eq(outbox.siteId, site),
@@ -52,48 +63,46 @@ export async function markSent(
           sql`${outbox.id} || ' ' || ${outbox.generation}`,
           events.map(({ id, generation }) => `${id} ${generation}`),
         ),
-        isNull(outbox.sentAt),
+        oneOf(outbox.state, from),
       ),
     )
     .returning({ id: outbox.id })
   return rows.length
 }
 
-const undelivered = sql`exists (select 1 from ${deliveries} where ${deliveries.eventId} = ${outbox.id} and ${deliveries.siteId} = ${outbox.siteId} and ${deliveries.deliveredAt} is null)`
+export function markSent(db: Db, site: string, events: readonly EventRef[], now: string) {
+  return move(db, site, events, ['pending'], { state: 'queued', sentAt: now, updatedAt: now })
+}
 
-export async function abandonEvent(
-  db: Db,
-  site: string,
-  id: string,
-  generation: number,
-  now: string,
-) {
-  const rows = await db
-    .update(outbox)
-    .set({ abandonedAt: now, updatedAt: now })
-    .where(
-      and(
-        eq(outbox.siteId, site),
-        eq(outbox.id, id),
-        eq(outbox.generation, generation),
-        isNull(outbox.abandonedAt),
-        undelivered,
-      ),
-    )
-    .returning({ id: outbox.id })
-  return rows.length > 0
+export function completeEvent(db: Db, site: string, event: EventRef, now: string) {
+  return move(db, site, [event], OPEN, {
+    state: 'delivered',
+    sentAt: sql`coalesce(${outbox.sentAt}, ${now})`,
+    updatedAt: now,
+  })
+}
+
+export async function abandonEvent(db: Db, site: string, event: EventRef, now: string) {
+  return (
+    (await move(db, site, [event], OPEN, {
+      state: 'abandoned',
+      abandonedAt: now,
+      updatedAt: now,
+    })) > 0
+  )
 }
 
 export async function sendAgain(db: Db, site: string, id: string, now: string) {
   const [row] = await db
     .update(outbox)
     .set({
+      state: 'pending',
       abandonedAt: null,
       sentAt: null,
       updatedAt: now,
       generation: sql`${outbox.generation} + 1`,
     })
-    .where(and(eq(outbox.siteId, site), eq(outbox.id, id), undelivered))
+    .where(and(eq(outbox.siteId, site), eq(outbox.id, id), ne(outbox.state, 'delivered')))
     .returning({ id: outbox.id, generation: outbox.generation })
   return row
 }
@@ -114,21 +123,31 @@ export async function failedDeliveries(
   site: string,
   limit: number,
 ): Promise<FailedDelivery[]> {
+  const triedAt = sql<string>`coalesce(${deliveries.updatedAt}, ${outbox.updatedAt})`
   return db
     .select({
-      event: deliveries.eventId,
+      event: outbox.id,
       kind: outbox.kind,
       payload: outbox.payload,
-      subscriber: deliveries.subscriber,
-      attempts: deliveries.attempts,
+      subscriber: sql<string>`coalesce(${deliveries.subscriber}, '')`,
+      attempts: sql<number>`coalesce(${deliveries.attempts}, 0)`,
       lastError: deliveries.lastError,
-      triedAt: deliveries.updatedAt,
+      triedAt,
       abandonedAt: outbox.abandonedAt,
     })
-    .from(deliveries)
-    .innerJoin(outbox, and(eq(outbox.id, deliveries.eventId), eq(outbox.siteId, deliveries.siteId)))
-    .where(and(eq(deliveries.siteId, site), isNull(deliveries.deliveredAt)))
-    .orderBy(desc(deliveries.updatedAt), desc(deliveries.id))
+    .from(outbox)
+    .leftJoin(
+      deliveries,
+      and(
+        eq(deliveries.eventId, outbox.id),
+        eq(deliveries.siteId, outbox.siteId),
+        isNull(deliveries.deliveredAt),
+      ),
+    )
+    .where(
+      and(eq(outbox.siteId, site), or(isNotNull(deliveries.id), eq(outbox.state, 'abandoned'))),
+    )
+    .orderBy(desc(triedAt), desc(outbox.id), desc(deliveries.id))
     .limit(limit)
 }
 

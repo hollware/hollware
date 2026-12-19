@@ -127,8 +127,8 @@ const upload = (seeded: SeededSite, expires: string, claimed: string | null) =>
 
 const event = (seeded: SeededSite, created: string, sent: string | null) =>
   run(
-    `INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, created_at, updated_at)
-      VALUES (?1, ?2, 'entry.published', ?3, '{}', ?4, ?5, ?5)`,
+    `INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, state, created_at, updated_at)
+      VALUES (?1, ?2, 'entry.published', ?3, '{}', ?4, iif(?4 IS NULL, 'pending', 'queued'), ?5, ?5)`,
     newId('evt'),
     seeded.site,
     published(seeded).id,

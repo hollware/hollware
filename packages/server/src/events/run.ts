@@ -1,14 +1,17 @@
 import { chunk } from '../db/chunks.ts'
 import type { Db } from '../db/d1.ts'
-import { abandonEvent, markSent } from '../db/events.ts'
+import { abandonEvent, completeEvent, markSent, type EventRef } from '../db/events.ts'
 import type { Clock } from '../ports.ts'
 import { deliverEvent, type DeliveryDeps } from './deliver.ts'
 
+export type { EventRef }
+
 const QUEUE_BATCH = 100
 
-export interface EventRef {
-  readonly id: string
-  readonly generation: number
+async function finish(deps: DeliveryDeps, event: EventRef) {
+  const result = await deliverEvent(deps, event.id, event.generation)
+  if (result.failed.length > 0) return null
+  return completeEvent(deps.db, deps.site.key, event, deps.clock.now().toISOString())
 }
 
 /** A message of the events Queue: the site, the id of an outbox row and the dispatch it is. */
@@ -75,7 +78,6 @@ export async function sweepOutbox(input: {
   readonly current: () => Promise<boolean>
 }): Promise<{ readonly swept: number }> {
   const { deps, queue, events } = input
-  const now = deps.clock.now().toISOString()
   if (queue !== undefined) {
     return {
       swept: await enqueue({ queue, db: deps.db, site: deps.site.key, events, clock: deps.clock }),
@@ -84,8 +86,7 @@ export async function sweepOutbox(input: {
   let swept = 0
   for (const event of events) {
     if (!(await input.current())) break
-    const result = await deliverEvent(deps, event.id, event.generation)
-    if (result.failed.length === 0) swept += await markSent(deps.db, deps.site.key, [event], now)
+    swept += (await finish(deps, event)) ?? 0
   }
   return { swept }
 }
@@ -118,15 +119,17 @@ export async function consumeEvents(
 ): Promise<EventDelivery[]> {
   const later: EventDelivery[] = []
   const abandon = async (deps: DeliveryDeps, event: EventMessage) => {
-    const { site, id, generation = 0 } = event
-    if (await abandonEvent(deps.db, site, id, generation, deps.clock.now().toISOString())) {
+    const { id, generation = 0 } = event
+    if (
+      await abandonEvent(deps.db, event.site, { id, generation }, deps.clock.now().toISOString())
+    ) {
       await gaveUp(deps.site, event.id)
     }
     return true
   }
   const deliver = (deps: DeliveryDeps, event: EventMessage) =>
-    deliverEvent(deps, event.id, event.generation).then(
-      (result) => result.failed.length === 0,
+    finish(deps, { id: event.id, generation: event.generation ?? 0 }).then(
+      (completed) => completed !== null,
       (error: unknown) => {
         failed(event, error)
         return false
