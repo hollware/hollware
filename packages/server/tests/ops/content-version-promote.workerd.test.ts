@@ -176,10 +176,11 @@ async function setUp(wrap: (store: ContentStore) => ContentStore = (store) => st
 type World = Awaited<ReturnType<typeof setUp>>
 
 const reading =
-  (read: string[]) =>
+  (read: string[], texts: string[][] = []) =>
   (store: ContentStore): ContentStore => ({
     ...store,
     referrers: async (...args) => {
+      texts.push([...args[2]])
       const found = await store.referrers(...args)
       read.push(...found.map(({ id }) => id))
       return found
@@ -730,7 +731,8 @@ describe('a ChangeSet that promotes a content version', () => {
 
   it('reads no Markdown of the pages whose references name another page or another collection, to unpublish one', async () => {
     const read: string[] = []
-    const world = await setUp(reading(read))
+    const texts: string[][] = []
+    const world = await setUp(reading(read, texts))
     const outcomes = new Set<string>()
     const publishDraft = async (collection: string, slug: string, markdown: string) => {
       const draft = await world.writer().createDraft({ collection, locale: 'en', slug, markdown })
@@ -745,10 +747,16 @@ describe('a ChangeSet that promotes a content version', () => {
     await world.publish('notes', 'only-old')
     await publishDraft('docs', 'by-only', '---\ntitle: By\nby: only-old\n---\n\nBy only-old.\n')
     read.length = 0
+    texts.length = 0
 
     const off = await world.writer().unpublish({ id: world.onlyOld })
 
-    expect([[...outcomes], off.outcome, read]).toEqual([['published'], 'unpublished', []])
+    expect([[...outcomes], off.outcome, read, texts]).toEqual([
+      ['published'],
+      'unpublished',
+      [],
+      [],
+    ])
   })
 
   it('reads no page whose reference field holds a number or true where a slug of digits leaves', async () => {

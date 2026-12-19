@@ -170,7 +170,10 @@ export async function brokenReferrers(
   return [
     ...(await scan(
       context,
-      (after) => context.store.referrers(context.site.key, linking, needles, after, PAGE),
+      (after) =>
+        needles.length && linking.length
+          ? context.store.referrers(context.site.key, linking, needles, after, PAGE)
+          : [],
       retiring,
       lookup,
       skipped,
@@ -183,7 +186,7 @@ export async function brokenReferrers(
 
 async function scan(
   context: OperationContext,
-  read: (after: string) => ReturnType<OperationContext['store']['referrers']>,
+  read: (after: string) => ReturnType<OperationContext['store']['referrers']> | [],
   retiring: readonly Retiring[],
   lookup: EntryLookup,
   skipped: Set<string>,

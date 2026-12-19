@@ -880,7 +880,7 @@ export async function referrers(
     )
     .where(
       and(
-        eq(entries.siteId, site),
+        sql`+${entries.siteId} = ${site}`,
         isNull(entries.deletedAt),
         isNull(entries.changesetId),
         oneOf(entries.collection, collections),
@@ -909,7 +909,7 @@ export async function referencingIn(
     )
     .where(
       and(
-        eq(entries.siteId, site),
+        sql`+${entries.siteId} = ${site}`,
         isNull(entries.deletedAt),
         isNull(entries.changesetId),
         oneOf(

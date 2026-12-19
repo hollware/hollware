@@ -206,7 +206,8 @@ describe('a published entry another published entry links to or names', () => {
 
   it('keeps its slug while a reference by slug of error severity names it, as a redirect does not serve a reference', async () => {
     const read: string[] = []
-    const { world, ana, live } = await linked('referrers-move', read)
+    const pages: number[] = []
+    const { world, ana, live } = await linked('referrers-move', read, pages)
     const refused = await world.writer.moveEntry({
       id: ana.id,
       version: ana.version,
@@ -223,12 +224,13 @@ describe('a published entry another published entry links to or names', () => {
 
     const pagos = await live('help', 'pagos')
     read.length = 0
+    pages.length = 0
     const moved = await world.writer.moveEntry({
       id: pagos?.id ?? '',
       version: pagos?.version ?? 0,
       slug: 'cobros',
     })
-    expect([moved.outcome, read]).toEqual(['moved', []])
+    expect([moved.outcome, read, pages]).toEqual(['moved', [], []])
   })
 
   it('keeps its slug while a reference fixed to its locale names it from another', async () => {
