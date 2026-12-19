@@ -25,8 +25,7 @@ export type CandidateView = { readonly changeset: string } | { readonly entry: s
  */
 export type View = 'head' | 'published' | CandidateView
 
-/** A ChangeSet once it is live, with the entry a write is about to stage in it. */
-export interface Staging {
+interface Staging {
   readonly changeset?: string | undefined
   readonly entry?: string | undefined
 }

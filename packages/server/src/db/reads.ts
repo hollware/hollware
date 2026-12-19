@@ -30,7 +30,6 @@ import type {
   StoredRedirect,
   SiblingsRef,
   StoredRevision,
-  Staging,
   TreeNode,
   View,
 } from '../ports.ts'
@@ -60,6 +59,8 @@ import {
   sites,
 } from './site-schema.ts'
 import { oneOf } from './lists.ts'
+
+type Staging = NonNullable<Parameters<ContentStore['waitingTranslations']>[3]>
 
 const publishedOnly = sql`${entries.status} = 'published'`
 

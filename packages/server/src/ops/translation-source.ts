@@ -1,5 +1,7 @@
 import { HollwareError } from '@hollware/core'
-import type { EntrySummaryView, Staging, TranslationSource, View } from '../ports.ts'
+import type { ContentStore, EntrySummaryView, TranslationSource, View } from '../ports.ts'
+
+type Staging = NonNullable<Parameters<ContentStore['waitingTranslations']>[3]>
 import { requireLocale } from './collections.ts'
 import type { OperationContext } from './types.ts'
 
