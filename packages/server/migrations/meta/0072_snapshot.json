@@ -1,6 +1,6 @@
 {
-  "id": "e25737c2-5ec8-43ab-bbfd-c74364a7a6d3",
-  "prevId": "28a140bb-4311-4a29-951e-eef4cb3d9d79",
+  "id": "fcda0c6f-43b5-4c03-aa11-e644d73795ba",
+  "prevId": "5214f1d9-75fd-4936-a5f5-ea948879687d",
   "version": "6",
   "dialect": "sqlite",
   "tables": {
@@ -626,6 +626,13 @@
         },
         "cursor": {
           "name": "cursor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "tokens": {
+          "name": "tokens",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

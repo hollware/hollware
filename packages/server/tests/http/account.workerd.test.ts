@@ -894,7 +894,7 @@ describe('a former member', () => {
     spent.db = 0
     await stepGrantCleanups(db, kv, NOW)
 
-    expect(first).toEqual([199, 2, [SITE_KEY], 104, 1])
+    expect(first).toEqual([199, 3, [SITE_KEY], 104, 1])
     expect([
       spent.kv,
       spent.db,
@@ -902,6 +902,92 @@ describe('a former member', () => {
       await leaving.tokens(),
       await pending(),
     ]).toEqual([108, 4, [], 0, 0])
+  })
+
+  it('starts no other cleanup once a step spent its 200 operations', async () => {
+    await drain()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await leaving.connect(SITE_KEY, SITE_KEY, 195)
+    await leaving.leaves()
+    await env.DB.batch(
+      [1, 2].map((at) =>
+        env.DB.prepare(
+          'INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at) VALUES (?1, ?2, ?3, 1, ?4, ?4)',
+        ).bind(`anm_after_${at}`, SITE_KEY, `usr_after_${at}`, `2099-01-01T00:00:0${at}.000Z`),
+      ),
+    )
+    const { spent, db, kv } = counting()
+
+    await stepGrantCleanups(db, kv, NOW)
+
+    expect([spent.kv, spent.db, await leaving.tokens(), await pending()]).toEqual([200, 6, 0, 1])
+    await drain()
+  })
+
+  it('takes the tokens of an app up at the next minute on the page of apps it was on', async () => {
+    await drain()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await leaving.stays()
+    await Promise.all([
+      ...Array.from({ length: 50 }, (_, at) =>
+        leaving.connect(`0${String(at).padStart(4, '0')}`, 'elsewhere'),
+      ),
+      leaving.connect(SITE_KEY, SITE_KEY, 200),
+    ])
+    await leaving.leaves()
+    const { spent, db, kv } = counting()
+
+    await stepGrantCleanups(db, kv, NOW)
+    const first = [spent.kv, spent.db, await leaving.tokens()]
+    spent.kv = 0
+    spent.db = 0
+    await stepGrantCleanups(db, kv, NOW)
+
+    expect([first, [spent.kv, spent.db, await leaving.tokens(), await pending()]]).toEqual([
+      [199, 6, 55],
+      [59, 4, 0, 0],
+    ])
+    expect(await leaving.left('0')).toHaveLength(50)
+  })
+
+  it('takes the tokens of an app up at the next minute where KV paged them, past empty pages', async () => {
+    await drain()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await leaving.connect(SITE_KEY, SITE_KEY, 1)
+    await leaving.leaves()
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== 'list') return value.bind(target)
+        return (options: KVNamespaceListOptions) => {
+          if (!options.prefix?.startsWith('token:')) return target.list(options)
+          const page = Number((options.cursor ?? 'p0').slice(1))
+          if (page === 196) return target.list({ prefix: options.prefix })
+          return Promise.resolve({
+            keys: [],
+            list_complete: false,
+            cursor: `p${String(page + 1)}`,
+            cacheStatus: null,
+          })
+        }
+      },
+    })
+
+    await stepGrantCleanups(env.DB, kv, NOW)
+    const first = [await leaving.left(), await leaving.tokens()]
+    await stepGrantCleanups(env.DB, kv, NOW)
+
+    expect([first, [await leaving.left(), await leaving.tokens(), await pending()]]).toEqual([
+      [[SITE_KEY], 1],
+      [[], 0, 0],
+    ])
   })
 
   it('follows the tokens of an app past a page KV answers empty but not complete', async () => {

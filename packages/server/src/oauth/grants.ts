@@ -14,6 +14,8 @@ const CLEANUP_OPERATIONS = 200
 
 const CLEANUP_PAGES = 3
 
+const MOVED = 'UPDATE grant_cleanups SET cursor = ?2, tokens = ?3, updated_at = ?4 WHERE id = ?1'
+
 export function openSince(held: unknown, since: string | null): boolean {
   if (since === null) return true
   const at: unknown =
@@ -91,13 +93,14 @@ export function siteOf(metadata: unknown): string | null {
 export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: string) {
   const oldest = db.prepare('SELECT * FROM grant_cleanups ORDER BY created_at, id LIMIT 1')
   let spent = 0
-  for (let page = 0; page < CLEANUP_PAGES; page++) {
+  for (let page = 0; page < CLEANUP_PAGES && spent < CLEANUP_OPERATIONS; page++) {
     const cleanup = await oldest.first<{
       id: string
       site_id: string
       user_id: string
       everywhere: number
       cursor: string | null
+      tokens: string | null
     }>()
     if (cleanup === null) return
     const listed = await kv.list({
@@ -112,13 +115,17 @@ export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: st
       const grant = await kv.get<{ metadata?: unknown }>(name, 'json')
       if (grant === null) return
       if (!cleanup.everywhere && siteOf(grant.metadata) !== cleanup.site_id) continue
-      for (let cursor: string | null = null; ;) {
+      const [held, from] = (cleanup.tokens ?? '').split(' ')
+      for (let cursor = held === name ? from : ''; ;) {
         const room = CLEANUP_OPERATIONS - spent - 2
-        if (room < 1) return
+        if (room < 1) {
+          await db.prepare(MOVED).bind(cleanup.id, cleanup.cursor, `${name} ${cursor}`, now).run()
+          return
+        }
         const tokens: KVNamespaceListResult<unknown> = await kv.list({
           prefix: `token${name.slice(5)}:`,
           limit: room,
-          cursor,
+          cursor: cursor || null,
         })
         for (const token of tokens.keys) await kv.delete(token.name)
         spent += 1 + tokens.keys.length
@@ -133,9 +140,7 @@ export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: st
         ? db
             .prepare('DELETE FROM grant_cleanups WHERE user_id = ?1 AND (?2 = 1 OR id = ?3)')
             .bind(cleanup.user_id, cleanup.everywhere, cleanup.id)
-        : db
-            .prepare('UPDATE grant_cleanups SET cursor = ?2, updated_at = ?3 WHERE id = ?1')
-            .bind(cleanup.id, listed.cursor, now)
+        : db.prepare(MOVED).bind(cleanup.id, listed.cursor, null, now)
     ).run()
     if (written.meta.changes === 0) return
   }

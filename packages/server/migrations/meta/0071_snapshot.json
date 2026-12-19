@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "28a140bb-4311-4a29-951e-eef4cb3d9d79",
+  "id": "5214f1d9-75fd-4936-a5f5-ea948879687d",
   "prevId": "fc6ee390-1038-4fa5-a892-c1a387f1fb29",
   "tables": {
     "agent_grants": {
@@ -626,6 +626,13 @@
         },
         "cursor": {
           "name": "cursor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "tokens": {
+          "name": "tokens",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

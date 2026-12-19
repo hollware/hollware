@@ -522,6 +522,41 @@ describe('the steps of the cron trigger', () => {
     expect([sent.length > 1, await site.backedUp(), await old()]).toEqual([true, true, 0])
   })
 
+  it('give the disconnecting of apps the odd minutes and the activity log the even ones', async () => {
+    const site = await siteWithTwoVersions()
+    const user = `usr_apps_${site.key}`
+    const line = (id: string) =>
+      env.DB.prepare(
+        `INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, request_id, created_at, updated_at)
+         VALUES (?1, ?2, 'entry.publish', 'ok', 'system', 'req_old', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z')`,
+      ).bind(id, site.key)
+    await env.DB.batch([
+      line(`aud_odd_${site.key}`),
+      env.DB.prepare(
+        "INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at) VALUES (?1, ?2, ?3, 1, '2000-01-01T00:00:00.000Z', '2000-01-01T00:00:00.000Z')",
+      ).bind(`anm_${site.key}`, site.key, user),
+    ])
+    await env.OAUTH_KV.put(`grant:${user}:app`, '{}')
+    const held = async () => [
+      await env.DB.prepare('SELECT count(*) AS n FROM audit_log WHERE site_id = ?1')
+        .bind(site.key)
+        .first<number>('n'),
+      (await env.OAUTH_KV.get(`grant:${user}:app`)) !== null,
+    ]
+    await site.tick({}, '2026-12-15T05:02:00.000Z')
+    const even = await held()
+    await line(`aud_even_${site.key}`).run()
+    await site.tick({}, '2026-12-15T05:03:00.000Z')
+    const odd = await held()
+    await site.tick({}, '2026-12-15T05:04:00.000Z')
+
+    expect([even, odd, await held()]).toEqual([
+      [0, true],
+      [1, false],
+      [0, false],
+    ])
+  })
+
   it('leave for the next run an event that comes with a definition newer than the one they read', async () => {
     const site = await siteWithTwoVersions()
     await site.tick()
@@ -568,7 +603,7 @@ describe('the steps of the cron trigger', () => {
       sendBatch: async (messages: Iterable<{ body: { id: string } }>) =>
         void sent.push(...messages),
     }
-    checks = 3
+    checks = 2
 
     await site.tick({ SITES, EVENTS }, '2026-12-15T05:01:00.000Z')
 

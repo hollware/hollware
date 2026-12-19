@@ -4,6 +4,7 @@ CREATE TABLE `grant_cleanups` (
 	`user_id` text NOT NULL,
 	`everywhere` integer NOT NULL,
 	`cursor` text,
+	`tokens` text,
 	`created_at` text NOT NULL,
 	`updated_at` text NOT NULL,
 	FOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE no action

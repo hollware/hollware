@@ -35,7 +35,7 @@ describe('the cron trigger and what of sign-in expired', () => {
     await env.OAUTH_KV.put(`grant:${user}:app`, '{}')
     const run = () =>
       worker.worker.scheduled(
-        { scheduledTime: Date.parse(NOW), cron: '* * * * *', noRetry: () => undefined },
+        { scheduledTime: Date.parse(NOW) + 60_000, cron: '* * * * *', noRetry: () => undefined },
         worker.env,
         worker.ctx,
       )
