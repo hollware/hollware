@@ -576,40 +576,6 @@ describe('an access token', () => {
     expect([first.status, retried.status]).toEqual([200, 200])
   })
 
-  it('keeps the grant when the same refresh token comes twice at once', async () => {
-    let reached = () => {}
-    let release = () => {}
-    const rotating = new Promise<void>((resolve) => (reached = resolve))
-    const held = new Promise<void>((resolve) => (release = resolve))
-    let holding = false
-    const kv = new Proxy(env.OAUTH_KV, {
-      get: (target, name) => {
-        const value: unknown = Reflect.get(target, name)
-        if (name !== 'put') return typeof value === 'function' ? value.bind(target) : value
-        return async (...args: Parameters<KVNamespace['put']>) => {
-          await target.put(...args)
-          if (!holding || !args[0].startsWith('grant:')) return
-          holding = false
-          reached()
-          await held
-        }
-      },
-    })
-    const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
-    const { clientId, tokens } = await tokenFor(worker, 'editor')
-    holding = true
-
-    const first = refreshWith(worker, clientId, tokens.refresh_token)
-    await rotating
-    const second = await refreshWith(worker, clientId, tokens.refresh_token)
-    release()
-    const won = await first
-    const { refresh_token } = await second.json<{ refresh_token: string }>()
-    const next = await refreshWith(worker, clientId, refresh_token)
-
-    expect([won.status, second.status, next.status]).toEqual([200, 200, 200])
-  })
-
   const failingKv = (method: 'get' | 'put', key: string, passed: number, times: number) => {
     let seen = 0
     let failed = 0
@@ -631,6 +597,46 @@ describe('an access token', () => {
     })
     return { kv, state }
   }
+
+  it.each([0, 1])(
+    'keeps the grant when the same refresh token comes twice at once, after %i failed writes of the mark',
+    async (times) => {
+      let reached = () => {}
+      let release = () => {}
+      const rotating = new Promise<void>((resolve) => (reached = resolve))
+      const held = new Promise<void>((resolve) => (release = resolve))
+      let holding = false
+      const failing = failingKv('put', 'hollware:rotated:', 0, times)
+      const kv = new Proxy(failing.kv, {
+        get: (target, name) => {
+          const value: unknown = Reflect.get(target, name)
+          if (name !== 'put') return value
+          return async (...args: Parameters<KVNamespace['put']>) => {
+            await target.put(...args)
+            if (!holding || !args[0].startsWith('grant:')) return
+            holding = false
+            reached()
+            await held
+          }
+        },
+      })
+      const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
+      const { clientId, tokens } = await tokenFor(worker, 'editor')
+      holding = true
+      failing.state.armed = true
+
+      const first = refreshWith(worker, clientId, tokens.refresh_token)
+      await rotating
+      failing.state.armed = false
+      const second = await refreshWith(worker, clientId, tokens.refresh_token)
+      release()
+      const won = await first
+      const { refresh_token } = await second.json<{ refresh_token: string }>()
+      const next = await refreshWith(worker, clientId, refresh_token)
+
+      expect([won.status, second.status, next.status]).toEqual([200, 200, 200])
+    },
+  )
 
   it.each([
     ['cannot be written before the renewal', 'put', 'hollware:rotated:', 0],
@@ -654,8 +660,8 @@ describe('an access token', () => {
     },
   )
 
-  it('renews, and logs the rotation it could not mark, when the mark cannot be written twice', async () => {
-    const { kv, state } = failingKv('put', 'hollware:rotated:', 0, 2)
+  it('renews, and logs the rotation it could not mark, when the mark cannot be written three times', async () => {
+    const { kv, state } = failingKv('put', 'hollware:rotated:', 0, 3)
     const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
     const { clientId, tokens } = await tokenFor(worker, 'editor')
     const [, grantId] = tokens.refresh_token.split(':')

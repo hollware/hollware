@@ -319,7 +319,8 @@ export function createGateway(options: GatewayOptions): Gateway {
         () => true,
         () => false,
       )
-    const recorded = reused === 'current' ? await record() : reused === 'retried'
+    const recorded =
+      reused === 'current' ? (await record()) || (await record()) : reused === 'retried'
     if (reused !== null && reused !== 'current' && reused !== 'retried') {
       await oauth(c.env.HOLLWARE_PUBLIC_URL)
         .authorizationServer.getOAuthApi(c.env)
