@@ -50,7 +50,7 @@ describe('a problem the contracts find', () => {
     ).toEqual({
       message:
         'Otra entrada de esta colección e idioma, ent_1, ya se publica en este grupo de traducción.',
-      fix: 'Publica ambas a la vez, o dale otro valor a «group»: un grupo de traducción tiene una entrada por idioma.',
+      fix: 'Publica antes el cambio de grupo de ent_1, o las dos en una sola publicación, o dale otro valor a «group».',
     })
   })
 

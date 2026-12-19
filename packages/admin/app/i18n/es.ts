@@ -2184,7 +2184,7 @@ export const es: Messages = {
       }),
       'unique-translation.publication': (p) => ({
         message: `Otra entrada de esta colección e idioma, ${param(p, 'holder')}, ya se publica en este grupo de traducción.`,
-        fix: `Publica ambas a la vez, o dale otro valor a ${q(param(p, 'field'))}: un grupo de traducción tiene una entrada por idioma.`,
+        fix: `Publica antes el cambio de grupo de ${param(p, 'holder')}, o las dos en una sola publicación, o dale otro valor a ${q(param(p, 'field'))}.`,
       }),
       'unique-slug.route': (p) => ({
         message: `Su ruta ${q(param(p, 'path'))} la contesta una ruta de ${q(param(p, 'collection'))}, así que nadie llegaría a esta entrada.`,
