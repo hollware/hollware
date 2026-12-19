@@ -431,6 +431,30 @@ describe('a change of a block type and the migration of its blocks', () => {
   })
 })
 
+describe('a stale block type that a person of the admin deletes', () => {
+  it('answers conflict at the revision of its ChangeSet, and keeps the proposal', async () => {
+    const w = await blockWorld()
+    const first = await w.opened()
+    await w.define(first, 'feature', FEATURE)
+    await w.live(first)
+    const mine = await w.opened()
+    const theirs = await w.opened()
+    await w.define(mine, 'feature', { ...FEATURE, description: 'Mine.' }, 1)
+    await w.define(theirs, 'feature', { ...FEATURE, description: 'Theirs.' }, 1)
+    await w.live(theirs)
+
+    const deleted = await w.asPerson('delete_block_type', {
+      changeset: mine,
+      name: 'feature',
+      revision: 2,
+    })
+    const kept = await w.call('get_block_type', { name: 'feature', changeset: mine })
+
+    expect(deleted).toEqual({ outcome: 'conflict', currentRevision: 2 })
+    expect([kept.blockType?.revision, kept.blockType?.description]).toEqual([2, 'Mine.'])
+  })
+})
+
 describe('a block type written again at the revision that is live', () => {
   it('takes what is live as its base, the same value as live included, so the ChangeSet is no more stale', async () => {
     const w = await blockWorld()
