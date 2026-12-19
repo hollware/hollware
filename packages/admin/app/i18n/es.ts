@@ -1899,6 +1899,7 @@ export const es: Messages = {
       'schedule.activate': 'Puso en vivo un ChangeSet cuando llegó su hora',
       'event.abandon': 'Dio por perdido un evento que nadie recibió',
       'event.retry': 'Volvió a enviar un evento',
+      'event.deliver': 'Entregó un evento que había dado por perdido',
       'entry.purge': 'Borró una entrada para siempre',
       'agent.create': 'Creó un miembro agente',
       'agent.remove': 'Eliminó un miembro agente',

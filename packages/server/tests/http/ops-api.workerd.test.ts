@@ -58,10 +58,16 @@ describe('POST /v1/ops/{name}', () => {
     })
 
     await post(worker, 'publish', INPUTS.publish, seeded.token)
-    onlyCall(worker.seen).context.notify?.(['evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW'])
+    onlyCall(worker.seen).context.notify?.([
+      'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+      'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+    ])
     await worker.settle()
 
-    expect(sent).toEqual([{ site: SITE_KEY, id: 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW', generation: 0 }])
+    expect(sent).toEqual([
+      { site: SITE_KEY, id: 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW', generation: 0 },
+      { site: SITE_KEY, id: 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VX', generation: 0 },
+    ])
   })
 
   it('refuses a token without the scopes of the operation, naming all of them', async () => {

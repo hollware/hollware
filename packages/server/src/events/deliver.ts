@@ -36,6 +36,11 @@ export interface DeliveryDeps {
   readonly semantic?: Semantic | null
   readonly publicUrl?: string
   readonly binding?: (name: string) => unknown
+  readonly holds?: () => Promise<boolean>
+  readonly recovered?: (event: {
+    readonly id: string
+    readonly generation: number
+  }) => Promise<void>
 }
 
 async function ensureOk(response: Response, what: string): Promise<void> {
@@ -145,6 +150,16 @@ export function subscribersOf(deps: DeliveryDeps): Subscriber[] {
   return subscribers
 }
 
+export function wantedBy(deps: DeliveryDeps, payload: EventPayload) {
+  const subscribers = subscribersOf(deps)
+    .filter((subscriber) => subscriber.wants?.(payload) !== false)
+    .map((subscriber) => subscriber.name)
+  const agents = subscribers.flatMap((name) =>
+    payload.kind === 'review.requested' && name.startsWith('agent:') ? [name.slice(6)] : [],
+  )
+  return { subscribers, agents }
+}
+
 export interface DeliveryResult {
   readonly delivered: readonly string[]
   readonly failed: readonly string[]
@@ -156,11 +171,12 @@ export async function deliverEvent(
   deps: DeliveryDeps,
   eventId: string,
   generation = 0,
-): Promise<DeliveryResult | null> {
+): Promise<DeliveryResult | 'moved' | null> {
   const current = async () => {
     const event = await findEvent(deps.db, deps.site.key, eventId)
     return event?.generation === generation && OPEN.has(event.state) ? event : null
   }
+  const holds = async () => (await deps.holds?.()) ?? true
   const event = await current()
   if (event === null) return null
   const delivered: string[] = []
@@ -170,6 +186,7 @@ export async function deliverEvent(
   for (const subscriber of subscribersOf(deps)) {
     if (done.has(subscriber.name) || subscriber.wants?.(payload) === false) continue
     if ((await current()) === null) return null
+    if (!(await holds())) return 'moved'
     let error: string | null = null
     try {
       await subscriber.send(payload, event.payload)
@@ -187,5 +204,10 @@ export async function deliverEvent(
     if (error === null) delivered.push(subscriber.name)
     else if (recorded) failed.push(subscriber.name)
   }
-  return { delivered, failed }
+  if (failed.length > 0) {
+    const since = await deliveredTo(deps.db, deps.site.key, eventId)
+    const left = failed.filter((name) => !since.has(name))
+    if (left.length > 0) return { delivered, failed: left }
+  }
+  return (await holds()) ? { delivered, failed: [] } : 'moved'
 }

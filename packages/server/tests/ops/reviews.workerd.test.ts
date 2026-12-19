@@ -225,6 +225,34 @@ describe('a pending review', () => {
     expect(approved.entry?.translationGroup).toBe('edge-caching-guide')
   })
 
+  it('tells in its review events the translation group of the revision reviewed, when the draft holds none', async () => {
+    const world = await newWorld(env.DB, 'review-drift-events')
+    const en = await createPost(world, { slug: 'edge-caching-guide', group: 'edge-caching-guide' })
+    await createPost(world, { slug: 'guia-de-cache', locale: 'es', group: 'edge-caching-guide' })
+    await world.db
+      .prepare('UPDATE entries SET translation_group = NULL WHERE id = ?1')
+      .bind(en.id)
+      .run()
+    const writer = agentFor(world.context({ principal: author(world) }))
+    world.time.set(T1)
+    const answer = await writer.publish({ id: en.id, version: en.version })
+
+    await agentFor(world.context({ principal: await editor(world) })).approveReview({
+      id: answer.review?.id ?? '',
+    })
+    const { results } = await world.db
+      .prepare(
+        "SELECT kind, json_extract(payload, '$.entry.translationGroup') AS group_name FROM outbox WHERE entry_id = ?1 AND kind LIKE 'review.%' ORDER BY rowid",
+      )
+      .bind(en.id)
+      .all()
+
+    expect(results).toEqual([
+      { kind: 'review.requested', group_name: 'edge-caching-guide' },
+      { kind: 'review.decided', group_name: 'edge-caching-guide' },
+    ])
+  })
+
   it.for(['published before', 'scheduled'] as const)(
     'answers the entry as it stands after an approval, when it was %s',
     async (was) => {

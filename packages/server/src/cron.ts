@@ -13,7 +13,6 @@ import { dropExpired } from './identity/store.ts'
 import { stepGrantCleanups } from './oauth/grants.ts'
 import { createAuditLog, dropExpiredLines, systemActor, type AuditActor } from './audit/log.ts'
 import type { DeliveryDeps } from './events/deliver.ts'
-import { failAgentRuns } from './events/agents.ts'
 import {
   consumeEvents,
   isDeadLetters,
@@ -74,7 +73,36 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
     )
     return value ?? undefined
   }
-  const deliveryDeps = (env: HollwareEnv, site: ResolvedSite): DeliveryDeps => ({
+  const audited = (env: HollwareEnv, actor: AuditActor, requestId: string) =>
+    createAuditLog({
+      db: env.DB,
+      actor,
+      requestId,
+      address: null,
+      master: env.HOLLWARE_SECRET,
+      now: () => clock.now(),
+      log: writeLog,
+    })
+  const told = async (
+    env: HollwareEnv,
+    site: ResolvedSite,
+    event: string,
+    action: 'event.abandon' | 'event.deliver',
+  ) => {
+    const requestId = `queue_${crypto.randomUUID()}`
+    const abandoned = action === 'event.abandon'
+    if (abandoned) writeLog({ kind: 'event_abandoned', requestId, site: site.key, event })
+    await audited(env, systemActor(null), requestId).write(site, {
+      action,
+      outcome: abandoned ? 'failed' : 'ok',
+      target: { type: 'event', id: event },
+    })
+  }
+  const deliveryDeps = (
+    env: HollwareEnv,
+    site: ResolvedSite,
+    holds: () => Promise<boolean>,
+  ): DeliveryDeps => ({
     db: connect(siteDb(env, site.key)),
     people: connect(env.DB),
     site,
@@ -89,6 +117,8 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
     sealed: (name) => sealedSecret(env, site, name),
     publicUrl: env.HOLLWARE_PUBLIC_URL,
     binding: (name) => Reflect.get(env, name),
+    holds,
+    recovered: (event) => told(env, site, event.id, 'event.deliver'),
   })
   const restoreLate = async (env: HollwareEnv, minute: number) => {
     const { results } = await env.DB.prepare(IN_TRASH)
@@ -163,16 +193,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           log: writeLog,
           scopesOf: (actor: Actor, askedAt: string) =>
             scopesNow({ db: env.DB, kv: env.OAUTH_KV }, actor, site.key, clock.now(), askedAt),
-          audit: (actor: AuditActor, requestId: string) =>
-            createAuditLog({
-              db: env.DB,
-              actor,
-              requestId,
-              address: null,
-              master: env.HOLLWARE_SECRET,
-              now: () => clock.now(),
-              log: writeLog,
-            }),
+          audit: (actor: AuditActor, requestId: string) => audited(env, actor, requestId),
         }
         const now = () => clock.now().toISOString()
         const steps: readonly {
@@ -288,9 +309,8 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
               if (one === null) return
               await sweepOutbox({
                 queue: env.EVENTS,
-                deps: deliveryDeps(env, one),
+                deps: deliveryDeps(env, one, async () => (await current()) === one),
                 events,
-                current: async () => (await current()) === one,
               })
             },
           },
@@ -360,10 +380,11 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
       const read: Standing = async (key) => {
         const site = sites.get(key)
         if (site === undefined) return (await listedSite(env.DB, key)) === null ? null : 'wait'
-        const held = await heldVersion(siteDb(env, key), key)
-        return held > (definitionVersionOf(site) ?? 0) || sites.get(key) !== site
-          ? 'wait'
-          : deliveryDeps(env, site)
+        const holds = async () => {
+          const held = await heldVersion(siteDb(env, key), key)
+          return held <= (definitionVersionOf(site) ?? 0) && sites.get(key) === site
+        }
+        return (await holds()) ? deliveryDeps(env, site, holds) : 'wait'
       }
       const standing: Standing = async (key) => {
         try {
@@ -384,26 +405,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         (event, error) => {
           writeLog({ kind: 'event_failed', ...event, message: String(error) })
         },
-        async (site, event) => {
-          const requestId = `queue_${crypto.randomUUID()}`
-          writeLog({ kind: 'event_abandoned', requestId, site: site.key, event })
-          if (site.agents.length > 0) {
-            await failAgentRuns(connect(siteDb(env, site.key)), clock, site.key, event)
-          }
-          await createAuditLog({
-            db: env.DB,
-            actor: systemActor(null),
-            requestId,
-            address: null,
-            master: env.HOLLWARE_SECRET,
-            now: () => clock.now(),
-            log: writeLog,
-          }).write(site, {
-            action: 'event.abandon',
-            outcome: 'failed',
-            target: { type: 'event', id: event },
-          })
-        },
+        (site, event) => told(env, site, event.id, 'event.abandon'),
         dead,
       )
       await sendLater(env.EVENTS, later, dead)

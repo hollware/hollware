@@ -306,6 +306,7 @@ it('gives each event at version 43 the state of dispatch its columns told', () =
   event('evt_done', at, null)
   event('evt_silent', at, null)
   event('evt_given_up', at, at)
+  event('evt_given_up_unsent', null, at)
   delivery('evt_failing', 'a', at)
   delivery('evt_failing', 'b', null)
   delivery('evt_done', 'a', at)
@@ -317,6 +318,7 @@ it('gives each event at version 43 the state of dispatch its columns told', () =
     { id: 'evt_done', state: 'queued' },
     { id: 'evt_failing', state: 'queued' },
     { id: 'evt_given_up', state: 'abandoned' },
+    { id: 'evt_given_up_unsent', state: 'abandoned' },
     { id: 'evt_silent', state: 'queued' },
     { id: 'evt_unsent', state: 'pending' },
   ])

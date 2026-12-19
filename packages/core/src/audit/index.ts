@@ -83,6 +83,7 @@ export const IDENTITY_AUDIT_ACTIONS = [
   'app.refresh_reused',
   'event.abandon',
   'event.retry',
+  'event.deliver',
   'entry.purge',
   'schedule.publish',
   'schedule.unpublish',

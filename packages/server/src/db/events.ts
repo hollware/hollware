@@ -1,9 +1,9 @@
 import { newId } from '@hollware/core'
-import { and, desc, eq, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm'
-import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
+import { and, desc, eq, isNotNull, isNull, lte, ne, or, sql, type SQLWrapper } from 'drizzle-orm'
 import type { Db } from './d1.ts'
-import { deliveries, outbox } from './site-schema.ts'
-import { oneOf } from './lists.ts'
+import { deliveries, outbox, reviewAgentRuns } from './site-schema.ts'
+import { listsOf, oneOf } from './lists.ts'
+import { valuesOf } from './statements.ts'
 
 export type DispatchState = (typeof outbox.$inferSelect)['state']
 
@@ -22,13 +22,7 @@ export interface EventRef {
 
 export async function findEvent(db: Db, site: string, id: string): Promise<StoredEvent | null> {
   const [row] = await db
-    .select({
-      id: outbox.id,
-      kind: outbox.kind,
-      payload: outbox.payload,
-      state: outbox.state,
-      generation: outbox.generation,
-    })
+    .select()
     .from(outbox)
     .where(and(eq(outbox.siteId, site), eq(outbox.id, id)))
     .limit(1)
@@ -46,51 +40,140 @@ export function unsentEvents(db: Db, site: string, before: string, limit = 100) 
 
 const OPEN = ['pending', 'queued'] as const
 
-async function move(
+function at(site: string, event: EventRef) {
+  return and(
+    eq(outbox.siteId, site),
+    eq(outbox.id, event.id),
+    eq(outbox.generation, event.generation),
+  )
+}
+
+function givenUp(site: string, event: EventRef) {
+  return and(at(site, event), eq(outbox.state, 'abandoned'), eq(outbox.kind, 'review.requested'))
+}
+
+function tried(site: string, event: string, ...where: SQLWrapper[]) {
+  return sql`exists (select 1 from ${deliveries} where ${and(
+    eq(deliveries.siteId, site),
+    eq(deliveries.eventId, event),
+    ...where,
+  )})`
+}
+
+function delivered(site: string, event: string, subscriber: SQLWrapper) {
+  return tried(
+    site,
+    event,
+    eq(deliveries.subscriber, subscriber),
+    isNotNull(deliveries.deliveredAt),
+  )
+}
+
+function undelivered(site: string, event: string, subscribers: readonly string[]) {
+  const lists = listsOf(subscribers).map(
+    (list) =>
+      sql`exists (select 1 from json_each(${list}) as "s" where not ${delivered(site, event, sql`"s"."value"`)})`,
+  )
+  return sql`(${sql.join(lists, sql` or `)})`
+}
+
+export async function markSent(db: Db, site: string, events: readonly EventRef[], now: string) {
+  const [first, ...rest] = events.map((event) =>
+    db
+      .update(outbox)
+      .set({ state: 'queued', sentAt: now, updatedAt: now })
+      .where(and(at(site, event), eq(outbox.state, 'pending')))
+      .returning({ id: outbox.id }),
+  )
+  if (first === undefined) return 0
+  const moved = await db.batch([first, ...rest])
+  return moved.reduce((count, rows) => count + rows.length, 0)
+}
+
+function done(db: Db, site: string, event: EventRef, now: string, ...from: SQLWrapper[]) {
+  return db
+    .update(outbox)
+    .set({
+      state: 'delivered',
+      sentAt: sql`coalesce(${outbox.sentAt}, ${now})`,
+      abandonedAt: null,
+      updatedAt: now,
+    })
+    .where(and(at(site, event), ...from))
+    .returning({ id: outbox.id })
+}
+
+export type Completed = 'delivered' | 'recovered' | null
+
+export async function completeEvent(
   db: Db,
   site: string,
-  events: readonly EventRef[],
-  from: readonly DispatchState[],
-  to: SQLiteUpdateSetSource<typeof outbox>,
-) {
-  const rows = await db
-    .update(outbox)
-    .set(to)
-    .where(
-      and(
-        eq(outbox.siteId, site),
-        oneOf(
-          sql`${outbox.id} || ' ' || ${outbox.generation}`,
-          events.map(({ id, generation }) => `${id} ${generation}`),
+  event: EventRef,
+  now: string,
+): Promise<Completed> {
+  const [, recovered, completed] = await db.batch([
+    db
+      .update(reviewAgentRuns)
+      .set({ status: 'queued', updatedAt: now })
+      .where(
+        and(
+          eq(reviewAgentRuns.siteId, site),
+          eq(reviewAgentRuns.status, 'failed'),
+          eq(
+            reviewAgentRuns.reviewId,
+            sql`(select json_extract(${outbox.payload}, '$.review.id') from ${outbox} where ${givenUp(site, event)})`,
+          ),
+          delivered(site, event.id, sql`'agent:' || ${reviewAgentRuns.agent}`),
         ),
-        oneOf(outbox.state, from),
       ),
-    )
-    .returning({ id: outbox.id })
-  return rows.length
+    done(db, site, event, now, eq(outbox.state, 'abandoned')),
+    done(db, site, event, now, oneOf(outbox.state, OPEN)),
+  ])
+  if (recovered.length > 0) return 'recovered'
+  return completed.length > 0 ? 'delivered' : null
 }
 
-export function markSent(db: Db, site: string, events: readonly EventRef[], now: string) {
-  return move(db, site, events, ['pending'], { state: 'queued', sentAt: now, updatedAt: now })
-}
+export type Settled = 'abandoned' | 'delivered' | null
 
-export function completeEvent(db: Db, site: string, event: EventRef, now: string) {
-  return move(db, site, [event], [...OPEN, 'abandoned'], {
-    state: 'delivered',
-    sentAt: sql`coalesce(${outbox.sentAt}, ${now})`,
-    abandonedAt: null,
-    updatedAt: now,
-  })
-}
-
-export async function abandonEvent(db: Db, site: string, event: EventRef, now: string) {
-  return (
-    (await move(db, site, [event], OPEN, {
-      state: 'abandoned',
-      abandonedAt: now,
-      updatedAt: now,
-    })) > 0
-  )
+export async function abandonEvent(
+  db: Db,
+  site: string,
+  event: EventRef,
+  now: string,
+  wanted: { readonly subscribers: readonly string[]; readonly agents: readonly string[] },
+): Promise<Settled> {
+  const open = and(at(site, event), oneOf(outbox.state, OPEN))
+  const missing = undelivered(site, event.id, wanted.subscribers)
+  const [abandoned, completed] = await db.batch([
+    db
+      .update(outbox)
+      .set({ state: 'abandoned', abandonedAt: now, updatedAt: now })
+      .where(and(open, missing))
+      .returning({ id: outbox.id }),
+    done(db, site, event, now, oneOf(outbox.state, OPEN), sql`not ${missing}`),
+    ...wanted.agents.map((agent) =>
+      db
+        .insert(reviewAgentRuns)
+        .select(
+          sql`select ${valuesOf(reviewAgentRuns, {
+            id: newId('rar'),
+            siteId: site,
+            reviewId: sql`json_extract(${outbox.payload}, '$.review.id')`,
+            agent,
+            status: 'failed',
+            createdAt: now,
+            updatedAt: now,
+          })} from ${outbox} where ${and(givenUp(site, event), sql`not ${delivered(site, event.id, sql`${`agent:${agent}`}`)}`)}`,
+        )
+        .onConflictDoUpdate({
+          target: [reviewAgentRuns.reviewId, reviewAgentRuns.agent],
+          set: { status: 'failed', updatedAt: now },
+          setWhere: and(eq(reviewAgentRuns.siteId, site), eq(reviewAgentRuns.status, 'queued')),
+        }),
+    ),
+  ])
+  if (abandoned.length > 0) return 'abandoned'
+  return completed.length > 0 ? 'delivered' : null
 }
 
 export async function sendAgain(db: Db, site: string, id: string, now: string) {
@@ -103,7 +186,14 @@ export async function sendAgain(db: Db, site: string, id: string, now: string) {
       updatedAt: now,
       generation: sql`${outbox.generation} + 1`,
     })
-    .where(and(eq(outbox.siteId, site), eq(outbox.id, id), ne(outbox.state, 'delivered')))
+    .where(
+      and(
+        eq(outbox.siteId, site),
+        eq(outbox.id, id),
+        ne(outbox.state, 'delivered'),
+        or(eq(outbox.state, 'abandoned'), tried(site, id, isNull(deliveries.deliveredAt))),
+      ),
+    )
     .returning({ id: outbox.id, generation: outbox.generation })
   return row
 }
@@ -146,7 +236,11 @@ export async function failedDeliveries(
       ),
     )
     .where(
-      and(eq(outbox.siteId, site), or(isNotNull(deliveries.id), eq(outbox.state, 'abandoned'))),
+      and(
+        eq(outbox.siteId, site),
+        ne(outbox.state, 'delivered'),
+        or(isNotNull(deliveries.id), eq(outbox.state, 'abandoned')),
+      ),
     )
     .orderBy(desc(triedAt), desc(outbox.id), desc(deliveries.id))
     .limit(limit)
@@ -154,10 +248,16 @@ export async function failedDeliveries(
 
 export async function deliveredTo(db: Db, site: string, eventId: string): Promise<Set<string>> {
   const rows = await db
-    .select({ subscriber: deliveries.subscriber, deliveredAt: deliveries.deliveredAt })
+    .select({ subscriber: deliveries.subscriber })
     .from(deliveries)
-    .where(and(eq(deliveries.siteId, site), eq(deliveries.eventId, eventId)))
-  return new Set(rows.filter((row) => row.deliveredAt !== null).map((row) => row.subscriber))
+    .where(
+      and(
+        eq(deliveries.siteId, site),
+        eq(deliveries.eventId, eventId),
+        isNotNull(deliveries.deliveredAt),
+      ),
+    )
+  return new Set(rows.map((row) => row.subscriber))
 }
 
 export async function recordAttempt(

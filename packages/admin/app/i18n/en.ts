@@ -1860,6 +1860,7 @@ export const en = {
       'schedule.activate': 'Put a ChangeSet live when its time came',
       'event.abandon': 'Gave up on an event no receiver took',
       'event.retry': 'Sent an event again',
+      'event.deliver': 'Delivered an event it had given up on',
       'entry.purge': 'Deleted an entry for ever',
       'agent.create': 'Made an agent member',
       'agent.remove': 'Removed an agent member',

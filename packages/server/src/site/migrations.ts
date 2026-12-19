@@ -260,6 +260,16 @@ const GROUPS_OF_REVISIONS = [
   `UPDATE OR IGNORE \`entries\` SET \`translation_group\` = ${GROUP_OF('head_rev')} WHERE \`changeset_id\` IS NULL AND \`translation_group\` IS NULL AND ${GROUP_OF('head_rev')} IS NOT NULL`,
 ]
 
+const REVIEW_EVENTS_OF_REVISION = SITE_BASELINE.filter((statement) =>
+  statement.includes('entries.translation_group'),
+).flatMap((statement) => [
+  `DROP TRIGGER ${statement.split(' ')[2]}`,
+  statement.replace(
+    'entries.translation_group',
+    'coalesce((SELECT translation_group FROM revisions WHERE id = NEW.revision_id AND site_id = NEW.site_id), $&)',
+  ),
+])
+
 export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
   [
     'ALTER TABLE `changeset_versions` ADD `ceiling` integer DEFAULT 0 NOT NULL',
@@ -289,4 +299,5 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'DROP INDEX `outbox_unsent`',
     'CREATE INDEX `outbox_pending` ON `outbox` (`state`,`created_at`)',
   ],
+  REVIEW_EVENTS_OF_REVISION,
 ]

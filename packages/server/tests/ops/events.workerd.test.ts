@@ -322,7 +322,7 @@ describe('the dead-letter queue of the events', () => {
       ],
       served,
       () => {},
-      async (site, event) => void gaveUp.push(`${site.key} ${event}`),
+      async (site, event) => void gaveUp.push(`${site.key} ${event.id}`),
       true,
     )
     const first = await abandonedAt()
@@ -331,7 +331,7 @@ describe('the dead-letter queue of the events', () => {
       [message({ site: world.tenant.key, id })],
       served,
       () => {},
-      async (site, event) => void gaveUp.push(`${site.key} ${event}`),
+      async (site, event) => void gaveUp.push(`${site.key} ${event.id}`),
       true,
     )
 
@@ -355,7 +355,6 @@ describe('the sweep of the cron trigger', () => {
       queue: { sendBatch: async (messages) => void sentBatches.push([...messages]) },
       deps: deps(queued, network().fetch),
       events: refs((await outboxOf(queued)).map((row) => row.id)),
-      current: async () => true,
     })
 
     const direct = await newWorld(env.DB, 'sweep-direct')
@@ -365,7 +364,6 @@ describe('the sweep of the cron trigger', () => {
       queue: undefined,
       deps: deps(direct, net.fetch),
       events: refs((await outboxOf(direct)).map((row) => row.id)),
-      current: async () => true,
     })
 
     const [queuedEvent] = await outboxOf(queued)
@@ -390,7 +388,6 @@ describe('the sweep of the cron trigger', () => {
         queue: { sendBatch: async (messages) => void queued.push(...messages) },
         deps: deps(world, network().fetch),
         events: refs(ids),
-        current: async () => true,
       })
 
     await enqueue({
@@ -417,9 +414,8 @@ describe('the sweep of the cron trigger', () => {
     const sweep = (answers: boolean[]) =>
       sweepOutbox({
         queue: undefined,
-        deps: deps(world, net.fetch),
+        deps: { ...deps(world, net.fetch), holds: async () => answers.shift() ?? false },
         events: refs([event?.id ?? '', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW']),
-        current: async () => answers.shift() ?? false,
       })
 
     const failing = network({ 'https://hooks.example.com/in': 503 })
@@ -427,20 +423,19 @@ describe('the sweep of the cron trigger', () => {
       queue: undefined,
       deps: deps(world, failing.fetch),
       events: refs([event?.id ?? '']),
-      current: async () => true,
     })
-    const swept = [await sweep([]), await sweep([true])]
+    const swept = [await sweep([]), await sweep([true]), await sweep([true, true])]
     const again = (ids: string[]) =>
       sweepOutbox({
         queue: undefined,
         deps: deps(world, net.fetch),
         events: refs(ids),
-        current: async () => true,
       })
     const gone = await again(['evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW'])
     const sent = await again([event?.id ?? ''])
 
     expect([refused, ...swept, gone, sent]).toEqual([
+      { swept: 0 },
       { swept: 0 },
       { swept: 0 },
       { swept: 1 },
