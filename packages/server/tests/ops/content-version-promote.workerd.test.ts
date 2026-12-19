@@ -867,6 +867,75 @@ describe('a ChangeSet that promotes a content version', () => {
     ]).toEqual(['published', false, 'blocked', ['note'], 'blocked', ['note']])
   })
 
+  it.each([
+    ['private', 'unpublished', []],
+    ['public', 'blocked', ['note']],
+  ] as const)(
+    'unpublishes a public page past what a page of a %s version links to and names, or not',
+    async (visibility, outcome, referrers) => {
+      const world = await setUp()
+      const structure = await handlers.get_structure({}, world.context())
+      const docs = structure.definition.contentVersions?.['docs']
+      const plain = structure.definition.collections['notes']
+      if (docs === undefined || plain === undefined) throw new Error('no docs versions or notes')
+      const notes = {
+        ...plain,
+        routes: { en: '/notes/:contentVersion/:slug/' },
+        rules: [
+          ...(plain.rules ?? []),
+          { rule: 'internal-links-resolve', severity: 'error' as const, params: {} },
+        ],
+      }
+      const first = docs.versions['docs']
+      const second = docs.versions['docs@2']
+      if (first === undefined || second === undefined) throw new Error('no versions to copy')
+      const versioned = await handlers.update_site(
+        {
+          version: structure.version,
+          confirm: true,
+          definition: {
+            ...structure.definition,
+            collections: { ...structure.definition.collections, notes, 'notes@2': notes },
+            contentVersions: {
+              ...structure.definition.contentVersions,
+              notes: {
+                ...docs,
+                aliases: { stable: first.key },
+                versions: {
+                  notes: { ...first, state: 'ready' },
+                  'notes@2': { ...second, state: 'ready', visibility },
+                },
+              },
+            },
+          },
+        },
+        world.context(),
+      )
+      await world.registry.refresh(env.DB, { force: true })
+      const note = await world.writer().createDraft({
+        collection: 'notes@2',
+        locale: 'en',
+        slug: 'note',
+        markdown: '---\ntitle: Note\nsee: fresh\n---\n\nSee [fresh](/docs/fresh/).\n',
+      })
+      const published = await world
+        .writer()
+        .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+      const [fresh] = await world.rows(
+        "SELECT id FROM entries WHERE collection = 'docs' AND slug = 'fresh'",
+      )
+
+      const off = await world.writer().unpublish({ id: String(fresh?.['id']) })
+
+      expect([
+        versioned.outcome,
+        published.outcome,
+        off.outcome,
+        (off.referrers ?? []).map(({ entry }) => entry.slug),
+      ]).toEqual(['updated', 'published', outcome, referrers])
+    },
+  )
+
   it('unpublishes and moves the default past published pages of a deleted version that need what goes, reading none', async () => {
     const read: string[] = []
     const world = await setUp(reading(read))

@@ -11,6 +11,7 @@ import type { ChangesetEntryView, ContentStore, EntrySummaryView } from '../port
 type ReferenceField = Parameters<ContentStore['referencingIn']>[1][number]
 import { entrySummary, publishedSummary, verdictView } from './answers.ts'
 import { judge, processStored } from './draft.ts'
+import { readable } from './layout-breaks.ts'
 import type { OperationContext } from './types.ts'
 
 export interface Retiring {
@@ -31,8 +32,6 @@ type Contract = ResolvedCollection['contracts'][number]
 type Counts = (collection: ResolvedCollection, contract: Contract) => boolean
 
 const every: Counts = () => true
-
-const served = ({ edition }: ResolvedCollection) => edition === null || edition.state === 'ready'
 
 function breaks(
   violation: Violation,
@@ -167,7 +166,7 @@ export async function brokenReferrers(
   const linking = [...context.site.collections.values()]
     .filter(
       (collection) =>
-        served(collection) &&
+        readable(collection) &&
         collection.contracts.some(({ rule }) => rule?.name === 'internal-links-resolve'),
     )
     .map(({ name }) => name)
@@ -239,7 +238,7 @@ async function aimedReferrers(
 ) {
   const targets = new Set(retiring.map((entry) => entry.collection))
   const fields = [...context.site.collections.values()]
-    .filter(served)
+    .filter(readable)
     .flatMap((collection) =>
       collection.contracts
         .filter(
