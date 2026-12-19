@@ -349,3 +349,83 @@ export function identifierRoles(program: ESTree.Program): IdentifierRoles {
   })
   return { references, declared, shorthands }
 }
+
+export type LiteralResult = { ok: true; value: unknown } | { ok: false }
+
+const NOT_LITERAL: LiteralResult = { ok: false }
+
+interface Entry {
+  key: string
+  value: ESTree.Expression
+}
+
+function entryOf(property: ESTree.ObjectPropertyKind): Entry | undefined {
+  if (property.type !== 'Property') return undefined
+  const { key, value } = property
+  if (!property.computed && key.type === 'Identifier') return { key: key.name, value }
+  return key.type === 'Literal' && typeof key.value === 'string'
+    ? { key: key.value, value }
+    : undefined
+}
+
+function literalValue(node: ESTree.Expression): LiteralResult {
+  const expression = unwrap(node)
+  switch (expression.type) {
+    case 'Literal': {
+      const { value } = expression
+      return value === null || ['string', 'number', 'boolean'].includes(typeof value)
+        ? { ok: true, value }
+        : NOT_LITERAL
+    }
+    case 'ArrayExpression': {
+      const values: unknown[] = []
+      for (const element of expression.elements) {
+        if (element === null || element.type === 'SpreadElement') return NOT_LITERAL
+        const item = literalValue(element)
+        if (!item.ok) return NOT_LITERAL
+        values.push(item.value)
+      }
+      return { ok: true, value: values }
+    }
+    case 'ObjectExpression': {
+      const record: Record<string, unknown> = {}
+      for (const property of expression.properties) {
+        const entry = entryOf(property)
+        if (entry === undefined) return NOT_LITERAL
+        const item = literalValue(entry.value)
+        if (!item.ok) return NOT_LITERAL
+        record[entry.key] = item.value
+      }
+      return { ok: true, value: record }
+    }
+    default:
+      return NOT_LITERAL
+  }
+}
+
+function objectOf(node: ESTree.Expression): ESTree.ObjectExpression | undefined {
+  const object = unwrap(node)
+  return object.type === 'ObjectExpression' ? object : undefined
+}
+
+function configObject(argument: ESTree.Expression): ESTree.ObjectExpression | undefined {
+  const node = unwrap(argument)
+  if (node.type !== 'ArrowFunctionExpression') return objectOf(node)
+  return node.body.type === 'BlockStatement' ? undefined : objectOf(node.body)
+}
+
+export function defaultConfigEntry(path: string, text: string, name: string): LiteralResult {
+  for (const statement of parseSync(path, text).program.body) {
+    if (statement.type !== 'ExportDefaultDeclaration') continue
+    const call = statement.declaration
+    if (call.type !== 'CallExpression' || calleeName(call.callee) !== 'defineConfig') continue
+    const [argument] = call.arguments
+    if (argument === undefined || argument.type === 'SpreadElement') continue
+    for (const property of (configObject(argument)?.properties ?? []).toReversed()) {
+      const entry = entryOf(property)
+      if (entry === undefined) return NOT_LITERAL
+      if (entry.key === name) return literalValue(entry.value)
+    }
+  }
+  return NOT_LITERAL
+}

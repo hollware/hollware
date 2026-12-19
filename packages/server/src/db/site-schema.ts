@@ -597,10 +597,14 @@ export const outbox = sqliteTable(
     sentAt: text('sent_at'),
     abandonedAt: text('abandoned_at'),
     ...timestamps(),
+    generation: integer('generation').notNull().default(0),
+    state: text('state', { enum: ['pending', 'queued', 'delivered', 'abandoned'] })
+      .notNull()
+      .default('pending'),
   },
   (t) => [
     unique('outbox_id_site').on(t.id, t.siteId),
-    index('outbox_unsent').on(t.sentAt, t.createdAt),
+    index('outbox_pending').on(t.state, t.createdAt),
     foreignKey({ name: 'outbox_site', columns: [t.siteId], foreignColumns: [sites.id] }),
     check(
       'outbox_kind',
@@ -608,6 +612,7 @@ export const outbox = sqliteTable(
     ),
     check('outbox_entry', sql`(${t.kind} = 'site.changed') = (${t.entryId} IS NULL)`),
     check('outbox_json', sql`json_valid(${t.payload}) AND json_type(${t.payload}) = 'object'`),
+    check('outbox_state', sql`${t.state} IN ('pending', 'queued', 'delivered', 'abandoned')`),
   ],
 )
 

@@ -5,7 +5,7 @@ import { useClipboard } from '@vueuse/core'
 import { computed, ref, useTemplateRef } from 'vue'
 import Page from '../components/Page.vue'
 import { formatDate, useMessages } from '../i18n/index.ts'
-import { ApiError, type Output } from '../lib/api.ts'
+import { describe, type Output } from '../lib/api.ts'
 import { ACCEPTED_FILES, altToEdit, kindOf, markdownOf, sizeOf, usageLink } from '../lib/images.ts'
 import { can, me } from '../lib/me.ts'
 import { operation } from '../lib/queries.ts'
@@ -42,10 +42,6 @@ const counts = computed(() => usagesQuery.data.value?.counts ?? null)
 const usagesFailure = computed(() =>
   usagesQuery.error.value === null ? null : describe(usagesQuery.error.value),
 )
-
-function describe(error: unknown): string {
-  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-}
 
 const assetsQuery = useInfiniteQuery({
   key: ['pages', 'list_assets', { limit: 24 }],

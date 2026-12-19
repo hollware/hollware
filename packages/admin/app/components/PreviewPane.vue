@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useMessages } from '../i18n/index.ts'
-import { ApiError } from '../lib/api.ts'
+import { describe } from '../lib/api.ts'
 import { api } from '../lib/session.ts'
 import {
   DEVICES,
@@ -36,7 +36,7 @@ async function renew() {
     link.value = await api.admin<PreviewLink>('preview', { entryId: props.entryId })
     frame.value++
   } catch (error) {
-    failure.value = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
+    failure.value = describe(error)
   } finally {
     loaded.value = true
   }

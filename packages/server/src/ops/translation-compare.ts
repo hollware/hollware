@@ -1,7 +1,7 @@
 import type { EntrySummaryView, RevisionUnits, TranslationSource } from '../ports.ts'
 import { fieldChanges, sectionChanges } from './content-version-compare.ts'
 import { findForChange } from './revise.ts'
-import { memberIn, takenOver } from './translation-source.ts'
+import { memberIn } from './translation-source.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 const NO_UNITS: RevisionUnits = { schemaVersion: '', fieldHashes: {}, sections: [] }
@@ -39,11 +39,9 @@ export const compareTranslation: OperationHandler<'compare_translation'> = async
       context.site.key,
       entry.collection,
       group,
+      place,
     )) {
-      if (waiting.entry.locale !== from.locale) continue
-      if (!(await takenOver(context, input.changeset, waiting.entry.id))) {
-        return compared(context, translation, from, waiting)
-      }
+      if (waiting.entry.locale === from.locale) return compared(context, translation, from, waiting)
     }
     const unpublished = await memberIn(context, place, ['head'])
     if (unpublished === null) return { outcome: 'no_source', translation }

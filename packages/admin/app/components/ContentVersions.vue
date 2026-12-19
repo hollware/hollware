@@ -5,7 +5,7 @@ import { computed, ref } from 'vue'
 import ContentVersionCompare from './ContentVersionCompare.vue'
 import StructureDialogs from './StructureDialogs.vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
-import { ApiError, type Output } from '../lib/api.ts'
+import { describe, type Output } from '../lib/api.ts'
 import {
   comparable,
   deletable,
@@ -141,7 +141,7 @@ async function restore() {
   } catch (error) {
     toast.add({
       title: m.value.versions.notRestored,
-      description: error instanceof ApiError ? `${error.message} ${error.fix}` : String(error),
+      description: describe(error),
       color: 'error',
     })
   } finally {

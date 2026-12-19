@@ -6,7 +6,7 @@ import { computed, ref, watch } from 'vue'
 import DataTable from '../components/DataTable.vue'
 import Page from '../components/Page.vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
-import { ApiError } from '../lib/api.ts'
+import { describe } from '../lib/api.ts'
 import { sortable } from '../lib/columns.ts'
 import { me } from '../lib/me.ts'
 import { canRemoveLast, enrollPasskey } from '../lib/passkeys.ts'
@@ -104,10 +104,6 @@ async function addPasskey() {
   } finally {
     adding.value = false
   }
-}
-
-function describe(error: unknown): string {
-  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
 }
 
 const name = ref('')

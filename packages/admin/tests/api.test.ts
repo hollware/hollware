@@ -2,7 +2,7 @@ import { expect, it } from 'vite-plus/test'
 
 import { en } from '../app/i18n/en.ts'
 import { OPERATIONS } from '@hollware/core'
-import { ApiError, createApi, READS } from '../app/lib/api.ts'
+import { ApiError, createApi, describe, READS } from '../app/lib/api.ts'
 import type { Auth } from '../app/lib/auth.ts'
 
 function world(answer: (url: string, method: string) => Response) {
@@ -213,4 +213,11 @@ it('reads only the operations that core says read', () => {
       .map((operation) => operation.name)
       .sort(),
   ).toEqual([...READS].sort())
+})
+
+it('describes an error of Hollware by its message and fix, and any other by its text', () => {
+  expect([
+    describe(new ApiError('conflict', 'It moved since you read it.', 'Read it again.')),
+    describe(new TypeError('Failed to fetch')),
+  ]).toEqual(['It moved since you read it. Read it again.', 'TypeError: Failed to fetch'])
 })

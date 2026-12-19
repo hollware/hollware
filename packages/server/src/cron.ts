@@ -10,16 +10,16 @@ import { dueWork, type DueWork } from './site/tick.ts'
 import { dropOperations } from './db/operations.ts'
 import { unsentEvents } from './db/events.ts'
 import { dropExpired } from './identity/store.ts'
+import { stepGrantCleanups } from './oauth/grants.ts'
 import { createAuditLog, dropExpiredLines, systemActor, type AuditActor } from './audit/log.ts'
 import type { DeliveryDeps } from './events/deliver.ts'
 import { failAgentRuns } from './events/agents.ts'
 import {
-  abandonEvents,
   consumeEvents,
   isDeadLetters,
-  isEventMessage,
   sendLater,
   sweepOutbox,
+  type Standing,
 } from './events/run.ts'
 import { backupBucketOf, backUpSite } from './backup/run.ts'
 import { reparseRevisions } from './derived/reparse.ts'
@@ -105,6 +105,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
   }
   return {
     scheduled: async (controller, env, ctx) => {
+      const minute = Math.floor(controller.scheduledTime / 60_000)
       const standing = async (given: ResolvedSite, content: D1Like, work: DueWork) => {
         const failed = (error: unknown) => {
           writeLog({
@@ -148,7 +149,8 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         const current = async (): Promise<ResolvedSite | null> => {
           const one = sites.get(site.key)
           if (one === undefined) return null
-          if ((await heldVersion(content, site.key)) <= (definitionVersionOf(one) ?? 0)) return one
+          const held = await heldVersion(content, site.key)
+          if (held <= (definitionVersionOf(one) ?? 0) && sites.get(site.key) === one) return one
           deferred()
           return null
         }
@@ -281,10 +283,15 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
                 work.unpublishes ||
                 work.activations),
             run: async () => {
-              const ids = await unsentEvents(connect(content), site.key, now())
-              const one = ids.length === 0 ? null : await current()
+              const events = await unsentEvents(connect(content), site.key, now())
+              const one = await current()
               if (one === null) return
-              await sweepOutbox({ queue: env.EVENTS, deps: deliveryDeps(env, one), ids })
+              await sweepOutbox({
+                queue: env.EVENTS,
+                deps: deliveryDeps(env, one),
+                events,
+                current: async () => (await current()) === one,
+              })
             },
           },
           {
@@ -322,14 +329,17 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
       }
       ctx.waitUntil(
         (async () => {
+          await stepGrantCleanups(env.DB, env.OAUTH_KV, clock.now().toISOString()).catch(
+            (error: unknown) => {
+              writeLog({ kind: 'cron_failed', site: null, step: 'grants', message: String(error) })
+            },
+          )
           await dropExpired(connect(env.DB), clock.now()).catch((error: unknown) => {
             writeLog({ kind: 'cron_failed', site: null, message: String(error) })
           })
-          await restoreLate(env, Math.floor(controller.scheduledTime / 60_000)).catch(
-            (error: unknown) => {
-              writeLog({ kind: 'cron_failed', site: null, message: String(error) })
-            },
-          )
+          await restoreLate(env, minute).catch((error: unknown) => {
+            writeLog({ kind: 'cron_failed', site: null, message: String(error) })
+          })
           await refresh(env.DB)
           for (const key of Array.from(sites.keys())) {
             const site = sites.get(key)
@@ -346,63 +356,57 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         if (isDeadLetters(batch.queue)) throw error
         writeLog({ kind: 'cron_failed', site: null, message: String(error) })
       })
-      const behind = async (key: string) => {
+      const forced = new Set<string>()
+      const read: Standing = async (key) => {
         const site = sites.get(key)
-        const held = () => heldVersion(siteDb(env, key), key)
-        if (site !== undefined) return (await held()) > (definitionVersionOf(site) ?? 0)
-        const listed = await listedSite(env.DB, key)
-        return listed !== null && (listed.served === 1 || (await held()) > listed.version)
+        if (site === undefined) return (await listedSite(env.DB, key)) === null ? null : 'wait'
+        const held = await heldVersion(siteDb(env, key), key)
+        return held > (definitionVersionOf(site) ?? 0) || sites.get(key) !== site
+          ? 'wait'
+          : deliveryDeps(env, site)
       }
-      const isLate = async (key: string) => {
-        if (sites.has(key) && !(await behind(key))) return false
-        await refresh(env.DB, { force: true })
-        return behind(key)
-      }
-      const late = new Set<string>()
-      for (const key of new Set(
-        batch.messages.flatMap(({ body }) => (isEventMessage(body) ? [body.site] : [])),
-      )) {
-        const waits = await isLate(key).catch((error: unknown) => {
+      const standing: Standing = async (key) => {
+        try {
+          const found = await read(key)
+          if (found !== 'wait' || forced.has(key)) return found
+          forced.add(key)
+          await refresh(env.DB, { force: true })
+          return await read(key)
+        } catch (error) {
           writeLog({ kind: 'events_deferred', site: key, message: String(error) })
-          return true
-        })
-        if (waits) late.add(key)
-      }
-      const depsOf = (key: string) => {
-        const site = sites.get(key)
-        return site === undefined ? undefined : deliveryDeps(env, site)
-      }
-      const waits = ({ body }: { readonly body: unknown }) =>
-        isEventMessage(body) && late.has(body.site)
-      const ready = batch.messages.filter((message) => !waits(message))
-      if (!isDeadLetters(batch.queue)) {
-        await sendLater(env.EVENTS, batch.messages.filter(waits))
-        await consumeEvents(ready, depsOf, (event, error) => {
-          writeLog({ kind: 'event_failed', ...event, message: String(error) })
-        })
-        return
-      }
-      for (const message of batch.messages.filter(waits)) message.retry()
-      await abandonEvents(ready, depsOf, async (site, event) => {
-        const requestId = `queue_${crypto.randomUUID()}`
-        writeLog({ kind: 'event_abandoned', requestId, site: site.key, event })
-        if (site.agents.length > 0) {
-          await failAgentRuns(connect(siteDb(env, site.key)), clock, site.key, event)
+          return 'wait'
         }
-        await createAuditLog({
-          db: env.DB,
-          actor: systemActor(null),
-          requestId,
-          address: null,
-          master: env.HOLLWARE_SECRET,
-          now: () => clock.now(),
-          log: writeLog,
-        }).write(site, {
-          action: 'event.abandon',
-          outcome: 'failed',
-          target: { type: 'event', id: event },
-        })
-      })
+      }
+      const dead = isDeadLetters(batch.queue)
+      const later = await consumeEvents(
+        batch.messages,
+        standing,
+        (event, error) => {
+          writeLog({ kind: 'event_failed', ...event, message: String(error) })
+        },
+        async (site, event) => {
+          const requestId = `queue_${crypto.randomUUID()}`
+          writeLog({ kind: 'event_abandoned', requestId, site: site.key, event })
+          if (site.agents.length > 0) {
+            await failAgentRuns(connect(siteDb(env, site.key)), clock, site.key, event)
+          }
+          await createAuditLog({
+            db: env.DB,
+            actor: systemActor(null),
+            requestId,
+            address: null,
+            master: env.HOLLWARE_SECRET,
+            now: () => clock.now(),
+            log: writeLog,
+          }).write(site, {
+            action: 'event.abandon',
+            outcome: 'failed',
+            target: { type: 'event', id: event },
+          })
+        },
+        dead,
+      )
+      await sendLater(env.EVENTS, later, dead)
     },
   }
 }

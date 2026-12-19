@@ -109,7 +109,7 @@ export async function seedSite(d1: D1Database, site: string): Promise<SeededSite
           `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document,
             comark_version, pipeline_version, word_count, verdict, actor_kind, actor_user_id,
             actor_token_id, translation_group, created_at, updated_at)
-            VALUES (?1, ?2, ?3, ?4, '{}', '{"nodes":[],"frontmatter":{},"meta":{}}', 'seed', 'seed',
+            VALUES (?1, ?2, ?3, ?4, '{"tags":["cms"]}', '{"nodes":[],"frontmatter":{},"meta":{}}', 'seed', 'seed',
               0, ?5, 'token', ?6, ?7, ?9, ?8, ?8)`,
         )
         .bind(

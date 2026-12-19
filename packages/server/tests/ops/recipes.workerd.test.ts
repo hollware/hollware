@@ -954,6 +954,53 @@ describe('a recipe another ChangeSet put live first', () => {
   })
 })
 
+describe('a stale recipe that a person of the admin writes', () => {
+  it('answers conflict at the revision of the ChangeSet, and records it over the live one with the proposal', async () => {
+    const w = await world()
+    const first = await w.opened()
+    await w.landing(first)
+    await w.live(first)
+    const mine = await w.opened()
+    const theirs = await w.opened()
+    await w.landing(mine, 1, [{ depth: 0, kind: 'slot', bind: { body: true } }])
+    await w.landing(theirs, 1, [{ depth: 0, kind: 'spacer', props: { size: 'xl' } }])
+    await w.live(theirs)
+    const nodes: RecipeNodes = [{ depth: 0, kind: 'spacer', props: { size: 'sm' } }]
+    const person = (input: z.input<OperationByName<'set_recipe'>['input']>) =>
+      crossed('set_recipe', input, w.context(w.person))
+    const recipe = { changeset: mine, name: 'landing', label: { en: 'Landing' }, nodes }
+
+    const held = await w.call('get_recipe', { name: 'landing', changeset: mine })
+
+    const refused = await person({ ...recipe, revision: 2 })
+    const id = held.recipe?.nodes[0]?.id
+    const same = await person({
+      ...recipe,
+      revision: 2,
+      nodes: [{ depth: 0, kind: 'slot', bind: { body: true }, id }],
+    })
+    const deleted = await crossed(
+      'delete_recipe',
+      { changeset: mine, name: 'landing', revision: 2 },
+      w.context(w.person),
+    )
+    const missing = await crossed(
+      'delete_recipe',
+      { changeset: mine, name: 'hero', revision: 1 },
+      w.context(w.person),
+    )
+    const reconciled = await person({ ...recipe, revision: 3, proposal: 2 })
+
+    expect([refused, same, deleted, missing, reconciled].map(({ outcome }) => outcome)).toEqual([
+      'conflict',
+      'conflict',
+      'conflict',
+      'not_found',
+      'recorded',
+    ])
+  })
+})
+
 describe('a recipe or layout written again at the revision that is live', () => {
   it('takes what is live as its base, the same value as live included, so the ChangeSet is no more stale', async () => {
     const w = await world()

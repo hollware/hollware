@@ -6,7 +6,7 @@ import { useQuery } from '@pinia/colada'
 import { useClipboard } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import StructureDialogs from '../../components/StructureDialogs.vue'
-import { ApiError } from '../../lib/api.ts'
+import { describe } from '../../lib/api.ts'
 import { formatDateTime, useMessages } from '../../i18n/index.ts'
 import {
   AGENT_EVENTS,
@@ -70,10 +70,6 @@ const edition = section<AgentForm | null>({
   values: () => form.value,
 })
 const removal = whole()
-
-function describe(error: unknown): string {
-  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-}
 
 const failure = computed(() => {
   const error = membersQuery.error.value ?? deliveriesQuery.error.value

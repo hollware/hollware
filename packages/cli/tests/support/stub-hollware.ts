@@ -48,6 +48,7 @@ export interface StubViolation {
   path: string
   message: string
   fix: string
+  code?: string
 }
 
 export interface StubFile {

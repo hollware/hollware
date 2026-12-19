@@ -33,7 +33,7 @@ function boundOf(site: ResolvedSite): Bound {
   )
 }
 
-function readable(collection: ResolvedCollection): boolean {
+export function readable(collection: ResolvedCollection): boolean {
   const edition = collection.edition
   return edition === null || (edition.state === 'ready' && edition.visibility !== 'private')
 }

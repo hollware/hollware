@@ -138,7 +138,16 @@ async function groupTaken(
     ({ entry }) =>
       entry.locale === locale && entry.id !== entryId && changing?.has(entry.id) !== true,
   )
-  return rival === undefined ? null : uniqueTranslationViolation(rival.entry.id, field)
+  return rival === undefined ? null : publicationTaken(rival.entry.id, field)
+}
+
+function publicationTaken(holder: string, field: string): Violation {
+  return {
+    ...uniqueTranslationViolation(holder, field),
+    message: `Another entry of this collection and locale, ${holder}, holds this translation group, so this entry cannot be published in it.`,
+    fix: `Publish it once ${holder} leaves the group, in one publication with it if need be, or give ${JSON.stringify(field)} another value: a translation group publishes one entry per locale.`,
+    code: 'unique-translation.publication',
+  }
 }
 
 export async function judge(

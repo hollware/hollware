@@ -4,7 +4,7 @@ import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
 import { computed, ref } from 'vue'
 import StructureDialogs from '../../components/StructureDialogs.vue'
-import { ApiError } from '../../lib/api.ts'
+import { describe } from '../../lib/api.ts'
 import { formatDateTime, useMessages } from '../../i18n/index.ts'
 import { sitePreset, type Preset } from '@hollware/core'
 import { AUDIT_RETENTION_MAX_DAYS, AUDIT_RETENTION_MIN_DAYS } from '@hollware/core'
@@ -114,10 +114,6 @@ async function saveActivity() {
 }
 
 const validKey = computed(() => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(newKey.value))
-
-function describe(error: unknown): string {
-  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-}
 
 async function createSite() {
   busy.value = true

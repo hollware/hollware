@@ -25,6 +25,18 @@ export type CandidateView = { readonly changeset: string } | { readonly entry: s
  */
 export type View = 'head' | 'published' | CandidateView
 
+interface Staging {
+  readonly changeset?: string | undefined
+  readonly entry?: string | undefined
+}
+
+type ReferenceField = readonly [
+  collection: string,
+  field: unknown,
+  target: string | null,
+  locale: unknown,
+]
+
 /** What a client declares of the run an operation is part of: each `null` when it says nothing. */
 export interface RunDeclaration {
   readonly run: string | null
@@ -1059,6 +1071,8 @@ export interface RecordedDefinitionChange extends DefinitionChange {
   readonly expected: number
   /** Whether a change that went stale takes `base` again, reconciled over the live value. */
   readonly reconciled?: boolean
+  /** Recorded only while the live value at its path is at the revision of this base. */
+  readonly live?: string | undefined
 }
 
 export interface DefinitionWrite {
@@ -1462,15 +1476,35 @@ export interface ContentStore {
     ids: readonly string[],
     view: View,
   ): Promise<readonly EntrySummaryView[]>
-  /** The published entries whose published Markdown holds any of these texts, with that Markdown. */
+  /** The redirects to these entries: the collection, locale and slug each leaves. */
+  redirectsTo(
+    site: string,
+    ids: readonly string[],
+  ): Promise<
+    readonly {
+      readonly collection: string
+      readonly locale: string
+      readonly fromSlug: string
+      readonly entryId: string
+    }[]
+  >
+  /** The published entries of these collections after the id `after`, by id, whose published Markdown holds any of these texts, with that Markdown. */
   referrers(
     site: string,
-    needles: readonly string[],
-  ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
-  /** The published entries of these collections after the id `after`, by id, with their published Markdown. */
-  publishedIn(
-    site: string,
     collections: readonly string[],
+    needles: readonly string[],
+    after: string,
+    limit: number,
+  ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
+  /**
+   * The published entries after the id `after`, by id, with their published Markdown, whose
+   * published frontmatter names in a field given for their collection one of the keys,
+   * `target/locale/slug`, the locale the field's or else the entry's.
+   */
+  referencingIn(
+    site: string,
+    fields: readonly ReferenceField[],
+    keys: readonly string[],
     after: string,
     limit: number,
   ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
@@ -1532,18 +1566,26 @@ export interface ContentStore {
   linkedPages(site: string, query: LinkedPagesQuery): Promise<readonly LinkedPage[]>
   /** The entries closest to one by meaning, closest first; `[]` when it has no vectors. */
   relatedOf(site: string, entryId: string): Promise<readonly RelatedEntry[]>
-  /** The entries of a translation group, one per locale, in the given view. */
+  /**
+   * The entries of a translation group, one per locale, in the given view; in `head`, with what
+   * waits for its time once the ChangeSet named is live.
+   */
   listTranslations(
     site: string,
     collection: string,
     translationGroup: string,
     view: View,
+    within?: Staging,
   ): Promise<readonly EntrySummaryView[]>
-  /** The entries of a translation group that go live at their time, as they will be then. */
+  /**
+   * The entries of a translation group that go live at their time, as they will be then: with a
+   * ChangeSet, once it is live, which takes its entries out of their scheduled groups.
+   */
   waitingTranslations(
     site: string,
     collection: string,
     translationGroup: string,
+    within?: Staging,
   ): Promise<readonly EntrySummaryView[]>
   /**
    * The entry that holds a translation group in a locale once the ChangeSet is live, or now

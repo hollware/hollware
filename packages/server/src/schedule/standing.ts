@@ -1,7 +1,7 @@
 import type { Scope } from '@hollware/core'
 import { effectiveScopes, ROLE_SCOPES, ROLES } from '../auth/roles.ts'
 import { hasExpired, parseTokenScopes } from '../auth/token.ts'
-import { openSince } from '../oauth/grants.ts'
+import { openSince, siteOf } from '../oauth/grants.ts'
 import type { Actor } from '../ports.ts'
 
 export async function scopesNow(
@@ -45,9 +45,9 @@ async function grantScopes(
 ): Promise<Scope[]> {
   const prefix = `grant:${userId}:`
   const scopes = new Set<string>()
-  let cursor: string | undefined
+  let cursor: string | null = null
   do {
-    const page = await kv.list({ prefix, ...(cursor === undefined ? {} : { cursor }) })
+    const page: KVNamespaceListResult<unknown> = await kv.list({ prefix, cursor })
     for (const key of page.keys) {
       if (key.name.slice(prefix.length).includes(':')) continue
       const grant = await kv.get<{ clientId?: unknown; scope?: unknown; metadata?: unknown }>(
@@ -55,16 +55,13 @@ async function grantScopes(
         'json',
       )
       if (grant === null || grant.clientId !== clientId) continue
-      const metadata = grant.metadata
-      const grantSite =
-        typeof metadata === 'object' && metadata !== null ? Reflect.get(metadata, 'site') : null
-      if (grantSite !== site || !openSince(metadata, since)) continue
+      if (siteOf(grant.metadata) !== site || !openSince(grant.metadata, since)) continue
       if (Array.isArray(grant.scope)) {
         for (const scope of grant.scope) if (typeof scope === 'string') scopes.add(scope)
       }
     }
-    cursor = page.list_complete ? undefined : page.cursor
-  } while (cursor !== undefined)
+    cursor = page.list_complete ? null : page.cursor
+  } while (cursor !== null)
   return parseTokenScopes(JSON.stringify([...scopes]))
 }
 

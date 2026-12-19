@@ -884,7 +884,17 @@ describe('the one page a group publishes in a locale', () => {
       'blocked',
       ['unique-translation'],
     ])
-    expect(errorsOf(checked.verdict)).toEqual(['unique-translation'])
+    expect(checked.verdict?.errors).toStrictEqual([
+      {
+        contract: 'unique-translation',
+        severity: 'error',
+        path: '/frontmatter/group',
+        message: `Another entry of this collection and locale, ${entry.id}, holds this translation group, so this entry cannot be published in it.`,
+        fix: `Publish it once ${entry.id} leaves the group, in one publication with it if need be, or give "group" another value: a translation group publishes one entry per locale.`,
+        code: 'unique-translation.publication',
+        params: { holder: entry.id, field: 'group' },
+      },
+    ])
     expect(together.outcome).toBe('published')
   })
 

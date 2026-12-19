@@ -7,67 +7,42 @@ import {
   type SiteMenuItem,
   type StoredMenu,
 } from '@hollware/core'
-import type { ChangesetDefinition, HeldDefinition, View } from '../ports.ts'
-import { requireOpen } from './changeset-open.ts'
+import type { ChangesetDefinition, View } from '../ports.ts'
 import { familyHas, resolveMenu } from './menu-read.ts'
-import { applied, isStale, nextRevision, pendingAt, recordPending, valueAt } from './promotion.ts'
+import { applied, nextRevision, valueAt } from './promotion.ts'
+import {
+  conflict,
+  definitionOf,
+  heldAt,
+  heldValue,
+  issuesOf,
+  record,
+  revisionsAt,
+} from './recipes.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 type Problem = { path: string; message: string; fix: string }
 
-function definitionOf(held: ChangesetDefinition): unknown {
-  return held.definition === null ? null : JSON.parse(held.definition)
+function menuOf(value: unknown): StoredMenu | null {
+  return (value ?? null) === null ? null : storedMenu.parse(value)
 }
 
-function menuOf(text: string | null): StoredMenu | null {
-  return text === null ? null : storedMenu.parse(JSON.parse(text))
-}
-
-async function heldMenu(context: OperationContext, changeset: string, name: string) {
-  await requireOpen(context, changeset)
-  const held = await context.store.changesetDefinition(context.site.key, changeset)
-  const pending = pendingAt(held, ['menus', name])
-  const live = menuOf(valueAt(definitionOf(held), ['menus', name]))
-  const menu = pending === undefined ? live : menuOf(pending.value)
-  const stale = pending !== undefined && isStale(held, pending)
-  return { held, menu, revision: menu?.revision ?? 0, live, stale }
-}
-
-function reconciles(
-  held: { readonly live: StoredMenu | null; readonly stale: boolean; readonly revision: number },
-  { revision, proposal }: { readonly revision: number; readonly proposal?: number | undefined },
-): boolean {
-  return held.stale && (held.live?.revision ?? 0) === revision && proposal === held.revision
-}
-
-function refuses(
-  held: { readonly revision: number },
-  { revision, proposal }: { readonly revision: number; readonly proposal?: number | undefined },
-  reconciled: boolean,
-): boolean {
-  return (
-    (revision !== held.revision && !reconciled) ||
-    (proposal !== undefined && proposal !== held.revision)
-  )
-}
-
-function conflict(currentRevision: number) {
-  return { outcome: 'conflict' as const, currentRevision }
-}
-
-async function record(
+async function heldMenu(
   context: OperationContext,
-  changeset: string,
-  held: HeldDefinition,
-  name: string,
-  value: unknown,
-  reconciled: boolean,
+  input: { changeset: string; name: string; revision: number; proposal?: number | undefined },
 ) {
-  const changes = [{ path: ['menus', name], value: value === null ? null : canonicalJson(value) }]
-  if ((await recordPending(context, changeset, held, changes, reconciled)) === 'recorded') {
-    return null
+  const held = await heldAt(context, input.changeset)
+  return {
+    held,
+    ...revisionsAt(
+      context,
+      held,
+      ['menus', input.name],
+      storedMenu,
+      input.revision,
+      input.proposal,
+    ),
   }
-  return conflict((await heldMenu(context, changeset, name)).revision)
 }
 
 function localeProblems(site: ResolvedSite, at: string, label: Readonly<Record<string, string>>) {
@@ -106,11 +81,8 @@ function boundsProblems(held: ChangesetDefinition, name: string, value: unknown,
 
 export const setMenu: OperationHandler<'set_menu'> = async (input, context) => {
   const site = context.site
-  const current = await heldMenu(context, input.changeset, input.name)
-  const { held, revision } = current
-  const reconciled = reconciles(current, input)
-  if (refuses(current, input, reconciled)) return conflict(revision)
-  const menu = reconciled ? current.live : current.menu
+  const { held, value: menu, revision, reconciled, refused } = await heldMenu(context, input)
+  if (refused) return conflict(revision)
   const at = `sites.${site.key}.menus.${input.name}`
   const ids = new Set(menu?.items.map((item) => item.id))
   const linked = input.items.flatMap((item) =>
@@ -168,11 +140,7 @@ export const setMenu: OperationHandler<'set_menu'> = async (input, context) => {
   if (!parsed.success) {
     return {
       outcome: 'invalid',
-      problems: parsed.error.issues.map((issue) => ({
-        path: `${at}${issue.path.map((part) => (typeof part === 'number' ? `[${part}]` : `.${String(part)}`)).join('')}`,
-        message: issue.message,
-        fix: 'Change it as the message says, then set the menu again.',
-      })),
+      problems: issuesOf(at, parsed.error.issues),
     }
   }
   const value = parsed.data
@@ -186,7 +154,7 @@ export const setMenu: OperationHandler<'set_menu'> = async (input, context) => {
     return { outcome: 'unchanged', revision }
   }
   return (
-    (await record(context, input.changeset, held, input.name, value, reconciled)) ?? {
+    (await record(context, input.changeset, held, ['menus', input.name], value, reconciled)) ?? {
       outcome: 'recorded',
       revision: value.revision,
     }
@@ -194,13 +162,11 @@ export const setMenu: OperationHandler<'set_menu'> = async (input, context) => {
 }
 
 export const deleteMenu: OperationHandler<'delete_menu'> = async (input, context) => {
-  const found = await heldMenu(context, input.changeset, input.name)
-  const { held, menu, revision } = found
-  const reconciled = reconciles(found, input)
+  const { held, value: menu, revision, reconciled, refused } = await heldMenu(context, input)
   if (menu === null && !reconciled) return { outcome: 'not_found' }
-  if (refuses(found, input, reconciled)) return conflict(revision)
+  if (refused) return conflict(revision)
   return (
-    (await record(context, input.changeset, held, input.name, null, reconciled)) ?? {
+    (await record(context, input.changeset, held, ['menus', input.name], null, reconciled)) ?? {
       outcome: 'recorded',
     }
   )
@@ -249,13 +215,11 @@ function flat(items: readonly SiteMenuItem[], depth = 0): FlatItem[] {
 }
 
 async function candidateMenu(context: OperationContext, name: string, changeset?: string) {
-  if (changeset === undefined) {
-    const raw = context.site.menus[name]
-    return raw === undefined ? null : storedMenu.parse(raw)
-  }
-  await requireOpen(context, changeset)
-  const held = await context.store.changesetDefinition(context.site.key, changeset)
-  return menuOf(valueAt(applied(definitionOf(held), held.changes), ['menus', name]))
+  return menuOf(
+    changeset === undefined
+      ? context.site.menus[name]
+      : heldValue(await heldAt(context, changeset), ['menus', name]),
+  )
 }
 
 export const getMenu: OperationHandler<'get_menu'> = async (input, context) => {

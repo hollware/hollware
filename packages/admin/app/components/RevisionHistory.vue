@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQuery } from '@pinia/colada'
 import { computed, ref, watch } from 'vue'
 import { DiffView } from './lazy.ts'
 import PortChange from './PortChange.vue'
-import { ApiError, type Output } from '../lib/api.ts'
+import { describe, type Output } from '../lib/api.ts'
 import { formatDateTime, formatNumber, useMessages } from '../i18n/index.ts'
 import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
@@ -94,8 +94,7 @@ async function restore() {
         toast.add({ title: m.value.history.notRestored, color: 'error' })
     }
   } catch (error) {
-    const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-    toast.add({ title: m.value.history.notRestored, description, color: 'error' })
+    toast.add({ title: m.value.history.notRestored, description: describe(error), color: 'error' })
   } finally {
     busy.value = false
   }

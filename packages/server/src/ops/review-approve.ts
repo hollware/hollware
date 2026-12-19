@@ -113,6 +113,7 @@ async function approveItems(
           : {
               entry: {
                 ...main.summary,
+                translationGroup: main.published,
                 status: 'published' as const,
                 version: main.write.expectedVersion + 1,
                 hasUnpublishedChanges: false,

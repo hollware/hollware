@@ -314,9 +314,14 @@ export function createGateway(options: GatewayOptions): Gateway {
     if (await closedGrant(c.env.OAUTH_KV, refresh, since)) return closedAnswer()
     const now = Math.floor(clock.now().getTime() / 1000)
     const reused = await spentRefresh(c.env.OAUTH_KV, refresh, now)
-    const record = () => recordRotation(c.env.OAUTH_KV, refresh, now).catch(() => undefined)
-    if (reused === 'current') await record()
-    else if (reused !== null && reused !== 'retried') {
+    const record = () =>
+      recordRotation(c.env.OAUTH_KV, refresh, now).then(
+        () => true,
+        () => false,
+      )
+    const recorded =
+      reused === 'current' ? (await record()) || (await record()) : reused === 'retried'
+    if (reused !== null && reused !== 'current' && reused !== 'retried') {
       await oauth(c.env.HOLLWARE_PUBLIC_URL)
         .authorizationServer.getOAuthApi(c.env)
         .revokeGrant(reused.grantId, reused.userId)
@@ -333,7 +338,9 @@ export function createGateway(options: GatewayOptions): Gateway {
       return reusedAnswer()
     }
     const response = await authorizationServer(c)
-    if (reused === null && response.ok) await record()
+    if (response.ok && !recorded && !(await record())) {
+      log({ kind: 'rotation_unrecorded', requestId: c.get('requestId'), grantId: refresh.grantId })
+    }
     return response
   })
 

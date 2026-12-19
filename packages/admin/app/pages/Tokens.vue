@@ -8,7 +8,7 @@ import { useQuery } from '@pinia/colada'
 import { useClipboard } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ApiError } from '../lib/api.ts'
+import { describe } from '../lib/api.ts'
 import { formatDate, useMessages } from '../i18n/index.ts'
 import { runAll, countOutcomes } from '../lib/bulk.ts'
 import { useBulkReport } from '../lib/bulk-report.ts'
@@ -71,10 +71,6 @@ watch(member, (chosenMember) => {
   if (chosenMember !== '') read.value = false
   chosen.value = chosen.value.filter((scope) => scopesFor(chosenMember).includes(scope))
 })
-
-function describe(error: unknown): string {
-  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-}
 
 function toggle(scope: string, on: boolean) {
   chosen.value = chooseScope(chosen.value, scope, on)

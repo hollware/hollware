@@ -5,7 +5,7 @@ import { computed, ref, watch } from 'vue'
 import ChangesetDefinition from './ChangesetDefinition.vue'
 import ChangesetEvidence from './ChangesetEvidence.vue'
 import ChangesetItem from './ChangesetItem.vue'
-import { ApiError } from '../lib/api.ts'
+import { describe } from '../lib/api.ts'
 import {
   actionsOf,
   definitionChangeText,
@@ -85,8 +85,7 @@ const ICON: Record<ChangesetAction, string> = {
 }
 
 function report(error: unknown, heading: string) {
-  const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-  toast.add({ title: heading, description, color: 'error' })
+  toast.add({ title: heading, description: describe(error), color: 'error' })
 }
 
 async function run(heading: string, work: () => Promise<void>) {

@@ -11,6 +11,13 @@ const content = contentDb()
 
 const NOW = '2026-10-12T10:00:00.000Z'
 
+const named = (collection: string, field = 'tags', locale?: string) =>
+  [collection, field, 'topics', locale] as const
+
+const BLOG_TAGS = [named('blog')]
+
+const CMS = ['topics/en/cms', 'topics/es/cms']
+
 interface Entries {
   readonly english: SeededEntry
   readonly spanish: SeededEntry
@@ -124,7 +131,7 @@ describe.each(['home', 'stranger'] as const)(
       expect(page.entries.map((view) => view.entry.id).toSorted()).toEqual(
         [mine.spanish.id, mine.draft.id].toSorted(),
       )
-      const published = await store.publishedIn(caller.site, ['blog'], '', 20)
+      const published = await store.referencingIn(caller.site, BLOG_TAGS, CMS, '', 20)
       expect(published.map(({ id }) => id)).toEqual([mine.spanish.id])
     })
 
@@ -345,7 +352,7 @@ describe.each(['home', 'stranger'] as const)(
       expect(group.map((entry) => entry.id)).toEqual([mine.english.id, mine.spanish.id])
     })
 
-    it('pages the published Markdown of its own collections only', async () => {
+    it('pages the published Markdown of its own entries only that name a slug in a field given', async () => {
       const { caller, mine, store } = await seedPair(callerIs)
       const own = [mine.english.id, mine.spanish.id].sort()
       const edited = await store.appendRevision(caller.site, {
@@ -355,9 +362,15 @@ describe.each(['home', 'stranger'] as const)(
         revision: newRevision(actorOf(caller)),
       })
 
-      const all = await store.publishedIn(caller.site, ['docs', 'blog'], '', 20)
-      const first = await store.publishedIn(caller.site, ['blog'], '', 1)
-      const next = await store.publishedIn(caller.site, ['blog'], own[0] ?? '', 20)
+      const all = await store.referencingIn(
+        caller.site,
+        [named('docs'), ...BLOG_TAGS],
+        ['topics/en/other', ...CMS],
+        '',
+        20,
+      )
+      const first = await store.referencingIn(caller.site, BLOG_TAGS, CMS, '', 1)
+      const next = await store.referencingIn(caller.site, BLOG_TAGS, CMS, own[0] ?? '', 20)
 
       expect(edited.outcome).toBe('saved')
       expect(all.map(({ id, markdown }) => [id, markdown])).toEqual(
@@ -366,13 +379,62 @@ describe.each(['home', 'stranger'] as const)(
           [mine.spanish.id, contentFixture('blog/es/cache-en-el-borde.md')],
         ].toSorted(([a = ''], [b = '']) => (a < b ? -1 : 1)),
       )
-      const last = await store.publishedIn(caller.site, ['blog'], own[1] ?? '', 20)
+      const last = await store.referencingIn(caller.site, BLOG_TAGS, CMS, own[1] ?? '', 20)
       expect([first.map(({ id }) => id), next.map(({ id }) => id), last]).toEqual([
         own.slice(0, 1),
         own.slice(1),
         [],
       ])
-      expect(await store.publishedIn(caller.site, ['docs'], '', 20)).toEqual([])
+      expect([
+        await store.referencingIn(caller.site, [named('docs')], CMS, '', 20),
+        await store.referencingIn(caller.site, [named('blog', 'title')], CMS, '', 20),
+        await store.referencingIn(caller.site, BLOG_TAGS, ['topics/en/cloudflare'], '', 20),
+        await store.referencingIn(
+          caller.site,
+          [named('docs'), named('blog', 'title')],
+          CMS,
+          '',
+          20,
+        ),
+        await store.referencingIn(caller.site, BLOG_TAGS, ['other/en/cms', 'other/es/cms'], '', 20),
+      ]).toEqual([[], [], [], [], []])
+      const ids = async (fields: ReturnType<typeof named>[], keys: string[]) =>
+        (await store.referencingIn(caller.site, fields, keys, '', 20)).map(({ id }) => id)
+      expect([
+        await ids(BLOG_TAGS, ['topics/en/cms']),
+        await ids([named('blog', 'tags', 'es')], ['topics/es/cms']),
+      ]).toEqual([[mine.english.id], own])
+      const texts = async (collections: string[], needles: string[], after: string, limit = 20) =>
+        (await store.referrers(caller.site, collections, needles, after, limit)).map(({ id }) => id)
+      expect([
+        await texts(['blog'], ['caching', 'borde'], ''),
+        await texts(['blog'], ['caching', 'borde'], '', 1),
+        await texts(['blog'], ['caching', 'borde'], own[0] ?? ''),
+        await texts(['blog'], ['borde'], ''),
+        await texts(['docs'], ['caching', 'borde'], ''),
+      ]).toEqual([own, own.slice(0, 1), own.slice(1), [mine.spanish.id], []])
+    })
+
+    it('reads the redirects to its own entries only', async () => {
+      const { caller, other, mine, theirs, store } = await seedPair(callerIs)
+      for (const [site, entry, from] of [
+        [caller.site, mine.english.id, 'old-mine'],
+        [other.site, theirs.english.id, 'old-theirs'],
+      ]) {
+        await content
+          .prepare(
+            `INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id,
+              created_at, updated_at) VALUES (?1, ?2, 'blog', 'en', ?3, ?3, ?4, ?5, ?5)`,
+          )
+          .bind(`rdr_${crypto.randomUUID()}`, site, from, entry, NOW)
+          .run()
+      }
+
+      const found = await store.redirectsTo(caller.site, [mine.english.id, theirs.english.id])
+
+      expect(found).toEqual([
+        { collection: 'blog', locale: 'en', fromSlug: 'old-mine', entryId: mine.english.id },
+      ])
     })
 
     it('reads the last publication of its own entries only', async () => {

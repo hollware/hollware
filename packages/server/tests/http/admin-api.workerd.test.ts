@@ -420,7 +420,7 @@ describe("the admin's own routes", () => {
     ) =>
       routed(env.DB, site)
         .prepare(
-          'INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, abandoned_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?6, ?6)',
+          "INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, abandoned_at, state, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, iif(?7 IS NULL, 'delivered', 'abandoned'), ?6, ?6)",
         )
         .bind(id, site, kind, kind === 'site.changed' ? null : 'ent_1', payload, NOW, abandoned)
     const delivery = (id: string, site: string, deliveredAt: string | null) =>
@@ -477,7 +477,7 @@ describe("the admin's own routes", () => {
     ])
     expect(answers.map((answer) => answer.status)).toEqual([200, 404, 404])
     expect(await answers[0]?.json()).toEqual({ outcome: 'queued' })
-    expect(sent).toEqual([{ site: SITE_KEY, id: failed }])
+    expect(sent).toEqual([{ site: SITE_KEY, id: failed, generation: 1 }])
     expect(row).toEqual({ sent_at: NOW, abandoned_at: null })
     const audit = await env.DB.prepare(
       "SELECT target_id, outcome FROM audit_log WHERE action = 'event.retry' AND target_id IN (?1, ?2, ?3) ORDER BY rowid",

@@ -1247,6 +1247,8 @@ export const es: Messages = {
       'Este despliegue no tiene HOLLWARE_SECRET para guardar la clave sellada. hollware deploy crea uno.',
   },
   definition: {
+    stale:
+      'El sitio lo cambió después que este ChangeSet, y rebasar actualiza solo las entradas: un agente lo fija de nuevo sobre el vivo con proposal, o cámbialo en otro ChangeSet.',
     saved: 'Guardado en el ChangeSet. Sale en vivo con él.',
     deleted: 'Eliminado en el ChangeSet. Sale en vivo con él.',
     unchanged: 'El ChangeSet ya lo tiene así.',
@@ -1254,6 +1256,10 @@ export const es: Messages = {
     conflict: (revision: number) =>
       `Está en la revisión ${String(revision)} desde que lo leíste: cárgalo de nuevo y luego cámbialo.`,
     reload: 'Cargar de nuevo',
+    changeset: 'ChangeSet',
+    save: 'Guardar en el ChangeSet',
+    delete: 'Eliminar en el ChangeSet',
+    newChangeset: 'Un ChangeSet nuevo',
     openChangeset: 'Abrir el ChangeSet',
   },
   menus: {
@@ -1295,11 +1301,7 @@ export const es: Messages = {
     pathPlaceholder: '/about/',
     url: 'URL',
     urlPlaceholder: 'https://example.com',
-    changeset: 'ChangeSet',
-    newChangeset: 'Un ChangeSet nuevo',
     newTitle: (name: string) => `El menú ${name}`,
-    save: 'Guardar en el ChangeSet',
-    delete: 'Eliminar en el ChangeSet',
     invalid: 'El menú no se guardó. Cambia lo que dice cada línea:',
     notFound: 'El ChangeSet no tiene ese menú.',
   },
@@ -1315,12 +1317,8 @@ export const es: Messages = {
     nodesHelp:
       'Una lista JSON de nodos: cada uno tiene una profundidad, un tipo, sus tokens en props y lo que enlaza. Conserva el id de cada nodo.',
     notJson: 'Escribe una lista JSON de un nodo al menos.',
-    changeset: 'ChangeSet',
-    newChangeset: 'Un ChangeSet nuevo',
     newTitle: (name: string) => `La receta ${name}`,
     layoutTitle: (collection: string) => `El layout de ${collection}`,
-    save: 'Guardar en el ChangeSet',
-    delete: 'Borrar en el ChangeSet',
     invalid: 'No se guardó. Cambia lo que dice cada línea:',
     blocked: 'No se borró: estas colecciones y entradas la nombran.',
     notFound: 'El ChangeSet no tiene esa receta.',
@@ -1348,11 +1346,7 @@ export const es: Messages = {
     definitionHelp:
       'JSON con sus props como un JSON Schema de un objeto con additionalProperties false, sus slots y allowedIn: las colecciones y si va en el cuerpo mismo.',
     notJson: 'Escribe un objeto JSON.',
-    changeset: 'ChangeSet',
-    newChangeset: 'Un ChangeSet nuevo',
     newTitle: (name: string) => `El tipo de bloque ${name}`,
-    save: 'Guardar en el ChangeSet',
-    delete: 'Eliminar en el ChangeSet',
     invalid: 'No se guardó. Cambia lo que dice cada línea:',
     blocked: 'Hay entradas con sus bloques: mígralas primero, o cámbialo menos.',
     notFound: 'El ChangeSet no tiene ese tipo de bloque.',
@@ -2187,6 +2181,10 @@ export const es: Messages = {
       'unique-translation': (p) => ({
         message: `Otra entrada de esta colección e idioma, ${param(p, 'holder')}, ya pertenece a este grupo de traducción.`,
         fix: `Dale otro valor a ${q(param(p, 'field'))}: un grupo de traducción tiene una entrada por idioma.`,
+      }),
+      'unique-translation.publication': (p) => ({
+        message: `Otra entrada de esta colección e idioma, ${param(p, 'holder')}, ya se publica en este grupo de traducción.`,
+        fix: `Publica antes el cambio de grupo de ${param(p, 'holder')}, o las dos en una sola publicación, o dale otro valor a ${q(param(p, 'field'))}.`,
       }),
       'unique-slug.route': (p) => ({
         message: `Su ruta ${q(param(p, 'path'))} la contesta una ruta de ${q(param(p, 'collection'))}, así que nadie llegaría a esta entrada.`,

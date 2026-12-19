@@ -3,18 +3,16 @@ import LayoutPick from '../../components/LayoutPick.vue'
 import Page from '../../components/Page.vue'
 import { useQuery } from '@pinia/colada'
 import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../../i18n/index.ts'
 import type { Output } from '../../lib/api.ts'
-import { useDefinitionWrite } from '../../lib/definition-write.ts'
+import { useDefinitionPage } from '../../lib/definition-write.ts'
 import { arrived, useDraft, type Draft, type Held } from '../../lib/draft.ts'
-import { menuNames, NEW_CHANGESET } from '../../lib/menus.ts'
-import { operation } from '../../lib/queries.ts'
+import { NEW_CHANGESET } from '../../lib/menus.ts'
 import { useKept } from '../../lib/kept.ts'
-import { usePicked } from '../../lib/picked.ts'
 import {
   deleteRecipe,
   readLayouts,
+  readRecipe,
   recipeNodes,
   recipeSource,
   saveLayout,
@@ -29,43 +27,40 @@ import { api } from '../../lib/session.ts'
 type Answer = Output<'set_recipe'> | Output<'delete_recipe'> | Output<'set_layout'>
 
 const m = useMessages()
-const route = useRoute()
-const router = useRouter()
-const { busy, chosen, pick: pickChangeset, describe, write: saveDefinition } = useDefinitionWrite()
-
-const siteQuery = useQuery(operation('describe_site', {}))
-const site = computed(() => siteQuery.data.value?.site ?? null)
-
-const queried = (key: string) => {
-  const value = route.query[key]
-  return typeof value === 'string' && value !== '' ? value : null
-}
-const described = computed(() => site.value?.recipes ?? [])
-const name = usePicked(() => queried('recipe'), described)
-const names = computed(() => menuNames(described.value, name.value))
-
-const openQuery = useQuery(operation('list_changesets', { status: 'open', limit: 100 }))
-const changesets = computed(() => [
-  { label: m.value.recipes.newChangeset, value: NEW_CHANGESET },
-  ...(openQuery.data.value?.changesets ?? []).map((one) => ({ label: one.title, value: one.id })),
-])
-
-const recipeQuery = useQuery(() => ({
-  ...operation(
-    'get_recipe',
-    chosen.value === NEW_CHANGESET
-      ? { name: name.value ?? '' }
-      : { name: name.value ?? '', changeset: chosen.value },
-  ),
-  enabled: name.value !== null,
-}))
-const read = computed(() => recipeQuery.data.value ?? null)
+const {
+  busy,
+  chosen,
+  pick: pickChangeset,
+  describe,
+  write: saveDefinition,
+  siteQuery,
+  site,
+  name,
+  names,
+  changesets,
+  query: recipeQuery,
+  read,
+  locked,
+  alert,
+  siteAlert,
+  open: openRecipe,
+} = useDefinitionPage({
+  param: 'recipe',
+  kind: 'recipes',
+  read: (shown, changeset) => readRecipe(api, shown, changeset),
+})
 const recipe = computed(() => read.value?.recipe ?? null)
+const newName = ref('')
+
+function createRecipe() {
+  if (!validRecipeName(newName.value)) return
+  openRecipe(newName.value)
+  newName.value = ''
+}
 
 const source = ref('[]')
 const problems = ref<{ path: string; message: string; fix: string }[]>([])
 const usedBy = ref<string[]>([])
-const newName = ref('')
 
 const draft = useDraft({
   read: () => (read.value === null ? undefined : recipe.value),
@@ -97,16 +92,6 @@ function layoutOf(collection: string): CollectionLayout | null | undefined {
   if (chosen.value === NEW_CHANGESET) return live
   const held = layoutsQuery.error.value === null ? layoutsQuery.data.value : undefined
   return held === undefined ? undefined : Object.hasOwn(held, collection) ? held[collection] : live
-}
-
-function openRecipe(value: string) {
-  void router.replace({ query: { ...route.query, recipe: value } })
-}
-
-function createRecipe() {
-  if (!validRecipeName(newName.value)) return
-  openRecipe(newName.value)
-  newName.value = ''
 }
 
 function write<Read>(
@@ -190,7 +175,8 @@ function writeLayout(
 
 <template>
   <Page :title="m.settings.sections.recipes" :description="m.recipes.help" :frozen="busy">
-    <p v-if="site === null" class="text-muted">{{ m.common.loading }}</p>
+    <UAlert v-if="siteAlert" v-bind="siteAlert" variant="subtle" />
+    <p v-else-if="site === null" class="text-muted">{{ m.common.loading }}</p>
     <div v-else class="max-w-3xl space-y-6">
       <div class="flex flex-wrap items-end gap-3">
         <UFormField v-if="names.length > 0" :label="m.recipes.recipe">
@@ -217,7 +203,7 @@ function writeLayout(
             :disabled="!validRecipeName(newName)"
           />
         </form>
-        <UFormField :label="m.recipes.changeset">
+        <UFormField :label="m.definition.changeset">
           <USelect
             :model-value="chosen"
             :items="changesets"
@@ -230,7 +216,8 @@ function writeLayout(
       <p v-if="name === null" class="text-sm text-muted">{{ m.recipes.noRecipes }}</p>
       <section v-else class="space-y-4" :aria-label="m.recipes.editing(name)">
         <h2 class="font-mono text-lg font-semibold">{{ m.recipes.editing(name) }}</h2>
-        <p v-if="read === null" class="text-muted">{{ m.common.loading }}</p>
+        <UAlert v-if="alert" v-bind="alert" variant="subtle" />
+        <p v-if="read === null" v-show="!alert" class="text-muted">{{ m.common.loading }}</p>
         <template v-else>
           <UFormField
             :label="m.recipes.nodes"
@@ -263,20 +250,21 @@ function writeLayout(
           />
           <div class="flex flex-wrap gap-3">
             <UButton
-              :label="m.recipes.save"
+              :label="m.definition.save"
               icon="i-lucide-save"
               color="secondary"
               :loading="busy"
-              :disabled="parsed === null"
+              :disabled="locked || parsed === null"
               @click="save"
             />
             <UButton
               v-if="recipe !== null"
-              :label="m.recipes.delete"
+              :label="m.definition.delete"
               icon="i-lucide-trash-2"
               color="error"
               variant="soft"
               :loading="busy"
+              :disabled="locked"
               @click="remove"
             />
           </div>

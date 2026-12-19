@@ -82,7 +82,9 @@ export async function dueWork(
       .bind(site, input.indexed),
     db
       .prepare(
-        exists('SELECT 1 FROM outbox WHERE site_id = ?1 AND sent_at IS NULL AND created_at <= ?2'),
+        exists(
+          "SELECT 1 FROM outbox WHERE site_id = ?1 AND state = 'pending' AND created_at <= ?2",
+        ),
       )
       .bind(site, now),
     db

@@ -43,9 +43,11 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     redirectOf: (site, ref) => reads.redirectOf(database, site, ref),
     searchEntries: (site, query) => reads.searchEntries(database, site, query),
     findSummaries: (site, ids, view) => reads.findSummaries(database, site, ids, view),
-    referrers: (site, needles) => reads.referrers(database, site, needles),
-    publishedIn: (site, collections, after, limit) =>
-      reads.publishedIn(database, site, collections, after, limit),
+    redirectsTo: (site, ids) => reads.redirectsTo(database, site, ids),
+    referrers: (site, collections, needles, after, limit) =>
+      reads.referrers(database, site, collections, needles, after, limit),
+    referencingIn: (site, fields, slugs, after, limit) =>
+      reads.referencingIn(database, site, fields, slugs, after, limit),
     relatedOf: (site, entryId) => reads.relatedOf(database, site, entryId),
     alternatesOf: async (site, query) =>
       (await import('./alternates.ts')).alternatesOf(database, site, query),
@@ -61,10 +63,10 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await import('./asset-usages.ts')).assetUsages(database, site, query),
     linkedPages: async (site, query) =>
       (await import('./alternates.ts')).linkedPages(database, site, query),
-    listTranslations: (site, collection, translationGroup, view) =>
-      reads.listTranslations(database, site, collection, translationGroup, view),
-    waitingTranslations: (site, collection, translationGroup) =>
-      reads.waitingTranslations(database, site, collection, translationGroup),
+    listTranslations: (site, collection, translationGroup, view, within) =>
+      reads.listTranslations(database, site, collection, translationGroup, view, within),
+    waitingTranslations: (site, collection, translationGroup, within) =>
+      reads.waitingTranslations(database, site, collection, translationGroup, within),
     holderOfGroup: (site, changeset, place) =>
       reads.holderOfGroup(database, site, changeset, place),
     lookup: (site, changeset) => reads.lookup(database, site, changeset ?? null),

@@ -282,3 +282,42 @@ it('lets an entry of an archived version out of its schedule, and changes nothin
     site.exec("UPDATE entries SET collection = 'docs@2', slug = 'new' WHERE id = 'ent_3'"),
   ).toThrow('hollware: archived')
 })
+
+it('gives each event at version 43 the state of dispatch its columns told', () => {
+  const site = migratedSite(42)
+  site.exec('PRAGMA foreign_keys = OFF')
+  const at = '2026-12-19T00:00:00.000Z'
+  const event = (id: string, sent: string | null, abandoned: string | null) =>
+    site
+      .prepare(
+        `INSERT INTO outbox (id, site_id, kind, payload, sent_at, abandoned_at, created_at, updated_at)
+          VALUES (?1, 's', 'site.changed', '{}', ?2, ?3, ?4, ?4)`,
+      )
+      .run(id, sent, abandoned, at)
+  const delivery = (event: string, subscriber: string, delivered: string | null) =>
+    site
+      .prepare(
+        `INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, delivered_at, created_at, updated_at)
+          VALUES (?1, 's', ?2, ?3, 1, ?4, ?5, ?5)`,
+      )
+      .run(`dlv_${event}_${subscriber}`, event, subscriber, delivered, at)
+  event('evt_unsent', null, null)
+  event('evt_failing', at, null)
+  event('evt_done', at, null)
+  event('evt_silent', at, null)
+  event('evt_given_up', at, at)
+  delivery('evt_failing', 'a', at)
+  delivery('evt_failing', 'b', null)
+  delivery('evt_done', 'a', at)
+  delivery('evt_given_up', 'a', at)
+
+  for (const statement of SITE_MIGRATIONS[43 - 39] ?? []) site.exec(statement)
+
+  expect(site.prepare('SELECT id, state FROM outbox ORDER BY id').all()).toEqual([
+    { id: 'evt_done', state: 'queued' },
+    { id: 'evt_failing', state: 'queued' },
+    { id: 'evt_given_up', state: 'abandoned' },
+    { id: 'evt_silent', state: 'queued' },
+    { id: 'evt_unsent', state: 'pending' },
+  ])
+})

@@ -499,8 +499,7 @@ describe('the steps of the cron trigger', () => {
         if (name === 'prepare') {
           return (query: string) => {
             repaired ||= query.includes('site_changes')
-            if (repaired && query.startsWith('SELECT id, version, (definition'))
-              throw new Error('D1 is away')
+            if (repaired && query === 'SELECT id, version FROM sites') throw new Error('D1 is away')
             return db.prepare(query)
           }
         }
@@ -522,6 +521,50 @@ describe('the steps of the cron trigger', () => {
     expect(held).toEqual([0, false, 1])
     expect([sent.length > 1, await site.backedUp(), await old()]).toEqual([true, true, 0])
   })
+
+  it.each([
+    ['two runs of the same parity', '2026-12-15T05:02:00.000Z', '2026-12-15T05:04:00.000Z'],
+    ['two runs in a row', '2026-12-15T05:03:00.000Z', '2026-12-15T05:04:00.000Z'],
+  ])(
+    'take the disconnecting of apps a step further first on %s, with D1 failing after nine queries',
+    async (_, first, second) => {
+      const site = await siteWithTwoVersions()
+      const leaving = (at: number) => `usr_apps_${String(at)}_${site.key}`
+      const left = async (at: number) => {
+        await env.DB.prepare(
+          "INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at) VALUES (?1, ?2, ?3, 1, '2000-01-01T00:00:00.000Z', '2000-01-01T00:00:00.000Z')",
+        )
+          .bind(`anm_${String(at)}_${site.key}`, site.key, leaving(at))
+          .run()
+        await env.OAUTH_KV.put(`grant:${leaving(at)}:app`, '{}')
+      }
+      let queries = 0
+      const DB = new Proxy(env.DB, {
+        get: (db, name) => {
+          const value: unknown = Reflect.get(db, name)
+          if (typeof value !== 'function') return value
+          return (...args: unknown[]) => {
+            if (name === 'prepare' || name === 'batch') queries += 1
+            if (queries > 9) throw new Error('Too many API requests by single worker invocation')
+            return Reflect.apply(value, db, args)
+          }
+        },
+      })
+      const run = async (at: string) => {
+        queries = 0
+        await site.tick({ DB }, at).catch(() => undefined)
+        const { keys } = await env.OAUTH_KV.list({ prefix: `grant:usr_apps_` })
+        return keys.filter(({ name }) => name.endsWith(`_${site.key}:app`)).map(({ name }) => name)
+      }
+
+      await left(1)
+      const once = await run(first)
+      await left(2)
+      const twice = await run(second)
+
+      expect([once, twice]).toEqual([[`grant:${leaving(1)}:app`], [`grant:${leaving(2)}:app`]])
+    },
+  )
 
   it('leave for the next run an event that comes with a definition newer than the one they read', async () => {
     const site = await siteWithTwoVersions()

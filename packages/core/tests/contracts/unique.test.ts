@@ -74,6 +74,8 @@ describe('isRefusal', () => {
       isRefusal(parentViolation('missing', { parent: 'guides', maxDepth: 2 })),
       isRefusal(parentViolation('unpublished', { parent: 'guides', maxDepth: 2 })),
       isRefusal(childrenViolation(['intro'])),
-    ]).toEqual([true, false, false, true, false, false])
+      isRefusal(uniqueTranslationViolation('ent_1', 'group')),
+      isRefusal({ contract: 'unique-translation', code: 'unique-translation.publication' }),
+    ]).toEqual([true, false, false, true, false, false, true, false])
   })
 })

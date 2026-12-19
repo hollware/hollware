@@ -4,12 +4,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
 import { deliverEvent, INDEXNOW_ENDPOINT, type DeliveryDeps } from '../../src/events/deliver.ts'
-import {
-  abandonEvents,
-  consumeEvents,
-  sweepOutbox,
-  type EventMessage,
-} from '../../src/events/run.ts'
+import { consumeEvents, enqueue, sweepOutbox, type EventMessage } from '../../src/events/run.ts'
 import { agent, blogFrontmatter, warmUpComark } from './support.ts'
 import { newWorld, type World } from './world.ts'
 
@@ -206,11 +201,13 @@ describe('deliveries', () => {
     const first = await deliverEvent(deps(world, failing.fetch), event?.id ?? '')
     const second = await deliverEvent(deps(world, healthy.fetch), event?.id ?? '')
     const third = await deliverEvent(deps(world, healthy.fetch), event?.id ?? '')
+    const unknown = await deliverEvent(deps(world, healthy.fetch), 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW')
 
-    expect([first, second, third]).toEqual([
+    expect([first, second, third, unknown]).toEqual([
       { delivered: ['indexnow'], failed: ['webhook:hook'] },
       { delivered: ['webhook:hook'], failed: [] },
       { delivered: [], failed: [] },
+      null,
     ])
     expect(healthy.sent.map((sent) => sent.url)).toEqual(['https://hooks.example.com/in'])
   })
@@ -227,8 +224,8 @@ describe('deliveries', () => {
     })
     const id = event?.id ?? ''
 
-    const served = (fetch: DeliveryDeps['fetch']) => (site: string) =>
-      site === world.tenant.key ? deps(world, fetch) : undefined
+    const served = (fetch: DeliveryDeps['fetch']) => async (site: string) =>
+      site === world.tenant.key ? deps(world, fetch) : null
 
     const failures: string[] = []
     const failed = (_: EventMessage, error: unknown) => void failures.push(String(error))
@@ -237,8 +234,14 @@ describe('deliveries', () => {
       [message({ site: world.tenant.key, id })],
       served(network({ [INDEXNOW_ENDPOINT]: 500 }).fetch),
       failed,
+      async () => {},
     )
-    await consumeEvents([message({ site: world.tenant.key, id })], served(network().fetch), failed)
+    await consumeEvents(
+      [message({ site: world.tenant.key, id })],
+      served(network().fetch),
+      failed,
+      async () => {},
+    )
 
     expect(verdicts).toEqual([`retry ${id}`, `ack ${id}`])
     expect(failures).toEqual([])
@@ -270,8 +273,9 @@ describe('deliveries', () => {
 
     await consumeEvents(
       [message('broken'), message(world.tenant.key)],
-      (site) => sites[site],
+      async (site) => sites[site] ?? null,
       ({ site }, error) => void failures.push(`${site} ${String(error)}`),
+      async () => {},
     )
 
     expect(verdicts).toEqual(['retry broken', `ack ${world.tenant.key}`])
@@ -293,8 +297,8 @@ describe('the dead-letter queue of the events', () => {
       ack: () => verdicts.push('ack'),
       retry: () => verdicts.push('retry'),
     })
-    const served = (site: string) =>
-      site === world.tenant.key ? deps(world, network().fetch) : undefined
+    const served = async (site: string) =>
+      site === world.tenant.key ? deps(world, network().fetch) : null
     const abandonedAt = async () =>
       (
         await world.db
@@ -303,22 +307,32 @@ describe('the dead-letter queue of the events', () => {
           .first<{ abandoned_at: string | null }>()
       )?.abandoned_at
 
+    await world.db
+      .prepare(
+        "INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, last_error, created_at, updated_at) VALUES ('dlv_01JAB3XQ8ZK4M6N2P5R7S9T0VW', ?1, ?2, 'webhook:hook', 5, 'HTTP 503', ?3, ?3)",
+      )
+      .bind(world.tenant.key, id, '2026-10-28T07:00:00.000Z')
+      .run()
     world.time.set('2026-10-28T08:00:00.000Z')
-    await abandonEvents(
+    await consumeEvents(
       [
         message({ site: world.tenant.key, id }),
         message({ site: 'another-site', id }),
         message('not an event'),
       ],
       served,
+      () => {},
       async (site, event) => void gaveUp.push(`${site.key} ${event}`),
+      true,
     )
     const first = await abandonedAt()
     world.time.set('2026-10-28T09:00:00.000Z')
-    await abandonEvents(
+    await consumeEvents(
       [message({ site: world.tenant.key, id })],
       served,
+      () => {},
       async (site, event) => void gaveUp.push(`${site.key} ${event}`),
+      true,
     )
 
     expect(verdicts).toEqual(['ack', 'ack', 'ack', 'ack'])
@@ -330,6 +344,8 @@ describe('the dead-letter queue of the events', () => {
   })
 })
 
+const refs = (ids: readonly string[]) => ids.map((id) => ({ id, generation: 0 }))
+
 describe('the sweep of the cron trigger', () => {
   it('puts unsent events on the Queue, or delivers them without one, and marks them sent', async () => {
     const queued = await newWorld(env.DB, 'sweep-queue')
@@ -338,7 +354,8 @@ describe('the sweep of the cron trigger', () => {
     await sweepOutbox({
       queue: { sendBatch: async (messages) => void sentBatches.push([...messages]) },
       deps: deps(queued, network().fetch),
-      ids: (await outboxOf(queued)).map((row) => row.id),
+      events: refs((await outboxOf(queued)).map((row) => row.id)),
+      current: async () => true,
     })
 
     const direct = await newWorld(env.DB, 'sweep-direct')
@@ -347,16 +364,93 @@ describe('the sweep of the cron trigger', () => {
     await sweepOutbox({
       queue: undefined,
       deps: deps(direct, net.fetch),
-      ids: (await outboxOf(direct)).map((row) => row.id),
+      events: refs((await outboxOf(direct)).map((row) => row.id)),
+      current: async () => true,
     })
 
     const [queuedEvent] = await outboxOf(queued)
-    expect(sentBatches).toEqual([[{ body: { site: queued.tenant.key, id: queuedEvent?.id } }]])
+    expect(sentBatches).toEqual([
+      [{ body: { site: queued.tenant.key, id: queuedEvent?.id, generation: 0 } }],
+    ])
     expect(queuedEvent?.sent_at).not.toBe(null)
     expect(net.sent.map((sent) => sent.url)).toEqual([
       'https://hooks.example.com/in',
       INDEXNOW_ENDPOINT,
     ])
     expect((await outboxOf(direct))[0]?.sent_at).not.toBe(null)
+  })
+
+  it('counts as swept only the unsent events it put on the Queue, and marks none sent without one', async () => {
+    const world = await newWorld(env.DB, 'sweep-queued-count')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const queued: unknown[] = []
+    const sweep = (ids: string[]) =>
+      sweepOutbox({
+        queue: { sendBatch: async (messages) => void queued.push(...messages) },
+        deps: deps(world, network().fetch),
+        events: refs(ids),
+        current: async () => true,
+      })
+
+    await enqueue({
+      queue: undefined,
+      db: connect(world.db),
+      site: world.tenant.key,
+      events: refs([event?.id ?? '']),
+      clock: world.time.clock,
+    })
+    const swept = [
+      await sweep([event?.id ?? '', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW']),
+      await sweep([event?.id ?? '']),
+    ]
+
+    expect(swept).toEqual([{ swept: 1 }, { swept: 0 }])
+    expect(queued).toHaveLength(3)
+  })
+
+  it('counts as swept only the unsent events it delivered, before the site moved and to every subscriber', async () => {
+    const world = await newWorld(env.DB, 'sweep-moved')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const net = network()
+    const sweep = (answers: boolean[]) =>
+      sweepOutbox({
+        queue: undefined,
+        deps: deps(world, net.fetch),
+        events: refs([event?.id ?? '', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW']),
+        current: async () => answers.shift() ?? false,
+      })
+
+    const failing = network({ 'https://hooks.example.com/in': 503 })
+    const refused = await sweepOutbox({
+      queue: undefined,
+      deps: deps(world, failing.fetch),
+      events: refs([event?.id ?? '']),
+      current: async () => true,
+    })
+    const swept = [await sweep([]), await sweep([true])]
+    const again = (ids: string[]) =>
+      sweepOutbox({
+        queue: undefined,
+        deps: deps(world, net.fetch),
+        events: refs(ids),
+        current: async () => true,
+      })
+    const gone = await again(['evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW'])
+    const sent = await again([event?.id ?? ''])
+
+    expect([refused, ...swept, gone, sent]).toEqual([
+      { swept: 0 },
+      { swept: 0 },
+      { swept: 1 },
+      { swept: 0 },
+      { swept: 0 },
+    ])
+    expect([...failing.sent, ...net.sent].map((sent) => sent.url)).toEqual([
+      'https://hooks.example.com/in',
+      INDEXNOW_ENDPOINT,
+      'https://hooks.example.com/in',
+    ])
   })
 })

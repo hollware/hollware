@@ -39,7 +39,7 @@ function world(tokenAnswers: (Response | Error)[] = [], configs: Response[] = []
       navigate: (url) => void visited.push(url),
       storage: {
         getItem: (key) => storage.get(key) ?? null,
-        setItem: (key, value) => void storage.set(key, value),
+        setItem: (key, value) => void storage.set(key, `${value}`),
         removeItem: (key) => void storage.delete(key),
       },
       now: () => now,
@@ -127,6 +127,21 @@ describe('the sign-in of the admin', () => {
     expect(new URL(w.visited[0] ?? '', CONFIG.issuer).searchParams.has('site')).toBe(false)
     expect(switched.searchParams.get('site')).toBe('docs')
     expect(again.searchParams.get('site')).toBe('docs')
+  })
+
+  it('keeps no site from a sign-in started before the admin named one', async () => {
+    const w = world([tokens('access-1')])
+    w.storage.set(
+      'hollware:sign-in',
+      JSON.stringify({ verifier: 'verifier-1', state: 'state-1', returnTo: '/admin/reviews' }),
+    )
+
+    const back = await w.auth.complete(new URL(`${CONFIG.redirectUri}?code=code-1&state=state-1`))
+    await w.auth.signIn('/admin/')
+
+    expect(back).toBe('/admin/reviews')
+    expect(w.storage.has('hollware:site')).toBe(false)
+    expect(new URL(w.visited.at(-1) ?? '', CONFIG.issuer).searchParams.has('site')).toBe(false)
   })
 
   it('refuses a callback whose state is not the one it sent, and uses a sign-in once', async () => {

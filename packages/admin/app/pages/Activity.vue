@@ -15,7 +15,7 @@ import {
   type ActivityLine,
   type ActivityPage,
 } from '../lib/activity.ts'
-import { ApiError } from '../lib/api.ts'
+import { describe } from '../lib/api.ts'
 import { admin } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
 
@@ -97,10 +97,6 @@ const actorItems = computed(() => [
   { label: m.value.activity.anyPerson, value: ALL },
   ...people.value.map((person) => ({ label: person.name ?? person.id, value: person.id })),
 ])
-
-function describe(error: unknown): string {
-  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-}
 
 function clearFilters() {
   actor.value = ALL

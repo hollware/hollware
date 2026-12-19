@@ -1,5 +1,7 @@
 import { menuName } from '@hollware/core'
-import type { Api, Input, Output } from './api.ts'
+import { ApiError, describe, type Api, type Input, type Output } from './api.ts'
+import type { Ref } from 'vue'
+import type { Messages } from '../i18n/en.ts'
 import type { Held } from './draft.ts'
 
 export type StoredMenu = NonNullable<Output<'get_menu'>['menu']>
@@ -168,6 +170,68 @@ export function labelMissing(row: MenuRow, defaultLocale: string): boolean {
 }
 
 export const NEW_CHANGESET = 'new'
+
+export type DefinitionKind = 'menus' | 'recipes' | 'blocks'
+
+export async function withStale<Read>(
+  api: Api,
+  chosen: string,
+  kind: DefinitionKind,
+  name: string,
+  read: (name: string, changeset: string | null) => Promise<Read>,
+  text: Messages,
+  tries = 3,
+): Promise<{ read: Read; stale: boolean }> {
+  if (chosen === NEW_CHANGESET) return { read: await read(name, null), stale: false }
+  const ask = () => api.call('get_changeset', { id: chosen, limit: 1 })
+  const before = await ask()
+  const answer = await read(name, chosen)
+  const after = await ask()
+  if (after.changeset?.status !== 'open') {
+    throw new ApiError('not_open', text.changesets.notOpen, '')
+  }
+  if (
+    before.changeset?.generation === after.changeset.generation &&
+    before.base?.activationSeq === after.base?.activationSeq
+  ) {
+    return {
+      read: answer,
+      stale: after[kind]?.some((one) => one.name === name && one.stale) === true,
+    }
+  }
+  if (tries <= 1) throw new ApiError('conflict', text.changesets.rebase.conflict, '')
+  return withStale(api, chosen, kind, name, read, text, tries - 1)
+}
+
+interface Loaded {
+  readonly data: Ref<{ readonly stale: boolean } | undefined>
+  readonly error: Ref<unknown>
+  readonly asyncStatus: Ref<string>
+}
+
+export function writable(chosen: string, query: Loaded): boolean {
+  return (
+    query.data.value?.stale === false &&
+    query.error.value === null &&
+    (chosen === NEW_CHANGESET || query.asyncStatus.value === 'idle')
+  )
+}
+
+export function alertOf(
+  error: unknown,
+  stale: boolean | undefined,
+  text: Messages,
+  retry: () => void,
+) {
+  if (error !== null) {
+    return {
+      color: 'error' as const,
+      title: describe(error),
+      actions: [{ label: text.pane.tryAgain, onClick: retry }],
+    }
+  }
+  return stale ? { color: 'warning' as const, title: text.definition.stale } : null
+}
 
 export async function saveToChangeset<Answer>(
   api: Api,

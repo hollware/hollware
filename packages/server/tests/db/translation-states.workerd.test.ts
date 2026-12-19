@@ -1,8 +1,10 @@
+import { runInDurableObject } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
-import { listTranslations, waitingTranslations } from '../../src/db/reads.ts'
+import { listTranslations, waitingQuery, waitingTranslations } from '../../src/db/reads.ts'
 import { translationStates } from '../../src/db/translations.ts'
+import type { SiteStore } from '../../src/site/object.ts'
 import { env } from 'cloudflare:workers'
 import { seedSite } from '../support/sites.ts'
 import { siteSql } from '../support/store.ts'
@@ -19,7 +21,7 @@ interface Source {
   readonly publishedGroup?: string
   readonly deleted?: true
   readonly born?: true
-  readonly scheduled?: { readonly version?: number; readonly with?: string }
+  readonly scheduled?: { readonly version?: number; readonly with?: string; readonly size?: number }
   readonly item?: { readonly group?: string; readonly unpublish?: true }
 }
 
@@ -82,8 +84,8 @@ async function sourceOf(
       statements.push(
         sql
           .prepare(
-            `INSERT INTO schedules (id, site_id, entry_id, scheduled_at, version, group_id, acknowledged, actor_kind, actor_user_id, created_at, updated_at)
-              VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', 'user', 'usr_a', ?4, ?4)`,
+            `INSERT INTO schedules (id, site_id, entry_id, scheduled_at, version, group_id, group_size, acknowledged, actor_kind, actor_user_id, created_at, updated_at)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '[]', 'user', 'usr_a', ?4, ?4)`,
           )
           .bind(
             `sch_${name}`,
@@ -92,6 +94,7 @@ async function sourceOf(
             NOW,
             source.scheduled?.version ?? 1,
             source.scheduled?.with ?? null,
+            source.scheduled?.size ?? null,
           ),
       )
     }
@@ -180,9 +183,9 @@ it.each<[string, Readonly<Record<string, Source>>, string | null, string | null]
   [
     'not one that goes live with another written since',
     {
-      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both' } },
-      b: { status: 'scheduled', group: 'x', scheduled: { version: 2, with: 'both' } },
-      c: { status: 'scheduled', group: 'y', scheduled: { version: 2, with: 'other' } },
+      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both', size: 2 } },
+      b: { status: 'scheduled', group: 'x', scheduled: { version: 2, with: 'both', size: 2 } },
+      c: { status: 'scheduled', group: 'y', scheduled: { version: 2, with: 'other', size: 1 } },
     },
     null,
     null,
@@ -190,12 +193,44 @@ it.each<[string, Readonly<Record<string, Source>>, string | null, string | null]
   [
     'one that goes live with another, whatever becomes of the rest',
     {
-      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both' } },
-      b: { status: 'scheduled', group: 'x', scheduled: { with: 'both' } },
-      c: { status: 'scheduled', group: 'y', scheduled: { version: 2, with: 'other' } },
+      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both', size: 2 } },
+      b: { status: 'scheduled', group: 'x', scheduled: { with: 'both', size: 2 } },
+      c: { status: 'scheduled', group: 'y', scheduled: { version: 2, with: 'other', size: 1 } },
     },
     'rev_a_head',
     'rev_a_head',
+  ],
+  [
+    'not one that goes live with another whose time was taken away',
+    {
+      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both', size: 2 } },
+      b: { status: 'draft', group: 'x' },
+    },
+    null,
+    null,
+  ],
+  [
+    'one that goes live with another, until the ChangeSet takes the other out of its time',
+    {
+      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both', size: 2 } },
+      b: {
+        status: 'scheduled',
+        group: 'x',
+        scheduled: { with: 'both', size: 2 },
+        item: { group: 'x' },
+      },
+    },
+    'rev_a_head',
+    null,
+  ],
+  [
+    'not one that goes live in a group scheduled before its size was kept',
+    {
+      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both' } },
+      b: { status: 'scheduled', group: 'x', scheduled: { with: 'both' } },
+    },
+    null,
+    null,
   ],
   ['not one in the trash', { a: { status: 'scheduled', group: 'g', deleted: true } }, null, null],
   [
@@ -254,4 +289,64 @@ it('lists in each locale what is published, then what waits for its time, then t
 
   expect(listed).toEqual(['ent_y', 'ent_z', 'ent_a', 'ent_c', 'ent_b'])
   expect(current).toBeNull()
+})
+
+it('lists what goes live with another at its time only while no ChangeSet takes the other out of it', async () => {
+  const listed: string[][] = []
+
+  await sourceOf(
+    {
+      a: { status: 'scheduled', group: 'g', scheduled: { with: 'both', size: 2 } },
+      b: { status: 'scheduled', group: 'g', locale: 'en', scheduled: { with: 'both', size: 2 } },
+      d: { status: 'scheduled', group: 'g', locale: 'es', scheduled: { with: 'two', size: 2 } },
+      e: {
+        status: 'scheduled',
+        group: 'h',
+        scheduled: { with: 'two', size: 2 },
+        item: { group: 'h' },
+      },
+    },
+    false,
+    async (db, site) => {
+      for (const within of [{}, { changeset: 'chs_a' }]) {
+        const found = await waitingTranslations(db, site, 'blog', 'g', within)
+        listed.push(found.map(({ entry }) => entry.id))
+      }
+    },
+  )
+
+  expect(listed).toEqual([
+    ['ent_a', 'ent_b', 'ent_d'],
+    ['ent_a', 'ent_b'],
+  ])
+})
+
+it('reads the schedules of a group only for the entries of the collection asked', async () => {
+  const elsewhere = {
+    status: 'scheduled',
+    group: 'g',
+    reserved: null,
+    collection: 'pages',
+    scheduled: { with: 'pages', size: 6 },
+  } as const
+  const read: number[][] = []
+
+  await sourceOf(
+    { a: elsewhere, b: elsewhere, c: elsewhere, d: elsewhere, e: elsewhere, f: elsewhere },
+    false,
+    async (db, site) => {
+      const { sql: query, params } = waitingQuery(db, site, 'blog', 'g').toSQL()
+      read.push(
+        await runInDurableObject(
+          env.SITES.get(env.SITES.idFromName(site)),
+          (_: SiteStore, state) => {
+            const cursor = state.storage.sql.exec(query, ...params)
+            return [cursor.toArray().length, cursor.rowsRead]
+          },
+        ),
+      )
+    },
+  )
+
+  expect(read).toEqual([[0, 22]])
 })

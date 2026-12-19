@@ -150,29 +150,42 @@ export interface DeliveryResult {
   readonly failed: readonly string[]
 }
 
-export async function deliverEvent(deps: DeliveryDeps, eventId: string): Promise<DeliveryResult> {
-  const event = await findEvent(deps.db, deps.site.key, eventId)
-  if (event === null) return { delivered: [], failed: [] }
-  const payload: EventPayload = JSON.parse(event.payload)
-  const done = await deliveredTo(deps.db, deps.site.key, eventId)
+const OPEN = new Set(['pending', 'queued'])
+
+export async function deliverEvent(
+  deps: DeliveryDeps,
+  eventId: string,
+  generation = 0,
+): Promise<DeliveryResult | null> {
+  const current = async () => {
+    const event = await findEvent(deps.db, deps.site.key, eventId)
+    return event?.generation === generation && OPEN.has(event.state) ? event : null
+  }
+  const event = await current()
+  if (event === null) return null
   const delivered: string[] = []
   const failed: string[] = []
+  const payload: EventPayload = JSON.parse(event.payload)
+  const done = await deliveredTo(deps.db, deps.site.key, eventId)
   for (const subscriber of subscribersOf(deps)) {
     if (done.has(subscriber.name) || subscriber.wants?.(payload) === false) continue
+    if ((await current()) === null) return null
     let error: string | null = null
     try {
       await subscriber.send(payload, event.payload)
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause)
     }
-    await recordAttempt(deps.db, {
+    const recorded = await recordAttempt(deps.db, {
       site: deps.site.key,
       eventId,
+      generation,
       subscriber: subscriber.name,
       now: deps.clock.now().toISOString(),
       error,
     })
-    ;(error === null ? delivered : failed).push(subscriber.name)
+    if (error === null) delivered.push(subscriber.name)
+    else if (recorded) failed.push(subscriber.name)
   }
   return { delivered, failed }
 }

@@ -12,6 +12,7 @@ const config = (path: string, build: string) =>
 const STARTUP = `    minify: true,
     rolldownOptions: {
       output: {
+        chunkFileNames: '[hash].js',
         codeSplitting: {
           groups: [
             { name: 'startup', tags: ['$initial'] },
@@ -22,7 +23,7 @@ const STARTUP = `    minify: true,
     },`
 
 describe('worker build', () => {
-  it('the starter builds its Worker as the playground that budgets.json measures, in one startup chunk and merged lazy ones', () => {
+  it('the starter builds its Worker as the playground that budgets.json measures, in one startup chunk and merged lazy ones, named by their hash', () => {
     const violations = checkWorkerBuild({
       playground: read('apps/playground/vite.config.ts'),
       starter: read('templates/starter/vite.config.ts'),
@@ -40,6 +41,7 @@ describe('worker build', () => {
       ).toEqual([
         ['worker-build/one-startup-chunk', 'p/vite.config.ts'],
         ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
+        ['worker-build/short-chunk-names', 'p/vite.config.ts'],
         ['worker-build/as-measured', 's/vite.config.ts'],
       ])
       expect(
@@ -96,6 +98,41 @@ describe('worker build', () => {
       ).toEqual(['worker-build/merged-lazy-chunks'])
     })
 
+    it('reports groups that are disabled, or not written as a literal', () => {
+      const groups = STARTUP.slice(STARTUP.indexOf('groups: ['), STARTUP.indexOf('],') + 2)
+      for (const hidden of [
+        STARTUP.replace('codeSplitting: {', 'codeSplitting: false && {'),
+        STARTUP.replace(groups, 'groups,'),
+        STARTUP.replace("tags: ['$initial']", "tags: ['$initial', ...more]"),
+      ]) {
+        expect(
+          checkWorkerBuild({
+            playground: config('p/vite.config.ts', hidden),
+            starter: config('s/vite.config.ts', hidden),
+          }).map(({ rule, file }) => [rule, file]),
+        ).toEqual([
+          ['worker-build/one-startup-chunk', 'p/vite.config.ts'],
+          ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
+          ['worker-build/short-chunk-names', 'p/vite.config.ts'],
+        ])
+      }
+    })
+
+    it('reads the build of a config written as a function of the command', () => {
+      const build = config('p/vite.config.ts', STARTUP).text
+      expect(
+        checkWorkerBuild({
+          playground: file('p/vite.config.ts', build),
+          starter: file(
+            's/vite.config.ts',
+            build
+              .replace('defineConfig({', 'defineConfig(({ command }) => ({')
+              .replace('})\n', '}))\n'),
+          ),
+        }),
+      ).toEqual([])
+    })
+
     it('reports a startup group that is not the one of the startup', () => {
       const other = STARTUP.replace("'$initial'", "'$dynamic'")
       expect(
@@ -107,6 +144,20 @@ describe('worker build', () => {
         ['worker-build/one-startup-chunk', 'p/vite.config.ts'],
         ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
       ])
+    })
+
+    it('reports chunks named otherwise, or by default', () => {
+      for (const named of [
+        STARTUP.replace("'[hash].js'", "'assets/[name]-[hash].js'"),
+        STARTUP.replace("        chunkFileNames: '[hash].js',\n", ''),
+      ]) {
+        expect(
+          checkWorkerBuild({
+            playground: config('p/vite.config.ts', named),
+            starter: config('s/vite.config.ts', named),
+          }).map(({ rule, file }) => [rule, file]),
+        ).toEqual([['worker-build/short-chunk-names', 'p/vite.config.ts']])
+      }
     })
 
     it('reports a starter that builds otherwise', () => {

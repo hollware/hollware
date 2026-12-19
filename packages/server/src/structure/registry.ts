@@ -14,13 +14,12 @@ export const POLL_MS = 1_000
 
 interface Compiled {
   readonly version: number
-  readonly site: ResolvedSite
+  readonly site: ResolvedSite | null
 }
 
 interface VersionRow {
   readonly id: string
   readonly version: number
-  readonly served: number
 }
 
 export interface SiteRegistryOptions {
@@ -68,7 +67,7 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
   const pollMs = options.pollMs ?? POLL_MS
   const sites = new Map<string, ResolvedSite>()
   const keys = new Set<string>()
-  let compiled = new Map<string, Compiled>()
+  const compiled = new Map<string, Compiled>()
   let polledAt = Number.NEGATIVE_INFINITY
   let moved = options.seed === undefined
   let checked = false
@@ -85,36 +84,33 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
       moved = true
     }
     const { results: versions } = await db
-      .prepare(
-        'SELECT id, version, (definition IS NOT NULL AND deleted_at IS NULL) AS served FROM sites',
-      )
+      .prepare('SELECT id, version FROM sites')
       .all<VersionRow>()
-    const stale = versions.filter(
-      (row) => row.served === 1 && compiled.get(row.id)?.version !== row.version,
-    )
+    const newer = (row: { readonly id: string; readonly version: number }) =>
+      (compiled.get(row.id)?.version ?? -1) < row.version
+    const stale = versions.filter(newer)
     const fetched: { id: string; version: number; definition: string | null }[] = []
     for (const ids of stale.length === 0 ? [] : listsOf(stale.map((row) => row.id))) {
       const { results } = await db
-        .prepare(`SELECT id, version, definition FROM sites WHERE id IN (${LISTED}(?1))`)
+        .prepare(
+          `SELECT id, version, CASE WHEN deleted_at IS NULL THEN definition END AS definition FROM sites WHERE id IN (${LISTED}(?1))`,
+        )
         .bind(ids)
         .all<(typeof fetched)[number]>()
       fetched.push(...results)
     }
-    const next = new Map<string, Compiled>()
-    for (const row of versions) {
-      const current = compiled.get(row.id)
-      if (row.served === 1 && current !== undefined && current.version >= row.version) {
-        next.set(row.id, current)
-      }
-    }
     for (const row of fetched) {
-      if (row.definition === null || (next.get(row.id)?.version ?? -1) >= row.version) continue
+      if (!newer(row)) continue
+      if (row.definition === null) {
+        compiled.set(row.id, { version: row.version, site: null })
+        continue
+      }
       try {
         const definition = withoutStaleIndexNow(row.id, JSON.parse(row.definition), options.log)
         const site = compileSites({ [row.id]: definition }).sites.get(row.id)
         if (site !== undefined) {
           compiledAtVersion(site, row.version)
-          next.set(row.id, { version: row.version, site })
+          compiled.set(row.id, { version: row.version, site })
         }
       } catch (error) {
         options.log({
@@ -123,15 +119,13 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
           version: row.version,
           message: error instanceof ConfigError ? error.message : String(error),
         })
-        const previous = compiled.get(row.id)
-        if (previous !== undefined) next.set(row.id, previous)
       }
     }
-    compiled = next
     sites.clear()
     keys.clear()
-    for (const [key, value] of next) {
-      sites.set(key, value.site)
+    for (const [key, { site }] of compiled) {
+      if (site === null) continue
+      sites.set(key, site)
       keys.add(key)
     }
     polledAt = now.getTime()
@@ -150,8 +144,13 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
       .first<{ version: number; content: number }>()
 
   const behind = (site: string, listed: number | null, held: number | undefined) => {
-    const version = compiled.get(site)?.version
-    return listed === null || version !== listed || (held ?? 0) > version
+    const current = compiled.get(site)
+    return (
+      listed === null ||
+      current?.site == null ||
+      current.version !== listed ||
+      (held ?? 0) > current.version
+    )
   }
 
   const readTag = async (

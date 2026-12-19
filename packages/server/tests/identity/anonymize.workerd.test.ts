@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { anonymizePerson, ERASES, formerPeople } from '../../src/identity/anonymize.ts'
 import { removeMember } from '../../src/identity/people.ts'
+import { stepGrantCleanups } from '../../src/oauth/grants.ts'
 import { agent, ALL_SCOPES, blogPost, warmUpComark } from '../ops/support.ts'
 import { newWorld, type World } from '../ops/world.ts'
 import { siteDb } from '../../src/site/content.ts'
@@ -59,6 +60,7 @@ const TRACES = {
 
 const KEPT = {
   'members.user_id': 'a member is refused before anything is erased',
+  'grant_cleanups.user_id': 'the apps the person connected, until they are disconnected',
   'grants.agent_user_id': 'the account of an agent, which is no person',
 }
 
@@ -517,6 +519,133 @@ describe('the anonymization of a former member', () => {
         .bind(bea.userId)
         .first(),
     ).toEqual({ name: 'Bea Both', email: 1, passkeys: 1, sessions: 1, identities: 1 })
+  })
+
+  it.each([
+    ['ends the disconnecting of its own site only', 'cleanup-own', [0, 1, 2], 6],
+    ['ends that of every site once the person is gone', 'cleanup-all', [1, 2, 0], 2],
+  ])('%s', async (_, name, order, lists) => {
+    for (let step = 0; step < 20; step++) await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    const worlds = [
+      await newWorld(env.DB, `${name}-1`),
+      await newWorld(env.DB, `${name}-2`),
+      await newWorld(env.DB, `${name}-3`),
+    ]
+    const dee = await seedPerson('Dee Everywhere', worlds)
+    const outcomes: string[] = []
+    for (const [at, world] of worlds.entries()) {
+      await leaves(world.tenant.key, world.tenant.userId, dee.userId)
+      outcomes.push(
+        await anonymizePerson(env, { site: world.tenant.key, userId: dee.userId, now: NOW }),
+      )
+      await env.DB.prepare('UPDATE grant_cleanups SET created_at = ?1 WHERE site_id = ?2')
+        .bind(`2026-10-28T0${order[at]}:00:00.000Z`, world.tenant.key)
+        .run()
+    }
+    let listed = 0
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, key) => {
+        const value: unknown = Reflect.get(target, key)
+        if (typeof value !== 'function') return value
+        if (key !== 'list') return value.bind(target)
+        return (options: KVNamespaceListOptions) => {
+          if (options.prefix === `grant:${dee.userId}:`) listed += 1
+          return target.list(options)
+        }
+      },
+    })
+
+    for (let step = 0; step < 6; step++) await stepGrantCleanups(env.DB, kv, NOW)
+
+    expect(outcomes).toEqual(['anonymized', 'anonymized', 'gone'])
+    expect(listed).toBe(lists)
+    expect(
+      await env.DB.prepare('SELECT count(*) AS n FROM grant_cleanups').first<number>('n'),
+    ).toBe(0)
+  })
+
+  it('hands the cron no disconnecting when the person comes back while D1 anonymizes them', async () => {
+    const world = await newWorld(env.DB, 'cleanup-back')
+    const site = world.tenant.key
+    const eli = await seedPerson('Eli Back', [world])
+    await leaves(site, world.tenant.userId, eli.userId)
+    const DB = new Proxy(env.DB, {
+      get: (db, name) => {
+        if (name === 'batch') {
+          return async (statements: D1PreparedStatement[]) => {
+            await db
+              .prepare(
+                "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES ('mbr_eli_back', ?1, ?2, 'editor', ?3, ?3)",
+              )
+              .bind(site, eli.userId, NOW)
+              .run()
+            return db.batch(statements)
+          }
+        }
+        const value: unknown = Reflect.get(db, name)
+        return typeof value === 'function' ? value.bind(db) : value
+      },
+    })
+
+    await anonymizePerson({ ...env, DB }, { site, userId: eli.userId, now: NOW })
+
+    expect(
+      await env.DB.prepare('SELECT count(*) AS n FROM grant_cleanups WHERE user_id = ?1')
+        .bind(eli.userId)
+        .first<number>('n'),
+    ).toBe(0)
+  })
+
+  it('starts the search for apps over when a second anonymization lands on one under way', async () => {
+    for (let step = 0; step < 20; step++) await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    const world = await newWorld(env.DB, 'cleanup-twice')
+    const site = world.tenant.key
+    const fay = await seedPerson('Fay Twice', [world])
+    await leaves(site, world.tenant.userId, fay.userId)
+    let open = () => {}
+    const gate = new Promise<void>((resolve) => (open = resolve))
+    const DB = new Proxy(env.DB, {
+      get: (db, name) => {
+        const value: unknown = Reflect.get(db, name)
+        if (name !== 'prepare' || typeof value !== 'function') {
+          return typeof value === 'function' ? value.bind(db) : value
+        }
+        return (query: string) => {
+          if (!query.includes(' AS member,')) return db.prepare(query)
+          return {
+            bind: (...args: unknown[]) => ({
+              first: async () => {
+                const found: unknown = await db
+                  .prepare(query)
+                  .bind(...args)
+                  .first()
+                await gate
+                return found
+              },
+            }),
+          }
+        }
+      },
+    })
+    const where = () =>
+      env.DB.prepare('SELECT id, cursor, pass FROM grant_cleanups WHERE user_id = ?1')
+        .bind(fay.userId)
+        .first<{ id: string; cursor: string | null; pass: number }>()
+
+    const second = anonymizePerson({ ...env, DB }, { site, userId: fay.userId, now: NOW })
+    await anonymizePerson(env, { site, userId: fay.userId, now: NOW })
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    const first = await where()
+    open()
+    await second
+    const again = await where()
+
+    expect([first?.pass, again?.pass, again?.cursor, again?.id === first?.id]).toEqual([
+      1,
+      0,
+      null,
+      false,
+    ])
   })
 
   it('forgets a person whose preview link nobody opened, and the entry they had open', async () => {

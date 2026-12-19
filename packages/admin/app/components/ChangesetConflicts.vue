@@ -3,7 +3,7 @@ import { useQuery } from '@pinia/colada'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref } from 'vue'
 import { DiffView } from './lazy.ts'
-import { ApiError } from '../lib/api.ts'
+import { describe } from '../lib/api.ts'
 import type { ItemConflict } from '../lib/changesets.ts'
 import {
   choicesFrom,
@@ -144,8 +144,7 @@ async function submit() {
       notice.value = { text: text.resolve[answer.outcome], reload: answer.outcome === 'conflict' }
     }
   } catch (error) {
-    const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-    toast.add({ title: text.notResolved, description, color: 'error' })
+    toast.add({ title: text.notResolved, description: describe(error), color: 'error' })
   } finally {
     busy.value = false
   }

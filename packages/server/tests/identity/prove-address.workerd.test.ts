@@ -135,6 +135,31 @@ it('ends every delegation before it proves the address, one given meanwhile too'
   expect(await signInsSince(connect(env.DB), userId)).toBe(NOW)
 })
 
+it('keeps the revocation of a delegation revoked by hand meanwhile, and does not count it', async () => {
+  const { userId, delegate, prove } = await unproved()
+  const kept = await delegate()
+  const ended = await delegate()
+
+  const closed = await prove(async () => {
+    await env.DB.prepare(
+      "UPDATE agent_grants SET revoked_at = '2026-10-18T10:00:05.000Z' WHERE id = ?1",
+    )
+      .bind(kept)
+      .run()
+  })
+
+  const { results } = await env.DB.prepare(
+    'SELECT id, revoked_at FROM agent_grants WHERE issued_by = ?1 ORDER BY revoked_at',
+  )
+    .bind(userId)
+    .all()
+  expect(closed).toEqual({ passkeys: 0, sessions: 0, tokens: 1 })
+  expect(results).toEqual([
+    { id: ended, revoked_at: NOW },
+    { id: kept, revoked_at: '2026-10-18T10:00:05.000Z' },
+  ])
+})
+
 it('ends a hundred delegations in two sites within the requests a free Worker has', async () => {
   const { delegate, prove, active } = await unproved()
   for (let given = 0; given < 100; given += 1) {

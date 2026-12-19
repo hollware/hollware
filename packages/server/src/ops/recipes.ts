@@ -32,29 +32,33 @@ export function heldValue(held: HeldDefinition, path: Path): unknown {
   return text === null ? null : JSON.parse(text)
 }
 
+function personOf({ principal }: OperationContext) {
+  return principal.kind === 'oauth' && principal.person !== undefined
+}
+
 export function revisionsAt<Value extends { readonly revision: number }>(
+  context: OperationContext,
   held: HeldDefinition,
   path: Path,
-  parse: (value: unknown) => Value | null,
+  schema: { safeParse: (value: unknown) => { success: boolean; data?: Value | undefined } },
   given: number,
   proposal: number | undefined,
 ) {
+  const parse = (raw: unknown) => schema.safeParse(raw).data ?? null
   const pending = pendingAt(held, path)
   const text = valueAt(definitionOf(held), path)
   const live = parse(text === null ? null : JSON.parse(text))
   const value = parse(heldValue(held, path))
   const revision = value?.revision ?? 0
-  const reconciled =
-    pending !== undefined &&
-    isStale(held, pending) &&
-    given === (live?.revision ?? 0) &&
-    proposal === revision
+  const stale = pending !== undefined && isStale(held, pending)
+  const reconciled = stale && given === (live?.revision ?? 0) && proposal === revision
   return {
     value: reconciled ? live : value,
     revision,
     reconciled,
     refused:
-      (given !== revision && !reconciled) || (proposal !== undefined && proposal !== revision),
+      (!reconciled && (given !== revision || (stale && personOf(context)))) ||
+      (proposal !== undefined && proposal !== revision),
   }
 }
 
@@ -100,7 +104,10 @@ export async function record(
   reconciled = false,
 ) {
   const changes = [{ path, value: value === null ? null : canonicalJson(value) }]
-  if ((await recordPending(context, changeset, held, changes, reconciled)) === 'recorded')
+  if (
+    (await recordPending(context, changeset, held, changes, reconciled, personOf(context))) ===
+    'recorded'
+  )
     return null
   return conflict(revisionIn(heldValue(await heldAt(context, changeset), path)))
 }
@@ -149,16 +156,7 @@ export const setRecipe: OperationHandler<'set_recipe'> = async (input, context) 
     revision,
     reconciled,
     refused,
-  } = revisionsAt(
-    held,
-    path,
-    (raw) => {
-      const parsed = storedRecipe.safeParse(raw)
-      return parsed.success ? parsed.data : null
-    },
-    input.revision,
-    input.proposal,
-  )
+  } = revisionsAt(context, held, path, storedRecipe, input.revision, input.proposal)
   if (refused) return conflict(revision)
   const at = `sites.${site.key}.recipes.${input.name}`
   const ids = new Set(recipe?.nodes.map((node) => node.id))
@@ -250,10 +248,9 @@ async function namingEntries(
 export const deleteRecipe: OperationHandler<'delete_recipe'> = async (input, context) => {
   const path = ['recipes', input.name]
   const held = await heldAt(context, input.changeset)
-  const current = storedRecipe.safeParse(heldValue(held, path))
-  if (!current.success) return { outcome: 'not_found' }
-  const revision = current.data.revision
-  if (input.revision !== revision) return conflict(revision)
+  const found = revisionsAt(context, held, path, storedRecipe, input.revision, undefined)
+  if (found.value === null) return { outcome: 'not_found' }
+  if (found.refused) return conflict(found.revision)
   const collections = layoutsIn(held)
     .filter(({ layout }) => layout.default === input.name)
     .map(({ collection }) => collection)
@@ -294,16 +291,7 @@ export const setLayout: OperationHandler<'set_layout'> = async (input, context) 
     revision,
     reconciled,
     refused,
-  } = revisionsAt(
-    held,
-    path,
-    (raw) => {
-      const parsed = storedLayout.safeParse(raw)
-      return parsed.success ? parsed.data : null
-    },
-    input.revision,
-    input.proposal,
-  )
+  } = revisionsAt(context, held, path, storedLayout, input.revision, input.proposal)
   if (refused) return conflict(revision)
   const none = input.default === null && input.field === null
   const same =

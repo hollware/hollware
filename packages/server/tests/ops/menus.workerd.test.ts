@@ -367,6 +367,122 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
     ])
   })
 
+  it('stays stale when an agent signed in over OAuth, with no person of the admin, edits it', async () => {
+    const world = await setUp()
+    await world.define({ ...DEFINITION, menus: { main: LIVE } })
+    const changeset = await world.opened()
+    await world.writer().setMenu({ changeset, name: 'main', revision: 1, items: [] })
+    await world.define({ ...DEFINITION, menus: { main: { ...LIVE, revision: 5 } } })
+    if (world.person.kind !== 'oauth') throw new Error('the person signs in over OAuth')
+    const { person: _, ...client } = world.person
+    const items = [{ depth: 0, label: { en: 'About' }, link: { path: '/about/' } }]
+
+    const set = await agent(world.context(client)).setMenu({
+      changeset,
+      name: 'main',
+      revision: 2,
+      items,
+    })
+
+    expect(set).toEqual({ outcome: 'recorded', revision: 6 })
+  })
+
+  it('answers a person of the admin conflict over a stale menu, set or deleted at its own revision', async () => {
+    const world = await setUp()
+    await world.define({ ...DEFINITION, menus: { main: LIVE } })
+    const changeset = await world.opened()
+    const items = [{ depth: 0, label: { en: 'About' }, link: { path: '/about/' } }]
+    const person = world.approver()
+    const first = await person.setMenu({ changeset, name: 'main', revision: 1, items: [] })
+    const fresh = await person.setMenu({ changeset, name: 'main', revision: 2, items })
+    await world.define({ ...DEFINITION, menus: { main: { ...LIVE, revision: 5 } } })
+
+    const set = await person.setMenu({ changeset, name: 'main', revision: 3, items: [] })
+    const held = await person.getMenu({ name: 'main', changeset })
+    const same = await person.setMenu({
+      changeset,
+      name: 'main',
+      revision: 3,
+      items: held.menu?.items ?? [],
+    })
+    const deleted = await person.deleteMenu({ changeset, name: 'main', revision: 3 })
+    const reconciled = await person.setMenu({
+      changeset,
+      name: 'main',
+      revision: 5,
+      proposal: 3,
+      items,
+    })
+
+    expect([first, fresh, set, same, deleted, reconciled]).toEqual([
+      { outcome: 'recorded', revision: 2 },
+      { outcome: 'recorded', revision: 3 },
+      { outcome: 'conflict', currentRevision: 3 },
+      { outcome: 'conflict', currentRevision: 3 },
+      { outcome: 'conflict', currentRevision: 3 },
+      { outcome: 'recorded', revision: 6 },
+    ])
+  })
+
+  it('answers a person of the admin conflict when the live menu moves as the write records', async () => {
+    const world = await setUp()
+    await world.define({ ...DEFINITION, menus: { main: LIVE } })
+    const changeset = await world.opened()
+    const other = await world.opened()
+    await world.writer().setMenu({ changeset: other, name: 'main', revision: 1, items: [] })
+    const context = world.context(world.person)
+    let moved = false
+    const store: ContentStore = {
+      ...context.store,
+      recordDefinitionChanges: async (...args) => {
+        if (!moved) await world.define({ ...DEFINITION, menus: { main: { ...LIVE, revision: 2 } } })
+        moved = true
+        return context.store.recordDefinitionChanges(...args)
+      },
+    }
+
+    const set = await agent({ ...context, store }).setMenu({
+      changeset,
+      name: 'main',
+      revision: 1,
+      items: [],
+    })
+    const menus = (await world.writer().getChangeset({ id: changeset })).menus
+
+    expect([set, menus]).toEqual([{ outcome: 'conflict', currentRevision: 2 }, []])
+  })
+
+  it('answers a person of the admin conflict when the live menu moves as a reconciling deletion records', async () => {
+    const world = await setUp()
+    await world.define({ ...DEFINITION, menus: { main: LIVE } })
+    const changeset = await world.opened()
+    await world.writer().setMenu({ changeset, name: 'main', revision: 1, items: [] })
+    await world.define({ ...DEFINITION, menus: { main: { ...LIVE, revision: 3 } } })
+    const context = world.context(world.person)
+    let moved = false
+    const store: ContentStore = {
+      ...context.store,
+      recordDefinitionChanges: async (...args) => {
+        if (!moved) await world.define({ ...DEFINITION, menus: { main: { ...LIVE, revision: 4 } } })
+        moved = true
+        return context.store.recordDefinitionChanges(...args)
+      },
+    }
+
+    const deleted = await agent({ ...context, store }).deleteMenu({
+      changeset,
+      name: 'main',
+      revision: 3,
+      proposal: 2,
+    })
+    const menus = (await world.writer().getChangeset({ id: changeset })).menus
+
+    expect([deleted, menus]).toEqual([
+      { outcome: 'conflict', currentRevision: 2 },
+      [{ name: 'main', change: 'changed', revision: 2, liveRevision: 4, stale: true }],
+    ])
+  })
+
   it('stays stale when set again at revision 0 over its deletion, once the live menu was edited', async () => {
     const world = await setUp()
     await world.define({ ...DEFINITION, menus: { main: LIVE } })

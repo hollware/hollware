@@ -1,3 +1,5 @@
+import { siteOf } from './grants.ts'
+
 export const REUSE_GRACE_SECONDS = 60
 
 const rotatedKey = (grantId: string, tokenId: string) => `hollware:rotated:${grantId}:${tokenId}`
@@ -51,14 +53,7 @@ export async function spentRefresh(
   if (Number.isFinite(rotated) && rotated > 0 && now - rotated <= REUSE_GRACE_SECONDS) {
     return 'retried'
   }
-  const metadata = grant['metadata']
-  const site =
-    typeof metadata === 'object' && metadata !== null ? Reflect.get(metadata, 'site') : null
-  return {
-    userId: refresh.userId,
-    grantId: refresh.grantId,
-    site: typeof site === 'string' ? site : null,
-  }
+  return { userId: refresh.userId, grantId: refresh.grantId, site: siteOf(grant['metadata']) }
 }
 
 export async function recordRotation(kv: KVNamespace, refresh: RefreshToken, now: number) {

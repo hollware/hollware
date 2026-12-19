@@ -120,6 +120,43 @@ export const anonymizations = sqliteTable(
   ],
 )
 
+export const grantCleanups = sqliteTable(
+  'grant_cleanups',
+  {
+    id: id('anm'),
+    siteId: siteId(),
+    userId: text('user_id').notNull(),
+    everywhere: integer('everywhere').notNull(),
+    cursor: text('cursor'),
+    pass: integer('pass').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('grant_cleanups_id_site').on(t.id, t.siteId),
+    unique('grant_cleanups_person').on(t.siteId, t.userId),
+    index('grant_cleanups_order').on(t.createdAt, t.id),
+    index('grant_cleanups_user').on(t.userId),
+    foreignKey({ name: 'grant_cleanups_site', columns: [t.siteId], foreignColumns: [sites.id] }),
+  ],
+)
+
+export const grantDrains = sqliteTable(
+  'grant_drains',
+  {
+    id: id('anm'),
+    siteId: siteId(),
+    name: text('name').notNull(),
+    cursor: text('cursor'),
+    pass: integer('pass').notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('grant_drains_id_site').on(t.id, t.siteId),
+    unique('grant_drains_name').on(t.name),
+    foreignKey({ name: 'grant_drains_site', columns: [t.siteId], foreignColumns: [sites.id] }),
+  ],
+)
+
 export const passkeys = sqliteTable(
   'passkeys',
   {

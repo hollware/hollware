@@ -5,7 +5,7 @@ import { useQuery } from '@pinia/colada'
 import { useClipboard } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import StructureDialogs from '../../components/StructureDialogs.vue'
-import { ApiError } from '../../lib/api.ts'
+import { describe } from '../../lib/api.ts'
 import { formatDateTime, useMessages } from '../../i18n/index.ts'
 import { admin } from '../../lib/queries.ts'
 import { api } from '../../lib/session.ts'
@@ -64,10 +64,6 @@ async function addWebhook() {
   hookName.value = ''
   hookUrl.value = ''
   await makeSecret(name)
-}
-
-function describe(error: unknown): string {
-  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
 }
 
 async function makeSecret(webhook: string) {

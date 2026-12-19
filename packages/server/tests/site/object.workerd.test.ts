@@ -136,7 +136,14 @@ it('builds the schema of a site once, however often it starts', async () => {
     await migrateSite(state.storage)
     return state.storage.sql.exec('SELECT version FROM site_schema').toArray()
   })
-  expect(versions).toEqual([{ version: 38 }, { version: 39 }, { version: 40 }, { version: 41 }])
+  expect(versions).toEqual([
+    { version: 38 },
+    { version: 39 },
+    { version: 40 },
+    { version: 41 },
+    { version: 42 },
+    { version: 43 },
+  ])
 })
 
 it('refuses to open a store that an older Hollware left before version 38 of its schema', async () => {

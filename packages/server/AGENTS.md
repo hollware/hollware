@@ -16,14 +16,13 @@ serve them. Boundary rules for this package:
   answers "internal error"). A column of such a table comes by `ADD COLUMN` without a CHECK, and
   `entries` and `revisions` point at each other with no foreign key.
 - `revisions`, `revision_tags` and `publications` are append-only, through the triggers of
-  `SITE_BASELINE`. A migration that rebuilds one of them creates its triggers again. A new column of them goes in its `_immutable` trigger or is listed as derived
+  `SITE_BASELINE`. A rebuild of one creates its triggers again. A new column goes in its `_immutable` trigger or is listed as derived
   in `tests/append-only.workerd.test.ts`, and a new unique key goes in its `_no_replace` trigger.
-- `src/ports.ts` is what the handlers need (`ContentStore`, `Clock`). Handlers (`src/ops`)
-  import it and never `src/db`, so an adapter can hand them any store.
+- `src/ports.ts` is what the handlers need (`ContentStore`, `Clock`).
   `src/ops/types.ts` pairs one handler with each spec of `@hollware/core`, by type.
 - `src/ops` has one module per operation and exports `handlers`. A handler imports the ports,
   `@hollware/core` and its siblings, never `src/db`, `src/mcp` or a `cloudflare:` module
-  (`tests/ops/boundary.test.ts`). Adapters build the context; every store call takes
+  (`tests/ops/boundary.test.ts`), so an adapter can hand it any store. Adapters build the context; every store call takes
   `context.site.key` and every read `context.view` (`tests/ops/isolation.workerd.test.ts`).
 - Every call of an operation (MCP, HTTP, HollwareOps, cron) crosses `src/boundary.ts`: authorize,
   parse, invoke, check the output, audit; MCP's 403 scope challenge asks its `authorize`.
@@ -99,8 +98,8 @@ serve them. Boundary rules for this package:
 - `src/http` is the gateway, a Hono 5 app: a request id, then `checkHostAndOrigin` before every
   route, then `GET /health`, `/mcp` and `/v1` behind their resource servers (401 with the
   protected resource metadata before the endpoint, `touch` to `ctx.waitUntil`, a store on the
-  primary), the authorization server's routes, the identity pages and a JSON 404. Whatever a route throws is a JSON 500 with the request id in its
-  fix, a `HollwareError` its code's status (`src/http/error-statuses.ts`); a D1 failure is never a 401. What is specific to Hono 5 (`onError`, `notFound`) stays in `src/http/errors.ts`. A route's error reaches `onError` before any middleware around it, so a
+  primary), the authorization server's routes, the identity pages and a JSON 404. What a route throws is a JSON 500 with the request id in its
+  fix, a `HollwareError` its code's status (`src/http/error-statuses.ts`); a D1 failure is never a 401. Hono 5's `onError` and `notFound` stay in `src/http/errors.ts`. A route's error reaches `onError` before any middleware around it, so a
   route catches what it answers itself (`src/http/read-api.ts`).
 - `src/rpc`, what other Workers of the account call over a service binding: `src/rpc/AGENTS.md`.
 - `src/mcp` is the MCP adapter: `createMcpEndpoint` returns `{ fetch(request, call) }`, which
@@ -115,7 +114,8 @@ serve them. Boundary rules for this package:
 ## Decisions
 
 - Effects of a change (events, webhooks) go through the outbox, in the change's batch; never in
-  `waitUntil`, which a Worker may cancel.
+  `waitUntil`, which a Worker may cancel. Delivery is at least once: a subscriber drops a repeat
+  by its event id; a lost event, or one abandoned once delivered, is a bug.
 - The operation registry is the only schema: no `@hono/zod-openapi`. No Better Auth (4× the
   bundle, `nodejs_compat`), no Agents SDK (its own MCP SDK).
 - An IP address is kept only as an HMAC under the site's key: a plain hash of one is reversible.

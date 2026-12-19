@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import type { Messages } from '../i18n/en.ts'
-import { ApiError, type Output } from './api.ts'
+import { describe, type Output } from './api.ts'
 
 type Change = Omit<Output<'update_site'>, 'outcome'> & {
   outcome: Output<'update_site'>['outcome'] | 'preparing' | 'recorded'
@@ -43,7 +43,7 @@ export function useStructureChange(onDone: (answer: Change) => Promise<void> | v
           break
       }
     } catch (error) {
-      failure.value = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
+      failure.value = describe(error)
     } finally {
       busy.value = false
     }

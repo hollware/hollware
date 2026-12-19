@@ -89,6 +89,7 @@ describe('AC-0.1-10: migrations', () => {
         'audit_log_no_delete',
         'audit_log_no_replace',
         'members_agents_limit',
+        'members_end_grant_cleanups',
         'site_changes_immutable',
         'site_changes_no_delete',
         'site_changes_no_replace',

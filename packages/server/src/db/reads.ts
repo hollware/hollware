@@ -60,6 +60,8 @@ import {
 } from './site-schema.ts'
 import { oneOf } from './lists.ts'
 
+type Staging = NonNullable<Parameters<ContentStore['waitingTranslations']>[3]>
+
 const publishedOnly = sql`${entries.status} = 'published'`
 
 function changesetOf(view: View): string | null {
@@ -587,18 +589,32 @@ export function listTranslationsQuery(
   ]).orderBy(entries.locale, ...stagedFirst(view))
 }
 
-export const stands = sql`s.version = w.version and (w.group_id is null or not exists (select 1 from schedules as g
-  cross join entries as m on m.site_id = g.site_id and m.id = g.entry_id
-  where g.site_id = w.site_id and g.group_id = w.group_id and m.version <> g.version))`
+export function stands({ changeset, entry }: Staging): SQL {
+  const kept = (at: SQL) =>
+    changeset === undefined
+      ? sql``
+      : sql` and ${at} is not ${entry ?? null} and not exists (select 1 from changeset_items as o
+        where o.site_id = s.site_id and o.changeset_id = ${changeset} and o.entry_id = ${at})`
+  return sql`s.version = w.version${kept(sql`w.entry_id`)} and (w.group_id is null or (w.group_size = (select count(*) from schedules as c
+    where c.site_id = w.site_id and c.group_id = w.group_id${kept(sql`c.entry_id`)}) and not exists (select 1 from schedules as g
+    cross join entries as m on m.site_id = g.site_id and m.id = g.entry_id
+    where g.site_id = w.site_id and g.group_id = w.group_id and m.version <> g.version)))`
+}
 
-export function waitingQuery(db: Db, site: string, collection: string, translationGroup: string) {
+export function waitingQuery(
+  db: Db,
+  site: string,
+  collection: string,
+  translationGroup: string,
+  within: Staging = {},
+) {
   return summaryQuery(db, 'head', [
     eq(entries.siteId, site),
     eq(entries.collection, collection),
     sql`${entries.id} in (select w.entry_id from schedules as w
       cross join entries as s on s.site_id = w.site_id and s.id = w.entry_id
       cross join revisions as v on v.site_id = s.site_id and v.id = s.head_rev
-      where w.site_id = ${site} and v.translation_group = ${translationGroup} and ${stands})`,
+      where w.site_id = ${site} and case when v.translation_group = ${translationGroup} and s.collection = ${collection} then ${stands(within)} end)`,
   ])
 }
 
@@ -607,17 +623,24 @@ export async function waitingTranslations(
   site: string,
   collection: string,
   translationGroup: string,
+  within?: Staging,
 ): Promise<readonly EntrySummaryView[]> {
-  const waiting = await waitingQuery(db, site, collection, translationGroup)
+  const waiting = await waitingQuery(db, site, collection, translationGroup, within)
   return waiting.map(toEntrySummaryView).toSorted(byPlace)
 }
 
 const PRECEDENCE = ['published', 'scheduled', 'draft']
 
-function byPrecedence(a: EntrySummaryView, b: EntrySummaryView): number {
-  if (a.entry.locale !== b.entry.locale) return byPlace(a, b)
-  const apart = PRECEDENCE.indexOf(a.entry.status) - PRECEDENCE.indexOf(b.entry.status)
-  return apart === 0 ? byPlace(a, b) : apart
+function byPrecedence(waits: ReadonlySet<string>) {
+  const rank = ({ entry }: EntrySummaryView) =>
+    PRECEDENCE.indexOf(
+      entry.status === 'scheduled' && !waits.has(entry.id) ? 'draft' : entry.status,
+    )
+  return (a: EntrySummaryView, b: EntrySummaryView): number => {
+    if (a.entry.locale !== b.entry.locale) return byPlace(a, b)
+    const apart = rank(a) - rank(b)
+    return apart === 0 ? byPlace(a, b) : apart
+  }
 }
 
 export function stagedFirst(view: View): readonly SQL[] {
@@ -632,15 +655,17 @@ export async function listTranslations(
   collection: string,
   translationGroup: string,
   view: View,
+  within?: Staging,
 ): Promise<readonly EntrySummaryView[]> {
   const asked = listTranslationsQuery(db, site, collection, translationGroup, view)
   if (view === 'head') {
     const [held, waiting] = await Promise.all([
       asked,
-      waitingQuery(db, site, collection, translationGroup),
+      waitingQuery(db, site, collection, translationGroup, within),
     ])
     const found = new Map([...held, ...waiting].map((row) => [row.entry.id, row]))
-    return [...found.values()].map(toEntrySummaryView).toSorted(byPrecedence)
+    const waits = new Set(waiting.map((row) => row.entry.id))
+    return [...found.values()].map(toEntrySummaryView).toSorted(byPrecedence(waits))
   }
   const members = (await asked).map(toEntrySummaryView)
   return view === 'published' ? members.toSorted(byPlace) : members
@@ -845,42 +870,26 @@ export function lookup(db: Db, site: string, changeset: string | null = null): E
   }
 }
 
+export function redirectsTo(db: Db, site: string, ids: readonly string[]) {
+  return db
+    .select({
+      collection: redirects.collection,
+      locale: redirects.locale,
+      fromSlug: redirects.fromSlug,
+      entryId: redirects.entryId,
+    })
+    .from(redirects)
+    .where(and(eq(redirects.siteId, site), oneOf(redirects.entryId, ids)))
+}
+
 export async function referrers(
   db: Db,
   site: string,
-  needles: readonly string[],
-): Promise<readonly { readonly id: string; readonly markdown: string }[]> {
-  const wanted = [...new Set(needles)].filter((needle) => needle !== '')
-  const found = new Map<string, string>()
-  for (const some of chunk(wanted, 40)) {
-    const rows = await db
-      .select({ id: entries.id, markdown: revisions.markdown })
-      .from(entries)
-      .innerJoin(
-        revisions,
-        and(eq(revisions.siteId, entries.siteId), eq(revisions.id, entries.publishedRev)),
-      )
-      .where(
-        and(
-          eq(entries.siteId, site),
-          isNull(entries.deletedAt),
-          isNull(entries.changesetId),
-          or(...some.map((needle) => sql`instr(${revisions.markdown}, ${needle}) > 0`)),
-        ),
-      )
-    for (const row of rows) found.set(row.id, row.markdown)
-  }
-  return [...found].map(([id, markdown]) => ({ id, markdown }))
-}
-
-export async function publishedIn(
-  db: Db,
-  site: string,
   collections: readonly string[],
+  needles: readonly string[],
   after: string,
   limit: number,
 ): Promise<readonly { readonly id: string; readonly markdown: string }[]> {
-  if (collections.length === 0) return []
   return db
     .select({ id: entries.id, markdown: revisions.markdown })
     .from(entries)
@@ -890,10 +899,43 @@ export async function publishedIn(
     )
     .where(
       and(
-        eq(entries.siteId, site),
+        sql`+${entries.siteId} = ${site}`,
         isNull(entries.deletedAt),
         isNull(entries.changesetId),
         oneOf(entries.collection, collections),
+        sql`exists (select 1 from json_each(${JSON.stringify(needles)}) n where instr(${revisions.markdown}, n.value) > 0)`,
+        gt(entries.id, after),
+      ),
+    )
+    .orderBy(asc(entries.id))
+    .limit(limit)
+}
+
+export async function referencingIn(
+  db: Db,
+  site: string,
+  fields: Parameters<ContentStore['referencingIn']>[1],
+  keys: readonly string[],
+  after: string,
+  limit: number,
+): Promise<readonly { readonly id: string; readonly markdown: string }[]> {
+  return db
+    .select({ id: entries.id, markdown: revisions.markdown })
+    .from(entries)
+    .innerJoin(
+      revisions,
+      and(eq(revisions.siteId, entries.siteId), eq(revisions.id, entries.publishedRev)),
+    )
+    .where(
+      and(
+        sql`+${entries.siteId} = ${site}`,
+        isNull(entries.deletedAt),
+        isNull(entries.changesetId),
+        oneOf(
+          entries.collection,
+          fields.map(([collection]) => collection),
+        ),
+        sql`exists (select 1 from json_each(${JSON.stringify(fields)}) p, json_each(${revisions.frontmatter}) j, json_each(iif(j.type = 'array', j.value, json_array(j.value))) v where v.type = 'text' and p.value ->> 0 = ${entries.collection} and j.key = p.value ->> 1 and ${oneOf(sql`p.value ->> 2 || '/' || coalesce(p.value ->> 3, ${entries.locale}) || '/' || v.value`, keys)})`,
         gt(entries.id, after),
       ),
     )

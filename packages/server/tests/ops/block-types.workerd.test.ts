@@ -415,13 +415,43 @@ describe('a change of a block type and the migration of its blocks', () => {
     const changeset = await w.opened()
 
     const deleted = await w.call('delete_block_type', { changeset, name: 'pricing', revision: 1 })
+    const missing = await w.call('delete_block_type', { changeset, name: 'gallery', revision: 1 })
+    const moved = await w.call('delete_block_type', { changeset, name: 'feature', revision: 2 })
     const unused = await w.call('delete_block_type', { changeset, name: 'feature', revision: 1 })
 
+    expect([missing, moved]).toEqual([
+      { outcome: 'not_found' },
+      { outcome: 'conflict', currentRevision: 1 },
+    ])
     expect(deleted.outcome).toBe('blocked')
     expect(deleted.affected?.entries.map((use) => use.entry)).toEqual([
       (await w.read('plans')).entry?.id,
     ])
     expect(unused).toEqual({ outcome: 'recorded' })
+  })
+})
+
+describe('a stale block type that a person of the admin deletes', () => {
+  it('answers conflict at the revision of its ChangeSet, and keeps the proposal', async () => {
+    const w = await blockWorld()
+    const first = await w.opened()
+    await w.define(first, 'feature', FEATURE)
+    await w.live(first)
+    const mine = await w.opened()
+    const theirs = await w.opened()
+    await w.define(mine, 'feature', { ...FEATURE, description: 'Mine.' }, 1)
+    await w.define(theirs, 'feature', { ...FEATURE, description: 'Theirs.' }, 1)
+    await w.live(theirs)
+
+    const deleted = await w.asPerson('delete_block_type', {
+      changeset: mine,
+      name: 'feature',
+      revision: 2,
+    })
+    const kept = await w.call('get_block_type', { name: 'feature', changeset: mine })
+
+    expect(deleted).toEqual({ outcome: 'conflict', currentRevision: 2 })
+    expect([kept.blockType?.revision, kept.blockType?.description]).toEqual([2, 'Mine.'])
   })
 })
 

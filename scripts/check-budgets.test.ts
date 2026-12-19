@@ -84,7 +84,7 @@ describe('budgets.json', () => {
     )
 
     expect(budgets.main.gzipKiB).toBe(128)
-    expect(budgets.total.gzipKiB).toBe(575)
+    expect(budgets.total.gzipKiB).toBe(571)
     expect(budgets.adminEntry.gzipKiB).toBe(227)
     expect(budgets.admin.gzipKiB).toBe(1016)
     expect(budgets.startup.ms).toBe(50)

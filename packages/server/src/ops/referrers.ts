@@ -6,9 +6,12 @@ import {
   type ResolvedSite,
   type Violation,
 } from '@hollware/core'
-import type { ChangesetEntryView, EntrySummaryView } from '../ports.ts'
+import type { ChangesetEntryView, ContentStore, EntrySummaryView } from '../ports.ts'
+
+type ReferenceField = Parameters<ContentStore['referencingIn']>[1][number]
 import { entrySummary, publishedSummary, verdictView } from './answers.ts'
 import { judge, processStored } from './draft.ts'
+import { readable } from './layout-breaks.ts'
 import type { OperationContext } from './types.ts'
 
 export interface Retiring {
@@ -17,27 +20,40 @@ export interface Retiring {
   readonly locale: string
   readonly slug: string
   readonly unpublished: boolean
+  readonly aliases?: readonly string[]
 }
 
 const PAGE = 20
 
 const LINKS = new Set(['internal-links-resolve.missing', 'internal-links-resolve.unpublished'])
 
+type Contract = ResolvedCollection['contracts'][number]
+
+type Counts = (collection: ResolvedCollection, contract: Contract) => boolean
+
+const every: Counts = () => true
+
 function breaks(
   violation: Violation,
-  contracts: ResolvedCollection['contracts'],
+  collection: ResolvedCollection,
   retiring: readonly Retiring[],
   locale: string,
+  counts: Counts,
 ): boolean {
   const { code = '', params = {} } = violation
   if (LINKS.has(code)) {
     return retiring.some(
       (entry) =>
         entry.unpublished &&
-        params['entry'] === `${entry.collection}/${entry.locale}/${entry.slug}`,
+        [
+          `${entry.collection}/${entry.locale}/${entry.slug}`,
+          `${entry.collection}/${entry.locale}/`,
+          ...(entry.aliases ?? []),
+        ].some((key) => params['entry'] === key),
     )
   }
-  const contract = contracts.find(({ id }) => id === violation.contract)
+  const contract = collection.contracts.find(({ id }) => id === violation.contract)
+  if (contract !== undefined && !counts(collection, contract)) return false
   const target = contract === undefined ? null : referenceTarget(contract)
   const named = target ?? params['collection']
   const at = contract?.rule?.params['locale'] ?? locale
@@ -74,6 +90,7 @@ async function judgeReferrer(
   retiring: readonly Retiring[],
   lookup: EntryLookup,
   aimed: boolean,
+  counts: Counts,
 ) {
   const collection = context.site.collections.get(view.entry.collection)
   if (collection === undefined) return null
@@ -97,10 +114,10 @@ async function judgeReferrer(
   const errors = verdict.errors.filter(
     (violation) =>
       (named && violation.contract === 'schema') ||
-      breaks(violation, collection.contracts, retiring, view.entry.locale),
+      breaks(violation, collection, retiring, view.entry.locale, counts),
   )
   const warnings = verdict.warnings.filter((violation) =>
-    breaks(violation, collection.contracts, retiring, view.entry.locale),
+    breaks(violation, collection, retiring, view.entry.locale, counts),
   )
   if (errors.length === 0 && warnings.length === 0) return null
   const summary = (await import('./review-target.ts')).underReviewGrant(context)
@@ -118,6 +135,7 @@ async function judgeReferrers(
   retiring: readonly Retiring[],
   lookup: EntryLookup,
   aimed: boolean,
+  counts: Counts,
 ) {
   if (candidates.length === 0) return []
   const markdown = new Map(candidates.map(({ id, markdown }) => [id, markdown]))
@@ -131,7 +149,7 @@ async function judgeReferrers(
       const text = markdown.get(view.entry.id)
       return text === undefined
         ? Promise.resolve(null)
-        : judgeReferrer(context, view, text, retiring, lookup, aimed)
+        : judgeReferrer(context, view, text, retiring, lookup, aimed, counts)
     }),
   )
   return found.filter((referrer) => referrer !== null)
@@ -144,14 +162,107 @@ export async function brokenReferrers(
   untouched: ReadonlySet<string> = new Set(),
 ) {
   if (retiring.length === 0) return []
-  const leaving = new Set(retiring.map((entry) => entry.id))
-  const candidates = (
-    await context.store.referrers(
-      context.site.key,
-      retiring.map((entry) => entry.slug),
+  const skipped = new Set([...retiring.map((entry) => entry.id), ...untouched])
+  const linking = [...context.site.collections.values()]
+    .filter(
+      (collection) =>
+        readable(collection) &&
+        collection.contracts.some(({ rule }) => rule?.name === 'internal-links-resolve'),
     )
-  ).filter(({ id }) => !leaving.has(id) && !untouched.has(id))
-  return judgeReferrers(context, candidates, retiring, lookup, false)
+    .map(({ name }) => name)
+  const gone = retiring.filter((entry) => entry.unpublished)
+  const moved =
+    gone.length && linking.length
+      ? await context.store.redirectsTo(
+          context.site.key,
+          gone.map((entry) => entry.id),
+        )
+      : []
+  const aliases = moved.map((alias) => `${alias.collection}/${alias.locale}/${alias.fromSlug}`)
+  const aliased = retiring.map((entry) => ({ ...entry, aliases }))
+  const needles = [
+    ...new Set([
+      ...moved.map((alias) => alias.fromSlug),
+      ...gone.flatMap((entry) => {
+        const collection = context.site.collections.get(entry.collection)
+        const route = collection?.singleton ? collection.routes[entry.locale] : undefined
+        return route === undefined ? [entry.slug] : [entry.slug, route.replace(/(.)\/$/, '$1')]
+      }),
+    ]),
+  ]
+  return [
+    ...(await scan(
+      context,
+      (after) =>
+        needles.length && linking.length
+          ? context.store.referrers(context.site.key, linking, needles, after, PAGE)
+          : [],
+      aliased,
+      lookup,
+      skipped,
+      false,
+      every,
+    )),
+    ...(await aimedReferrers(context, retiring, lookup, skipped, every)),
+  ]
+}
+
+async function scan(
+  context: OperationContext,
+  read: (after: string) => ReturnType<OperationContext['store']['referrers']> | [],
+  retiring: readonly Retiring[],
+  lookup: EntryLookup,
+  skipped: Set<string>,
+  aimed: boolean,
+  counts: Counts,
+) {
+  const found: Referrer[] = []
+  let after = ''
+  for (;;) {
+    const page = await read(after)
+    const candidates = page.filter(({ id }) => !skipped.has(id))
+    for (const { id } of candidates) skipped.add(id)
+    found.push(...(await judgeReferrers(context, candidates, retiring, lookup, aimed, counts)))
+    const last = page.at(-1)
+    if (last === undefined || page.length < PAGE) return found
+    after = last.id
+  }
+}
+
+async function aimedReferrers(
+  context: OperationContext,
+  retiring: readonly Retiring[],
+  lookup: EntryLookup,
+  skipped: Set<string>,
+  counts: Counts,
+) {
+  const targets = new Set(retiring.map((entry) => entry.collection))
+  const fields = [...context.site.collections.values()]
+    .filter(readable)
+    .flatMap((collection) =>
+      collection.contracts
+        .filter(
+          (contract) =>
+            counts(collection, contract) && targets.has(referenceTarget(contract) ?? ''),
+        )
+        .map((contract): ReferenceField => [
+          collection.name,
+          contract.rule?.params['field'],
+          referenceTarget(contract),
+          contract.rule?.params['locale'],
+        ]),
+    )
+  const keys = retiring.map((entry) => `${entry.collection}/${entry.locale}/${entry.slug}`)
+  return scan(
+    context,
+    (after) =>
+      fields.length ? context.store.referencingIn(context.site.key, fields, keys, after, PAGE) : [],
+    retiring,
+    lookup,
+    skipped,
+    true,
+    counts,
+  )
 }
 
 export function changesetReferrers(
@@ -241,21 +352,7 @@ export async function stableReferrers(
     } while (cursor !== null)
   }
   if (retiring.length === 0) return []
-  const targets = new Set(retiring.map((entry) => entry.collection))
-  const collections = [...now.collections.values()]
-    .filter(({ contracts }) =>
-      contracts.some((contract) => targets.has(referenceTarget(contract) ?? '')),
-    )
-    .map(({ name }) => name)
-  const aimed = { ...context, site: now }
-  const found: Referrer[] = []
-  let after = ''
-  for (;;) {
-    const page = await context.store.publishedIn(site, collections, after, PAGE)
-    const last = page.at(-1)
-    if (last === undefined) return found
-    const candidates = page.filter(({ id }) => !untouched.has(id))
-    found.push(...(await judgeReferrers(aimed, candidates, retiring, lookup, true)))
-    after = last.id
-  }
+  const moves: Counts = (collection, contract) =>
+    was.collections.get(collection.name)?.edition?.family !== contract.rule?.params['collection']
+  return aimedReferrers({ ...context, site: now }, retiring, lookup, new Set(untouched), moves)
 }

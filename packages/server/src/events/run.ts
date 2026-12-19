@@ -1,15 +1,26 @@
 import { chunk } from '../db/chunks.ts'
 import type { Db } from '../db/d1.ts'
-import { abandonEvent, markSent } from '../db/events.ts'
+import { abandonEvent, completeEvent, markSent, type EventRef } from '../db/events.ts'
 import type { Clock } from '../ports.ts'
 import { deliverEvent, type DeliveryDeps } from './deliver.ts'
 
+export type { EventRef }
+
 const QUEUE_BATCH = 100
 
-/** A message of the events Queue: the site and the id of an outbox row. */
+async function finish(deps: DeliveryDeps, event: EventRef) {
+  const result = await deliverEvent(deps, event.id, event.generation)
+  if (result === null) return 0
+  if (result.failed.length > 0) return null
+  return completeEvent(deps.db, deps.site.key, event, deps.clock.now().toISOString())
+}
+
+/** A message of the events Queue: the site, the id of an outbox row and the dispatch it is. */
 export interface EventMessage {
   readonly site: string
   readonly id: string
+  readonly generation?: number
+  readonly abandon?: boolean
 }
 
 export interface EventQueue {
@@ -22,14 +33,15 @@ export async function enqueue(input: {
   readonly queue: EventQueue | undefined
   readonly db: Db
   readonly site: string
-  readonly ids: readonly string[]
+  readonly events: readonly EventRef[]
   readonly clock: Clock
-}): Promise<void> {
-  if (input.queue === undefined || input.ids.length === 0) return
-  for (const ids of chunk(input.ids, QUEUE_BATCH)) {
-    await input.queue.sendBatch(ids.map((id) => ({ body: { site: input.site, id } })))
-    await markSent(input.db, input.site, ids, input.clock.now().toISOString())
+}): Promise<number> {
+  let marked = 0
+  for (const events of input.queue === undefined ? [] : chunk(input.events, QUEUE_BATCH)) {
+    await input.queue?.sendBatch(events.map((event) => ({ body: { site: input.site, ...event } })))
+    marked += await markSent(input.db, input.site, events, input.clock.now().toISOString())
   }
+  return marked
 }
 
 const LATE_DELAY_SECONDS = 60
@@ -37,6 +49,7 @@ const LATE_DELAY_SECONDS = 60
 export async function sendLater(
   queue: EventQueue | undefined,
   messages: readonly EventDelivery[],
+  abandon: boolean,
 ): Promise<void> {
   if (messages.length === 0) return
   const sent =
@@ -44,7 +57,9 @@ export async function sendLater(
     (await queue
       .sendBatch(
         messages.flatMap(({ body }) =>
-          isEventMessage(body) ? [{ body, delaySeconds: LATE_DELAY_SECONDS }] : [],
+          isEventMessage(body)
+            ? [{ body: abandon ? { ...body, abandon } : body, delaySeconds: LATE_DELAY_SECONDS }]
+            : [],
         ),
       )
       .then(
@@ -60,19 +75,21 @@ export async function sendLater(
 export async function sweepOutbox(input: {
   readonly queue: EventQueue | undefined
   readonly deps: DeliveryDeps
-  readonly ids: readonly string[]
+  readonly events: readonly EventRef[]
+  readonly current: () => Promise<boolean>
 }): Promise<{ readonly swept: number }> {
-  const { deps, queue, ids } = input
-  const now = deps.clock.now().toISOString()
+  const { deps, queue, events } = input
   if (queue !== undefined) {
-    await enqueue({ queue, db: deps.db, site: deps.site.key, ids, clock: deps.clock })
-    return { swept: ids.length }
+    return {
+      swept: await enqueue({ queue, db: deps.db, site: deps.site.key, events, clock: deps.clock }),
+    }
   }
-  for (const id of ids) {
-    const result = await deliverEvent(deps, id)
-    if (result.failed.length === 0) await markSent(deps.db, deps.site.key, [id], now)
+  let swept = 0
+  for (const event of events) {
+    if (!(await input.current())) break
+    swept += (await finish(deps, event)) ?? 0
   }
-  return { swept: ids.length }
+  return { swept }
 }
 
 export interface EventDelivery {
@@ -92,49 +109,48 @@ export function isEventMessage(body: unknown): body is EventMessage {
   )
 }
 
+export type Standing = (site: string) => Promise<DeliveryDeps | 'wait' | null>
+
 export async function consumeEvents(
   messages: readonly EventDelivery[],
-  depsOf: (site: string) => DeliveryDeps | undefined,
+  standing: Standing,
   failed: (event: EventMessage, error: unknown) => void,
-): Promise<void> {
-  for (const message of messages) {
-    const { body } = message
-    const deps = isEventMessage(body) ? depsOf(body.site) : undefined
-    if (!isEventMessage(body) || deps === undefined) {
-      message.ack()
-      continue
+  gaveUp: (site: DeliveryDeps['site'], event: string) => Promise<void>,
+  dead = false,
+): Promise<EventDelivery[]> {
+  const later: EventDelivery[] = []
+  const abandon = async (deps: DeliveryDeps, event: EventMessage) => {
+    const { id, generation = 0 } = event
+    if (
+      await abandonEvent(deps.db, event.site, { id, generation }, deps.clock.now().toISOString())
+    ) {
+      await gaveUp(deps.site, event.id)
     }
-    const delivered = await deliverEvent(deps, body.id).then(
-      (result) => result.failed.length === 0,
+    return true
+  }
+  const deliver = (deps: DeliveryDeps, event: EventMessage) =>
+    finish(deps, { id: event.id, generation: event.generation ?? 0 }).then(
+      (completed) => completed !== null,
       (error: unknown) => {
-        failed(body, error)
+        failed(event, error)
         return false
       },
     )
-    if (delivered) message.ack()
+  for (const message of messages) {
+    const { body } = message
+    const deps = isEventMessage(body) ? await standing(body.site) : null
+    if (deps === 'wait') later.push(message)
+    else if (
+      deps === null ||
+      !isEventMessage(body) ||
+      (await (dead || body.abandon === true ? abandon : deliver)(deps, body))
+    )
+      message.ack()
     else message.retry()
   }
+  return later
 }
 
 export function isDeadLetters(queue: string | undefined): boolean {
   return queue?.endsWith('-dlq') === true
-}
-
-export async function abandonEvents(
-  messages: readonly EventDelivery[],
-  depsOf: (site: string) => DeliveryDeps | undefined,
-  gaveUp: (site: DeliveryDeps['site'], event: string) => Promise<void>,
-): Promise<void> {
-  for (const message of messages) {
-    const { body } = message
-    const deps = isEventMessage(body) ? depsOf(body.site) : undefined
-    if (
-      isEventMessage(body) &&
-      deps !== undefined &&
-      (await abandonEvent(deps.db, body.site, body.id, deps.clock.now().toISOString()))
-    ) {
-      await gaveUp(deps.site, body.id)
-    }
-    message.ack()
-  }
 }

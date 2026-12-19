@@ -4,7 +4,7 @@ import { useQuery, useQueryCache } from '@pinia/colada'
 import { useClipboard } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
-import { ApiError } from '../lib/api.ts'
+import { describe } from '../lib/api.ts'
 import type { AgentMember } from '../lib/agents.ts'
 import {
   emptyGrantForm,
@@ -35,10 +35,6 @@ const memberItems = computed(() =>
 const hourItems = computed(() =>
   GRANT_HOURS.map((hours) => ({ label: m.value.agents.grants.hours(hours), value: hours })),
 )
-
-function describe(error: unknown): string {
-  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-}
 
 function update(patch: Partial<GrantForm>) {
   if (form.value !== null) form.value = { ...form.value, ...patch }

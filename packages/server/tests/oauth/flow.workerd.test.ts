@@ -576,75 +576,106 @@ describe('an access token', () => {
     expect([first.status, retried.status]).toEqual([200, 200])
   })
 
-  it('keeps the grant when the same refresh token comes twice at once', async () => {
-    let reached = () => {}
-    let release = () => {}
-    const rotating = new Promise<void>((resolve) => (reached = resolve))
-    const held = new Promise<void>((resolve) => (release = resolve))
-    let holding = false
-    const kv = new Proxy(env.OAUTH_KV, {
-      get: (target, name) => {
-        const value: unknown = Reflect.get(target, name)
-        if (name !== 'put') return typeof value === 'function' ? value.bind(target) : value
-        return async (...args: Parameters<KVNamespace['put']>) => {
-          await target.put(...args)
-          if (!holding || !args[0].startsWith('grant:')) return
-          holding = false
-          reached()
-          await held
-        }
-      },
-    })
-    const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
-    const { clientId, tokens } = await tokenFor(worker, 'editor')
-    holding = true
-
-    const first = refreshWith(worker, clientId, tokens.refresh_token)
-    await rotating
-    const second = await refreshWith(worker, clientId, tokens.refresh_token)
-    release()
-    const won = await first
-    const { refresh_token } = await second.json<{ refresh_token: string }>()
-    const next = await refreshWith(worker, clientId, refresh_token)
-
-    expect([won.status, second.status, next.status]).toEqual([200, 200, 200])
-  })
-
-  it.each([
-    ['cannot be written', 'put', 'hollware:rotated:'],
-    ['is read before KV shows the token', 'get', 'grant:'],
-  ])('renews, and takes the retry within its minute, when the mark %s', async (_, method, key) => {
-    let failing = false
+  const failingKv = (method: 'get' | 'put', key: string, passed: number, times: number) => {
+    let seen = 0
+    let failed = 0
+    const state = { armed: false }
     const kv = new Proxy(env.OAUTH_KV, {
       get: (target, name) => {
         const value: unknown = Reflect.get(target, name)
         if (typeof value !== 'function') return value
         return (...args: unknown[]) => {
-          if (!failing || name !== method || !String(args[0]).startsWith(key)) {
+          if (!state.armed || name !== method || !String(args[0]).startsWith(key)) {
             return value.apply(target, args)
           }
-          failing = false
+          seen += 1
+          if (seen <= passed || failed >= times) return value.apply(target, args)
+          failed += 1
           return method === 'put' ? Promise.reject(new Error('429')) : Promise.resolve(null)
         }
       },
     })
+    return { kv, state }
+  }
+
+  it.each([0, 1])(
+    'keeps the grant when the same refresh token comes twice at once, after %i failed writes of the mark',
+    async (times) => {
+      let reached = () => {}
+      let release = () => {}
+      const rotating = new Promise<void>((resolve) => (reached = resolve))
+      const held = new Promise<void>((resolve) => (release = resolve))
+      let holding = false
+      const failing = failingKv('put', 'hollware:rotated:', 0, times)
+      const kv = new Proxy(failing.kv, {
+        get: (target, name) => {
+          const value: unknown = Reflect.get(target, name)
+          if (name !== 'put') return value
+          return async (...args: Parameters<KVNamespace['put']>) => {
+            await target.put(...args)
+            if (!holding || !args[0].startsWith('grant:')) return
+            holding = false
+            reached()
+            await held
+          }
+        },
+      })
+      const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
+      const { clientId, tokens } = await tokenFor(worker, 'editor')
+      holding = true
+      failing.state.armed = true
+
+      const first = refreshWith(worker, clientId, tokens.refresh_token)
+      await rotating
+      failing.state.armed = false
+      const second = await refreshWith(worker, clientId, tokens.refresh_token)
+      release()
+      const won = await first
+      const { refresh_token } = await second.json<{ refresh_token: string }>()
+      const next = await refreshWith(worker, clientId, refresh_token)
+
+      expect([won.status, second.status, next.status]).toEqual([200, 200, 200])
+    },
+  )
+
+  it.each([
+    ['cannot be written before the renewal', 'put', 'hollware:rotated:', 0],
+    ['is read before KV shows the token', 'get', 'grant:', 1],
+  ] as const)(
+    'renews, and takes the retry within its minute, when the mark %s',
+    async (_, method, key, passed) => {
+      const { kv, state } = failingKv(method, key, passed, 1)
+      const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
+      const { clientId, tokens } = await tokenFor(worker, 'editor')
+      state.armed = true
+
+      const first = await refreshWith(worker, clientId, tokens.refresh_token)
+      state.armed = false
+      worker.clock.set(new Date(Date.parse(NOW) + 30_000).toISOString())
+      const retried = await refreshWith(worker, clientId, tokens.refresh_token)
+      const successor = await retried.clone().json<{ refresh_token: string }>()
+      const later = await refreshWith(worker, clientId, successor.refresh_token)
+
+      expect([first.status, retried.status, later.status]).toEqual([200, 200, 200])
+    },
+  )
+
+  it('renews, and logs the rotation it could not mark, when the mark cannot be written three times', async () => {
+    const { kv, state } = failingKv('put', 'hollware:rotated:', 0, 3)
     const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
     const { clientId, tokens } = await tokenFor(worker, 'editor')
-    failing = true
+    const [, grantId] = tokens.refresh_token.split(':')
+    state.armed = true
+    const logs = captureLogs()
 
     const first = await refreshWith(worker, clientId, tokens.refresh_token)
-    const next = await first.json<{ refresh_token: string }>()
-    const retried =
-      method === 'get' ? await refreshWith(worker, clientId, tokens.refresh_token) : first
-    const later = await refreshWith(
-      worker,
-      clientId,
-      method === 'get'
-        ? (await retried.json<{ refresh_token: string }>()).refresh_token
-        : next.refresh_token,
-    )
 
-    expect([first.status, retried.status, later.status]).toEqual([200, 200, 200])
+    expect(first.status).toBe(200)
+    expect(logs.entries()).toContainEqual({
+      kind: 'rotation_unrecorded',
+      requestId: expect.any(String),
+      grantId,
+    })
   })
 
   it('refuses a refresh token nobody was given, and keeps the grant it names', async () => {

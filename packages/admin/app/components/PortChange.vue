@@ -3,7 +3,7 @@ import { useQuery } from '@pinia/colada'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref } from 'vue'
 import { useMessages } from '../i18n/index.ts'
-import { ApiError } from '../lib/api.ts'
+import { describe } from '../lib/api.ts'
 import { portCounts, portTargets, versionRows } from '../lib/content-versions.ts'
 import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
@@ -76,8 +76,7 @@ async function port() {
       })
     }
   } catch (error) {
-    const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-    toast.add({ title: text.notPorted, description, color: 'error' })
+    toast.add({ title: text.notPorted, description: describe(error), color: 'error' })
   } finally {
     busy.value = false
   }

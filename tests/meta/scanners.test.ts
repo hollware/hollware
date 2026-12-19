@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { workspaceManifestPaths } from '../guards/workspace.ts'
-import { exportedNames, importBindings, indexCalls } from '../support/ast.ts'
+import { defaultConfigEntry, exportedNames, importBindings, indexCalls } from '../support/ast.ts'
 import { parseJsonc, stripJsonc } from '../support/jsonc.ts'
 import {
   fencedLines,
@@ -329,6 +329,60 @@ describe('syntax-tree readers', () => {
       { specifier: './v.ts', imported: 'default', local: 'Both' },
       { specifier: './v.ts', imported: 'h', local: 'h' },
     ])
+  })
+
+  describe('the literal value of an entry of the default config', () => {
+    const entry = (config: string) =>
+      defaultConfigEntry('vite.config.ts', `export default defineConfig(${config})\n`, 'build')
+
+    it('reads literals, from an object or a function that returns one', () => {
+      expect(
+        entry(`{ build: { a: 16_384, 'b': [true, null, 'c'], ['d']: { e: 1 } as const } }`),
+      ).toEqual({
+        ok: true,
+        value: { a: 16384, b: [true, null, 'c'], d: { e: 1 } },
+      })
+      expect(
+        entry(`({ command }) => ({ plugins: [x()], build: { a: 1 }, build: { b: 2 } })`),
+      ).toEqual({
+        ok: true,
+        value: { b: 2 },
+      })
+      expect(entry('{ ...defaults, [name]: {}, build: { a: 1 } }')).toEqual({
+        ok: true,
+        value: { a: 1 },
+      })
+    })
+
+    it('reads nothing that is not a literal, or could be replaced', () => {
+      for (const config of [
+        '',
+        '{ build }',
+        '{ build: { 1: 2 } }',
+        '{ build: { a: false && { b: 1 } } }',
+        '{ build: { a: b ? 1 : 2 } }',
+        '{ build: { a: x } }',
+        '{ build: { a: [1, , 2] } }',
+        '{ build: { a: [x] } }',
+        '{ build: { a: [...b] } }',
+        '{ build: { ...b } }',
+        '{ build: { [b]: 1 } }',
+        '{ build: { a() {} } }',
+        '{ build: { get a() { return 1 } } }',
+        '{ build: { a: /b/ } }',
+        '{ build: { a: 1n } }',
+        '{ build: { a: 1 }, ...other }',
+        '{ build: { a: 1 }, [name]: {} }',
+        '() => { return { build: { a: 1 } } }',
+        '() => () => ({ build: { a: 1 } })',
+        'mergeConfig({ build: { a: 1 } })',
+      ]) {
+        expect([config, entry(config)]).toEqual([config, { ok: false }])
+      }
+      expect(
+        defaultConfigEntry('vite.config.ts', 'export default other({ build: { a: 1 } })', 'build'),
+      ).toEqual({ ok: false })
+    })
   })
 
   describe('calls', () => {

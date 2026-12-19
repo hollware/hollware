@@ -41,7 +41,7 @@ export async function revise(context: OperationContext, input: Revision): Promis
     markdown: revision.markdown,
     verdict: verdictView(revision.verdict),
   } as const
-  const source = (translationGroup: string | null) =>
+  const source = (translationGroup: string | null, staging?: string) =>
     sourceFor(
       context,
       {
@@ -49,13 +49,19 @@ export async function revise(context: OperationContext, input: Revision): Promis
         locale: entry.locale,
         translationGroup,
         changeset: input.changeset,
+        entry: staging,
       },
       input.translatedFrom,
       revision.translatedFrom,
     )
   const kept = async () =>
     input.translatedFrom === undefined ||
-    sameSource(await source(revision.translationGroup), revision.translatedFrom)
+    sameSource(
+      await source(revision.translationGroup, entry.id).catch(() =>
+        source(revision.translationGroup),
+      ),
+      revision.translatedFrom,
+    )
   if (input.markdown === revision.markdown && (await kept())) return unchanged
   const { markdown, processed } = await formatFor(context.site, collection, input.markdown)
   if (markdown === revision.markdown && (await kept())) return unchanged
@@ -98,7 +104,7 @@ export async function revise(context: OperationContext, input: Revision): Promis
         sources: [revision],
         ...(input.blockPins === undefined ? {} : { pins: input.blockPins }),
       }),
-      translatedFrom: await source(translationGroup),
+      translatedFrom: await source(translationGroup, entry.id),
     }),
   }
   const written =
