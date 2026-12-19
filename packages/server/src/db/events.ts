@@ -75,9 +75,10 @@ export function markSent(db: Db, site: string, events: readonly EventRef[], now:
 }
 
 export function completeEvent(db: Db, site: string, event: EventRef, now: string) {
-  return move(db, site, [event], OPEN, {
+  return move(db, site, [event], [...OPEN, 'abandoned'], {
     state: 'delivered',
     sentAt: sql`coalesce(${outbox.sentAt}, ${now})`,
+    abandonedAt: null,
     updatedAt: now,
   })
 }

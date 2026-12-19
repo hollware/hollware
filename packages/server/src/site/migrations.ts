@@ -285,7 +285,7 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
   ['ALTER TABLE `outbox` ADD `generation` integer DEFAULT 0 NOT NULL'],
   [
     "ALTER TABLE `outbox` ADD `state` text DEFAULT 'pending' NOT NULL CONSTRAINT outbox_state CHECK(`state` IN ('pending', 'queued', 'delivered', 'abandoned'))",
-    "UPDATE `outbox` SET `state` = CASE WHEN `abandoned_at` IS NOT NULL THEN 'abandoned' WHEN `sent_at` IS NULL THEN 'pending' WHEN EXISTS (SELECT 1 FROM `deliveries` AS `d` WHERE `d`.`event_id` = `outbox`.`id` AND `d`.`site_id` = `outbox`.`site_id` AND `d`.`delivered_at` IS NULL) THEN 'queued' ELSE 'delivered' END",
+    "UPDATE `outbox` SET `state` = CASE WHEN `abandoned_at` IS NOT NULL THEN 'abandoned' WHEN `sent_at` IS NULL THEN 'pending' ELSE 'queued' END",
     'DROP INDEX `outbox_unsent`',
     'CREATE INDEX `outbox_pending` ON `outbox` (`state`,`created_at`)',
   ],

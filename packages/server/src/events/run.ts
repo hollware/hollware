@@ -10,6 +10,7 @@ const QUEUE_BATCH = 100
 
 async function finish(deps: DeliveryDeps, event: EventRef) {
   const result = await deliverEvent(deps, event.id, event.generation)
+  if (result === null) return 0
   if (result.failed.length > 0) return null
   return completeEvent(deps.db, deps.site.key, event, deps.clock.now().toISOString())
 }

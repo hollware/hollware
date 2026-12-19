@@ -156,20 +156,20 @@ export async function deliverEvent(
   deps: DeliveryDeps,
   eventId: string,
   generation = 0,
-): Promise<DeliveryResult> {
+): Promise<DeliveryResult | null> {
   const current = async () => {
     const event = await findEvent(deps.db, deps.site.key, eventId)
     return event?.generation === generation && OPEN.has(event.state) ? event : null
   }
   const event = await current()
+  if (event === null) return null
   const delivered: string[] = []
   const failed: string[] = []
-  if (event === null) return { delivered, failed }
   const payload: EventPayload = JSON.parse(event.payload)
   const done = await deliveredTo(deps.db, deps.site.key, eventId)
   for (const subscriber of subscribersOf(deps)) {
     if (done.has(subscriber.name) || subscriber.wants?.(payload) === false) continue
-    if ((await current()) === null) break
+    if ((await current()) === null) return null
     let error: string | null = null
     try {
       await subscriber.send(payload, event.payload)

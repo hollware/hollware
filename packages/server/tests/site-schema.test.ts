@@ -314,10 +314,10 @@ it('gives each event at version 43 the state of dispatch its columns told', () =
   for (const statement of SITE_MIGRATIONS[43 - 39] ?? []) site.exec(statement)
 
   expect(site.prepare('SELECT id, state FROM outbox ORDER BY id').all()).toEqual([
-    { id: 'evt_done', state: 'delivered' },
+    { id: 'evt_done', state: 'queued' },
     { id: 'evt_failing', state: 'queued' },
     { id: 'evt_given_up', state: 'abandoned' },
-    { id: 'evt_silent', state: 'delivered' },
+    { id: 'evt_silent', state: 'queued' },
     { id: 'evt_unsent', state: 'pending' },
   ])
 })

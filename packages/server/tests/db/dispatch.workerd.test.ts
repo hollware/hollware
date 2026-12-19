@@ -90,6 +90,13 @@ const ROWS: readonly (readonly [DispatchState, Move, number, unknown, object])[]
     'abandoned',
     'complete',
     0,
+    1,
+    { state: 'delivered', generation: 0, sent_at: NOW, abandoned_at: null },
+  ],
+  [
+    'abandoned',
+    'complete',
+    1,
     0,
     { state: 'abandoned', generation: 0, sent_at: NOW, abandoned_at: NOW },
   ],

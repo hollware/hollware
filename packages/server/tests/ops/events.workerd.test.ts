@@ -207,7 +207,7 @@ describe('deliveries', () => {
       { delivered: ['indexnow'], failed: ['webhook:hook'] },
       { delivered: ['webhook:hook'], failed: [] },
       { delivered: [], failed: [] },
-      { delivered: [], failed: [] },
+      null,
     ])
     expect(healthy.sent.map((sent) => sent.url)).toEqual(['https://hooks.example.com/in'])
   })
