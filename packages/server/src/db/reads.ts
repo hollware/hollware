@@ -631,10 +631,16 @@ export async function waitingTranslations(
 
 const PRECEDENCE = ['published', 'scheduled', 'draft']
 
-function byPrecedence(a: EntrySummaryView, b: EntrySummaryView): number {
-  if (a.entry.locale !== b.entry.locale) return byPlace(a, b)
-  const apart = PRECEDENCE.indexOf(a.entry.status) - PRECEDENCE.indexOf(b.entry.status)
-  return apart === 0 ? byPlace(a, b) : apart
+function byPrecedence(waits: ReadonlySet<string>) {
+  const rank = ({ entry }: EntrySummaryView) =>
+    PRECEDENCE.indexOf(
+      entry.status === 'scheduled' && !waits.has(entry.id) ? 'draft' : entry.status,
+    )
+  return (a: EntrySummaryView, b: EntrySummaryView): number => {
+    if (a.entry.locale !== b.entry.locale) return byPlace(a, b)
+    const apart = rank(a) - rank(b)
+    return apart === 0 ? byPlace(a, b) : apart
+  }
 }
 
 export function stagedFirst(view: View): readonly SQL[] {
@@ -658,7 +664,8 @@ export async function listTranslations(
       waitingQuery(db, site, collection, translationGroup, within),
     ])
     const found = new Map([...held, ...waiting].map((row) => [row.entry.id, row]))
-    return [...found.values()].map(toEntrySummaryView).toSorted(byPrecedence)
+    const waits = new Set(waiting.map((row) => row.entry.id))
+    return [...found.values()].map(toEntrySummaryView).toSorted(byPrecedence(waits))
   }
   const members = (await asked).map(toEntrySummaryView)
   return view === 'published' ? members.toSorted(byPlace) : members

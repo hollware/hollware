@@ -338,6 +338,44 @@ describe('compare_translation', () => {
     ])
   })
 
+  it('records and compares against the source that waits for its time alone, not one whose group the ChangeSet breaks', async () => {
+    const { world, source, translation } = await pair('compare-group-broken')
+    const sql = routed(env.DB, world.tenant.key)
+    const publishAt = '2099-01-01T00:00:00.000Z'
+    const reserve = (id: string, group: string | null) =>
+      sql.prepare('UPDATE entries SET translation_group = ?2 WHERE id = ?1').bind(id, group).run()
+    const off = await world.agent.unpublish({ id: source.id })
+    await world.agent.publish({
+      id: source.id,
+      version: off.entry?.version ?? 0,
+      group: [at(translation)],
+      publishAt,
+    })
+    await reserve(source.id, null)
+    const other = await write(world, 'es', 'otro', 'Otro', body('Uno'))
+    await world.agent.publish({ ...at(other), publishAt })
+    await reserve(other.id, null)
+    await reserve(source.id, 'pair')
+    const revision = await sql
+      .prepare('SELECT head_rev FROM entries WHERE id = ?1')
+      .bind(other.id)
+      .first<string>('head_rev')
+    const changeset = (await world.agent.createChangeset({ title: 'Broken' })).changeset.id
+    await edit(world, translation.id, 'Source', body('One', 'Two', 'Three'), {
+      changeset,
+      translatedFrom: { locale: 'es' },
+    })
+
+    const inside = await world.agent.compareTranslation({ id: translation.id, changeset })
+
+    expect([
+      inside.outcome,
+      inside.source?.id,
+      inside.source?.from,
+      inside.source?.against,
+    ]).toEqual(['ok', other.id, revision, revision])
+  })
+
   it.each([
     ['unpublishes', 'origen'],
     ['moves', 'movido'],
