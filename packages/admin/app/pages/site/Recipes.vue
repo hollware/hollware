@@ -139,7 +139,7 @@ function writeRecipe(
   if (shown === null) return
   return write(
     draft,
-    () => arrived(recipeQuery.refetch()),
+    () => arrived(recipeQuery),
     () => recipe.value?.revision ?? 0,
     m.value.recipes.newTitle(shown),
     done,
@@ -168,11 +168,7 @@ function writeLayout(
 ) {
   return write(
     layout,
-    () =>
-      arrived(
-        siteQuery.refetch(),
-        ...(chosen.value === NEW_CHANGESET ? [] : [layoutsQuery.refetch()]),
-      ),
+    () => arrived(siteQuery, ...(chosen.value === NEW_CHANGESET ? [] : [layoutsQuery])),
     () => layoutOf(collection)?.revision ?? 0,
     m.value.recipes.layoutTitle(collection),
     m.value.definition.saved,

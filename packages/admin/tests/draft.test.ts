@@ -165,10 +165,35 @@ describe('a form over something others change too', () => {
   })
 
   it('arrived once every read did', async () => {
-    const one = Promise.resolve({ status: 'success' })
-    expect(await arrived(one, one)).toBe(true)
-    expect(await arrived(one, Promise.resolve({ status: 'error' }))).toBe(false)
-    expect(await arrived(Promise.resolve({ status: 'error' }), one)).toBe(false)
+    const read = (status: string) => ({
+      refetch: async () => ({ status }),
+      refresh: async () => ({ status }),
+      asyncStatus: ref('idle'),
+    })
+    expect(await arrived(read('success'), read('success'))).toBe(true)
+    expect(await arrived(read('success'), read('error'))).toBe(false)
+    expect(await arrived(read('error'), read('success'))).toBe(false)
+  })
+
+  it('arrived only once the read that took the place of its own did, not with what was there before', async () => {
+    const asyncStatus = ref('idle')
+    const asked: string[] = []
+    const reads = [{ status: 'error' }]
+    const query = {
+      refetch: async () => {
+        asked.push('refetch')
+        asyncStatus.value = 'loading'
+        return { status: 'success' }
+      },
+      refresh: async () => {
+        asked.push('refresh')
+        asyncStatus.value = 'idle'
+        return reads.shift() ?? { status: 'success' }
+      },
+      asyncStatus,
+    }
+
+    expect([await arrived(query), asked]).toEqual([false, ['refetch', 'refresh']])
   })
 
   it('tells, as it changes, whether it holds what was typed over what it shows', async () => {

@@ -189,7 +189,7 @@ function write(
   if (shown === null) return
   return saveDefinition({
     form: draft,
-    reads: () => arrived(menuQuery.refetch()),
+    reads: () => arrived(menuQuery),
     revision: () => menu.value?.revision ?? 0,
     title: m.value.menus.newTitle(shown),
     done,

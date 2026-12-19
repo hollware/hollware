@@ -1,4 +1,4 @@
-import { shallowRef, watch } from 'vue'
+import { shallowRef, watch, type Ref } from 'vue'
 
 class HeldRead<Read> {
   readonly #read: Read
@@ -103,6 +103,22 @@ export function useDraft<Read, Part>(options: DraftOptions<Read, Part>): Draft<R
   return draft
 }
 
-export async function arrived(...reads: readonly Promise<{ readonly status: string }>[]) {
-  return (await Promise.all(reads)).every(({ status }) => status === 'success')
+interface Read {
+  readonly status: string
+}
+
+export interface Refetched {
+  readonly refetch: () => Promise<Read>
+  readonly refresh: () => Promise<Read>
+  readonly asyncStatus: Ref<string>
+}
+
+async function latest(query: Refetched): Promise<Read> {
+  let read = await query.refetch()
+  while (query.asyncStatus.value === 'loading') read = await query.refresh()
+  return read
+}
+
+export async function arrived(...queries: readonly Refetched[]) {
+  return (await Promise.all(queries.map(latest))).every(({ status }) => status === 'success')
 }

@@ -110,7 +110,7 @@ function write(
   if (shown === null) return
   return saveDefinition({
     form: draft,
-    reads: () => arrived(blockQuery.refetch()),
+    reads: () => arrived(blockQuery),
     revision: () => blockType.value?.revision ?? 0,
     title: m.value.blockTypes.newTitle(shown),
     done,
