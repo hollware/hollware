@@ -240,9 +240,16 @@ async function prepare(
       }
     }
   }
-  const broken = (await changesetReferrers(context, input.id, generation.items, given)).find(
-    ({ verdict }) => !verdict.ok,
-  )
+  const definition = definitionWrite(site, generation.definition, at)
+  if (definition === 'broken') return { answer: { outcome: 'conflict', changeset } }
+  const broken = (
+    await changesetReferrers(
+      context,
+      input.id,
+      generation.items,
+      definition === 'none' ? context : { ...context, site: definition.was },
+    )
+  ).find(({ verdict }) => !verdict.ok)
   if (broken !== undefined) {
     return {
       answer: {
@@ -253,8 +260,6 @@ async function prepare(
       },
     }
   }
-  const definition = definitionWrite(site, generation.definition, at)
-  if (definition === 'broken') return { answer: { outcome: 'conflict', changeset } }
   const lost =
     definition === 'none'
       ? undefined
