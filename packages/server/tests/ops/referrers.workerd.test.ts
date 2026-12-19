@@ -1,12 +1,20 @@
-import { catalogRule, contracts, defineCollection } from '@hollware/core'
+import {
+  catalogRule,
+  contracts,
+  defineCollection,
+  defineConfig,
+  resolveConfig,
+} from '@hollware/core'
+import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
 import type { ContentStore } from '../../src/ports.ts'
+import { routed } from '../support/store.ts'
 import { newHelp } from './help.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { runDueUnpublishes } from '../../src/schedule/run.ts'
-import { ALL_SCOPES, warmUpComark } from './support.ts'
+import { agent, ALL_SCOPES, warmUpComark } from './support.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -18,6 +26,7 @@ const spanishAuthorOf = referenceRule.make(
   { field: 'author', collection: 'authors', locale: 'es' },
   'error',
 )
+const loopOf = referenceRule.make({ field: 'again', collection: 'loops' }, 'error')
 
 const more = {
   authors: defineCollection({
@@ -44,28 +53,72 @@ const more = {
     routes: { es: '/memos/:slug/', en: '/en/memos/:slug/' },
     contracts: [contracts.internalLinksResolve({ severity: 'warning' })],
   }),
+  loops: defineCollection({
+    schema: z.looseObject({ title: z.string().min(1), again: z.string().optional() }),
+    routes: { es: '/bucles/:slug/', en: '/en/loops/:slug/' },
+    contracts: [loopOf],
+  }),
+}
+
+function spanishOnly(key: string, books: ReturnType<typeof defineCollection>) {
+  const plain = z.looseObject({ title: z.string().min(1) })
+  const site = resolveConfig(
+    defineConfig({
+      sites: {
+        [key]: {
+          locales: ['es'],
+          defaultLocale: 'es',
+          collections: {
+            authors: defineCollection({ schema: plain, routes: { es: '/autores/:slug/' } }),
+            books,
+            quotes: defineCollection({
+              schema: z.looseObject({ title: z.string().min(1), author: z.string() }),
+              routes: { es: '/citas/:slug/' },
+              contracts: [spanishAuthorOf, contracts.internalLinksResolve()],
+            }),
+          },
+        },
+      },
+    }),
+  ).sites.get(key)
+  if (site === undefined) throw new Error(`no site ${key}`)
+  return site
+}
+
+const fails: { lookups: boolean; race: (() => Promise<unknown>) | null } = {
+  lookups: false,
+  race: null,
 }
 
 const reading =
   (read: string[], pages: number[], asked: (readonly string[])[]) =>
   (store: ContentStore): ContentStore => ({
     ...store,
-    referrers: async (...args) => {
-      asked.push(args[2])
-      const found = await store.referrers(...args)
+    linksTo: async (...args) => {
+      asked.push(args[1].keys)
+      const found = await store.linksTo(...args)
       read.push(...found.map(({ id }) => id))
       pages.push(found.length)
       return found
-    },
-    redirectsTo: async (...args) => {
-      asked.push(args[1])
-      return store.redirectsTo(...args)
     },
     referencingIn: async (...args) => {
       asked.push(args[2])
       const found = await store.referencingIn(...args)
       read.push(...found.map(({ id }) => id))
+      const race = fails.race
+      fails.race = null
+      await race?.()
       return found
+    },
+    lookup: (...args) => {
+      const lookup = store.lookup(...args)
+      return {
+        ...lookup,
+        lookupMany: async (refs) => {
+          if (fails.lookups) throw new Error('The site store did not answer')
+          return lookup.lookupMany(refs)
+        },
+      }
     },
   })
 
@@ -293,7 +346,7 @@ describe('a published entry another published entry links to or names', () => {
       refused.referrers?.map(({ entry }) => entry.slug),
       kept.outcome,
       kept.referrers?.map(({ entry }) => entry.slug),
-    ]).toEqual(['published', 'blocked', ['libro', 'quote'], 'blocked', ['quote', 'libro']])
+    ]).toEqual(['published', 'blocked', ['libro', 'quote'], 'blocked', ['libro', 'quote']])
   })
 
   it('leaves the site reading none of the pages that name its slug in another locale', async () => {
@@ -453,31 +506,51 @@ describe('a published entry another published entry links to or names', () => {
     ])
   })
 
-  it('searches the text once for a slug that a ChangeSet unpublishes in two locales, and judges each locale', async () => {
-    const asked: (readonly string[])[] = []
-    const { world, ana } = await linked('referrers-two-locales', [], [], asked)
-    const english = await world.writer.createDraft({
-      collection: 'authors',
-      locale: 'en',
-      slug: 'ana',
-      markdown: '---\ntitle: Ana\n---\n\nWrites.\n',
-    })
-    const published = await world.writer.publish({
-      id: english.entry?.id ?? '',
-      version: english.entry?.version ?? 0,
-    })
+  it('judges in each locale the pages that name a slug a ChangeSet unpublishes in two locales', async () => {
+    const { world, ana } = await linked('referrers-two-locales')
+    const publish = async (collection: string, locale: string, slug: string, markdown: string) => {
+      const created = await world.writer.createDraft({ collection, locale, slug, markdown })
+      const published = await world.writer.publish({
+        id: created.entry?.id ?? '',
+        version: created.entry?.version ?? 0,
+      })
+      return [published.outcome, created.entry?.id ?? '']
+    }
+    const [english = '', anne = ''] = await publish(
+      'authors',
+      'en',
+      'ana',
+      '---\ntitle: Ana\n---\n\nWrites.\n',
+    )
+    const [book = ''] = await publish(
+      'books',
+      'en',
+      'book',
+      '---\ntitle: Book\nauthor: ana\n---\n\nA book.\n',
+    )
     const id = (await world.writer.createChangeset({ title: 'Ana leaves' })).changeset.id
     await world.writer.unpublish({ id: ana.id, changeset: id })
-    await world.writer.unpublish({ id: english.entry?.id ?? '', changeset: id })
-    asked.length = 0
+    await world.writer.unpublish({ id: anne, changeset: id })
 
     const read = await world.writer.getChangeset({ id })
 
     expect([
-      published.outcome,
-      asked.filter((one) => !one.some((text) => text.includes('/') || text.startsWith('ent_'))),
-      read.referrers?.map(({ entry }) => `${entry.locale}/${entry.slug}`),
-    ]).toEqual(['published', [['ana']], ['es/libro']])
+      english,
+      book,
+      read.referrers
+        ?.map(({ entry, verdict }) => [
+          `${entry.locale}/${entry.slug}`,
+          verdict.errors.map(({ code, path }) => `${code} ${path}`),
+        ])
+        .toSorted(),
+    ]).toEqual([
+      'published',
+      'published',
+      [
+        ['en/book', ['reference.unpublished /frontmatter/author']],
+        ['es/libro', ['reference.unpublished /frontmatter/author']],
+      ],
+    ])
   })
 
   it('blocks the activation of a ChangeSet that unpublishes it, and get_changeset names the referrers', async () => {
@@ -559,5 +632,284 @@ describe('a published entry another published entry links to or names', () => {
         verdict.errors.map((error) => error.code),
       ]),
     ).toEqual([['libro', ['reference.missing']]])
+  })
+
+  it('is not unpublished while a link spelled with percent-escapes would break', async () => {
+    const { world, pagos } = await linked('referrers-encoded')
+    const english = await world.writer.createDraft({
+      collection: 'home',
+      locale: 'en',
+      slug: 'welcome',
+      markdown: '---\ntitle: Welcome\n---\n\nHello.\n',
+    })
+    const welcome = await world.writer.publish({
+      id: english.entry?.id ?? '',
+      version: english.entry?.version ?? 0,
+    })
+    const created = await world.writer.createDraft({
+      collection: 'help',
+      locale: 'es',
+      slug: 'escapado',
+      markdown: '---\ntitle: Escapado\n---\n\n[Home](/%65n/) y [Pagos](/ayuda/%70agos/).\n',
+    })
+    const escaped = await world.writer.publish({
+      id: created.entry?.id ?? '',
+      version: created.entry?.version ?? 0,
+    })
+
+    const home = await world.writer.unpublish({ id: english.entry?.id ?? '' })
+    const off = await world.writer.unpublish({ id: pagos.id })
+
+    expect([
+      welcome.outcome,
+      escaped.outcome,
+      home.outcome,
+      home.referrers?.map(({ entry, verdict }) => [
+        entry.slug,
+        verdict.errors.map(({ params }) => params?.['href']),
+      ]),
+      off.outcome,
+      off.referrers
+        ?.filter(({ entry }) => entry.slug === 'escapado')
+        .map(({ verdict }) => verdict.errors.map(({ params }) => params?.['href'])),
+    ]).toEqual([
+      'published',
+      'published',
+      'blocked',
+      [['escapado', ['/%65n/']]],
+      'blocked',
+      [['/ayuda/%70agos/']],
+    ])
+  })
+
+  it('counts a nested link by its whole path and the redirect of that path before one of its slug', async () => {
+    const { world, pagos, live } = await linked('referrers-nested')
+    const page = async (slug: string, parent?: string, markdown?: string) => {
+      const created = await world.writer.createDraft({
+        collection: 'help',
+        locale: 'es',
+        slug,
+        markdown: markdown ?? `---\ntitle: ${slug}\n---\n\nTexto.\n`,
+        ...(parent === undefined ? {} : { parent }),
+      })
+      const published = await world.writer.publish({
+        id: created.entry?.id ?? '',
+        version: created.entry?.version ?? 0,
+      })
+      if (published.outcome !== 'published') throw new Error(JSON.stringify(published))
+      return { id: created.entry?.id ?? '', version: published.entry?.version ?? 0 }
+    }
+    const move = async (entry: { id: string; version: number }, slug: string) =>
+      (await world.writer.moveEntry({ id: entry.id, version: entry.version, slug })).outcome
+    await page('a')
+    const ax = await page('x', 'a')
+    await page('lector', undefined, '---\ntitle: Lector\n---\n\n[X](/ayuda/a/x/).\n')
+    const renamed = [
+      await move(ax, 'z'),
+      await move({ id: pagos.id, version: pagos.version }, 'cobros'),
+    ]
+    await page('b')
+    const bx = await page('x', 'b')
+    await page('cuenta')
+    const child = await page('pagos', 'cuenta')
+    const tarifas = await move(child, 'tarifas')
+
+    const z = await world.writer.unpublish({ id: ax.id })
+    const elsewhere = await world.writer.unpublish({ id: bx.id })
+    const sibling = await world.writer.unpublish({ id: child.id })
+    const cobros = await world.writer.unpublish({ id: pagos.id })
+
+    expect([
+      renamed,
+      tarifas,
+      [z.outcome, z.referrers?.map(({ entry }) => entry.slug)],
+      elsewhere.outcome,
+      sibling.outcome,
+      [cobros.outcome, cobros.referrers?.map(({ entry }) => entry.slug).toSorted()],
+      (await live('help', 'cobros'))?.status,
+    ]).toEqual([
+      ['moved', 'moved'],
+      'moved',
+      ['blocked', ['lector']],
+      'unpublished',
+      'unpublished',
+      ['blocked', ['indice', 'memo']],
+      'published',
+    ])
+  })
+
+  it('is not unpublished while a link breaks, though eleven thousand long slugs redirect to it', async () => {
+    const { world, pagos } = await linked('referrers-many-redirects')
+    await routed(env.DB, world.tenant.site.key)
+      .prepare(
+        `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 11000)
+          INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id, created_at, updated_at)
+          SELECT 'rdr_' || i, ?1, 'help', 'es', printf('%.190c-%d', 'a', i), printf('%.190c-%d', 'a', i), ?2, ?3, ?3 FROM n`,
+      )
+      .bind(world.tenant.site.key, pagos.id, '2026-12-19T00:00:00.000Z')
+      .run()
+
+    const off = await world.writer.unpublish({ id: pagos.id })
+
+    expect([off.outcome, off.referrers?.map(({ entry }) => entry.slug).toSorted()]).toEqual([
+      'blocked',
+      ['indice', 'memo'],
+    ])
+  })
+
+  it('takes nothing off while the store cannot say whether a page it names stays published', async () => {
+    const { world, ana, live } = await linked('referrers-unanswered')
+    fails.lookups = true
+    const off = await world.writer.unpublish({ id: ana.id }).then(
+      (answer) => answer.outcome,
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
+    fails.lookups = false
+
+    expect([off, (await live('authors', 'ana'))?.status]).toEqual([
+      'The site store did not answer',
+      'published',
+    ])
+  })
+
+  it('keeps the slug of a page whose own reference names it, and unpublishes it', async () => {
+    const { world, live } = await linked('referrers-self')
+    const created = await world.writer.createDraft({
+      collection: 'loops',
+      locale: 'es',
+      slug: 'loop',
+      markdown: '---\ntitle: Loop\n---\n\nUna vez.\n',
+    })
+    const id = created.entry?.id ?? ''
+    const first = await world.writer.publish({ id, version: created.entry?.version ?? 0 })
+    const again = await world.writer.updateDraft({
+      id,
+      version: first.entry?.version ?? 0,
+      markdown: '---\ntitle: Loop\nagain: loop\n---\n\nOtra vez.\n',
+    })
+    const published = await world.writer.publish({ id, version: again.entry?.version ?? 0 })
+
+    const renamed = await world.writer.moveEntry({
+      id,
+      version: published.entry?.version ?? 0,
+      slug: 'loop-2',
+    })
+    const off = await world.writer.unpublish({ id })
+
+    expect([
+      published.outcome,
+      renamed.outcome,
+      renamed.referrers?.map(({ entry, verdict }) => [
+        entry.slug,
+        verdict.errors.map(({ code, path }) => `${code} ${path}`),
+      ]),
+      off.outcome,
+      (await live('loops', 'loop'))?.status,
+    ]).toEqual([
+      'published',
+      'blocked',
+      [['loop', ['reference.missing /frontmatter/again']]],
+      'unpublished',
+      'draft',
+    ])
+  })
+
+  it('reads none of the pages of a locale the site no longer has', async () => {
+    const { world, ana } = await linked('referrers-gone-locale')
+    const created = await world.writer.createDraft({
+      collection: 'quotes',
+      locale: 'en',
+      slug: 'quote',
+      markdown: '---\ntitle: Quote\nauthor: ana\n---\n\nSaid by [Ana](/autores/ana/).\n',
+    })
+    const quoted = await world.writer.publish({
+      id: created.entry?.id ?? '',
+      version: created.entry?.version ?? 0,
+    })
+    const spanish = agent({
+      ...world.context(),
+      site: spanishOnly(
+        world.tenant.site.key,
+        defineCollection({
+          schema: z.looseObject({ title: z.string().min(1), author: z.string() }),
+          routes: { es: '/libros/:slug/' },
+          contracts: [authorOf],
+        }),
+      ),
+    })
+
+    const renamed = await spanish.moveEntry({ id: ana.id, version: ana.version, slug: 'anita' })
+    const off = await spanish.unpublish({ id: ana.id })
+
+    expect([
+      quoted.outcome,
+      renamed.outcome,
+      renamed.referrers?.map(({ entry }) => entry.slug),
+      off.outcome,
+      off.referrers?.map(({ entry }) => entry.slug),
+    ]).toEqual(['published', 'blocked', ['libro'], 'blocked', ['libro']])
+  })
+
+  it('asks to acknowledge a reference of warning severity, though its page no longer fits its schema', async () => {
+    const { world, ana } = await linked('referrers-warning-schema')
+    const spanish = agent({
+      ...world.context(),
+      site: spanishOnly(
+        world.tenant.site.key,
+        defineCollection({
+          schema: z.looseObject({
+            title: z.string().min(1),
+            author: z.string(),
+            pages: z.number(),
+          }),
+          routes: { es: '/libros/:slug/' },
+          contracts: [referenceRule.make({ field: 'author', collection: 'authors' }, 'warning')],
+        }),
+      ),
+    })
+
+    const off = await spanish.unpublish({ id: ana.id })
+    const renamed = await spanish.moveEntry({ id: ana.id, version: ana.version, slug: 'anita' })
+
+    expect([
+      off.outcome,
+      off.referrers?.map(({ entry, verdict }) => [
+        entry.slug,
+        verdict.errors.length,
+        verdict.warnings.map(({ contract, path }) => `${contract} ${path}`),
+      ]),
+      renamed.outcome,
+    ]).toEqual([
+      'needs_acknowledgement',
+      [['libro', 0, ['reference /frontmatter/author']]],
+      'moved',
+    ])
+  })
+
+  it('keeps the slug of a page that a page published while the rename read names', async () => {
+    const { world } = await linked('referrers-rename-race')
+    const write = async (collection: string, slug: string, markdown: string) => {
+      const created = await world.writer.createDraft({ collection, locale: 'es', slug, markdown })
+      const published = await world.writer.publish({
+        id: created.entry?.id ?? '',
+        version: created.entry?.version ?? 0,
+      })
+      return published.entry ?? created.entry
+    }
+    const beto = await write('authors', 'beto', '---\ntitle: Beto\n---\n\nEscribe.\n')
+    fails.race = () =>
+      write('books', 'tarde', '---\ntitle: Tarde\nauthor: beto\n---\n\nLlega tarde.\n')
+
+    const renamed = await world.writer.moveEntry({
+      id: beto?.id ?? '',
+      version: beto?.version ?? 0,
+      slug: 'roberto',
+    })
+    fails.race = null
+
+    expect([renamed.outcome, renamed.referrers?.map(({ entry }) => entry.slug)]).toEqual([
+      'blocked',
+      ['tarde'],
+    ])
   })
 })

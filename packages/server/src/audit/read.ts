@@ -1,3 +1,4 @@
+import { base64url } from '../identity/secrets.ts'
 import { isAuditAction } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 
@@ -48,7 +49,7 @@ const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
 const ID = /^[a-z]{3}_[0-9A-HJKMNP-TV-Z]{26}$/
 
 function encodeCursor(at: string, id: string): string {
-  return btoa(`${at}|${id}`).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return base64url(new TextEncoder().encode(`${at}|${id}`))
 }
 
 function cursorPartsOrNull(cursor: string): { at: string; id: string } | null {

@@ -1,3 +1,4 @@
+import { hex } from '../identity/secrets.ts'
 import { newId, type Conversion } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import { chunk } from '../db/chunks.ts'
@@ -14,9 +15,6 @@ import type {
 } from '../ports.ts'
 
 const streamOf = (bytes: Uint8Array): ReadableStream<Uint8Array> => new Blob([bytes]).stream()
-
-const hex = (digest: ArrayBuffer) =>
-  [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 
 function partOf(range: R2Range | undefined, size: number) {
   if (range === undefined) return null

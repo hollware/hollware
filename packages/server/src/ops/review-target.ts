@@ -1,3 +1,4 @@
+import { sha256Hex } from './digest.ts'
 import { canonicalJson, HollwareError } from '@hollware/core'
 import type {
   ChangesetEntryView,
@@ -63,8 +64,7 @@ export async function reviewDigest(now: ReviewedState): Promise<string> {
         return { ...item, entry, revision }
       }),
   })
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  return sha256Hex(text)
 }
 
 export function movedSinceReview(changeset: string): HollwareError {

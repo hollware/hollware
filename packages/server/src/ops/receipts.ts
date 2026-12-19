@@ -1,3 +1,4 @@
+import { sha256Hex } from './digest.ts'
 import {
   canonicalJson,
   HollwareError,
@@ -28,12 +29,7 @@ const RUNNING_WAITS = 60
 export const DIGEST_FORMAT = 'v1:'
 
 export async function digestOf(value: unknown): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(canonicalJson(value)),
-  )
-  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0'))
-  return `${DIGEST_FORMAT}${hex.join('')}`
+  return `${DIGEST_FORMAT}${await sha256Hex(canonicalJson(value))}`
 }
 
 export function inputDigestOf(

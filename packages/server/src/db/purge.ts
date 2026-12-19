@@ -19,6 +19,7 @@ const CHILDREN = [
   `DELETE FROM operations WHERE site_id = ?1 AND instr(result, ?2) > 0 AND ${PURGED}`,
   `UPDATE changeset_items SET parent_id = NULL WHERE site_id = ?1 AND parent_id = ?2 AND ${PURGED}`,
   `DELETE FROM changeset_items WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
+  `DELETE FROM published_links WHERE site_id = ?1 AND entry_id = ?2 AND ${PURGED}`,
   `DELETE FROM revision_blocks WHERE site_id = ?1 AND revision_id IN (SELECT id FROM revisions WHERE site_id = ?1 AND entry_id = ?2) AND ${PURGED}`,
   `DELETE FROM revision_sections WHERE site_id = ?1 AND revision_id IN (SELECT id FROM revisions WHERE site_id = ?1 AND entry_id = ?2) AND ${PURGED}`,
   `DELETE FROM revision_assets WHERE site_id = ?1 AND revision_id IN (SELECT id FROM revisions WHERE site_id = ?1 AND entry_id = ?2) AND ${PURGED}`,

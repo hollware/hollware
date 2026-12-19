@@ -1,3 +1,4 @@
+import { sha256Hex } from './digest.ts'
 import { MAX_ASSET_BYTES, MULTIPART_PART_BYTES, newId, UPLOAD_HOURS } from '@hollware/core'
 import type { Media, UploadRow } from '../ports.ts'
 import { actorOf } from './actor.ts'
@@ -237,12 +238,6 @@ async function completeParts(
 export const URL_PART_BYTES = 10 * 1024 * 1024
 
 export const URL_MINUTES = 60
-
-const hex = (bytes: ArrayBuffer | Uint8Array) =>
-  Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('')
-
-const sha256Hex = async (text: string) =>
-  hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
 
 const tokenOf = () =>
   btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))

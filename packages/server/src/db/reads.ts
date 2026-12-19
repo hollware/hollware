@@ -18,6 +18,7 @@ import {
 
 import type {
   ContentStore,
+  MoveWrite,
   RedirectPlaces,
   PublishedStamp,
   EntrySummaryView,
@@ -884,46 +885,27 @@ export function lookup(db: Db, site: string, changeset: string | null = null): E
   }
 }
 
-export function redirectsTo(db: Db, site: string, ids: readonly string[]) {
-  return db
-    .select({
-      collection: redirects.collection,
-      locale: redirects.locale,
-      fromSlug: redirects.fromSlug,
-      entryId: redirects.entryId,
-    })
-    .from(redirects)
-    .where(and(eq(redirects.siteId, site), oneOf(redirects.entryId, ids)))
+function naming(
+  site: string,
+  fields: Parameters<ContentStore['referencingIn']>[1],
+  keys: readonly string[],
+): SQL | undefined {
+  return and(
+    sql`+${entries.siteId} = ${site}`,
+    isNull(entries.deletedAt),
+    isNull(entries.changesetId),
+    oneOf(
+      entries.collection,
+      fields.map(([collection]) => collection),
+    ),
+    sql`exists (select 1 from json_each(${JSON.stringify(fields)}) p, json_each(${revisions.frontmatter}) j, json_each(iif(j.type = 'array', j.value, json_array(j.value))) v where v.type = 'text' and p.value ->> 0 = ${entries.collection} and j.key = p.value ->> 1 and ${oneOf(sql`p.value ->> 2 || '/' || coalesce(p.value ->> 3, ${entries.locale}) || '/' || v.value`, keys)})`,
+  )
 }
 
-export async function referrers(
-  db: Db,
-  site: string,
-  collections: readonly string[],
-  needles: readonly string[],
-  after: string,
-  limit: number,
-): Promise<readonly { readonly id: string; readonly markdown: string }[]> {
-  return db
-    .select({ id: entries.id, markdown: revisions.markdown })
-    .from(entries)
-    .innerJoin(
-      revisions,
-      and(eq(revisions.siteId, entries.siteId), eq(revisions.id, entries.publishedRev)),
-    )
-    .where(
-      and(
-        sql`+${entries.siteId} = ${site}`,
-        isNull(entries.deletedAt),
-        isNull(entries.changesetId),
-        oneOf(entries.collection, collections),
-        sql`exists (select 1 from json_each(${JSON.stringify(needles)}) n where instr(${revisions.markdown}, n.value) > 0)`,
-        gt(entries.id, after),
-      ),
-    )
-    .orderBy(asc(entries.id))
-    .limit(limit)
-}
+const PUBLISHED_REVISION = and(
+  eq(revisions.siteId, entries.siteId),
+  eq(revisions.id, entries.publishedRev),
+)
 
 export async function referencingIn(
   db: Db,
@@ -932,29 +914,27 @@ export async function referencingIn(
   keys: readonly string[],
   after: string,
   limit: number,
-): Promise<readonly { readonly id: string; readonly markdown: string }[]> {
+): ReturnType<ContentStore['referencingIn']> {
   return db
-    .select({ id: entries.id, markdown: revisions.markdown })
+    .select({
+      id: entries.id,
+      collection: entries.collection,
+      locale: entries.locale,
+      frontmatter: revisions.frontmatter,
+    })
     .from(entries)
-    .innerJoin(
-      revisions,
-      and(eq(revisions.siteId, entries.siteId), eq(revisions.id, entries.publishedRev)),
-    )
-    .where(
-      and(
-        sql`+${entries.siteId} = ${site}`,
-        isNull(entries.deletedAt),
-        isNull(entries.changesetId),
-        oneOf(
-          entries.collection,
-          fields.map(([collection]) => collection),
-        ),
-        sql`exists (select 1 from json_each(${JSON.stringify(fields)}) p, json_each(${revisions.frontmatter}) j, json_each(iif(j.type = 'array', j.value, json_array(j.value))) v where v.type = 'text' and p.value ->> 0 = ${entries.collection} and j.key = p.value ->> 1 and ${oneOf(sql`p.value ->> 2 || '/' || coalesce(p.value ->> 3, ${entries.locale}) || '/' || v.value`, keys)})`,
-        gt(entries.id, after),
-      ),
-    )
+    .innerJoin(revisions, PUBLISHED_REVISION)
+    .where(and(naming(site, fields, keys), gt(entries.id, after)))
     .orderBy(asc(entries.id))
     .limit(limit)
+}
+
+export function referenced(db: Db, site: string, held: NonNullable<MoveWrite['naming']>): SQL {
+  return sql`exists ${db
+    .select({ one: sql`1` })
+    .from(entries)
+    .innerJoin(revisions, PUBLISHED_REVISION)
+    .where(and(naming(site, held.fields, held.keys), oneOf(entries.locale, held.locales)))}`
 }
 
 export function redirectsQuery(
