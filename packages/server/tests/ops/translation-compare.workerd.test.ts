@@ -252,6 +252,13 @@ describe('compare_translation', () => {
         () => 'saved',
         (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
       )
+    const original = await world.agent.updateDraft({
+      id: translation.id,
+      version: translation.version + 1,
+      markdown: blogPost({ title: 'Source', translationGroup: 'pair' }, body('One', 'Two')),
+      translatedFrom: { locale: 'es', ...(revision === null ? {} : { revision }) },
+      changeset,
+    })
     const first = await naming({ changeset })
     await edit(world, translation.id, 'Source', body('One', 'Two', 'Three'), { changeset })
 
@@ -269,6 +276,7 @@ describe('compare_translation', () => {
       draft.id,
       null,
     ])
+    expect(original.outcome).toBe('unchanged')
     expect([first, await naming({ changeset }), await naming({})]).toEqual([
       'invalid_input',
       'invalid_input',

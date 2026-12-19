@@ -15,7 +15,7 @@ export interface Translating {
   readonly locale: string
   readonly translationGroup: string | null
   readonly changeset: string | undefined
-  readonly entry?: string
+  readonly entry?: string | undefined
 }
 
 export async function memberIn(

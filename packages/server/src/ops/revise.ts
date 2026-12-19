@@ -41,7 +41,7 @@ export async function revise(context: OperationContext, input: Revision): Promis
     markdown: revision.markdown,
     verdict: verdictView(revision.verdict),
   } as const
-  const source = (translationGroup: string | null) =>
+  const source = (translationGroup: string | null, staging?: string) =>
     sourceFor(
       context,
       {
@@ -49,7 +49,7 @@ export async function revise(context: OperationContext, input: Revision): Promis
         locale: entry.locale,
         translationGroup,
         changeset: input.changeset,
-        entry: entry.id,
+        entry: staging,
       },
       input.translatedFrom,
       revision.translatedFrom,
@@ -99,7 +99,7 @@ export async function revise(context: OperationContext, input: Revision): Promis
         sources: [revision],
         ...(input.blockPins === undefined ? {} : { pins: input.blockPins }),
       }),
-      translatedFrom: await source(translationGroup),
+      translatedFrom: await source(translationGroup, entry.id),
     }),
   }
   const written =
