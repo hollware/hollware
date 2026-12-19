@@ -24,12 +24,13 @@ export async function enqueue(input: {
   readonly site: string
   readonly ids: readonly string[]
   readonly clock: Clock
-}): Promise<void> {
-  if (input.queue === undefined || input.ids.length === 0) return
-  for (const ids of chunk(input.ids, QUEUE_BATCH)) {
-    await input.queue.sendBatch(ids.map((id) => ({ body: { site: input.site, id } })))
-    await markSent(input.db, input.site, ids, input.clock.now().toISOString())
+}): Promise<number> {
+  let marked = 0
+  for (const ids of input.queue === undefined ? [] : chunk(input.ids, QUEUE_BATCH)) {
+    await input.queue?.sendBatch(ids.map((id) => ({ body: { site: input.site, id } })))
+    marked += await markSent(input.db, input.site, ids, input.clock.now().toISOString())
   }
+  return marked
 }
 
 const LATE_DELAY_SECONDS = 60
@@ -66,8 +67,9 @@ export async function sweepOutbox(input: {
   const { deps, queue, ids } = input
   const now = deps.clock.now().toISOString()
   if (queue !== undefined) {
-    await enqueue({ queue, db: deps.db, site: deps.site.key, ids, clock: deps.clock })
-    return { swept: ids.length }
+    return {
+      swept: await enqueue({ queue, db: deps.db, site: deps.site.key, ids, clock: deps.clock }),
+    }
   }
   let swept = 0
   for (const id of ids) {

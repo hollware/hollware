@@ -7,6 +7,7 @@ import { deliverEvent, INDEXNOW_ENDPOINT, type DeliveryDeps } from '../../src/ev
 import {
   abandonEvents,
   consumeEvents,
+  enqueue,
   sweepOutbox,
   type EventMessage,
 } from '../../src/events/run.ts'
@@ -367,6 +368,35 @@ describe('the sweep of the cron trigger', () => {
       INDEXNOW_ENDPOINT,
     ])
     expect((await outboxOf(direct))[0]?.sent_at).not.toBe(null)
+  })
+
+  it('counts as swept only the unsent events it put on the Queue, and marks none sent without one', async () => {
+    const world = await newWorld(env.DB, 'sweep-queued-count')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const queued: unknown[] = []
+    const sweep = (ids: string[]) =>
+      sweepOutbox({
+        queue: { sendBatch: async (messages) => void queued.push(...messages) },
+        deps: deps(world, network().fetch),
+        ids,
+        current: async () => true,
+      })
+
+    await enqueue({
+      queue: undefined,
+      db: connect(world.db),
+      site: world.tenant.key,
+      ids: [event?.id ?? ''],
+      clock: world.time.clock,
+    })
+    const swept = [
+      await sweep([event?.id ?? '', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW']),
+      await sweep([event?.id ?? '']),
+    ]
+
+    expect(swept).toEqual([{ swept: 1 }, { swept: 0 }])
+    expect(queued).toHaveLength(3)
   })
 
   it('counts as swept only the unsent events it delivered, before the site moved and to every subscriber', async () => {
