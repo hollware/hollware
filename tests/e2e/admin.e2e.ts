@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Request } from '@playwright/test'
 import manifest from '../../packages/server/package.json' with { type: 'json' }
 import { connectAgent } from '../acceptance/v0.1/support/agent.ts'
 import {
@@ -1654,14 +1654,21 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       ['recipes', 'recipe', 'panel', 'The recipe panel'],
       ['blocks', 'block', 'notice', 'The block type notice'],
     ]) {
-      mode = 'stale'
+      mode = 'failed'
       await owner.goto(`/admin/settings/site/${path}?${param}=${name}&changeset=${id}`)
       const editor = owner.getByRole('region', { name: region })
       const save = editor.getByRole('button', { name: 'Save to ChangeSet' })
       const remove = editor.getByRole('button', { name: 'Delete in the ChangeSet' })
       const stale = editor.getByText(/^The site changed it since this ChangeSet did/)
       const busy = editor.getByText('The ChangeSet is busy.', { exact: false })
+      await expect(busy).toBeVisible()
+      await expect(editor.getByText('Loading…')).toBeHidden()
+      await expect(save).toHaveCount(0)
+
+      mode = 'stale'
+      await editor.getByRole('button', { name: 'Try again' }).click()
       await expect(stale).toBeVisible()
+      await expect(busy).toHaveCount(0)
       await expect(save).toBeDisabled()
       await expect(remove).toBeDisabled()
       await expectAccessible(owner)
@@ -2001,7 +2008,33 @@ test('the owner defines a block type in a ChangeSet, then proposes the migration
       .fill('{ "rename": { "plan": "tier" } }')
     await expectAccessible(owner)
     await shot(owner, 'block-types-migration')
-    await breaks.getByRole('button', { name: 'Propose the migration' }).click()
+    const propose = breaks.getByRole('button', { name: 'Propose the migration' })
+    const migrations: string[] = []
+    const sent = (request: Request) => {
+      if (request.url().endsWith('/v1/ops/migrate_blocks')) migrations.push(request.url())
+    }
+    owner.on('request', sent)
+    await expect(propose).toBeEnabled()
+    await owner.route('**/v1/ops/get_changeset', (route) =>
+      route.fulfill({
+        status: 409,
+        json: { code: 'conflict', message: 'The ChangeSet is busy.', fix: 'Read it again.' },
+      }),
+    )
+    await expect(async () => {
+      await owner.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+      await expect(editor.getByText('The ChangeSet is busy.', { exact: false })).toBeVisible({
+        timeout: 1_000,
+      })
+    }).toPass({ timeout: 30_000 })
+    await expect(propose).toBeDisabled()
+    await propose.dispatchEvent('click')
+    await owner.unroute('**/v1/ops/get_changeset')
+    await editor.getByRole('button', { name: 'Try again' }).click()
+    await expect(propose).toBeEnabled()
+    expect(migrations).toEqual([])
+    owner.off('request', sent)
+    await propose.click()
     await expect(
       owner
         .getByText('The migration is in the ChangeSet. A person approves it before it goes live.')
