@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ApiError } from '../lib/api.ts'
+import { describe } from '../lib/api.ts'
 import { definitionSource, type DefinitionChange, type WholeDefinition } from '../lib/changesets.ts'
 import { useMessages } from '../i18n/index.ts'
 import { api } from '../lib/session.ts'
@@ -38,7 +38,7 @@ async function load(event: Event) {
       emit('moved')
     }
   } catch (error) {
-    failed.value = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
+    failed.value = describe(error)
   } finally {
     loading.value = false
   }

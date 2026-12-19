@@ -5,7 +5,7 @@ import { useInfiniteQuery, useQuery, useQueryCache } from '@pinia/colada'
 import { computed, ref } from 'vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { answerText, claimedModel } from '../lib/activity.ts'
-import { ApiError, type Output } from '../lib/api.ts'
+import { describe, type Output } from '../lib/api.ts'
 import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
 import DataTable from './DataTable.vue'
@@ -78,7 +78,7 @@ async function cancel(id: string) {
   } catch (error) {
     toast.add({
       title: m.value.activity.operations.notCancelled,
-      description: error instanceof ApiError ? `${error.message} ${error.fix}` : String(error),
+      description: describe(error),
       color: 'error',
     })
   } finally {

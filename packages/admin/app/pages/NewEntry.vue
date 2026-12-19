@@ -4,7 +4,7 @@ import Page from '../components/Page.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import VerdictList from '../components/VerdictList.vue'
-import { ApiError, type Output } from '../lib/api.ts'
+import { describe, type Output } from '../lib/api.ts'
 import { useMessages } from '../i18n/index.ts'
 import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
@@ -104,7 +104,7 @@ async function create() {
     }
     refusal.value = created.verdict ?? null
   } catch (error) {
-    failure.value = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
+    failure.value = describe(error)
   } finally {
     saving.value = false
   }

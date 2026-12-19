@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useMessages } from '../../i18n/index.ts'
-import { ApiError, type Output } from '../../lib/api.ts'
+import { describe, type Output } from '../../lib/api.ts'
 import { base64OfFile, kindOf } from '../../lib/images.ts'
 import { api } from '../../lib/session.ts'
 
@@ -64,7 +64,7 @@ async function upload() {
     assets.value = [asset, ...(assets.value ?? []).filter((one) => one.id !== asset.id)]
     pick(asset.reference, text, asset.url)
   } catch (error) {
-    refused.value = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
+    refused.value = describe(error)
   } finally {
     uploading.value = false
   }

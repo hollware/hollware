@@ -4,7 +4,7 @@ import { useQuery } from '@pinia/colada'
 import { useClipboard } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
-import { ApiError, type Output } from '../lib/api.ts'
+import { describe, type Output } from '../lib/api.ts'
 import type { AgentMember } from '../lib/agents.ts'
 import { evidenceForm, evidenceRequest, splitEvidence, type EvidenceForm } from '../lib/evidence.ts'
 import { me } from '../lib/me.ts'
@@ -44,8 +44,7 @@ const issued = ref<string | null>(null)
 const busy = ref(false)
 
 function report(error: unknown, heading: string) {
-  const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-  toast.add({ title: heading, description, color: 'error' })
+  toast.add({ title: heading, description: describe(error), color: 'error' })
 }
 
 async function record() {

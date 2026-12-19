@@ -7,7 +7,7 @@ import ChangesetDetail from '../components/ChangesetDetail.vue'
 import ChangesetRow from '../components/ChangesetRow.vue'
 import Page from '../components/Page.vue'
 import ReleaseChanges from '../components/ReleaseChanges.vue'
-import { ApiError, type Output } from '../lib/api.ts'
+import { describe, type Output } from '../lib/api.ts'
 import { signedInToDecide, undoneBy } from '../lib/changesets.ts'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { can, me } from '../lib/me.ts'
@@ -63,8 +63,7 @@ const statuses = computed(() =>
 )
 
 function report(error: unknown, heading: string) {
-  const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-  toast.add({ title: heading, description, color: 'error' })
+  toast.add({ title: heading, description: describe(error), color: 'error' })
 }
 
 async function create() {

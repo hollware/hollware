@@ -2,7 +2,7 @@
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref } from 'vue'
 import { DiffView } from './lazy.ts'
-import { ApiError } from '../lib/api.ts'
+import { describe } from '../lib/api.ts'
 import { entryPath } from '../lib/entries.ts'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { api } from '../lib/session.ts'
@@ -49,7 +49,7 @@ async function mark() {
   } catch (error) {
     toast.add({
       title: m.value.entry.notMarked,
-      description: error instanceof ApiError ? `${error.message} ${error.fix}` : String(error),
+      description: describe(error),
       color: 'error',
     })
   } finally {

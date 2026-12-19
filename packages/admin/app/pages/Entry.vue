@@ -20,7 +20,7 @@ import SourceChanges from '../components/SourceChanges.vue'
 import TranslationPane from '../components/TranslationPane.vue'
 import VerdictList from '../components/VerdictList.vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
-import { ApiError, type Output } from '../lib/api.ts'
+import { describe, type Output } from '../lib/api.ts'
 import { diagnosticsOf } from '../lib/diagnostics.ts'
 import { mergeText, type Side } from '../lib/merge.ts'
 import { editorName, initialsOf, isNewer, usePresence } from '../lib/presence.ts'
@@ -361,8 +361,7 @@ async function load() {
 }
 
 function report(error: unknown, heading: string) {
-  const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-  toast.add({ title: heading, description, color: 'error' })
+  toast.add({ title: heading, description: describe(error), color: 'error' })
 }
 
 let saving: Promise<boolean> | null = null

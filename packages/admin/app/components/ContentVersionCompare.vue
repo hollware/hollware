@@ -2,7 +2,7 @@
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref } from 'vue'
 import { useMessages } from '../i18n/index.ts'
-import { ApiError, type Output } from '../lib/api.ts'
+import { describe, type Output } from '../lib/api.ts'
 import { appendComparison, versionEntryPath } from '../lib/content-versions.ts'
 import { api } from '../lib/session.ts'
 
@@ -41,7 +41,7 @@ async function load(cursor: string | null) {
   } catch (error) {
     toast.add({
       title: m.value.versions.notCompared,
-      description: error instanceof ApiError ? `${error.message} ${error.fix}` : String(error),
+      description: describe(error),
       color: 'error',
     })
   } finally {

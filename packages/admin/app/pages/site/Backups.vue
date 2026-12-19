@@ -4,7 +4,7 @@ import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
 import { computed, ref } from 'vue'
 import StructureDialogs from '../../components/StructureDialogs.vue'
-import { ApiError } from '../../lib/api.ts'
+import { describe } from '../../lib/api.ts'
 import { formatNumber, useMessages } from '../../i18n/index.ts'
 import { BACKUP_RETENTION_MAX_DAYS, BACKUP_RETENTION_MIN_DAYS } from '@hollware/core'
 import { operation } from '../../lib/queries.ts'
@@ -65,7 +65,7 @@ async function downloadBackup(date: string) {
   } catch (error) {
     toast.add({
       title: m.value.site.notDownloaded,
-      description: error instanceof ApiError ? `${error.message} ${error.fix}` : String(error),
+      description: describe(error),
       color: 'error',
     })
   }

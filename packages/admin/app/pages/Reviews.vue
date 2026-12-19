@@ -7,7 +7,7 @@ import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { DiffView } from '../components/lazy.ts'
 import VerdictList from '../components/VerdictList.vue'
-import { ApiError, type Output } from '../lib/api.ts'
+import { describe, type Output } from '../lib/api.ts'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
 import { titleOf } from '../lib/entries.ts'
 import { countOutcomes, runAll } from '../lib/bulk.ts'
@@ -314,7 +314,7 @@ async function commentItem(item: Item) {
 }
 
 function report(error: unknown, title: string) {
-  const description = error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
+  const description = describe(error)
   toast.add({ title, description, color: 'error' })
 }
 
