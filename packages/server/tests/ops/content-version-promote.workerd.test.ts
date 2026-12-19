@@ -179,6 +179,10 @@ const reading =
   (read: string[], texts: string[][] = []) =>
   (store: ContentStore): ContentStore => ({
     ...store,
+    redirectsTo: async (...args) => {
+      texts.push([...args[1]])
+      return store.redirectsTo(...args)
+    },
     referrers: async (...args) => {
       texts.push([...args[2]])
       const found = await store.referrers(...args)

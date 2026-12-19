@@ -473,6 +473,7 @@ export const UNTOUCHED: ContentStore = {
   assetUsages: () => touched('assetUsages'),
   findSummaries: () => touched('findSummaries'),
   referrers: () => touched('referrers'),
+  redirectsTo: () => touched('redirectsTo'),
   referencingIn: () => touched('referencingIn'),
   relatedOf: () => touched('relatedOf'),
   listTranslations: () => touched('listTranslations'),

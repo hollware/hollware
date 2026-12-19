@@ -57,6 +57,10 @@ const reading =
       pages.push(found.length)
       return found
     },
+    redirectsTo: async (...args) => {
+      asked.push(args[1])
+      return store.redirectsTo(...args)
+    },
     referencingIn: async (...args) => {
       asked.push(args[2])
       const found = await store.referencingIn(...args)
@@ -244,7 +248,23 @@ describe('a published entry another published entry links to or names', () => {
       version: pagos?.version ?? 0,
       slug: 'cobros',
     })
-    expect([moved.outcome, read, pages, asked]).toEqual(['moved', [], [], []])
+    const renamed = [moved.outcome, [...read], [...pages], [...asked]]
+    const off = await world.writer.unpublish({ id: pagos?.id ?? '' })
+    expect(renamed).toEqual(['moved', [], [], []])
+    expect([
+      off.outcome,
+      off.referrers?.map(({ entry, verdict }) => [
+        entry.slug,
+        verdict.errors.map((error) => error.code),
+        verdict.warnings.map((warning) => warning.code),
+      ]),
+    ]).toEqual([
+      'blocked',
+      [
+        ['indice', ['internal-links-resolve.missing'], []],
+        ['memo', [], ['internal-links-resolve.missing']],
+      ],
+    ])
   })
 
   it('keeps its slug while a reference fixed to its locale names it from another', async () => {
@@ -330,7 +350,7 @@ describe('a published entry another published entry links to or names', () => {
     expect(both.outcome).toBe('pending_review')
   })
 
-  it('is not unpublished while a link to its fixed path would break, the home page a singleton holds', async () => {
+  it('is not unpublished while a link to its fixed path would break, with its last slash or without, the home page a singleton holds', async () => {
     const { world } = await linked('referrers-singleton')
     const write = async (collection: string, slug: string, markdown: string) => {
       const created = await world.writer.createDraft({ collection, locale: 'es', slug, markdown })
@@ -350,22 +370,86 @@ describe('a published entry another published entry links to or names', () => {
       'portada',
       '---\ntitle: Portada\n---\n\nVuelve al [comienzo](/).\n',
     )
+    const english = await world.writer.createDraft({
+      collection: 'home',
+      locale: 'en',
+      slug: 'welcome',
+      markdown: '---\ntitle: Welcome\n---\n\nHello.\n',
+    })
+    const welcome = await world.writer.publish({
+      id: english.entry?.id ?? '',
+      version: english.entry?.version ?? 0,
+    })
+    const [bare = ''] = await write('help', 'sin-barra', '---\ntitle: Sin\n---\n\n[Home](/en)\n')
+    const [slashed = ''] = await write(
+      'help',
+      'con-barra',
+      '---\ntitle: Con\n---\n\n[Home](/en/)\n',
+    )
 
     const refused = await world.writer.unpublish({ id: inicio })
+    const kept = await world.writer.unpublish({ id: english.entry?.id ?? '' })
 
     expect([
       home,
       portada,
+      welcome.outcome,
+      bare,
+      slashed,
       refused.outcome,
       refused.referrers?.map(({ entry, verdict }) => [
         entry.slug,
         verdict.errors.map((error) => error.code),
       ]),
+      kept.outcome,
+      kept.referrers?.map(({ entry }) => entry.slug).toSorted(),
     ]).toEqual([
+      'published',
+      'published',
+      'published',
       'published',
       'published',
       'blocked',
       [['portada', ['internal-links-resolve.unpublished']]],
+      'blocked',
+      ['con-barra', 'sin-barra'],
+    ])
+  })
+
+  it('lets a ChangeSet unpublish a page and rename another that an old link reaches through a redirect', async () => {
+    const { world, pagos, live } = await linked('referrers-redirect-kept')
+    const moved = await world.writer.moveEntry({
+      id: pagos.id,
+      version: pagos.version,
+      slug: 'cobros',
+    })
+    const created = await world.writer.createDraft({
+      collection: 'help',
+      locale: 'es',
+      slug: 'suelto',
+      markdown: '---\ntitle: Suelto\n---\n\nSolo.\n',
+    })
+    const loose = await world.writer.publish({
+      id: created.entry?.id ?? '',
+      version: created.entry?.version ?? 0,
+    })
+    const id = (await world.writer.createChangeset({ title: 'Tidy' })).changeset.id
+    const cobros = await live('help', 'cobros')
+    const renamed = await world.writer.moveEntry({
+      id: pagos.id,
+      version: cobros?.version ?? 0,
+      slug: 'tarifas',
+      changeset: id,
+    })
+    await world.writer.unpublish({ id: created.entry?.id ?? '', changeset: id })
+
+    const read = await world.writer.getChangeset({ id })
+
+    expect([moved.outcome, loose.outcome, renamed.outcome, read.referrers]).toEqual([
+      'moved',
+      'published',
+      'moved',
+      [],
     ])
   })
 
@@ -391,7 +475,7 @@ describe('a published entry another published entry links to or names', () => {
 
     expect([
       published.outcome,
-      asked.filter((one) => !one.some((needle) => needle.includes('/'))),
+      asked.filter((one) => !one.some((text) => text.includes('/') || text.startsWith('ent_'))),
       read.referrers?.map(({ entry }) => `${entry.locale}/${entry.slug}`),
     ]).toEqual(['published', [['ana']], ['es/libro']])
   })

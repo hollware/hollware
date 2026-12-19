@@ -19,6 +19,7 @@ export interface Retiring {
   readonly locale: string
   readonly slug: string
   readonly unpublished: boolean
+  readonly aliases?: readonly string[]
 }
 
 const PAGE = 20
@@ -45,9 +46,11 @@ function breaks(
     return retiring.some(
       (entry) =>
         entry.unpublished &&
-        [entry.slug, ''].some(
-          (slug) => params['entry'] === `${entry.collection}/${entry.locale}/${slug}`,
-        ),
+        [
+          `${entry.collection}/${entry.locale}/${entry.slug}`,
+          `${entry.collection}/${entry.locale}/`,
+          ...(entry.aliases ?? []),
+        ].some((key) => params['entry'] === key),
     )
   }
   const contract = collection.contracts.find(({ id }) => id === violation.contract)
@@ -168,16 +171,25 @@ export async function brokenReferrers(
         collection.contracts.some(({ rule }) => rule?.name === 'internal-links-resolve'),
     )
     .map(({ name }) => name)
+  const gone = retiring.filter((entry) => entry.unpublished)
+  const moved =
+    gone.length && linking.length
+      ? await context.store.redirectsTo(
+          context.site.key,
+          gone.map((entry) => entry.id),
+        )
+      : []
+  const aliases = moved.map((alias) => `${alias.collection}/${alias.locale}/${alias.fromSlug}`)
+  const aliased = retiring.map((entry) => ({ ...entry, aliases }))
   const needles = [
-    ...new Set(
-      retiring
-        .filter((entry) => entry.unpublished)
-        .flatMap((entry) => {
-          const collection = context.site.collections.get(entry.collection)
-          const route = collection?.singleton ? collection.routes[entry.locale] : undefined
-          return route === undefined ? [entry.slug] : [entry.slug, route]
-        }),
-    ),
+    ...new Set([
+      ...moved.map((alias) => alias.fromSlug),
+      ...gone.flatMap((entry) => {
+        const collection = context.site.collections.get(entry.collection)
+        const route = collection?.singleton ? collection.routes[entry.locale] : undefined
+        return route === undefined ? [entry.slug] : [entry.slug, route.replace(/(.)\/$/, '$1')]
+      }),
+    ]),
   ]
   return [
     ...(await scan(
@@ -186,7 +198,7 @@ export async function brokenReferrers(
         needles.length && linking.length
           ? context.store.referrers(context.site.key, linking, needles, after, PAGE)
           : [],
-      retiring,
+      aliased,
       lookup,
       skipped,
       false,

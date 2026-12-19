@@ -415,6 +415,28 @@ describe.each(['home', 'stranger'] as const)(
       ]).toEqual([own, own.slice(0, 1), own.slice(1), [mine.spanish.id], []])
     })
 
+    it('reads the redirects to its own entries only', async () => {
+      const { caller, other, mine, theirs, store } = await seedPair(callerIs)
+      for (const [site, entry, from] of [
+        [caller.site, mine.english.id, 'old-mine'],
+        [other.site, theirs.english.id, 'old-theirs'],
+      ]) {
+        await content
+          .prepare(
+            `INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id,
+              created_at, updated_at) VALUES (?1, ?2, 'blog', 'en', ?3, ?3, ?4, ?5, ?5)`,
+          )
+          .bind(`rdr_${crypto.randomUUID()}`, site, from, entry, NOW)
+          .run()
+      }
+
+      const found = await store.redirectsTo(caller.site, [mine.english.id, theirs.english.id])
+
+      expect(found).toEqual([
+        { collection: 'blog', locale: 'en', fromSlug: 'old-mine', entryId: mine.english.id },
+      ])
+    })
+
     it('reads the last publication of its own entries only', async () => {
       const { caller, mine, theirs, store } = await seedPair(callerIs)
 

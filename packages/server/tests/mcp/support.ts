@@ -80,6 +80,7 @@ export const STORE: ContentStore = {
   assetUsages: unused,
   findSummaries: unused,
   referrers: unused,
+  redirectsTo: unused,
   referencingIn: unused,
   relatedOf: unused,
   listTranslations: unused,

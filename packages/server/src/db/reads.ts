@@ -870,6 +870,18 @@ export function lookup(db: Db, site: string, changeset: string | null = null): E
   }
 }
 
+export function redirectsTo(db: Db, site: string, ids: readonly string[]) {
+  return db
+    .select({
+      collection: redirects.collection,
+      locale: redirects.locale,
+      fromSlug: redirects.fromSlug,
+      entryId: redirects.entryId,
+    })
+    .from(redirects)
+    .where(and(eq(redirects.siteId, site), oneOf(redirects.entryId, ids)))
+}
+
 export async function referrers(
   db: Db,
   site: string,
