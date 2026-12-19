@@ -1,10 +1,10 @@
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../i18n/index.ts'
 import { definitionWriter } from './definition-writer.ts'
-import { menuNames, NEW_CHANGESET, staleIn, type DefinitionKind } from './menus.ts'
+import { menuNames, NEW_CHANGESET, withStale, type DefinitionKind } from './menus.ts'
 import { usePicked } from './picked.ts'
 import { operation } from './queries.ts'
 import { api } from './session.ts'
@@ -63,15 +63,19 @@ export function useDefinitionPage<Answer>(options: {
   const openQuery = useQuery(operation('list_changesets', { status: 'open', limit: 100 }))
   const query = useQuery(() => ({
     key: [options.param, name.value ?? '', chosen.value],
-    query: () =>
-      options.read(name.value ?? '', chosen.value === NEW_CHANGESET ? null : chosen.value),
+    query: () => withStale(api, chosen.value, options.kind, name.value ?? '', options.read),
     enabled: name.value !== null,
   }))
-  const staleQuery = useQuery(() => ({
-    key: ['stale', options.kind, name.value ?? '', chosen.value],
-    query: () => staleIn(api, chosen.value, options.kind, name.value ?? ''),
-    enabled: name.value !== null,
-  }))
+  const toast = useToast()
+  watch(query.error, (error) => {
+    if (error !== null) {
+      toast.add({
+        title: writes.describe(error),
+        color: 'error',
+        actions: [{ label: m.value.pane.tryAgain, onClick: () => void query.refetch() }],
+      })
+    }
+  })
   return {
     ...writes,
     siteQuery,
@@ -86,8 +90,8 @@ export function useDefinitionPage<Answer>(options: {
       })),
     ]),
     query,
-    read: computed(() => query.data.value ?? null),
-    stale: computed(() => staleQuery.data.value === true),
+    read: computed(() => query.data.value?.read ?? null),
+    stale: computed(() => query.data.value?.stale === true),
     open: (value: string) =>
       void router.replace({ query: { ...route.query, [options.param]: value } }),
   }

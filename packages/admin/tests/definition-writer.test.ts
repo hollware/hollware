@@ -19,7 +19,7 @@ import {
   menuRows,
   NEW_CHANGESET,
   saveMenu,
-  staleIn,
+  withStale,
   type StoredMenu,
 } from '../app/lib/menus.ts'
 import {
@@ -54,7 +54,7 @@ const PRICING: StoredBlockType = {
   allowedIn: { collections: ['posts'], topLevel: true },
 }
 
-function world(answers: Readonly<Record<string, unknown>>) {
+function world(answers: Readonly<Record<string, unknown>>, status = 200) {
   const sent: { operation: string; body: Record<string, unknown> }[] = []
   const notices: Notice[] = []
   const reads: string[] = []
@@ -72,7 +72,7 @@ function world(answers: Readonly<Record<string, unknown>>) {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       const operation = url.slice('/v1/ops/'.length)
       sent.push({ operation, body: JSON.parse(typeof init?.body === 'string' ? init.body : '{}') })
-      return Response.json(answers[operation] ?? { outcome: 'not_found' })
+      return Response.json(answers[operation] ?? { outcome: 'not_found' }, { status })
     },
     auth,
     here: () => '/admin/settings/site/menus',
@@ -198,7 +198,7 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
     ['recipes', 'menus'],
     ['blocks', 'recipes'],
   ] as const)(
-    'marks %s stale only when the ChangeSet lists it stale under that kind and name',
+    'reads %s with its staleness, stale only when the ChangeSet lists it so under that kind and name',
     async (kind, other) => {
       const change = { change: 'changed', revision: 3, liveRevision: 5 }
       const { api, sent } = world({
@@ -211,18 +211,35 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
           [other]: [{ name: 'elsewhere', ...change, stale: true }],
         },
       })
+      const read = async (name: string, changeset: string | null) => `${name} in ${changeset}`
 
-      const marks = [
-        await staleIn(api, CHANGESET, kind, 'stale'),
-        await staleIn(api, CHANGESET, kind, 'fresh'),
-        await staleIn(api, CHANGESET, kind, 'elsewhere'),
-        await staleIn(api, NEW_CHANGESET, kind, 'stale'),
+      const loaded = [
+        await withStale(api, CHANGESET, kind, 'stale', read),
+        await withStale(api, CHANGESET, kind, 'fresh', read),
+        await withStale(api, CHANGESET, kind, 'elsewhere', read),
+        await withStale(api, NEW_CHANGESET, kind, 'stale', read),
       ]
 
-      expect([marks, sent.map(({ body }) => body['id'])]).toEqual([
-        [true, false, false, false],
+      expect([loaded, sent.map(({ body }) => body['id'])]).toEqual([
+        [
+          { read: `stale in ${CHANGESET}`, stale: true },
+          { read: `fresh in ${CHANGESET}`, stale: false },
+          { read: `elsewhere in ${CHANGESET}`, stale: false },
+          { read: 'stale in null', stale: false },
+        ],
         [CHANGESET, CHANGESET, CHANGESET],
       ])
     },
   )
+
+  it('fails to read when the staleness of the ChangeSet cannot be read, so nothing is shown to save', async () => {
+    const { api } = world(
+      { get_changeset: { code: 'not_found', message: 'No ChangeSet.', fix: 'Pick another.' } },
+      404,
+    )
+
+    await expect(withStale(api, CHANGESET, 'menus', 'main', async () => 'read')).rejects.toThrow(
+      'No ChangeSet.',
+    )
+  })
 })
