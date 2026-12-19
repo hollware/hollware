@@ -48,6 +48,32 @@ function fakeVectorize(
   }
 }
 
+function filtering(stored: readonly { id: string; score: number; metadata: object }[]) {
+  const passes = (filter: unknown, value: unknown): boolean => {
+    if (typeof filter !== 'object' || filter === null) return filter === value
+    if ('$nin' in filter && Array.isArray(filter.$nin)) return !filter.$nin.includes(value)
+    return '$in' in filter && Array.isArray(filter.$in) && filter.$in.includes(value)
+  }
+  const filters: object[] = []
+  const index = vectorizeIndex({
+    ...fakeVectorize([]),
+    query: async (_values, { topK, filter = {} }) => {
+      filters.push(filter)
+      return {
+        matches: stored
+          .filter(({ metadata }) =>
+            Object.entries(filter).every(([key, value]) =>
+              passes(value, Reflect.get(metadata, key)),
+            ),
+          )
+          .map((match) => ({ ...match, metadata: { ...match.metadata } }))
+          .slice(0, topK),
+      }
+    },
+  })
+  return { index, filters }
+}
+
 const METADATA = {
   site: 'blog',
   entry: 'ent_1',
@@ -104,9 +130,9 @@ describe('the Vectorize index', () => {
     await index.query([1], { topK: 2, site: 'blog', locales: ['es', 'en'] })
 
     expect(vectorize.queries.map((query) => query.options)).toEqual([
-      { topK: 5, returnMetadata: 'all', filter: { site: 'blog' } },
+      { topK: 50, returnMetadata: 'all', filter: { site: 'blog' } },
       {
-        topK: 3,
+        topK: 50,
         returnMetadata: 'all',
         filter: {
           site: 'blog',
@@ -116,7 +142,7 @@ describe('the Vectorize index', () => {
         },
       },
       {
-        topK: 2,
+        topK: 50,
         returnMetadata: 'all',
         filter: { site: 'blog', locale: { $in: ['es', 'en'] } },
       },
@@ -246,12 +272,191 @@ describe('the Vectorize index', () => {
     expect(asked).toEqual([50, 50])
   })
 
+  const ENTRY_A = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VA'
+  const ENTRY_B = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VB'
+  const ENTRY_C = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VC'
+  const ENTRY_D = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VD'
+  const pieceOf = (entry: string, at: number, score: number, collection = 'posts') => ({
+    id: `${entry}:${at}`,
+    score,
+    metadata: { ...METADATA, entry, piece: at, collection },
+  })
+  const sizes = (filters: readonly object[]) =>
+    filters.filter((filter) => new TextEncoder().encode(JSON.stringify(filter)).length > 2000)
+
+  it.for([
+    ['one filter', 20, undefined],
+    ['one filter', 50, undefined],
+    ['several filters', 50, 80],
+    ['several filters', 120, 80],
+  ] as const)(
+    'with %s, finds the next entry below %i pieces of another, and asks again without the entries it found',
+    async ([, pieces, many]) => {
+      const collections =
+        many === undefined
+          ? undefined
+          : Array.from({ length: many }, (_, at) => `a-long-collection-name-${at}`)
+      const first = collections?.[0]
+      const { index, filters } = filtering([
+        ...Array.from({ length: pieces }, (_, at) => pieceOf(ENTRY_A, at, 0.99 - at / 1000, first)),
+        pieceOf(ENTRY_B, 0, 0.91, first),
+        pieceOf(ENTRY_B, 1, 0.9, first),
+        pieceOf(ENTRY_C, 0, 0.1, collections?.at(-1)),
+      ])
+
+      const found = await index.query([1], {
+        topK: 2,
+        site: METADATA.site,
+        locale: METADATA.locale,
+        ...(collections === undefined ? {} : { collections }),
+      })
+
+      expect(found.map(({ id }) => id)).toEqual([`${ENTRY_A}:0`, `${ENTRY_B}:0`])
+      expect(filters.flatMap((filter) => Reflect.get(filter, 'entry') ?? [])).toEqual(
+        pieces < 50 ? [] : [{ $nin: [ENTRY_A] }],
+      )
+      expect(sizes(filters)).toEqual([])
+    },
+  )
+
+  it('asks again in two halves of a filter that the entries to leave out do not fit in, by collection', async () => {
+    const collections = Array.from({ length: 80 }, (_, at) => `a-long-collection-name-${at}`)
+    const { index, filters } = filtering([
+      ...Array.from({ length: 50 }, (_, at) =>
+        pieceOf(ENTRY_A, at, 0.99 - at / 1000, collections[0]),
+      ),
+      pieceOf(ENTRY_B, 0, 0.91, collections[50]),
+      pieceOf(ENTRY_C, 0, 0.1, collections[79]),
+    ])
+
+    const found = await index.query([1], {
+      topK: 2,
+      site: METADATA.site,
+      locale: METADATA.locale,
+      collections,
+    })
+
+    const halves = filters.slice(2).map((filter) => {
+      const asked: unknown = Reflect.get(filter, 'collection')
+      const names: unknown =
+        typeof asked === 'object' && asked !== null ? Reflect.get(asked, '$in') : []
+      return Array.isArray(names)
+        ? [names.includes(collections[0]), names.includes(collections[50])]
+        : []
+    })
+    expect([found.map(({ id }) => id), halves, sizes(filters)]).toEqual([
+      [`${ENTRY_A}:0`, `${ENTRY_B}:0`],
+      [
+        [true, false],
+        [false, true],
+      ],
+      [],
+    ])
+  })
+
+  it('asks again in two halves of a filter that the entries to leave out do not fit in, by locale', async () => {
+    const locales = Array.from({ length: 40 }, (_, at) => `a-long-locale-name-${at}`)
+    const entries = Array.from(
+      { length: 30 },
+      (_, at) => `ent_01JAB3XQ8ZK4M6N2P5R7S9T${String(at).padStart(3, '0')}`,
+    )
+    const placed = (entry: string, at: number, score: number, locale = locales[0]) => {
+      const one = pieceOf(entry, at, score)
+      return { ...one, metadata: { ...one.metadata, locale } }
+    }
+    const { index, filters } = filtering([
+      ...entries.flatMap((entry, which) =>
+        Array.from({ length: which < 20 ? 2 : 1 }, (_, at) =>
+          placed(entry, at, 0.99 - which / 100 - at / 1000),
+        ),
+      ),
+      placed(ENTRY_B, 0, 0.05, locales[30]),
+    ])
+
+    const found = await index.query([1], {
+      topK: 40,
+      site: METADATA.site,
+      locales,
+      collections: ['posts'],
+    })
+
+    expect([found.length, found.at(-1)?.id, sizes(filters)]).toEqual([31, `${ENTRY_B}:0`, []])
+  })
+
+  it('asks again while each full answer leaves out more entries, and stops at one that finds none', async () => {
+    const full = [ENTRY_A, ENTRY_B, ENTRY_C, ENTRY_D, 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VE']
+    const last = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VF'
+    const { index, filters } = filtering([
+      ...full.flatMap((entry, which) =>
+        Array.from({ length: 50 }, (_, at) => pieceOf(entry, at, 0.99 - which / 10 - at / 1000)),
+      ),
+      pieceOf(last, 0, 0.3),
+    ])
+    const { index: unusable, filters: once } = filtering(
+      Array.from({ length: 50 }, (_, at) => ({
+        id: `ent_junk:${at}`,
+        score: 0.9,
+        metadata: { site: METADATA.site, entry: 'ent_junk' },
+      })),
+    )
+
+    const found = await index.query([1], { topK: 20, site: METADATA.site })
+    const none = await unusable.query([1], { topK: 20, site: METADATA.site })
+
+    expect(found.map(({ id }) => id)).toEqual([...full, last].map((entry) => `${entry}:0`))
+    expect(filters.map((filter) => Reflect.get(filter, 'entry') ?? null)).toEqual([
+      null,
+      ...full.map((_, at) => ({ $nin: full.slice(0, at + 1) })),
+    ])
+    expect([none, once.length]).toEqual([[], 1])
+  })
+
+  it.for([
+    [60, 2, ['ent_0:0', 'ent_1:0']],
+    [3, 5, ['ent_0:0', 'ent_1:0', 'ent_2:0']],
+  ] as const)(
+    'asks once of %i entries for %i, when its answer is not full or what it found ranks above all it left out',
+    async ([count, topK, expected]) => {
+      const { index, filters } = filtering(
+        Array.from({ length: count }, (_, at) => ({
+          id: `ent_${at}:0`,
+          score: 0.9 - at / 100,
+          metadata: { ...METADATA, entry: `ent_${at}` },
+        })),
+      )
+
+      const found = await index.query([1], { topK, site: METADATA.site })
+
+      expect([found.map(({ id }) => id), filters.length]).toEqual([expected, 1])
+    },
+  )
+
+  it('asks no more when the entries to leave out do not fit in a filter', async () => {
+    const entries = Array.from({ length: 19 }, (_, at) => `ent_${'x'.repeat(100)}${at}`)
+    const { index, filters } = filtering([
+      ...Array.from({ length: 50 }, (_, at) => ({
+        id: `${entries[at % 19]}:${at}`,
+        score: 0.9 - at / 100,
+        metadata: { ...METADATA, entry: entries[at % 19], piece: at },
+      })),
+      { id: 'ent_last:0', score: 0.1, metadata: { ...METADATA, entry: 'ent_last' } },
+    ])
+
+    const found = await index.query([1], { topK: 20, site: METADATA.site })
+
+    expect([found.length, filters.length]).toEqual([19, 1])
+  })
+
   it('leaves out a match the index answers outside of what was asked', async () => {
     const index = vectorizeIndex(
       fakeVectorize([
         { id: 'asked', score: 0.9, metadata: METADATA },
-        { id: 'elsewhere', score: 0.8, metadata: { ...METADATA, collection: 'other' } },
-        { id: 'untranslated', score: 0.7, metadata: { ...METADATA, locale: 'fr' } },
+        {
+          id: 'elsewhere',
+          score: 0.8,
+          metadata: { ...METADATA, entry: 'ent_2', collection: 'other' },
+        },
+        { id: 'untranslated', score: 0.7, metadata: { ...METADATA, entry: 'ent_3', locale: 'fr' } },
       ]),
     )
     const asked = { topK: 5, site: 'blog', collections: [METADATA.collection] }
@@ -321,7 +526,7 @@ describe('the Vectorize index', () => {
 
     expect(vectorize.queries.map(({ options }) => options)).toEqual([
       {
-        topK: 1,
+        topK: 50,
         returnMetadata: 'all',
         filter: { site: 'blog', locale: { $in: ['es', 'fr'] } },
       },

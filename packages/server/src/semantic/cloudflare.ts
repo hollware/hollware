@@ -1,4 +1,4 @@
-import type { Embedder, Semantic, VectorIndex, VectorMetadata } from '../ports.ts'
+import type { Embedder, Semantic, VectorIndex, VectorMatch, VectorMetadata } from '../ports.ts'
 
 export const DEFAULT_EMBEDDING_MODEL = '@cf/baai/bge-m3'
 
@@ -20,7 +20,7 @@ interface VectorizeBinding {
     vector: number[],
     options: {
       topK: number
-      filter?: Record<string, string | number | boolean | { $in: string[] }>
+      filter?: Record<string, string | number | boolean | { $in: string[] } | { $nin: string[] }>
       returnMetadata?: 'all' | 'indexed' | 'none'
     },
   ): Promise<{ matches: { id: string; score: number; metadata?: Record<string, unknown> }[] }>
@@ -108,6 +108,28 @@ function filtersOf(options: Parameters<VectorIndex['query']>[1]): Filter[] {
   )
 }
 
+function leavingOut(
+  filter: Filter,
+  seen: readonly string[],
+  placeOf: (entry: string) => VectorMetadata | undefined,
+): { filter: Filter; seen: string[] }[] {
+  if (sizeOf({ ...filter, entry: { $nin: seen } }) <= FILTER_BYTES)
+    return [{ filter, seen: [...seen] }]
+  for (const key of ['collection', 'locale'] as const) {
+    const names = filter[key]
+    if (typeof names !== 'object' || names.$in.length < 2) continue
+    const half = Math.ceil(names.$in.length / 2)
+    return [names.$in.slice(0, half), names.$in.slice(half)].flatMap((some) =>
+      leavingOut(
+        { ...filter, [key]: { $in: some } },
+        seen.filter((entry) => some.includes(placeOf(entry)?.[key] ?? '')),
+        placeOf,
+      ),
+    )
+  }
+  return []
+}
+
 export function vectorizeIndex(binding: VectorizeBinding): VectorIndex {
   return {
     async upsert(vectors) {
@@ -129,28 +151,51 @@ export function vectorizeIndex(binding: VectorizeBinding): VectorIndex {
       return found.map((vector) => ({ id: vector.id, values: Array.from(vector.values) }))
     },
     async query(values, options) {
-      const filters = filtersOf(options)
-      const topK = filters.length > 1 ? Math.max(options.topK, MOST_WITH_METADATA) : options.topK
-      const answers = await Promise.all(
-        filters.map((filter) =>
-          binding.query([...values], { topK, returnMetadata: 'all', filter }),
-        ),
-      )
-      const matches = answers.flatMap((answer) => answer.matches)
-      if (answers.length > 1) matches.sort((a, b) => b.score - a.score)
-      const held = new Set<string>()
-      const kept = matches.flatMap((match) => {
+      const topK = Math.max(options.topK, MOST_WITH_METADATA)
+      const usable = (match: { id: string; score: number; metadata?: Record<string, unknown> }) => {
         const metadata = metadataOf(match.metadata)
-        if (metadata === null || metadata.site !== options.site) return []
-        if (options.summariesOnly === true && metadata.piece !== 0) return []
-        if (options.collections?.includes(metadata.collection) === false) return []
+        if (metadata === null || metadata.site !== options.site) return null
+        if (options.summariesOnly === true && metadata.piece !== 0) return null
+        if (options.collections?.includes(metadata.collection) === false) return null
         if (!(options.locales ?? [options.locale ?? metadata.locale]).includes(metadata.locale))
-          return []
-        if (answers.length > 1 && held.has(metadata.entry)) return []
-        held.add(metadata.entry)
-        return [{ id: match.id, score: match.score, metadata }]
-      })
-      return kept.slice(0, options.topK)
+          return null
+        return { id: match.id, score: match.score, metadata }
+      }
+      const best = new Map<string, VectorMatch>()
+      let asking = filtersOf(options).map((filter) => ({ filter, seen: [] as string[] }))
+      for (let round = 0; asking.length > 0 && round <= options.topK; round += 1) {
+        const answers = await Promise.all(
+          asking.map(({ filter, seen }) =>
+            binding.query([...values], {
+              topK,
+              returnMetadata: 'all',
+              filter: seen.length === 0 ? filter : { ...filter, entry: { $nin: seen } },
+            }),
+          ),
+        )
+        const full = answers.flatMap(({ matches }, at) => {
+          const seen = new Set(asking[at]?.seen)
+          for (const match of matches) {
+            const kept = usable(match)
+            if (kept === null) continue
+            seen.add(kept.metadata.entry)
+            if (!best.has(kept.metadata.entry)) best.set(kept.metadata.entry, kept)
+          }
+          const floor = matches.at(-1)?.score
+          const filter = asking[at]?.filter
+          const before = asking[at]?.seen.length ?? 0
+          if (matches.length < topK || floor === undefined || filter === undefined) return []
+          return seen.size > before ? [{ filter, seen: [...seen], floor }] : []
+        })
+        const ranked = [...best.values()].sort((a, b) => b.score - a.score)
+        const least = ranked.length < options.topK ? undefined : ranked[options.topK - 1]?.score
+        asking = full
+          .filter(({ floor }) => least === undefined || floor > least)
+          .flatMap(({ filter, seen }) =>
+            leavingOut(filter, seen, (entry) => best.get(entry)?.metadata),
+          )
+      }
+      return [...best.values()].sort((a, b) => b.score - a.score).slice(0, options.topK)
     },
   }
 }
