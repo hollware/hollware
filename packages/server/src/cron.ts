@@ -15,7 +15,6 @@ import { createAuditLog, dropExpiredLines, systemActor, type AuditActor } from '
 import type { DeliveryDeps } from './events/deliver.ts'
 import { failAgentRuns } from './events/agents.ts'
 import {
-  abandonEvents,
   consumeEvents,
   isDeadLetters,
   sendLater,
@@ -150,7 +149,8 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         const current = async (): Promise<ResolvedSite | null> => {
           const one = sites.get(site.key)
           if (one === undefined) return null
-          if ((await heldVersion(content, site.key)) <= (definitionVersionOf(one) ?? 0)) return one
+          const held = await heldVersion(content, site.key)
+          if (held <= (definitionVersionOf(one) ?? 0) && sites.get(site.key) === one) return one
           deferred()
           return null
         }
@@ -377,32 +377,36 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           return 'wait'
         }
       }
-      const { messages } = batch
-      const later = !isDeadLetters(batch.queue)
-        ? await consumeEvents(messages, standing, (event, error) => {
-            writeLog({ kind: 'event_failed', ...event, message: String(error) })
+      const dead = isDeadLetters(batch.queue)
+      const later = await consumeEvents(
+        batch.messages,
+        standing,
+        (event, error) => {
+          writeLog({ kind: 'event_failed', ...event, message: String(error) })
+        },
+        async (site, event) => {
+          const requestId = `queue_${crypto.randomUUID()}`
+          writeLog({ kind: 'event_abandoned', requestId, site: site.key, event })
+          if (site.agents.length > 0) {
+            await failAgentRuns(connect(siteDb(env, site.key)), clock, site.key, event)
+          }
+          await createAuditLog({
+            db: env.DB,
+            actor: systemActor(null),
+            requestId,
+            address: null,
+            master: env.HOLLWARE_SECRET,
+            now: () => clock.now(),
+            log: writeLog,
+          }).write(site, {
+            action: 'event.abandon',
+            outcome: 'failed',
+            target: { type: 'event', id: event },
           })
-        : await abandonEvents(messages, standing, async (site, event) => {
-            const requestId = `queue_${crypto.randomUUID()}`
-            writeLog({ kind: 'event_abandoned', requestId, site: site.key, event })
-            if (site.agents.length > 0) {
-              await failAgentRuns(connect(siteDb(env, site.key)), clock, site.key, event)
-            }
-            await createAuditLog({
-              db: env.DB,
-              actor: systemActor(null),
-              requestId,
-              address: null,
-              master: env.HOLLWARE_SECRET,
-              now: () => clock.now(),
-              log: writeLog,
-            }).write(site, {
-              action: 'event.abandon',
-              outcome: 'failed',
-              target: { type: 'event', id: event },
-            })
-          })
-      await sendLater(env.EVENTS, later)
+        },
+        dead,
+      )
+      await sendLater(env.EVENTS, later, dead)
     },
   }
 }

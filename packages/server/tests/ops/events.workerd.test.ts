@@ -4,13 +4,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
 import { deliverEvent, INDEXNOW_ENDPOINT, type DeliveryDeps } from '../../src/events/deliver.ts'
-import {
-  abandonEvents,
-  consumeEvents,
-  enqueue,
-  sweepOutbox,
-  type EventMessage,
-} from '../../src/events/run.ts'
+import { consumeEvents, enqueue, sweepOutbox, type EventMessage } from '../../src/events/run.ts'
 import { agent, blogFrontmatter, warmUpComark } from './support.ts'
 import { newWorld, type World } from './world.ts'
 
@@ -238,8 +232,14 @@ describe('deliveries', () => {
       [message({ site: world.tenant.key, id })],
       served(network({ [INDEXNOW_ENDPOINT]: 500 }).fetch),
       failed,
+      async () => {},
     )
-    await consumeEvents([message({ site: world.tenant.key, id })], served(network().fetch), failed)
+    await consumeEvents(
+      [message({ site: world.tenant.key, id })],
+      served(network().fetch),
+      failed,
+      async () => {},
+    )
 
     expect(verdicts).toEqual([`retry ${id}`, `ack ${id}`])
     expect(failures).toEqual([])
@@ -273,6 +273,7 @@ describe('deliveries', () => {
       [message('broken'), message(world.tenant.key)],
       async (site) => sites[site] ?? null,
       ({ site }, error) => void failures.push(`${site} ${String(error)}`),
+      async () => {},
     )
 
     expect(verdicts).toEqual(['retry broken', `ack ${world.tenant.key}`])
@@ -305,21 +306,25 @@ describe('the dead-letter queue of the events', () => {
       )?.abandoned_at
 
     world.time.set('2026-10-28T08:00:00.000Z')
-    await abandonEvents(
+    await consumeEvents(
       [
         message({ site: world.tenant.key, id }),
         message({ site: 'another-site', id }),
         message('not an event'),
       ],
       served,
+      () => {},
       async (site, event) => void gaveUp.push(`${site.key} ${event}`),
+      true,
     )
     const first = await abandonedAt()
     world.time.set('2026-10-28T09:00:00.000Z')
-    await abandonEvents(
+    await consumeEvents(
       [message({ site: world.tenant.key, id })],
       served,
+      () => {},
       async (site, event) => void gaveUp.push(`${site.key} ${event}`),
+      true,
     )
 
     expect(verdicts).toEqual(['ack', 'ack', 'ack', 'ack'])

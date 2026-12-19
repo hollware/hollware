@@ -7,6 +7,7 @@ import { backupKey } from '../../src/backup/run.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { seedSite, type SeededSite } from '../support/sites.ts'
 import type { HollwareEnv } from '../../src/index.ts'
+import type { EventMessage } from '../../src/events/run.ts'
 import { siteDb } from '../../src/site/content.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { routed, siteSql } from '../support/store.ts'
@@ -885,7 +886,7 @@ describe('the consumer of the events Queue', () => {
 
   async function consumed(
     worker: ReturnType<typeof boot>,
-    bodies: readonly { readonly site: string; readonly id: string }[],
+    bodies: readonly EventMessage[],
     bindings: Partial<HollwareEnv>,
     sending: () => Promise<unknown>,
     queue = 'hollware-events',
@@ -1064,17 +1065,20 @@ describe('the consumer of the events Queue', () => {
   })
 
   it.for([
-    ['the Queue', 'hollware-events', { sent: 1, abandoned: [] }],
-    ['the dead-letter queue', 'hollware-events-dlq', { sent: 0, abandoned: [0] }],
+    ['the Queue', 'hollware-events'],
+    ['the dead-letter queue', 'hollware-events-dlq'],
+    ['the sweep of the cron trigger, with no Queue', null],
   ] as const)(
     'defers the event of a site the Worker reads in the trash while it reads its version, from %s',
-    async ([, queue, expected]) => {
+    async ([, queue]) => {
       const worker = boot()
       Reflect.set(worker.env, 'HOOK', 'whsec_hook')
       await worker.ready()
-      const ids = ['evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V2']
+      const ids = ['evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V2'] as const
       const trashed = await hookedSite('queue-raced', ids, null)
+      const sent: string[] = []
       let reads = 0
+      let raced = false
       const SITES = new Proxy(env.SITES, {
         get: (target, name) => {
           if (name !== 'get') {
@@ -1085,23 +1089,52 @@ describe('the consumer of the events Queue', () => {
             run: async (...args: Parameters<SiteStore['run']>) => {
               const answer = await target.get(id).run(...args)
               const version = args[1][0]?.query === 'SELECT version FROM sites WHERE id = ?1'
-              if (version && id.equals(env.SITES.idFromName(trashed)) && ++reads === 2) {
-                await env.DB.prepare('UPDATE sites SET deleted_at = ?2, version = 2 WHERE id = ?1')
-                  .bind(trashed, NOW)
-                  .run()
-                worker.clock.set('2026-10-13T12:00:05.000Z')
-                await worker.worker.queue(
-                  { queue: 'hollware-events', messages: [] },
-                  worker.env,
-                  worker.ctx,
-                )
-              }
+              if (!version || !id.equals(env.SITES.idFromName(trashed)) || raced) return answer
+              reads += 1
+              if (queue === null ? sent.length === 0 : reads < 2) return answer
+              raced = true
+              await env.DB.prepare('UPDATE sites SET deleted_at = ?2, version = 2 WHERE id = ?1')
+                .bind(trashed, NOW)
+                .run()
+              worker.clock.set('2026-10-13T12:00:05.000Z')
+              await worker.worker.queue(
+                { queue: 'hollware-events', messages: [] },
+                worker.env,
+                worker.ctx,
+              )
               return answer
             },
           })
         },
       })
+      const rows = (where: string) =>
+        routed(env.DB, trashed)
+          .prepare(`SELECT id FROM outbox WHERE ${where} ORDER BY id`)
+          .all<{ id: string }>()
+          .then(({ results }) => results.map(({ id }) => id))
 
+      if (queue === null) {
+        await routed(env.DB, trashed).prepare('UPDATE outbox SET sent_at = NULL').run()
+        vi.stubGlobal('fetch', async (request: Request) => {
+          if (request.url === 'https://hooks.example.com/in') {
+            sent.push(JSON.parse(await request.text()).id)
+          }
+          return new Response(null, { status: 200 })
+        })
+        await worker.worker.scheduled(
+          { scheduledTime: Date.parse(NOW), cron: '* * * * *', noRetry: () => undefined },
+          { ...worker.env, SITES },
+          worker.ctx,
+        )
+        await worker.settle()
+        vi.unstubAllGlobals()
+
+        expect({ sent, unsent: await rows('sent_at IS NULL') }).toEqual({
+          sent: [ids[0]],
+          unsent: [ids[1]],
+        })
+        return
+      }
       const outcome = await consumed(
         worker,
         ids.map((id) => ({ site: trashed, id })),
@@ -1109,16 +1142,28 @@ describe('the consumer of the events Queue', () => {
         async () => {},
         queue,
       )
-      const { results } = await routed(env.DB, trashed)
-        .prepare('SELECT id FROM outbox WHERE abandoned_at IS NOT NULL')
-        .all<{ id: string }>()
+      const dead = queue === 'hollware-events-dlq'
+      const waiting = dead
+        ? { site: trashed, id: ids[1], abandon: true }
+        : { site: trashed, id: ids[1] }
+      for (const db of [env.DB, siteDb(env, trashed)]) {
+        await db
+          .prepare('UPDATE sites SET deleted_at = NULL, version = 3 WHERE id = ?1')
+          .bind(trashed)
+          .run()
+      }
+      worker.clock.set('2026-10-13T12:01:05.000Z')
+      const restored = await consumed(worker, [waiting], {}, async () => {})
 
-      expect({ ...outcome, abandoned: results.map(({ id }) => id) }).toEqual({
-        sent: ids.slice(0, expected.sent),
-        verdicts: ids.map((id) => `ack ${id}`),
-        again: [{ body: { site: trashed, id: ids[1] }, delaySeconds: 60 }],
-        abandoned: expected.abandoned.map((at) => ids[at]),
-      })
+      expect([outcome, restored, await rows('abandoned_at IS NOT NULL')]).toEqual([
+        {
+          sent: dead ? [] : [ids[0]],
+          verdicts: ids.map((id) => `ack ${id}`),
+          again: [{ body: waiting, delaySeconds: 60 }],
+        },
+        { sent: dead ? [] : [ids[1]], verdicts: [`ack ${ids[1]}`], again: [] },
+        dead ? ids : [],
+      ])
     },
   )
 

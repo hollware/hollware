@@ -10,6 +10,7 @@ const QUEUE_BATCH = 100
 export interface EventMessage {
   readonly site: string
   readonly id: string
+  readonly abandon?: boolean
 }
 
 export interface EventQueue {
@@ -38,6 +39,7 @@ const LATE_DELAY_SECONDS = 60
 export async function sendLater(
   queue: EventQueue | undefined,
   messages: readonly EventDelivery[],
+  abandon: boolean,
 ): Promise<void> {
   if (messages.length === 0) return
   const sent =
@@ -45,7 +47,9 @@ export async function sendLater(
     (await queue
       .sendBatch(
         messages.flatMap(({ body }) =>
-          isEventMessage(body) ? [{ body, delaySeconds: LATE_DELAY_SECONDS }] : [],
+          isEventMessage(body)
+            ? [{ body: abandon ? { ...body, abandon } : body, delaySeconds: LATE_DELAY_SECONDS }]
+            : [],
         ),
       )
       .then(
@@ -99,51 +103,43 @@ export function isEventMessage(body: unknown): body is EventMessage {
 
 export type Standing = (site: string) => Promise<DeliveryDeps | 'wait' | null>
 
-async function settle(
-  messages: readonly EventDelivery[],
-  standing: Standing,
-  act: (deps: DeliveryDeps, event: EventMessage) => Promise<boolean>,
-): Promise<EventDelivery[]> {
-  const later: EventDelivery[] = []
-  for (const message of messages) {
-    const { body } = message
-    const deps = isEventMessage(body) ? await standing(body.site) : null
-    if (deps === 'wait') later.push(message)
-    else if (deps === null || !isEventMessage(body) || (await act(deps, body))) message.ack()
-    else message.retry()
-  }
-  return later
-}
-
-export function consumeEvents(
+export async function consumeEvents(
   messages: readonly EventDelivery[],
   standing: Standing,
   failed: (event: EventMessage, error: unknown) => void,
+  gaveUp: (site: DeliveryDeps['site'], event: string) => Promise<void>,
+  dead = false,
 ): Promise<EventDelivery[]> {
-  return settle(messages, standing, (deps, event) =>
+  const later: EventDelivery[] = []
+  const abandon = async (deps: DeliveryDeps, event: EventMessage) => {
+    if (await abandonEvent(deps.db, event.site, event.id, deps.clock.now().toISOString())) {
+      await gaveUp(deps.site, event.id)
+    }
+    return true
+  }
+  const deliver = (deps: DeliveryDeps, event: EventMessage) =>
     deliverEvent(deps, event.id).then(
       (result) => result.failed.length === 0,
       (error: unknown) => {
         failed(event, error)
         return false
       },
-    ),
-  )
+    )
+  for (const message of messages) {
+    const { body } = message
+    const deps = isEventMessage(body) ? await standing(body.site) : null
+    if (deps === 'wait') later.push(message)
+    else if (
+      deps === null ||
+      !isEventMessage(body) ||
+      (await (dead || body.abandon === true ? abandon : deliver)(deps, body))
+    )
+      message.ack()
+    else message.retry()
+  }
+  return later
 }
 
 export function isDeadLetters(queue: string | undefined): boolean {
   return queue?.endsWith('-dlq') === true
-}
-
-export function abandonEvents(
-  messages: readonly EventDelivery[],
-  standing: Standing,
-  gaveUp: (site: DeliveryDeps['site'], event: string) => Promise<void>,
-): Promise<EventDelivery[]> {
-  return settle(messages, standing, async (deps, event) => {
-    if (await abandonEvent(deps.db, event.site, event.id, deps.clock.now().toISOString())) {
-      await gaveUp(deps.site, event.id)
-    }
-    return true
-  })
 }
