@@ -42,24 +42,31 @@ const more = {
 }
 
 const reading =
-  (read: string[], pages: number[]) =>
+  (read: string[], pages: number[], asked: (readonly string[])[]) =>
   (store: ContentStore): ContentStore => ({
     ...store,
     referrers: async (...args) => {
+      asked.push(args[2])
       const found = await store.referrers(...args)
       read.push(...found.map(({ id }) => id))
       pages.push(found.length)
       return found
     },
     referencingIn: async (...args) => {
+      asked.push(args[2])
       const found = await store.referencingIn(...args)
       read.push(...found.map(({ id }) => id))
       return found
     },
   })
 
-async function linked(label: string, read: string[] = [], pages: number[] = []) {
-  const world = await newHelp(label, reading(read, pages), undefined, more)
+async function linked(
+  label: string,
+  read: string[] = [],
+  pages: number[] = [],
+  asked: (readonly string[])[] = [],
+) {
+  const world = await newHelp(label, reading(read, pages, asked), undefined, more)
   const write = async (collection: string, slug: string, markdown: string) => {
     const created = await world.writer.createDraft({ collection, locale: 'es', slug, markdown })
     const entry = created.entry
@@ -147,7 +154,7 @@ describe('a published entry another published entry links to or names', () => {
 
     const refused = await world.writer.unpublish({ id: pagos.id })
 
-    expect([[...outcomes], refused.outcome, pages]).toEqual([['published'], 'blocked', [20, 3, 0]])
+    expect([[...outcomes], refused.outcome, pages]).toEqual([['published'], 'blocked', [20, 3]])
     expect(refused.referrers?.map(({ entry }) => entry.slug).toSorted()).toEqual(
       ['indice', 'memo', ...slugs].toSorted(),
     )
@@ -207,7 +214,8 @@ describe('a published entry another published entry links to or names', () => {
   it('keeps its slug while a reference by slug of error severity names it, as a redirect does not serve a reference', async () => {
     const read: string[] = []
     const pages: number[] = []
-    const { world, ana, live } = await linked('referrers-move', read, pages)
+    const asked: (readonly string[])[] = []
+    const { world, ana, live } = await linked('referrers-move', read, pages, asked)
     const refused = await world.writer.moveEntry({
       id: ana.id,
       version: ana.version,
@@ -225,12 +233,13 @@ describe('a published entry another published entry links to or names', () => {
     const pagos = await live('help', 'pagos')
     read.length = 0
     pages.length = 0
+    asked.length = 0
     const moved = await world.writer.moveEntry({
       id: pagos?.id ?? '',
       version: pagos?.version ?? 0,
       slug: 'cobros',
     })
-    expect([moved.outcome, read, pages]).toEqual(['moved', [], []])
+    expect([moved.outcome, read, pages, asked]).toEqual(['moved', [], [], []])
   })
 
   it('keeps its slug while a reference fixed to its locale names it from another', async () => {
@@ -314,6 +323,33 @@ describe('a published entry another published entry links to or names', () => {
       acknowledgeWarnings: [{ contract: 'internal-links-resolve', path: '/body' }],
     })
     expect(both.outcome).toBe('pending_review')
+  })
+
+  it('searches the text once for a slug that a ChangeSet unpublishes in two locales, and judges each locale', async () => {
+    const asked: (readonly string[])[] = []
+    const { world, ana } = await linked('referrers-two-locales', [], [], asked)
+    const english = await world.writer.createDraft({
+      collection: 'authors',
+      locale: 'en',
+      slug: 'ana',
+      markdown: '---\ntitle: Ana\n---\n\nWrites.\n',
+    })
+    const published = await world.writer.publish({
+      id: english.entry?.id ?? '',
+      version: english.entry?.version ?? 0,
+    })
+    const id = (await world.writer.createChangeset({ title: 'Ana leaves' })).changeset.id
+    await world.writer.unpublish({ id: ana.id, changeset: id })
+    await world.writer.unpublish({ id: english.entry?.id ?? '', changeset: id })
+    asked.length = 0
+
+    const read = await world.writer.getChangeset({ id })
+
+    expect([
+      published.outcome,
+      asked.filter((one) => !one.some((needle) => needle.includes('/'))),
+      read.referrers?.map(({ entry }) => `${entry.locale}/${entry.slug}`),
+    ]).toEqual(['published', [['ana']], ['es/libro']])
   })
 
   it('blocks the activation of a ChangeSet that unpublishes it, and get_changeset names the referrers', async () => {

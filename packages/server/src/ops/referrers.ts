@@ -166,7 +166,9 @@ export async function brokenReferrers(
         collection.contracts.some(({ rule }) => rule?.name === 'internal-links-resolve'),
     )
     .map(({ name }) => name)
-  const needles = retiring.filter((entry) => entry.unpublished).map((entry) => entry.slug)
+  const needles = [
+    ...new Set(retiring.filter((entry) => entry.unpublished).map((entry) => entry.slug)),
+  ]
   return [
     ...(await scan(
       context,
@@ -197,11 +199,11 @@ async function scan(
   let after = ''
   for (;;) {
     const page = await read(after)
-    const last = page.at(-1)
-    if (last === undefined) return found
     const candidates = page.filter(({ id }) => !skipped.has(id))
     for (const { id } of candidates) skipped.add(id)
     found.push(...(await judgeReferrers(context, candidates, retiring, lookup, aimed, counts)))
+    const last = page.at(-1)
+    if (last === undefined || page.length < PAGE) return found
     after = last.id
   }
 }
@@ -232,7 +234,8 @@ async function aimedReferrers(
   const keys = retiring.map((entry) => `${entry.collection}/${entry.locale}/${entry.slug}`)
   return scan(
     context,
-    (after) => context.store.referencingIn(context.site.key, fields, keys, after, PAGE),
+    (after) =>
+      fields.length ? context.store.referencingIn(context.site.key, fields, keys, after, PAGE) : [],
     retiring,
     lookup,
     skipped,
