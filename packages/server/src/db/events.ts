@@ -30,11 +30,12 @@ export async function unsentEvents(db: Db, site: string, before: string, limit =
 }
 
 export async function markSent(db: Db, site: string, ids: readonly string[], now: string) {
-  if (ids.length === 0) return
-  await db
+  const rows = await db
     .update(outbox)
     .set({ sentAt: now, updatedAt: now })
-    .where(and(eq(outbox.siteId, site), oneOf(outbox.id, ids)))
+    .where(and(eq(outbox.siteId, site), oneOf(outbox.id, ids), isNull(outbox.sentAt)))
+    .returning({ id: outbox.id })
+  return rows.length
 }
 
 export async function abandonEvent(db: Db, site: string, id: string, now: string) {
