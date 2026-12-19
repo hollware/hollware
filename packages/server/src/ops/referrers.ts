@@ -45,7 +45,9 @@ function breaks(
     return retiring.some(
       (entry) =>
         entry.unpublished &&
-        params['entry'] === `${entry.collection}/${entry.locale}/${entry.slug}`,
+        [entry.slug, ''].some(
+          (slug) => params['entry'] === `${entry.collection}/${entry.locale}/${slug}`,
+        ),
     )
   }
   const contract = collection.contracts.find(({ id }) => id === violation.contract)
@@ -167,7 +169,15 @@ export async function brokenReferrers(
     )
     .map(({ name }) => name)
   const needles = [
-    ...new Set(retiring.filter((entry) => entry.unpublished).map((entry) => entry.slug)),
+    ...new Set(
+      retiring
+        .filter((entry) => entry.unpublished)
+        .flatMap((entry) => {
+          const collection = context.site.collections.get(entry.collection)
+          const route = collection?.singleton ? collection.routes[entry.locale] : undefined
+          return route === undefined ? [entry.slug] : [entry.slug, route]
+        }),
+    ),
   ]
   return [
     ...(await scan(

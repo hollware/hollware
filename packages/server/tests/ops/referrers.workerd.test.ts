@@ -34,6 +34,11 @@ const more = {
     routes: { es: '/citas/:slug/', en: '/en/quotes/:slug/' },
     contracts: [spanishAuthorOf, contracts.internalLinksResolve({ severity: 'warning' })],
   }),
+  home: defineCollection({
+    singleton: true,
+    schema: z.looseObject({ title: z.string().min(1) }),
+    routes: { es: '/', en: '/en/' },
+  }),
   memos: defineCollection({
     schema: z.looseObject({ title: z.string().min(1) }),
     routes: { es: '/memos/:slug/', en: '/en/memos/:slug/' },
@@ -323,6 +328,45 @@ describe('a published entry another published entry links to or names', () => {
       acknowledgeWarnings: [{ contract: 'internal-links-resolve', path: '/body' }],
     })
     expect(both.outcome).toBe('pending_review')
+  })
+
+  it('is not unpublished while a link to its fixed path would break, the home page a singleton holds', async () => {
+    const { world } = await linked('referrers-singleton')
+    const write = async (collection: string, slug: string, markdown: string) => {
+      const created = await world.writer.createDraft({ collection, locale: 'es', slug, markdown })
+      const published = await world.writer.publish({
+        id: created.entry?.id ?? '',
+        version: created.entry?.version ?? 0,
+      })
+      return [published.outcome, created.entry?.id ?? '']
+    }
+    const [home = '', inicio = ''] = await write(
+      'home',
+      'inicio',
+      '---\ntitle: Inicio\n---\n\nHola.\n',
+    )
+    const [portada = ''] = await write(
+      'help',
+      'portada',
+      '---\ntitle: Portada\n---\n\nVuelve al [comienzo](/).\n',
+    )
+
+    const refused = await world.writer.unpublish({ id: inicio })
+
+    expect([
+      home,
+      portada,
+      refused.outcome,
+      refused.referrers?.map(({ entry, verdict }) => [
+        entry.slug,
+        verdict.errors.map((error) => error.code),
+      ]),
+    ]).toEqual([
+      'published',
+      'published',
+      'blocked',
+      [['portada', ['internal-links-resolve.unpublished']]],
+    ])
   })
 
   it('searches the text once for a slug that a ChangeSet unpublishes in two locales, and judges each locale', async () => {
