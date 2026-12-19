@@ -46,6 +46,7 @@ const {
   read,
   locked,
   alert,
+  siteAlert,
   open: openMenu,
 } = useDefinitionPage({
   param: 'menu',
@@ -216,7 +217,8 @@ function remove() {
 
 <template>
   <Page :title="m.settings.sections.menus" :description="m.menus.help" :frozen="busy">
-    <p v-if="site === null" class="text-muted">{{ m.common.loading }}</p>
+    <UAlert v-if="siteAlert" v-bind="siteAlert" variant="subtle" />
+    <p v-else-if="site === null" class="text-muted">{{ m.common.loading }}</p>
     <div v-else class="max-w-3xl space-y-6">
       <div class="flex flex-wrap items-end gap-3">
         <UFormField v-if="names.length > 0" :label="m.menus.menu">

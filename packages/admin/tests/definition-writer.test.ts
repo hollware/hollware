@@ -257,14 +257,17 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
       { get_changeset: { code: 'not_found', message: 'No ChangeSet.', fix: 'Pick another.' } },
       404,
     )
-    const closed = world({
-      get_changeset: {
-        outcome: 'ok',
-        changeset: { status: 'abandoned', generation: 7 },
-        menus: [],
-      },
+    const at = (status: string) => ({
+      outcome: 'ok',
+      changeset: { status, generation: 7 },
+      base: { releaseId: null, activationSeq: 4 },
+      menus: [],
     })
-    const read = async () => 'read'
+    const closed = world({ get_changeset: [at('open'), at('abandoned')] })
+    const read = async () => {
+      closed.sent.push({ operation: 'read', body: {} })
+      return 'read'
+    }
 
     await expect(withStale(missing.api, CHANGESET, 'menus', 'main', read, en)).rejects.toThrow(
       'No ChangeSet.',
@@ -272,6 +275,11 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
     await expect(withStale(closed.api, CHANGESET, 'menus', 'main', read, en)).rejects.toThrow(
       'It was no longer open',
     )
+    expect(closed.sent.map(({ operation }) => operation)).toEqual([
+      'get_changeset',
+      'read',
+      'get_changeset',
+    ])
   })
 
   it('reads again while another write moves the ChangeSet or the site moves what it publishes, then fails', async () => {
@@ -351,7 +359,7 @@ describe('the writes of a definition page', () => {
     const retried: string[] = []
     const retry = () => void retried.push('again')
 
-    const failed = alertOf(loaded({ stale: false }, new Error('offline')), en, retry)
+    const failed = alertOf(new Error('offline'), false, en, retry)
     failed?.actions?.[0]?.onClick()
 
     expect([
@@ -359,9 +367,9 @@ describe('the writes of a definition page', () => {
       failed?.title,
       failed?.actions?.[0]?.label,
       retried,
-      alertOf(loaded({ stale: true }), en, retry),
-      alertOf(loaded({ stale: false }), en, retry),
-      alertOf(loaded(undefined), en, retry),
+      alertOf(null, true, en, retry),
+      alertOf(null, false, en, retry),
+      alertOf(null, undefined, en, retry),
     ]).toEqual([
       'error',
       'Error: offline',

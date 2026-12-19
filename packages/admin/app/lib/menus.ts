@@ -217,8 +217,12 @@ export function writable(chosen: string, query: Loaded): boolean {
   )
 }
 
-export function alertOf(query: Loaded, text: Messages, retry: () => void) {
-  const error = query.error.value
+export function alertOf(
+  error: unknown,
+  stale: boolean | undefined,
+  text: Messages,
+  retry: () => void,
+) {
   if (error !== null) {
     return {
       color: 'error' as const,
@@ -226,9 +230,7 @@ export function alertOf(query: Loaded, text: Messages, retry: () => void) {
       actions: [{ label: text.pane.tryAgain, onClick: retry }],
     }
   }
-  return query.data.value?.stale
-    ? { color: 'warning' as const, title: text.definition.stale }
-    : null
+  return stale ? { color: 'warning' as const, title: text.definition.stale } : null
 }
 
 export async function saveToChangeset<Answer>(

@@ -42,6 +42,7 @@ const {
   read,
   locked,
   alert,
+  siteAlert,
   open: openRecipe,
 } = useDefinitionPage({
   param: 'recipe',
@@ -174,7 +175,8 @@ function writeLayout(
 
 <template>
   <Page :title="m.settings.sections.recipes" :description="m.recipes.help" :frozen="busy">
-    <p v-if="site === null" class="text-muted">{{ m.common.loading }}</p>
+    <UAlert v-if="siteAlert" v-bind="siteAlert" variant="subtle" />
+    <p v-else-if="site === null" class="text-muted">{{ m.common.loading }}</p>
     <div v-else class="max-w-3xl space-y-6">
       <div class="flex flex-wrap items-end gap-3">
         <UFormField v-if="names.length > 0" :label="m.recipes.recipe">

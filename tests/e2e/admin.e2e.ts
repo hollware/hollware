@@ -1655,7 +1655,18 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       ['blocks', 'block', 'notice', 'The block type notice'],
     ]) {
       mode = 'failed'
+      await owner.route('**/v1/ops/describe_site', (route) =>
+        route.fulfill({
+          status: 409,
+          json: { code: 'conflict', message: 'The site is busy.', fix: 'Read it again.' },
+        }),
+      )
       await owner.goto(`/admin/settings/site/${path}?${param}=${name}&changeset=${id}`)
+      const page = owner.getByRole('main')
+      await expect(page.getByText('The site is busy.', { exact: false })).toBeVisible()
+      await expect(page.getByText('Loading…')).toHaveCount(0)
+      await owner.unroute('**/v1/ops/describe_site')
+      await page.getByRole('button', { name: 'Try again' }).click()
       const editor = owner.getByRole('region', { name: region })
       const save = editor.getByRole('button', { name: 'Save to ChangeSet' })
       const remove = editor.getByRole('button', { name: 'Delete in the ChangeSet' })
@@ -2002,6 +2013,14 @@ test('the owner defines a block type in a ChangeSet, then proposes the migration
     ).toBeVisible()
     await expect(owner).toHaveURL(/changeset=chs_/)
     const breaks = owner.getByRole('region', { name: 'What the change breaks' })
+    await expect(breaks.getByRole('listitem')).toHaveText([/^blog · ent_/])
+    const picker = owner.getByRole('combobox', { name: 'ChangeSet' })
+    await picker.click()
+    await owner.getByRole('option', { name: 'A new ChangeSet' }).click()
+    await expect(editor.getByRole('textbox', { name: 'Definition' })).toHaveValue(/"plan"/)
+    await expect(owner.getByRole('region', { name: 'What the change breaks' })).toHaveCount(0)
+    await picker.click()
+    await owner.getByRole('option', { name: 'The block type offer' }).click()
     await expect(breaks.getByRole('listitem')).toHaveText([/^blog · ent_/])
     await breaks
       .getByRole('textbox', { name: 'Migration' })

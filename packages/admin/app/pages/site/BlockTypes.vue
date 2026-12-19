@@ -40,6 +40,7 @@ const {
   read,
   locked,
   alert,
+  siteAlert,
   open: openBlockType,
 } = useDefinitionPage({
   param: 'block',
@@ -79,6 +80,9 @@ watch(name, () => {
 
 const parsed = computed(() => blockDefinition(source.value))
 const migration = computed(() => migrationOf(migrationSource.value))
+watch([chosen, read], () => {
+  answered.value = null
+})
 const affected = computed(() => answered.value ?? read.value?.affected ?? null)
 const ready = computed(() => (affected.value === null ? [] : migratable(affected.value)))
 
@@ -156,7 +160,8 @@ async function migrate() {
 
 <template>
   <Page :title="m.settings.sections.blocks" :description="m.blockTypes.help" :frozen="busy">
-    <p v-if="site === null" class="text-muted">{{ m.common.loading }}</p>
+    <UAlert v-if="siteAlert" v-bind="siteAlert" variant="subtle" />
+    <p v-else-if="site === null" class="text-muted">{{ m.common.loading }}</p>
     <div v-else class="max-w-3xl space-y-6">
       <div class="flex flex-wrap items-end gap-3">
         <UFormField v-if="names.length > 0" :label="m.blockTypes.blockType">

@@ -90,7 +90,12 @@ export function useDefinitionPage<Answer>(options: {
     query,
     read: computed(() => query.data.value?.read ?? null),
     locked: computed(() => !writable(chosen.value, query)),
-    alert: computed(() => alertOf(query, m.value, () => void query.refetch())),
+    alert: computed(() =>
+      alertOf(query.error.value, query.data.value?.stale, m.value, () => void query.refetch()),
+    ),
+    siteAlert: computed(() =>
+      alertOf(siteQuery.error.value, false, m.value, () => void siteQuery.refetch()),
+    ),
     open: (value: string) =>
       void router.replace({ query: { ...route.query, [options.param]: value } }),
   }
