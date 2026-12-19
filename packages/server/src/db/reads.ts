@@ -572,6 +572,14 @@ export function listTranslationsQuery(
   view: View,
 ) {
   const changeset = changesetOf(view)
+  const staged =
+    typeof view === 'object' && 'entry' in view
+      ? sql`select e.id from entries as e
+            cross join revisions as r on r.site_id = e.site_id and r.id = e.head_rev
+            where e.site_id = ${site} and e.id = ${view.entry} and r.translation_group = ${translationGroup}`
+      : sql`select i.entry_id from changeset_items as i
+            cross join revisions as r on r.site_id = i.site_id and r.id = i.revision_id
+            where i.site_id = ${site} and i.changeset_id = ${changeset} and r.translation_group = ${translationGroup}`
   return summaryQuery(db, view, [
     eq(entries.siteId, site),
     changeset === null
@@ -583,18 +591,18 @@ export function listTranslationsQuery(
       : sql`${entries.id} in (
           select e.id from entries as e where e.site_id = ${site} and e.collection = ${collection} and e.translation_group = ${translationGroup} and e.changeset_id is null
           union all select e.id from entries as e where e.site_id = ${site} and e.collection = ${collection} and e.published_translation_group = ${translationGroup} and e.status = 'published'
-          union all select i.entry_id from changeset_items as i
-            cross join revisions as r on r.site_id = i.site_id and r.id = i.revision_id
-            where i.site_id = ${site} and i.changeset_id = ${changeset} and r.translation_group = ${translationGroup})`,
+          union all ${staged})`,
   ]).orderBy(entries.locale, ...stagedFirst(view))
 }
 
 export function stands({ changeset, entry }: Staging): SQL {
   const kept = (at: SQL) =>
-    changeset === undefined
-      ? sql``
-      : sql` and ${at} is not ${entry ?? null} and not exists (select 1 from changeset_items as o
+    sql`${entry === undefined ? sql`` : sql` and ${at} is not ${entry}`}${
+      changeset === undefined
+        ? sql``
+        : sql` and not exists (select 1 from changeset_items as o
         where o.site_id = s.site_id and o.changeset_id = ${changeset} and o.entry_id = ${at})`
+    }`
   return sql`s.version = w.version${kept(sql`w.entry_id`)} and (w.group_id is null or (w.group_size = (select count(*) from schedules as c
     where c.site_id = w.site_id and c.group_id = w.group_id${kept(sql`c.entry_id`)}) and not exists (select 1 from schedules as g
     cross join entries as m on m.site_id = g.site_id and m.id = g.entry_id
@@ -618,6 +626,10 @@ export function waitingQuery(
   ])
 }
 
+function scheduledIn(translationGroup: string) {
+  return (row: SummaryRow): SummaryRow => ({ ...row, entry: { ...row.entry, translationGroup } })
+}
+
 export async function waitingTranslations(
   db: Db,
   site: string,
@@ -626,7 +638,7 @@ export async function waitingTranslations(
   within?: Staging,
 ): Promise<readonly EntrySummaryView[]> {
   const waiting = await waitingQuery(db, site, collection, translationGroup, within)
-  return waiting.map(toEntrySummaryView).toSorted(byPlace)
+  return waiting.map(scheduledIn(translationGroup)).map(toEntrySummaryView).toSorted(byPlace)
 }
 
 const PRECEDENCE = ['published', 'scheduled', 'draft']
@@ -663,7 +675,9 @@ export async function listTranslations(
       asked,
       waitingQuery(db, site, collection, translationGroup, within),
     ])
-    const found = new Map([...held, ...waiting].map((row) => [row.entry.id, row]))
+    const found = new Map(
+      [...held, ...waiting.map(scheduledIn(translationGroup))].map((row) => [row.entry.id, row]),
+    )
     const waits = new Set(waiting.map((row) => row.entry.id))
     return [...found.values()].map(toEntrySummaryView).toSorted(byPrecedence(waits))
   }

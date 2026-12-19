@@ -124,25 +124,36 @@ export async function sourceFor(
       'Give the entry the translation group of the entry it translates, in its frontmatter, or leave translatedFrom out.',
     )
   }
-  const source = await sourceEntry(context, target, asked.locale)
-  if (source === null) {
+  const namings =
+    asked.revision === undefined || target.changeset !== undefined
+      ? [target]
+      : [target, { ...target, entry: undefined }]
+  let first: EntrySummaryView | null = null
+  const revision =
+    asked.revision === undefined
+      ? null
+      : await context.store.findRevision(context.site.key, asked.revision)
+  for (const naming of namings) {
+    const source = await sourceEntry(context, naming, asked.locale)
+    if (source === null) continue
+    first ??= source
+    if (asked.revision === undefined || asked.revision === source.revision.id) {
+      return { locale: asked.locale, revisionId: source.revision.id }
+    }
+    if (revision !== null && (await isSource(context, naming, source, revision.entryId))) {
+      return { locale: asked.locale, revisionId: revision.id }
+    }
+  }
+  if (first === null) {
     throw refused(
       `The translation group ${JSON.stringify(target.translationGroup)} has no entry in ${asked.locale}.`,
       'Name in translatedFrom a locale the group has: get_translations lists them.',
     )
   }
-  if (asked.revision === undefined) return { locale: asked.locale, revisionId: source.revision.id }
-  if (asked.revision === source.revision.id) {
-    return { locale: asked.locale, revisionId: source.revision.id }
-  }
-  const revision = await context.store.findRevision(context.site.key, asked.revision)
-  if (revision === null || !(await isSource(context, target, source, revision.entryId))) {
-    throw refused(
-      `The revision ${asked.revision} is no revision of the entry ${source.entry.id}, in ${asked.locale}.`,
-      'Name a revision of that entry, as get_entry or list_revisions give it, or leave revision out for its latest one.',
-    )
-  }
-  return { locale: asked.locale, revisionId: revision.id }
+  throw refused(
+    `The revision ${asked.revision} is no revision of the entry ${first.entry.id}, in ${asked.locale}.`,
+    'Name a revision of that entry, as get_entry or list_revisions give it, or leave revision out for its latest one.',
+  )
 }
 
 export function sameSource(a: TranslationSource | null, b: TranslationSource | null): boolean {

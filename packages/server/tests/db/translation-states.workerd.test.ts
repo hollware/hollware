@@ -246,7 +246,7 @@ it.each<[string, Readonly<Record<string, Source>>, string | null, string | null]
   ])
 })
 
-it('lists what goes live at its time by locale, without what was written since', async () => {
+it('lists what goes live at its time by locale, in the group it goes live in, without what was written since', async () => {
   const listed: string[] = []
 
   await sourceOf(
@@ -260,11 +260,11 @@ it('lists what goes live at its time by locale, without what was written since',
     false,
     async (db, site) => {
       const found = await waitingTranslations(db, site, 'blog', 'g')
-      listed.push(...found.map(({ entry }) => entry.id))
+      listed.push(...found.map(({ entry }) => `${entry.id} ${entry.translationGroup}`))
     },
   )
 
-  expect(listed).toEqual(['ent_y', 'ent_z', 'ent_b'])
+  expect(listed).toEqual(['ent_y g', 'ent_z g', 'ent_b g'])
 })
 
 it('lists in each locale what is published, then what waits for its time, then the draft, and reads none of another place', async () => {
