@@ -25,6 +25,12 @@ export type CandidateView = { readonly changeset: string } | { readonly entry: s
  */
 export type View = 'head' | 'published' | CandidateView
 
+/** A ChangeSet once it is live, with the entry a write is about to stage in it. */
+export interface Staging {
+  readonly changeset?: string | undefined
+  readonly entry?: string | undefined
+}
+
 type ReferenceField = readonly [
   collection: string,
   field: unknown,
@@ -1558,7 +1564,7 @@ export interface ContentStore {
     collection: string,
     translationGroup: string,
     view: View,
-    changeset?: string,
+    within?: Staging,
   ): Promise<readonly EntrySummaryView[]>
   /**
    * The entries of a translation group that go live at their time, as they will be then: with a
@@ -1568,7 +1574,7 @@ export interface ContentStore {
     site: string,
     collection: string,
     translationGroup: string,
-    changeset?: string,
+    within?: Staging,
   ): Promise<readonly EntrySummaryView[]>
   /**
    * The entry that holds a translation group in a locale once the ChangeSet is live, or now

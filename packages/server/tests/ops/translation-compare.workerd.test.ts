@@ -240,7 +240,6 @@ describe('compare_translation', () => {
       .run()
     const draft = await write(world, 'es', 'tercero', 'Tercero', body('Uno'))
     const changeset = (await world.agent.createChangeset({ title: 'Translation' })).changeset.id
-    await edit(world, translation.id, 'Source', body('One', 'Two', 'Three'), { changeset })
     const revision = await sql
       .prepare('SELECT head_rev FROM entries WHERE id = ?1')
       .bind(source.id)
@@ -253,6 +252,8 @@ describe('compare_translation', () => {
         () => 'saved',
         (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
       )
+    const first = await naming({ changeset })
+    await edit(world, translation.id, 'Source', body('One', 'Two', 'Three'), { changeset })
 
     const outside = await world.agent.compareTranslation({ id: translation.id })
     const inside = await world.agent.compareTranslation({ id: translation.id, changeset })
@@ -268,7 +269,11 @@ describe('compare_translation', () => {
       draft.id,
       null,
     ])
-    expect([await naming({ changeset }), await naming({})]).toEqual(['invalid_input', 'saved'])
+    expect([first, await naming({ changeset }), await naming({})]).toEqual([
+      'invalid_input',
+      'invalid_input',
+      'saved',
+    ])
   })
 
   it.each([

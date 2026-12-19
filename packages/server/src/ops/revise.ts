@@ -49,6 +49,7 @@ export async function revise(context: OperationContext, input: Revision): Promis
         locale: entry.locale,
         translationGroup,
         changeset: input.changeset,
+        entry: entry.id,
       },
       input.translatedFrom,
       revision.translatedFrom,

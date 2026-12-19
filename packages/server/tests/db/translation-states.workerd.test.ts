@@ -257,7 +257,7 @@ it('lists what goes live at its time by locale, without what was written since',
     },
     false,
     async (db, site) => {
-      const found = await waitingTranslations(db, site, 'blog', 'g', null)
+      const found = await waitingTranslations(db, site, 'blog', 'g')
       listed.push(...found.map(({ entry }) => entry.id))
     },
   )
@@ -280,7 +280,7 @@ it('lists in each locale what is published, then what waits for its time, then t
     },
     false,
     async (db, site) => {
-      const found = await listTranslations(db, site, 'blog', 'g', 'head', null)
+      const found = await listTranslations(db, site, 'blog', 'g', 'head')
       listed.push(...found.map(({ entry }) => entry.id))
     },
   )
@@ -306,8 +306,8 @@ it('lists what goes live with another at its time only while no ChangeSet takes 
     },
     false,
     async (db, site) => {
-      for (const changeset of [null, 'chs_a']) {
-        const found = await waitingTranslations(db, site, 'blog', 'g', changeset)
+      for (const within of [{}, { changeset: 'chs_a' }]) {
+        const found = await waitingTranslations(db, site, 'blog', 'g', within)
         listed.push(found.map(({ entry }) => entry.id))
       }
     },

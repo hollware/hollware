@@ -30,6 +30,7 @@ import type {
   StoredRedirect,
   SiblingsRef,
   StoredRevision,
+  Staging,
   TreeNode,
   View,
 } from '../ports.ts'
@@ -587,11 +588,11 @@ export function listTranslationsQuery(
   ]).orderBy(entries.locale, ...stagedFirst(view))
 }
 
-export function stands(changeset: string | null): SQL {
+export function stands({ changeset, entry }: Staging): SQL {
   const kept = (at: SQL) =>
-    changeset === null
+    changeset === undefined
       ? sql``
-      : sql` and not exists (select 1 from changeset_items as o
+      : sql` and ${at} is not ${entry ?? null} and not exists (select 1 from changeset_items as o
         where o.site_id = s.site_id and o.changeset_id = ${changeset} and o.entry_id = ${at})`
   return sql`s.version = w.version${kept(sql`w.entry_id`)} and (w.group_id is null or (w.group_size = (select count(*) from schedules as c
     where c.site_id = w.site_id and c.group_id = w.group_id${kept(sql`c.entry_id`)}) and not exists (select 1 from schedules as g
@@ -604,7 +605,7 @@ export function waitingQuery(
   site: string,
   collection: string,
   translationGroup: string,
-  changeset: string | null = null,
+  within: Staging = {},
 ) {
   return summaryQuery(db, 'head', [
     eq(entries.siteId, site),
@@ -612,7 +613,7 @@ export function waitingQuery(
     sql`${entries.id} in (select w.entry_id from schedules as w
       cross join entries as s on s.site_id = w.site_id and s.id = w.entry_id
       cross join revisions as v on v.site_id = s.site_id and v.id = s.head_rev
-      where w.site_id = ${site} and v.translation_group = ${translationGroup} and ${stands(changeset)})`,
+      where w.site_id = ${site} and v.translation_group = ${translationGroup} and ${stands(within)})`,
   ])
 }
 
@@ -621,9 +622,9 @@ export async function waitingTranslations(
   site: string,
   collection: string,
   translationGroup: string,
-  changeset: string | null,
+  within?: Staging,
 ): Promise<readonly EntrySummaryView[]> {
-  const waiting = await waitingQuery(db, site, collection, translationGroup, changeset)
+  const waiting = await waitingQuery(db, site, collection, translationGroup, within)
   return waiting.map(toEntrySummaryView).toSorted(byPlace)
 }
 
@@ -647,13 +648,13 @@ export async function listTranslations(
   collection: string,
   translationGroup: string,
   view: View,
-  changeset: string | null,
+  within?: Staging,
 ): Promise<readonly EntrySummaryView[]> {
   const asked = listTranslationsQuery(db, site, collection, translationGroup, view)
   if (view === 'head') {
     const [held, waiting] = await Promise.all([
       asked,
-      waitingQuery(db, site, collection, translationGroup, changeset),
+      waitingQuery(db, site, collection, translationGroup, within),
     ])
     const found = new Map([...held, ...waiting].map((row) => [row.entry.id, row]))
     return [...found.values()].map(toEntrySummaryView).toSorted(byPrecedence)

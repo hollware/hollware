@@ -1,5 +1,5 @@
 import { HollwareError } from '@hollware/core'
-import type { EntrySummaryView, TranslationSource, View } from '../ports.ts'
+import type { EntrySummaryView, Staging, TranslationSource, View } from '../ports.ts'
 import { requireLocale } from './collections.ts'
 import type { OperationContext } from './types.ts'
 
@@ -13,15 +13,15 @@ export interface Translating {
   readonly locale: string
   readonly translationGroup: string | null
   readonly changeset: string | undefined
+  readonly entry?: string
 }
 
 export async function memberIn(
   context: OperationContext,
-  place: {
+  place: Staging & {
     readonly collection: string
     readonly group: string
     readonly locale: string
-    readonly changeset: string | undefined
   },
   views: readonly View[],
   stagedOnly = false,
@@ -30,7 +30,7 @@ export async function memberIn(
   const { collection, group, locale, changeset } = place
   for (const view of views) {
     const members = (
-      await context.store.listTranslations(site, collection, group, view, changeset)
+      await context.store.listTranslations(site, collection, group, view, place)
     ).filter((member) => member.entry.locale === locale)
     for (const found of members) {
       if (changeset === undefined) return found
@@ -53,8 +53,8 @@ async function sourceEntry(
 ): Promise<EntrySummaryView | null> {
   const group = target.translationGroup
   if (group === null) return null
-  const { collection, changeset } = target
-  const place = { collection, group, locale, changeset }
+  const { changeset } = target
+  const place = { ...target, group, locale }
   const staged =
     changeset === undefined ? null : await memberIn(context, place, [{ changeset }], true)
   return staged ?? memberIn(context, place, ['head', 'published'])
@@ -62,22 +62,23 @@ async function sourceEntry(
 
 async function isSource(
   context: OperationContext,
-  { collection, translationGroup: group, changeset }: Translating,
+  target: Translating,
   source: EntrySummaryView,
   entry: string,
 ): Promise<boolean> {
   if (entry === source.entry.id) return true
+  const group = target.translationGroup
   if (group === null) return false
-  const place = { collection, group, locale: source.entry.locale, changeset }
+  const place = { ...target, group, locale: source.entry.locale }
   const others = await Promise.all(
     (['head', 'published'] as const).map((view) => memberIn(context, place, [view])),
   )
   if (others.some((other) => other?.entry.id === entry)) return true
   const waiting = await context.store.waitingTranslations(
     context.site.key,
-    collection,
+    target.collection,
     group,
-    changeset,
+    place,
   )
   return waiting.some(
     ({ entry: member }) => member.id === entry && member.locale === source.entry.locale,
