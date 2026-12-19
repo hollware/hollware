@@ -150,9 +150,15 @@ export interface DeliveryResult {
   readonly failed: readonly string[]
 }
 
-export async function deliverEvent(deps: DeliveryDeps, eventId: string): Promise<DeliveryResult> {
+export async function deliverEvent(
+  deps: DeliveryDeps,
+  eventId: string,
+  generation = 0,
+): Promise<DeliveryResult> {
   const event = await findEvent(deps.db, deps.site.key, eventId)
-  if (event === null || event.abandonedAt !== null) return { delivered: [], failed: [] }
+  if (event === null || event.abandonedAt !== null || event.generation !== generation) {
+    return { delivered: [], failed: [] }
+  }
   const payload: EventPayload = JSON.parse(event.payload)
   const done = await deliveredTo(deps.db, deps.site.key, eventId)
   const delivered: string[] = []
@@ -168,6 +174,7 @@ export async function deliverEvent(deps: DeliveryDeps, eventId: string): Promise
     await recordAttempt(deps.db, {
       site: deps.site.key,
       eventId,
+      generation,
       subscriber: subscriber.name,
       now: deps.clock.now().toISOString(),
       error,

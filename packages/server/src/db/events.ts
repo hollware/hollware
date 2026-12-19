@@ -9,6 +9,7 @@ export interface StoredEvent {
   readonly kind: string
   readonly payload: string
   readonly abandonedAt: string | null
+  readonly generation: number
 }
 
 export async function findEvent(db: Db, site: string, id: string): Promise<StoredEvent | null> {
@@ -18,6 +19,7 @@ export async function findEvent(db: Db, site: string, id: string): Promise<Store
       kind: outbox.kind,
       payload: outbox.payload,
       abandonedAt: outbox.abandonedAt,
+      generation: outbox.generation,
     })
     .from(outbox)
     .where(and(eq(outbox.siteId, site), eq(outbox.id, id)))
@@ -34,11 +36,25 @@ export function unsentEvents(db: Db, site: string, before: string, limit = 100) 
     .limit(limit)
 }
 
-export async function markSent(db: Db, site: string, ids: readonly string[], now: string) {
+export async function markSent(
+  db: Db,
+  site: string,
+  events: readonly { readonly id: string; readonly generation: number }[],
+  now: string,
+) {
   const rows = await db
     .update(outbox)
     .set({ sentAt: now, updatedAt: now })
-    .where(and(eq(outbox.siteId, site), oneOf(outbox.id, ids), isNull(outbox.sentAt)))
+    .where(
+      and(
+        eq(outbox.siteId, site),
+        oneOf(
+          sql`${outbox.id} || ' ' || ${outbox.generation}`,
+          events.map(({ id, generation }) => `${id} ${generation}`),
+        ),
+        isNull(outbox.sentAt),
+      ),
+    )
     .returning({ id: outbox.id })
   return rows.length
 }
@@ -128,36 +144,19 @@ export async function recordAttempt(
   input: {
     readonly site: string
     readonly eventId: string
+    readonly generation: number
     readonly subscriber: string
     readonly now: string
     readonly error: string | null
   },
 ) {
-  const deliveredAt = input.error === null ? input.now : null
-  await db
-    .insert(deliveries)
-    .values({
-      id: newId('dlv'),
-      siteId: input.site,
-      eventId: input.eventId,
-      subscriber: input.subscriber,
-      attempts: 1,
-      deliveredAt,
-      lastError: input.error,
-      createdAt: input.now,
-      updatedAt: input.now,
-    })
-    .onConflictDoUpdate({
-      target: [deliveries.eventId, deliveries.subscriber],
-      set: {
-        attempts: sqlIncrement(),
-        deliveredAt,
-        lastError: input.error,
-        updatedAt: input.now,
-      },
-    })
-}
-
-function sqlIncrement() {
-  return sql`${deliveries.attempts} + 1`
+  const { site, eventId, now, error } = input
+  await db.run(
+    sql`INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, delivered_at, last_error, created_at, updated_at)
+      SELECT ${newId('dlv')}, ${site}, ${eventId}, ${input.subscriber}, 1, ${error === null ? now : null}, ${error}, ${now}, ${now}
+      WHERE EXISTS (SELECT 1 FROM outbox WHERE site_id = ${site} AND id = ${eventId} AND generation = ${input.generation})
+      ON CONFLICT (event_id, subscriber) DO UPDATE SET attempts = attempts + 1, delivered_at = excluded.delivered_at,
+        last_error = excluded.last_error, updated_at = excluded.updated_at
+      WHERE delivered_at IS NULL`,
+  )
 }

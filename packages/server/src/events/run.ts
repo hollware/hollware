@@ -35,12 +35,7 @@ export async function enqueue(input: {
   let marked = 0
   for (const events of input.queue === undefined ? [] : chunk(input.events, QUEUE_BATCH)) {
     await input.queue?.sendBatch(events.map((event) => ({ body: { site: input.site, ...event } })))
-    marked += await markSent(
-      input.db,
-      input.site,
-      events.map(({ id }) => id),
-      input.clock.now().toISOString(),
-    )
+    marked += await markSent(input.db, input.site, events, input.clock.now().toISOString())
   }
   return marked
 }
@@ -87,10 +82,10 @@ export async function sweepOutbox(input: {
     }
   }
   let swept = 0
-  for (const { id } of events) {
+  for (const event of events) {
     if (!(await input.current())) break
-    const result = await deliverEvent(deps, id)
-    if (result.failed.length === 0) swept += await markSent(deps.db, deps.site.key, [id], now)
+    const result = await deliverEvent(deps, event.id, event.generation)
+    if (result.failed.length === 0) swept += await markSent(deps.db, deps.site.key, [event], now)
   }
   return { swept }
 }
@@ -130,7 +125,7 @@ export async function consumeEvents(
     return true
   }
   const deliver = (deps: DeliveryDeps, event: EventMessage) =>
-    deliverEvent(deps, event.id).then(
+    deliverEvent(deps, event.id, event.generation).then(
       (result) => result.failed.length === 0,
       (error: unknown) => {
         failed(event, error)
