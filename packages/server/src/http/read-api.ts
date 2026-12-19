@@ -191,9 +191,9 @@ export function installReadApi(app: Hono<GatewayEnv>, options: ReadApiOptions): 
   app.post(
     REDEEM_PATH,
     readRoute(async (c) => {
-      const sent: unknown = await c.req.json().catch(() => null)
-      const ticket = typeof sent === 'object' && sent !== null ? Reflect.get(sent, 'ticket') : null
-      const origin = typeof sent === 'object' && sent !== null ? Reflect.get(sent, 'origin') : null
+      const sent: object = Object(await c.req.json().catch(() => null))
+      const ticket: unknown = Reflect.get(sent, 'ticket')
+      const origin: unknown = Reflect.get(sent, 'origin')
       if (typeof ticket !== 'string' || typeof origin !== 'string') {
         throw new HollwareError(
           'invalid_input',

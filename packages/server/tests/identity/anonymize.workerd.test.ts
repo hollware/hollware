@@ -555,7 +555,7 @@ describe('the anonymization of a former member', () => {
       },
     })
 
-    await stepGrantCleanups(env.DB, kv, NOW)
+    for (let step = 0; step < 4; step++) await stepGrantCleanups(env.DB, kv, NOW)
 
     expect(outcomes).toEqual(['anonymized', 'anonymized', 'gone'])
     expect(listed).toBe(lists)

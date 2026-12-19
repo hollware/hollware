@@ -128,7 +128,6 @@ export const grantCleanups = sqliteTable(
     userId: text('user_id').notNull(),
     everywhere: integer('everywhere').notNull(),
     cursor: text('cursor'),
-    tokens: text('tokens'),
     ...timestamps(),
   },
   (t) => [
@@ -137,6 +136,23 @@ export const grantCleanups = sqliteTable(
     index('grant_cleanups_order').on(t.createdAt, t.id),
     index('grant_cleanups_user').on(t.userId),
     foreignKey({ name: 'grant_cleanups_site', columns: [t.siteId], foreignColumns: [sites.id] }),
+  ],
+)
+
+export const grantDrains = sqliteTable(
+  'grant_drains',
+  {
+    id: id('anm'),
+    siteId: siteId(),
+    name: text('name').notNull(),
+    cursor: text('cursor'),
+    pass: integer('pass').notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('grant_drains_id_site').on(t.id, t.siteId),
+    unique('grant_drains_name').on(t.name),
+    foreignKey({ name: 'grant_drains_site', columns: [t.siteId], foreignColumns: [sites.id] }),
   ],
 )
 

@@ -526,7 +526,7 @@ describe('the steps of the cron trigger', () => {
     ['two runs of the same parity', '2026-12-15T05:02:00.000Z', '2026-12-15T05:04:00.000Z'],
     ['two runs in a row', '2026-12-15T05:03:00.000Z', '2026-12-15T05:04:00.000Z'],
   ])(
-    'disconnect the apps of a former member first on %s, with D1 failing after nine queries',
+    'take the disconnecting of apps a step further first on %s, with D1 failing after nine queries',
     async (_, first, second) => {
       const site = await siteWithTwoVersions()
       const leaving = (at: number) => `usr_apps_${String(at)}_${site.key}`
@@ -553,9 +553,8 @@ describe('the steps of the cron trigger', () => {
       const run = async (at: string) => {
         queries = 0
         await site.tick({ DB }, at).catch(() => undefined)
-        return env.OAUTH_KV.list({ prefix: `grant:usr_apps_` }).then(
-          ({ keys }) => keys.filter(({ name }) => name.endsWith(`_${site.key}:app`)).length,
-        )
+        const { keys } = await env.OAUTH_KV.list({ prefix: `grant:usr_apps_` })
+        return keys.filter(({ name }) => name.endsWith(`_${site.key}:app`)).map(({ name }) => name)
       }
 
       await left(1)
@@ -563,7 +562,7 @@ describe('the steps of the cron trigger', () => {
       await left(2)
       const twice = await run(second)
 
-      expect([once, twice]).toEqual([0, 0])
+      expect([once, twice]).toEqual([[`grant:${leaving(1)}:app`], [`grant:${leaving(2)}:app`]])
     },
   )
 

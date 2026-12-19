@@ -99,6 +99,7 @@ describe('D1 schema and SiteStore schema', () => {
       'entry_purges',
       'field_index',
       'grant_cleanups',
+      'grant_drains',
       'grants',
       'identities',
       'indexed_fields',

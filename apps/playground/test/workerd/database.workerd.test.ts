@@ -16,6 +16,7 @@ it('has the tables of the @hollware/server migrations, and no others', async () 
     'audit_log',
     'auth_challenges',
     'grant_cleanups',
+    'grant_drains',
     'identities',
     'invitations',
     'members',

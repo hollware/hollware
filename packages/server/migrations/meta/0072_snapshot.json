@@ -1,6 +1,6 @@
 {
-  "id": "fcda0c6f-43b5-4c03-aa11-e644d73795ba",
-  "prevId": "5214f1d9-75fd-4936-a5f5-ea948879687d",
+  "id": "1b42db2d-7bcf-4d1d-bf62-55010c2bdf10",
+  "prevId": "582f0ce0-3d41-425f-b72b-bd2f0a1e6832",
   "version": "6",
   "dialect": "sqlite",
   "tables": {
@@ -631,13 +631,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "tokens": {
-          "name": "tokens",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -690,6 +683,95 @@
         "grant_cleanups_site": {
           "name": "grant_cleanups_site",
           "tableFrom": "grant_cleanups",
+          "columnsFrom": [
+            "site_id"
+          ],
+          "tableTo": "sites",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "grant_drains": {
+      "name": "grant_drains",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "site_id": {
+          "name": "site_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cursor": {
+          "name": "cursor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "pass": {
+          "name": "pass",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "grant_drains_id_site": {
+          "name": "grant_drains_id_site",
+          "columns": [
+            "id",
+            "site_id"
+          ],
+          "isUnique": true
+        },
+        "grant_drains_name": {
+          "name": "grant_drains_name",
+          "columns": [
+            "name"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "grant_drains_site": {
+          "name": "grant_drains_site",
+          "tableFrom": "grant_drains",
           "columnsFrom": [
             "site_id"
           ],

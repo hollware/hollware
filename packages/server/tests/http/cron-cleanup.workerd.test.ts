@@ -48,6 +48,8 @@ describe('the cron trigger and what of sign-in expired', () => {
     const kept = await env.OAUTH_KV.get(`grant:${user}:app`)
     await run()
     await worker.settle()
+    await run()
+    await worker.settle()
 
     expect(logs.entries()).toContainEqual(
       expect.objectContaining({ kind: 'cron_failed', step: 'grants' }),

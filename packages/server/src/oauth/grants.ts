@@ -12,9 +12,7 @@ const CLEANUP_PAGE = 50
 
 const CLEANUP_OPERATIONS = 200
 
-const CLEANUP_QUERIES = 9
-
-const MOVED = 'UPDATE grant_cleanups SET cursor = ?2, tokens = ?3, updated_at = ?4 WHERE id = ?1'
+const CLEANUP_DRAINS = 5
 
 export function openSince(held: unknown, since: string | null): boolean {
   if (since === null) return true
@@ -92,73 +90,83 @@ export function siteOf(metadata: unknown): string | null {
 
 export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: string) {
   let spent = 0
-  let asked = 0
-  while ((asked += 3) <= CLEANUP_QUERIES && spent < CLEANUP_OPERATIONS) {
-    const cleanup = await db
-      .prepare('SELECT * FROM grant_cleanups ORDER BY created_at, id LIMIT 1')
-      .first<{
-        id: string
-        site_id: string
-        user_id: string
-        everywhere: number
-        cursor: string | null
-        tokens: string | null
-      }>()
-    if (cleanup === null) return
-    const drain = async (names: string[], from: string) => {
-      for (const name of names) await kv.delete(name)
-      spent += names.length
-      for (const [at, name] of names.entries()) {
-        for (let cursor = at === 0 ? from : ''; ;) {
-          const room = CLEANUP_OPERATIONS - spent - 2
-          if (room < 1) {
-            await db
-              .prepare(MOVED)
-              .bind(cleanup.id, cleanup.cursor, [cursor, ...names.slice(at)].join(' '), now)
-              .run()
-            return false
-          }
-          const tokens: KVNamespaceListResult<unknown> = await kv.list({
-            prefix: `token${name.slice(5)}:`,
-            limit: room,
-            cursor: cursor || null,
-          })
-          for (const token of tokens.keys) await kv.delete(token.name)
-          spent += 1 + tokens.keys.length
-          if (tokens.list_complete) break
-          cursor = tokens.cursor
-        }
-      }
-      return true
-    }
-    const [from = '', ...held] = (cleanup.tokens ?? '').split(' ')
-    if (!(await drain(held, from))) return
-    const listed = await kv.list({
-      prefix: `grant:${cleanup.user_id}:`,
-      limit: CLEANUP_PAGE,
-      cursor: cleanup.cursor,
-    })
-    spent++
-    const found: string[] = []
-    for (const { name } of listed.keys) {
-      if (spent + found.length + 3 > CLEANUP_OPERATIONS) return
-      const grant = await kv.get<{ metadata?: unknown }>(name, 'json')
+  const { results: drains } = await db
+    .prepare('SELECT * FROM grant_drains ORDER BY created_at, name LIMIT ?1')
+    .bind(CLEANUP_DRAINS)
+    .all<{ id: string; name: string; cursor: string | null; pass: number }>()
+  for (const drain of drains) {
+    if (spent + 3 > CLEANUP_OPERATIONS) return
+    let { cursor, pass } = drain
+    if (cursor === null && pass === 0) {
+      await kv.delete(drain.name)
       spent++
-      if (grant === null) return
-      if (cleanup.everywhere || siteOf(grant.metadata) === cleanup.site_id) found.push(name)
     }
-    const kept = await db
-      .prepare(MOVED)
-      .bind(cleanup.id, cleanup.cursor, ['', ...found].join(' '), now)
-      .run()
-    if (kept.meta.changes === 0 || !(await drain(found, ''))) return
-    const written = await (
-      listed.list_complete
+    let done = false
+    for (let room; (room = CLEANUP_OPERATIONS - spent - 1) > 0;) {
+      const tokens: KVNamespaceListResult<unknown> = await kv.list({
+        prefix: `token${drain.name.slice(5)}:`,
+        limit: room,
+        cursor,
+      })
+      for (const token of tokens.keys) await kv.delete(token.name)
+      spent += 1 + tokens.keys.length
+      if (!tokens.list_complete) cursor = tokens.cursor
+      else if (pass === 0) {
+        pass = 1
+        cursor = null
+      } else {
+        done = true
+        break
+      }
+    }
+    await (
+      done
         ? db
-            .prepare('DELETE FROM grant_cleanups WHERE user_id = ?1 AND (?2 = 1 OR id = ?3)')
-            .bind(cleanup.user_id, cleanup.everywhere, cleanup.id)
-        : db.prepare(MOVED).bind(cleanup.id, listed.cursor, null, now)
+            .prepare('DELETE FROM grant_drains WHERE id = ?1 AND cursor IS ?2 AND pass = ?3')
+            .bind(drain.id, drain.cursor, drain.pass)
+        : db
+            .prepare(
+              'UPDATE grant_drains SET cursor = ?4, pass = ?5, updated_at = ?6 WHERE id = ?1 AND cursor IS ?2 AND pass = ?3',
+            )
+            .bind(drain.id, drain.cursor, drain.pass, cursor, pass, now)
     ).run()
-    if (written.meta.changes === 0) return
   }
+  if (drains.length === CLEANUP_DRAINS || spent + CLEANUP_PAGE + 1 > CLEANUP_OPERATIONS) return
+  const cleanup = await db
+    .prepare('SELECT * FROM grant_cleanups ORDER BY created_at, id LIMIT 1')
+    .first<{
+      id: string
+      site_id: string
+      user_id: string
+      everywhere: number
+      cursor: string | null
+    }>()
+  if (cleanup === null) return
+  const listed = await kv.list({
+    prefix: `grant:${cleanup.user_id}:`,
+    limit: CLEANUP_PAGE,
+    cursor: cleanup.cursor,
+  })
+  const found: string[] = []
+  for (const { name } of listed.keys) {
+    const grant = await kv.get<{ metadata?: unknown }>(name, 'json')
+    if (grant === null) return
+    if (cleanup.everywhere || siteOf(grant.metadata) === cleanup.site_id) found.push(name)
+  }
+  await db.batch([
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO grant_drains (id, site_id, name, pass, created_at, updated_at)
+          SELECT 'anm_' || upper(hex(randomblob(13))), ?2, value, 0, ?4, ?4 FROM json_each(?3)
+          WHERE EXISTS (SELECT 1 FROM grant_cleanups WHERE id = ?1)`,
+      )
+      .bind(cleanup.id, cleanup.site_id, JSON.stringify(found), now),
+    listed.list_complete
+      ? db
+          .prepare('DELETE FROM grant_cleanups WHERE user_id = ?1 AND (?2 = 1 OR id = ?3)')
+          .bind(cleanup.user_id, cleanup.everywhere, cleanup.id)
+      : db
+          .prepare('UPDATE grant_cleanups SET cursor = ?2, updated_at = ?3 WHERE id = ?1')
+          .bind(cleanup.id, listed.cursor, now),
+  ])
 }

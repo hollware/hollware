@@ -667,9 +667,11 @@ describe("a person's name and the labels of their passkeys", () => {
 
 describe('a former member', () => {
   const pending = async () =>
-    (await env.DB.prepare('SELECT count(*) AS n FROM grant_cleanups').first<number>('n')) ?? -1
+    (await env.DB.prepare(
+      'SELECT (SELECT count(*) FROM grant_cleanups) + (SELECT count(*) FROM grant_drains) AS n',
+    ).first<number>('n')) ?? -1
   const drain = async () => {
-    for (let step = 0; step < 20 && (await pending()) > 0; step++) {
+    for (let step = 0; step < 40 && (await pending()) > 0; step++) {
       await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
     }
   }
@@ -767,8 +769,9 @@ describe('a former member', () => {
 
   const counting = () => {
     const spent = { kv: 0, db: 0 }
-    const statement = (prepared: D1PreparedStatement): D1PreparedStatement =>
-      new Proxy(prepared, {
+    const unwrapped = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
+    const statement = (prepared: D1PreparedStatement): D1PreparedStatement => {
+      const counted = new Proxy(prepared, {
         get: (target, name) => {
           const value: unknown = Reflect.get(target, name)
           if (typeof value !== 'function') return value
@@ -779,10 +782,19 @@ describe('a former member', () => {
           }
         },
       })
+      unwrapped.set(counted, prepared)
+      return counted
+    }
     const db = new Proxy(env.DB, {
       get: (target, name) => {
         const value: unknown = Reflect.get(target, name)
         if (typeof value !== 'function') return value
+        if (name === 'batch') {
+          return (statements: D1PreparedStatement[]) => {
+            spent.db += statements.length
+            return target.batch(statements.map((one) => unwrapped.get(one) ?? one))
+          }
+        }
         if (name !== 'prepare') return value.bind(target)
         return (query: string) => statement(target.prepare(query))
       },
@@ -797,18 +809,48 @@ describe('a former member', () => {
         }
       },
     })
-    return { spent, db, kv }
+    const steps = async (most: number) => {
+      const counted: number[][] = []
+      while ((await pending()) > 0 && counted.length < most) {
+        spent.kv = 0
+        spent.db = 0
+        await stepGrantCleanups(db, kv, NOW)
+        counted.push([spent.kv, spent.db])
+      }
+      return counted
+    }
+    return { spent, db, kv, steps }
   }
+  const listing = (list: (options: KVNamespaceListOptions) => Promise<unknown>) =>
+    new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        return name === 'list' ? list : value.bind(target)
+      },
+    })
+  const emptyPages = (last: number) =>
+    listing((options) => {
+      if (!options.prefix?.startsWith('token:')) return env.OAUTH_KV.list(options)
+      const page = Number((options.cursor ?? 'p0').slice(1))
+      if (page === last) return env.OAUTH_KV.list({ prefix: options.prefix })
+      return Promise.resolve({
+        keys: [],
+        list_complete: false,
+        cursor: `p${String(page + 1)}`,
+        cacheStatus: null,
+      })
+    })
 
   it.each([
-    ['anonymized', 1000, 0, 7, ['elsewhere']],
-    ['gone', 0, 0, 1, []],
-    ['gone', 0, 119, 4, []],
+    ['anonymized', 1000, 0, 22, ['elsewhere']],
+    ['gone', 0, 0, 2, []],
+    ['gone', 0, 119, 28, []],
   ])(
-    'answers %s, and the cron keeps of their apps those of the sites they are still in, after %i others and %i more of the site, in %i steps of 200 operations at most',
+    'answers %s, and the cron keeps of their apps those of the sites they are still in, after %i others and %i more of the site, in %i steps of 200 KV operations and 9 D1 queries at most',
     async (outcome, others, more, steps, kept) => {
-      const { spent, db, kv } = counting()
       await drain()
+      const counter = counting()
       const worker = boot()
       const owner = await person(worker)
       const leaving = await leaver(worker, owner)
@@ -822,18 +864,12 @@ describe('a former member', () => {
       if (outcome === 'anonymized') await leaving.stays()
 
       const answer = await leaving.leaves()
-      const counted: number[][] = []
-      while ((await pending()) > 0 && counted.length < 20) {
-        spent.kv = 0
-        spent.db = 0
-        await stepGrantCleanups(db, kv, NOW)
-        counted.push([spent.kv, spent.db])
-      }
+      const counted = await counter.steps(40)
 
       expect(answer).toEqual({ outcome })
       expect(counted).toHaveLength(steps)
       expect(Math.max(...counted.map(([operations]) => operations ?? 0))).toBeLessThanOrEqual(200)
-      expect(Math.max(...counted.map(([, queries]) => queries ?? 0))).toBeLessThanOrEqual(10)
+      expect(Math.max(...counted.map(([, queries]) => queries ?? 0))).toBeLessThanOrEqual(9)
       expect(await leaving.left('0')).toHaveLength(others)
       expect(await leaving.left('1')).toEqual([])
       expect(await leaving.tokens()).toBe(kept.length * 2)
@@ -846,153 +882,167 @@ describe('a former member', () => {
     },
   )
 
-  it('spends 9 D1 queries on three cleanups in one step, and leaves the rest to the next', async () => {
+  it('goes past two full pages of apps when the first has most of a step in tokens', async () => {
+    await drain()
+    const counter = counting()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await Promise.all(
+      Array.from({ length: 100 }, (_, at) =>
+        leaving.connect(String(at).padStart(4, '0'), SITE_KEY, at === 0 ? 98 : 0),
+      ),
+    )
+    await leaving.leaves()
+
+    const counted = await counter.steps(40)
+
+    expect([counted.length, counted[1], await leaving.left(), await leaving.tokens()]).toEqual([
+      22,
+      [113, 6],
+      [],
+      0,
+    ])
+  })
+
+  it('reads one cleanup a step in 4 D1 queries when its person has no apps left', async () => {
     await drain()
     const worker = boot()
     const owner = await person(worker)
     const leaving = await leaver(worker, owner)
-    await leaving.stays()
-    await leaving.connect('elsewhere', 'elsewhere')
     await leaving.leaves()
     await env.DB.batch(
-      Array.from({ length: 59 }, (_, at) =>
+      Array.from({ length: 2 }, (_, at) =>
         env.DB.prepare(
-          "INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at) VALUES (?1, 'elsewhere', ?2, 1, ?3, ?3)",
-        ).bind(
-          `anm_many_${at}`,
-          `usr_many_${at}`,
-          `2099-01-01T00:00:${String(at).padStart(2, '0')}.000Z`,
-        ),
+          'INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at) VALUES (?1, ?2, ?3, 1, ?4, ?4)',
+        ).bind(`anm_many_${at}`, SITE_KEY, `usr_many_${at}`, `2099-01-01T00:00:0${at}.000Z`),
       ),
     )
-    const { spent, db, kv } = counting()
+    const counter = counting()
 
-    await stepGrantCleanups(db, kv, NOW)
+    await stepGrantCleanups(counter.db, counter.kv, NOW)
 
-    expect([spent.kv, spent.db, await pending()]).toEqual([4, 9, 57])
+    expect([counter.spent.kv, counter.spent.db, await pending()]).toEqual([1, 4, 2])
     await drain()
   })
 
   it('ends an app at once and deletes its tokens over the next steps, when they outnumber a step', async () => {
     await drain()
+    const counter = counting()
     const worker = boot()
     const owner = await person(worker)
     const leaving = await leaver(worker, owner)
     await leaving.connect(SITE_KEY, SITE_KEY, 300)
     await leaving.leaves()
-    const { spent, db, kv } = counting()
+    const seen: unknown[][] = []
 
-    await stepGrantCleanups(db, kv, NOW)
-    const first = [
-      spent.kv,
-      spent.db,
-      await leaving.left(),
-      await leaving.tokens(),
-      await pending(),
-    ]
-    spent.kv = 0
-    spent.db = 0
-    await stepGrantCleanups(db, kv, NOW)
+    for (let step = 0; step < 3; step++) {
+      counter.spent.kv = 0
+      counter.spent.db = 0
+      await stepGrantCleanups(counter.db, counter.kv, NOW)
+      seen.push([
+        counter.spent.kv,
+        counter.spent.db,
+        await leaving.left(),
+        await leaving.tokens(),
+        await pending(),
+      ])
+    }
 
-    expect(first).toEqual([199, 3, [], 105, 1])
-    expect([
-      spent.kv,
-      spent.db,
-      await leaving.left(),
-      await leaving.tokens(),
-      await pending(),
-    ]).toEqual([108, 4, [], 0, 0])
+    expect(seen).toEqual([
+      [2, 4, [SITE_KEY], 300, 1],
+      [200, 2, [], 102, 1],
+      [104, 3, [], 0, 0],
+    ])
   })
 
-  it('starts no other cleanup once a step spent its 200 operations', async () => {
+  it('reads the tokens of an app again at the next step, without ending the app twice, when its first read filled the step', async () => {
+    await drain()
+    const counter = counting()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await leaving.connect(SITE_KEY, SITE_KEY, 197)
+    await leaving.leaves()
+    const seen: unknown[][] = []
+
+    for (let step = 0; step < 3; step++) {
+      counter.spent.kv = 0
+      await stepGrantCleanups(counter.db, counter.kv, NOW)
+      seen.push([counter.spent.kv, await leaving.tokens(), await pending()])
+    }
+
+    expect(seen).toEqual([
+      [2, 197, 1],
+      [199, 0, 1],
+      [1, 0, 0],
+    ])
+  })
+
+  it('leaves the next app to the next step when this one spent the operations it needs', async () => {
     await drain()
     const worker = boot()
     const owner = await person(worker)
     const leaving = await leaver(worker, owner)
-    await leaving.connect(SITE_KEY, SITE_KEY, 195)
+    await leaving.connect(`${SITE_KEY}-1`, SITE_KEY, 195)
+    await leaving.connect(`${SITE_KEY}-2`, SITE_KEY)
     await leaving.leaves()
-    await env.DB.batch(
-      [1, 2].map((at) =>
-        env.DB.prepare(
-          'INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at) VALUES (?1, ?2, ?3, 1, ?4, ?4)',
-        ).bind(`anm_after_${at}`, SITE_KEY, `usr_after_${at}`, `2099-01-01T00:00:0${at}.000Z`),
-      ),
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    const counter = counting()
+
+    await stepGrantCleanups(counter.db, counter.kv, NOW)
+
+    expect([counter.spent.kv, counter.spent.db, await leaving.left(), await pending()]).toEqual([
+      198,
+      2,
+      [`${SITE_KEY}-2`],
+      1,
+    ])
+    await drain()
+  })
+
+  it('leaves the next page of apps to the next step when the step has no room left for it', async () => {
+    await drain()
+    const worker = boot()
+    const owner = await person(worker)
+    const first = await leaver(worker, owner)
+    const second = await leaver(worker, owner)
+    await first.connect(SITE_KEY, SITE_KEY, 147)
+    await first.leaves()
+    await Promise.all(
+      Array.from({ length: 50 }, (_, at) => second.connect(String(at).padStart(4, '0'), SITE_KEY)),
     )
-    const { spent, db, kv } = counting()
+    await second.leaves()
+    await env.DB.prepare(
+      "UPDATE grant_cleanups SET created_at = '2026-01-01T00:00:00.000Z' WHERE user_id = ?1",
+    )
+      .bind(first.userId)
+      .run()
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    const counter = counting()
 
-    await stepGrantCleanups(db, kv, NOW)
+    await stepGrantCleanups(counter.db, counter.kv, NOW)
 
-    expect([spent.kv, spent.db, await leaving.tokens(), await pending()]).toEqual([200, 6, 0, 1])
+    expect([counter.spent.kv, await first.tokens(), await pending()]).toEqual([150, 0, 1])
     await drain()
   })
 
-  it('takes the tokens of an app up at the next minute on the page of apps it was on', async () => {
-    await drain()
-    const worker = boot()
-    const owner = await person(worker)
-    const leaving = await leaver(worker, owner)
-    await leaving.stays()
-    await Promise.all([
-      ...Array.from({ length: 50 }, (_, at) =>
-        leaving.connect(`0${String(at).padStart(4, '0')}`, 'elsewhere'),
-      ),
-      leaving.connect(SITE_KEY, SITE_KEY, 200),
-    ])
-    await leaving.leaves()
-    const { spent, db, kv } = counting()
-
-    await stepGrantCleanups(db, kv, NOW)
-    const first = [spent.kv, spent.db, await leaving.tokens()]
-    spent.kv = 0
-    spent.db = 0
-    await stepGrantCleanups(db, kv, NOW)
-
-    expect([first, [spent.kv, spent.db, await leaving.tokens(), await pending()]]).toEqual([
-      [199, 6, 56],
-      [59, 4, 0, 0],
-    ])
-    expect(await leaving.left('0')).toHaveLength(50)
-  })
-
-  it('takes the tokens of an app up at the next minute where KV paged them, past empty pages', async () => {
+  it('takes the tokens of an app up at the next minute where KV paged them, past empty pages, and reads them all again once', async () => {
     await drain()
     const worker = boot()
     const owner = await person(worker)
     const leaving = await leaver(worker, owner)
     await leaving.connect(SITE_KEY, SITE_KEY, 1)
     await leaving.leaves()
-    let apps = 0
-    const kv = new Proxy(env.OAUTH_KV, {
-      get: (target, name) => {
-        const value: unknown = Reflect.get(target, name)
-        if (typeof value !== 'function') return value
-        if (name !== 'list') return value.bind(target)
-        return (options: KVNamespaceListOptions) => {
-          if (!options.prefix?.startsWith('token:')) {
-            apps += 1
-            return target.list(options)
-          }
-          const page = Number((options.cursor ?? 'p0').slice(1))
-          if (page === 500) return target.list({ prefix: options.prefix })
-          return Promise.resolve({
-            keys: [],
-            list_complete: false,
-            cursor: `p${String(page + 1)}`,
-            cacheStatus: null,
-          })
-        }
-      },
-    })
+    const kv = emptyPages(500)
+    const seen: number[] = []
 
-    await stepGrantCleanups(env.DB, kv, NOW)
-    await stepGrantCleanups(env.DB, kv, NOW)
-    const second = [apps, await leaving.left(), await leaving.tokens()]
-    await stepGrantCleanups(env.DB, kv, NOW)
+    for (let step = 0; step < 7; step++) {
+      await stepGrantCleanups(env.DB, kv, NOW)
+      seen.push(await leaving.tokens())
+    }
 
-    expect([second, [apps, await leaving.tokens(), await pending()]]).toEqual([
-      [1, [], 1],
-      [2, 0, 0],
-    ])
+    expect([seen, await leaving.left(), await pending()]).toEqual([[1, 1, 1, 0, 0, 0, 0], [], 0])
   })
 
   it('follows the tokens of an app past a page KV answers empty but not complete', async () => {
@@ -1002,90 +1052,89 @@ describe('a former member', () => {
     const leaving = await leaver(worker, owner)
     await leaving.connect(SITE_KEY, SITE_KEY, 1)
     await leaving.leaves()
-    const kv = new Proxy(env.OAUTH_KV, {
-      get: (target, name) => {
-        const value: unknown = Reflect.get(target, name)
-        if (typeof value !== 'function') return value
-        if (name !== 'list') return value.bind(target)
-        return (options: KVNamespaceListOptions) => {
-          if (!options.prefix?.startsWith('token:')) return target.list(options)
-          if (options.cursor === 'empty') return target.list({ prefix: options.prefix })
-          return Promise.resolve({
-            keys: [],
-            list_complete: false,
-            cursor: 'empty',
-            cacheStatus: null,
-          })
-        }
-      },
-    })
+    const kv = emptyPages(1)
 
+    await stepGrantCleanups(env.DB, kv, NOW)
     await stepGrantCleanups(env.DB, kv, NOW)
 
     expect([await leaving.left(), await leaving.tokens(), await pending()]).toEqual([[], 0, 0])
   })
 
-  it('ends every app of a page before it lists their tokens, so a return then finds them ended', async () => {
+  it('deletes a token that shows up behind the cursor before it lets the app go', async () => {
     await drain()
     const worker = boot()
     const owner = await person(worker)
     const leaving = await leaver(worker, owner)
-    await leaving.connect(`${SITE_KEY}-1`, SITE_KEY, 1)
-    await leaving.connect(`${SITE_KEY}-2`, SITE_KEY, 1)
+    await leaving.connect(SITE_KEY, SITE_KEY, 300)
     await leaving.leaves()
-    const seen: string[][] = []
-    const kv = new Proxy(env.OAUTH_KV, {
-      get: (target, name) => {
-        const value: unknown = Reflect.get(target, name)
-        if (typeof value !== 'function') return value
-        if (name !== 'list') return value.bind(target)
-        return async (options: KVNamespaceListOptions) => {
-          if (options.prefix?.startsWith('token:')) seen.push(await leaving.left())
-          return target.list(options)
-        }
-      },
-    })
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    await env.OAUTH_KV.put(`token:${leaving.userId}:${SITE_KEY}:0000`, '{}')
 
-    await stepGrantCleanups(env.DB, kv, NOW)
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
 
-    expect([seen, await leaving.tokens(), await pending()]).toEqual([[[], []], 0, 0])
+    expect([await leaving.tokens(), await pending()]).toEqual([0, 0])
   })
 
-  it('takes the tokens of every app of a page up at the next minute, each from its own start', async () => {
+  it('disconnects the apps it recorded before the person came back, and looks for no more', async () => {
     await drain()
     const worker = boot()
     const owner = await person(worker)
     const leaving = await leaver(worker, owner)
-    await leaving.connect(`${SITE_KEY}-1`, SITE_KEY, 300)
-    await leaving.connect(`${SITE_KEY}-2`, SITE_KEY, 1)
+    await Promise.all(
+      Array.from({ length: 60 }, (_, at) =>
+        leaving.connect(String(at).padStart(4, '0'), SITE_KEY, 1),
+      ),
+    )
+    await leaving.stays()
     await leaving.leaves()
-    const kv = new Proxy(env.OAUTH_KV, {
-      get: (target, name) => {
-        const value: unknown = Reflect.get(target, name)
-        if (typeof value !== 'function') return value
-        if (name !== 'list') return value.bind(target)
-        return async (options: KVNamespaceListOptions) => {
-          const [prefix = '', cursor] = (options.cursor ?? '').split('|')
-          if (cursor !== undefined && prefix !== options.prefix) throw new Error('foreign cursor')
-          const page = await target.list({ ...options, cursor: cursor ?? null })
-          return page.list_complete
-            ? page
-            : { ...page, cursor: `${options.prefix ?? ''}|${page.cursor}` }
-        }
-      },
-    })
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    await env.DB.prepare(
+      "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, 'editor', ?4, ?4)",
+    )
+      .bind(`mbr_back_${leaving.userId}`, SITE_KEY, leaving.userId, NOW)
+      .run()
 
-    await stepGrantCleanups(env.DB, kv, NOW)
-    const first = await leaving.tokens()
-    await stepGrantCleanups(env.DB, kv, NOW)
+    await drain()
 
-    expect([first, await leaving.left(), await leaving.tokens(), await pending()]).toEqual([
-      108,
-      [],
-      0,
-      0,
+    expect([(await leaving.left()).length, await leaving.tokens(), await pending()]).toEqual([
+      10, 10, 0,
     ])
   })
+
+  it.each([
+    ['done', 300],
+    ['out of operations', 400],
+  ])(
+    'keeps where another run left an app when it is %s with what it read before',
+    async (_, count) => {
+      await drain()
+      const worker = boot()
+      const owner = await person(worker)
+      const leaving = await leaver(worker, owner)
+      await leaving.connect(SITE_KEY, SITE_KEY, count)
+      await leaving.leaves()
+      await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+      const where = () =>
+        env.DB.prepare('SELECT cursor, pass FROM grant_drains WHERE name = ?1')
+          .bind(`grant:${leaving.userId}:${SITE_KEY}`)
+          .first()
+      let other: unknown = null
+      const kv = listing(async (options) => {
+        if (other === null && options.prefix?.startsWith('token:')) {
+          await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+          other = await where()
+        }
+        return env.OAUTH_KV.list(options)
+      })
+
+      await stepGrantCleanups(env.DB, kv, NOW)
+      const after = await where()
+      await drain()
+
+      expect([after, await leaving.tokens(), await pending()]).toEqual([other, 0, 0])
+    },
+  )
 
   it('stops its step at an app KV lists but cannot read yet, and takes it at the next minute', async () => {
     await drain()
@@ -1111,6 +1160,7 @@ describe('a former member', () => {
 
     await stepGrantCleanups(env.DB, kv, NOW)
     const first = [await leaving.left(), await pending()]
+    await stepGrantCleanups(env.DB, kv, NOW)
     await stepGrantCleanups(env.DB, kv, NOW)
 
     expect(first).toEqual([[SITE_KEY], 1])
@@ -1154,21 +1204,14 @@ describe('a former member', () => {
       await leaving.connect(SITE_KEY, SITE_KEY)
       await leaving.stays()
       await leaving.leaves()
-      const kv = new Proxy(env.OAUTH_KV, {
-        get: (target, name) => {
-          const value: unknown = Reflect.get(target, name)
-          if (typeof value !== 'function') return value
-          if (name !== 'list') return value.bind(target)
-          return async (...args: Parameters<KVNamespace['list']>) => {
-            await env.DB.prepare(
-              "INSERT OR IGNORE INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, 'editor', ?4, ?4)",
-            )
-              .bind(`mbr_back_${leaving.userId}`, SITE_KEY, leaving.userId, NOW)
-              .run()
-            if (again === 1) await leaving.leaves()
-            return target.list(...args)
-          }
-        },
+      const kv = listing(async (options) => {
+        await env.DB.prepare(
+          "INSERT OR IGNORE INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, 'editor', ?4, ?4)",
+        )
+          .bind(`mbr_back_${leaving.userId}`, SITE_KEY, leaving.userId, NOW)
+          .run()
+        if (again === 1) await leaving.leaves()
+        return env.OAUTH_KV.list(options)
       })
 
       await stepGrantCleanups(env.DB, kv, NOW)
@@ -1177,42 +1220,6 @@ describe('a former member', () => {
       expect(await pending()).toBe(again)
     },
   )
-
-  it('ends its step when another finished the cleanup it was on', async () => {
-    await drain()
-    const worker = boot()
-    const owner = await person(worker)
-    const first = await leaver(worker, owner)
-    const second = await leaver(worker, owner)
-    await first.connect(SITE_KEY, SITE_KEY)
-    await second.connect(SITE_KEY, SITE_KEY)
-    await first.leaves()
-    await second.leaves()
-    await env.DB.prepare(
-      "UPDATE grant_cleanups SET created_at = '2026-01-01T00:00:00.000Z' WHERE user_id = ?1",
-    )
-      .bind(first.userId)
-      .run()
-    const kv = new Proxy(env.OAUTH_KV, {
-      get: (target, name) => {
-        const value: unknown = Reflect.get(target, name)
-        if (typeof value !== 'function') return value
-        if (name !== 'delete') return value.bind(target)
-        return async (key: string) => {
-          await target.delete(key)
-          if (key === `grant:${first.userId}:${SITE_KEY}`) {
-            await env.DB.prepare('DELETE FROM grant_cleanups WHERE user_id = ?1')
-              .bind(first.userId)
-              .run()
-          }
-        }
-      },
-    })
-
-    await stepGrantCleanups(env.DB, kv, NOW)
-
-    expect([await first.left(), await second.left(), await pending()]).toEqual([[], [SITE_KEY], 1])
-  })
 
   it.each(['grant:', 'token:'])(
     'takes a step that failed to delete a %s key again at the next minute',
@@ -1237,6 +1244,7 @@ describe('a former member', () => {
       const leaving = await leaver(worker, owner)
       await leaving.connect(SITE_KEY, SITE_KEY, 1)
       await leaving.leaves()
+      await stepGrantCleanups(env.DB, kv, NOW)
 
       const failed = await stepGrantCleanups(env.DB, kv, NOW).then(
         () => 'ended',
