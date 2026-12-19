@@ -83,6 +83,30 @@ it.each(['published', { changeset: 'chs_a' }] as const)(
   },
 )
 
+const W = 'SEARCH w USING INDEX schedules_group (site_id=?)'
+const K = 'SEARCH k USING AUTOMATIC COVERING INDEX (grp=? AND collection=? AND locale=?)'
+const O =
+  'SEARCH o USING COVERING INDEX changeset_items_entry (site_id=? AND changeset_id=? AND entry_id=?)'
+const G = 'SEARCH g USING INDEX schedules_group (site_id=? AND group_id=?)'
+
+it.each([
+  [
+    'published',
+    [W, K, 'SEARCH c USING COVERING INDEX schedules_group (site_id=? AND group_id=?)', G, K],
+  ],
+  [
+    { changeset: 'chs_a' },
+    [W, K, O, 'SEARCH c USING INDEX schedules_group (site_id=? AND group_id=?)', O, G, K],
+  ],
+] as const)(
+  'judges the schedules of a group only once it is one asked for, %o',
+  async (against, expected) => {
+    const plans = await plansOf((db) => translationStates(db, 'plans', ['rev_a'], against))
+
+    expect(plans.filter((detail) => /^SEARCH [wkcgo] /.test(detail))).toEqual(expected)
+  },
+)
+
 it('finds the pages of a group in a ChangeSet by the group, and by what the ChangeSet writes', async () => {
   const plans = await plansOf((db) =>
     listTranslations(db, 'plans', 'pages', 'a', { changeset: 'chs_a' }),
