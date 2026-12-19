@@ -228,8 +228,8 @@ describe('deliveries', () => {
     })
     const id = event?.id ?? ''
 
-    const served = (fetch: DeliveryDeps['fetch']) => (site: string) =>
-      site === world.tenant.key ? deps(world, fetch) : undefined
+    const served = (fetch: DeliveryDeps['fetch']) => async (site: string) =>
+      site === world.tenant.key ? deps(world, fetch) : null
 
     const failures: string[] = []
     const failed = (_: EventMessage, error: unknown) => void failures.push(String(error))
@@ -238,14 +238,8 @@ describe('deliveries', () => {
       [message({ site: world.tenant.key, id })],
       served(network({ [INDEXNOW_ENDPOINT]: 500 }).fetch),
       failed,
-      async () => false,
     )
-    await consumeEvents(
-      [message({ site: world.tenant.key, id })],
-      served(network().fetch),
-      failed,
-      async () => false,
-    )
+    await consumeEvents([message({ site: world.tenant.key, id })], served(network().fetch), failed)
 
     expect(verdicts).toEqual([`retry ${id}`, `ack ${id}`])
     expect(failures).toEqual([])
@@ -277,9 +271,8 @@ describe('deliveries', () => {
 
     await consumeEvents(
       [message('broken'), message(world.tenant.key)],
-      (site) => sites[site],
+      async (site) => sites[site] ?? null,
       ({ site }, error) => void failures.push(`${site} ${String(error)}`),
-      async () => false,
     )
 
     expect(verdicts).toEqual(['retry broken', `ack ${world.tenant.key}`])
@@ -301,8 +294,8 @@ describe('the dead-letter queue of the events', () => {
       ack: () => verdicts.push('ack'),
       retry: () => verdicts.push('retry'),
     })
-    const served = (site: string) =>
-      site === world.tenant.key ? deps(world, network().fetch) : undefined
+    const served = async (site: string) =>
+      site === world.tenant.key ? deps(world, network().fetch) : null
     const abandonedAt = async () =>
       (
         await world.db

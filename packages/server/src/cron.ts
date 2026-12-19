@@ -18,9 +18,9 @@ import {
   abandonEvents,
   consumeEvents,
   isDeadLetters,
-  isEventMessage,
   sendLater,
   sweepOutbox,
+  type Standing,
 } from './events/run.ts'
 import { backupBucketOf, backUpSite } from './backup/run.ts'
 import { reparseRevisions } from './derived/reparse.ts'
@@ -356,76 +356,53 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         if (isDeadLetters(batch.queue)) throw error
         writeLog({ kind: 'cron_failed', site: null, message: String(error) })
       })
-      const behind = async (key: string) => {
+      const forced = new Set<string>()
+      const read: Standing = async (key) => {
         const site = sites.get(key)
-        const held = () => heldVersion(siteDb(env, key), key)
-        if (site !== undefined) return (await held()) > (definitionVersionOf(site) ?? 0)
-        const listed = await listedSite(env.DB, key)
-        return listed !== null && (listed.served === 1 || (await held()) > listed.version)
+        if (site === undefined) return (await listedSite(env.DB, key)) === null ? null : 'wait'
+        const held = await heldVersion(siteDb(env, key), key)
+        return held > (definitionVersionOf(site) ?? 0) || sites.get(key) !== site
+          ? 'wait'
+          : deliveryDeps(env, site)
       }
-      const isLate = async (key: string) => {
-        if (sites.has(key) && !(await behind(key))) return false
-        await refresh(env.DB, { force: true })
-        return behind(key)
-      }
-      const late = new Set<string>()
-      const seen = new Map<string, ResolvedSite | undefined>()
-      for (const key of new Set(
-        batch.messages.flatMap(({ body }) => (isEventMessage(body) ? [body.site] : [])),
-      )) {
-        const waits = await isLate(key).catch((error: unknown) => {
+      const standing: Standing = async (key) => {
+        try {
+          const found = await read(key)
+          if (found !== 'wait' || forced.has(key)) return found
+          forced.add(key)
+          await refresh(env.DB, { force: true })
+          return await read(key)
+        } catch (error) {
           writeLog({ kind: 'events_deferred', site: key, message: String(error) })
-          return true
-        })
-        if (waits) late.add(key)
-        seen.set(key, sites.get(key))
-      }
-      const depsOf = (key: string) => {
-        const site = sites.get(key)
-        return site === undefined ? undefined : deliveryDeps(env, site)
-      }
-      const waits = ({ body }: { readonly body: unknown }) =>
-        isEventMessage(body) && late.has(body.site)
-      const ready = batch.messages.filter((message) => !waits(message))
-      if (!isDeadLetters(batch.queue)) {
-        await sendLater(env.EVENTS, batch.messages.filter(waits))
-        const moved = await consumeEvents(
-          ready,
-          depsOf,
-          (event, error) => {
-            writeLog({ kind: 'event_failed', ...event, message: String(error) })
-          },
-          async (key) =>
-            sites.get(key) !== seen.get(key) ||
-            behind(key).catch((error: unknown) => {
-              writeLog({ kind: 'events_deferred', site: key, message: String(error) })
-              return true
-            }),
-        )
-        await sendLater(env.EVENTS, moved)
-        return
-      }
-      for (const message of batch.messages.filter(waits)) message.retry()
-      await abandonEvents(ready, depsOf, async (site, event) => {
-        const requestId = `queue_${crypto.randomUUID()}`
-        writeLog({ kind: 'event_abandoned', requestId, site: site.key, event })
-        if (site.agents.length > 0) {
-          await failAgentRuns(connect(siteDb(env, site.key)), clock, site.key, event)
+          return 'wait'
         }
-        await createAuditLog({
-          db: env.DB,
-          actor: systemActor(null),
-          requestId,
-          address: null,
-          master: env.HOLLWARE_SECRET,
-          now: () => clock.now(),
-          log: writeLog,
-        }).write(site, {
-          action: 'event.abandon',
-          outcome: 'failed',
-          target: { type: 'event', id: event },
-        })
-      })
+      }
+      const { messages } = batch
+      const later = !isDeadLetters(batch.queue)
+        ? await consumeEvents(messages, standing, (event, error) => {
+            writeLog({ kind: 'event_failed', ...event, message: String(error) })
+          })
+        : await abandonEvents(messages, standing, async (site, event) => {
+            const requestId = `queue_${crypto.randomUUID()}`
+            writeLog({ kind: 'event_abandoned', requestId, site: site.key, event })
+            if (site.agents.length > 0) {
+              await failAgentRuns(connect(siteDb(env, site.key)), clock, site.key, event)
+            }
+            await createAuditLog({
+              db: env.DB,
+              actor: systemActor(null),
+              requestId,
+              address: null,
+              master: env.HOLLWARE_SECRET,
+              now: () => clock.now(),
+              log: writeLog,
+            }).write(site, {
+              action: 'event.abandon',
+              outcome: 'failed',
+              target: { type: 'event', id: event },
+            })
+          })
+      await sendLater(env.EVENTS, later)
     },
   }
 }

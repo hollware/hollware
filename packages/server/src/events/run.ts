@@ -97,56 +97,53 @@ export function isEventMessage(body: unknown): body is EventMessage {
   )
 }
 
-export async function consumeEvents(
+export type Standing = (site: string) => Promise<DeliveryDeps | 'wait' | null>
+
+async function settle(
   messages: readonly EventDelivery[],
-  depsOf: (site: string) => DeliveryDeps | undefined,
-  failed: (event: EventMessage, error: unknown) => void,
-  moved: (site: string) => Promise<boolean>,
+  standing: Standing,
+  act: (deps: DeliveryDeps, event: EventMessage) => Promise<boolean>,
 ): Promise<EventDelivery[]> {
   const later: EventDelivery[] = []
   for (const message of messages) {
     const { body } = message
-    if (isEventMessage(body) && (await moved(body.site))) {
-      later.push(message)
-      continue
-    }
-    const deps = isEventMessage(body) ? depsOf(body.site) : undefined
-    if (!isEventMessage(body) || deps === undefined) {
-      message.ack()
-      continue
-    }
-    const delivered = await deliverEvent(deps, body.id).then(
-      (result) => result.failed.length === 0,
-      (error: unknown) => {
-        failed(body, error)
-        return false
-      },
-    )
-    if (delivered) message.ack()
+    const deps = isEventMessage(body) ? await standing(body.site) : null
+    if (deps === 'wait') later.push(message)
+    else if (deps === null || !isEventMessage(body) || (await act(deps, body))) message.ack()
     else message.retry()
   }
   return later
+}
+
+export function consumeEvents(
+  messages: readonly EventDelivery[],
+  standing: Standing,
+  failed: (event: EventMessage, error: unknown) => void,
+): Promise<EventDelivery[]> {
+  return settle(messages, standing, (deps, event) =>
+    deliverEvent(deps, event.id).then(
+      (result) => result.failed.length === 0,
+      (error: unknown) => {
+        failed(event, error)
+        return false
+      },
+    ),
+  )
 }
 
 export function isDeadLetters(queue: string | undefined): boolean {
   return queue?.endsWith('-dlq') === true
 }
 
-export async function abandonEvents(
+export function abandonEvents(
   messages: readonly EventDelivery[],
-  depsOf: (site: string) => DeliveryDeps | undefined,
+  standing: Standing,
   gaveUp: (site: DeliveryDeps['site'], event: string) => Promise<void>,
-): Promise<void> {
-  for (const message of messages) {
-    const { body } = message
-    const deps = isEventMessage(body) ? depsOf(body.site) : undefined
-    if (
-      isEventMessage(body) &&
-      deps !== undefined &&
-      (await abandonEvent(deps.db, body.site, body.id, deps.clock.now().toISOString()))
-    ) {
-      await gaveUp(deps.site, body.id)
+): Promise<EventDelivery[]> {
+  return settle(messages, standing, async (deps, event) => {
+    if (await abandonEvent(deps.db, event.site, event.id, deps.clock.now().toISOString())) {
+      await gaveUp(deps.site, event.id)
     }
-    message.ack()
-  }
+    return true
+  })
 }

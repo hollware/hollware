@@ -676,8 +676,8 @@ describe('the consumer of the events Queue', () => {
       'fresh',
       'hollware-events-dlq',
       'done',
-      ['retry'],
-      0,
+      ['ack'],
+      1,
     ],
   ] as const)(
     'keeps the events of a site it cannot read while D1 is away, for %s',
@@ -725,16 +725,12 @@ describe('the consumer of the events Queue', () => {
     },
   )
 
-  it('keeps for later the event of a site restored while the Worker reads its sites', async () => {
+  it('delivers the event of a site restored while the Worker reads its sites', async () => {
     const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
     await worker.ready()
-    const made = `queue-back-${crypto.randomUUID().slice(0, 8)}`
-    await seedSite(env.DB, made)
-    await env.DB.prepare(
-      'UPDATE sites SET version = 1, deleted_at = ?2, definition = (SELECT definition FROM sites WHERE id = ?3) WHERE id = ?1',
-    )
-      .bind(made, NOW, SITE_KEY)
-      .run()
+    const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
+    const made = await hookedSite('queue-back', [id], NOW)
     const DB = new Proxy(env.DB, {
       get: (db, name) => {
         const value: unknown = Reflect.get(db, name)
@@ -745,7 +741,7 @@ describe('the consumer of the events Queue', () => {
             bind: (...values: unknown[]) => ({
               first: async () => {
                 await db
-                  .prepare('UPDATE sites SET deleted_at = NULL WHERE id = ?1')
+                  .prepare('UPDATE sites SET deleted_at = NULL, version = 2 WHERE id = ?1')
                   .bind(made)
                   .run()
                 return db
@@ -758,27 +754,10 @@ describe('the consumer of the events Queue', () => {
         }
       },
     })
-    const again: object[] = []
-    const body = { site: made, id: 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW' }
 
-    await worker.worker.queue(
-      {
-        queue: 'hollware-events',
-        messages: [{ body, ack: () => undefined, retry: () => undefined }],
-      },
-      {
-        ...worker.env,
-        DB,
-        EVENTS: {
-          sendBatch: async (messages: Iterable<object>) => {
-            again.push(...messages)
-          },
-        },
-      },
-      worker.ctx,
-    )
+    const outcome = await consumed(worker, [{ site: made, id }], { DB }, async () => {})
 
-    expect(again).toEqual([{ body, delaySeconds: 60 }])
+    expect(outcome).toEqual({ sent: [id], verdicts: [`ack ${id}`], again: [] })
   })
 
   it.for([
@@ -909,6 +888,7 @@ describe('the consumer of the events Queue', () => {
     bodies: readonly { readonly site: string; readonly id: string }[],
     bindings: Partial<HollwareEnv>,
     sending: () => Promise<unknown>,
+    queue = 'hollware-events',
   ) {
     const sent: string[] = []
     vi.stubGlobal('fetch', async (request: Request) => {
@@ -922,7 +902,7 @@ describe('the consumer of the events Queue', () => {
     const again: object[] = []
     await worker.worker.queue(
       {
-        queue: 'hollware-events',
+        queue,
         messages: bodies.map((body) => ({
           body,
           ack: () => verdicts.push(`ack ${body.id}`),
@@ -963,7 +943,7 @@ describe('the consumer of the events Queue', () => {
         return (id: DurableObjectId) => ({
           run: async (...args: Parameters<SiteStore['run']>) => {
             const version = args[1][0]?.query === 'SELECT version FROM sites WHERE id = ?1'
-            if (version && id.equals(env.SITES.idFromName(made)) && ++reads === 3) {
+            if (version && id.equals(env.SITES.idFromName(made)) && ++reads === 2) {
               throw new Error('the store is away')
             }
             return target.get(id).run(...args)
@@ -989,7 +969,7 @@ describe('the consumer of the events Queue', () => {
     ).toEqual([{ kind: 'events_deferred', site: made, message: 'Error: the store is away' }])
   })
 
-  it('defers the event of a site restored while the batch delivers, which it read in the trash', async () => {
+  it('delivers the event of a site restored while the batch delivers, which it read in the trash', async () => {
     const worker = boot()
     Reflect.set(worker.env, 'HOOK', 'whsec_hook')
     await worker.ready()
@@ -1012,9 +992,9 @@ describe('the consumer of the events Queue', () => {
     )
 
     expect(outcome).toEqual({
-      sent: [first],
+      sent: [first, back],
       verdicts: [`ack ${first}`, `ack ${back}`],
-      again: [{ body: { site: restored, id: back }, delaySeconds: 60 }],
+      again: [],
     })
   })
 
@@ -1022,7 +1002,7 @@ describe('the consumer of the events Queue', () => {
     const worker = boot()
     Reflect.set(worker.env, 'HOOK', 'whsec_hook')
     await worker.ready()
-    const ids = ['evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V2']
+    const ids = ['evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V2'] as const
     const trashed = await hookedSite('queue-trashed', ids, null)
     let trashing = true
 
@@ -1047,13 +1027,100 @@ describe('the consumer of the events Queue', () => {
         )
       },
     )
-
-    expect(outcome).toEqual({
-      sent: [ids[0]],
-      verdicts: ids.map((id) => `ack ${id}`),
-      again: [{ body: { site: trashed, id: ids[1] }, delaySeconds: 60 }],
+    worker.clock.set('2026-10-13T12:01:05.000Z')
+    let listings = 0
+    const DB = new Proxy(env.DB, {
+      get: (db, name) => {
+        const value: unknown = Reflect.get(db, name)
+        if (name !== 'prepare') return typeof value === 'function' ? value.bind(db) : value
+        return (sql: string) => {
+          if (sql === 'SELECT id, version FROM sites') listings += 1
+          return db.prepare(sql)
+        }
+      },
     })
+    const replayed = await consumed(
+      worker,
+      [ids[1], ids[1]].map((id) => ({ site: trashed, id })),
+      { DB },
+      async () => {},
+    )
+    for (const db of [env.DB, siteDb(env, trashed)]) {
+      await db
+        .prepare('UPDATE sites SET deleted_at = NULL, version = 3 WHERE id = ?1')
+        .bind(trashed)
+        .run()
+    }
+    worker.clock.set('2026-10-13T12:02:05.000Z')
+    const restored = await consumed(worker, [{ site: trashed, id: ids[1] }], {}, async () => {})
+
+    const waiting = { body: { site: trashed, id: ids[1] }, delaySeconds: 60 }
+    expect(listings).toBe(2)
+    expect([outcome, replayed, restored]).toEqual([
+      { sent: [ids[0]], verdicts: ids.map((id) => `ack ${id}`), again: [waiting] },
+      { sent: [], verdicts: [`ack ${ids[1]}`, `ack ${ids[1]}`], again: [waiting, waiting] },
+      { sent: [ids[1]], verdicts: [`ack ${ids[1]}`], again: [] },
+    ])
   })
+
+  it.for([
+    ['the Queue', 'hollware-events', { sent: 1, abandoned: [] }],
+    ['the dead-letter queue', 'hollware-events-dlq', { sent: 0, abandoned: [0] }],
+  ] as const)(
+    'defers the event of a site the Worker reads in the trash while it reads its version, from %s',
+    async ([, queue, expected]) => {
+      const worker = boot()
+      Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+      await worker.ready()
+      const ids = ['evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V2']
+      const trashed = await hookedSite('queue-raced', ids, null)
+      let reads = 0
+      const SITES = new Proxy(env.SITES, {
+        get: (target, name) => {
+          if (name !== 'get') {
+            const value: unknown = Reflect.get(target, name)
+            return typeof value === 'function' ? value.bind(target) : value
+          }
+          return (id: DurableObjectId) => ({
+            run: async (...args: Parameters<SiteStore['run']>) => {
+              const answer = await target.get(id).run(...args)
+              const version = args[1][0]?.query === 'SELECT version FROM sites WHERE id = ?1'
+              if (version && id.equals(env.SITES.idFromName(trashed)) && ++reads === 2) {
+                await env.DB.prepare('UPDATE sites SET deleted_at = ?2, version = 2 WHERE id = ?1')
+                  .bind(trashed, NOW)
+                  .run()
+                worker.clock.set('2026-10-13T12:00:05.000Z')
+                await worker.worker.queue(
+                  { queue: 'hollware-events', messages: [] },
+                  worker.env,
+                  worker.ctx,
+                )
+              }
+              return answer
+            },
+          })
+        },
+      })
+
+      const outcome = await consumed(
+        worker,
+        ids.map((id) => ({ site: trashed, id })),
+        { SITES },
+        async () => {},
+        queue,
+      )
+      const { results } = await routed(env.DB, trashed)
+        .prepare('SELECT id FROM outbox WHERE abandoned_at IS NOT NULL')
+        .all<{ id: string }>()
+
+      expect({ ...outcome, abandoned: results.map(({ id }) => id) }).toEqual({
+        sent: ids.slice(0, expected.sent),
+        verdicts: ids.map((id) => `ack ${id}`),
+        again: [{ body: { site: trashed, id: ids[1] }, delaySeconds: 60 }],
+        abandoned: expected.abandoned.map((at) => ids[at]),
+      })
+    },
+  )
 
   it('acks a message of a site the deployment does not serve, and throws nothing', async () => {
     const worker = boot()
