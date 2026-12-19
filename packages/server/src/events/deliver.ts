@@ -37,6 +37,7 @@ export interface DeliveryDeps {
   readonly publicUrl?: string
   readonly binding?: (name: string) => unknown
   readonly holds?: () => Promise<boolean>
+  readonly version?: number
   readonly recovered?: (event: {
     readonly id: string
     readonly generation: number
@@ -167,17 +168,22 @@ export interface DeliveryResult {
 
 const OPEN = new Set(['pending', 'queued'])
 
+export async function holds(deps: DeliveryDeps): Promise<boolean> {
+  return (await deps.holds?.()) ?? true
+}
+
 export async function deliverEvent(
   deps: DeliveryDeps,
   eventId: string,
   generation = 0,
 ): Promise<DeliveryResult | 'moved' | null> {
-  const current = async () => {
+  const current = async (also?: string) => {
     const event = await findEvent(deps.db, deps.site.key, eventId)
-    return event?.generation === generation && OPEN.has(event.state) ? event : null
+    return event?.generation === generation && (OPEN.has(event.state) || event.state === also)
+      ? event
+      : null
   }
-  const holds = async () => (await deps.holds?.()) ?? true
-  const event = await current()
+  const event = await current('abandoned')
   if (event === null) return null
   const delivered: string[] = []
   const failed: string[] = []
@@ -186,7 +192,7 @@ export async function deliverEvent(
   for (const subscriber of subscribersOf(deps)) {
     if (done.has(subscriber.name) || subscriber.wants?.(payload) === false) continue
     if ((await current()) === null) return null
-    if (!(await holds())) return 'moved'
+    if (!(await holds(deps))) return 'moved'
     let error: string | null = null
     try {
       await subscriber.send(payload, event.payload)
@@ -204,10 +210,7 @@ export async function deliverEvent(
     if (error === null) delivered.push(subscriber.name)
     else if (recorded) failed.push(subscriber.name)
   }
-  if (failed.length > 0) {
-    const since = await deliveredTo(deps.db, deps.site.key, eventId)
-    const left = failed.filter((name) => !since.has(name))
-    if (left.length > 0) return { delivered, failed: left }
-  }
-  return (await holds()) ? { delivered, failed: [] } : 'moved'
+  const since = failed.length > 0 ? await deliveredTo(deps.db, deps.site.key, eventId) : done
+  const left = failed.filter((name) => !since.has(name))
+  return (await holds(deps)) ? { delivered, failed: left } : 'moved'
 }

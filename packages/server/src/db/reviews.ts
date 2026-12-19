@@ -529,12 +529,7 @@ export async function markAgentRun(
   run: { readonly reviewId: string; readonly agent: string; readonly status: AgentRunStatus },
 ): Promise<void> {
   const now = clock.now().toISOString()
-  const replaces =
-    run.status === 'commented'
-      ? sql`1`
-      : run.status === 'failed'
-        ? sql`${reviewAgentRuns.status} = 'queued'`
-        : sql`${reviewAgentRuns.status} = 'failed'`
+  const replaces = run.status === 'commented' ? sql`1` : sql`${reviewAgentRuns.status} = 'queued'`
   await db
     .insert(reviewAgentRuns)
     .values({

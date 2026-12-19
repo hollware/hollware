@@ -1109,7 +1109,7 @@ describe('the consumer of the events Queue', () => {
               const version = args[1][0]?.query === 'SELECT version FROM sites WHERE id = ?1'
               if (!version || !id.equals(env.SITES.idFromName(trashed)) || raced) return answer
               reads += 1
-              if (queue === null ? sent.length === 0 : reads < (queue.endsWith('-dlq') ? 2 : 4))
+              if (queue === null ? sent.length === 0 : reads < (queue.endsWith('-dlq') ? 3 : 4))
                 return answer
               raced = true
               await env.DB.prepare('UPDATE sites SET deleted_at = ?2, version = 2 WHERE id = ?1')
@@ -1703,6 +1703,206 @@ describe('the consumer of the events Queue', () => {
           ]
         : [],
     )
+  })
+
+  function stalled(site: string, before: (query: string) => Promise<void>) {
+    return new Proxy(env.SITES, {
+      get: (target, name) => {
+        if (name !== 'get') {
+          const value: unknown = Reflect.get(target, name)
+          return typeof value === 'function' ? value.bind(target) : value
+        }
+        return (id: DurableObjectId) => ({
+          run: async (...args: Parameters<SiteStore['run']>) => {
+            if (id.equals(env.SITES.idFromName(site))) await before(args[1][0]?.query ?? '')
+            return target.get(id).run(...args)
+          },
+        })
+      },
+    })
+  }
+
+  async function trash(worker: ReturnType<typeof boot>, site: string) {
+    await env.DB.prepare('UPDATE sites SET deleted_at = ?2, version = 2 WHERE id = ?1')
+      .bind(site, NOW)
+      .run()
+    worker.clock.set('2026-10-13T12:00:05.000Z')
+    await worker.worker.queue({ queue: 'hollware-events', messages: [] }, worker.env, worker.ctx)
+  }
+
+  const stateOf = (site: string, id: string) =>
+    routed(env.DB, site)
+      .prepare('SELECT state FROM outbox WHERE id = ?1')
+      .bind(id)
+      .first<string>('state')
+
+  it('defers a dead letter whose site the Worker reads in the trash once it read the event', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const { id, site } = await failedOnce('dead-moved')
+    let moved = false
+    const SITES = stalled(site, async (query) => {
+      if (moved || !query.includes('from "outbox"')) return
+      moved = true
+      await trash(worker, site)
+    })
+
+    const outcome = await consumed(
+      worker,
+      [{ site, id, generation: 0 }],
+      { SITES },
+      async () => {},
+      'hollware-events-dlq',
+    )
+
+    expect({ outcome, state: await stateOf(site, id) }).toEqual({
+      outcome: {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { site, id, generation: 0, abandon: true }, delaySeconds: 60 }],
+      },
+      state: 'queued',
+    })
+  })
+
+  it.for([
+    ['completes', 'hollware-events'],
+    ['gives up on', 'hollware-events-dlq'],
+  ] as const)(
+    'defers the event it %s when the store of its site moves past the definition just before',
+    async ([, queue]) => {
+      const worker = boot()
+      Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+      await worker.ready()
+      const { id, site } = await failedOnce('moved-at-write')
+      let moved = false
+      const SITES = stalled(site, async (query) => {
+        if (moved || !query.startsWith('update "outbox"')) return
+        moved = true
+        await siteDb(env, site)
+          .prepare('UPDATE sites SET version = version + 1 WHERE id = ?1')
+          .bind(site)
+          .run()
+      })
+      const dead = queue === 'hollware-events-dlq'
+
+      const outcome = await consumed(
+        worker,
+        [{ site, id, generation: 0 }],
+        { SITES },
+        async () => {},
+        queue,
+      )
+
+      expect({ outcome, state: await stateOf(site, id) }).toEqual({
+        outcome: {
+          sent: dead ? [] : [id],
+          verdicts: [`ack ${id}`],
+          again: [
+            {
+              body: dead ? { site, id, generation: 0, abandon: true } : { site, id, generation: 0 },
+              delaySeconds: 60,
+            },
+          ],
+        },
+        state: 'queued',
+      })
+    },
+  )
+
+  it('defers instead of retrying a failed attempt once the Worker reads the site in the trash', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const { id, site } = await failedOnce('failed-moved')
+    let moved = false
+    const SITES = stalled(site, async (query) => {
+      if (moved || !query.includes('INSERT INTO deliveries')) return
+      moved = true
+      await trash(worker, site)
+    })
+
+    const outcome = await consumed(worker, [{ site, id, generation: 0 }], { SITES }, async () => {
+      throw new Error('the hook is down')
+    })
+
+    expect(outcome).toEqual({
+      sent: [id],
+      verdicts: [`ack ${id}`],
+      again: [{ body: { site, id, generation: 0 }, delaySeconds: 60 }],
+    })
+  })
+
+  it('defers an event whose site version it cannot read before a subscriber', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const logs = captureLogs()
+    const { id, site } = await failedOnce('unread-before')
+    let reads = 0
+    const SITES = stalled(site, async (query) => {
+      if (query === 'SELECT version FROM sites WHERE id = ?1' && ++reads === 2) {
+        throw new Error('the store is away')
+      }
+    })
+
+    const outcome = await consumed(worker, [{ site, id, generation: 0 }], { SITES }, async () => {})
+
+    expect({
+      outcome,
+      deferred: logs
+        .entries()
+        .filter((line) => Reflect.get(Object(line), 'kind') === 'events_deferred'),
+    }).toEqual({
+      outcome: {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { site, id, generation: 0 }, delaySeconds: 60 }],
+      },
+      deferred: [{ kind: 'events_deferred', site, message: 'Error: the store is away' }],
+    })
+  })
+
+  it('completes on its next message an event its dead letter gave up on while it was deferred', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const { id, site } = await failedOnce('deferred-late')
+    const body = { site, id, generation: 0 }
+    let reads = 0
+    const SITES = stalled(site, async (query) => {
+      if (query === 'SELECT version FROM sites WHERE id = ?1' && ++reads === 3) {
+        throw new Error('the store is away')
+      }
+    })
+    const giveUp = () =>
+      worker.worker.queue(
+        { queue: 'hollware-events-dlq', messages: [{ body, ack: () => {}, retry: () => {} }] },
+        worker.env,
+        worker.ctx,
+      )
+
+    const first = await consumed(worker, [body], { SITES }, giveUp)
+    const given = await stateOf(site, id)
+    const next = await consumed(worker, [body], {}, async () => {})
+    const audited = await routed(env.DB, site)
+      .prepare(
+        'SELECT action, outcome FROM audit_log WHERE site_id = ?2 AND target_id = ?1 ORDER BY rowid',
+      )
+      .bind(id, site)
+      .all()
+
+    expect({ first, given, next, state: await stateOf(site, id) }).toEqual({
+      first: { sent: [id], verdicts: [`ack ${id}`], again: [{ body, delaySeconds: 60 }] },
+      given: 'abandoned',
+      next: { sent: [], verdicts: [`ack ${id}`], again: [] },
+      state: 'delivered',
+    })
+    expect(audited.results).toEqual([
+      { action: 'event.abandon', outcome: 'failed' },
+      { action: 'event.deliver', outcome: 'ok' },
+    ])
   })
 
   it('delivers by a message sent before the upgrade the event it left queued, to the subscribers it had not reached', async () => {

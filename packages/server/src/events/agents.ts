@@ -12,7 +12,6 @@ import {
 } from '@hollware/core'
 import { and, eq } from 'drizzle-orm'
 import type { Db } from '../db/d1.ts'
-import { markAgentRun } from '../db/reviews.ts'
 import { agentGrants, members, users } from '../db/schema.ts'
 import type { EventPayload } from '../ops/event.ts'
 import type { DeliveryDeps } from './deliver.ts'
@@ -139,13 +138,6 @@ export async function deliverToAgent(
     )
   }
   const review = payload.kind === 'review.requested' ? payload.review.id : null
-  if (review !== null) {
-    await markAgentRun(deps.db, deps.clock, deps.site.key, {
-      reviewId: review,
-      agent: agent.name,
-      status: 'queued',
-    })
-  }
   const minted = await mintGrant(deps, agent, review, deps.publicUrl)
   try {
     await send(deps, agent, payload, minted.grant)

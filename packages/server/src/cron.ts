@@ -118,6 +118,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
     publicUrl: env.HOLLWARE_PUBLIC_URL,
     binding: (name) => Reflect.get(env, name),
     holds,
+    version: definitionVersionOf(site) ?? 0,
     recovered: (event) => told(env, site, event.id, 'event.deliver'),
   })
   const restoreLate = async (env: HollwareEnv, minute: number) => {
@@ -384,7 +385,12 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           const held = await heldVersion(siteDb(env, key), key)
           return held <= (definitionVersionOf(site) ?? 0) && sites.get(key) === site
         }
-        return (await holds()) ? deliveryDeps(env, site, holds) : 'wait'
+        const held = () =>
+          holds().catch((error: unknown) => {
+            writeLog({ kind: 'events_deferred', site: key, message: String(error) })
+            return false
+          })
+        return (await holds()) ? deliveryDeps(env, site, held) : 'wait'
       }
       const standing: Standing = async (key) => {
         try {

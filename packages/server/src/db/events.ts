@@ -1,7 +1,7 @@
 import { newId } from '@hollware/core'
 import { and, desc, eq, isNotNull, isNull, lte, ne, or, sql, type SQLWrapper } from 'drizzle-orm'
 import type { Db } from './d1.ts'
-import { deliveries, outbox, reviewAgentRuns } from './site-schema.ts'
+import { deliveries, outbox, reviewAgentRuns, sites } from './site-schema.ts'
 import { listsOf, oneOf } from './lists.ts'
 import { valuesOf } from './statements.ts'
 
@@ -48,8 +48,10 @@ function at(site: string, event: EventRef) {
   )
 }
 
-function givenUp(site: string, event: EventRef) {
-  return and(at(site, event), eq(outbox.state, 'abandoned'), eq(outbox.kind, 'review.requested'))
+function holding(site: string, version: number | undefined) {
+  return version === undefined
+    ? undefined
+    : sql`coalesce((select ${sites.version} from ${sites} where ${eq(sites.id, site)}), 0) <= ${version}`
 }
 
 function tried(site: string, event: string, ...where: SQLWrapper[]) {
@@ -90,7 +92,13 @@ export async function markSent(db: Db, site: string, events: readonly EventRef[]
   return moved.reduce((count, rows) => count + rows.length, 0)
 }
 
-function done(db: Db, site: string, event: EventRef, now: string, ...from: SQLWrapper[]) {
+function done(
+  db: Db,
+  site: string,
+  event: EventRef,
+  now: string,
+  ...from: (SQLWrapper | undefined)[]
+) {
   return db
     .update(outbox)
     .set({
@@ -110,24 +118,12 @@ export async function completeEvent(
   site: string,
   event: EventRef,
   now: string,
+  version?: number,
 ): Promise<Completed> {
-  const [, recovered, completed] = await db.batch([
-    db
-      .update(reviewAgentRuns)
-      .set({ status: 'queued', updatedAt: now })
-      .where(
-        and(
-          eq(reviewAgentRuns.siteId, site),
-          eq(reviewAgentRuns.status, 'failed'),
-          eq(
-            reviewAgentRuns.reviewId,
-            sql`(select json_extract(${outbox.payload}, '$.review.id') from ${outbox} where ${givenUp(site, event)})`,
-          ),
-          delivered(site, event.id, sql`'agent:' || ${reviewAgentRuns.agent}`),
-        ),
-      ),
-    done(db, site, event, now, eq(outbox.state, 'abandoned')),
-    done(db, site, event, now, oneOf(outbox.state, OPEN)),
+  const held = holding(site, version)
+  const [recovered, completed] = await db.batch([
+    done(db, site, event, now, eq(outbox.state, 'abandoned'), held),
+    done(db, site, event, now, oneOf(outbox.state, OPEN), held),
   ])
   if (recovered.length > 0) return 'recovered'
   return completed.length > 0 ? 'delivered' : null
@@ -141,8 +137,9 @@ export async function abandonEvent(
   event: EventRef,
   now: string,
   wanted: { readonly subscribers: readonly string[]; readonly agents: readonly string[] },
+  version?: number,
 ): Promise<Settled> {
-  const open = and(at(site, event), oneOf(outbox.state, OPEN))
+  const open = and(at(site, event), oneOf(outbox.state, OPEN), holding(site, version))
   const missing = undelivered(site, event.id, wanted.subscribers)
   const [abandoned, completed] = await db.batch([
     db
@@ -150,7 +147,7 @@ export async function abandonEvent(
       .set({ state: 'abandoned', abandonedAt: now, updatedAt: now })
       .where(and(open, missing))
       .returning({ id: outbox.id }),
-    done(db, site, event, now, oneOf(outbox.state, OPEN), sql`not ${missing}`),
+    done(db, site, event, now, open, sql`not ${missing}`),
     ...wanted.agents.map((agent) =>
       db
         .insert(reviewAgentRuns)
@@ -163,7 +160,7 @@ export async function abandonEvent(
             status: 'failed',
             createdAt: now,
             updatedAt: now,
-          })} from ${outbox} where ${and(givenUp(site, event), sql`not ${delivered(site, event.id, sql`${`agent:${agent}`}`)}`)}`,
+          })} from ${outbox} where ${and(at(site, event), eq(outbox.abandonedAt, now), eq(outbox.kind, 'review.requested'), sql`not ${delivered(site, event.id, sql`${`agent:${agent}`}`)}`)}`,
         )
         .onConflictDoUpdate({
           target: [reviewAgentRuns.reviewId, reviewAgentRuns.agent],

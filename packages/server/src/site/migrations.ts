@@ -262,13 +262,20 @@ const GROUPS_OF_REVISIONS = [
 
 const REVIEW_EVENTS_OF_REVISION = SITE_BASELINE.filter((statement) =>
   statement.includes('entries.translation_group'),
-).flatMap((statement) => [
-  `DROP TRIGGER ${statement.split(' ')[2]}`,
-  statement.replace(
-    'entries.translation_group',
-    'coalesce((SELECT translation_group FROM revisions WHERE id = NEW.revision_id AND site_id = NEW.site_id), $&)',
-  ),
-])
+)
+  .flatMap((statement) => [
+    `DROP TRIGGER ${statement.split(' ')[2]}`,
+    statement.replace(
+      'entries.translation_group',
+      'coalesce((SELECT translation_group FROM revisions WHERE id = NEW.revision_id AND site_id = NEW.site_id), $&)',
+    ),
+  ])
+  .concat(
+    ['INSERT', 'UPDATE OF delivered_at'].map(
+      (on) =>
+        `CREATE TRIGGER deliveries_agent_${on.slice(0, 6).toLowerCase()} AFTER ${on} ON deliveries WHEN NEW.delivered_at IS NOT NULL AND NEW.subscriber LIKE 'agent:%' BEGIN UPDATE review_agent_runs SET status = 'queued', updated_at = NEW.updated_at WHERE status = 'failed' AND agent = substr(NEW.subscriber, 7) AND review_id = (SELECT json_extract(payload, '$.review.id') FROM outbox WHERE id = NEW.event_id AND kind = 'review.requested'); END`,
+    ),
+  )
 
 export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
   [

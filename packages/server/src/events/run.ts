@@ -2,7 +2,7 @@ import { chunk } from '../db/chunks.ts'
 import type { Db } from '../db/d1.ts'
 import { abandonEvent, completeEvent, findEvent, markSent, type EventRef } from '../db/events.ts'
 import type { Clock } from '../ports.ts'
-import { deliverEvent, wantedBy, type DeliveryDeps } from './deliver.ts'
+import { deliverEvent, holds, wantedBy, type DeliveryDeps } from './deliver.ts'
 
 export type { EventRef }
 
@@ -20,9 +20,10 @@ async function finish(deps: DeliveryDeps, event: EventRef): Promise<Finished> {
     deps.site.key,
     event,
     deps.clock.now().toISOString(),
+    deps.version,
   )
   if (completed === 'recovered') await deps.recovered?.(event)
-  return completed === null ? 'gone' : 'delivered'
+  return completed !== null ? 'delivered' : (await holds(deps)) ? 'gone' : 'moved'
 }
 
 /** A message of the events Queue: the site, the id of an outbox row and the dispatch it is. */
@@ -132,6 +133,7 @@ export async function consumeEvents(
   const later: EventDelivery[] = []
   const settle = async (deps: DeliveryDeps, event: EventRef) => {
     const stored = await findEvent(deps.db, deps.site.key, event.id)
+    if (!(await holds(deps))) return 'moved'
     const settled =
       stored &&
       (await abandonEvent(
@@ -140,9 +142,10 @@ export async function consumeEvents(
         event,
         deps.clock.now().toISOString(),
         wantedBy(deps, JSON.parse(stored.payload)),
+        deps.version,
       ))
     if (settled === 'abandoned') await gaveUp(deps.site, event)
-    return 'gone'
+    return settled || (await holds(deps)) ? 'gone' : 'moved'
   }
   for (const message of messages) {
     const { body } = message

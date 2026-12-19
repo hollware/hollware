@@ -102,14 +102,20 @@ async function askReview(world: World, site: ResolvedSite, slug: string) {
   return { review: asked.review.id, event: event.id }
 }
 
-async function giveUp(world: World, site: ResolvedSite, event: string, generation: number) {
+async function giveUp(
+  world: World,
+  site: ResolvedSite,
+  event: string,
+  generation: number,
+  now = START,
+) {
   const stored = await findEvent(connect(world.db), world.tenant.key, event)
   if (stored === null) throw new Error('no event')
   return abandonEvent(
     connect(world.db),
     world.tenant.key,
     { id: event, generation },
-    START,
+    now,
     wantedBy(deps(world, site), JSON.parse(stored.payload)),
   )
 }
@@ -326,6 +332,37 @@ describe('an agent subscribed by service binding', () => {
 
     expect(settled).toBeNull()
     expect(after.review?.agents).toEqual([{ name: 'reviewer', status: 'queued', required: true }])
+  })
+
+  it('keeps the agent failed while the dispatch a person sent again fails to reach it', async () => {
+    const world = await newWorld(env.DB, 'agent-failing-again')
+    const member = await seedAgentMember(world.db, world.tenant.key, 'reviewer')
+    const site = siteWith(world, [reviewer(member, { kind: 'binding', binding: 'MISSING' })])
+    const { review, event } = await askReview(world, site, 'failing-again')
+    await giveUp(world, site, event, 0)
+    await sendAgain(connect(world.db), world.tenant.key, event, START)
+
+    const result = await deliverEvent(deps(world, site), event, 1)
+
+    expect(result).toEqual({ delivered: [], failed: ['agent:reviewer'] })
+    expect(await agentsOf(world, site, review)).toEqual(['reviewer failed'])
+  })
+
+  it('marks failed no agent that a later dead letter of the dispatch already given up on wants', async () => {
+    const world = await newWorld(env.DB, 'agent-given-twice')
+    const member = await seedAgentMember(world.db, world.tenant.key, 'reviewer')
+    const first = reviewer(member, { kind: 'binding', binding: 'MISSING' })
+    const before = siteWith(world, [first])
+    const after = siteWith(world, [first, { ...first, name: 'second' }])
+    const { review, event } = await askReview(world, before, 'given-twice')
+
+    const settled = [
+      await giveUp(world, before, event, 0),
+      await giveUp(world, after, event, 0, '2026-10-13T10:05:00.000Z'),
+    ]
+
+    expect(settled).toEqual(['abandoned', null])
+    expect(await agentsOf(world, after, review)).toEqual(['reviewer failed', 'second queued'])
   })
 
   it('queues the agent again when the delivery a dead letter gave up on succeeds, and keeps a comment', async () => {

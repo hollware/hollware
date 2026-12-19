@@ -406,6 +406,26 @@ describe('the sweep of the cron trigger', () => {
     expect(queued).toHaveLength(3)
   })
 
+  it('stops sweeping at the event the site moved under, and tries none after it', async () => {
+    const world = await newWorld(env.DB, 'sweep-stops')
+    const id = await published(world)
+    await world.agent.unpublish({ id })
+    const [first, second] = await outboxOf(world)
+    const net = network()
+    const answers = [true, true, false]
+
+    const swept = await sweepOutbox({
+      queue: undefined,
+      deps: { ...deps(world, net.fetch), holds: async () => answers.shift() ?? true },
+      events: refs([first?.id ?? '', second?.id ?? '']),
+    })
+
+    expect({ swept, sent: net.sent.map((sent) => sent.url) }).toEqual({
+      swept: { swept: 0 },
+      sent: ['https://hooks.example.com/in', INDEXNOW_ENDPOINT],
+    })
+  })
+
   it('counts as swept only the unsent events it delivered, before the site moved and to every subscriber', async () => {
     const world = await newWorld(env.DB, 'sweep-moved')
     await published(world)

@@ -466,6 +466,7 @@ describe("the admin's own routes", () => {
       delivery(obsolete, SITE_KEY, null),
       delivery(obsolete, SITE_KEY, null, 'agent:reviewer'),
       delivery(delivered, SITE_KEY, NOW, 'agent:reviewer'),
+      delivery(failed, SITE_KEY, null, 'agent:reviewer'),
     ])
     await routed(env.DB, OTHER_SITE_KEY).batch([
       event(foreign, OTHER_SITE_KEY, 'site.changed', '{}', NOW),
@@ -493,8 +494,18 @@ describe("the admin's own routes", () => {
     const ours = [failed, delivered, foreign, succeeded, obsolete]
     expect(
       agents.deliveries.filter((one) => ours.includes(one.event)).map((one) => one.event),
-    ).toEqual([delivered])
+    ).toEqual([failed, delivered])
     expect(listed.deliveries.filter((one) => ours.includes(one.event))).toEqual([
+      {
+        event: failed,
+        kind: 'entry.published',
+        entry: { collection: 'blog', locale: 'en', slug: 'hello' },
+        subscriber: 'agent:reviewer',
+        attempts: 6,
+        lastError: 'the webhook site answered 500',
+        triedAt: NOW,
+        abandonedAt: NOW,
+      },
       {
         event: failed,
         kind: 'entry.published',
