@@ -1,10 +1,17 @@
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../i18n/index.ts'
 import { definitionWriter } from './definition-writer.ts'
-import { menuNames, NEW_CHANGESET, withStale, type DefinitionKind } from './menus.ts'
+import {
+  alertOf,
+  menuNames,
+  NEW_CHANGESET,
+  withStale,
+  writable,
+  type DefinitionKind,
+} from './menus.ts'
 import { usePicked } from './picked.ts'
 import { operation } from './queries.ts'
 import { api } from './session.ts'
@@ -66,16 +73,6 @@ export function useDefinitionPage<Answer>(options: {
     query: () => withStale(api, chosen.value, options.kind, name.value ?? '', options.read),
     enabled: name.value !== null,
   }))
-  const toast = useToast()
-  watch(query.error, (error) => {
-    if (error !== null) {
-      toast.add({
-        title: writes.describe(error),
-        color: 'error',
-        actions: [{ label: m.value.pane.tryAgain, onClick: () => void query.refetch() }],
-      })
-    }
-  })
   return {
     ...writes,
     siteQuery,
@@ -91,7 +88,8 @@ export function useDefinitionPage<Answer>(options: {
     ]),
     query,
     read: computed(() => query.data.value?.read ?? null),
-    stale: computed(() => query.data.value?.stale === true),
+    locked: computed(() => !writable(chosen.value, query)),
+    alert: computed(() => alertOf(query, m.value, () => void query.refetch())),
     open: (value: string) =>
       void router.replace({ query: { ...route.query, [options.param]: value } }),
   }

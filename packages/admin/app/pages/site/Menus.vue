@@ -44,7 +44,8 @@ const {
   changesets,
   query: menuQuery,
   read,
-  stale,
+  locked,
+  alert,
   open: openMenu,
 } = useDefinitionPage({
   param: 'menu',
@@ -242,14 +243,22 @@ function remove() {
             :disabled="!validMenuName(newName)"
           />
         </form>
+        <UFormField :label="m.definition.changeset">
+          <USelect
+            :model-value="chosen"
+            :items="changesets"
+            class="w-64"
+            @update:model-value="(value) => pickChangeset(String(value))"
+          />
+        </UFormField>
       </div>
 
       <p v-if="name === null" class="text-sm text-muted">{{ m.menus.noMenus }}</p>
       <section v-else class="space-y-4" :aria-label="m.menus.editing(name)">
         <h2 class="font-mono text-lg font-semibold">{{ m.menus.editing(name) }}</h2>
-        <p v-if="read === null" class="text-muted">{{ m.common.loading }}</p>
+        <UAlert v-if="alert" v-bind="alert" variant="subtle" />
+        <p v-else-if="read === null" class="text-muted">{{ m.common.loading }}</p>
         <template v-else>
-          <UAlert v-if="stale" color="warning" variant="subtle" :title="m.definition.stale" />
           <p v-if="rows.length === 0" class="text-sm text-muted">{{ m.menus.noItems }}</p>
           <ol v-else class="space-y-2" :aria-label="m.menus.items">
             <li
@@ -387,21 +396,13 @@ function remove() {
             </template>
           </UAlert>
 
-          <div class="flex flex-wrap items-end gap-3 border-t border-default pt-4">
-            <UFormField :label="m.definition.changeset">
-              <USelect
-                :model-value="chosen"
-                :items="changesets"
-                class="w-64"
-                @update:model-value="(value) => pickChangeset(String(value))"
-              />
-            </UFormField>
+          <div class="flex flex-wrap gap-3 border-t border-default pt-4">
             <UButton
               :label="m.definition.save"
               icon="i-lucide-save"
               color="secondary"
               :loading="busy"
-              :disabled="stale"
+              :disabled="locked"
               @click="save"
             />
             <UButton
@@ -411,7 +412,7 @@ function remove() {
               color="error"
               variant="soft"
               :loading="busy"
-              :disabled="stale"
+              :disabled="locked"
               @click="remove"
             />
           </div>

@@ -38,7 +38,8 @@ const {
   changesets,
   query: blockQuery,
   read,
-  stale,
+  locked,
+  alert,
   open: openBlockType,
 } = useDefinitionPage({
   param: 'block',
@@ -195,9 +196,9 @@ async function migrate() {
       <p v-if="name === null" class="text-sm text-muted">{{ m.blockTypes.noBlockTypes }}</p>
       <section v-else class="space-y-4" :aria-label="m.blockTypes.editing(name)">
         <h2 class="font-mono text-lg font-semibold">{{ m.blockTypes.editing(name) }}</h2>
-        <p v-if="read === null" class="text-muted">{{ m.common.loading }}</p>
+        <UAlert v-if="alert" v-bind="alert" variant="subtle" />
+        <p v-else-if="read === null" class="text-muted">{{ m.common.loading }}</p>
         <template v-else>
-          <UAlert v-if="stale" color="warning" variant="subtle" :title="m.definition.stale" />
           <UFormField
             :label="m.blockTypes.definition"
             :help="m.blockTypes.definitionHelp"
@@ -226,7 +227,7 @@ async function migrate() {
               icon="i-lucide-save"
               color="secondary"
               :loading="busy"
-              :disabled="stale || parsed === null"
+              :disabled="locked || parsed === null"
               @click="save"
             />
             <UButton
@@ -236,7 +237,7 @@ async function migrate() {
               color="error"
               variant="soft"
               :loading="busy"
-              :disabled="stale"
+              :disabled="locked"
               @click="remove"
             />
           </div>

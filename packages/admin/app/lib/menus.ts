@@ -1,5 +1,7 @@
 import { menuName } from '@hollware/core'
-import type { Api, Input, Output } from './api.ts'
+import { describe, type Api, type Input, type Output } from './api.ts'
+import type { Ref } from 'vue'
+import type { Messages } from '../i18n/en.ts'
 import type { Held } from './draft.ts'
 
 export type StoredMenu = NonNullable<Output<'get_menu'>['menu']>
@@ -171,22 +173,55 @@ export const NEW_CHANGESET = 'new'
 
 export type DefinitionKind = 'menus' | 'recipes' | 'blocks'
 
+const FIELD = { menus: 'menu', recipes: 'recipe', blocks: 'blockType' } as const
+
 export async function withStale<Read>(
   api: Api,
   chosen: string,
   kind: DefinitionKind,
   name: string,
   read: (name: string, changeset: string | null) => Promise<Read>,
-) {
+  tries = 3,
+): Promise<{ read: Read; stale: boolean }> {
   const changeset = chosen === NEW_CHANGESET ? null : chosen
   const [answer, changes] = await Promise.all([
     read(name, changeset),
     changeset === null ? null : api.call('get_changeset', { id: changeset, limit: 1 }),
   ])
-  return {
-    read: answer,
-    stale: changes?.[kind]?.some((change) => change.name === name && change.stale) === true,
+  const change = changes?.[kind]?.find((one) => one.name === name)
+  const held: unknown = Reflect.get(Object(Reflect.get(Object(answer), FIELD[kind])), 'revision')
+  const same = change === undefined || change.revision === (held ?? null)
+  if (same || tries <= 1)
+    return { read: answer, stale: change !== undefined && (change.stale || !same) }
+  return withStale(api, chosen, kind, name, read, tries - 1)
+}
+
+interface Loaded {
+  readonly data: Ref<{ readonly stale: boolean } | undefined>
+  readonly error: Ref<unknown>
+  readonly asyncStatus: Ref<string>
+}
+
+export function writable(chosen: string, query: Loaded): boolean {
+  return (
+    query.data.value?.stale === false &&
+    query.error.value === null &&
+    (chosen === NEW_CHANGESET || query.asyncStatus.value === 'idle')
+  )
+}
+
+export function alertOf(query: Loaded, text: Messages, retry: () => void) {
+  const error = query.error.value
+  if (error !== null) {
+    return {
+      color: 'error' as const,
+      title: describe(error),
+      actions: [{ label: text.pane.tryAgain, onClick: retry }],
+    }
   }
+  return query.data.value?.stale
+    ? { color: 'warning' as const, title: text.definition.stale }
+    : null
 }
 
 export async function saveToChangeset<Answer>(

@@ -40,7 +40,8 @@ const {
   changesets,
   query: recipeQuery,
   read,
-  stale,
+  locked,
+  alert,
   open: openRecipe,
 } = useDefinitionPage({
   param: 'recipe',
@@ -213,9 +214,9 @@ function writeLayout(
       <p v-if="name === null" class="text-sm text-muted">{{ m.recipes.noRecipes }}</p>
       <section v-else class="space-y-4" :aria-label="m.recipes.editing(name)">
         <h2 class="font-mono text-lg font-semibold">{{ m.recipes.editing(name) }}</h2>
-        <p v-if="read === null" class="text-muted">{{ m.common.loading }}</p>
+        <UAlert v-if="alert" v-bind="alert" variant="subtle" />
+        <p v-else-if="read === null" class="text-muted">{{ m.common.loading }}</p>
         <template v-else>
-          <UAlert v-if="stale" color="warning" variant="subtle" :title="m.definition.stale" />
           <UFormField
             :label="m.recipes.nodes"
             :help="m.recipes.nodesHelp"
@@ -251,7 +252,7 @@ function writeLayout(
               icon="i-lucide-save"
               color="secondary"
               :loading="busy"
-              :disabled="stale || parsed === null"
+              :disabled="locked || parsed === null"
               @click="save"
             />
             <UButton
@@ -261,7 +262,7 @@ function writeLayout(
               color="error"
               variant="soft"
               :loading="busy"
-              :disabled="stale"
+              :disabled="locked"
               @click="remove"
             />
           </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { ref } from 'vue'
+import { ref, type Ref } from 'vue'
 
 import { en } from '../app/i18n/en.ts'
 import { createApi } from '../app/lib/api.ts'
@@ -19,7 +19,9 @@ import {
   menuRows,
   NEW_CHANGESET,
   saveMenu,
+  alertOf,
   withStale,
+  writable,
   type StoredMenu,
 } from '../app/lib/menus.ts'
 import {
@@ -194,12 +196,12 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
   })
 
   it.each([
-    ['menus', 'blocks'],
-    ['recipes', 'menus'],
-    ['blocks', 'recipes'],
+    ['menus', 'blocks', 'menu'],
+    ['recipes', 'menus', 'recipe'],
+    ['blocks', 'recipes', 'blockType'],
   ] as const)(
     'reads %s with its staleness, stale only when the ChangeSet lists it so under that kind and name',
-    async (kind, other) => {
+    async (kind, other, field) => {
       const change = { change: 'changed', revision: 3, liveRevision: 5 }
       const { api, sent } = world({
         get_changeset: {
@@ -211,7 +213,10 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
           [other]: [{ name: 'elsewhere', ...change, stale: true }],
         },
       })
-      const read = async (name: string, changeset: string | null) => `${name} in ${changeset}`
+      const read = async (name: string, changeset: string | null) => ({
+        at: `${name} in ${changeset}`,
+        [field]: { revision: 3 },
+      })
 
       const loaded = [
         await withStale(api, CHANGESET, kind, 'stale', read),
@@ -222,10 +227,10 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
 
       expect([loaded, sent.map(({ body }) => body['id'])]).toEqual([
         [
-          { read: `stale in ${CHANGESET}`, stale: true },
-          { read: `fresh in ${CHANGESET}`, stale: false },
-          { read: `elsewhere in ${CHANGESET}`, stale: false },
-          { read: 'stale in null', stale: false },
+          { read: { at: `stale in ${CHANGESET}`, [field]: { revision: 3 } }, stale: true },
+          { read: { at: `fresh in ${CHANGESET}`, [field]: { revision: 3 } }, stale: false },
+          { read: { at: `elsewhere in ${CHANGESET}`, [field]: { revision: 3 } }, stale: false },
+          { read: { at: 'stale in null', [field]: { revision: 3 } }, stale: false },
         ],
         [CHANGESET, CHANGESET, CHANGESET],
       ])
@@ -241,5 +246,106 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
     await expect(withStale(api, CHANGESET, 'menus', 'main', async () => 'read')).rejects.toThrow(
       'No ChangeSet.',
     )
+  })
+
+  it.each([
+    ['menus', 'menu'],
+    ['recipes', 'recipe'],
+    ['blocks', 'blockType'],
+  ] as const)(
+    'reads %s again when it answers another revision than the ChangeSet lists, a deletion as none',
+    async (kind, field) => {
+      const changes = [
+        { name: 'main', change: 'changed', revision: 4, liveRevision: 1, stale: false },
+        { name: 'gone', change: 'deleted', revision: null, liveRevision: 1, stale: false },
+      ]
+      const { api, sent } = world({ get_changeset: { outcome: 'ok', [kind]: changes } })
+      const answers: Record<string, unknown[]> = {
+        main: [{ [field]: { revision: 2 } }, { [field]: { revision: 4 } }],
+        gone: [{ outcome: 'not_found' }],
+        moving: [{ [field]: { revision: 2 } }],
+      }
+      const reads: string[] = []
+      const read = async (name: string) => {
+        reads.push(name)
+        return answers[name]?.shift() ?? { [field]: { revision: 3 } }
+      }
+      const moving = world({
+        get_changeset: {
+          outcome: 'ok',
+          [kind]: [
+            { name: 'moving', change: 'changed', revision: 5, liveRevision: 1, stale: false },
+          ],
+        },
+      })
+
+      const loaded = [
+        await withStale(api, CHANGESET, kind, 'main', read),
+        await withStale(api, CHANGESET, kind, 'gone', read),
+        await withStale(moving.api, CHANGESET, kind, 'moving', read),
+      ]
+
+      expect([loaded, reads, sent.length + moving.sent.length]).toEqual([
+        [
+          { read: { [field]: { revision: 4 } }, stale: false },
+          { read: { outcome: 'not_found' }, stale: false },
+          { read: { [field]: { revision: 3 } }, stale: true },
+        ],
+        ['main', 'main', 'gone', 'moving', 'moving', 'moving'],
+        6,
+      ])
+    },
+  )
+})
+
+describe('the writes of a definition page', () => {
+  const loaded = (
+    data: { stale: boolean } | undefined,
+    error: unknown = null,
+    asyncStatus = 'idle',
+  ): {
+    data: Ref<{ stale: boolean } | undefined>
+    error: Ref<unknown>
+    asyncStatus: Ref<string>
+  } => ({ data: ref(data), error: ref(error), asyncStatus: ref(asyncStatus) })
+
+  it('are open only while the ChangeSet is known fresh, read without error and not being read again', () => {
+    const failed = new Error('offline')
+
+    expect([
+      writable(CHANGESET, loaded({ stale: false })),
+      writable(CHANGESET, loaded({ stale: true })),
+      writable(CHANGESET, loaded(undefined)),
+      writable(CHANGESET, loaded(undefined, null, 'loading')),
+      writable(CHANGESET, loaded({ stale: false }, null, 'loading')),
+      writable(CHANGESET, loaded({ stale: false }, failed)),
+      writable(NEW_CHANGESET, loaded({ stale: false }, null, 'loading')),
+    ]).toEqual([true, false, false, false, false, false, true])
+  })
+
+  it('show why they are closed: the failed read with a way to try again, or the staleness', () => {
+    const retried: string[] = []
+    const retry = () => void retried.push('again')
+
+    const failed = alertOf(loaded({ stale: false }, new Error('offline')), en, retry)
+    failed?.actions?.[0]?.onClick()
+
+    expect([
+      failed?.color,
+      failed?.title,
+      failed?.actions?.[0]?.label,
+      retried,
+      alertOf(loaded({ stale: true }), en, retry),
+      alertOf(loaded({ stale: false }), en, retry),
+      alertOf(loaded(undefined), en, retry),
+    ]).toEqual([
+      'error',
+      'Error: offline',
+      'Try again',
+      ['again'],
+      { color: 'warning', title: en.definition.stale },
+      null,
+      null,
+    ])
   })
 })
