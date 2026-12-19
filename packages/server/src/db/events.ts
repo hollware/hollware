@@ -59,6 +59,8 @@ export async function markSent(
   return rows.length
 }
 
+const undelivered = sql`exists (select 1 from ${deliveries} where ${deliveries.eventId} = ${outbox.id} and ${deliveries.siteId} = ${outbox.siteId} and ${deliveries.deliveredAt} is null)`
+
 export async function abandonEvent(
   db: Db,
   site: string,
@@ -75,13 +77,12 @@ export async function abandonEvent(
         eq(outbox.id, id),
         eq(outbox.generation, generation),
         isNull(outbox.abandonedAt),
+        undelivered,
       ),
     )
     .returning({ id: outbox.id })
   return rows.length > 0
 }
-
-const undelivered = sql`exists (select 1 from ${deliveries} where ${deliveries.eventId} = ${outbox.id} and ${deliveries.siteId} = ${outbox.siteId} and ${deliveries.deliveredAt} is null)`
 
 export async function sendAgain(db: Db, site: string, id: string, now: string) {
   const [row] = await db
@@ -151,7 +152,7 @@ export async function recordAttempt(
   },
 ) {
   const { site, eventId, now, error } = input
-  await db.run(
+  const written = await db.run(
     sql`INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, delivered_at, last_error, created_at, updated_at)
       SELECT ${newId('dlv')}, ${site}, ${eventId}, ${input.subscriber}, 1, ${error === null ? now : null}, ${error}, ${now}, ${now}
       WHERE EXISTS (SELECT 1 FROM outbox WHERE site_id = ${site} AND id = ${eventId} AND generation = ${input.generation})
@@ -159,4 +160,5 @@ export async function recordAttempt(
         last_error = excluded.last_error, updated_at = excluded.updated_at
       WHERE delivered_at IS NULL`,
   )
+  return written.meta.changes > 0
 }

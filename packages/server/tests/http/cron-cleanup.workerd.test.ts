@@ -22,6 +22,17 @@ afterEach(() => {
 const PAST = '2000-01-01T00:00:00.000Z'
 const FUTURE = '2099-01-01T00:00:00.000Z'
 
+async function failedAt(site: string, ids: readonly string[]) {
+  for (const id of ids) {
+    await routed(env.DB, site)
+      .prepare(
+        "INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, last_error, created_at, updated_at) VALUES (?3, ?1, ?2, 'webhook:hook', 5, 'HTTP 503', ?4, ?4)",
+      )
+      .bind(site, id, `dlv_${id.slice(4)}`, NOW)
+      .run()
+  }
+}
+
 describe('the cron trigger and what of sign-in expired', () => {
   it('disconnects the apps an anonymization left, and logs a step that failed', async () => {
     const worker = boot()
@@ -449,6 +460,7 @@ describe('the consumer of the events Queue', () => {
       )
       .bind(id, SITE_KEY, NOW)
       .run()
+    await failedAt(SITE_KEY, [id])
     const abandonedAt = async () =>
       (
         await routed(worker.env.DB, SITE_KEY)
@@ -508,6 +520,7 @@ describe('the consumer of the events Queue', () => {
         )
         .bind(id, made, NOW, JSON.stringify({ id, kind: 'site.changed', site: made, at: NOW }))
         .run()
+      await failedAt(made, [id])
       const sent: string[] = []
       const verdicts: string[] = []
       vi.stubGlobal('fetch', async (request: Request) => {
@@ -1078,6 +1091,7 @@ describe('the consumer of the events Queue', () => {
       await worker.ready()
       const ids = ['evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V2'] as const
       const trashed = await hookedSite('queue-raced', ids, null)
+      await failedAt(trashed, ids)
       const sent: string[] = []
       let reads = 0
       let raced = false
@@ -1175,6 +1189,7 @@ describe('the consumer of the events Queue', () => {
     await worker.ready()
     const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1'
     const site = await hookedSite('queue-twice', [id], null)
+    await failedAt(site, [id])
 
     const outcome = await consumed(
       worker,
@@ -1293,12 +1308,7 @@ describe('the consumer of the events Queue', () => {
   async function failedOnce(prefix: string) {
     const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1'
     const site = await hookedSite(prefix, [id], null)
-    await routed(env.DB, site)
-      .prepare(
-        "INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, last_error, created_at, updated_at) VALUES ('dlv_01JAB3XQ8ZK4M6N2P5R7S9T0V1', ?1, ?2, 'webhook:hook', 5, 'HTTP 503', ?3, ?3)",
-      )
-      .bind(site, id, NOW)
-      .run()
+    await failedAt(site, [id])
     return { id, site, db: connect(siteDb(env, site)) }
   }
 
@@ -1338,7 +1348,7 @@ describe('the consumer of the events Queue', () => {
     ['a dispatch a person sent again', true],
     ['a copy of its message', false],
   ] as const)(
-    'keeps the delivery %s made while an older attempt failed, and sends it no more',
+    'keeps the delivery %s made while an older attempt failed, and neither sends it again nor abandons it',
     async ([, sentAgain]) => {
       const worker = boot()
       Reflect.set(worker.env, 'HOOK', 'whsec_hook')
@@ -1372,20 +1382,22 @@ describe('the consumer of the events Queue', () => {
         worker.ctx,
       )
       await worker.worker.queue(
-        { queue: 'hollware-events', messages: [older] },
+        { queue: 'hollware-events-dlq', messages: [older] },
         worker.env,
         worker.ctx,
       )
       vi.unstubAllGlobals()
       const row = await routed(env.DB, site)
-        .prepare('SELECT attempts, delivered_at, last_error FROM deliveries WHERE event_id = ?1')
+        .prepare(
+          'SELECT d.attempts, d.delivered_at, d.last_error, o.abandoned_at FROM deliveries AS d JOIN outbox AS o ON o.id = d.event_id WHERE d.event_id = ?1',
+        )
         .bind(id)
         .first()
 
       expect({ calls, verdicts, row }).toEqual({
         calls: 2,
-        verdicts: ['ack newer', 'retry older', 'ack older'],
-        row: { attempts: 6, delivered_at: NOW, last_error: null },
+        verdicts: ['ack newer', 'ack older', 'ack older'],
+        row: { attempts: 6, delivered_at: NOW, last_error: null, abandoned_at: null },
       })
     },
   )
@@ -1427,13 +1439,68 @@ describe('the consumer of the events Queue', () => {
 
     expect({ calls, verdicts, row }).toEqual({
       calls: 2,
-      verdicts: ['retry older', 'ack older', 'retry newer'],
+      verdicts: ['ack older', 'ack older', 'retry newer'],
       row: {
         attempts: 6,
         last_error: 'the webhook hook answered 500',
         updated_at: '2026-10-13T12:05:00.000Z',
       },
     })
+  })
+
+  it('stops sending a dispatch to its next subscribers once a person sent the event again', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const { id, site, db } = await failedOnce('queue-two-hooks')
+    await env.DB.prepare(
+      "UPDATE sites SET definition = json_set(definition, '$.events.webhooks', json(?2)) WHERE id = ?1",
+    )
+      .bind(
+        site,
+        JSON.stringify([
+          { name: 'hook', url: 'https://hooks.example.com/in', secret: 'HOOK' },
+          { name: 'other', url: 'https://hooks.example.com/other', secret: 'HOOK' },
+        ]),
+      )
+      .run()
+    const sent: string[] = []
+    vi.stubGlobal('fetch', async (request: Request) => {
+      if (!request.url.startsWith('https://hooks.example.com/')) {
+        return new Response(null, { status: 200 })
+      }
+      sent.push(request.url)
+      if (sent.length === 1) {
+        const again = await sendAgain(db, site, id, NOW)
+        await worker.worker.queue(
+          {
+            queue: 'hollware-events',
+            messages: [
+              { body: { site, id, generation: again?.generation }, ack: () => {}, retry: () => {} },
+            ],
+          },
+          worker.env,
+          worker.ctx,
+        )
+      }
+      return new Response(null, { status: 200 })
+    })
+
+    await worker.worker.queue(
+      {
+        queue: 'hollware-events',
+        messages: [{ body: { site, id, generation: 0 }, ack: () => {}, retry: () => {} }],
+      },
+      worker.env,
+      worker.ctx,
+    )
+    vi.unstubAllGlobals()
+
+    expect(sent).toEqual([
+      'https://hooks.example.com/in',
+      'https://hooks.example.com/in',
+      'https://hooks.example.com/other',
+    ])
   })
 
   it('delivers from the sweep of the cron trigger, with no Queue, the dispatch a person sent again', async () => {

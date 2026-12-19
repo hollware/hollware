@@ -201,10 +201,12 @@ describe('deliveries', () => {
     const first = await deliverEvent(deps(world, failing.fetch), event?.id ?? '')
     const second = await deliverEvent(deps(world, healthy.fetch), event?.id ?? '')
     const third = await deliverEvent(deps(world, healthy.fetch), event?.id ?? '')
+    const unknown = await deliverEvent(deps(world, healthy.fetch), 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW')
 
-    expect([first, second, third]).toEqual([
+    expect([first, second, third, unknown]).toEqual([
       { delivered: ['indexnow'], failed: ['webhook:hook'] },
       { delivered: ['webhook:hook'], failed: [] },
+      { delivered: [], failed: [] },
       { delivered: [], failed: [] },
     ])
     expect(healthy.sent.map((sent) => sent.url)).toEqual(['https://hooks.example.com/in'])
@@ -305,6 +307,12 @@ describe('the dead-letter queue of the events', () => {
           .first<{ abandoned_at: string | null }>()
       )?.abandoned_at
 
+    await world.db
+      .prepare(
+        "INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, last_error, created_at, updated_at) VALUES ('dlv_01JAB3XQ8ZK4M6N2P5R7S9T0VW', ?1, ?2, 'webhook:hook', 5, 'HTTP 503', ?3, ?3)",
+      )
+      .bind(world.tenant.key, id, '2026-10-28T07:00:00.000Z')
+      .run()
     world.time.set('2026-10-28T08:00:00.000Z')
     await consumeEvents(
       [
