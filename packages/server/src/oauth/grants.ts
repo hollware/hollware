@@ -97,12 +97,12 @@ export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: st
   for (const drain of drains) {
     if (spent + 3 > CLEANUP_OPERATIONS) return
     let { cursor, pass } = drain
-    if (cursor === null && pass === 0) {
-      await kv.delete(drain.name)
-      spent++
-    }
     let done = false
-    for (let room; (room = CLEANUP_OPERATIONS - spent - 1) > 0;) {
+    for (let room; (room = CLEANUP_OPERATIONS - spent - 2) > 0;) {
+      if (cursor === null && pass === 0) {
+        await kv.delete(drain.name)
+        spent++
+      }
       const tokens: KVNamespaceListResult<unknown> = await kv.list({
         prefix: `token${drain.name.slice(5)}:`,
         limit: room,
@@ -111,12 +111,16 @@ export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: st
       for (const token of tokens.keys) await kv.delete(token.name)
       spent += 1 + tokens.keys.length
       if (!tokens.list_complete) cursor = tokens.cursor
-      else if (pass === 0) {
-        pass = 1
+      else {
+        if (pass) {
+          spent++
+          if ((await kv.get(drain.name)) === null) {
+            done = true
+            break
+          }
+        }
+        pass ^= 1
         cursor = null
-      } else {
-        done = true
-        break
       }
     }
     await (
@@ -140,6 +144,7 @@ export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: st
       user_id: string
       everywhere: number
       cursor: string | null
+      pass: number
     }>()
   if (cleanup === null) return
   const listed = await kv.list({
@@ -153,6 +158,7 @@ export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: st
     if (grant === null) return
     if (cleanup.everywhere || siteOf(grant.metadata) === cleanup.site_id) found.push(name)
   }
+  const read = [cleanup.id, cleanup.cursor, cleanup.pass]
   await db.batch([
     db
       .prepare(
@@ -161,12 +167,22 @@ export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: st
           WHERE EXISTS (SELECT 1 FROM grant_cleanups WHERE id = ?1)`,
       )
       .bind(cleanup.id, cleanup.site_id, JSON.stringify(found), now),
-    listed.list_complete
+    listed.list_complete && cleanup.pass
       ? db
-          .prepare('DELETE FROM grant_cleanups WHERE user_id = ?1 AND (?2 = 1 OR id = ?3)')
-          .bind(cleanup.user_id, cleanup.everywhere, cleanup.id)
+          .prepare(
+            `DELETE FROM grant_cleanups WHERE user_id = ?2 AND (?3 = 1 OR id = ?1)
+              AND EXISTS (SELECT 1 FROM grant_cleanups WHERE id = ?1)`,
+          )
+          .bind(cleanup.id, cleanup.user_id, cleanup.everywhere)
       : db
-          .prepare('UPDATE grant_cleanups SET cursor = ?2, updated_at = ?3 WHERE id = ?1')
-          .bind(cleanup.id, listed.cursor, now),
+          .prepare(
+            'UPDATE grant_cleanups SET cursor = ?4, pass = ?5, updated_at = ?6 WHERE id = ?1 AND cursor IS ?2 AND pass = ?3',
+          )
+          .bind(
+            ...read,
+            listed.list_complete ? null : listed.cursor,
+            listed.list_complete ? 1 : cleanup.pass,
+            now,
+          ),
   ])
 }

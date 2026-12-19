@@ -1,6 +1,6 @@
 {
-  "id": "1b42db2d-7bcf-4d1d-bf62-55010c2bdf10",
-  "prevId": "582f0ce0-3d41-425f-b72b-bd2f0a1e6832",
+  "id": "f75bb456-b39a-4f2a-9bef-fe7652fca29b",
+  "prevId": "a5776316-c4d1-4c40-9f2b-d1860160f95f",
   "version": "6",
   "dialect": "sqlite",
   "tables": {
@@ -630,6 +630,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "pass": {
+          "name": "pass",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         },
         "created_at": {
           "name": "created_at",

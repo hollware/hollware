@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "582f0ce0-3d41-425f-b72b-bd2f0a1e6832",
+  "id": "a5776316-c4d1-4c40-9f2b-d1860160f95f",
   "prevId": "fc6ee390-1038-4fa5-a892-c1a387f1fb29",
   "tables": {
     "agent_grants": {
@@ -630,6 +630,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "pass": {
+          "name": "pass",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         },
         "created_at": {
           "name": "created_at",

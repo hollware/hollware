@@ -843,7 +843,7 @@ describe('a former member', () => {
     })
 
   it.each([
-    ['anonymized', 1000, 0, 22, ['elsewhere']],
+    ['anonymized', 1000, 0, 42, ['elsewhere']],
     ['gone', 0, 0, 2, []],
     ['gone', 0, 119, 28, []],
   ])(
@@ -864,7 +864,7 @@ describe('a former member', () => {
       if (outcome === 'anonymized') await leaving.stays()
 
       const answer = await leaving.leaves()
-      const counted = await counter.steps(40)
+      const counted = await counter.steps(60)
 
       expect(answer).toEqual({ outcome })
       expect(counted).toHaveLength(steps)
@@ -898,8 +898,8 @@ describe('a former member', () => {
     const counted = await counter.steps(40)
 
     expect([counted.length, counted[1], await leaving.left(), await leaving.tokens()]).toEqual([
-      22,
-      [113, 6],
+      23,
+      [118, 6],
       [],
       0,
     ])
@@ -922,7 +922,7 @@ describe('a former member', () => {
 
     await stepGrantCleanups(counter.db, counter.kv, NOW)
 
-    expect([counter.spent.kv, counter.spent.db, await pending()]).toEqual([1, 4, 2])
+    expect([counter.spent.kv, counter.spent.db, await pending()]).toEqual([1, 4, 3])
     await drain()
   })
 
@@ -950,9 +950,9 @@ describe('a former member', () => {
     }
 
     expect(seen).toEqual([
-      [2, 4, [SITE_KEY], 300, 1],
-      [200, 2, [], 102, 1],
-      [104, 3, [], 0, 0],
+      [2, 4, [SITE_KEY], 300, 2],
+      [200, 2, [], 102, 2],
+      [106, 5, [], 0, 0],
     ])
   })
 
@@ -973,9 +973,9 @@ describe('a former member', () => {
     }
 
     expect(seen).toEqual([
-      [2, 197, 1],
-      [199, 0, 1],
-      [1, 0, 0],
+      [2, 197, 2],
+      [199, 0, 2],
+      [3, 0, 0],
     ])
   })
 
@@ -993,10 +993,10 @@ describe('a former member', () => {
     await stepGrantCleanups(counter.db, counter.kv, NOW)
 
     expect([counter.spent.kv, counter.spent.db, await leaving.left(), await pending()]).toEqual([
-      198,
+      199,
       2,
       [`${SITE_KEY}-2`],
-      1,
+      2,
     ])
     await drain()
   })
@@ -1007,7 +1007,7 @@ describe('a former member', () => {
     const owner = await person(worker)
     const first = await leaver(worker, owner)
     const second = await leaver(worker, owner)
-    await first.connect(SITE_KEY, SITE_KEY, 147)
+    await first.connect(SITE_KEY, SITE_KEY, 146)
     await first.leaves()
     await Promise.all(
       Array.from({ length: 50 }, (_, at) => second.connect(String(at).padStart(4, '0'), SITE_KEY)),
@@ -1023,7 +1023,7 @@ describe('a former member', () => {
 
     await stepGrantCleanups(counter.db, counter.kv, NOW)
 
-    expect([counter.spent.kv, await first.tokens(), await pending()]).toEqual([150, 0, 1])
+    expect([counter.spent.kv, await first.tokens(), await pending()]).toEqual([150, 0, 2])
     await drain()
   })
 
@@ -1135,6 +1135,108 @@ describe('a former member', () => {
       expect([after, await leaving.tokens(), await pending()]).toEqual([other, 0, 0])
     },
   )
+
+  it('ends an app that shows up behind where the search for apps got to', async () => {
+    await drain()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await leaving.stays()
+    await Promise.all(
+      Array.from({ length: 60 }, (_, at) =>
+        leaving.connect(String(at + 1).padStart(4, '0'), SITE_KEY),
+      ),
+    )
+    await leaving.leaves()
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    await leaving.connect('0000', SITE_KEY, 1)
+
+    await drain()
+
+    expect([await leaving.left(), await leaving.tokens(), await pending()]).toEqual([[], 0, 0])
+  })
+
+  it('ends again an app that a renewal wrote back after it was ended', async () => {
+    await drain()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await leaving.connect(SITE_KEY, SITE_KEY, 1)
+    await leaving.leaves()
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    let renewing = true
+    const kv = listing(async (options) => {
+      if (renewing && options.prefix?.startsWith('token:')) {
+        renewing = false
+        await leaving.connect(SITE_KEY, SITE_KEY, 2)
+      }
+      return env.OAUTH_KV.list(options)
+    })
+
+    for (let step = 0; step < 3; step++) await stepGrantCleanups(env.DB, kv, NOW)
+
+    expect([await leaving.left(), await leaving.tokens(), await pending()]).toEqual([[], 0, 0])
+  })
+
+  it('keeps the search of an anonymization that replaced the one it read, and its place', async () => {
+    await drain()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await leaving.leaves()
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    let replacing = true
+    const kv = listing(async (options) => {
+      if (replacing) {
+        replacing = false
+        await leaving.connect(SITE_KEY, SITE_KEY, 1)
+        await env.DB.prepare(
+          "UPDATE grant_cleanups SET id = 'anm_again', cursor = NULL, pass = 0 WHERE user_id = ?1",
+        )
+          .bind(leaving.userId)
+          .run()
+      }
+      return env.OAUTH_KV.list(options)
+    })
+
+    await stepGrantCleanups(env.DB, kv, NOW)
+    const kept = await env.DB.prepare('SELECT id, cursor, pass FROM grant_cleanups').all()
+    await drain()
+
+    expect(kept.results).toEqual([{ id: 'anm_again', cursor: null, pass: 0 }])
+    expect([await leaving.left(), await leaving.tokens(), await pending()]).toEqual([[], 0, 0])
+  })
+
+  it('keeps where a faster run left the search for apps', async () => {
+    await drain()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await leaving.stays()
+    await Promise.all(
+      Array.from({ length: 120 }, (_, at) =>
+        leaving.connect(String(at).padStart(4, '0'), 'elsewhere'),
+      ),
+    )
+    await leaving.leaves()
+    const where = () => env.DB.prepare('SELECT cursor, pass FROM grant_cleanups').first()
+    let other: unknown = null
+    const kv = listing(async (options) => {
+      if (other === null) {
+        other = 'running'
+        await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+        await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+        other = await where()
+      }
+      return env.OAUTH_KV.list(options)
+    })
+
+    await stepGrantCleanups(env.DB, kv, NOW)
+
+    expect(other).toEqual({ cursor: expect.any(String), pass: 0 })
+    expect(await where()).toEqual(other)
+    await drain()
+  })
 
   it('stops its step at an app KV lists but cannot read yet, and takes it at the next minute', async () => {
     await drain()
@@ -1253,7 +1355,7 @@ describe('a former member', () => {
       const held = await pending()
       await stepGrantCleanups(env.DB, kv, NOW)
 
-      expect([failed, held, await pending()]).toEqual(['failed', 1, 0])
+      expect([failed, held, await pending()]).toEqual(['failed', 2, 0])
       expect([await leaving.left(), await leaving.tokens()]).toEqual([[], 0])
     },
   )

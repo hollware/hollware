@@ -128,6 +128,7 @@ export const grantCleanups = sqliteTable(
     userId: text('user_id').notNull(),
     everywhere: integer('everywhere').notNull(),
     cursor: text('cursor'),
+    pass: integer('pass').notNull().default(0),
     ...timestamps(),
   },
   (t) => [
