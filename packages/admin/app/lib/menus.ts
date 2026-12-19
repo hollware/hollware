@@ -190,7 +190,10 @@ export async function withStale<Read>(
   if (after.changeset?.status !== 'open') {
     throw new ApiError('not_open', text.changesets.notOpen, '')
   }
-  if (before.changeset?.generation === after.changeset.generation) {
+  if (
+    before.changeset?.generation === after.changeset.generation &&
+    before.base?.activationSeq === after.base?.activationSeq
+  ) {
     return {
       read: answer,
       stale: after[kind]?.some((one) => one.name === name && one.stale) === true,

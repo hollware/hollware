@@ -215,7 +215,7 @@ function writeLayout(
       <section v-else class="space-y-4" :aria-label="m.recipes.editing(name)">
         <h2 class="font-mono text-lg font-semibold">{{ m.recipes.editing(name) }}</h2>
         <UAlert v-if="alert" v-bind="alert" variant="subtle" />
-        <p v-if="read === null" class="text-muted">{{ m.common.loading }}</p>
+        <p v-if="read === null" v-show="!alert" class="text-muted">{{ m.common.loading }}</p>
         <template v-else>
           <UFormField
             :label="m.recipes.nodes"

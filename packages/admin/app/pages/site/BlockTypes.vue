@@ -197,7 +197,7 @@ async function migrate() {
       <section v-else class="space-y-4" :aria-label="m.blockTypes.editing(name)">
         <h2 class="font-mono text-lg font-semibold">{{ m.blockTypes.editing(name) }}</h2>
         <UAlert v-if="alert" v-bind="alert" variant="subtle" />
-        <p v-if="read === null" class="text-muted">{{ m.common.loading }}</p>
+        <p v-if="read === null" v-show="!alert" class="text-muted">{{ m.common.loading }}</p>
         <template v-else>
           <UFormField
             :label="m.blockTypes.definition"
@@ -282,7 +282,7 @@ async function migrate() {
           icon="i-lucide-replace"
           variant="soft"
           :loading="busy"
-          :disabled="migration === null || ready.length === 0 || chosen === NEW_CHANGESET"
+          :disabled="locked || migration === null || ready.length === 0 || chosen === NEW_CHANGESET"
           @click="migrate"
         />
       </section>

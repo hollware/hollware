@@ -218,7 +218,10 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
           [other]: [{ name: 'elsewhere', ...change, stale: true }],
         },
       })
-      const read = async (name: string, changeset: string | null) => `${name} in ${changeset}`
+      const read = async (name: string, changeset: string | null) => {
+        sent.push({ operation: 'read', body: { id: changeset } })
+        return `${name} in ${changeset}`
+      }
 
       const loaded = [
         await withStale(api, CHANGESET, kind, 'stale', read, en),
@@ -237,7 +240,14 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
           { read: `elsewhere in ${CHANGESET}`, stale: false },
           { read: 'stale in null', stale: false },
         ],
-        Array.from({ length: 6 }, () => `get_changeset ${CHANGESET}`),
+        [
+          ...Array.from({ length: 3 }, () => [
+            `get_changeset ${CHANGESET}`,
+            `read ${CHANGESET}`,
+            `get_changeset ${CHANGESET}`,
+          ]).flat(),
+          'read null',
+        ],
       ])
     },
   )
@@ -264,10 +274,11 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
     )
   })
 
-  it('reads again while another write moves the ChangeSet, as when it deletes the proposal read, then fails', async () => {
-    const at = (generation: number, menus: readonly unknown[] = []) => ({
+  it('reads again while another write moves the ChangeSet or the site moves what it publishes, then fails', async () => {
+    const at = (generation: number, activationSeq: number, menus: readonly unknown[] = []) => ({
       outcome: 'ok',
       changeset: { status: 'open', generation },
+      base: { releaseId: null, activationSeq },
       menus,
     })
     const created = {
@@ -277,22 +288,36 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
       liveRevision: null,
       stale: false,
     }
-    const deleted = world({ get_changeset: [at(1, [created]), at(2), at(2), at(2)] })
-    const moving = world({ get_changeset: [at(1), at(2), at(3), at(4), at(5), at(6)] })
-    const reads: string[] = []
-    const answers = [{ menu: { revision: 1 } }, { outcome: 'not_found' }]
-    const read = async (name: string) => {
-      reads.push(name)
-      return answers.shift() ?? { outcome: 'not_found' }
+    const deleted = world({ get_changeset: [at(1, 4, [created]), at(2, 4), at(2, 4), at(2, 4)] })
+    const activated = world({ get_changeset: [at(1, 4), at(1, 5), at(1, 5), at(1, 5)] })
+    const moving = world({
+      get_changeset: [at(1, 4), at(2, 4), at(3, 4), at(4, 4), at(5, 4), at(6, 4)],
+    })
+    const answers = [{ menu: { revision: 1 } }, { outcome: 'not_found' }, { menu: { revision: 1 } }]
+    const reading = (sent: { operation: string; body: Record<string, unknown> }[]) => async () => {
+      sent.push({ operation: 'read', body: {} })
+      return answers.shift() ?? { menu: { revision: 2 } }
     }
+    const attempt = ['get_changeset', 'read', 'get_changeset']
 
-    const loaded = await withStale(deleted.api, CHANGESET, 'menus', 'main', read, en)
-    const failed = withStale(moving.api, CHANGESET, 'menus', 'moving', read, en)
+    const loaded = [
+      await withStale(deleted.api, CHANGESET, 'menus', 'main', reading(deleted.sent), en),
+      await withStale(activated.api, CHANGESET, 'menus', 'aside', reading(activated.sent), en),
+    ]
+    const failed = withStale(moving.api, CHANGESET, 'menus', 'moving', reading(moving.sent), en)
 
     await expect(failed).rejects.toThrow('It changed meanwhile: read it again.')
-    expect([loaded, reads]).toEqual([
-      { read: { outcome: 'not_found' }, stale: false },
-      ['main', 'main', 'moving', 'moving', 'moving'],
+    expect([
+      loaded,
+      ...[deleted, activated, moving].map(({ sent }) => sent.map(({ operation }) => operation)),
+    ]).toEqual([
+      [
+        { read: { outcome: 'not_found' }, stale: false },
+        { read: { menu: { revision: 2 } }, stale: false },
+      ],
+      [...attempt, ...attempt],
+      [...attempt, ...attempt],
+      [...attempt, ...attempt, ...attempt],
     ])
   })
 })
