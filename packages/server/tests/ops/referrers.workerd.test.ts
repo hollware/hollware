@@ -32,7 +32,7 @@ const more = {
   quotes: defineCollection({
     schema: z.looseObject({ title: z.string().min(1), author: z.string() }),
     routes: { es: '/citas/:slug/', en: '/en/quotes/:slug/' },
-    contracts: [spanishAuthorOf],
+    contracts: [spanishAuthorOf, contracts.internalLinksResolve({ severity: 'warning' })],
   }),
   memos: defineCollection({
     schema: z.looseObject({ title: z.string().min(1) }),
@@ -42,12 +42,13 @@ const more = {
 }
 
 const reading =
-  (read: string[]) =>
+  (read: string[], pages: number[]) =>
   (store: ContentStore): ContentStore => ({
     ...store,
     referrers: async (...args) => {
       const found = await store.referrers(...args)
       read.push(...found.map(({ id }) => id))
+      pages.push(found.length)
       return found
     },
     referencingIn: async (...args) => {
@@ -57,8 +58,8 @@ const reading =
     },
   })
 
-async function linked(label: string, read: string[] = []) {
-  const world = await newHelp(label, reading(read), undefined, more)
+async function linked(label: string, read: string[] = [], pages: number[] = []) {
+  const world = await newHelp(label, reading(read, pages), undefined, more)
   const write = async (collection: string, slug: string, markdown: string) => {
     const created = await world.writer.createDraft({ collection, locale: 'es', slug, markdown })
     const entry = created.entry
@@ -122,6 +123,34 @@ describe('a published entry another published entry links to or names', () => {
     })
     expect(done.outcome).toBe('unpublished')
     expect((await live('help', 'pagos'))?.status).toBe('draft')
+  })
+
+  it('is not unpublished while a link of error severity would break, past pages of warnings it reads by twenty', async () => {
+    const pages: number[] = []
+    const { world, pagos } = await linked('referrers-paged', [], pages)
+    const outcomes = new Set<string>()
+    const slugs = Array.from({ length: 21 }, (_, at) => `memo-${String(at).padStart(2, '0')}`)
+    for (const slug of slugs) {
+      const created = await world.writer.createDraft({
+        collection: 'memos',
+        locale: 'es',
+        slug,
+        markdown: '---\ntitle: Memo\n---\n\n[Pagos](/ayuda/pagos/).\n',
+      })
+      const published = await world.writer.publish({
+        id: created.entry?.id ?? '',
+        version: created.entry?.version ?? 0,
+      })
+      outcomes.add(published.outcome)
+    }
+    pages.length = 0
+
+    const refused = await world.writer.unpublish({ id: pagos.id })
+
+    expect([[...outcomes], refused.outcome, pages]).toEqual([['published'], 'blocked', [20, 3, 0]])
+    expect(refused.referrers?.map(({ entry }) => entry.slug).toSorted()).toEqual(
+      ['indice', 'memo', ...slugs].toSorted(),
+    )
   })
 
   it('is not scheduled off the site while a link of error severity would break, and the cron accepts a warning at its time', async () => {
@@ -220,12 +249,15 @@ describe('a published entry another published entry links to or names', () => {
       version: ana.version,
       slug: 'anita',
     })
+    const kept = await world.writer.unpublish({ id: ana.id })
 
     expect([
       published.outcome,
       refused.outcome,
       refused.referrers?.map(({ entry }) => entry.slug),
-    ]).toEqual(['published', 'blocked', ['libro', 'quote']])
+      kept.outcome,
+      kept.referrers?.map(({ entry }) => entry.slug),
+    ]).toEqual(['published', 'blocked', ['libro', 'quote'], 'blocked', ['quote', 'libro']])
   })
 
   it('leaves the site reading none of the pages that name its slug in another locale', async () => {

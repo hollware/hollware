@@ -404,6 +404,15 @@ describe.each(['home', 'stranger'] as const)(
         await ids(BLOG_TAGS, ['topics/en/cms']),
         await ids([named('blog', 'tags', 'es')], ['topics/es/cms']),
       ]).toEqual([[mine.english.id], own])
+      const texts = async (collections: string[], needles: string[], after: string, limit = 20) =>
+        (await store.referrers(caller.site, collections, needles, after, limit)).map(({ id }) => id)
+      expect([
+        await texts(['blog'], ['caching', 'borde'], ''),
+        await texts(['blog'], ['caching', 'borde'], '', 1),
+        await texts(['blog'], ['caching', 'borde'], own[0] ?? ''),
+        await texts(['blog'], ['borde'], ''),
+        await texts(['docs'], ['caching', 'borde'], ''),
+      ]).toEqual([own, own.slice(0, 1), own.slice(1), [mine.spanish.id], []])
     })
 
     it('reads the last publication of its own entries only', async () => {

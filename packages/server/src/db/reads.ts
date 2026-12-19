@@ -866,29 +866,28 @@ export async function referrers(
   site: string,
   collections: readonly string[],
   needles: readonly string[],
+  after: string,
+  limit: number,
 ): Promise<readonly { readonly id: string; readonly markdown: string }[]> {
-  const wanted = [...new Set(needles)].filter((needle) => needle !== '')
-  const found = new Map<string, string>()
-  for (const some of chunk(wanted, 40)) {
-    const rows = await db
-      .select({ id: entries.id, markdown: revisions.markdown })
-      .from(entries)
-      .innerJoin(
-        revisions,
-        and(eq(revisions.siteId, entries.siteId), eq(revisions.id, entries.publishedRev)),
-      )
-      .where(
-        and(
-          eq(entries.siteId, site),
-          isNull(entries.deletedAt),
-          isNull(entries.changesetId),
-          oneOf(entries.collection, collections),
-          or(...some.map((needle) => sql`instr(${revisions.markdown}, ${needle}) > 0`)),
-        ),
-      )
-    for (const row of rows) found.set(row.id, row.markdown)
-  }
-  return [...found].map(([id, markdown]) => ({ id, markdown }))
+  return db
+    .select({ id: entries.id, markdown: revisions.markdown })
+    .from(entries)
+    .innerJoin(
+      revisions,
+      and(eq(revisions.siteId, entries.siteId), eq(revisions.id, entries.publishedRev)),
+    )
+    .where(
+      and(
+        eq(entries.siteId, site),
+        isNull(entries.deletedAt),
+        isNull(entries.changesetId),
+        oneOf(entries.collection, collections),
+        sql`exists (select 1 from json_each(${JSON.stringify(needles)}) n where instr(${revisions.markdown}, n.value) > 0)`,
+        gt(entries.id, after),
+      ),
+    )
+    .orderBy(asc(entries.id))
+    .limit(limit)
 }
 
 export async function referencingIn(
@@ -915,7 +914,7 @@ export async function referencingIn(
           entries.collection,
           fields.map(([collection]) => collection),
         ),
-        sql`exists (select 1 from json_each(${JSON.stringify(fields)}) p, json_each(${revisions.frontmatter}) j, json_each(iif(j.type = 'array', j.value, json_array(j.value))) v where p.value ->> 0 = ${entries.collection} and j.key = p.value ->> 1 and ${oneOf(sql`p.value ->> 2 || '/' || coalesce(p.value ->> 3, ${entries.locale}) || '/' || v.value`, keys)})`,
+        sql`exists (select 1 from json_each(${JSON.stringify(fields)}) p, json_each(${revisions.frontmatter}) j, json_each(iif(j.type = 'array', j.value, json_array(j.value))) v where v.type = 'text' and p.value ->> 0 = ${entries.collection} and j.key = p.value ->> 1 and ${oneOf(sql`p.value ->> 2 || '/' || coalesce(p.value ->> 3, ${entries.locale}) || '/' || v.value`, keys)})`,
         gt(entries.id, after),
       ),
     )

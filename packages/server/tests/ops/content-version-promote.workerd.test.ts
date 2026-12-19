@@ -751,6 +751,66 @@ describe('a ChangeSet that promotes a content version', () => {
     expect([[...outcomes], off.outcome, read]).toEqual([['published'], 'unpublished', []])
   })
 
+  it('reads no page whose reference field holds a number or true where a slug of digits leaves', async () => {
+    const read: string[] = []
+    const world = await setUp(reading(read))
+    const structure = await handlers.get_structure({}, world.context())
+    const notes = structure.definition.collections['notes']
+    if (notes === undefined) throw new Error('no notes')
+    await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: true,
+        definition: {
+          ...structure.definition,
+          collections: {
+            ...structure.definition.collections,
+            notes: {
+              ...notes,
+              rules: [
+                ...(notes.rules ?? []),
+                {
+                  id: 'hint',
+                  rule: 'reference',
+                  severity: 'error' as const,
+                  params: { field: 'hint', collection: 'docs' },
+                },
+              ],
+            },
+          },
+        },
+      },
+      world.context(),
+    )
+    const outcomes = new Set<string>()
+    const digits = await world.writer().createDraft({
+      collection: 'docs',
+      locale: 'en',
+      slug: '1',
+      markdown: '---\ntitle: One\n---\n\nOne.\n',
+    })
+    const one = digits.entry?.id ?? ''
+    const shown = await world.writer().publish({ id: one, version: digits.entry?.version ?? 0 })
+    outcomes.add(shown.outcome)
+    for (const [slug, hint] of Object.entries({ number: '1', truth: 'true', list: '[1, true]' })) {
+      const note = await world.writer().createDraft({
+        collection: 'notes',
+        locale: 'en',
+        slug,
+        markdown: `---\ntitle: Note\nhint: ${hint}\n---\n\nA note.\n`,
+      })
+      const published = await world
+        .writer()
+        .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+      outcomes.add(published.outcome)
+    }
+    read.length = 0
+
+    const off = await world.writer().unpublish({ id: one })
+
+    expect([[...outcomes], off.outcome, read]).toEqual([['published'], 'unpublished', []])
+  })
+
   it('keeps a page that a published reference spells with a YAML escape from being unpublished or renamed', async () => {
     const world = await setUp()
     const structure = await handlers.get_structure({}, world.context())

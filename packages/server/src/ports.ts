@@ -1471,11 +1471,13 @@ export interface ContentStore {
     ids: readonly string[],
     view: View,
   ): Promise<readonly EntrySummaryView[]>
-  /** The published entries of these collections whose published Markdown holds any of these texts, with that Markdown. */
+  /** The published entries of these collections after the id `after`, by id, whose published Markdown holds any of these texts, with that Markdown. */
   referrers(
     site: string,
     collections: readonly string[],
     needles: readonly string[],
+    after: string,
+    limit: number,
   ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
   /**
    * The published entries after the id `after`, by id, with their published Markdown, whose
