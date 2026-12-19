@@ -44,13 +44,16 @@ const {
   changesets,
   query: menuQuery,
   read,
+  stale,
   locked,
-  alert,
+  alertFor,
   siteAlert,
+  changesetsAlert,
   open: openMenu,
 } = useDefinitionPage({
   param: 'menu',
   kind: 'menus',
+  scope: 'menus:manage',
   read: (shown, changeset) => readMenu(api, shown, changeset),
 })
 const menu = computed(() => read.value?.menu ?? null)
@@ -81,6 +84,7 @@ watch(name, () => {
   draft.drop()
   problems.value = []
 })
+const alert = alertFor(draft)
 
 const entryNames = ref(new Map<string, string>())
 watch(read, (now) => {
@@ -219,7 +223,7 @@ function remove() {
   <Page :title="m.settings.sections.menus" :description="m.menus.help" :frozen="busy">
     <UAlert v-if="siteAlert" v-bind="siteAlert" variant="subtle" />
     <p v-else-if="site === null" class="text-muted">{{ m.common.loading }}</p>
-    <div v-else class="max-w-3xl space-y-6">
+    <div v-if="site !== null" class="max-w-3xl space-y-6">
       <div class="flex flex-wrap items-end gap-3">
         <UFormField v-if="names.length > 0" :label="m.menus.menu">
           <USelect
@@ -254,13 +258,14 @@ function remove() {
           />
         </UFormField>
       </div>
+      <UAlert v-if="changesetsAlert" v-bind="changesetsAlert" variant="subtle" />
 
       <p v-if="name === null" class="text-sm text-muted">{{ m.menus.noMenus }}</p>
       <section v-else class="space-y-4" :aria-label="m.menus.editing(name)">
         <h2 class="font-mono text-lg font-semibold">{{ m.menus.editing(name) }}</h2>
         <UAlert v-if="alert" v-bind="alert" variant="subtle" />
         <p v-if="read === null" v-show="!alert" class="text-muted">{{ m.common.loading }}</p>
-        <template v-else>
+        <fieldset v-else :disabled="stale" class="min-w-0 space-y-4">
           <p v-if="rows.length === 0" class="text-sm text-muted">{{ m.menus.noItems }}</p>
           <ol v-else class="space-y-2" :aria-label="m.menus.items">
             <li
@@ -337,6 +342,7 @@ function remove() {
                   <USelect
                     :model-value="linkKind(row.link)"
                     :items="kinds"
+                    :disabled="stale"
                     class="w-44"
                     @update:model-value="(kind) => setKind(index, kind as LinkKind)"
                   />
@@ -418,7 +424,7 @@ function remove() {
               @click="remove"
             />
           </div>
-        </template>
+        </fieldset>
       </section>
     </div>
 

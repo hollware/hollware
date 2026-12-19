@@ -1,13 +1,18 @@
+import type { Scope } from '@hollware/core'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../i18n/index.ts'
+import { describe } from './api.ts'
 import { definitionWriter } from './definition-writer.ts'
+import { arrived, type Draft } from './draft.ts'
+import { me } from './me.ts'
 import {
   alertOf,
   menuNames,
   NEW_CHANGESET,
+  permitted,
   withStale,
   writable,
   type DefinitionKind,
@@ -53,6 +58,7 @@ export function useDefinitionWrite() {
 export function useDefinitionPage<Answer>(options: {
   readonly param: string
   readonly kind: DefinitionKind
+  readonly scope: Scope
   readonly read: (name: string, changeset: string | null) => Promise<Answer>
 }) {
   const m = useMessages()
@@ -73,7 +79,11 @@ export function useDefinitionPage<Answer>(options: {
     query: () =>
       withStale(api, chosen.value, options.kind, name.value ?? '', options.read, m.value),
     enabled: name.value !== null,
+    staleTime: 0,
   }))
+  const may = (...scopes: readonly Scope[]) =>
+    permitted(me.value?.scopes ?? [], [options.scope, ...scopes], chosen.value)
+  const stale = computed(() => query.data.value?.stale === true)
   return {
     ...writes,
     siteQuery,
@@ -87,12 +97,31 @@ export function useDefinitionPage<Answer>(options: {
         value: one.id,
       })),
     ]),
+    changesetsAlert: computed(() => {
+      const error = openQuery.error.value
+      return error === null
+        ? null
+        : {
+            color: 'error' as const,
+            title: m.value.definition.changesetsNotRead,
+            description: describe(error),
+            actions: [{ label: m.value.pane.tryAgain, onClick: () => void openQuery.refetch() }],
+          }
+    }),
     query,
     read: computed(() => query.data.value?.read ?? null),
-    locked: computed(() => !writable(chosen.value, query)),
-    alert: computed(() =>
-      alertOf(query.error.value, query.data.value?.stale, m.value, () => void query.refetch()),
+    stale,
+    may,
+    locked: computed(
+      () => !writable(chosen.value, query) || siteQuery.error.value !== null || !may(),
     ),
+    alertFor: (form: Draft<unknown>, retry = () => void query.refetch()) =>
+      computed(() =>
+        alertOf(query.error.value, stale.value, m.value, retry, {
+          typed: form.typed(),
+          onClick: () => void form.reload(() => arrived(query.refetch())),
+        }),
+      ),
     siteAlert: computed(() =>
       alertOf(siteQuery.error.value, false, m.value, () => void siteQuery.refetch()),
     ),

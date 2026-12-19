@@ -38,13 +38,17 @@ const {
   changesets,
   query: blockQuery,
   read,
+  stale,
+  may,
   locked,
-  alert,
+  alertFor,
   siteAlert,
+  changesetsAlert,
   open: openBlockType,
 } = useDefinitionPage({
   param: 'block',
   kind: 'blocks',
+  scope: 'layouts:manage',
   read: (shown, changeset) => readBlockType(api, shown, changeset),
 })
 const blockType = computed(() => read.value?.blockType ?? null)
@@ -57,9 +61,10 @@ function createBlockType() {
 }
 
 const source = ref('')
-const migrationSource = ref('{ "rename": {}, "defaults": {}, "drop": [] }')
+const MIGRATION = '{ "rename": {}, "defaults": {}, "drop": [] }'
+const migrationSource = ref(MIGRATION)
 const problems = ref<{ path: string; message: string; fix: string }[]>([])
-const answered = ref<BlockAffected | null>(null)
+const refusal = ref<{ readonly at: string; readonly affected: BlockAffected } | null>(null)
 const conflicts = ref<string[]>([])
 
 const draft = useDraft({
@@ -74,16 +79,27 @@ const draft = useDraft({
 watch(name, () => {
   draft.drop()
   problems.value = []
-  answered.value = null
-  conflicts.value = []
 })
+const alert = alertFor(draft)
 
 const parsed = computed(() => blockDefinition(source.value))
 const migration = computed(() => migrationOf(migrationSource.value))
-watch([chosen, read], () => {
-  answered.value = null
+const attempt = (changeset: string) => JSON.stringify([name.value, changeset, source.value])
+const blocked = computed(() =>
+  refusal.value?.at === attempt(chosen.value) ? refusal.value.affected : null,
+)
+const proposal = computed(() =>
+  JSON.stringify([
+    name.value,
+    chosen.value,
+    read.value === null ? null : blockType.value?.revision,
+  ]),
+)
+watch(proposal, () => {
+  migrationSource.value = MIGRATION
+  conflicts.value = []
 })
-const affected = computed(() => answered.value ?? read.value?.affected ?? null)
+const affected = computed(() => read.value?.affected ?? null)
 const ready = computed(() => (affected.value === null ? [] : migratable(affected.value)))
 
 function write(
@@ -101,17 +117,16 @@ function write(
     send: (changeset, held) => send(changeset, shown, held),
     start: () => {
       problems.value = []
-      conflicts.value = []
+      refusal.value = null
     },
-    seen: (answer) => {
-      answered.value = answer.affected ?? null
+    seen: (answer, changeset) => {
+      if (answer.outcome === 'blocked' && answer.affected !== undefined) {
+        refusal.value = { at: attempt(changeset), affected: answer.affected }
+      }
     },
     refusal: (answer) => {
-      if (answer.outcome !== 'invalid') {
-        return answer.outcome === 'blocked'
-          ? m.value.blockTypes.blocked
-          : m.value.blockTypes.notFound
-      }
+      if (answer.outcome === 'blocked') return null
+      if (answer.outcome !== 'invalid') return m.value.blockTypes.notFound
       problems.value = answer.problems ?? []
       return null
     },
@@ -135,14 +150,16 @@ function remove() {
 async function migrate() {
   const shown = name.value
   const changes = migration.value
+  const asked = proposal.value
   if (shown === null || changes === null || chosen.value === NEW_CHANGESET) return
   busy.value = true
   conflicts.value = []
   try {
     const answer = await proposeMigration(api, chosen.value, shown, changes, ready.value)
     if (answer.outcome === 'migrated') {
-      answered.value = null
       toast.add({ title: m.value.blockTypes.migrated, color: 'success' })
+    } else if (asked !== proposal.value) {
+      return
     } else if (answer.outcome === 'conflicts') {
       conflicts.value = (answer.conflicts ?? []).map(
         (one) => `${one.entry}: ${m.value.blockTypes.reasons[one.reason]}`,
@@ -162,7 +179,7 @@ async function migrate() {
   <Page :title="m.settings.sections.blocks" :description="m.blockTypes.help" :frozen="busy">
     <UAlert v-if="siteAlert" v-bind="siteAlert" variant="subtle" />
     <p v-else-if="site === null" class="text-muted">{{ m.common.loading }}</p>
-    <div v-else class="max-w-3xl space-y-6">
+    <div v-if="site !== null" class="max-w-3xl space-y-6">
       <div class="flex flex-wrap items-end gap-3">
         <UFormField v-if="names.length > 0" :label="m.blockTypes.blockType">
           <USelect
@@ -197,13 +214,14 @@ async function migrate() {
           />
         </UFormField>
       </div>
+      <UAlert v-if="changesetsAlert" v-bind="changesetsAlert" variant="subtle" />
 
       <p v-if="name === null" class="text-sm text-muted">{{ m.blockTypes.noBlockTypes }}</p>
       <section v-else class="space-y-4" :aria-label="m.blockTypes.editing(name)">
         <h2 class="font-mono text-lg font-semibold">{{ m.blockTypes.editing(name) }}</h2>
         <UAlert v-if="alert" v-bind="alert" variant="subtle" />
         <p v-if="read === null" v-show="!alert" class="text-muted">{{ m.common.loading }}</p>
-        <template v-else>
+        <fieldset v-else :disabled="stale" class="min-w-0 space-y-4">
           <UFormField
             :label="m.blockTypes.definition"
             :help="m.blockTypes.definitionHelp"
@@ -222,6 +240,20 @@ async function migrate() {
                 <li v-for="problem in problems" :key="`${problem.path}:${problem.message}`">
                   <span class="font-mono">{{ problem.path }}</span>
                   {{ problem.message }}. {{ problem.fix }}
+                </li>
+              </ul>
+            </template>
+          </UAlert>
+          <UAlert
+            v-if="blocked !== null"
+            color="warning"
+            variant="subtle"
+            :title="m.blockTypes.blocked"
+          >
+            <template #description>
+              <ul class="space-y-1 font-mono">
+                <li v-for="use in [...blocked.entries, ...blocked.incompatible]" :key="use.entry">
+                  {{ use.collection }} · {{ use.entry }}
                 </li>
               </ul>
             </template>
@@ -246,7 +278,7 @@ async function migrate() {
               @click="remove"
             />
           </div>
-        </template>
+        </fieldset>
       </section>
 
       <section
@@ -287,7 +319,13 @@ async function migrate() {
           icon="i-lucide-replace"
           variant="soft"
           :loading="busy"
-          :disabled="locked || migration === null || ready.length === 0 || chosen === NEW_CHANGESET"
+          :disabled="
+            locked ||
+            !may('entries:write') ||
+            migration === null ||
+            ready.length === 0 ||
+            chosen === NEW_CHANGESET
+          "
           @click="migrate"
         />
       </section>

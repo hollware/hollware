@@ -20,6 +20,7 @@ import {
   NEW_CHANGESET,
   saveMenu,
   alertOf,
+  permitted,
   withStale,
   writable,
   type StoredMenu,
@@ -328,6 +329,41 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
       [...attempt, ...attempt, ...attempt],
     ])
   })
+
+  it('takes the read of the last attempt once the ChangeSet holds still across it', async () => {
+    const at = (generation: number, menus: readonly unknown[] = []) => ({
+      outcome: 'ok',
+      changeset: { status: 'open', generation },
+      base: { releaseId: null, activationSeq: 4 },
+      menus,
+    })
+    const moved = { name: 'main', change: 'changed', revision: 3, liveRevision: 2, stale: true }
+    const settling = world({
+      get_changeset: [at(1), at(2), at(2), at(3), at(3), at(3, [moved])],
+    })
+    const reads = [{ menu: { revision: 1 } }, { menu: { revision: 2 } }, { menu: { revision: 3 } }]
+    const read = async () => {
+      settling.sent.push({ operation: 'read', body: {} })
+      return reads.shift()
+    }
+
+    const loaded = await withStale(settling.api, CHANGESET, 'menus', 'main', read, en)
+
+    expect([loaded, settling.sent.map(({ operation }) => operation)]).toEqual([
+      { read: { menu: { revision: 3 } }, stale: true },
+      [
+        'get_changeset',
+        'read',
+        'get_changeset',
+        'get_changeset',
+        'read',
+        'get_changeset',
+        'get_changeset',
+        'read',
+        'get_changeset',
+      ],
+    ])
+  })
 })
 
 describe('the writes of a definition page', () => {
@@ -352,7 +388,9 @@ describe('the writes of a definition page', () => {
       writable(CHANGESET, loaded({ stale: false }, null, 'loading')),
       writable(CHANGESET, loaded({ stale: false }, failed)),
       writable(NEW_CHANGESET, loaded({ stale: false }, null, 'loading')),
-    ]).toEqual([true, false, false, false, false, false, true])
+      writable(NEW_CHANGESET, loaded({ stale: false }, failed)),
+      writable(NEW_CHANGESET, loaded({ stale: false }, failed, 'loading')),
+    ]).toEqual([true, false, false, false, false, false, true, false, false])
   })
 
   it('show why they are closed: the failed read with a way to try again, or the staleness', () => {
@@ -379,5 +417,45 @@ describe('the writes of a definition page', () => {
       null,
       null,
     ])
+  })
+
+  it('offer to load a stale proposal again, saying when that drops what was typed', () => {
+    const reloaded: string[] = []
+    const reload = (typed: boolean) => ({ typed, onClick: () => void reloaded.push('reload') })
+
+    const typed = alertOf(null, true, en, () => undefined, reload(true))
+    const clean = alertOf(null, true, en, () => undefined, reload(false))
+    typed?.actions?.[0]?.onClick()
+
+    expect([typed, clean, reloaded]).toEqual([
+      {
+        color: 'warning',
+        title: en.definition.stale,
+        description:
+          'What you typed is not in this ChangeSet: loading it again drops it and shows what the ChangeSet holds.',
+        actions: [{ label: 'Load it again', onClick: expect.any(Function) }],
+      },
+      {
+        color: 'warning',
+        title: en.definition.stale,
+        actions: [{ label: 'Load it again', onClick: expect.any(Function) }],
+      },
+      ['reload'],
+    ])
+  })
+
+  it('need the scopes of what they write, those a broad scope implies included, and to open a ChangeSet', () => {
+    const reviewer = ['content:read', 'review:read', 'review:comment']
+
+    expect([
+      permitted(reviewer, ['menus:manage'], CHANGESET),
+      permitted(['content:write'], ['menus:manage'], NEW_CHANGESET),
+      permitted(['content:write'], ['layouts:manage', 'entries:write'], CHANGESET),
+      permitted(['menus:manage'], ['menus:manage'], CHANGESET),
+      permitted(['menus:manage'], ['menus:manage'], NEW_CHANGESET),
+      permitted(['menus:manage', 'changesets:write'], ['menus:manage'], NEW_CHANGESET),
+      permitted(['layouts:manage'], ['layouts:manage', 'entries:write'], CHANGESET),
+      permitted(['schema:admin'], ['layouts:manage'], CHANGESET),
+    ]).toEqual([false, true, true, true, false, true, false, false])
   })
 })

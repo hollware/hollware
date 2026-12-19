@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { expect, test, type Page, type Request } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 import manifest from '../../packages/server/package.json' with { type: 'json' }
 import { connectAgent } from '../acceptance/v0.1/support/agent.ts'
 import {
@@ -1649,10 +1649,56 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       }
       return route.fulfill({ response, json: body })
     })
-    for (const [path, param, name, region] of [
-      ['menus', 'menu', 'aside', 'The menu aside'],
-      ['recipes', 'recipe', 'panel', 'The recipe panel'],
-      ['blocks', 'block', 'notice', 'The block type notice'],
+    await owner.route('**/v1/ops/list_changesets', (route) =>
+      route.fulfill({
+        status: 409,
+        json: { code: 'conflict', message: 'The list is busy.', fix: 'Read it again.' },
+      }),
+    )
+    await owner.goto('/admin/settings/site/menus?menu=aside')
+    const unlisted = owner.getByText('The open ChangeSets were not read')
+    await expect(unlisted).toBeVisible()
+    await expect(owner.getByText('The list is busy.', { exact: false })).toBeVisible()
+    await owner.unroute('**/v1/ops/list_changesets')
+    await owner.getByRole('main').getByRole('button', { name: 'Try again' }).click()
+    await expect(unlisted).toHaveCount(0)
+    const picker = owner.getByRole('combobox', { name: 'ChangeSet' })
+    await picker.click()
+    await expect(owner.getByRole('option', { name: 'Three definitions' })).toBeVisible()
+    await owner.keyboard.press('Escape')
+
+    for (const { path, param, name, region, field, type, held } of [
+      {
+        path: 'menus',
+        param: 'menu',
+        name: 'aside',
+        region: 'The menu aside',
+        field: (editor: Locator) => editor.getByRole('button', { name: 'Add an item' }),
+        type: (editor: Locator) => editor.getByRole('button', { name: 'Add an item' }).click(),
+        held: (editor: Locator) =>
+          expect(editor.getByRole('listitem', { name: 'Item 1: Ayuda' })).toBeVisible(),
+      },
+      {
+        path: 'recipes',
+        param: 'recipe',
+        name: 'panel',
+        region: 'The recipe panel',
+        field: (editor: Locator) => editor.getByRole('textbox', { name: 'Nodes' }),
+        type: (editor: Locator) =>
+          editor.getByRole('textbox', { name: 'Nodes' }).fill('[{ "depth": 0, "kind": "slot" }]'),
+        held: (editor: Locator) =>
+          expect(editor.getByRole('textbox', { name: 'Nodes' })).toHaveValue(/"spacer"/),
+      },
+      {
+        path: 'blocks',
+        param: 'block',
+        name: 'notice',
+        region: 'The block type notice',
+        field: (editor: Locator) => editor.getByRole('textbox', { name: 'Definition' }),
+        type: (editor: Locator) => editor.getByRole('textbox', { name: 'Definition' }).fill('{}'),
+        held: (editor: Locator) =>
+          expect(editor.getByRole('textbox', { name: 'Definition' })).toHaveValue(/"markdown"/),
+      },
     ]) {
       mode = 'failed'
       await owner.route('**/v1/ops/describe_site', (route) =>
@@ -1675,6 +1721,14 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       await expect(busy).toBeVisible()
       await expect(editor.getByText('Loading…')).toBeHidden()
       await expect(save).toHaveCount(0)
+      await expect(picker).toBeEnabled()
+      await picker.click()
+      await owner.getByRole('option', { name: 'A new ChangeSet' }).click()
+      await expect(busy).toHaveCount(0)
+      await type(editor)
+      await picker.click()
+      await owner.getByRole('option', { name: 'Three definitions' }).click()
+      await expect(busy).toBeVisible()
 
       mode = 'stale'
       await editor.getByRole('button', { name: 'Try again' }).click()
@@ -1682,6 +1736,17 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       await expect(busy).toHaveCount(0)
       await expect(save).toBeDisabled()
       await expect(remove).toBeDisabled()
+      if (path === 'recipes') {
+        await expect(owner.getByText('The layouts of the ChangeSet were not read')).toHaveCount(0)
+      }
+      const typed = editor.getByText('What you typed is not in this ChangeSet', { exact: false })
+      await expect(typed).toBeVisible()
+      await expect(field(editor)).toBeDisabled()
+      await editor.getByRole('button', { name: 'Load it again' }).click()
+      await held(editor)
+      await expect(typed).toHaveCount(0)
+      await expect(stale).toBeVisible()
+      await expect(field(editor)).toBeDisabled()
       await expectAccessible(owner)
 
       mode = 'fresh'
@@ -1707,6 +1772,27 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       await expect(stale).toHaveCount(0)
       await expect(save).toBeEnabled()
       await expect(remove).toBeEnabled()
+      await expect(field(editor)).toBeEnabled()
+
+      await owner.route('**/v1/admin/me', async (route) => {
+        const response = await route.fetch()
+        const scopes = ['content:read', 'review:read', 'review:comment']
+        return route.fulfill({ response, json: { ...Object(await response.json()), scopes } })
+      })
+      const signed = owner.waitForResponse('**/v1/admin/me')
+      await owner.reload()
+      await signed
+      await expect(remove).toBeVisible()
+      await expect(busy).toHaveCount(0)
+      await expect(stale).toHaveCount(0)
+      await expect(save).toBeDisabled()
+      await expect(remove).toBeDisabled()
+      if (path === 'recipes') {
+        const layout = owner.getByRole('group', { name: 'The layout of blog' })
+        await expect(layout.getByRole('textbox', { name: 'Field' })).toBeEnabled()
+        await expect(layout.getByRole('button', { name: 'Save the layout' })).toBeDisabled()
+      }
+      await owner.unroute('**/v1/admin/me')
     }
   } finally {
     await owner.unroute('**/v1/ops/get_changeset')
@@ -1820,6 +1906,39 @@ test('a form the owner types in keeps their words when an agent changes the same
     await expect(nodes).toHaveValue(/"slot"/)
     await expect(layout.getByRole('combobox')).toBeEnabled()
     await expect(layout.getByRole('combobox')).toHaveText('None')
+    const field = layout.getByRole('textbox', { name: 'Field' })
+    const saveLayout = layout.getByRole('button', { name: 'Save the layout' })
+    const inflight = new Set<Request>()
+    const sent = (request: Request) => void inflight.add(request)
+    const ended = (request: Request) => void inflight.delete(request)
+    owner.on('request', sent)
+    owner.on('requestfinished', ended)
+    owner.on('requestfailed', ended)
+    await field.fill('kind')
+    await owner.route('**/v1/ops/describe_site', (route) =>
+      route.fulfill({
+        status: 409,
+        json: { code: 'conflict', message: 'The site is busy.', fix: 'Read it again.' },
+      }),
+    )
+    const unread = owner.getByText('The site is busy.', { exact: false })
+    await expect(async () => {
+      await owner.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+      await expect(unread).toBeVisible({ timeout: 1_000 })
+    }).toPass({ timeout: 30_000 })
+    await expect.poll(() => inflight.size).toBe(0)
+    await expect(field).toHaveValue('kind')
+    await expect(saveLayout).toBeDisabled()
+    await expect(owner.getByRole('button', { name: 'Save to ChangeSet' })).toBeDisabled()
+    owner.off('request', sent)
+    owner.off('requestfinished', ended)
+    owner.off('requestfailed', ended)
+    await owner.unroute('**/v1/ops/describe_site')
+    await owner.getByRole('main').getByRole('button', { name: 'Try again' }).click()
+    await expect(unread).toHaveCount(0)
+    await expect(field).toHaveValue('kind')
+    await expect(saveLayout).toBeEnabled()
+    await expect(owner.getByRole('button', { name: 'Save to ChangeSet' })).toBeEnabled()
 
     const layouts = async (title: string, field: string) => {
       const made = await agent.call('create_changeset', { title })
@@ -1847,9 +1966,17 @@ test('a form the owner types in keeps their words when an agent changes the same
     await expect(ours.getByRole('textbox')).toHaveValue('description')
     const held = await agent.call('get_changeset', { id: behind })
     expect(held.output['layouts']).toMatchObject([{ name: 'reports', stale: false }])
-    await owner.route('**/v1/ops/get_changeset', (route) => route.abort())
+    let saved = false
+    const saving = (request: Request) => {
+      if (request.url().endsWith('/v1/ops/set_layout')) saved = true
+    }
+    owner.on('request', saving)
+    await owner.route('**/v1/ops/get_changeset', (route) =>
+      saved ? route.abort() : route.fallback(),
+    )
     await ours.getByRole('button', { name: 'Save the layout' }).click()
     await expect(owner.getByText('The layouts of the ChangeSet were not read')).toBeVisible()
+    owner.off('request', saving)
     await expect(ours.getByRole('button', { name: 'Save the layout' })).toBeDisabled()
     await expect(ours.getByRole('textbox')).toBeDisabled()
     await owner.unroute('**/v1/ops/get_changeset')
@@ -1998,9 +2125,40 @@ test('the owner defines a block type in a ChangeSet, then proposes the migration
       ids: Array.isArray(blocks) ? blocks.map((block) => Reflect.get(Object(block), 'id')) : [],
     }
   }
+  const revise = async (changeset: string, props: Record<string, unknown>) => {
+    const read = await agent.call('get_block_type', { name: 'offer', changeset })
+    const revision = Number(Reflect.get(Object(read.output['blockType']), 'revision'))
+    const set = await agent.call('set_block_type', {
+      ...JSON.parse(definition(props)),
+      changeset,
+      name: 'offer',
+      revision,
+    })
+    expect(set.output['outcome']).toBe('recorded')
+  }
+  const refreshed = (done: () => Promise<void>) =>
+    expect(async () => {
+      await owner.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+      await done()
+    }).toPass({ timeout: 30_000 })
   try {
     const before = await published()
     expect(before.ids).toEqual([expect.stringMatching(/^blk_/)])
+
+    await owner.goto('/admin/settings/site/blocks?block=offer')
+    const source = editor.getByRole('textbox', { name: 'Definition' })
+    await expect(source).toHaveValue(/"plan"/)
+    await editor.getByRole('button', { name: 'Delete in the ChangeSet' }).click()
+    await expect(owner).toHaveURL(/changeset=chs_/)
+    const refused = editor.getByText(
+      'Entries hold its blocks: migrate them first, or change it less.',
+    )
+    await expect(editor.getByRole('button', { name: 'Save to ChangeSet' })).toBeEnabled()
+    await expect(refused).toBeVisible()
+    await expect(editor.getByRole('listitem')).toHaveText([/^blog · ent_/])
+    await source.fill(definition({ plan: { type: 'string' }, note: { type: 'string' } }))
+    await expect(refused).toHaveCount(0)
+    await agent.call('abandon_changeset', { id: changesetOf() })
 
     await owner.goto('/admin/settings/site/blocks?block=offer')
     await expect(editor.getByRole('textbox', { name: 'Definition' })).toHaveValue(/"plan"/)
@@ -2014,17 +2172,31 @@ test('the owner defines a block type in a ChangeSet, then proposes the migration
     await expect(owner).toHaveURL(/changeset=chs_/)
     const breaks = owner.getByRole('region', { name: 'What the change breaks' })
     await expect(breaks.getByRole('listitem')).toHaveText([/^blog · ent_/])
+    const proposal = changesetOf()
+    const plan = breaks.getByRole('textbox', { name: 'Migration' })
+    await plan.fill('{ "rename": { "plan": "tier" } }')
+    await revise(proposal, { tier: { type: 'string' }, note: { type: 'string' } })
+    await refreshed(() =>
+      expect(plan).toHaveValue('{ "rename": {}, "defaults": {}, "drop": [] }', { timeout: 1_000 }),
+    )
+    await expect(breaks.getByRole('listitem')).toHaveText([/^blog · ent_/])
     const picker = owner.getByRole('combobox', { name: 'ChangeSet' })
     await picker.click()
     await owner.getByRole('option', { name: 'A new ChangeSet' }).click()
     await expect(editor.getByRole('textbox', { name: 'Definition' })).toHaveValue(/"plan"/)
-    await expect(owner.getByRole('region', { name: 'What the change breaks' })).toHaveCount(0)
+    await expect(breaks).toHaveCount(0)
+    await revise(proposal, { plan: { type: 'string' }, tier: { type: 'string' } })
     await picker.click()
     await owner.getByRole('option', { name: 'The block type offer' }).click()
-    await expect(breaks.getByRole('listitem')).toHaveText([/^blog · ent_/])
-    await breaks
-      .getByRole('textbox', { name: 'Migration' })
-      .fill('{ "rename": { "plan": "tier" } }')
+    await expect(editor.getByRole('textbox', { name: 'Definition' })).toHaveValue(/"tier"/)
+    await expect(editor.getByRole('button', { name: 'Save to ChangeSet' })).toBeEnabled()
+    await expect(breaks.getByRole('listitem')).toHaveCount(0)
+    await expect(breaks.getByRole('button', { name: 'Propose the migration' })).toBeDisabled()
+    await revise(proposal, { tier: { type: 'string' } })
+    await refreshed(() =>
+      expect(breaks.getByRole('listitem')).toHaveText([/^blog · ent_/], { timeout: 1_000 }),
+    )
+    await plan.fill('{ "rename": { "plan": "tier" } }')
     await expectAccessible(owner)
     await shot(owner, 'block-types-migration')
     const propose = breaks.getByRole('button', { name: 'Propose the migration' })
@@ -2051,6 +2223,58 @@ test('the owner defines a block type in a ChangeSet, then proposes the migration
     await owner.unroute('**/v1/ops/get_changeset')
     await editor.getByRole('button', { name: 'Try again' }).click()
     await expect(propose).toBeEnabled()
+
+    let release = () => {}
+    const late = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await owner.route('**/v1/ops/get_block_type', async (route) => {
+      await late
+      await route.continue()
+    })
+    const pending = owner.waitForRequest('**/v1/ops/get_block_type')
+    await owner.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    await pending
+    await expect(propose).toBeDisabled()
+    await propose.dispatchEvent('click')
+    release()
+    await owner.unrouteAll({ behavior: 'wait' })
+    await expect(propose).toBeEnabled()
+
+    await owner.route('**/v1/ops/get_changeset', async (route) => {
+      const response = await route.fetch()
+      const body: unknown = await response.json()
+      const blocks: unknown = Reflect.get(Object(body), 'blocks')
+      for (const change of Array.isArray(blocks) ? blocks : []) {
+        Reflect.set(Object(change), 'stale', true)
+      }
+      return route.fulfill({ response, json: body })
+    })
+    const moved = editor.getByText(/^The site changed it since this ChangeSet did/)
+    await refreshed(() => expect(moved).toBeVisible({ timeout: 1_000 }))
+    await expect(breaks.getByRole('listitem')).toHaveText([/^blog · ent_/])
+    await expect(propose).toBeDisabled()
+    await propose.dispatchEvent('click')
+    await owner.unroute('**/v1/ops/get_changeset')
+    await refreshed(() => expect(moved).toHaveCount(0, { timeout: 1_000 }))
+    await expect(propose).toBeEnabled()
+
+    await owner.route('**/v1/admin/me', async (route) => {
+      const response = await route.fetch()
+      const scopes = ['content:read', 'layouts:manage']
+      return route.fulfill({ response, json: { ...Object(await response.json()), scopes } })
+    })
+    const signed = owner.waitForResponse('**/v1/admin/me')
+    await owner.reload()
+    await signed
+    await expect(editor.getByRole('button', { name: 'Save to ChangeSet' })).toBeEnabled()
+    await expect(breaks.getByRole('listitem')).toHaveText([/^blog · ent_/])
+    await expect(propose).toBeDisabled()
+    await propose.dispatchEvent('click')
+    await owner.unroute('**/v1/admin/me')
+    await owner.reload()
+    await plan.fill('{ "rename": { "plan": "tier" } }')
+    await expect(propose).toBeEnabled()
     expect(migrations).toEqual([])
     owner.off('request', sent)
     await propose.click()
@@ -2061,7 +2285,7 @@ test('the owner defines a block type in a ChangeSet, then proposes the migration
     ).toBeVisible()
     expect((await published()).markdown).toContain('::offer{plan="pro"}')
 
-    await putLive(changesetOf(), 'The block type offer: changed, at revision 2', /"tier"/, /"plan"/)
+    await putLive(changesetOf(), 'The block type offer: changed, at revision 5', /"tier"/, /"plan"/)
     const after = await published()
     expect(after.markdown).toContain('::offer{tier="pro"}')
     expect(after.ids).toEqual(before.ids)

@@ -18,7 +18,7 @@ export interface DefinitionWrite<Read, Answer extends Answered> {
   readonly send: (changeset: string, held: Held<Read>) => Promise<Answer>
   readonly refusal: (answer: Answer) => string | null
   readonly start: () => void
-  readonly seen?: (answer: Answer) => void
+  readonly seen?: (answer: Answer, changeset: string) => void
 }
 
 export interface Notice {
@@ -85,7 +85,7 @@ export function definitionWriter({ api, text, chosen, pick, notify, busy }: Writ
         input.send(one, held),
       )
       if (asked !== changeset) await pick(changeset)
-      input.seen?.(answer)
+      input.seen?.(answer, changeset)
       if (answer.outcome === 'recorded' || answer.outcome === 'unchanged') {
         await form.reload(reads)
         notify({

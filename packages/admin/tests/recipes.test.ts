@@ -157,7 +157,7 @@ const HASH = 'a'.repeat(64)
 const HELD = {
   outcome: 'ok',
   hash: HASH,
-  changeset: { generation: 3 },
+  changeset: { status: 'open', generation: 3 },
   layouts: [
     { name: 'pages', stale: false },
     { name: 'blog', stale: false },
@@ -266,6 +266,18 @@ it('reads no layout of a ChangeSet that was not found', async () => {
 
   await expect(readLayouts(api, CHANGESET)).rejects.toThrow('was not read: not_found')
 })
+
+it.each(['abandoned', 'activated'])(
+  'reads no layout of a ChangeSet that is %s, so none is saved to it',
+  async (status) => {
+    const { api, sent } = world({ ...HELD, changeset: { status, generation: 3 } })
+
+    await expect(readLayouts(api, CHANGESET)).rejects.toThrow(
+      `The ChangeSet ${CHANGESET} is no longer open: it is ${status}.`,
+    )
+    expect(sent.map((one) => one.body)).toEqual([{ id: CHANGESET }])
+  },
+)
 
 it('reads no layout of a ChangeSet that changed between the two reads', async () => {
   const { api } = world((body: unknown) => (isLayout(body) ? { outcome: 'conflict' } : HELD))

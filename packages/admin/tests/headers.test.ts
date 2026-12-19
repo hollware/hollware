@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { resolveConfig } from 'vite-plus'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { assetHeaders } from '../headers.ts'
@@ -22,9 +23,26 @@ describe('the headers of the admin assets', () => {
     )
   })
 
-  it('are written by the build of the app', () => {
-    const config = readFileSync(join(import.meta.dirname, '..', 'vite.app.config.ts'), 'utf8')
-    expect(config).toContain('    assetHeaders(),\n')
-    expect(config).toContain("outDir: '../dist/client/admin'")
+  it('are written by the build of the app, beside the folder it builds', async () => {
+    const admin = join(import.meta.dirname, '..')
+    const resolved = await resolveConfig(
+      { configFile: join(admin, 'vite.app.config.ts'), logLevel: 'silent' },
+      'build',
+    )
+    const plugin = resolved.plugins.find(({ name }) => name === 'hollware-asset-headers')
+    const root = mkdtempSync(join(tmpdir(), 'admin-build-'))
+    mkdirSync(join(root, 'client'), { recursive: true })
+
+    Reflect.apply(Object(plugin).configResolved, plugin, [
+      { root: join(admin, 'app'), build: { outDir: join(root, 'client', 'admin') } },
+    ])
+    Reflect.apply(Object(plugin).closeBundle, plugin, [])
+
+    expect([resolved.build.outDir, readFileSync(join(root, 'client', '_headers'), 'utf8')]).toEqual(
+      [
+        '../dist/client/admin',
+        '/admin/assets/*\n  X-Content-Type-Options: nosniff\n  Cross-Origin-Resource-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n',
+      ],
+    )
   })
 })

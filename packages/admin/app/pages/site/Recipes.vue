@@ -40,13 +40,17 @@ const {
   changesets,
   query: recipeQuery,
   read,
+  stale,
+  may,
   locked,
-  alert,
+  alertFor,
   siteAlert,
+  changesetsAlert,
   open: openRecipe,
 } = useDefinitionPage({
   param: 'recipe',
   kind: 'recipes',
+  scope: 'layouts:manage',
   read: (shown, changeset) => readRecipe(api, shown, changeset),
 })
 const recipe = computed(() => read.value?.recipe ?? null)
@@ -85,6 +89,10 @@ const layoutsQuery = useQuery(() => ({
   query: () => readLayouts(api, chosen.value),
   enabled: chosen.value !== NEW_CHANGESET,
 }))
+const alert = alertFor(draft, () => {
+  void recipeQuery.refetch()
+  if (layoutsQuery.error.value !== null) void layoutsQuery.refetch()
+})
 function layoutOf(collection: string): CollectionLayout | null | undefined {
   if (site.value === null) return undefined
   const live =
@@ -177,7 +185,7 @@ function writeLayout(
   <Page :title="m.settings.sections.recipes" :description="m.recipes.help" :frozen="busy">
     <UAlert v-if="siteAlert" v-bind="siteAlert" variant="subtle" />
     <p v-else-if="site === null" class="text-muted">{{ m.common.loading }}</p>
-    <div v-else class="max-w-3xl space-y-6">
+    <div v-if="site !== null" class="max-w-3xl space-y-6">
       <div class="flex flex-wrap items-end gap-3">
         <UFormField v-if="names.length > 0" :label="m.recipes.recipe">
           <USelect
@@ -212,13 +220,14 @@ function writeLayout(
           />
         </UFormField>
       </div>
+      <UAlert v-if="changesetsAlert" v-bind="changesetsAlert" variant="subtle" />
 
       <p v-if="name === null" class="text-sm text-muted">{{ m.recipes.noRecipes }}</p>
       <section v-else class="space-y-4" :aria-label="m.recipes.editing(name)">
         <h2 class="font-mono text-lg font-semibold">{{ m.recipes.editing(name) }}</h2>
         <UAlert v-if="alert" v-bind="alert" variant="subtle" />
         <p v-if="read === null" v-show="!alert" class="text-muted">{{ m.common.loading }}</p>
-        <template v-else>
+        <fieldset v-else :disabled="stale" class="min-w-0 space-y-4">
           <UFormField
             :label="m.recipes.nodes"
             :help="m.recipes.nodesHelp"
@@ -268,7 +277,7 @@ function writeLayout(
               @click="remove"
             />
           </div>
-        </template>
+        </fieldset>
       </section>
 
       <section class="space-y-3 border-t border-default pt-4" :aria-label="m.recipes.layouts">
@@ -280,6 +289,7 @@ function writeLayout(
           variant="subtle"
           :title="m.recipes.layoutsNotRead"
           :description="describe(layoutsQuery.error.value)"
+          :actions="[{ label: m.pane.tryAgain, onClick: () => void layoutsQuery.refetch() }]"
         />
         <LayoutPick
           v-for="collection in kept.shown.value"
@@ -289,6 +299,7 @@ function writeLayout(
           :at="chosen"
           :recipes="names"
           :busy="busy || layoutsQuery.asyncStatus.value === 'loading'"
+          :locked="siteQuery.error.value !== null || !may()"
           @save="(layout, choice) => writeLayout(collection, layout, choice)"
           @typing="(on) => kept.typing(collection, on)"
         />

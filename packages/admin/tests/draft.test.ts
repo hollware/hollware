@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 
 import { arrived, useDraft } from '../app/lib/draft.ts'
 
@@ -169,6 +169,25 @@ describe('a form over something others change too', () => {
     expect(await arrived(one, one)).toBe(true)
     expect(await arrived(one, Promise.resolve({ status: 'error' }))).toBe(false)
     expect(await arrived(Promise.resolve({ status: 'error' }), one)).toBe(false)
+  })
+
+  it('tells, as it changes, whether it holds what was typed over what it shows', async () => {
+    const { draft, title, arrives } = form({ revision: 1, title: 'One' })
+    const typed = computed(() => draft.typed())
+    const seen = [typed.value]
+    title.value = 'Mine'
+    seen.push(typed.value)
+    title.value = 'One'
+    seen.push(typed.value)
+    title.value = 'Mine'
+    await arrives({ revision: 1, title: 'Theirs' }, 'chs_1')
+    seen.push(typed.value)
+    draft.drop()
+    seen.push(typed.value)
+    await draft.reload(async () => false)
+    seen.push(typed.value)
+
+    expect([seen, title.value]).toEqual([[false, true, false, true, false, true], 'Theirs'])
   })
 
   it('drops what was typed for what is stored now', async () => {

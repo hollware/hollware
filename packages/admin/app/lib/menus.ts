@@ -1,4 +1,4 @@
-import { menuName } from '@hollware/core'
+import { isScope, menuName, withImplied, type Scope } from '@hollware/core'
 import { ApiError, describe, type Api, type Input, type Output } from './api.ts'
 import type { Ref } from 'vue'
 import type { Messages } from '../i18n/en.ts'
@@ -217,11 +217,19 @@ export function writable(chosen: string, query: Loaded): boolean {
   )
 }
 
+export function permitted(scopes: readonly string[], needed: readonly Scope[], chosen: string) {
+  const held = withImplied(scopes.filter(isScope))
+  return [...needed, ...(chosen === NEW_CHANGESET ? (['changesets:write'] as const) : [])].every(
+    (scope) => held.includes(scope),
+  )
+}
+
 export function alertOf(
   error: unknown,
   stale: boolean | undefined,
   text: Messages,
   retry: () => void,
+  reload?: { readonly typed: boolean; readonly onClick: () => void },
 ) {
   if (error !== null) {
     return {
@@ -230,7 +238,17 @@ export function alertOf(
       actions: [{ label: text.pane.tryAgain, onClick: retry }],
     }
   }
-  return stale ? { color: 'warning' as const, title: text.definition.stale } : null
+  if (!stale) return null
+  return {
+    color: 'warning' as const,
+    title: text.definition.stale,
+    ...(reload === undefined
+      ? {}
+      : {
+          ...(reload.typed ? { description: text.definition.dropsTyped } : {}),
+          actions: [{ label: text.definition.reload, onClick: reload.onClick }],
+        }),
+  }
 }
 
 export async function saveToChangeset<Answer>(
