@@ -17,7 +17,7 @@ import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
 import { useClipboard } from '@vueuse/core'
 import { computed, ref } from 'vue'
-import { ApiError } from '../lib/api.ts'
+import { describe } from '../lib/api.ts'
 import { countOutcomes, runAll } from '../lib/bulk.ts'
 import { useBulkReport } from '../lib/bulk-report.ts'
 import { me } from '../lib/me.ts'
@@ -91,10 +91,6 @@ const emailHelp = computed(() =>
   data.value?.invite.mail === true ? m.value.people.emailMailed : m.value.people.emailHelp,
 )
 const link = computed(() => (notice.value?.kind === 'link' ? notice.value.link : null))
-
-function describe(error: unknown): string {
-  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-}
 
 function announce(answer: InvitationAnswer) {
   const told = invitationNotice(answer, data.value?.invite.mail === true)

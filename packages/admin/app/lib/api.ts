@@ -18,6 +18,10 @@ export class ApiError extends Error {
   }
 }
 
+export function describe(error: unknown): string {
+  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
+}
+
 export interface ApiDeps {
   readonly fetch: typeof fetch
   readonly auth: Auth

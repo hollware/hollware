@@ -1,6 +1,6 @@
 import type { Ref } from 'vue'
 import type { Messages } from '../i18n/en.ts'
-import { ApiError, type Api } from './api.ts'
+import { describe, type Api } from './api.ts'
 import type { Draft, Held } from './draft.ts'
 import { saveToChangeset } from './menus.ts'
 
@@ -42,10 +42,6 @@ export interface WriterDeps {
 }
 
 export function definitionWriter({ api, text, chosen, pick, notify, busy }: WriterDeps) {
-  function describe(error: unknown) {
-    return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
-  }
-
   function failed(error: unknown) {
     notify({ title: text().notSaved, description: describe(error), color: 'error' })
   }

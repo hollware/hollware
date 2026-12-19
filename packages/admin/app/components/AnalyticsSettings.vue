@@ -3,7 +3,7 @@ import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
 import { computed, ref } from 'vue'
 import type { AnalyticsProvider, AnalyticsSettings } from '@hollware/core'
-import { ApiError } from '../lib/api.ts'
+import { describe } from '../lib/api.ts'
 import { formatDateTime, formatNumber, useMessages } from '../i18n/index.ts'
 import { operation } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
@@ -62,10 +62,6 @@ function settings(): AnalyticsSettings {
       : {}),
     ...(provider.value === 'ga4' ? { propertyId: propertyId.value.trim() } : {}),
   }
-}
-
-function describe(error: unknown): string {
-  return error instanceof ApiError ? `${error.message} ${error.fix}` : String(error)
 }
 
 async function connect() {
