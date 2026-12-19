@@ -1,5 +1,11 @@
 # @hollware/core
 
+## 2.3.1
+
+### Patch Changes
+
+- [#285](https://github.com/hollware/hollware/pull/285) [`35d74fc`](https://github.com/hollware/hollware/commit/35d74fccdb5ee1d522c388b686f267742b55f469) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `hollware import` no longer refuses a batch over a translation group that another entry holds only where it is published: validate tells that conflict by the code `unique-translation.publication`, which blocks publishing but not storing.
+
 ## 2.3.0
 
 ### Minor Changes

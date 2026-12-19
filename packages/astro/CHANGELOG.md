@@ -1,5 +1,13 @@
 # @hollware/astro
 
+## 2.3.1
+
+### Patch Changes
+
+- Updated dependencies [[`35d74fc`](https://github.com/hollware/hollware/commit/35d74fccdb5ee1d522c388b686f267742b55f469)]:
+  - @hollware/core@2.3.1
+  - @hollware/client@2.3.1
+
 ## 2.3.0
 
 ### Patch Changes
