@@ -260,6 +260,17 @@ describe('compare_translation', () => {
       changeset,
     })
     const first = await naming({ changeset })
+    const replacement = await sql
+      .prepare('SELECT head_rev FROM entries WHERE id = ?1')
+      .bind(draft.id)
+      .first<string>('head_rev')
+    const renamed = await world.agent.updateDraft({
+      id: translation.id,
+      version: translation.version + 1,
+      markdown: blogPost({ title: 'Source', translationGroup: 'pair' }, body('One', 'Two')),
+      translatedFrom: { locale: 'es', ...(replacement === null ? {} : { revision: replacement }) },
+      changeset,
+    })
     await edit(world, translation.id, 'Source', body('One', 'Two', 'Three'), { changeset })
 
     const outside = await world.agent.compareTranslation({ id: translation.id })
@@ -276,11 +287,54 @@ describe('compare_translation', () => {
       draft.id,
       null,
     ])
-    expect(original.outcome).toBe('unchanged')
+    expect([original.outcome, renamed.outcome]).toEqual(['unchanged', 'saved'])
     expect([first, await naming({ changeset }), await naming({})]).toEqual([
       'invalid_input',
       'invalid_input',
       'saved',
+    ])
+  })
+
+  it('keeps unchanged a translation whose source is the one its write would record, while a source scheduled with it would come first', async () => {
+    const { world, source, translation } = await pair('compare-kept-source')
+    const sql = routed(env.DB, world.tenant.key)
+    const off = await world.agent.unpublish({ id: source.id })
+    await sql
+      .prepare('UPDATE entries SET translation_group = NULL WHERE id = ?1')
+      .bind(source.id)
+      .run()
+    const draft = await write(world, 'es', 'tercero', 'Tercero', body('Uno'))
+    const replacement = await sql
+      .prepare('SELECT head_rev FROM entries WHERE id = ?1')
+      .bind(draft.id)
+      .first<string>('head_rev')
+    const markdown = blogPost({ title: 'Source', translationGroup: 'pair' }, body('One', 'Two'))
+    const named = await world.agent.updateDraft({
+      id: translation.id,
+      version: translation.version,
+      markdown,
+      translatedFrom: { locale: 'es', ...(replacement === null ? {} : { revision: replacement }) },
+    })
+    const scheduled = await world.agent.publish({
+      id: source.id,
+      version: off.entry?.version ?? 0,
+      group: [{ id: translation.id, version: named.entry?.version ?? 0 }],
+      publishAt: '2099-01-01T00:00:00.000Z',
+    })
+    const changeset = (await world.agent.createChangeset({ title: 'Same' })).changeset.id
+
+    const again = await world.agent.updateDraft({
+      id: translation.id,
+      version: (named.entry?.version ?? 0) + 1,
+      markdown,
+      translatedFrom: { locale: 'es' },
+      changeset,
+    })
+
+    expect([named.outcome, scheduled.outcome, again.outcome]).toEqual([
+      'saved',
+      'scheduled',
+      'unchanged',
     ])
   })
 
