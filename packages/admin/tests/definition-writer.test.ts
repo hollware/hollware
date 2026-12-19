@@ -74,7 +74,11 @@ function world(answers: Readonly<Record<string, unknown>>, status = 200) {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       const operation = url.slice('/v1/ops/'.length)
       sent.push({ operation, body: JSON.parse(typeof init?.body === 'string' ? init.body : '{}') })
-      return Response.json(answers[operation] ?? { outcome: 'not_found' }, { status })
+      const answer = answers[operation]
+      return Response.json(
+        (Array.isArray(answer) ? answer.shift() : answer) ?? { outcome: 'not_found' },
+        { status },
+      )
     },
     auth,
     here: () => '/admin/settings/site/menus',
@@ -196,16 +200,17 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
   })
 
   it.each([
-    ['menus', 'blocks', 'menu'],
-    ['recipes', 'menus', 'recipe'],
-    ['blocks', 'recipes', 'blockType'],
+    ['menus', 'blocks'],
+    ['recipes', 'menus'],
+    ['blocks', 'recipes'],
   ] as const)(
-    'reads %s with its staleness, stale only when the ChangeSet lists it so under that kind and name',
-    async (kind, other, field) => {
+    'reads %s between two reads of its ChangeSet, stale only when it lists it so under that kind and name',
+    async (kind, other) => {
       const change = { change: 'changed', revision: 3, liveRevision: 5 }
       const { api, sent } = world({
         get_changeset: {
           outcome: 'ok',
+          changeset: { status: 'open', generation: 7 },
           [kind]: [
             { name: 'stale', ...change, stale: true },
             { name: 'fresh', ...change, stale: false },
@@ -213,89 +218,83 @@ describe('a menu, recipe or block type the site changed since the ChangeSet did'
           [other]: [{ name: 'elsewhere', ...change, stale: true }],
         },
       })
-      const read = async (name: string, changeset: string | null) => ({
-        at: `${name} in ${changeset}`,
-        [field]: { revision: 3 },
-      })
+      const read = async (name: string, changeset: string | null) => `${name} in ${changeset}`
 
       const loaded = [
-        await withStale(api, CHANGESET, kind, 'stale', read),
-        await withStale(api, CHANGESET, kind, 'fresh', read),
-        await withStale(api, CHANGESET, kind, 'elsewhere', read),
-        await withStale(api, NEW_CHANGESET, kind, 'stale', read),
+        await withStale(api, CHANGESET, kind, 'stale', read, en),
+        await withStale(api, CHANGESET, kind, 'fresh', read, en),
+        await withStale(api, CHANGESET, kind, 'elsewhere', read, en),
+        await withStale(api, NEW_CHANGESET, kind, 'stale', read, en),
       ]
 
-      expect([loaded, sent.map(({ body }) => body['id'])]).toEqual([
+      expect([
+        loaded,
+        sent.map(({ operation, body }) => `${operation} ${String(body['id'])}`),
+      ]).toEqual([
         [
-          { read: { at: `stale in ${CHANGESET}`, [field]: { revision: 3 } }, stale: true },
-          { read: { at: `fresh in ${CHANGESET}`, [field]: { revision: 3 } }, stale: false },
-          { read: { at: `elsewhere in ${CHANGESET}`, [field]: { revision: 3 } }, stale: false },
-          { read: { at: 'stale in null', [field]: { revision: 3 } }, stale: false },
+          { read: `stale in ${CHANGESET}`, stale: true },
+          { read: `fresh in ${CHANGESET}`, stale: false },
+          { read: `elsewhere in ${CHANGESET}`, stale: false },
+          { read: 'stale in null', stale: false },
         ],
-        [CHANGESET, CHANGESET, CHANGESET],
+        Array.from({ length: 6 }, () => `get_changeset ${CHANGESET}`),
       ])
     },
   )
 
-  it('fails to read when the staleness of the ChangeSet cannot be read, so nothing is shown to save', async () => {
-    const { api } = world(
+  it('fails to read when the ChangeSet cannot be read, or is no longer open', async () => {
+    const missing = world(
       { get_changeset: { code: 'not_found', message: 'No ChangeSet.', fix: 'Pick another.' } },
       404,
     )
+    const closed = world({
+      get_changeset: {
+        outcome: 'ok',
+        changeset: { status: 'abandoned', generation: 7 },
+        menus: [],
+      },
+    })
+    const read = async () => 'read'
 
-    await expect(withStale(api, CHANGESET, 'menus', 'main', async () => 'read')).rejects.toThrow(
+    await expect(withStale(missing.api, CHANGESET, 'menus', 'main', read, en)).rejects.toThrow(
       'No ChangeSet.',
+    )
+    await expect(withStale(closed.api, CHANGESET, 'menus', 'main', read, en)).rejects.toThrow(
+      'It was no longer open',
     )
   })
 
-  it.each([
-    ['menus', 'menu'],
-    ['recipes', 'recipe'],
-    ['blocks', 'blockType'],
-  ] as const)(
-    'reads %s again when it answers another revision than the ChangeSet lists, a deletion as none',
-    async (kind, field) => {
-      const changes = [
-        { name: 'main', change: 'changed', revision: 4, liveRevision: 1, stale: false },
-        { name: 'gone', change: 'deleted', revision: null, liveRevision: 1, stale: false },
-      ]
-      const { api, sent } = world({ get_changeset: { outcome: 'ok', [kind]: changes } })
-      const answers: Record<string, unknown[]> = {
-        main: [{ [field]: { revision: 2 } }, { [field]: { revision: 4 } }],
-        gone: [{ outcome: 'not_found' }],
-        moving: [{ [field]: { revision: 2 } }],
-      }
-      const reads: string[] = []
-      const read = async (name: string) => {
-        reads.push(name)
-        return answers[name]?.shift() ?? { [field]: { revision: 3 } }
-      }
-      const moving = world({
-        get_changeset: {
-          outcome: 'ok',
-          [kind]: [
-            { name: 'moving', change: 'changed', revision: 5, liveRevision: 1, stale: false },
-          ],
-        },
-      })
+  it('reads again while another write moves the ChangeSet, as when it deletes the proposal read, then fails', async () => {
+    const at = (generation: number, menus: readonly unknown[] = []) => ({
+      outcome: 'ok',
+      changeset: { status: 'open', generation },
+      menus,
+    })
+    const created = {
+      name: 'main',
+      change: 'created',
+      revision: 1,
+      liveRevision: null,
+      stale: false,
+    }
+    const deleted = world({ get_changeset: [at(1, [created]), at(2), at(2), at(2)] })
+    const moving = world({ get_changeset: [at(1), at(2), at(3), at(4), at(5), at(6)] })
+    const reads: string[] = []
+    const answers = [{ menu: { revision: 1 } }, { outcome: 'not_found' }]
+    const read = async (name: string) => {
+      reads.push(name)
+      return answers.shift() ?? { outcome: 'not_found' }
+    }
 
-      const loaded = [
-        await withStale(api, CHANGESET, kind, 'main', read),
-        await withStale(api, CHANGESET, kind, 'gone', read),
-        await withStale(moving.api, CHANGESET, kind, 'moving', read),
-      ]
+    const loaded = await withStale(deleted.api, CHANGESET, 'menus', 'main', read, en)
+    const failed = withStale(moving.api, CHANGESET, 'menus', 'moving', read, en)
 
-      expect([loaded, reads, sent.length + moving.sent.length]).toEqual([
-        [
-          { read: { [field]: { revision: 4 } }, stale: false },
-          { read: { outcome: 'not_found' }, stale: false },
-          { read: { [field]: { revision: 3 } }, stale: true },
-        ],
-        ['main', 'main', 'gone', 'moving', 'moving', 'moving'],
-        6,
-      ])
-    },
-  )
+    await expect(failed).rejects.toThrow('It changed meanwhile: read it again.')
+    expect([loaded, reads]).toEqual([
+      { read: { outcome: 'not_found' }, stale: false },
+      ['main', 'main', 'moving', 'moving', 'moving'],
+    ])
+  })
 })
 
 describe('the writes of a definition page', () => {

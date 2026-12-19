@@ -70,7 +70,8 @@ export function useDefinitionPage<Answer>(options: {
   const openQuery = useQuery(operation('list_changesets', { status: 'open', limit: 100 }))
   const query = useQuery(() => ({
     key: [options.param, name.value ?? '', chosen.value],
-    query: () => withStale(api, chosen.value, options.kind, name.value ?? '', options.read),
+    query: () =>
+      withStale(api, chosen.value, options.kind, name.value ?? '', options.read, m.value),
     enabled: name.value !== null,
   }))
   return {

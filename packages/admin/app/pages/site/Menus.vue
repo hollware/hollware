@@ -257,7 +257,7 @@ function remove() {
       <section v-else class="space-y-4" :aria-label="m.menus.editing(name)">
         <h2 class="font-mono text-lg font-semibold">{{ m.menus.editing(name) }}</h2>
         <UAlert v-if="alert" v-bind="alert" variant="subtle" />
-        <p v-else-if="read === null" class="text-muted">{{ m.common.loading }}</p>
+        <p v-if="read === null" class="text-muted">{{ m.common.loading }}</p>
         <template v-else>
           <p v-if="rows.length === 0" class="text-sm text-muted">{{ m.menus.noItems }}</p>
           <ol v-else class="space-y-2" :aria-label="m.menus.items">

@@ -1,5 +1,5 @@
 import { menuName } from '@hollware/core'
-import { describe, type Api, type Input, type Output } from './api.ts'
+import { ApiError, describe, type Api, type Input, type Output } from './api.ts'
 import type { Ref } from 'vue'
 import type { Messages } from '../i18n/en.ts'
 import type { Held } from './draft.ts'
@@ -173,27 +173,31 @@ export const NEW_CHANGESET = 'new'
 
 export type DefinitionKind = 'menus' | 'recipes' | 'blocks'
 
-const FIELD = { menus: 'menu', recipes: 'recipe', blocks: 'blockType' } as const
-
 export async function withStale<Read>(
   api: Api,
   chosen: string,
   kind: DefinitionKind,
   name: string,
   read: (name: string, changeset: string | null) => Promise<Read>,
+  text: Messages,
   tries = 3,
 ): Promise<{ read: Read; stale: boolean }> {
-  const changeset = chosen === NEW_CHANGESET ? null : chosen
-  const [answer, changes] = await Promise.all([
-    read(name, changeset),
-    changeset === null ? null : api.call('get_changeset', { id: changeset, limit: 1 }),
-  ])
-  const change = changes?.[kind]?.find((one) => one.name === name)
-  const held: unknown = Reflect.get(Object(Reflect.get(Object(answer), FIELD[kind])), 'revision')
-  const same = change === undefined || change.revision === (held ?? null)
-  if (same || tries <= 1)
-    return { read: answer, stale: change !== undefined && (change.stale || !same) }
-  return withStale(api, chosen, kind, name, read, tries - 1)
+  if (chosen === NEW_CHANGESET) return { read: await read(name, null), stale: false }
+  const ask = () => api.call('get_changeset', { id: chosen, limit: 1 })
+  const before = await ask()
+  const answer = await read(name, chosen)
+  const after = await ask()
+  if (after.changeset?.status !== 'open') {
+    throw new ApiError('not_open', text.changesets.notOpen, '')
+  }
+  if (before.changeset?.generation === after.changeset.generation) {
+    return {
+      read: answer,
+      stale: after[kind]?.some((one) => one.name === name && one.stale) === true,
+    }
+  }
+  if (tries <= 1) throw new ApiError('conflict', text.changesets.rebase.conflict, '')
+  return withStale(api, chosen, kind, name, read, text, tries - 1)
 }
 
 interface Loaded {
