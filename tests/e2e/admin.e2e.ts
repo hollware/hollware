@@ -1567,14 +1567,14 @@ test('the owner nests a menu in a new ChangeSet, and finds it in the ChangeSet',
   await expectAccessible(owner)
   await shot(owner, 'menus')
 
-  await expect(editor.getByRole('combobox', { name: 'ChangeSet' })).toHaveText('A new ChangeSet')
+  await expect(owner.getByRole('combobox', { name: 'ChangeSet' })).toHaveText('A new ChangeSet')
   await editor.getByRole('button', { name: 'Save to ChangeSet' }).click()
   await expect(
     owner.getByText('Saved to the ChangeSet. It goes live with it.').first(),
   ).toBeVisible()
   await expect(owner).toHaveURL(/changeset=chs_/)
   const id = new URL(owner.url()).searchParams.get('changeset') ?? ''
-  await expect(editor.getByRole('combobox', { name: 'ChangeSet' })).toHaveText('The menu footer')
+  await expect(owner.getByRole('combobox', { name: 'ChangeSet' })).toHaveText('The menu footer')
   await expect(editor.getByRole('listitem', { name: 'Item 2: Acerca' })).toHaveAttribute(
     'style',
     /margin-inline-start: 1\.5rem/,
@@ -1592,6 +1592,109 @@ test('the owner nests a menu in a new ChangeSet, and finds it in the ChangeSet',
   await owner.goto(`/admin/changesets?id=${id}`)
   await changeset.getByRole('button', { name: 'Abandon' }).click()
   await expect(owner.getByText('Abandoned: nothing of it reaches the site').first()).toBeVisible()
+})
+
+test('the owner reads a stale menu, recipe and block type of a ChangeSet but writes none, and none after a failed read until it reads again', async () => {
+  await owner.goto('/admin/settings/tokens')
+  await owner.getByRole('textbox', { name: 'Label', exact: true }).fill('stale agent')
+  await owner.getByRole('button', { name: 'Make a token' }).click()
+  const secret = ((await owner.getByText(/^hw_pat_/).textContent()) ?? '').trim()
+  const agent = await connectAgent(target().url, secret, { era: '2026' })
+  const opened = await agent.call('create_changeset', { title: 'Three definitions' })
+  const id = String(Reflect.get(Object(opened.output['changeset']), 'id'))
+  let mode: 'stale' | 'failed' | 'fresh' = 'stale'
+  try {
+    const written = [
+      await agent.call('set_menu', {
+        changeset: id,
+        name: 'aside',
+        revision: 0,
+        items: [{ depth: 0, label: { es: 'Ayuda' }, link: { path: '/ayuda/' } }],
+      }),
+      await agent.call('set_recipe', {
+        changeset: id,
+        name: 'panel',
+        revision: 0,
+        label: { en: 'Panel' },
+        nodes: [{ depth: 0, kind: 'spacer', props: { size: 'sm' } }],
+      }),
+      await agent.call('set_block_type', {
+        changeset: id,
+        name: 'notice',
+        revision: 0,
+        props: { type: 'object', properties: {}, additionalProperties: false },
+        slots: { default: { markdown: true } },
+        allowedIn: { collections: ['blog'], topLevel: true },
+      }),
+    ]
+    expect(written.map(({ output }) => output['outcome'])).toEqual([
+      'recorded',
+      'recorded',
+      'recorded',
+    ])
+    await owner.route('**/v1/ops/get_changeset', async (route) => {
+      if (mode === 'failed') {
+        return route.fulfill({
+          status: 409,
+          json: { code: 'conflict', message: 'The ChangeSet is busy.', fix: 'Read it again.' },
+        })
+      }
+      const response = await route.fetch()
+      const body: unknown = await response.json()
+      for (const kind of ['menus', 'recipes', 'blocks']) {
+        const changes: unknown = Reflect.get(Object(body), kind)
+        for (const change of Array.isArray(changes) ? changes : []) {
+          Reflect.set(Object(change), 'stale', mode === 'stale')
+        }
+      }
+      return route.fulfill({ response, json: body })
+    })
+    for (const [path, param, name, region] of [
+      ['menus', 'menu', 'aside', 'The menu aside'],
+      ['recipes', 'recipe', 'panel', 'The recipe panel'],
+      ['blocks', 'block', 'notice', 'The block type notice'],
+    ]) {
+      mode = 'stale'
+      await owner.goto(`/admin/settings/site/${path}?${param}=${name}&changeset=${id}`)
+      const editor = owner.getByRole('region', { name: region })
+      const save = editor.getByRole('button', { name: 'Save to ChangeSet' })
+      const remove = editor.getByRole('button', { name: 'Delete in the ChangeSet' })
+      const stale = editor.getByText(/^The site changed it since this ChangeSet did/)
+      const busy = editor.getByText('The ChangeSet is busy.', { exact: false })
+      await expect(stale).toBeVisible()
+      await expect(save).toBeDisabled()
+      await expect(remove).toBeDisabled()
+      await expectAccessible(owner)
+
+      mode = 'fresh'
+      await expect(async () => {
+        await owner.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        await expect(stale).toHaveCount(0, { timeout: 1_000 })
+      }).toPass({ timeout: 30_000 })
+      await expect(save).toBeEnabled()
+      await expect(remove).toBeEnabled()
+
+      mode = 'failed'
+      await expect(async () => {
+        await owner.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        await expect(busy).toBeVisible({ timeout: 1_000 })
+      }).toPass({ timeout: 30_000 })
+      await expect(stale).toHaveCount(0)
+      await expect(save).toBeDisabled()
+      await expect(remove).toBeDisabled()
+
+      mode = 'fresh'
+      await editor.getByRole('button', { name: 'Try again' }).click()
+      await expect(busy).toHaveCount(0)
+      await expect(stale).toHaveCount(0)
+      await expect(save).toBeEnabled()
+      await expect(remove).toBeEnabled()
+    }
+  } finally {
+    await owner.unroute('**/v1/ops/get_changeset')
+    await agent.call('abandon_changeset', { id })
+    await agent.close()
+  }
 })
 
 async function approvedAndLive() {
