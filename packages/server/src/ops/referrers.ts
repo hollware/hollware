@@ -10,6 +10,7 @@ import {
 import type { ChangesetEntryView, ContentStore } from '../ports.ts'
 import { entrySummary, publishedSummary, verdictView } from './answers.ts'
 import { readable } from './layout-breaks.ts'
+import { asReader } from './readers.ts'
 import { linkTarget, reached, routesOf } from './resolve.ts'
 import type { OperationContext } from './types.ts'
 
@@ -25,9 +26,9 @@ export interface Retiring {
 
 const PAGE = 20
 
-const OFF = ', which this change takes off the site.'
+const OFF = ', which this change takes away.'
 
-const FIX = 'Point it at a page that stays published first, or remove it.'
+const FIX = 'Change it first.'
 
 type Counts = (
   collection: ResolvedCollection,
@@ -58,21 +59,18 @@ async function paged<Row extends { readonly id: string }>(
   }
 }
 
-function routesKey(site: ResolvedSite): Promise<string> {
-  return sha256Hex(JSON.stringify(routesOf(site)))
-}
-
 async function heldLinks(context: OperationContext, collections: readonly string[]) {
-  const routes = await routesKey(context.site)
+  const routes = await sha256Hex(JSON.stringify(routesOf(context.site)))
   for (;;) {
     const read = await context.store.unlinked(context.site.key, collections, routes, PAGE)
     if (read.length === 0) return routes
     await context.store.recordLinks(
       context.site.key,
       routes,
-      read.map(({ id, revision, hrefs }) => ({
+      read.map(({ id, revision, pipeline, hrefs }) => ({
         id,
         revision,
+        pipeline,
         links: hrefs.flatMap((href) => {
           const to = linkTarget(context.site, href)
           return to === undefined
@@ -91,17 +89,17 @@ async function linkBreaks(
   skipped: ReadonlySet<string>,
   found: Found,
 ) {
-  const linking = [...context.site.collections.values()].filter(
-    (collection) =>
-      readable(collection) &&
-      collection.contracts.some(({ rule }) => rule?.name === 'internal-links-resolve'),
+  const linking = new Map(
+    [...context.site.collections.values()].filter(readable).flatMap((collection) => {
+      const contracts = collection.contracts.filter(
+        ({ rule }) => rule?.name === 'internal-links-resolve',
+      )
+      return contracts.length === 0 ? [] : [[collection.name, contracts] as const]
+    }),
   )
-  if (gone.length === 0 || linking.length === 0) return
-  const routes = await heldLinks(
-    context,
-    linking.map(({ name }) => name),
-  )
-  const published: OperationContext = { ...context, view: 'published' }
+  if (gone.length === 0 || linking.size === 0) return
+  const published = asReader({ ...context, view: 'published' })
+  const routes = await heldLinks(published, [...linking.keys()])
   const ids = new Set(gone.map(({ id }) => id))
   const keys = gone.flatMap(({ collection, locale, slug }) => {
     const key = `${collection}/${locale}/`
@@ -110,7 +108,6 @@ async function linkBreaks(
   await paged(
     (after) =>
       context.store.linksTo(context.site.key, {
-        collections: linking.map(({ name }) => name),
         routes,
         keys,
         to: [...ids],
@@ -118,19 +115,21 @@ async function linkBreaks(
         limit: PAGE,
       }),
     async ({ id, collection, locale, hrefs }) => {
-      if (skipped.has(id) || !context.site.locales.includes(locale)) return
-      const contracts =
-        context.site.collections
-          .get(collection)
-          ?.contracts.filter(({ rule }) => rule?.name === 'internal-links-resolve') ?? []
+      const contracts = linking.get(collection)
+      if (contracts === undefined || skipped.has(id) || !context.site.locales.includes(locale))
+        return
       for (const href of new Set(hrefs)) {
         const at = await reached(published, href)
         if (at === null || !ids.has(at.id)) continue
         const { collection: named, locale: where, slug } = at.matched
         const [facts = null] = await lookup.lookupMany([{ collection: named, locale: where, slug }])
-        if (!at.exact && facts?.status === 'published') continue
+        if (
+          facts?.status === 'published' &&
+          published.site.collections.get(named)?.edition?.state !== 'deleted' &&
+          (!at.exact || facts.slugPath === at.matched.slugPath)
+        )
+          continue
         const entry = `${named}/${where}/${slug}`
-        const status = facts?.status ?? ''
         add(
           found,
           id,
@@ -141,7 +140,7 @@ async function linkBreaks(
             message: `The link ${JSON.stringify(href)} reaches ${entry}${OFF}`,
             fix: FIX,
             code: `internal-links-resolve.${facts === null ? 'missing' : 'unpublished'}`,
-            params: { href, entry, status },
+            params: { href, entry, status: facts?.status ?? '' },
           })),
         )
       }
@@ -296,7 +295,7 @@ export function changesetReferrers(
   context: OperationContext,
   changeset: string,
   items: readonly ChangesetEntryView[],
-  linked: OperationContext = context,
+  linked: OperationContext,
 ) {
   const retiring = items.flatMap((item): Retiring[] => {
     const { id, collection, locale, slug } = item.entry

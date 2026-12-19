@@ -58,7 +58,6 @@ it('pages the published entries that name a page in a reference field in the ord
 it('reads the links that reach a page by the index of their targets, and each linking entry by its id', async () => {
   const plans = await plansOf((_, raw) =>
     linksTo(raw, 'plans', {
-      collections: ['notes'],
       routes: 'r',
       keys: ['docs/en/ana'],
       to: ['ent_a'],

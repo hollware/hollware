@@ -1493,27 +1493,32 @@ export interface ContentStore {
     routes: string,
     limit: number,
   ): Promise<
-    readonly { readonly id: string; readonly revision: string; readonly hrefs: readonly string[] }[]
+    readonly {
+      readonly id: string
+      readonly revision: string
+      readonly pipeline: string
+      readonly hrefs: readonly string[]
+    }[]
   >
-  /** Holds the links of these revisions, by the entry each names under the routes `routes`, in place of every link held for their entries. */
+  /** Holds the links of these revisions, by the entry each names under the routes `routes`, while each is its entry's published revision at the pipeline version read, in place of what those revisions held under those routes. */
   recordLinks(
     site: string,
     routes: string,
     read: readonly {
       readonly id: string
       readonly revision: string
+      readonly pipeline: string
       readonly links: readonly { readonly target: string; readonly href: string }[]
     }[],
   ): Promise<void>
   /**
-   * The published entries of these collections after the id `after`, by id, with their collection,
+   * The published entries after the id `after`, by id, with their collection,
    * locale and the href of each link held under `routes` that names one of the keys, `collection/locale/slug`, or a slug
    * a redirect to one of the entries `to` leaves.
    */
   linksTo(
     site: string,
     query: {
-      readonly collections: readonly string[]
       readonly routes: string
       readonly keys: readonly string[]
       readonly to: readonly string[]

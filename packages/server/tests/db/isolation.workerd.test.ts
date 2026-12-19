@@ -429,17 +429,17 @@ describe.each(['home', 'stranger'] as const)(
       ]
       const unread = (site: string) => store.unlinked(site, ['blog'], 'r1', 20)
       const before = await unread(caller.site)
+      const pipeline = before[0]?.pipeline ?? ''
 
       await store.recordLinks(caller.site, 'r1', [
-        { id: mine.english.id, revision: mine.english.revisionId, links },
-        { id: mine.spanish.id, revision: mine.spanish.revisionId, links: [] },
+        { id: mine.english.id, revision: mine.english.revisionId, pipeline, links },
+        { id: mine.spanish.id, revision: mine.spanish.revisionId, pipeline, links: [] },
       ])
       await store.recordLinks(other.site, 'r1', [
-        { id: theirs.english.id, revision: theirs.english.revisionId, links },
+        { id: theirs.english.id, revision: theirs.english.revisionId, pipeline, links },
       ])
       const linked = (query: { keys?: string[]; to?: string[]; after?: string; routes?: string }) =>
         store.linksTo(caller.site, {
-          collections: ['blog'],
           routes: query.routes ?? 'r1',
           keys: query.keys ?? [],
           to: query.to ?? [],

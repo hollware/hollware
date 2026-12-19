@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Principal } from '../../src/auth/types.ts'
+import { inCandidate } from '../../src/ops/candidate.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import { previewGrantsOf } from '../../src/preview/grants.ts'
@@ -1386,10 +1387,12 @@ describe('a ChangeSet that promotes a content version', () => {
     await linking(world, '/docs/only-old/')
     const { id } = await promotion(world)
     const retired = await world.writer().unpublish({ id: world.onlyOld, changeset: id })
-    const read = await world.writer().getChangeset({ id })
+    const read = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
     const generation = await approved(world, id)
 
-    const activated = await world.approver().activateChangeset({ id, generation })
+    const activated = await agent(
+      await inCandidate(world.context(world.person), id),
+    ).activateChangeset({ id, generation })
 
     expect([
       retired.outcome,

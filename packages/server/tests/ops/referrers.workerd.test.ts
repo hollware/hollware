@@ -814,7 +814,7 @@ describe('a published entry another published entry links to or names', () => {
     ])
   })
 
-  it('reads none of the pages of a locale the site no longer has', async () => {
+  it('is kept on the site by no page of a locale the site no longer has', async () => {
     const { world, ana } = await linked('referrers-gone-locale')
     const created = await world.writer.createDraft({
       collection: 'quotes',
@@ -883,6 +883,131 @@ describe('a published entry another published entry links to or names', () => {
       'needs_acknowledgement',
       [['libro', 0, ['reference /frontmatter/author']]],
       'moved',
+    ])
+  })
+
+  it('keeps the links of a published revision that a late fill of the revision before it reads', async () => {
+    const { world, indice } = await linked('referrers-late-fill')
+    const { store } = world.context()
+    const site = world.tenant.site.key
+    const unread = async () =>
+      (await store.unlinked(site, ['help'], 'r', 20)).filter(({ id }) => id === indice.id)
+    const fill = (rows: Awaited<ReturnType<typeof unread>>) =>
+      store.recordLinks(
+        site,
+        'r',
+        rows.map((row) => ({
+          ...row,
+          links: [{ target: 'help/es/pagos', href: '/ayuda/pagos/' }],
+        })),
+      )
+    const held = async () =>
+      (
+        await routed(env.DB, site)
+          .prepare(
+            'SELECT DISTINCT revision_id AS revision FROM published_links WHERE site_id = ?1 AND entry_id = ?2',
+          )
+          .bind(site, indice.id)
+          .all()
+      ).results
+    const early = await unread()
+    await fill(early)
+    const saved = await world.writer.updateDraft({
+      id: indice.id,
+      version: indice.version,
+      markdown: '---\ntitle: Índice\n---\n\n[Pagos](/ayuda/pagos/), otra vez.\n',
+    })
+    await world.writer.publish({ id: indice.id, version: saved.entry?.version ?? 0 })
+    const dropped = await held()
+    const late = await unread()
+
+    await fill(late)
+    await fill(early)
+
+    expect([
+      early.length,
+      dropped,
+      late.map(({ revision }) => revision === early[0]?.revision),
+      await unread(),
+      (
+        await store.linksTo(site, {
+          routes: 'r',
+          keys: ['help/es/pagos'],
+          to: [],
+          after: '',
+          limit: 20,
+        })
+      ).map(({ id }) => id),
+      (await held()).map(({ revision }) => revision === late[0]?.revision),
+    ]).toEqual([1, [], [false], [], [indice.id], [true]])
+  })
+
+  it('reads again the links of a revision the pipeline parses again, and holds none a fill read before', async () => {
+    const { world, indice } = await linked('referrers-reparsed')
+    const { store } = world.context()
+    const site = world.tenant.site.key
+    const unread = async () =>
+      (await store.unlinked(site, ['help'], 'r', 20)).filter(({ id }) => id === indice.id)
+    const read = await unread()
+    const fill = () =>
+      store.recordLinks(
+        site,
+        'r',
+        read.map((row) => ({
+          ...row,
+          links: [{ target: 'help/es/pagos', href: '/ayuda/pagos/' }],
+        })),
+      )
+    await fill()
+    const held = await unread()
+    await routed(env.DB, site)
+      .prepare(
+        "UPDATE revisions SET document = json_set(document, '$.v', 1), pipeline_version = 'next' WHERE site_id = ?1 AND id = ?2",
+      )
+      .bind(site, read[0]?.revision ?? '')
+      .run()
+    const reparsed = await unread()
+
+    await fill()
+
+    expect([
+      held,
+      reparsed.map(({ pipeline }) => pipeline),
+      (await unread()).length,
+      await store.linksTo(site, {
+        routes: 'r',
+        keys: ['help/es/pagos'],
+        to: [],
+        after: '',
+        limit: 20,
+      }),
+    ]).toEqual([[], ['next'], 1, []])
+  })
+
+  it('unpublishes a renamed page past a link to its old path, once a page of a ChangeSet takes that path', async () => {
+    const { world, pagos } = await linked('referrers-path-taken')
+    const moved = await world.writer.moveEntry({
+      id: pagos.id,
+      version: pagos.version,
+      slug: 'cobros',
+    })
+    const id = (await world.writer.createChangeset({ title: 'Pagos again' })).changeset.id
+    const created = await world.writer.createDraft({
+      collection: 'help',
+      locale: 'es',
+      slug: 'pagos',
+      markdown: '---\ntitle: Pagos\n---\n\nDe nuevo.\n',
+      changeset: id,
+    })
+    const off = await world.writer.unpublish({ id: pagos.id, changeset: id })
+
+    const read = await world.writer.getChangeset({ id })
+
+    expect([moved.outcome, created.outcome, off.outcome, read.referrers]).toEqual([
+      'moved',
+      'saved',
+      'unpublished',
+      [],
     ])
   })
 

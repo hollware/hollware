@@ -18,6 +18,7 @@ import type {
 } from '../ports.ts'
 import { cursorOf, parseCursor } from './asset-reads.ts'
 import {
+  compiled,
   definitionChanges,
   definitionWhole,
   hashedChanges,
@@ -153,7 +154,16 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
       input.item === undefined && next < items.length
         ? pageCursor(generation.changeset.generation, hash, next)
         : null,
-    ...(first ? { referrers: await changesetReferrers(context, input.id, items) } : {}),
+    ...(first
+      ? {
+          referrers: await changesetReferrers(context, input.id, items, {
+            ...context,
+            site:
+              compiled(context.site.key, JSON.parse(generation.definition.definition ?? 'null')) ??
+              context.site,
+          }),
+        }
+      : {}),
   }
 }
 
