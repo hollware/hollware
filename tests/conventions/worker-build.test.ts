@@ -12,6 +12,7 @@ const config = (path: string, build: string) =>
 const STARTUP = `    minify: true,
     rolldownOptions: {
       output: {
+        chunkFileNames: '[hash].js',
         codeSplitting: {
           groups: [
             { name: 'startup', tags: ['$initial'] },
@@ -22,7 +23,7 @@ const STARTUP = `    minify: true,
     },`
 
 describe('worker build', () => {
-  it('the starter builds its Worker as the playground that budgets.json measures, in one startup chunk and merged lazy ones', () => {
+  it('the starter builds its Worker as the playground that budgets.json measures, in one startup chunk and merged lazy ones, named by their hash', () => {
     const violations = checkWorkerBuild({
       playground: read('apps/playground/vite.config.ts'),
       starter: read('templates/starter/vite.config.ts'),
@@ -40,6 +41,7 @@ describe('worker build', () => {
       ).toEqual([
         ['worker-build/one-startup-chunk', 'p/vite.config.ts'],
         ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
+        ['worker-build/short-chunk-names', 'p/vite.config.ts'],
         ['worker-build/as-measured', 's/vite.config.ts'],
       ])
       expect(
@@ -111,6 +113,7 @@ describe('worker build', () => {
         ).toEqual([
           ['worker-build/one-startup-chunk', 'p/vite.config.ts'],
           ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
+          ['worker-build/short-chunk-names', 'p/vite.config.ts'],
         ])
       }
     })
@@ -141,6 +144,20 @@ describe('worker build', () => {
         ['worker-build/one-startup-chunk', 'p/vite.config.ts'],
         ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
       ])
+    })
+
+    it('reports chunks named otherwise, or by default', () => {
+      for (const named of [
+        STARTUP.replace("'[hash].js'", "'assets/[name]-[hash].js'"),
+        STARTUP.replace("        chunkFileNames: '[hash].js',\n", ''),
+      ]) {
+        expect(
+          checkWorkerBuild({
+            playground: config('p/vite.config.ts', named),
+            starter: config('s/vite.config.ts', named),
+          }).map(({ rule, file }) => [rule, file]),
+        ).toEqual([['worker-build/short-chunk-names', 'p/vite.config.ts']])
+      }
     })
 
     it('reports a starter that builds otherwise', () => {

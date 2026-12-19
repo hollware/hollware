@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from 'node:util'
 import { defaultConfigEntry } from '../support/ast.ts'
-import { arrayAt, recordAt } from '../support/values.ts'
+import { arrayAt, recordAt, stringAt } from '../support/values.ts'
 import type { TextFile, Violation } from './types.ts'
 
 const STARTUP_GROUP = { name: 'startup', tags: ['$initial'] }
 const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 }
+const CHUNK_NAMES = '[hash].js'
 
 const buildOf = (config: TextFile): unknown => {
   const build = defaultConfigEntry(config.path, config.text, 'build')
@@ -37,6 +38,16 @@ export function checkWorkerBuild(input: {
       rule: 'worker-build/merged-lazy-chunks',
       file: playground.path,
       message: `Build the Worker with \`{ name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 }\` after the startup group, and no other group: the lazy chunks of the same routes are merged up to 16 KiB, about 10 KiB less gzipped in all.`,
+    })
+  }
+  if (
+    stringAt(recordAt(recordAt(measured, 'rolldownOptions'), 'output'), 'chunkFileNames') !==
+    CHUNK_NAMES
+  ) {
+    violations.push({
+      rule: 'worker-build/short-chunk-names',
+      file: playground.path,
+      message: `Name the chunks of the Worker \`chunkFileNames: '${CHUNK_NAMES}'\` in \`build.rolldownOptions.output\`: every chunk imports the others by name, and the names rolldown gives by default list the modules of each, about 4 KiB more gzipped in all.`,
     })
   }
   if (!isDeepStrictEqual(buildOf(starter), measured)) {

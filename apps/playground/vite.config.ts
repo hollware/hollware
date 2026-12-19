@@ -10,6 +10,7 @@ export default defineConfig({
     minify: true,
     rolldownOptions: {
       output: {
+        chunkFileNames: '[hash].js',
         codeSplitting: {
           groups: [
             { name: 'startup', tags: ['$initial'] },
