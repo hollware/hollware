@@ -152,7 +152,7 @@ export interface DeliveryResult {
 
 export async function deliverEvent(deps: DeliveryDeps, eventId: string): Promise<DeliveryResult> {
   const event = await findEvent(deps.db, deps.site.key, eventId)
-  if (event === null) return { delivered: [], failed: [] }
+  if (event === null || event.abandonedAt !== null) return { delivered: [], failed: [] }
   const payload: EventPayload = JSON.parse(event.payload)
   const done = await deliveredTo(deps.db, deps.site.key, eventId)
   const delivered: string[] = []

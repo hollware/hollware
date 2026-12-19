@@ -8,11 +8,17 @@ export interface StoredEvent {
   readonly id: string
   readonly kind: string
   readonly payload: string
+  readonly abandonedAt: string | null
 }
 
 export async function findEvent(db: Db, site: string, id: string): Promise<StoredEvent | null> {
   const [row] = await db
-    .select({ id: outbox.id, kind: outbox.kind, payload: outbox.payload })
+    .select({
+      id: outbox.id,
+      kind: outbox.kind,
+      payload: outbox.payload,
+      abandonedAt: outbox.abandonedAt,
+    })
     .from(outbox)
     .where(and(eq(outbox.siteId, site), eq(outbox.id, id)))
     .limit(1)

@@ -1167,6 +1167,62 @@ describe('the consumer of the events Queue', () => {
     },
   )
 
+  it('sends no event a message abandoned, to a duplicate of the Queue in the same batch', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1'
+    const site = await hookedSite('queue-twice', [id], null)
+
+    const outcome = await consumed(
+      worker,
+      [
+        { site, id, abandon: true },
+        { site, id },
+      ],
+      {},
+      async () => {},
+    )
+    const abandoned = await routed(env.DB, site)
+      .prepare('SELECT abandoned_at FROM outbox WHERE id = ?1')
+      .bind(id)
+      .first<string>('abandoned_at')
+
+    expect({ ...outcome, abandoned }).toEqual({
+      sent: [],
+      verdicts: [`ack ${id}`, `ack ${id}`],
+      again: [],
+      abandoned: NOW,
+    })
+  })
+
+  it('sends no abandoned event from the sweep of the cron trigger, with no Queue', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1'
+    const site = await hookedSite('sweep-abandoned', [id], null)
+    await routed(env.DB, site)
+      .prepare('UPDATE outbox SET sent_at = NULL, abandoned_at = ?1')
+      .bind(NOW)
+      .run()
+    const sent: string[] = []
+    vi.stubGlobal('fetch', async (request: Request) => {
+      sent.push(request.url)
+      return new Response(null, { status: 200 })
+    })
+
+    await worker.worker.scheduled(
+      { scheduledTime: Date.parse(NOW), cron: '* * * * *', noRetry: () => undefined },
+      worker.env,
+      worker.ctx,
+    )
+    await worker.settle()
+    vi.unstubAllGlobals()
+
+    expect(sent.filter((url) => url === 'https://hooks.example.com/in')).toEqual([])
+  })
+
   it('acks a message of a site the deployment does not serve, and throws nothing', async () => {
     const worker = boot()
     const verdicts: string[] = []
