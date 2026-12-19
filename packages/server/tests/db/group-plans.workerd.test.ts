@@ -101,10 +101,10 @@ it.each([
     {},
     [
       'SEARCH w USING INDEX schedules_group (site_id=?)',
-      'SEARCH c USING COVERING INDEX schedules_group (site_id=? AND group_id=?)',
-      'SEARCH g USING INDEX schedules_group (site_id=? AND group_id=?)',
       'SEARCH s USING INDEX entries_id_site (id=? AND site_id=?)',
       'SEARCH v USING INDEX revisions_id_site (id=? AND site_id=?)',
+      'SEARCH c USING COVERING INDEX schedules_group (site_id=? AND group_id=?)',
+      'SEARCH g USING INDEX schedules_group (site_id=? AND group_id=?)',
     ],
   ],
   [
@@ -112,15 +112,15 @@ it.each([
     [
       'SEARCH w USING INDEX schedules_group (site_id=?)',
       'SEARCH s USING INDEX entries_id_site (id=? AND site_id=?)',
+      'SEARCH v USING INDEX revisions_id_site (id=? AND site_id=?)',
       'SEARCH o USING COVERING INDEX changeset_items_entry (site_id=? AND changeset_id=? AND entry_id=?)',
       'SEARCH c USING INDEX schedules_group (site_id=? AND group_id=?)',
       'SEARCH o USING COVERING INDEX changeset_items_entry (site_id=? AND changeset_id=? AND entry_id=?)',
       'SEARCH g USING INDEX schedules_group (site_id=? AND group_id=?)',
-      'SEARCH v USING INDEX revisions_id_site (id=? AND site_id=?)',
     ],
   ],
 ])(
-  'finds what waits for its time in a group from the schedules of the site, in the ChangeSet %s',
+  'finds what waits for its time in a group from the schedules of the site, judging only the schedules of its group, in the ChangeSet %o',
   async (changeset, expected) => {
     const plans = await plansOf(async (db) => waitingQuery(db, 'plans', 'pages', 'a', changeset))
 

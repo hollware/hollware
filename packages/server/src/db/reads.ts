@@ -614,7 +614,7 @@ export function waitingQuery(
     sql`${entries.id} in (select w.entry_id from schedules as w
       cross join entries as s on s.site_id = w.site_id and s.id = w.entry_id
       cross join revisions as v on v.site_id = s.site_id and v.id = s.head_rev
-      where w.site_id = ${site} and v.translation_group = ${translationGroup} and ${stands(within)})`,
+      where w.site_id = ${site} and case when v.translation_group = ${translationGroup} then ${stands(within)} end)`,
   ])
 }
 
