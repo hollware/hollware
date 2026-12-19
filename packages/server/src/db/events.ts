@@ -129,7 +129,7 @@ export async function completeEvent(
   return completed.length > 0 ? 'delivered' : null
 }
 
-export type Settled = 'abandoned' | 'delivered' | null
+export type Settled = 'abandoned' | Completed
 
 export async function abandonEvent(
   db: Db,
@@ -139,15 +139,11 @@ export async function abandonEvent(
   wanted: { readonly subscribers: readonly string[]; readonly agents: readonly string[] },
   version?: number,
 ): Promise<Settled> {
-  const open = and(at(site, event), oneOf(outbox.state, OPEN), holding(site, version))
+  const held = holding(site, version)
+  const open = and(at(site, event), oneOf(outbox.state, OPEN), held)
   const missing = undelivered(site, event.id, wanted.subscribers)
-  const [abandoned, completed] = await db.batch([
-    db
-      .update(outbox)
-      .set({ state: 'abandoned', abandonedAt: now, updatedAt: now })
-      .where(and(open, missing))
-      .returning({ id: outbox.id }),
-    done(db, site, event, now, open, sql`not ${missing}`),
+  const settled = await db.batch([
+    done(db, site, event, now, eq(outbox.state, 'abandoned'), held, sql`not ${missing}`),
     ...wanted.agents.map((agent) =>
       db
         .insert(reviewAgentRuns)
@@ -160,17 +156,25 @@ export async function abandonEvent(
             status: 'failed',
             createdAt: now,
             updatedAt: now,
-          })} from ${outbox} where ${and(at(site, event), eq(outbox.abandonedAt, now), eq(outbox.kind, 'review.requested'), sql`not ${delivered(site, event.id, sql`${`agent:${agent}`}`)}`)}`,
+          })} from ${outbox} where ${and(open, missing, eq(outbox.kind, 'review.requested'), sql`not ${delivered(site, event.id, sql`${`agent:${agent}`}`)}`)}`,
         )
         .onConflictDoUpdate({
           target: [reviewAgentRuns.reviewId, reviewAgentRuns.agent],
           set: { status: 'failed', updatedAt: now },
           setWhere: and(eq(reviewAgentRuns.siteId, site), eq(reviewAgentRuns.status, 'queued')),
-        }),
+        })
+        .returning({ id: reviewAgentRuns.id }),
     ),
+    db
+      .update(outbox)
+      .set({ state: 'abandoned', abandonedAt: now, updatedAt: now })
+      .where(and(open, missing))
+      .returning({ id: outbox.id }),
+    done(db, site, event, now, open, sql`not ${missing}`),
   ])
-  if (abandoned.length > 0) return 'abandoned'
-  return completed.length > 0 ? 'delivered' : null
+  if (settled[0].length > 0) return 'recovered'
+  if ((settled.at(-2)?.length ?? 0) > 0) return 'abandoned'
+  return (settled.at(-1)?.length ?? 0) > 0 ? 'delivered' : null
 }
 
 export async function sendAgain(db: Db, site: string, id: string, now: string) {

@@ -283,6 +283,6 @@ describe('the plan of a change of dispatch', () => {
     )
 
     const byId = ['SEARCH outbox USING INDEX outbox_id_site (id=? AND site_id=?)']
-    expect(plans).toEqual([byId, byId, byId, byId, byId])
+    expect(plans).toEqual([byId, byId, byId, byId, byId, byId])
   })
 })

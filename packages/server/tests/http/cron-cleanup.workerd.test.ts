@@ -1811,6 +1811,39 @@ describe('the consumer of the events Queue', () => {
     },
   )
 
+  it('completes by dead letter an event it gave up on whose last delivery was recorded since', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const { id, site } = await failedOnce('dead-recovers')
+    await routed(env.DB, site).batch([
+      routed(env.DB, site)
+        .prepare('UPDATE deliveries SET delivered_at = ?2, last_error = NULL WHERE event_id = ?1')
+        .bind(id, NOW),
+      routed(env.DB, site)
+        .prepare("UPDATE outbox SET state = 'abandoned', abandoned_at = ?2 WHERE id = ?1")
+        .bind(id, NOW),
+    ])
+
+    const outcome = await consumed(
+      worker,
+      [{ site, id, generation: 0 }],
+      {},
+      async () => {},
+      'hollware-events-dlq',
+    )
+    const audited = await routed(env.DB, site)
+      .prepare('SELECT action, outcome FROM audit_log WHERE site_id = ?2 AND target_id = ?1')
+      .bind(id, site)
+      .all()
+
+    expect({ outcome, state: await stateOf(site, id), audited: audited.results }).toEqual({
+      outcome: { sent: [], verdicts: [`ack ${id}`], again: [] },
+      state: 'delivered',
+      audited: [{ action: 'event.deliver', outcome: 'ok' }],
+    })
+  })
+
   it('defers instead of retrying a failed attempt once the Worker reads the site in the trash', async () => {
     const worker = boot()
     Reflect.set(worker.env, 'HOOK', 'whsec_hook')
@@ -2266,10 +2299,26 @@ describe('the consumer of the events Queue', () => {
     })
   })
 
+  it('takes as a message only a site, an id, a whole generation from 0 and an abandonment of true or false', () => {
+    const site = 'queue-shapes'
+    const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1'
+
+    expect(
+      [
+        { site, id },
+        { site, id, generation: 3, abandon: false },
+        { site, id, generation: 0.5 },
+        { site, id, generation: -1 },
+        { site, id, generation: 2 ** 53 },
+        { site, id, abandon: 1 },
+        { site },
+      ].map(isEventMessage),
+    ).toEqual([true, true, false, false, false, false, false])
+  })
+
   it.for([
     ['a generation written as text', { generation: '0' }],
     ['a generation of null', { generation: null }],
-    ['a fractional generation', { generation: 0.5 }],
     ['an abandonment written as text', { generation: 0, abandon: 'true' }],
   ] as const)(
     'drops a message with %s, and neither delivers nor abandons its event',

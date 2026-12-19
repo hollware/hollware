@@ -360,7 +360,7 @@ describe('update_site', () => {
       },
       event?.id ?? '',
     )
-    expect(delivered).toEqual({ delivered: ['webhook:hook', 'indexnow'], failed: [] })
+    expect(delivered).toEqual({ delivered: ['webhook:hook'], failed: [] })
     expect(sent).toEqual(['https://hooks.example.com/in'])
   })
 

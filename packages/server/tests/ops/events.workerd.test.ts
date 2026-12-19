@@ -3,10 +3,17 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
-import { deliverEvent, INDEXNOW_ENDPOINT, type DeliveryDeps } from '../../src/events/deliver.ts'
+import { abandonEvent, recordAttempt } from '../../src/db/events.ts'
+import {
+  deliverEvent,
+  INDEXNOW_ENDPOINT,
+  wantedBy,
+  type DeliveryDeps,
+} from '../../src/events/deliver.ts'
 import { consumeEvents, enqueue, sweepOutbox, type EventMessage } from '../../src/events/run.ts'
+import { fakeSemantic } from '../semantic/fakes.ts'
 import { agent, blogFrontmatter, warmUpComark } from './support.ts'
-import { newWorld, type World } from './world.ts'
+import { newWorld, START, type World } from './world.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -404,6 +411,38 @@ describe('the sweep of the cron trigger', () => {
 
     expect(swept).toEqual([{ swept: 1 }, { swept: 0 }])
     expect(queued).toHaveLength(3)
+  })
+
+  it('completes by dead letter a change of the site its webhook took, which neither IndexNow nor the vectors want', async () => {
+    const world = await newWorld(env.DB, 'dead-site-changed')
+    const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0SC'
+    const payload = { id, kind: 'site.changed', site: world.tenant.key, at: START, cacheTags: [] }
+    await world.db
+      .prepare(
+        "INSERT INTO outbox (id, site_id, kind, payload, state, sent_at, created_at, updated_at) VALUES (?1, ?2, 'site.changed', ?3, 'queued', ?4, ?4, ?4)",
+      )
+      .bind(id, world.tenant.key, JSON.stringify(payload), START)
+      .run()
+    const db = connect(world.db)
+    await recordAttempt(db, {
+      site: world.tenant.key,
+      eventId: id,
+      generation: 0,
+      subscriber: 'webhook:hook',
+      now: START,
+      error: null,
+    })
+    const indexed = { ...deps(world, network().fetch), semantic: fakeSemantic().semantic }
+
+    const settled = await abandonEvent(
+      db,
+      world.tenant.key,
+      { id, generation: 0 },
+      START,
+      wantedBy(indexed, JSON.parse(JSON.stringify(payload))),
+    )
+
+    expect(settled).toBe('delivered')
   })
 
   it('stops sweeping at the event the site moved under, and tries none after it', async () => {

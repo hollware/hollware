@@ -12,7 +12,13 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { checkPersonalToken } from '../../src/auth/token.ts'
 import type { Principal } from '../../src/auth/types.ts'
 import { connect } from '../../src/db/d1.ts'
-import { abandonEvent, completeEvent, findEvent, sendAgain } from '../../src/db/events.ts'
+import {
+  abandonEvent,
+  completeEvent,
+  findEvent,
+  recordAttempt,
+  sendAgain,
+} from '../../src/db/events.ts'
 import { deliverEvent, wantedBy, type DeliveryDeps } from '../../src/events/deliver.ts'
 import { agent, warmUpComark } from '../ops/support.ts'
 import { createPost, newWorld, START, type World } from '../ops/world.ts'
@@ -102,20 +108,14 @@ async function askReview(world: World, site: ResolvedSite, slug: string) {
   return { review: asked.review.id, event: event.id }
 }
 
-async function giveUp(
-  world: World,
-  site: ResolvedSite,
-  event: string,
-  generation: number,
-  now = START,
-) {
+async function giveUp(world: World, site: ResolvedSite, event: string, generation: number) {
   const stored = await findEvent(connect(world.db), world.tenant.key, event)
   if (stored === null) throw new Error('no event')
   return abandonEvent(
     connect(world.db),
     world.tenant.key,
     { id: event, generation },
-    now,
+    START,
     wantedBy(deps(world, site), JSON.parse(stored.payload)),
   )
 }
@@ -356,13 +356,88 @@ describe('an agent subscribed by service binding', () => {
     const after = siteWith(world, [first, { ...first, name: 'second' }])
     const { review, event } = await askReview(world, before, 'given-twice')
 
-    const settled = [
-      await giveUp(world, before, event, 0),
-      await giveUp(world, after, event, 0, '2026-10-13T10:05:00.000Z'),
-    ]
+    const settled = [await giveUp(world, before, event, 0), await giveUp(world, after, event, 0)]
 
     expect(settled).toEqual(['abandoned', null])
     expect(await agentsOf(world, after, review)).toEqual(['reviewer failed', 'second queued'])
+  })
+
+  it('recovers the event a copy delivered while another failed it, reached the other agent and gave up', async () => {
+    const world = await newWorld(env.DB, 'agent-copies')
+    const member = await seedAgentMember(world.db, world.tenant.key, 'reviewer')
+    const second = { ...reviewer(member, { kind: 'binding', binding: 'LAST' }), name: 'second' }
+    const site = siteWith(world, [reviewer(member, { kind: 'binding', binding: 'AGENTS' }), second])
+    const { review, event } = await askReview(world, site, 'copies')
+    const attempt = (subscriber: string, error: string | null) =>
+      recordAttempt(connect(world.db), {
+        site: world.tenant.key,
+        eventId: event,
+        generation: 0,
+        subscriber,
+        now: START,
+        error,
+      })
+    const other = {
+      handle: async () => {
+        await attempt('agent:reviewer', 'the reviewer answered 503')
+        await attempt('agent:second', null)
+        await giveUp(world, site, event, 0)
+      },
+    }
+    const bindings: Record<string, unknown> = { AGENTS: other, LAST: { handle: async () => {} } }
+
+    const result = await deliverEvent(
+      deps(world, site, { binding: (name) => bindings[name] }),
+      event,
+    )
+    const completed = await completeEvent(
+      connect(world.db),
+      world.tenant.key,
+      { id: event, generation: 0 },
+      START,
+    )
+
+    expect(result).toEqual({ delivered: ['agent:reviewer'], failed: [] })
+    expect(completed).toBe('recovered')
+    expect(await agentsOf(world, site, review)).toEqual(['reviewer queued', 'second queued'])
+  })
+
+  it('queues again an agent a dispatch sent again reaches, and keeps the comment of one that commented as it was called', async () => {
+    const world = await newWorld(env.DB, 'agent-again')
+    const member = await seedAgentMember(world.db, world.tenant.key, 'reviewer')
+    const second = { ...reviewer(member, { kind: 'binding', binding: 'LAST' }), name: 'second' }
+    const site = siteWith(world, [reviewer(member, { kind: 'binding', binding: 'AGENTS' }), second])
+    const { review, event } = await askReview(world, site, 'again')
+    let up = false
+    const bindings: Record<string, unknown> = {
+      AGENTS: {
+        handle: async () => {
+          if (!up) throw new Error('the reviewer is down')
+        },
+      },
+      LAST: {
+        handle: async () => {
+          if (!up) throw new Error('the second is down')
+          await world.store.markAgentRun(world.tenant.key, {
+            reviewId: review,
+            agent: 'second',
+            status: 'commented',
+          })
+        },
+      },
+    }
+    const bound = deps(world, site, { binding: (name) => bindings[name] })
+    await deliverEvent(bound, event)
+    await giveUp(world, site, event, 0)
+    const given = await agentsOf(world, site, review)
+    await sendAgain(connect(world.db), world.tenant.key, event, START)
+    up = true
+
+    const result = await deliverEvent(bound, event, 1)
+
+    expect(result).toEqual({ delivered: ['agent:reviewer', 'agent:second'], failed: [] })
+    expect(given).toEqual(['reviewer failed', 'second failed'])
+    expect(await agentsOf(world, site, review)).toEqual(['reviewer queued', 'second commented'])
   })
 
   it('queues the agent again when the delivery a dead letter gave up on succeeds, and keeps a comment', async () => {

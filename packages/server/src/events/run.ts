@@ -145,6 +145,7 @@ export async function consumeEvents(
         deps.version,
       ))
     if (settled === 'abandoned') await gaveUp(deps.site, event)
+    if (settled === 'recovered') await deps.recovered?.(event)
     return settled || (await holds(deps)) ? 'gone' : 'moved'
   }
   for (const message of messages) {

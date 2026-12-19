@@ -119,16 +119,19 @@ export function subscribersOf(deps: DeliveryDeps): Subscriber[] {
   const indexNow = site.events.indexNow
   if (indexNow !== null && site.url !== null) {
     const host = new URL(site.url).host
+    const announces = (payload: EventPayload) =>
+      'url' in payload && payload.url !== null && payload.listed === true
+        ? announced(site, payload.url, payload.entry) && payload.url
+        : false
     subscribers.push({
       name: 'indexnow',
+      wants: (payload) => announces(payload) !== false,
       async send(payload) {
-        if (!('url' in payload) || payload.url === null || payload.listed !== true) return
-        if (!announced(site, payload.url, payload.entry)) return
         const key = indexNow.key
         const request = new Request(INDEXNOW_ENDPOINT, {
           method: 'POST',
           headers: { 'content-type': 'application/json; charset=utf-8' },
-          body: JSON.stringify({ host, key, urlList: [payload.url] }),
+          body: JSON.stringify({ host, key, urlList: [announces(payload)] }),
         })
         await ensureOk(await deps.fetch(request), 'IndexNow')
       },
@@ -138,6 +141,7 @@ export function subscribersOf(deps: DeliveryDeps): Subscriber[] {
   if (semantic !== undefined && semantic !== null) {
     subscribers.push({
       name: 'vectors',
+      wants: (payload) => payload.kind !== 'site.changed',
       async send(payload) {
         if (payload.kind === 'site.changed') return
         await syncEntryVectors(deps.db, semantic, {
@@ -186,12 +190,12 @@ export async function deliverEvent(
   const event = await current('abandoned')
   if (event === null) return null
   const delivered: string[] = []
-  const failed: string[] = []
   const payload: EventPayload = JSON.parse(event.payload)
+  const wanted = subscribersOf(deps).filter((subscriber) => subscriber.wants?.(payload) !== false)
   const done = await deliveredTo(deps.db, deps.site.key, eventId)
-  for (const subscriber of subscribersOf(deps)) {
-    if (done.has(subscriber.name) || subscriber.wants?.(payload) === false) continue
-    if ((await current()) === null) return null
+  for (const subscriber of wanted) {
+    if (done.has(subscriber.name)) continue
+    if ((await current()) === null) break
     if (!(await holds(deps))) return 'moved'
     let error: string | null = null
     try {
@@ -199,7 +203,7 @@ export async function deliverEvent(
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause)
     }
-    const recorded = await recordAttempt(deps.db, {
+    await recordAttempt(deps.db, {
       site: deps.site.key,
       eventId,
       generation,
@@ -208,9 +212,11 @@ export async function deliverEvent(
       error,
     })
     if (error === null) delivered.push(subscriber.name)
-    else if (recorded) failed.push(subscriber.name)
   }
-  const since = failed.length > 0 ? await deliveredTo(deps.db, deps.site.key, eventId) : done
-  const left = failed.filter((name) => !since.has(name))
-  return (await holds(deps)) ? { delivered, failed: left } : 'moved'
+  const after = await current('abandoned')
+  if (after === null) return null
+  if (!(await holds(deps))) return 'moved'
+  const since = await deliveredTo(deps.db, deps.site.key, eventId)
+  const failed = wanted.map(({ name }) => name).filter((name) => !since.has(name))
+  return failed.length > 0 && after.state === 'abandoned' ? null : { delivered, failed }
 }
