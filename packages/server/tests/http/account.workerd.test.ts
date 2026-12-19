@@ -873,7 +873,7 @@ describe('a former member', () => {
     await drain()
   })
 
-  it('keeps an app until a later step deleted its last token, when they outnumber a step', async () => {
+  it('ends an app at once and deletes its tokens over the next steps, when they outnumber a step', async () => {
     await drain()
     const worker = boot()
     const owner = await person(worker)
@@ -894,7 +894,7 @@ describe('a former member', () => {
     spent.db = 0
     await stepGrantCleanups(db, kv, NOW)
 
-    expect(first).toEqual([199, 3, [SITE_KEY], 104, 1])
+    expect(first).toEqual([199, 3, [], 105, 1])
     expect([
       spent.kv,
       spent.db,
@@ -948,7 +948,7 @@ describe('a former member', () => {
     await stepGrantCleanups(db, kv, NOW)
 
     expect([first, [spent.kv, spent.db, await leaving.tokens(), await pending()]]).toEqual([
-      [199, 6, 55],
+      [199, 6, 56],
       [59, 4, 0, 0],
     ])
     expect(await leaving.left('0')).toHaveLength(50)
@@ -961,15 +961,19 @@ describe('a former member', () => {
     const leaving = await leaver(worker, owner)
     await leaving.connect(SITE_KEY, SITE_KEY, 1)
     await leaving.leaves()
+    let apps = 0
     const kv = new Proxy(env.OAUTH_KV, {
       get: (target, name) => {
         const value: unknown = Reflect.get(target, name)
         if (typeof value !== 'function') return value
         if (name !== 'list') return value.bind(target)
         return (options: KVNamespaceListOptions) => {
-          if (!options.prefix?.startsWith('token:')) return target.list(options)
+          if (!options.prefix?.startsWith('token:')) {
+            apps += 1
+            return target.list(options)
+          }
           const page = Number((options.cursor ?? 'p0').slice(1))
-          if (page === 196) return target.list({ prefix: options.prefix })
+          if (page === 500) return target.list({ prefix: options.prefix })
           return Promise.resolve({
             keys: [],
             list_complete: false,
@@ -981,12 +985,13 @@ describe('a former member', () => {
     })
 
     await stepGrantCleanups(env.DB, kv, NOW)
-    const first = [await leaving.left(), await leaving.tokens()]
+    await stepGrantCleanups(env.DB, kv, NOW)
+    const second = [apps, await leaving.left(), await leaving.tokens()]
     await stepGrantCleanups(env.DB, kv, NOW)
 
-    expect([first, [await leaving.left(), await leaving.tokens(), await pending()]]).toEqual([
-      [[SITE_KEY], 1],
-      [[], 0, 0],
+    expect([second, [apps, await leaving.tokens(), await pending()]]).toEqual([
+      [1, [], 1],
+      [2, 0, 0],
     ])
   })
 
@@ -1018,6 +1023,68 @@ describe('a former member', () => {
     await stepGrantCleanups(env.DB, kv, NOW)
 
     expect([await leaving.left(), await leaving.tokens(), await pending()]).toEqual([[], 0, 0])
+  })
+
+  it('ends every app of a page before it lists their tokens, so a return then finds them ended', async () => {
+    await drain()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await leaving.connect(`${SITE_KEY}-1`, SITE_KEY, 1)
+    await leaving.connect(`${SITE_KEY}-2`, SITE_KEY, 1)
+    await leaving.leaves()
+    const seen: string[][] = []
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== 'list') return value.bind(target)
+        return async (options: KVNamespaceListOptions) => {
+          if (options.prefix?.startsWith('token:')) seen.push(await leaving.left())
+          return target.list(options)
+        }
+      },
+    })
+
+    await stepGrantCleanups(env.DB, kv, NOW)
+
+    expect([seen, await leaving.tokens(), await pending()]).toEqual([[[], []], 0, 0])
+  })
+
+  it('takes the tokens of every app of a page up at the next minute, each from its own start', async () => {
+    await drain()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await leaving.connect(`${SITE_KEY}-1`, SITE_KEY, 300)
+    await leaving.connect(`${SITE_KEY}-2`, SITE_KEY, 1)
+    await leaving.leaves()
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== 'list') return value.bind(target)
+        return async (options: KVNamespaceListOptions) => {
+          const [prefix = '', cursor] = (options.cursor ?? '').split('|')
+          if (cursor !== undefined && prefix !== options.prefix) throw new Error('foreign cursor')
+          const page = await target.list({ ...options, cursor: cursor ?? null })
+          return page.list_complete
+            ? page
+            : { ...page, cursor: `${options.prefix ?? ''}|${page.cursor}` }
+        }
+      },
+    })
+
+    await stepGrantCleanups(env.DB, kv, NOW)
+    const first = await leaving.tokens()
+    await stepGrantCleanups(env.DB, kv, NOW)
+
+    expect([first, await leaving.left(), await leaving.tokens(), await pending()]).toEqual([
+      108,
+      [],
+      0,
+      0,
+    ])
   })
 
   it('stops its step at an app KV lists but cannot read yet, and takes it at the next minute', async () => {
@@ -1147,38 +1214,41 @@ describe('a former member', () => {
     expect([await first.left(), await second.left(), await pending()]).toEqual([[], [SITE_KEY], 1])
   })
 
-  it('takes a step that failed again at the next minute', async () => {
-    await drain()
-    let failing = true
-    const kv = new Proxy(env.OAUTH_KV, {
-      get: (target, name) => {
-        const value: unknown = Reflect.get(target, name)
-        if (typeof value !== 'function') return value
-        return (...args: unknown[]) => {
-          if (failing && name === 'delete' && String(args[0]).startsWith('grant:')) {
-            failing = false
-            return Promise.reject(new Error('KV is down'))
+  it.each(['grant:', 'token:'])(
+    'takes a step that failed to delete a %s key again at the next minute',
+    async (key) => {
+      await drain()
+      let failing = true
+      const kv = new Proxy(env.OAUTH_KV, {
+        get: (target, name) => {
+          const value: unknown = Reflect.get(target, name)
+          if (typeof value !== 'function') return value
+          return (...args: unknown[]) => {
+            if (failing && name === 'delete' && String(args[0]).startsWith(key)) {
+              failing = false
+              return Promise.reject(new Error('KV is down'))
+            }
+            return value.apply(target, args)
           }
-          return value.apply(target, args)
-        }
-      },
-    })
-    const worker = boot()
-    const owner = await person(worker)
-    const leaving = await leaver(worker, owner)
-    await leaving.connect(SITE_KEY, SITE_KEY)
-    await leaving.leaves()
+        },
+      })
+      const worker = boot()
+      const owner = await person(worker)
+      const leaving = await leaver(worker, owner)
+      await leaving.connect(SITE_KEY, SITE_KEY, 1)
+      await leaving.leaves()
 
-    const failed = await stepGrantCleanups(env.DB, kv, NOW).then(
-      () => 'ended',
-      () => 'failed',
-    )
-    const held = await pending()
-    await stepGrantCleanups(env.DB, kv, NOW)
+      const failed = await stepGrantCleanups(env.DB, kv, NOW).then(
+        () => 'ended',
+        () => 'failed',
+      )
+      const held = await pending()
+      await stepGrantCleanups(env.DB, kv, NOW)
 
-    expect([failed, held, await pending()]).toEqual(['failed', 1, 0])
-    expect(await leaving.left()).toEqual([])
-  })
+      expect([failed, held, await pending()]).toEqual(['failed', 1, 0])
+      expect([await leaving.left(), await leaving.tokens()]).toEqual([[], 0])
+    },
+  )
 
   it('has the cron end the app they connected, as the OAuth provider itself sees it', async () => {
     await drain()

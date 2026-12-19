@@ -107,7 +107,6 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
   return {
     scheduled: async (controller, env, ctx) => {
       const minute = Math.floor(controller.scheduledTime / 60_000)
-      const cleans = minute % 2 === 1
       const standing = async (given: ResolvedSite, content: D1Like, work: DueWork) => {
         const failed = (error: unknown) => {
           writeLog({
@@ -206,7 +205,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           },
           {
             step: 'activity',
-            due: !behind && !cleans,
+            due: !behind,
             run: async () => {
               const one = await current()
               if (one !== null) {
@@ -330,6 +329,11 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
       }
       ctx.waitUntil(
         (async () => {
+          await stepGrantCleanups(env.DB, env.OAUTH_KV, clock.now().toISOString()).catch(
+            (error: unknown) => {
+              writeLog({ kind: 'cron_failed', site: null, step: 'grants', message: String(error) })
+            },
+          )
           await dropExpired(connect(env.DB), clock.now()).catch((error: unknown) => {
             writeLog({ kind: 'cron_failed', site: null, message: String(error) })
           })
@@ -344,17 +348,6 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
               writeLog({ kind: 'cron_failed', site: site.key, message: String(error) })
             })
           }
-          if (cleans)
-            await stepGrantCleanups(env.DB, env.OAUTH_KV, clock.now().toISOString()).catch(
-              (error: unknown) => {
-                writeLog({
-                  kind: 'cron_failed',
-                  site: null,
-                  step: 'grants',
-                  message: String(error),
-                })
-              },
-            )
         })(),
       )
     },

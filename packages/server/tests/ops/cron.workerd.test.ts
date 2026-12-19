@@ -522,40 +522,50 @@ describe('the steps of the cron trigger', () => {
     expect([sent.length > 1, await site.backedUp(), await old()]).toEqual([true, true, 0])
   })
 
-  it('give the disconnecting of apps the odd minutes and the activity log the even ones', async () => {
-    const site = await siteWithTwoVersions()
-    const user = `usr_apps_${site.key}`
-    const line = (id: string) =>
-      env.DB.prepare(
-        `INSERT INTO audit_log (id, site_id, action, outcome, actor_kind, request_id, created_at, updated_at)
-         VALUES (?1, ?2, 'entry.publish', 'ok', 'system', 'req_old', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z')`,
-      ).bind(id, site.key)
-    await env.DB.batch([
-      line(`aud_odd_${site.key}`),
-      env.DB.prepare(
-        "INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at) VALUES (?1, ?2, ?3, 1, '2000-01-01T00:00:00.000Z', '2000-01-01T00:00:00.000Z')",
-      ).bind(`anm_${site.key}`, site.key, user),
-    ])
-    await env.OAUTH_KV.put(`grant:${user}:app`, '{}')
-    const held = async () => [
-      await env.DB.prepare('SELECT count(*) AS n FROM audit_log WHERE site_id = ?1')
-        .bind(site.key)
-        .first<number>('n'),
-      (await env.OAUTH_KV.get(`grant:${user}:app`)) !== null,
-    ]
-    await site.tick({}, '2026-12-15T05:02:00.000Z')
-    const even = await held()
-    await line(`aud_even_${site.key}`).run()
-    await site.tick({}, '2026-12-15T05:03:00.000Z')
-    const odd = await held()
-    await site.tick({}, '2026-12-15T05:04:00.000Z')
+  it.each([
+    ['two runs of the same parity', '2026-12-15T05:02:00.000Z', '2026-12-15T05:04:00.000Z'],
+    ['two runs in a row', '2026-12-15T05:03:00.000Z', '2026-12-15T05:04:00.000Z'],
+  ])(
+    'disconnect the apps of a former member first on %s, with D1 failing after nine queries',
+    async (_, first, second) => {
+      const site = await siteWithTwoVersions()
+      const leaving = (at: number) => `usr_apps_${String(at)}_${site.key}`
+      const left = async (at: number) => {
+        await env.DB.prepare(
+          "INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at) VALUES (?1, ?2, ?3, 1, '2000-01-01T00:00:00.000Z', '2000-01-01T00:00:00.000Z')",
+        )
+          .bind(`anm_${String(at)}_${site.key}`, site.key, leaving(at))
+          .run()
+        await env.OAUTH_KV.put(`grant:${leaving(at)}:app`, '{}')
+      }
+      let queries = 0
+      const DB = new Proxy(env.DB, {
+        get: (db, name) => {
+          const value: unknown = Reflect.get(db, name)
+          if (typeof value !== 'function') return value
+          return (...args: unknown[]) => {
+            if (name === 'prepare' || name === 'batch') queries += 1
+            if (queries > 9) throw new Error('Too many API requests by single worker invocation')
+            return Reflect.apply(value, db, args)
+          }
+        },
+      })
+      const run = async (at: string) => {
+        queries = 0
+        await site.tick({ DB }, at).catch(() => undefined)
+        return env.OAUTH_KV.list({ prefix: `grant:usr_apps_` }).then(
+          ({ keys }) => keys.filter(({ name }) => name.endsWith(`_${site.key}:app`)).length,
+        )
+      }
 
-    expect([even, odd, await held()]).toEqual([
-      [0, true],
-      [1, false],
-      [0, false],
-    ])
-  })
+      await left(1)
+      const once = await run(first)
+      await left(2)
+      const twice = await run(second)
+
+      expect([once, twice]).toEqual([0, 0])
+    },
+  )
 
   it('leave for the next run an event that comes with a definition newer than the one they read', async () => {
     const site = await siteWithTwoVersions()
@@ -603,7 +613,7 @@ describe('the steps of the cron trigger', () => {
       sendBatch: async (messages: Iterable<{ body: { id: string } }>) =>
         void sent.push(...messages),
     }
-    checks = 2
+    checks = 3
 
     await site.tick({ SITES, EVENTS }, '2026-12-15T05:01:00.000Z')
 
