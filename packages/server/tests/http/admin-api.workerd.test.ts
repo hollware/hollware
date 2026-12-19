@@ -477,7 +477,7 @@ describe("the admin's own routes", () => {
     ])
     expect(answers.map((answer) => answer.status)).toEqual([200, 404, 404])
     expect(await answers[0]?.json()).toEqual({ outcome: 'queued' })
-    expect(sent).toEqual([{ site: SITE_KEY, id: failed }])
+    expect(sent).toEqual([{ site: SITE_KEY, id: failed, generation: 1 }])
     expect(row).toEqual({ sent_at: NOW, abandoned_at: null })
     const audit = await env.DB.prepare(
       "SELECT target_id, outcome FROM audit_log WHERE action = 'event.retry' AND target_id IN (?1, ?2, ?3) ORDER BY rowid",

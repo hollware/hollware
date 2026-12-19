@@ -73,7 +73,7 @@ export function operationContext(
           queue: env.EVENTS,
           db: connect(siteDb(env, site.key)),
           site: site.key,
-          ids,
+          events: ids.map((id) => ({ id, generation: 0 })),
           clock,
         }).catch((error: unknown) => {
           log({ kind: 'enqueue_failed', requestId, message: String(error) })

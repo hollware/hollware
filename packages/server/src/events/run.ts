@@ -6,10 +6,16 @@ import { deliverEvent, type DeliveryDeps } from './deliver.ts'
 
 const QUEUE_BATCH = 100
 
-/** A message of the events Queue: the site and the id of an outbox row. */
+export interface EventRef {
+  readonly id: string
+  readonly generation: number
+}
+
+/** A message of the events Queue: the site, the id of an outbox row and the dispatch it is. */
 export interface EventMessage {
   readonly site: string
   readonly id: string
+  readonly generation?: number
   readonly abandon?: boolean
 }
 
@@ -23,13 +29,18 @@ export async function enqueue(input: {
   readonly queue: EventQueue | undefined
   readonly db: Db
   readonly site: string
-  readonly ids: readonly string[]
+  readonly events: readonly EventRef[]
   readonly clock: Clock
 }): Promise<number> {
   let marked = 0
-  for (const ids of input.queue === undefined ? [] : chunk(input.ids, QUEUE_BATCH)) {
-    await input.queue?.sendBatch(ids.map((id) => ({ body: { site: input.site, id } })))
-    marked += await markSent(input.db, input.site, ids, input.clock.now().toISOString())
+  for (const events of input.queue === undefined ? [] : chunk(input.events, QUEUE_BATCH)) {
+    await input.queue?.sendBatch(events.map((event) => ({ body: { site: input.site, ...event } })))
+    marked += await markSent(
+      input.db,
+      input.site,
+      events.map(({ id }) => id),
+      input.clock.now().toISOString(),
+    )
   }
   return marked
 }
@@ -65,18 +76,18 @@ export async function sendLater(
 export async function sweepOutbox(input: {
   readonly queue: EventQueue | undefined
   readonly deps: DeliveryDeps
-  readonly ids: readonly string[]
+  readonly events: readonly EventRef[]
   readonly current: () => Promise<boolean>
 }): Promise<{ readonly swept: number }> {
-  const { deps, queue, ids } = input
+  const { deps, queue, events } = input
   const now = deps.clock.now().toISOString()
   if (queue !== undefined) {
     return {
-      swept: await enqueue({ queue, db: deps.db, site: deps.site.key, ids, clock: deps.clock }),
+      swept: await enqueue({ queue, db: deps.db, site: deps.site.key, events, clock: deps.clock }),
     }
   }
   let swept = 0
-  for (const id of ids) {
+  for (const { id } of events) {
     if (!(await input.current())) break
     const result = await deliverEvent(deps, id)
     if (result.failed.length === 0) swept += await markSent(deps.db, deps.site.key, [id], now)
@@ -112,7 +123,8 @@ export async function consumeEvents(
 ): Promise<EventDelivery[]> {
   const later: EventDelivery[] = []
   const abandon = async (deps: DeliveryDeps, event: EventMessage) => {
-    if (await abandonEvent(deps.db, event.site, event.id, deps.clock.now().toISOString())) {
+    const { site, id, generation = 0 } = event
+    if (await abandonEvent(deps.db, site, id, generation, deps.clock.now().toISOString())) {
       await gaveUp(deps.site, event.id)
     }
     return true

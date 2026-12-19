@@ -25,14 +25,13 @@ export async function findEvent(db: Db, site: string, id: string): Promise<Store
   return row ?? null
 }
 
-export async function unsentEvents(db: Db, site: string, before: string, limit = 100) {
-  const rows = await db
-    .select({ id: outbox.id })
+export function unsentEvents(db: Db, site: string, before: string, limit = 100) {
+  return db
+    .select({ id: outbox.id, generation: outbox.generation })
     .from(outbox)
     .where(and(eq(outbox.siteId, site), isNull(outbox.sentAt), lte(outbox.createdAt, before)))
     .orderBy(outbox.createdAt)
     .limit(limit)
-  return rows.map((row) => row.id)
 }
 
 export async function markSent(db: Db, site: string, ids: readonly string[], now: string) {
@@ -44,24 +43,42 @@ export async function markSent(db: Db, site: string, ids: readonly string[], now
   return rows.length
 }
 
-export async function abandonEvent(db: Db, site: string, id: string, now: string) {
+export async function abandonEvent(
+  db: Db,
+  site: string,
+  id: string,
+  generation: number,
+  now: string,
+) {
   const rows = await db
     .update(outbox)
     .set({ abandonedAt: now, updatedAt: now })
-    .where(and(eq(outbox.siteId, site), eq(outbox.id, id), isNull(outbox.abandonedAt)))
+    .where(
+      and(
+        eq(outbox.siteId, site),
+        eq(outbox.id, id),
+        eq(outbox.generation, generation),
+        isNull(outbox.abandonedAt),
+      ),
+    )
     .returning({ id: outbox.id })
   return rows.length > 0
 }
 
 const undelivered = sql`exists (select 1 from ${deliveries} where ${deliveries.eventId} = ${outbox.id} and ${deliveries.siteId} = ${outbox.siteId} and ${deliveries.deliveredAt} is null)`
 
-export async function sendAgain(db: Db, site: string, id: string, now: string): Promise<boolean> {
-  const rows = await db
+export async function sendAgain(db: Db, site: string, id: string, now: string) {
+  const [row] = await db
     .update(outbox)
-    .set({ abandonedAt: null, sentAt: null, updatedAt: now })
+    .set({
+      abandonedAt: null,
+      sentAt: null,
+      updatedAt: now,
+      generation: sql`${outbox.generation} + 1`,
+    })
     .where(and(eq(outbox.siteId, site), eq(outbox.id, id), undelivered))
-    .returning({ id: outbox.id })
-  return rows.length > 0
+    .returning({ id: outbox.id, generation: outbox.generation })
+  return row
 }
 
 export interface FailedDelivery {

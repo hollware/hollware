@@ -283,13 +283,13 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
                 work.unpublishes ||
                 work.activations),
             run: async () => {
-              const ids = await unsentEvents(connect(content), site.key, now())
-              const one = ids.length === 0 ? null : await current()
+              const events = await unsentEvents(connect(content), site.key, now())
+              const one = await current()
               if (one === null) return
               await sweepOutbox({
                 queue: env.EVENTS,
                 deps: deliveryDeps(env, one),
-                ids,
+                events,
                 current: async () => (await current()) === one,
               })
             },

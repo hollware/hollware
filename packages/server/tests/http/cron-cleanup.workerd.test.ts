@@ -7,7 +7,9 @@ import { backupKey } from '../../src/backup/run.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { seedSite, type SeededSite } from '../support/sites.ts'
 import type { HollwareEnv } from '../../src/index.ts'
-import type { EventMessage } from '../../src/events/run.ts'
+import { enqueue, type EventMessage } from '../../src/events/run.ts'
+import { connect } from '../../src/db/d1.ts'
+import { sendAgain } from '../../src/db/events.ts'
 import { siteDb } from '../../src/site/content.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { routed, siteSql } from '../support/store.ts'
@@ -302,7 +304,7 @@ describe('the cron trigger, step by step', () => {
       .bind(site.site, due)
       .first<{ id: string; sent_at: string | null }>()
     expect(event?.sent_at).not.toBeNull()
-    expect(sent).toEqual([{ site: site.site, id: event?.id }])
+    expect(sent).toEqual([{ site: site.site, id: event?.id, generation: 0 }])
   })
 
   it('unpublishes an entry whose unpublishing is due, and queues its event in that run', async () => {
@@ -332,7 +334,7 @@ describe('the cron trigger, step by step', () => {
       )
       .bind(site.site, entry.id)
       .first<string>('id')
-    expect(sent).toEqual([{ site: site.site, id: event }])
+    expect(sent).toEqual([{ site: site.site, id: event, generation: 0 }])
   })
 
   it('runs a due activation of a ChangeSet, and fails it when the ChangeSet is gone', async () => {
@@ -399,22 +401,22 @@ describe('the cron trigger, step by step', () => {
     expect(results).toEqual([{ id: 'opn_01M9PRVZEPNMS2XMNAQMBC5N61' }])
   })
 
-  it('queues an event an earlier run left unsent', async () => {
+  it('queues an event an earlier run left unsent, as the dispatch a person sent it again as', async () => {
     const { site, sent, worker, tick } = await cronOf()
     const [entry] = site.entries
     if (entry === undefined) throw new Error('The seeded site has no entry')
     const id = `evt_${crypto.randomUUID().replaceAll('-', '').slice(0, 26).toUpperCase()}`
     await routed(worker.env.DB, site.site)
       .prepare(
-        `INSERT INTO outbox (id, site_id, kind, entry_id, payload, created_at, updated_at)
-        VALUES (?1, ?2, 'entry.published', ?3, '{}', ?4, ?4)`,
+        `INSERT INTO outbox (id, site_id, kind, entry_id, payload, generation, created_at, updated_at)
+        VALUES (?1, ?2, 'entry.published', ?3, '{}', 2, ?4, ?4)`,
       )
       .bind(id, site.site, entry.id, PAST)
       .run()
 
     await tick()
 
-    expect(sent).toEqual([{ site: site.site, id }])
+    expect(sent).toEqual([{ site: site.site, id, generation: 2 }])
   })
 })
 
@@ -1221,6 +1223,71 @@ describe('the consumer of the events Queue', () => {
     vi.unstubAllGlobals()
 
     expect(sent.filter((url) => url === 'https://hooks.example.com/in')).toEqual([])
+  })
+
+  it.for([
+    [
+      'delivers an event sent again, and abandons nothing by the dead letter of its first dispatch read before it',
+      ['abandon', 'retry'],
+      { sent: 1, abandoned: false },
+    ],
+    [
+      'delivers an event sent again, and abandons nothing by the dead letter of its first dispatch read after it',
+      ['retry', 'abandon'],
+      { sent: 1, abandoned: false },
+    ],
+    [
+      'abandons an event sent again by the dead letter of its new dispatch, not by that of its first',
+      ['abandon', 'dead'],
+      { sent: 0, abandoned: true },
+    ],
+  ] as const)('%s', async ([, order, expected]) => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1'
+    const site = await hookedSite('queue-again', [id], null)
+    await routed(env.DB, site)
+      .prepare(
+        "INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, last_error, created_at, updated_at) VALUES ('dlv_01JAB3XQ8ZK4M6N2P5R7S9T0V1', ?1, ?2, 'webhook:hook', 5, 'HTTP 503', ?3, ?3)",
+      )
+      .bind(site, id, NOW)
+      .run()
+    const db = connect(siteDb(env, site))
+    const queued: EventMessage[] = []
+    const again = await sendAgain(db, site, id, NOW)
+    await enqueue({
+      queue: {
+        sendBatch: async (messages) =>
+          void queued.push(...Array.from(messages, ({ body }) => body)),
+      },
+      db,
+      site,
+      events: again === undefined ? [] : [again],
+      clock: worker.clock,
+    })
+    const messages = {
+      abandon: { site, id, generation: 0, abandon: true },
+      retry: queued[0] ?? { site, id },
+      dead: { ...queued[0], site, id, abandon: true },
+    }
+
+    const outcome = await consumed(
+      worker,
+      order.map((name) => messages[name]),
+      {},
+      async () => {},
+    )
+    const abandoned = await routed(env.DB, site)
+      .prepare('SELECT abandoned_at FROM outbox WHERE id = ?1')
+      .bind(id)
+      .first<string | null>('abandoned_at')
+
+    expect({ queued, sent: outcome.sent, abandoned }).toEqual({
+      queued: [{ site, id, generation: 1 }],
+      sent: expected.sent === 1 ? [id] : [],
+      abandoned: expected.abandoned ? NOW : null,
+    })
   })
 
   it('acks a message of a site the deployment does not serve, and throws nothing', async () => {

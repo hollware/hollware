@@ -44,6 +44,26 @@ describe('POST /v1/ops/{name}', () => {
     expect([context.site.key, context.view]).toEqual([SITE_KEY, 'head'])
   })
 
+  it('hands the operation a notify that queues each event as its first dispatch', async () => {
+    const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const sent: unknown[] = []
+    const worker = boot({
+      bindings: {
+        EVENTS: {
+          sendBatch: async (messages: Iterable<{ readonly body: unknown }>) => {
+            for (const message of messages) sent.push(message.body)
+          },
+        },
+      },
+    })
+
+    await post(worker, 'publish', INPUTS.publish, seeded.token)
+    onlyCall(worker.seen).context.notify?.(['evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW'])
+    await worker.settle()
+
+    expect(sent).toEqual([{ site: SITE_KEY, id: 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW', generation: 0 }])
+  })
+
   it('refuses a token without the scopes of the operation, naming all of them', async () => {
     const seeded = await seedToken(env.DB, SITE_KEY, {
       expiresAt: LATER,

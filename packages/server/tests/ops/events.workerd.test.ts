@@ -336,6 +336,8 @@ describe('the dead-letter queue of the events', () => {
   })
 })
 
+const refs = (ids: readonly string[]) => ids.map((id) => ({ id, generation: 0 }))
+
 describe('the sweep of the cron trigger', () => {
   it('puts unsent events on the Queue, or delivers them without one, and marks them sent', async () => {
     const queued = await newWorld(env.DB, 'sweep-queue')
@@ -344,7 +346,7 @@ describe('the sweep of the cron trigger', () => {
     await sweepOutbox({
       queue: { sendBatch: async (messages) => void sentBatches.push([...messages]) },
       deps: deps(queued, network().fetch),
-      ids: (await outboxOf(queued)).map((row) => row.id),
+      events: refs((await outboxOf(queued)).map((row) => row.id)),
       current: async () => true,
     })
 
@@ -354,12 +356,14 @@ describe('the sweep of the cron trigger', () => {
     await sweepOutbox({
       queue: undefined,
       deps: deps(direct, net.fetch),
-      ids: (await outboxOf(direct)).map((row) => row.id),
+      events: refs((await outboxOf(direct)).map((row) => row.id)),
       current: async () => true,
     })
 
     const [queuedEvent] = await outboxOf(queued)
-    expect(sentBatches).toEqual([[{ body: { site: queued.tenant.key, id: queuedEvent?.id } }]])
+    expect(sentBatches).toEqual([
+      [{ body: { site: queued.tenant.key, id: queuedEvent?.id, generation: 0 } }],
+    ])
     expect(queuedEvent?.sent_at).not.toBe(null)
     expect(net.sent.map((sent) => sent.url)).toEqual([
       'https://hooks.example.com/in',
@@ -377,7 +381,7 @@ describe('the sweep of the cron trigger', () => {
       sweepOutbox({
         queue: { sendBatch: async (messages) => void queued.push(...messages) },
         deps: deps(world, network().fetch),
-        ids,
+        events: refs(ids),
         current: async () => true,
       })
 
@@ -385,7 +389,7 @@ describe('the sweep of the cron trigger', () => {
       queue: undefined,
       db: connect(world.db),
       site: world.tenant.key,
-      ids: [event?.id ?? ''],
+      events: refs([event?.id ?? '']),
       clock: world.time.clock,
     })
     const swept = [
@@ -406,7 +410,7 @@ describe('the sweep of the cron trigger', () => {
       sweepOutbox({
         queue: undefined,
         deps: deps(world, net.fetch),
-        ids: [event?.id ?? '', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW'],
+        events: refs([event?.id ?? '', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW']),
         current: async () => answers.shift() ?? false,
       })
 
@@ -414,7 +418,7 @@ describe('the sweep of the cron trigger', () => {
     const refused = await sweepOutbox({
       queue: undefined,
       deps: deps(world, failing.fetch),
-      ids: [event?.id ?? ''],
+      events: refs([event?.id ?? '']),
       current: async () => true,
     })
     const swept = [await sweep([]), await sweep([true])]
@@ -422,7 +426,7 @@ describe('the sweep of the cron trigger', () => {
       sweepOutbox({
         queue: undefined,
         deps: deps(world, net.fetch),
-        ids,
+        events: refs(ids),
         current: async () => true,
       })
     const gone = await again(['evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW'])

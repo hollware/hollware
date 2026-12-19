@@ -29,6 +29,7 @@ import { fixedClock, siteKey } from './support.ts'
 
 const NOW = '2026-12-17T12:00:00.000Z'
 const SOON = '2026-12-18T12:00:00.000Z'
+const refs = (ids: readonly string[]) => ids.map((id) => ({ id, generation: 0 }))
 const FILLERS = Array.from({ length: 1_000 }, (_, at) => `name-${at}`)
 
 const last = (...names: readonly string[]) => [...FILLERS, ...names]
@@ -370,10 +371,12 @@ describe('lists longer than the parameters a statement takes', () => {
     const db = connect(sql)
     const clock = fixedClock(SOON).clock
 
-    await expect(enqueue({ queue, db, site, ids, clock })).rejects.toThrow('the Queue is away')
-    const unsent = await unsentEvents(db, site, SOON, 1_000)
+    await expect(enqueue({ queue, db, site, events: refs(ids), clock })).rejects.toThrow(
+      'the Queue is away',
+    )
+    const unsent = (await unsentEvents(db, site, SOON, 1_000)).map(({ id }) => id)
     away = false
-    await enqueue({ queue, db, site, ids: ids.slice(100), clock })
+    await enqueue({ queue, db, site, events: refs(ids.slice(100)), clock })
 
     expect([...unsent].sort()).toEqual(ids.slice(100).sort())
     expect(batches).toEqual(

@@ -597,6 +597,7 @@ export const outbox = sqliteTable(
     sentAt: text('sent_at'),
     abandonedAt: text('abandoned_at'),
     ...timestamps(),
+    generation: integer('generation').notNull().default(0),
   },
   (t) => [
     unique('outbox_id_site').on(t.id, t.siteId),

@@ -122,7 +122,7 @@ describe('the events of a review', () => {
       .prepare('SELECT id FROM outbox')
       .all<{ id: string }>()
     await sweepOutbox({
-      ids: unsent.map(({ id }) => id),
+      events: unsent.map(({ id }) => ({ id, generation: 0 })),
       queue: undefined,
       current: async () => true,
       deps: {

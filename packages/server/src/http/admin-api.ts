@@ -1133,14 +1133,21 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
       const id = c.req.param('id') ?? ''
       note.target = { type: 'event', id }
       const db = connect(siteDb(c.env, person.site))
-      if (!(await sendAgain(db, person.site, id, options.clock.now().toISOString()))) {
+      const again = await sendAgain(db, person.site, id, options.clock.now().toISOString())
+      if (again === undefined) {
         return refused(
           'This site has no event with a delivery that failed under that id.',
           'List the deliveries that failed, under Webhooks, and send one of their events.',
           404,
         )
       }
-      await enqueue({ queue: c.env.EVENTS, db, site: person.site, ids: [id], clock: options.clock })
+      await enqueue({
+        queue: c.env.EVENTS,
+        db,
+        site: person.site,
+        events: [again],
+        clock: options.clock,
+      })
       return json({ outcome: 'queued' })
     }),
   )
