@@ -1,8 +1,10 @@
+import { runInDurableObject } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
-import { listTranslations, waitingTranslations } from '../../src/db/reads.ts'
+import { listTranslations, waitingQuery, waitingTranslations } from '../../src/db/reads.ts'
 import { translationStates } from '../../src/db/translations.ts'
+import type { SiteStore } from '../../src/site/object.ts'
 import { env } from 'cloudflare:workers'
 import { seedSite } from '../support/sites.ts'
 import { siteSql } from '../support/store.ts'
@@ -317,4 +319,34 @@ it('lists what goes live with another at its time only while no ChangeSet takes 
     ['ent_a', 'ent_b', 'ent_d'],
     ['ent_a', 'ent_b'],
   ])
+})
+
+it('reads the schedules of a group only for the entries of the collection asked', async () => {
+  const elsewhere = {
+    status: 'scheduled',
+    group: 'g',
+    reserved: null,
+    collection: 'pages',
+    scheduled: { with: 'pages', size: 6 },
+  } as const
+  const read: number[][] = []
+
+  await sourceOf(
+    { a: elsewhere, b: elsewhere, c: elsewhere, d: elsewhere, e: elsewhere, f: elsewhere },
+    false,
+    async (db, site) => {
+      const { sql: query, params } = waitingQuery(db, site, 'blog', 'g').toSQL()
+      read.push(
+        await runInDurableObject(
+          env.SITES.get(env.SITES.idFromName(site)),
+          (_: SiteStore, state) => {
+            const cursor = state.storage.sql.exec(query, ...params)
+            return [cursor.toArray().length, cursor.rowsRead]
+          },
+        ),
+      )
+    },
+  )
+
+  expect(read).toEqual([[0, 22]])
 })
