@@ -277,7 +277,7 @@ const REVIEW_EVENTS_OF_REVISION = SITE_BASELINE.filter((statement) =>
     ),
   )
   .concat(
-    "UPDATE review_agent_runs SET status = 'queued' WHERE status = 'failed' AND EXISTS (SELECT 1 FROM outbox AS o JOIN deliveries AS d ON d.event_id = o.id WHERE o.kind = 'review.requested' AND json_extract(o.payload, '$.review.id') = review_agent_runs.review_id AND d.subscriber = 'agent:' || review_agent_runs.agent AND d.delivered_at IS NOT NULL)",
+    "UPDATE review_agent_runs SET status = 'queued' WHERE status = 'failed' AND (review_id, 'agent:' || agent) IN (SELECT json_extract(o.payload, '$.review.id'), d.subscriber FROM deliveries AS d JOIN outbox AS o ON o.id = d.event_id WHERE o.kind = 'review.requested' AND d.delivered_at IS NOT NULL)",
   )
 
 export const SITE_MIGRATIONS: readonly (readonly string[])[] = [

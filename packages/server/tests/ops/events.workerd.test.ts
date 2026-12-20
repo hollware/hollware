@@ -479,6 +479,33 @@ describe('the sweep of the cron trigger', () => {
     },
   )
 
+  it('sends nothing once a dead letter gave the dispatch up while it read the version of the site', async () => {
+    const world = await newWorld(env.DB, 'given-up-at-holds')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const id = event?.id ?? ''
+    const net = network()
+    const base = deps(world, net.fetch)
+    let given = false
+    const holds = async () => {
+      if (!given) {
+        given = true
+        await abandonEvent(
+          connect(world.db),
+          world.tenant.key,
+          { id, generation: 0 },
+          START,
+          wantedBy(base, JSON.parse(event?.payload ?? '{}')),
+        )
+      }
+      return true
+    }
+
+    const result = await deliverEvent({ ...base, holds }, id)
+
+    expect({ result, sent: net.sent }).toEqual({ result: null, sent: [] })
+  })
+
   it('stops sweeping at the event the site moved under, and tries none after it', async () => {
     const world = await newWorld(env.DB, 'sweep-stops')
     const id = await published(world)

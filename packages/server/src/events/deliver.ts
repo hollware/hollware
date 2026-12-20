@@ -195,8 +195,8 @@ export async function deliverEvent(
   const done = await deliveredTo(deps.db, deps.site.key, eventId)
   for (const subscriber of wanted) {
     if (done.has(subscriber.name)) continue
-    if ((await current()) === null) break
     if (!(await holds(deps))) return 'moved'
+    if ((await current()) === null) break
     let error: string | null = null
     try {
       await subscriber.send(payload, event.payload)

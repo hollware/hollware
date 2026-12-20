@@ -319,6 +319,29 @@ describe('an agent subscribed by service binding', () => {
     expect(await agentsOf(world, site, review)).toEqual(['reviewer failed', 'second commented'])
   })
 
+  it('keeps a failed agent failed when a run is marked queued, and lets a comment replace it', async () => {
+    const world = await newWorld(env.DB, 'agent-marks')
+    const member = await seedAgentMember(world.db, world.tenant.key, 'reviewer')
+    const site = siteWith(world, [reviewer(member, { kind: 'binding', binding: 'MISSING' })])
+    const { review } = await askReview(world, site, 'marks')
+    const seen: string[][] = []
+    for (const status of ['failed', 'queued', 'commented', 'queued'] as const) {
+      await world.store.markAgentRun(world.tenant.key, {
+        reviewId: review,
+        agent: 'reviewer',
+        status,
+      })
+      seen.push(await agentsOf(world, site, review))
+    }
+
+    expect(seen).toEqual([
+      ['reviewer failed'],
+      ['reviewer failed'],
+      ['reviewer commented'],
+      ['reviewer commented'],
+    ])
+  })
+
   it('marks the agent failed when the event is given up before any attempt was recorded', async () => {
     const world = await newWorld(env.DB, 'agent-unrecorded')
     const member = await seedAgentMember(world.db, world.tenant.key, 'reviewer')
