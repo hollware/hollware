@@ -1844,6 +1844,59 @@ describe('the consumer of the events Queue', () => {
     })
   })
 
+  it.for([
+    ['message', 'hollware-events'],
+    ['dead letter', 'hollware-events-dlq'],
+  ] as const)(
+    'defers the recovery by %s of an event given up on once delivered when the store moves past the definition just before',
+    async ([, queue]) => {
+      const worker = boot()
+      Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+      await worker.ready()
+      const { id, site } = await failedOnce('moved-at-recovery')
+      await routed(env.DB, site).batch([
+        routed(env.DB, site)
+          .prepare('UPDATE deliveries SET delivered_at = ?2, last_error = NULL WHERE event_id = ?1')
+          .bind(id, NOW),
+        routed(env.DB, site)
+          .prepare("UPDATE outbox SET state = 'abandoned', abandoned_at = ?2 WHERE id = ?1")
+          .bind(id, NOW),
+      ])
+      let moved = false
+      const SITES = stalled(site, async (query) => {
+        if (moved || !query.startsWith('update "outbox"')) return
+        moved = true
+        await siteDb(env, site)
+          .prepare('UPDATE sites SET version = version + 1 WHERE id = ?1')
+          .bind(site)
+          .run()
+      })
+      const dead = queue === 'hollware-events-dlq'
+
+      const outcome = await consumed(
+        worker,
+        [{ site, id, generation: 0 }],
+        { SITES },
+        async () => {},
+        queue,
+      )
+
+      expect({ outcome, state: await stateOf(site, id) }).toEqual({
+        outcome: {
+          sent: [],
+          verdicts: [`ack ${id}`],
+          again: [
+            {
+              body: dead ? { site, id, generation: 0, abandon: true } : { site, id, generation: 0 },
+              delaySeconds: 60,
+            },
+          ],
+        },
+        state: 'abandoned',
+      })
+    },
+  )
+
   it('defers instead of retrying a failed attempt once the Worker reads the site in the trash', async () => {
     const worker = boot()
     Reflect.set(worker.env, 'HOOK', 'whsec_hook')

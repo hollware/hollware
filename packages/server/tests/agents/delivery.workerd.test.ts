@@ -290,20 +290,33 @@ describe('an agent subscribed by service binding', () => {
     expect((await grantsOf(world)).map((grant) => grant.revoked_at !== null)).toEqual([true, false])
   })
 
-  it('marks the agent failed on the review when the event is given up', async () => {
+  it('marks failed on the review the queued agent the given up event missed, and keeps a comment', async () => {
     const world = await newWorld(env.DB, 'agent-abandoned')
     const member = await seedAgentMember(world.db, world.tenant.key, 'reviewer')
-    const site = siteWith(world, [reviewer(member, { kind: 'binding', binding: 'MISSING' })])
+    const second = { ...reviewer(member, { kind: 'binding', binding: 'MISSING' }), name: 'second' }
+    const site = siteWith(world, [
+      reviewer(member, { kind: 'binding', binding: 'MISSING' }),
+      second,
+    ])
     const { review, event } = await askReview(world, site, 'abandoned')
-
     await deliverEvent(deps(world, site), event)
-    const queued = await agent({ ...world.context(), site }).getReview({ id: review })
-    const settled = await giveUp(world, site, event, 0)
-    const after = await agent({ ...world.context(), site }).getReview({ id: review })
+    await world.store.markAgentRun(world.tenant.key, {
+      reviewId: review,
+      agent: 'reviewer',
+      status: 'queued',
+    })
+    await world.store.markAgentRun(world.tenant.key, {
+      reviewId: review,
+      agent: 'second',
+      status: 'commented',
+    })
+    const seeded = await agentsOf(world, site, review)
 
-    expect(queued.review?.agents).toEqual([{ name: 'reviewer', status: 'queued', required: true }])
+    const settled = await giveUp(world, site, event, 0)
+
+    expect(seeded).toEqual(['reviewer queued', 'second commented'])
     expect(settled).toBe('abandoned')
-    expect(after.review?.agents).toEqual([{ name: 'reviewer', status: 'failed', required: true }])
+    expect(await agentsOf(world, site, review)).toEqual(['reviewer failed', 'second commented'])
   })
 
   it('marks the agent failed when the event is given up before any attempt was recorded', async () => {

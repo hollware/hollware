@@ -445,6 +445,40 @@ describe('the sweep of the cron trigger', () => {
     expect(settled).toBe('delivered')
   })
 
+  it.for([
+    [['webhook:hook', 'vectors'], 'abandoned'],
+    [['webhook:hook', 'indexnow'], 'abandoned'],
+    [['webhook:hook', 'indexnow', 'vectors'], 'delivered'],
+  ] as const)(
+    'settles by dead letter a publication that reached %j as %s',
+    async ([reached, verdict]) => {
+      const world = await newWorld(env.DB, `dead-published-${reached.length}-${reached.at(-1)}`)
+      await published(world)
+      const [event] = await outboxOf(world)
+      const id = event?.id ?? ''
+      const db = connect(world.db)
+      for (const subscriber of reached) {
+        await recordAttempt(db, {
+          site: world.tenant.key,
+          eventId: id,
+          generation: 0,
+          subscriber,
+          now: START,
+          error: null,
+        })
+      }
+      const indexed = { ...deps(world, network().fetch), semantic: fakeSemantic().semantic }
+      const wanted = wantedBy(indexed, JSON.parse(event?.payload ?? '{}'))
+
+      const settled = await abandonEvent(db, world.tenant.key, { id, generation: 0 }, START, wanted)
+
+      expect({ wanted: wanted.subscribers, settled }).toEqual({
+        wanted: ['webhook:hook', 'indexnow', 'vectors'],
+        settled: verdict,
+      })
+    },
+  )
+
   it('stops sweeping at the event the site moved under, and tries none after it', async () => {
     const world = await newWorld(env.DB, 'sweep-stops')
     const id = await published(world)
