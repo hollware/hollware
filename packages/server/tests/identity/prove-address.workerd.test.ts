@@ -126,7 +126,7 @@ it('ends every delegation before it proves the address, one given meanwhile too'
     if (meanwhile === '') meanwhile = await delegate()
   })
 
-  expect(closed).toEqual({ passkeys: 0, sessions: 0, tokens: 2 })
+  expect(closed).toEqual({ passkeys: 0, sessions: 0, tokens: 0 })
   expect([ended, since]).toEqual([
     [`proved/${first}`, `proved/${meanwhile}`],
     [null, null],
@@ -135,12 +135,12 @@ it('ends every delegation before it proves the address, one given meanwhile too'
   expect(await signInsSince(connect(env.DB), userId)).toBe(NOW)
 })
 
-it('keeps the revocation of a delegation revoked by hand meanwhile, and does not count it', async () => {
+it('keeps the revocation of a delegation revoked by hand meanwhile', async () => {
   const { userId, delegate, prove } = await unproved()
   const kept = await delegate()
   const ended = await delegate()
 
-  const closed = await prove(async () => {
+  await prove(async () => {
     await env.DB.prepare(
       "UPDATE agent_grants SET revoked_at = '2026-10-18T10:00:05.000Z' WHERE id = ?1",
     )
@@ -153,7 +153,6 @@ it('keeps the revocation of a delegation revoked by hand meanwhile, and does not
   )
     .bind(userId)
     .all()
-  expect(closed).toEqual({ passkeys: 0, sessions: 0, tokens: 1 })
   expect(results).toEqual([
     { id: ended, revoked_at: NOW },
     { id: kept, revoked_at: '2026-10-18T10:00:05.000Z' },
@@ -175,14 +174,14 @@ it('ends a hundred delegations in two sites within the requests a free Worker ha
   })
   const ended: [string, number][] = []
 
-  const closed = await prove(
+  await prove(
     async (site, ids) => void ended.push([site, new Set(ids).size]),
     undefined,
     undefined,
     counting,
   )
 
-  expect([closed?.tokens, await active()]).toEqual([100, []])
+  expect(await active()).toEqual([])
   expect(Object.fromEntries(ended)).toEqual({ proved: 60, 'proved-too': 40 })
   expect(queries).toBeLessThan(20)
 })
@@ -278,7 +277,7 @@ it.each([1, 2])(
       [],
       { passkeys: 1, sessions: 1, tokens: 1, challenges: 1 },
     ])
-    expect(await prove(async () => {})).toEqual({ passkeys: 1, sessions: 1, tokens: 2 })
+    expect(await prove(async () => {})).toEqual({ passkeys: 1, sessions: 1, tokens: 1 })
     expect([await open(), await other.open()]).toEqual([
       { passkeys: 0, sessions: 0, tokens: 0, challenges: 0 },
       { passkeys: 1, sessions: 1, tokens: 1, challenges: 1 },

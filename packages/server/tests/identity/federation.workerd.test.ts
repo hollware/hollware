@@ -971,7 +971,7 @@ describe('a person of passkeys only, after the migration to providers', () => {
       {
         action: 'account.prove_address',
         target_id: userId,
-        detail: '{"provider":"google","passkeys":1,"sessions":2,"tokens":2}',
+        detail: '{"provider":"google","passkeys":1,"sessions":2,"tokens":1,"delegations":"ended"}',
       },
       { action: 'session.sign_in', target_id: userId, detail: '{"provider":"google"}' },
     ])
@@ -1030,7 +1030,7 @@ describe('a person of passkeys only, after the migration to providers', () => {
     ).toEqual([
       {
         action: 'account.prove_address',
-        detail: '{"provider":"google","passkeys":0,"sessions":0,"tokens":0}',
+        detail: '{"provider":"google","passkeys":0,"sessions":0,"tokens":0,"delegations":"ended"}',
       },
       { action: 'session.sign_in', detail: '{"provider":"google"}' },
     ])
