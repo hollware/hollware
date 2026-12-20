@@ -12,8 +12,8 @@
     "reason": "The scripts and the styles the admin's page names: what a browser reads before the first screen, but for its language. A page, the editor, the comparison of two texts and each language load when they are opened."
   },
   "admin": {
-    "gzipKiB": 1016,
-    "reason": "Every script and style of the built admin, gzipped one by one: the assets each project uploads and what the npm package of the admin carries."
+    "gzipKiB": 1012,
+    "reason": "Every script and style of the built admin, gzipped one by one: the assets each project uploads and what the npm package of the admin carries. Lowered from 1016 to 1012 on 2026-12-20, as the admin checks the name of a menu with core's src/menus/name.ts alone, without src/menus.ts and the schemas of every operation it imports (1015.96 to 1010.22 KiB)."
   },
   "startup": {
     "ms": 50,

@@ -52,7 +52,7 @@ import {
 } from './reads.ts'
 import { changesetEvidence, listEvidence, recordEvidence } from './evidence.ts'
 import { defineOperation } from './types.ts'
-import { menuName } from '../menus.ts'
+import { menuName } from '../menus/name.ts'
 import { MENU_LIMITS, menuItemId, menuLabel, storedMenuItem } from '../menus/stored.ts'
 import { recipeName } from '../recipes.ts'
 import {

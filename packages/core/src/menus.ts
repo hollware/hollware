@@ -1,11 +1,6 @@
 import * as z from 'zod'
-import { NAME } from './config/constants.ts'
+import { menuName } from './menus/name.ts'
 import { contentVersion, locale } from './operations/schemas.ts'
-
-export const menuName = z
-  .string()
-  .regex(NAME)
-  .describe('The name of a menu, such as main: lowercase letters, digits and hyphens.')
 
 /** The arguments of `getMenu`: a menu, and a locale (the site's default when absent). */
 export const menuInput = z.strictObject({
