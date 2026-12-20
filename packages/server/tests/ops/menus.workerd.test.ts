@@ -383,8 +383,12 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
       revision: 2,
       items,
     })
+    const menus = (await world.writer().getChangeset({ id: changeset })).menus
 
-    expect(set).toEqual({ outcome: 'recorded', revision: 6 })
+    expect([set, menus]).toEqual([
+      { outcome: 'recorded', revision: 6 },
+      [{ name: 'main', change: 'changed', revision: 6, liveRevision: 5, stale: true }],
+    ])
   })
 
   it('answers a person of the admin conflict over a stale menu, set or deleted at its own revision', async () => {
@@ -451,6 +455,53 @@ describe('set_menu, delete_menu and get_menu in a ChangeSet', () => {
 
     expect([set, menus]).toEqual([{ outcome: 'conflict', currentRevision: 2 }, []])
   })
+
+  it.each([
+    {
+      transition: 'is created',
+      before: DEFINITION,
+      after: { ...DEFINITION, menus: { main: LIVE } },
+      revision: 0,
+      currentRevision: 1,
+    },
+    {
+      transition: 'is deleted',
+      before: { ...DEFINITION, menus: { main: LIVE } },
+      after: DEFINITION,
+      revision: 1,
+      currentRevision: 0,
+    },
+  ])(
+    'answers a person of the admin conflict when the live menu $transition as the write records',
+    async ({ before, after, revision, currentRevision }) => {
+      const world = await setUp()
+      await world.define(before)
+      const changeset = await world.opened()
+      const other = await world.opened()
+      const writer = world.writer()
+      await writer.setMenu({ changeset: other, name: 'main', revision, items: [] })
+      const context = world.context(world.person)
+      let moved = false
+      const store: ContentStore = {
+        ...context.store,
+        recordDefinitionChanges: async (...args) => {
+          if (!moved) await world.define(after)
+          moved = true
+          return context.store.recordDefinitionChanges(...args)
+        },
+      }
+
+      const set = await agent({ ...context, store }).setMenu({
+        changeset,
+        name: 'main',
+        revision,
+        items: [],
+      })
+      const menus = (await writer.getChangeset({ id: changeset })).menus
+
+      expect([set, menus]).toEqual([{ outcome: 'conflict', currentRevision }, []])
+    },
+  )
 
   it('answers a person of the admin conflict when the live menu moves as a reconciling deletion records', async () => {
     const world = await setUp()

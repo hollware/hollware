@@ -1230,6 +1230,7 @@ export const en = {
     conflict: (revision: number) =>
       `It is at revision ${String(revision)} since you read it: load it again, then change it.`,
     reload: 'Load it again',
+    dropsTyped: 'Loading it again drops what you typed.',
     changeset: 'ChangeSet',
     save: 'Save to ChangeSet',
     delete: 'Delete in the ChangeSet',

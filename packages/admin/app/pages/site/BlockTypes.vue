@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import Page from '../../components/Page.vue'
+import DefinitionFrame from '../../components/DefinitionFrame.vue'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref, watch } from 'vue'
 import { useMessages } from '../../i18n/index.ts'
@@ -26,40 +26,31 @@ type Answer = Output<'set_block_type'> | Output<'delete_block_type'>
 
 const m = useMessages()
 const toast = useToast()
+const page = useDefinitionPage({
+  param: 'block',
+  kind: 'blocks',
+  scope: 'layouts:manage',
+  read: (shown, changeset) => readBlockType(api, shown, changeset),
+})
 const {
   busy,
   chosen,
-  pick: pickChangeset,
   failed,
   write: saveDefinition,
-  site,
   name,
-  names,
-  changesets,
   query: blockQuery,
   read,
+  may,
   locked,
-  alert,
-  siteAlert,
-  open: openBlockType,
-} = useDefinitionPage({
-  param: 'block',
-  kind: 'blocks',
-  read: (shown, changeset) => readBlockType(api, shown, changeset),
-})
+  alertFor,
+} = page
 const blockType = computed(() => read.value?.blockType ?? null)
-const newName = ref('')
-
-function createBlockType() {
-  if (!validBlockTypeName(newName.value)) return
-  openBlockType(newName.value)
-  newName.value = ''
-}
 
 const source = ref('')
-const migrationSource = ref('{ "rename": {}, "defaults": {}, "drop": [] }')
+const MIGRATION = '{ "rename": {}, "defaults": {}, "drop": [] }'
+const migrationSource = ref(MIGRATION)
 const problems = ref<{ path: string; message: string; fix: string }[]>([])
-const answered = ref<BlockAffected | null>(null)
+const refusal = ref<{ readonly at: string; readonly affected: BlockAffected } | null>(null)
 const conflicts = ref<string[]>([])
 
 const draft = useDraft({
@@ -74,16 +65,27 @@ const draft = useDraft({
 watch(name, () => {
   draft.drop()
   problems.value = []
-  answered.value = null
-  conflicts.value = []
 })
+const alert = alertFor(draft)
 
 const parsed = computed(() => blockDefinition(source.value))
 const migration = computed(() => migrationOf(migrationSource.value))
-watch([chosen, read], () => {
-  answered.value = null
+const attempt = (changeset: string) => JSON.stringify([name.value, changeset, source.value])
+const blocked = computed(() =>
+  refusal.value?.at === attempt(chosen.value) ? refusal.value.affected : null,
+)
+const proposal = computed(() =>
+  JSON.stringify([
+    name.value,
+    chosen.value,
+    read.value === null ? null : blockType.value?.revision,
+  ]),
+)
+watch(proposal, () => {
+  migrationSource.value = MIGRATION
+  conflicts.value = []
 })
-const affected = computed(() => answered.value ?? read.value?.affected ?? null)
+const affected = computed(() => read.value?.affected ?? null)
 const ready = computed(() => (affected.value === null ? [] : migratable(affected.value)))
 
 function write(
@@ -94,24 +96,23 @@ function write(
   if (shown === null) return
   return saveDefinition({
     form: draft,
-    reads: () => arrived(blockQuery.refetch()),
+    reads: () => arrived(blockQuery),
     revision: () => blockType.value?.revision ?? 0,
     title: m.value.blockTypes.newTitle(shown),
     done,
     send: (changeset, held) => send(changeset, shown, held),
     start: () => {
       problems.value = []
-      conflicts.value = []
+      refusal.value = null
     },
-    seen: (answer) => {
-      answered.value = answer.affected ?? null
+    seen: (answer, changeset) => {
+      if (answer.outcome === 'blocked' && answer.affected !== undefined) {
+        refusal.value = { at: attempt(changeset), affected: answer.affected }
+      }
     },
     refusal: (answer) => {
-      if (answer.outcome !== 'invalid') {
-        return answer.outcome === 'blocked'
-          ? m.value.blockTypes.blocked
-          : m.value.blockTypes.notFound
-      }
+      if (answer.outcome === 'blocked') return null
+      if (answer.outcome !== 'invalid') return m.value.blockTypes.notFound
       problems.value = answer.problems ?? []
       return null
     },
@@ -135,14 +136,16 @@ function remove() {
 async function migrate() {
   const shown = name.value
   const changes = migration.value
+  const asked = proposal.value
   if (shown === null || changes === null || chosen.value === NEW_CHANGESET) return
   busy.value = true
   conflicts.value = []
   try {
     const answer = await proposeMigration(api, chosen.value, shown, changes, ready.value)
     if (answer.outcome === 'migrated') {
-      answered.value = null
       toast.add({ title: m.value.blockTypes.migrated, color: 'success' })
+    } else if (asked !== proposal.value) {
+      return
     } else if (answer.outcome === 'conflicts') {
       conflicts.value = (answer.conflicts ?? []).map(
         (one) => `${one.entry}: ${m.value.blockTypes.reasons[one.reason]}`,
@@ -159,96 +162,63 @@ async function migrate() {
 </script>
 
 <template>
-  <Page :title="m.settings.sections.blocks" :description="m.blockTypes.help" :frozen="busy">
-    <UAlert v-if="siteAlert" v-bind="siteAlert" variant="subtle" />
-    <p v-else-if="site === null" class="text-muted">{{ m.common.loading }}</p>
-    <div v-else class="max-w-3xl space-y-6">
-      <div class="flex flex-wrap items-end gap-3">
-        <UFormField v-if="names.length > 0" :label="m.blockTypes.blockType">
-          <USelect
-            :model-value="name ?? undefined"
-            :items="names"
-            class="w-48 font-mono"
-            @update:model-value="(value) => openBlockType(String(value))"
-          />
-        </UFormField>
-        <form class="flex items-end gap-2" @submit.prevent="createBlockType">
-          <UFormField :label="m.blockTypes.newName">
-            <UInput
-              v-model="newName"
-              class="w-48 font-mono"
-              :placeholder="m.blockTypes.namePlaceholder"
-            />
-          </UFormField>
-          <UButton
-            type="submit"
-            :label="m.blockTypes.create"
-            icon="i-lucide-plus"
-            variant="soft"
-            :disabled="!validBlockTypeName(newName)"
-          />
-        </form>
-        <UFormField :label="m.definition.changeset">
-          <USelect
-            :model-value="chosen"
-            :items="changesets"
-            class="w-64"
-            @update:model-value="(value) => pickChangeset(String(value))"
-          />
-        </UFormField>
-      </div>
-
-      <p v-if="name === null" class="text-sm text-muted">{{ m.blockTypes.noBlockTypes }}</p>
-      <section v-else class="space-y-4" :aria-label="m.blockTypes.editing(name)">
-        <h2 class="font-mono text-lg font-semibold">{{ m.blockTypes.editing(name) }}</h2>
-        <UAlert v-if="alert" v-bind="alert" variant="subtle" />
-        <p v-if="read === null" v-show="!alert" class="text-muted">{{ m.common.loading }}</p>
-        <template v-else>
-          <UFormField
-            :label="m.blockTypes.definition"
-            :help="m.blockTypes.definitionHelp"
-            :error="parsed === null ? m.blockTypes.notJson : undefined"
-          >
-            <UTextarea v-model="source" class="w-full font-mono" :rows="16" />
-          </UFormField>
-          <UAlert
-            v-if="problems.length > 0"
-            color="error"
-            variant="subtle"
-            :title="m.blockTypes.invalid"
-          >
-            <template #description>
-              <ul class="space-y-1">
-                <li v-for="problem in problems" :key="`${problem.path}:${problem.message}`">
-                  <span class="font-mono">{{ problem.path }}</span>
-                  {{ problem.message }}. {{ problem.fix }}
-                </li>
-              </ul>
-            </template>
-          </UAlert>
-          <div class="flex flex-wrap gap-3">
-            <UButton
-              :label="m.definition.save"
-              icon="i-lucide-save"
-              color="secondary"
-              :loading="busy"
-              :disabled="locked || parsed === null"
-              @click="save"
-            />
-            <UButton
-              v-if="blockType !== null"
-              :label="m.definition.delete"
-              icon="i-lucide-trash-2"
-              color="error"
-              variant="soft"
-              :loading="busy"
-              :disabled="locked"
-              @click="remove"
-            />
-          </div>
-        </template>
-      </section>
-
+  <DefinitionFrame
+    :page="page"
+    :title="m.settings.sections.blocks"
+    :alert="alert"
+    :loaded="read !== null"
+    :label="m.blockTypes.blockType"
+    :none="m.blockTypes.noBlockTypes"
+    :text="m.blockTypes"
+    :valid="validBlockTypeName"
+  >
+    <UFormField
+      :label="m.blockTypes.definition"
+      :help="m.blockTypes.definitionHelp"
+      :error="parsed === null ? m.blockTypes.notJson : undefined"
+    >
+      <UTextarea v-model="source" class="w-full font-mono" :rows="16" />
+    </UFormField>
+    <UAlert v-if="problems.length > 0" color="error" variant="subtle" :title="m.blockTypes.invalid">
+      <template #description>
+        <ul class="space-y-1">
+          <li v-for="problem in problems" :key="`${problem.path}:${problem.message}`">
+            <span class="font-mono">{{ problem.path }}</span>
+            {{ problem.message }}. {{ problem.fix }}
+          </li>
+        </ul>
+      </template>
+    </UAlert>
+    <UAlert v-if="blocked !== null" color="warning" variant="subtle" :title="m.blockTypes.blocked">
+      <template #description>
+        <ul class="space-y-1 font-mono">
+          <li v-for="use in [...blocked.entries, ...blocked.incompatible]" :key="use.entry">
+            {{ use.collection }} · {{ use.entry }}
+          </li>
+        </ul>
+      </template>
+    </UAlert>
+    <div class="flex flex-wrap gap-3">
+      <UButton
+        :label="m.definition.save"
+        icon="i-lucide-save"
+        color="secondary"
+        :loading="busy"
+        :disabled="locked || parsed === null"
+        @click="save"
+      />
+      <UButton
+        v-if="blockType !== null"
+        :label="m.definition.delete"
+        icon="i-lucide-trash-2"
+        color="error"
+        variant="soft"
+        :loading="busy"
+        :disabled="locked"
+        @click="remove"
+      />
+    </div>
+    <template #after>
       <section
         v-if="affected !== null"
         class="space-y-3 border-t border-default pt-4"
@@ -287,10 +257,16 @@ async function migrate() {
           icon="i-lucide-replace"
           variant="soft"
           :loading="busy"
-          :disabled="locked || migration === null || ready.length === 0 || chosen === NEW_CHANGESET"
+          :disabled="
+            locked ||
+            !may('entries:write') ||
+            migration === null ||
+            ready.length === 0 ||
+            chosen === NEW_CHANGESET
+          "
           @click="migrate"
         />
       </section>
-    </div>
-  </Page>
+    </template>
+  </DefinitionFrame>
 </template>

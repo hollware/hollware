@@ -990,6 +990,7 @@ describe('a stale recipe that a person of the admin writes', () => {
       w.context(w.person),
     )
     const reconciled = await person({ ...recipe, revision: 3, proposal: 2 })
+    const recipes = (await w.call('get_changeset', { id: mine })).recipes
 
     expect([refused, same, deleted, missing, reconciled].map(({ outcome }) => outcome)).toEqual([
       'conflict',
@@ -997,6 +998,25 @@ describe('a stale recipe that a person of the admin writes', () => {
       'conflict',
       'not_found',
       'recorded',
+    ])
+    expect([
+      refused.currentRevision,
+      same.currentRevision,
+      deleted.currentRevision,
+      reconciled.revision,
+      recipes?.map(({ name, change, revision, liveRevision, stale }) => ({
+        name,
+        change,
+        revision,
+        liveRevision,
+        stale,
+      })),
+    ]).toEqual([
+      2,
+      2,
+      2,
+      4,
+      [{ name: 'landing', change: 'changed', revision: 4, liveRevision: 3, stale: false }],
     ])
   })
 })

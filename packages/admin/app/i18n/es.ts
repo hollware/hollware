@@ -1256,6 +1256,7 @@ export const es: Messages = {
     conflict: (revision: number) =>
       `Está en la revisión ${String(revision)} desde que lo leíste: cárgalo de nuevo y luego cámbialo.`,
     reload: 'Cargar de nuevo',
+    dropsTyped: 'Cargarlo de nuevo descarta lo que escribiste.',
     changeset: 'ChangeSet',
     save: 'Guardar en el ChangeSet',
     delete: 'Eliminar en el ChangeSet',

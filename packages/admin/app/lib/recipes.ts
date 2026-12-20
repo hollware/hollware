@@ -130,6 +130,11 @@ export async function readLayouts(
   if (hash === undefined || generation === undefined) {
     throw new Error(`The ChangeSet ${changeset} was not read: ${read.outcome}`)
   }
+  if (read.changeset?.status !== 'open') {
+    throw new Error(
+      `The ChangeSet ${changeset} is no longer open: it is ${String(read.changeset?.status)}.`,
+    )
+  }
   const layouts = await Promise.all(
     (read.layouts ?? []).map(async ({ name, stale }) => {
       const one = await api.call('get_changeset', {

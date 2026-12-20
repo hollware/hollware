@@ -21,7 +21,7 @@ export function useSiteSettings() {
   const query = useQuery(operation('get_structure', {}))
   const structure = computed(() => query.data.value ?? null)
 
-  const read = () => arrived(query.refetch())
+  const read = () => arrived(query)
   let saving: Draft<Structure> | null = null
   let landed = false
 

@@ -13,6 +13,7 @@ const props = defineProps<{
   at: string
   recipes: readonly string[]
   busy: boolean
+  locked: boolean
 }>()
 const emit = defineEmits<{
   save: [draft: Draft<CollectionLayout | null>, choice: LayoutChoice]
@@ -70,7 +71,7 @@ const choices = computed(() => [
       icon="i-lucide-save"
       variant="soft"
       :loading="busy"
-      :disabled="layout === undefined"
+      :disabled="layout === undefined || locked"
       @click="emit('save', draft, choice())"
     />
     <UAlert
