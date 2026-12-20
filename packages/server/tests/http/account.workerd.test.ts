@@ -1536,6 +1536,94 @@ describe('a former member', () => {
     await drain()
   })
 
+  it.each([
+    [
+      'outlives its hold while it lists the tokens of an app',
+      'list',
+      'late',
+      ['token:usr_held:!first:one'],
+      0,
+    ],
+    ['outlives its hold while it records an app', 'record', 'late', [], 1],
+    ['loses its hold to another run', 'list', 'taken', [], 0],
+  ] as const)(
+    'touches no app past the one it was sweeping when it %s',
+    async (_, at, what, swept, pass) => {
+      await fresh()
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)',
+      )
+        .bind(SITE_KEY, NOW)
+        .run()
+      const apps = ['usr_held:!first', 'usr_held:!second']
+      for (const app of apps) {
+        await env.OAUTH_KV.put(`grant:${app}`, '{}')
+        await env.OAUTH_KV.put(`token:${app}:one`, '{}')
+        await env.DB.prepare(
+          `INSERT INTO grant_drains (id, site_id, name, pass, created_at, updated_at)
+            VALUES (?1, ?2, ?3, 0, ?4, ?4)`,
+        )
+          .bind(`anm_${app.slice(-5)}`, SITE_KEY, `grant:${app}`, NOW)
+          .run()
+      }
+      const clock = { at: NOW }
+      let done = false
+      const meanwhile = async (event: string) => {
+        if (done || event !== at) return
+        done = true
+        if (what === 'late') clock.at = minutes(4)
+        else {
+          await env.DB.prepare(
+            "UPDATE _hollware_meta SET value = '2026-10-13T12:11:00.000Z another' WHERE key = 'grant_cleanups'",
+          ).run()
+        }
+      }
+      const kv = new Proxy(env.OAUTH_KV, {
+        get: (target, name) => {
+          const value: unknown = Reflect.get(target, name)
+          if (typeof value !== 'function') return value
+          if (name !== 'list') return value.bind(target)
+          return async (options: KVNamespaceListOptions) => {
+            const page = await target.list(options)
+            await meanwhile('list')
+            return page
+          }
+        },
+      })
+      const db = new Proxy(env.DB, {
+        get: (target, name) => {
+          const value: unknown = Reflect.get(target, name)
+          if (typeof value !== 'function') return value
+          if (name !== 'prepare') return value.bind(target)
+          return (query: string) => {
+            if (query.startsWith('UPDATE grant_drains')) void meanwhile('record')
+            return target.prepare(query)
+          }
+        },
+      })
+
+      await stepGrantCleanups(db, kv, NOW, () => clock.at)
+      const left = [
+        ...(await env.OAUTH_KV.list({ prefix: 'grant:usr_held:' })).keys,
+        ...(await env.OAUTH_KV.list({ prefix: 'token:usr_held:' })).keys,
+      ].map(({ name }) => name)
+      const drains = await env.DB.prepare(
+        "SELECT name, cursor, pass FROM grant_drains WHERE name LIKE 'grant:usr_held:%' ORDER BY name",
+      ).all()
+      await env.DB.prepare("DELETE FROM _hollware_meta WHERE key = 'grant_cleanups'").run()
+      await env.DB.prepare("DELETE FROM grant_drains WHERE name LIKE 'grant:usr_held:%'").run()
+      for (const name of left) await env.OAUTH_KV.delete(name)
+
+      expect([left.sort(), drains.results]).toEqual([
+        ['grant:usr_held:!second', ...swept, 'token:usr_held:!second:one'],
+        [
+          { name: 'grant:usr_held:!first', cursor: null, pass },
+          { name: 'grant:usr_held:!second', cursor: null, pass: 0 },
+        ],
+      ])
+    },
+  )
+
   it('keeps the app of someone who came back and left again without being anonymized', async () => {
     await drain()
     const worker = boot()

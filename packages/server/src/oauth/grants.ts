@@ -94,6 +94,10 @@ const SETTLE_MS = 5 * 60 * 1000
 
 const LEASE_MS = 5 * 60 * 1000
 
+const WORK_MS = 4 * 60 * 1000
+
+const OUTLIVED = new Error('The run outlived its hold on the grant cleanups')
+
 const leased = (at: number) =>
   `EXISTS (SELECT 1 FROM _hollware_meta WHERE key = 'grant_cleanups' AND value = ?${String(at)})`
 
@@ -112,8 +116,14 @@ export async function stepGrantCleanups(
     .bind(lease, now)
     .run()
   if (meta.changes === 0) return
+  const until = Date.parse(now) + WORK_MS
+  const held = () => {
+    if (Date.parse(clock()) >= until) throw OUTLIVED
+  }
   try {
-    await step(db, kv, { now, clock, lease })
+    await step(db, kv, { now, clock, lease, held })
+  } catch (error) {
+    if (error !== OUTLIVED) throw error
   } finally {
     await db
       .prepare("DELETE FROM _hollware_meta WHERE key = 'grant_cleanups' AND value = ?1")
@@ -125,9 +135,14 @@ export async function stepGrantCleanups(
 async function step(
   db: D1Database,
   kv: KVNamespace,
-  run: { readonly now: string; readonly clock: () => string; readonly lease: string },
+  run: {
+    readonly now: string
+    readonly clock: () => string
+    readonly lease: string
+    readonly held: () => void
+  },
 ): Promise<void> {
-  const { now, clock, lease } = run
+  const { now, clock, lease, held } = run
   let spent = 0
   const settled = new Date(Date.parse(now) - SETTLE_MS).toISOString()
   const { results: drains } = await db
@@ -143,6 +158,7 @@ async function step(
     let done = false
     let back = false
     for (let room; (room = CLEANUP_OPERATIONS - spent - 2) > 0;) {
+      held()
       if (cursor === null && pass === 0) {
         await kv.delete(drain.name)
         spent++
@@ -152,7 +168,10 @@ async function step(
         limit: room,
         cursor,
       })
-      for (const token of tokens.keys) await kv.delete(token.name)
+      for (const token of tokens.keys) {
+        held()
+        await kv.delete(token.name)
+      }
       spent += 1 + tokens.keys.length
       if (!tokens.list_complete) {
         cursor = tokens.cursor
@@ -168,7 +187,7 @@ async function step(
       done = !back
       break
     }
-    await (
+    const { meta } = await (
       done
         ? db
             .prepare(`DELETE FROM grant_drains WHERE id = ?1 AND ${leased(2)}`)
@@ -179,6 +198,7 @@ async function step(
             )
             .bind(drain.id, cursor, back ? 0 : pass, clock(), lease)
     ).run()
+    if (meta.changes === 0) return
   }
   if (drains.length === CLEANUP_DRAINS || spent + CLEANUP_PAGE + 1 > CLEANUP_OPERATIONS) return
   const cleanup = await db

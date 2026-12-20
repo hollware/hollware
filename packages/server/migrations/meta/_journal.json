@@ -512,6 +512,13 @@
       "when": 1797656537944,
       "tag": "0072_grant_cleanups_rejoin",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "6",
+      "when": 1797787061250,
+      "tag": "0073_grant_drains_second_sweep",
+      "breakpoints": true
     }
   ]
 }
