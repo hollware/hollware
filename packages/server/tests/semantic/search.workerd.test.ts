@@ -123,6 +123,27 @@ describe('search by meaning', () => {
     expect([slugsOf(falling), slugsOf(alone)]).toEqual([['jazz'], []])
   })
 
+  it('asks the index for as many entries as a search by meaning shows, twenty at most, and for twenty in hybrid', async () => {
+    const { reader, semantic } = await indexed('semantic-asked', ['moon', 'jazz'])
+    const asked: number[] = []
+    const counted: Semantic = {
+      ...semantic,
+      index: {
+        ...semantic.index,
+        query: async (values, options) => {
+          asked.push(options.topK)
+          return semantic.index.query(values, options)
+        },
+      },
+    }
+
+    await reader(counted).search({ query: 'jazz', mode: 'semantic', limit: 1 })
+    await reader(counted).search({ query: 'jazz', mode: 'semantic', limit: 50 })
+    await reader(counted).search({ query: 'jazz', limit: 1 })
+
+    expect(asked).toEqual([1, 20, 20])
+  })
+
   it('merges both in hybrid: the words found keep their snippet, and meaning adds the rest', async () => {
     const { reader, semantic } = await indexed('semantic-hybrid', ['jazz', 'moon'])
 

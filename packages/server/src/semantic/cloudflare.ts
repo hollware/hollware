@@ -151,7 +151,8 @@ export function vectorizeIndex(binding: VectorizeBinding): VectorIndex {
       return found.map((vector) => ({ id: vector.id, values: Array.from(vector.values) }))
     },
     async query(values, options) {
-      const topK = Math.max(options.topK, MOST_WITH_METADATA)
+      const topK =
+        options.summariesOnly === true ? options.topK : Math.max(options.topK, MOST_WITH_METADATA)
       const usable = (match: { id: string; score: number; metadata?: Record<string, unknown> }) => {
         const metadata = metadataOf(match.metadata)
         if (metadata === null || metadata.site !== options.site) return null

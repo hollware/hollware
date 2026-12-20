@@ -141,6 +141,13 @@ describe('--help of each command', () => {
     const [usage] = (await run([...command.split(' '), '--help'])).out
     for (const option of options) expect(usage).toContain(option)
   })
+
+  it('the usage of import says that nuxt-content and notion are removed in Hollware 3, for an agent over MCP', async () => {
+    const [usage] = (await run(['import', '--help'])).out
+    expect(usage).toContain(
+      '                       nuxt-content and notion are removed in Hollware 3: an agent migrates\n                       that content over MCP',
+    )
+  })
 })
 
 describe('hollware --version', () => {

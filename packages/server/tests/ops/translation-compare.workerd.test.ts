@@ -3,7 +3,8 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
-import { routed } from '../support/store.ts'
+import type { D1Like } from '../../src/db/d1.ts'
+import { routed, siteSql, sqlStore } from '../support/store.ts'
 import { newHelp } from './help.ts'
 import { agent, blogPost, contextFor, warmUpComark } from './support.ts'
 import { newWorld, publishPost, type World } from './world.ts'
@@ -262,6 +263,46 @@ describe('compare_translation', () => {
     ])
   })
 
+  it('takes no source by locale alone, but the revision a write names, of a source it takes off its time with it', async () => {
+    const { world, source, translation } = await pair('compare-only-scheduled')
+    const sql = routed(env.DB, world.tenant.key)
+    const off = await world.agent.unpublish({ id: source.id })
+    await world.agent.publish({
+      id: source.id,
+      version: off.entry?.version ?? 0,
+      group: [at(translation)],
+      publishAt: '2099-01-01T00:00:00.000Z',
+    })
+    await sql
+      .prepare('UPDATE entries SET translation_group = NULL WHERE id = ?1')
+      .bind(source.id)
+      .run()
+    const revision = await sql
+      .prepare('SELECT head_rev FROM entries WHERE id = ?1')
+      .bind(source.id)
+      .first<string>('head_rev')
+    const writing = (translatedFrom: { locale: 'es'; revision?: string }) =>
+      world.agent
+        .updateDraft({
+          id: translation.id,
+          version: translation.version + 1,
+          markdown: blogPost(
+            { title: 'Source', translationGroup: 'pair' },
+            body('One', 'Two', 'Three'),
+          ),
+          translatedFrom,
+        })
+        .then(
+          ({ outcome }) => outcome,
+          (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+        )
+
+    const byLocale = await writing({ locale: 'es' })
+    const named = await writing({ locale: 'es', ...(revision === null ? {} : { revision }) })
+
+    expect([byLocale, named]).toEqual(['invalid_input', 'saved'])
+  })
+
   it('compares against the draft that holds the group, not a source scheduled with its translation once the ChangeSet takes the translation off its time', async () => {
     const { world, source, translation } = await pair('compare-group-taken')
     const sql = routed(env.DB, world.tenant.key)
@@ -467,15 +508,89 @@ describe('compare_translation', () => {
     },
   )
 
+  it('reads a revision a write names once, and looks for the source once when the write makes the entry', async () => {
+    const { world, translation } = await pair('compare-reads-once')
+    const content = siteSql(world.tenant.key)
+    const asked: string[] = []
+    const counting: D1Like = {
+      prepare: (query) => {
+        asked.push(query)
+        return content.prepare(query)
+      },
+      batch: (statements) => content.batch(statements),
+    }
+    const writer = agent(world.context({}, sqlStore(counting, { clock: world.time.clock })))
+    const foreign = await routed(env.DB, world.tenant.key)
+      .prepare('SELECT head_rev FROM entries WHERE id = ?1')
+      .bind(translation.id)
+      .first<string>('head_rev')
+    const named = { locale: 'es', revision: foreign ?? '' }
+    const refusal = (write: Promise<unknown>) =>
+      write.then(
+        () => 'saved',
+        (error: unknown) => (error instanceof HollwareError ? error.code : String(error)),
+      )
+    const counted = (part: string) => {
+      const count = asked.filter((query) => query.includes(part)).length
+      asked.length = 0
+      return count
+    }
+
+    const updated = await refusal(
+      writer.updateDraft({
+        id: translation.id,
+        version: translation.version,
+        markdown: blogPost(
+          { title: 'Source', translationGroup: 'pair' },
+          body('One', 'Two', 'Three'),
+        ),
+        translatedFrom: named,
+      }),
+    )
+    const revisionReads = counted('"revisions"."changeset_id" is null')
+    const created = await refusal(
+      writer.createDraft({
+        collection: 'blog',
+        locale: 'en',
+        slug: 'alone',
+        markdown: blogPost({ title: 'Alone', translationGroup: 'alone' }, body('One')),
+        translatedFrom: named,
+      }),
+    )
+
+    expect([updated, revisionReads, created, counted('"entries"."translation_group"')]).toEqual([
+      'invalid_input',
+      1,
+      'invalid_input',
+      2,
+    ])
+  })
+
   it('fails, and says no unchanged, when the read of the source its write would keep fails', async () => {
     const { world, translation } = await pair('compare-unreachable')
-    const out = new Error('The store is out of reach for now.')
-    const unreachable = {
-      ...world.store,
-      listTranslations: (...args: Parameters<World['store']['listTranslations']>) =>
-        args[4]?.entry === undefined ? world.store.listTranslations(...args) : Promise.reject(out),
+    const out = new Error('D1 is out of reach for now.')
+    const content = siteSql(world.tenant.key)
+    const failing = (statement: D1PreparedStatement): D1PreparedStatement =>
+      new Proxy(statement, {
+        get: (target, name) => {
+          if (name === 'bind') {
+            return (...values: unknown[]) => failing(target.bind(...values))
+          }
+          if (name === 'all' || name === 'first' || name === 'raw' || name === 'run') {
+            return async () => Promise.reject(out)
+          }
+          const value: unknown = Reflect.get(target, name)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+    const unreachable: D1Like = {
+      prepare: (query) =>
+        query.includes('"translation_group"') && query.includes(' is not ?')
+          ? failing(content.prepare(query))
+          : content.prepare(query),
+      batch: (statements) => content.batch(statements),
     }
-    const writer = agent(world.context({}, unreachable))
+    const writer = agent(world.context({}, sqlStore(unreachable, { clock: world.time.clock })))
     const again = {
       id: translation.id,
       version: translation.version,
@@ -486,7 +601,7 @@ describe('compare_translation', () => {
     const reached = await world.agent.updateDraft(again)
     const unreached = await writer.updateDraft(again).then(
       ({ outcome }) => outcome,
-      (error: unknown) => error,
+      (error: unknown) => (error instanceof Error ? error.cause : error),
     )
 
     expect([reached.outcome, unreached]).toEqual(['unchanged', out])

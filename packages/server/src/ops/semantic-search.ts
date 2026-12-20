@@ -12,7 +12,7 @@ export async function semanticSearch(
 ): Promise<readonly SearchHit[]> {
   const [vector] = await semantic.embedder.embed([query.text])
   const matches = await semantic.index.query(vector ?? [], {
-    topK: SEMANTIC_TOP_K,
+    topK: Math.min(query.limit, SEMANTIC_TOP_K),
     site,
     ...(query.collections === undefined ? {} : { collections: query.collections }),
     ...(query.locale === undefined ? {} : { locale: query.locale }),

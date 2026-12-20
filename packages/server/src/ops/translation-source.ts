@@ -125,14 +125,11 @@ export async function sourceFor(
     )
   }
   const namings =
-    asked.revision === undefined || target.changeset !== undefined
+    asked.revision === undefined || target.changeset !== undefined || target.entry === undefined
       ? [target]
       : [target, { ...target, entry: undefined }]
   let first: EntrySummaryView | null = null
-  const revision =
-    asked.revision === undefined
-      ? null
-      : await context.store.findRevision(context.site.key, asked.revision)
+  let named: ReturnType<typeof context.store.findRevision> | undefined
   for (const naming of namings) {
     const source = await sourceEntry(context, naming, asked.locale)
     if (source === null) continue
@@ -140,6 +137,8 @@ export async function sourceFor(
     if (asked.revision === undefined || asked.revision === source.revision.id) {
       return { locale: asked.locale, revisionId: source.revision.id }
     }
+    named ??= context.store.findRevision(context.site.key, asked.revision)
+    const revision = await named
     if (revision !== null && (await isSource(context, naming, source, revision.entryId))) {
       return { locale: asked.locale, revisionId: revision.id }
     }
