@@ -534,6 +534,48 @@ describe('the sweep of the cron trigger', () => {
     expect({ result, checks, sent: net.sent.length }).toEqual({ result: null, checks: 4, sent: 2 })
   })
 
+  it('prepares no send of a copy of a dispatch given up on, and leaves its deliveries as they were', async () => {
+    const world = await newWorld(env.DB, 'given-up-copy')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const id = event?.id ?? ''
+    const db = connect(world.db)
+    await recordAttempt(db, {
+      site: world.tenant.key,
+      eventId: id,
+      generation: 0,
+      subscriber: 'webhook:hook',
+      now: START,
+      error: 'the hook answered 503',
+    })
+    const base = deps(world, network().fetch)
+    await abandonEvent(
+      db,
+      world.tenant.key,
+      { id, generation: 0 },
+      START,
+      wantedBy(base, JSON.parse(event?.payload ?? '{}')),
+    )
+    const deliveriesOf = () =>
+      world.db
+        .prepare(
+          'SELECT subscriber, attempts, last_error FROM deliveries WHERE event_id = ?1 ORDER BY subscriber',
+        )
+        .bind(id)
+        .all()
+    const before = await deliveriesOf()
+
+    const result = await deliverEvent({ ...base, secret: () => undefined }, id)
+
+    expect({ result, deliveries: (await deliveriesOf()).results }).toEqual({
+      result: null,
+      deliveries: before.results,
+    })
+    expect(before.results).toEqual([
+      { subscriber: 'webhook:hook', attempts: 1, last_error: 'the hook answered 503' },
+    ])
+  })
+
   it('embeds nothing once the site moved before the vectors of a publication', async () => {
     const world = await newWorld(env.DB, 'moved-before-vectors')
     await published(world)

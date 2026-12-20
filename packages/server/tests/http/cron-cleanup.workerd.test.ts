@@ -1970,6 +1970,33 @@ describe('the consumer of the events Queue', () => {
     })
   })
 
+  it('sends nothing once the Worker reads the site in the trash as it reads the dispatch before a send', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const { id, site } = await failedOnce('trashed-at-send')
+    let reads = 0
+    const SITES = stalled(site, async (query) => {
+      if (query.startsWith('select') && query.includes('from "outbox"') && ++reads === 2) {
+        await trash(worker, site)
+      }
+    })
+    let calls = 0
+
+    const outcome = await consumed(worker, [{ site, id, generation: 0 }], { SITES }, async () => {
+      calls++
+    })
+
+    expect({ outcome, calls }).toEqual({
+      outcome: {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { site, id, generation: 0 }, delaySeconds: 60 }],
+      },
+      calls: 0,
+    })
+  })
+
   it('defers an event whose dispatch it cannot read before a subscriber', async () => {
     const worker = boot()
     Reflect.set(worker.env, 'HOOK', 'whsec_hook')

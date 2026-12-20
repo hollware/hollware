@@ -212,6 +212,7 @@ export async function deliverEvent(
       deps.deferred?.(error)
       throw new Stopped(true)
     })
+    if (deps.listed?.() === false) throw new Stopped(true)
     if (open === null) throw new Stopped(false)
   }
   const event = await current('abandoned')
@@ -220,7 +221,7 @@ export async function deliverEvent(
   const payload: EventPayload = JSON.parse(event.payload)
   const wanted = subscribersOf(deps).filter((subscriber) => subscriber.wants?.(payload) !== false)
   const done = await deliveredTo(deps.db, deps.site.key, eventId)
-  for (const subscriber of wanted) {
+  for (const subscriber of event.state === 'abandoned' ? [] : wanted) {
     if (done.has(subscriber.name)) continue
     let error: string | null = null
     try {
