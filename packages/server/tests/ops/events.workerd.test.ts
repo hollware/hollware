@@ -515,7 +515,7 @@ describe('the sweep of the cron trigger', () => {
     const net = network({ 'https://hooks.example.com/in': 503 })
     let checks = 0
     const holds = async () => {
-      if (++checks === 4) {
+      if (++checks === 3) {
         await recordAttempt(db, {
           site: world.tenant.key,
           eventId: id,
@@ -531,7 +531,7 @@ describe('the sweep of the cron trigger', () => {
 
     const result = await deliverEvent({ ...deps(world, net.fetch), holds }, id)
 
-    expect({ result, checks, sent: net.sent.length }).toEqual({ result: null, checks: 5, sent: 2 })
+    expect({ result, checks, sent: net.sent.length }).toEqual({ result: null, checks: 4, sent: 2 })
   })
 
   it('prepares no send of a copy of a dispatch given up on, and leaves its deliveries as they were', async () => {
@@ -645,6 +645,133 @@ describe('the sweep of the cron trigger', () => {
       result: null,
       attempts: [{ subscriber: 'webhook:hook', last_error: null }],
     })
+  })
+
+  it('records the failure of a webhook it called, though the site moved as it answered', async () => {
+    const world = await newWorld(env.DB, 'failed-then-moved')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const id = event?.id ?? ''
+    const net = network({ 'https://hooks.example.com/in': 503 })
+    const answers = [true]
+
+    const result = await deliverEvent(
+      { ...deps(world, net.fetch), holds: async () => answers.shift() ?? false },
+      id,
+    )
+    const attempts = await world.db
+      .prepare('SELECT subscriber, last_error FROM deliveries WHERE event_id = ?1')
+      .bind(id)
+      .all()
+
+    expect({ result, sent: net.sent.length, attempts: attempts.results }).toEqual({
+      result: 'moved',
+      sent: 1,
+      attempts: [{ subscriber: 'webhook:hook', last_error: 'the webhook hook answered 503' }],
+    })
+  })
+
+  it('records no failure to prepare once a dead letter gives the dispatch up just before', async () => {
+    const world = await newWorld(env.DB, 'given-up-at-record')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const id = event?.id ?? ''
+    const db = connect(world.db)
+    const base = deps(world, network().fetch)
+    const site = {
+      ...base.site,
+      events: {
+        ...base.site.events,
+        webhooks: [{ name: 'late', url: 'https://late.example.com/in', secret: 'LATE_SECRET' }],
+      },
+    }
+    const payload = JSON.parse(event?.payload ?? '{}')
+    let armed = false
+    let given: Promise<unknown> = Promise.resolve()
+    const clock = {
+      now: () => {
+        if (armed) {
+          armed = false
+          given = abandonEvent(
+            db,
+            world.tenant.key,
+            { id, generation: 0 },
+            START,
+            wantedBy({ ...base, site }, payload),
+          )
+        }
+        return new Date(START)
+      },
+    }
+    const secret = (name: string) => {
+      armed = name === 'LATE_SECRET'
+      return undefined
+    }
+
+    const result = await deliverEvent({ ...base, site, clock, secret }, id)
+    await given
+    const attempts = await world.db
+      .prepare('SELECT subscriber FROM deliveries WHERE event_id = ?1')
+      .bind(id)
+      .all()
+
+    const state = await world.db
+      .prepare('SELECT state FROM outbox WHERE id = ?1')
+      .bind(id)
+      .first<string>('state')
+
+    expect({ result, attempts: attempts.results, state }).toEqual({
+      result: null,
+      attempts: [],
+      state: 'abandoned',
+    })
+  })
+
+  it('records no failure to prepare once the site moves past the definition just before', async () => {
+    const world = await newWorld(env.DB, 'moved-at-record')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const id = event?.id ?? ''
+    const base = deps(world, network().fetch)
+    const site = {
+      ...base.site,
+      events: {
+        ...base.site.events,
+        webhooks: [{ name: 'late', url: 'https://late.example.com/in', secret: 'LATE_SECRET' }],
+      },
+    }
+    const version =
+      (await world.db
+        .prepare('SELECT version FROM sites WHERE id = ?1')
+        .bind(world.tenant.key)
+        .first<number>('version')) ?? 0
+    let armed = false
+    let moved: Promise<unknown> = Promise.resolve()
+    const clock = {
+      now: () => {
+        if (armed) {
+          armed = false
+          moved = world.db
+            .prepare('UPDATE sites SET version = version + 1 WHERE id = ?1')
+            .bind(world.tenant.key)
+            .run()
+        }
+        return new Date(START)
+      },
+    }
+    const secret = (name: string) => {
+      armed = name === 'LATE_SECRET'
+      return undefined
+    }
+
+    await deliverEvent({ ...base, site, clock, secret, version }, id)
+    await moved
+    const attempts = await world.db
+      .prepare('SELECT subscriber FROM deliveries WHERE event_id = ?1')
+      .bind(id)
+      .all()
+
+    expect(attempts.results).toEqual([])
   })
 
   it('embeds nothing once the site moved before the vectors of a publication', async () => {

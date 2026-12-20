@@ -285,13 +285,18 @@ export async function recordAttempt(
     readonly subscriber: string
     readonly now: string
     readonly error: string | null
+    readonly open?: boolean
+    readonly version?: number
   },
 ) {
   const { site, eventId, now, error } = input
+  const open = input.open
+    ? sql` AND state IN ('pending', 'queued') AND ${holding(site, input.version) ?? sql`1`}`
+    : sql``
   const written = await db.run(
     sql`INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, delivered_at, last_error, created_at, updated_at)
       SELECT ${newId('dlv')}, ${site}, ${eventId}, ${input.subscriber}, 1, ${error === null ? now : null}, ${error}, ${now}, ${now}
-      WHERE EXISTS (SELECT 1 FROM outbox WHERE site_id = ${site} AND id = ${eventId} AND generation = ${input.generation})
+      WHERE EXISTS (SELECT 1 FROM outbox WHERE site_id = ${site} AND id = ${eventId} AND generation = ${input.generation}${open})
       ON CONFLICT (event_id, subscriber) DO UPDATE SET attempts = attempts + 1, delivered_at = excluded.delivered_at,
         last_error = excluded.last_error, updated_at = excluded.updated_at
       WHERE delivered_at IS NULL`,

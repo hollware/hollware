@@ -229,11 +229,15 @@ export async function deliverEvent(
   for (const subscriber of event.state === 'abandoned' ? [] : wanted) {
     if (done.has(subscriber.name)) continue
     let error: string | null = null
+    let checked = false
     try {
-      await subscriber.send(payload, event.payload, ready)
+      await subscriber.send(payload, event.payload, async () => {
+        await ready()
+        checked = true
+      })
     } catch (cause) {
       const stop =
-        cause instanceof Stopped
+        cause instanceof Stopped || checked
           ? cause
           : await ready().then(
               () => cause,
@@ -252,6 +256,8 @@ export async function deliverEvent(
       subscriber: subscriber.name,
       now: deps.clock.now().toISOString(),
       error,
+      open: !checked,
+      version: deps.version,
     })
     if (error === null) delivered.push(subscriber.name)
   }
