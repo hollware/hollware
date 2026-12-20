@@ -1,5 +1,11 @@
 # create-hollware
 
+## 2.4.0
+
+### Patch Changes
+
+- [#300](https://github.com/hollware/hollware/pull/300) [`ab418e8`](https://github.com/hollware/hollware/commit/ab418e8985302ff82dfcc3fd018a276753c640b8) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `@hollware/server/mcp-shims` gives the MCP SDK its JSON Schema validator on the one copy of `@cfworker/json-schema` that Hollware already loads, instead of the copy the SDK carries inside it. A new project aliases it in `vite.config.ts`; add its `resolve`, and the `import { fileURLToPath } from 'node:url'` it needs, to yours to upload about 6 KiB less, gzipped.
+
 ## 2.3.1
 
 ### Patch Changes

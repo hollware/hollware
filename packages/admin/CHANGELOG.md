@@ -1,5 +1,29 @@
 # @hollware/admin
 
+## 2.4.0
+
+### Patch Changes
+
+- [#295](https://github.com/hollware/hollware/pull/295) [`177242f`](https://github.com/hollware/hollware/commit/177242f516a823e566a6f8a4cff1d65cf040d127) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The entries that keep a block type from being changed or deleted stay on its page, for that ChangeSet and that definition, until you change it or try again. The migration you type and its conflicts belong to one proposal: another ChangeSet or a newer revision starts them again.
+
+- [#295](https://github.com/hollware/hollware/pull/295) [`177242f`](https://github.com/hollware/hollware/commit/177242f516a823e566a6f8a4cff1d65cf040d127) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The pages of menus, recipes and block types keep what you typed, layouts included, when a read of the site fails again: the error shows above the page, and nothing is saved until the site is read.
+
+- [#295](https://github.com/hollware/hollware/pull/295) [`177242f`](https://github.com/hollware/hollware/commit/177242f516a823e566a6f8a4cff1d65cf040d127) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A menu, recipe or block type is read again each time you choose it, and a block type proposes no migration until that read ends. Try again reads the layouts of a ChangeSet too, a failed list of the open ChangeSets is shown with a way to try again, and the layouts of a ChangeSet that is no longer open cannot be saved.
+
+- [#295](https://github.com/hollware/hollware/pull/295) [`177242f`](https://github.com/hollware/hollware/commit/177242f516a823e566a6f8a4cff1d65cf040d127) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Saving, deleting and migrating menus, recipes, layouts and block types need the scopes their operations ask for, and a new ChangeSet the scope that opens one: a person without them reads the page with those buttons off.
+
+- [#295](https://github.com/hollware/hollware/pull/295) [`177242f`](https://github.com/hollware/hollware/commit/177242f516a823e566a6f8a4cff1d65cf040d127) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A stale menu, recipe or block type of a ChangeSet shows what the ChangeSet holds, read only, with Load it again, which says first that it drops what you typed and holds the page until the read ends.
+
+- [#295](https://github.com/hollware/hollware/pull/295) [`177242f`](https://github.com/hollware/hollware/commit/177242f516a823e566a6f8a4cff1d65cf040d127) Thanks [@sergioazoc](https://github.com/sergioazoc)! - After a save, a form of the admin shows what the save wrote even when the refresh that follows every write takes the place of its own read, so the next save goes at the revision it wrote.
+
+- [#299](https://github.com/hollware/hollware/pull/299) [`278e2f9`](https://github.com/hollware/hollware/commit/278e2f93706cbe6348e45aefaaf2de8034cf50dd) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The admin is 5.7 KiB smaller: it checks the name of a menu without carrying the schemas of every operation, as `menuName` has a module of its own in core.
+
+- [#294](https://github.com/hollware/hollware/pull/294) [`03e221b`](https://github.com/hollware/hollware/commit/03e221b17a683ff3be670a0e51082f11b7a90807) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The Agents page says that its recent deliveries are those that reached their agent and those still failing on an event not yet delivered.
+
+- [#293](https://github.com/hollware/hollware/pull/293) [`3291368`](https://github.com/hollware/hollware/commit/3291368ca9823ff22f11c062c39ce6a35235c8e6) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Giving up on a `review.requested` event marks failed, in the write that gives its dispatch up, every review agent it did not reach, also when no attempt was recorded, and no agent when the dispatch was already given up; a delivery recorded for a failed agent queues it again in the same write and keeps its comment, and the upgrade queues again the failed agents whose delivery was already recorded; a new attempt no longer shows a failed agent as queued before it succeeds, and an event that the same dispatch delivers after giving it up, not one sent again, is written in the activity log as `event.deliver`.
+
+- [#289](https://github.com/hollware/hollware/pull/289) [`1cd70df`](https://github.com/hollware/hollware/commit/1cd70dfec0b9d608750f60e66ef7fddfbb336e48) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A refresh token known to be current whose renewal cannot be marked, after two tries, is kept and not renewed: the token endpoint answers 503 `temporarily_unavailable` with `retry-after: 5`, well inside the minute of grace, and the next try renews it, instead of renewing a token whose retry would then disconnect the app. When another renewal rotated and marked it meanwhile, it renews as that renewal's retry. A token read before KV shows it is still renewed, and the mark that cannot be written after is logged as `rotation_unrecorded`. On that answer, and on any other 5xx, the admin waits as long as it is told, up to 30 seconds, and tries once more; if that fails too it keeps its sign-in and renews at the next call, instead of sending the person to sign in, and a page it cannot open says why. The one-time code of a sign-in is sent once.
+
 ## 2.3.1
 
 ### Patch Changes
