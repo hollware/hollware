@@ -276,6 +276,9 @@ const REVIEW_EVENTS_OF_REVISION = SITE_BASELINE.filter((statement) =>
         `CREATE TRIGGER deliveries_agent_${on.slice(0, 6).toLowerCase()} AFTER ${on} ON deliveries WHEN NEW.delivered_at IS NOT NULL AND NEW.subscriber LIKE 'agent:%' BEGIN UPDATE review_agent_runs SET status = 'queued', updated_at = NEW.updated_at WHERE status = 'failed' AND agent = substr(NEW.subscriber, 7) AND review_id = (SELECT json_extract(payload, '$.review.id') FROM outbox WHERE id = NEW.event_id AND kind = 'review.requested'); END`,
     ),
   )
+  .concat(
+    "UPDATE review_agent_runs SET status = 'queued' WHERE status = 'failed' AND EXISTS (SELECT 1 FROM outbox AS o JOIN deliveries AS d ON d.event_id = o.id WHERE o.kind = 'review.requested' AND json_extract(o.payload, '$.review.id') = review_agent_runs.review_id AND d.subscriber = 'agent:' || review_agent_runs.agent AND d.delivered_at IS NOT NULL)",
+  )
 
 export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
   [

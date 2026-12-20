@@ -1867,6 +1867,30 @@ describe('the consumer of the events Queue', () => {
     })
   })
 
+  it('defers a delivered event once the Worker reads the site in the trash while it counts what reached', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const { id, site } = await failedOnce('counted-moved')
+    let reads = 0
+    const SITES = stalled(site, async (query) => {
+      if (query.startsWith('select') && query.includes('from "deliveries"') && ++reads === 2) {
+        await trash(worker, site)
+      }
+    })
+
+    const outcome = await consumed(worker, [{ site, id, generation: 0 }], { SITES }, async () => {})
+
+    expect({ outcome, state: await stateOf(site, id) }).toEqual({
+      outcome: {
+        sent: [id],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { site, id, generation: 0 }, delaySeconds: 60 }],
+      },
+      state: 'queued',
+    })
+  })
+
   it('defers an event whose site version it cannot read before a subscriber', async () => {
     const worker = boot()
     Reflect.set(worker.env, 'HOOK', 'whsec_hook')

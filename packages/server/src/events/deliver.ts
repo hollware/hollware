@@ -215,8 +215,8 @@ export async function deliverEvent(
   }
   const after = await current('abandoned')
   if (after === null) return null
-  if (!(await holds(deps))) return 'moved'
   const since = await deliveredTo(deps.db, deps.site.key, eventId)
+  if (!(await holds(deps))) return 'moved'
   const failed = wanted.map(({ name }) => name).filter((name) => !since.has(name))
   return failed.length > 0 && after.state === 'abandoned' ? null : { delivered, failed }
 }

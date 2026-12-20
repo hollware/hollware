@@ -323,3 +323,53 @@ it('gives each event at version 43 the state of dispatch its columns told', () =
     { id: 'evt_unsent', state: 'pending' },
   ])
 })
+
+it('queues again at version 44 each failed agent that a review event reached, and keeps a comment', () => {
+  const site = migratedSite(43)
+  site.exec('PRAGMA foreign_keys = OFF')
+  const at = '2026-12-19T00:00:00.000Z'
+  const event = (id: string, kind: string, review: string) =>
+    site
+      .prepare(
+        `INSERT INTO outbox (id, site_id, kind, entry_id, payload, state, created_at, updated_at)
+          VALUES (?1, 's', ?2, 'ent_a', ?3, 'abandoned', ?4, ?4)`,
+      )
+      .run(id, kind, JSON.stringify({ review: { id: review } }), at)
+  const delivery = (event: string, subscriber: string, delivered: string | null) =>
+    site
+      .prepare(
+        `INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, delivered_at, created_at, updated_at)
+          VALUES (?1, 's', ?2, ?3, 1, ?4, ?5, ?5)`,
+      )
+      .run(`dlv_${event}_${subscriber}`, event, subscriber, delivered, at)
+  const run = (review: string, agent: string, status: string) =>
+    site
+      .prepare(
+        `INSERT INTO review_agent_runs (id, site_id, review_id, agent, status, created_at, updated_at)
+          VALUES (?1, 's', ?2, ?3, ?4, ?5, ?5)`,
+      )
+      .run(`rar_${review}_${agent}`, review, agent, status, at)
+  event('evt_a', 'review.requested', 'rev_a')
+  event('evt_b', 'review.decided', 'rev_b')
+  delivery('evt_a', 'agent:reached', at)
+  delivery('evt_a', 'agent:missed', null)
+  delivery('evt_a', 'agent:commented', at)
+  delivery('evt_b', 'agent:reached', at)
+  run('rev_a', 'reached', 'failed')
+  run('rev_a', 'missed', 'failed')
+  run('rev_a', 'commented', 'commented')
+  run('rev_a', 'silent', 'failed')
+  run('rev_b', 'reached', 'failed')
+
+  for (const statement of SITE_MIGRATIONS[44 - 39] ?? []) site.exec(statement)
+
+  expect(
+    site.prepare('SELECT review_id, agent, status FROM review_agent_runs ORDER BY id').all(),
+  ).toEqual([
+    { review_id: 'rev_a', agent: 'commented', status: 'commented' },
+    { review_id: 'rev_a', agent: 'missed', status: 'failed' },
+    { review_id: 'rev_a', agent: 'reached', status: 'queued' },
+    { review_id: 'rev_a', agent: 'silent', status: 'failed' },
+    { review_id: 'rev_b', agent: 'reached', status: 'failed' },
+  ])
+})
