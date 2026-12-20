@@ -67,16 +67,16 @@ export async function changesetDefinition(
 }
 
 function jsonPath(path: readonly string[]): string {
-  return `$${path.map((part) => `."${part}"`).join('')}`
+  return `$${path.map((part) => `.${part}`).join('')}`
 }
 
 function ceilingOf(site: string, path: readonly string[]): SQL {
   const at = JSON.stringify(path)
-  return sql`(select coalesce(max("r"), 0) from (
-    select json_extract(${sites.definition}, ${`${jsonPath(path)}.revision`}) as "r" from ${sites} where ${sites.id} = ${site}
-    union all select json_extract("c"."before", '$.revision') from ${definitionChanges} as "c" where "c"."site_id" = ${site} and "c"."path" = ${at}
-    union all select json_extract("c"."after", '$.revision') from ${definitionChanges} as "c" where "c"."site_id" = ${site} and "c"."path" = ${at}
-    union all select max("v"."ceiling", coalesce(json_extract("v"."value", '$.revision'), 0)) from ${changesetVersions} as "v" where "v"."site_id" = ${site} and "v"."path" = ${at}))`
+  return sql`(select coalesce(max(r), 0) from (
+    select json_extract(${sites.definition}, ${`${jsonPath(path)}.revision`}) as r from ${sites} where ${sites.id} = ${site}
+    union all select json_extract(c."before", '$.revision') from ${definitionChanges} as c where c.site_id = ${site} and c."path" = ${at}
+    union all select json_extract(c."after", '$.revision') from ${definitionChanges} as c where c.site_id = ${site} and c."path" = ${at}
+    union all select max(v."ceiling", coalesce(json_extract(v."value", '$.revision'), 0)) from ${changesetVersions} as v where v.site_id = ${site} and v."path" = ${at}))`
 }
 
 export async function definitionCeiling(
@@ -181,30 +181,30 @@ export async function recordDefinitionChanges(
 
 const live = (alias: string) =>
   sql.raw(
-    `"${alias}"."status" = 'published' and "${alias}"."changeset_id" is null and "${alias}"."deleted_at" is null`,
+    `${alias}.status = 'published' and ${alias}.changeset_id is null and ${alias}.deleted_at is null`,
   )
 
 const item = (alias: string, changeset: string, value: string) =>
-  sql`(select ${sql.raw(value)} from "changeset_items" as "c" where "c"."site_id" = ${sql.raw(`"${alias}"."site_id"`)} and "c"."changeset_id" = ${changeset} and "c"."entry_id" = ${sql.raw(`"${alias}"."id"`)})`
+  sql`(select ${sql.raw(value)} from changeset_items as c where c.site_id = ${sql.raw(`${alias}.site_id`)} and c.changeset_id = ${changeset} and c.entry_id = ${sql.raw(`${alias}.id`)})`
 
 const after = (alias: string, changeset: string | null, column: string) =>
   changeset === null
-    ? sql.raw(`"${alias}"."${column}"`)
-    : sql`coalesce(${item(alias, changeset, `"c"."${column}"`)}, ${sql.raw(`"${alias}"."${column}"`)})`
+    ? sql.raw(`${alias}.${column}`)
+    : sql`coalesce(${item(alias, changeset, `c.${column}`)}, ${sql.raw(`${alias}.${column}`)})`
 
 const liveAfter = (alias: string, changeset: string | null) =>
   changeset === null
     ? live(alias)
-    : sql`(${sql.raw(`"${alias}"."deleted_at"`)} is null and coalesce(${item(alias, changeset, `case when "c"."unpublish" then 0 when "c"."revision_id" is not null then 1 end`)}, ${live(alias)}))`
+    : sql`(${sql.raw(`${alias}.deleted_at`)} is null and coalesce(${item(alias, changeset, `case when c.unpublish then 0 when c.revision_id is not null then 1 end`)}, ${live(alias)}))`
 
 function landing(to: EditionDeletion['to'], changeset: string | null = null) {
   if ('entry' in to) {
-    return sql`(select "x"."id" from "entries" as "x" where "x"."site_id" = "o"."site_id" and "x"."id" = ${to.entry} and ${liveAfter('x', changeset)})`
+    return sql`(select x.id from entries as x where x.site_id = o.site_id and x.id = ${to.entry} and ${liveAfter('x', changeset)})`
   }
   const same = (match: SQL) =>
-    sql`(select "n"."id" from "entries" as "n" where "n"."site_id" = "o"."site_id" and "n"."collection" = ${to.collection}
-      and "n"."locale" = "o"."locale" and ${match} and ${liveAfter('n', changeset)} order by "n"."id" limit 1)`
-  return sql`coalesce(${same(sql`"n"."page_key" = "o"."page_key"`)}, ${same(sql`${after('n', changeset, 'slug_path')} = ${after('o', changeset, 'slug_path')}`)})`
+    sql`(select n.id from entries as n where n.site_id = o.site_id and n.collection = ${to.collection}
+      and n.locale = o.locale and ${match} and ${liveAfter('n', changeset)} order by n.id limit 1)`
+  return sql`coalesce(${same(sql`n.page_key = o.page_key`)}, ${same(sql`${after('n', changeset, 'slug_path')} = ${after('o', changeset, 'slug_path')}`)})`
 }
 
 type PlanRow = Omit<PlannedRedirect, 'collection' | 'entryId'> & { readonly entryId: string | null }
@@ -219,26 +219,26 @@ export async function redirectPlan(
   const retargets: Retarget[] = []
   for (const { from, to } of query.promotions) {
     const rows = await db.all<PlanRow>(sql`
-      select "o"."id" as "source", "o"."locale" as "locale", "o"."slug" as "fromSlug", "o"."slug_path" as "fromPath",
-        coalesce((select "n"."id" from "entries" as "n" where "n"."site_id" = "o"."site_id" and "n"."collection" = ${to}
-          and "n"."locale" = "o"."locale" and "n"."page_key" = "o"."page_key" and ${liveAfter('n', changeset)} order by "n"."id" limit 1), "o"."id") as "entryId"
-      from "entries" as "o" where "o"."site_id" = ${site} and "o"."collection" = ${from} and ${live('o')}
-        and not exists (select 1 from "entries" as "s" where "s"."site_id" = "o"."site_id" and "s"."collection" = ${to}
-          and "s"."locale" = "o"."locale" and ${after('s', changeset, 'slug_path')} = "o"."slug_path" and ${liveAfter('s', changeset)})
-        and not exists (select 1 from "redirects" as "r" join "entries" as "e" on "e"."site_id" = "r"."site_id" and "e"."id" = "r"."entry_id"
-          where "r"."site_id" = "o"."site_id" and "r"."collection" = ${to} and "r"."locale" = "o"."locale"
-            and "r"."from_path" = "o"."slug_path" and ${liveAfter('e', changeset)})
-      order by "o"."id"`)
+      select o.id as "source", o.locale as locale, o.slug as "fromSlug", o.slug_path as "fromPath",
+        coalesce((select n.id from entries as n where n.site_id = o.site_id and n.collection = ${to}
+          and n.locale = o.locale and n.page_key = o.page_key and ${liveAfter('n', changeset)} order by n.id limit 1), o.id) as "entryId"
+      from entries as o where o.site_id = ${site} and o.collection = ${from} and ${live('o')}
+        and not exists (select 1 from entries as s where s.site_id = o.site_id and s.collection = ${to}
+          and s.locale = o.locale and ${after('s', changeset, 'slug_path')} = o.slug_path and ${liveAfter('s', changeset)})
+        and not exists (select 1 from redirects as r join entries as e on e.site_id = r.site_id and e.id = r.entry_id
+          where r.site_id = o.site_id and r.collection = ${to} and r.locale = o.locale
+            and r.from_path = o.slug_path and ${liveAfter('e', changeset)})
+      order by o.id`)
     redirects.push(
       ...rows.map((row) => ({ ...row, collection: to, entryId: row.entryId ?? row.source })),
     )
   }
   for (const deletion of query.deletions) {
     const rows = await db.all<PlanRow>(sql`
-      select "o"."id" as "source", "o"."locale" as "locale", ${after('o', changeset, 'slug')} as "fromSlug",
+      select o.id as "source", o.locale as locale, ${after('o', changeset, 'slug')} as "fromSlug",
         ${after('o', changeset, 'slug_path')} as "fromPath", ${landing(deletion.to, changeset)} as "entryId"
-      from "entries" as "o" where "o"."site_id" = ${site} and "o"."collection" = ${deletion.from} and ${liveAfter('o', changeset)}
-      order by "o"."id"`)
+      from entries as o where o.site_id = ${site} and o.collection = ${deletion.from} and ${liveAfter('o', changeset)}
+      order by o.id`)
     for (const { entryId, ...row } of rows) {
       if (entryId === null) return null
       redirects.push({ ...row, collection: deletion.from, entryId })
@@ -262,15 +262,15 @@ function plannedStatements(db: Db, site: string, write: DefinitionWrite, now: st
     ),
   )
   const moved = listsOf(write.retargets.map(({ from, to }) => JSON.stringify([from, to])))
-  const p = (index: number) => sql.raw(`"p"."value" ->> ${index}`)
+  const p = (index: number) => sql.raw(`p."value" ->> ${index}`)
   return [
     ...write.promotions.map(({ to }) =>
       db.delete(redirects).where(
         and(
           eq(redirects.siteId, site),
           eq(redirects.collection, to),
-          sql`exists (select 1 from "entries" as "s" where "s"."site_id" = "redirects"."site_id" and "s"."collection" = ${to}
-          and "s"."locale" = "redirects"."locale" and "s"."slug_path" = "redirects"."from_path" and ${live('s')})`,
+          sql`exists (select 1 from entries as s where s.site_id = redirects.site_id and s.collection = ${to}
+          and s.locale = redirects.locale and s.slug_path = redirects.from_path and ${live('s')})`,
         ),
       ),
     ),
@@ -278,20 +278,20 @@ function plannedStatements(db: Db, site: string, write: DefinitionWrite, now: st
       guardOf(
         db,
         site,
-        sql`exists (select 1 from json_each(${list}) as "p" where ${p(4)} <> ${p(5)} and not exists (select 1 from "entries" as "e" where "e"."site_id" = ${site} and "e"."id" = ${p(4)} and ${live('e')}))`,
+        sql`exists (select 1 from json_each(${list}) as p where ${p(4)} <> ${p(5)} and not exists (select 1 from entries as e where e.site_id = ${site} and e.id = ${p(4)} and ${live('e')}))`,
       ),
     ),
     ...moved.map((list) =>
       db
         .update(redirects)
         .set({
-          entryId: sql`(select ${p(1)} from json_each(${list}) as "p" where ${p(0)} = "redirects"."entry_id")`,
+          entryId: sql`(select ${p(1)} from json_each(${list}) as p where ${p(0)} = redirects.entry_id)`,
           updatedAt: now,
         })
         .where(
           and(
             eq(redirects.siteId, site),
-            sql`"redirects"."entry_id" in (select ${p(0)} from json_each(${list}) as "p")`,
+            sql`redirects.entry_id in (select ${p(0)} from json_each(${list}) as p)`,
           ),
         ),
     ),
@@ -299,7 +299,7 @@ function plannedStatements(db: Db, site: string, write: DefinitionWrite, now: st
       db
         .insert(redirects)
         .select(
-          sql`select 'rdr_' || upper(hex(randomblob(13))), ${site}, ${p(0)}, ${p(1)}, ${p(2)}, ${p(3)}, ${p(4)}, ${now}, ${now} from json_each(${list}) as "p" where true`,
+          sql`select 'rdr_' || upper(hex(randomblob(13))), ${site}, ${p(0)}, ${p(1)}, ${p(2)}, ${p(3)}, ${p(4)}, ${now}, ${now} from json_each(${list}) as p where true`,
         )
         .onConflictDoUpdate({
           target: [redirects.siteId, redirects.collection, redirects.locale, redirects.fromPath],
@@ -320,17 +320,17 @@ export async function unmatchedPages(
   to: string,
 ): Promise<readonly UnmatchedPage[]> {
   return db.all<UnmatchedPage>(sql`
-    select "o"."locale" as "locale", "o"."slug_path" as "slugPath" from "entries" as "o"
-    where "o"."site_id" = ${site} and "o"."collection" = ${from} and ${live('o')}
+    select o.locale as locale, o.slug_path as "slugPath" from entries as o
+    where o.site_id = ${site} and o.collection = ${from} and ${live('o')}
       and ${landing({ collection: to })} is null
-    order by "o"."locale", "o"."slug_path"`)
+    order by o.locale, o.slug_path`)
 }
 
 export async function versionsHeld(db: Db, site: string, family: string): Promise<number> {
   const [row] = await db.all<{ held: number | null }>(sql`
-    select max(cast(substr("collection", ${family.length + 2}) as integer)) as "held" from
-      (select "site_id", "collection" from "entries" union all select "site_id", "collection" from "redirects")
-      where "site_id" = ${site} and "collection" glob ${`${family}@[0-9]*`}`)
+    select max(cast(substr(collection, ${family.length + 2}) as integer)) as "held" from
+      (select site_id, collection from entries union all select site_id, collection from redirects)
+      where site_id = ${site} and collection glob ${`${family}@[0-9]*`}`)
   return row?.held ?? 1
 }
 
@@ -415,11 +415,11 @@ export async function definitionSince(
   readonly before: readonly DefinitionChange[]
 }> {
   const rows = await db.all<{ path: string; before: string | null }>(sql`
-    select "c"."path", "c"."before" from "definition_changes" as "c"
-    where "c"."site_id" = ${site} and "c"."seq" = (
-      select min("f"."seq") from "definition_changes" as "f"
-      where "f"."site_id" = ${site} and "f"."path" = "c"."path" and "f"."seq" > ${release.seq})
-    order by "c"."path"`)
+    select c."path", c."before" from definition_changes as c
+    where c.site_id = ${site} and c."seq" = (
+      select min(f."seq") from definition_changes as f
+      where f.site_id = ${site} and f."path" = c."path" and f."seq" > ${release.seq})
+    order by c."path"`)
   return {
     ...(await held(db, site)),
     before: rows.map((row) => ({ path: pathOf(row.path), value: row.before })),
