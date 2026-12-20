@@ -169,18 +169,19 @@ function linksOf(collections: Iterable<ResolvedCollection>) {
 async function linkBreaks(
   context: OperationContext,
   plan: WritePlan,
-  gone: readonly Retiring[],
+  retiring: readonly Retiring[],
   lookup: EntryLookup,
   skipped: ReadonlySet<string>,
   found: Found,
 ) {
   const linking = linksOf(context.site.collections.values())
+  const gone = retiring.filter((entry) => entry.unpublished)
   if ((gone.length === 0 && plan.dropped.size === 0) || linking.size === 0) return
   const { view } = plan
   const published = asReader({ ...context, site: plan.was, view: 'published' })
   const ids = new Set(gone.map(({ id }) => id))
   const after = without(plannedReading(readerIn(context, view), plan), ids)
-  const keys = gone.flatMap(({ collection, locale, slug }) =>
+  const keys = retiring.flatMap(({ collection, locale, slug }) =>
     [
       locale,
       ...published.site.locales.filter((one) =>
@@ -403,7 +404,7 @@ export async function brokenReferrers(
   const gone = retiring.filter((entry) => entry.unpublished)
   const skipped = new Set([...gone.map(({ id }) => id), ...untouched])
   const found: Found = new Map()
-  await linkBreaks(context, plan, gone, lookup, skipped, found)
+  await linkBreaks(context, plan, retiring, lookup, skipped, found)
   if (retiring.length > 0) await fieldBreaks(context, retiring, lookup, skipped, every, found)
   return referrersOf(context, found)
 }

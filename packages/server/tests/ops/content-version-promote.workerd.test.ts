@@ -1864,6 +1864,106 @@ describe('a ChangeSet that promotes a content version', () => {
     ])
   })
 
+  it('sends to the old default a path of it whose redirect a later move of the ChangeSet that promotes takes', async () => {
+    const world = await setUp()
+    const other = await note(world, 'docs@2', 'only-old', page('only-old, another page in 2.x'))
+    const { id } = await promotion(world)
+    const away = await world
+      .writer()
+      .moveEntry({ id: other.id, version: other.version, slug: 'away', changeset: id })
+    const spare = await world.writer().createDraft({
+      collection: 'docs@2',
+      locale: 'en',
+      slug: 'spare',
+      markdown: page('spare'),
+    })
+    const taken = await world.writer().moveEntry({
+      id: spare.entry?.id ?? '',
+      version: spare.entry?.version ?? 0,
+      slug: 'only-old',
+      changeset: id,
+    })
+
+    const activated = await goLive(world, id)
+
+    expect([
+      away.outcome,
+      taken.outcome,
+      activated.outcome,
+      await redirected(world, 'docs@2', 'only-old'),
+    ]).toEqual(['moved', 'moved', 'activated', [world.onlyOld]])
+  })
+
+  const linkedTo = async (world: World, href: string) => {
+    await linking(world, href)
+    const [linked] = await world.rows(
+      "SELECT id FROM entries WHERE collection = 'notes' AND slug = 'linked'",
+    )
+    return String(linked?.['id'])
+  }
+
+  it('activates no ChangeSet whose later move takes the redirect its rename leaves a link of a published page', async () => {
+    const world = await setUp()
+    const linked = await linkedTo(world, '/docs/fresh/')
+    const fresh = await world.writer().getEntry({ collection: 'docs', locale: 'en', slug: 'fresh' })
+    const id = (await world.writer().createChangeset({ title: 'Fresh' })).changeset.id
+    const away = await world.writer().moveEntry({
+      id: fresh.entry?.id ?? '',
+      version: fresh.entry?.version ?? 0,
+      slug: 'away',
+      changeset: id,
+    })
+    const spare = await world.writer().createDraft({
+      collection: 'docs',
+      locale: 'en',
+      slug: 'spare',
+      markdown: page('spare'),
+    })
+    const taken = await world.writer().moveEntry({
+      id: spare.entry?.id ?? '',
+      version: spare.entry?.version ?? 0,
+      slug: 'fresh',
+      changeset: id,
+    })
+
+    const activated = await goLive(world, id)
+
+    expect([away.outcome, taken.outcome, activated]).toMatchObject([
+      'moved',
+      'moved',
+      { outcome: 'blocked', failedEntry: linked },
+    ])
+  })
+
+  it('activates no ChangeSet whose move of a page taken off writes over the redirect a link of a published page follows', async () => {
+    const world = await setUp()
+    const linked = await linkedTo(world, '/docs/fresh/')
+    const fresh = await world.writer().getEntry({ collection: 'docs', locale: 'en', slug: 'fresh' })
+    const renamed = await world.writer().moveEntry({
+      id: fresh.entry?.id ?? '',
+      version: fresh.entry?.version ?? 0,
+      slug: 'cobros',
+    })
+    const again = await world.publish('docs', 'fresh')
+    const off = await world.writer().unpublish({ id: again })
+    const id = (await world.writer().createChangeset({ title: 'Again' })).changeset.id
+    const moved = await world.writer().moveEntry({
+      id: again,
+      version: await versionOf(world, again),
+      slug: 'nuevo',
+      changeset: id,
+    })
+
+    const activated = await goLive(world, id)
+
+    expect([renamed.outcome, off.outcome, moved.outcome, activated]).toMatchObject([
+      'moved',
+      'unpublished',
+      'moved',
+      { outcome: 'blocked', failedEntry: linked },
+    ])
+  })
+
   it('deletes no version once the site published anything since its redirects were planned', async () => {
     let race: (() => Promise<unknown>) | null = null
     const world = await setUp((store) => ({

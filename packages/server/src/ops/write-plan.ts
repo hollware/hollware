@@ -22,17 +22,30 @@ export interface WritePlan {
   readonly retargets: ReadonlyMap<string, string>
 }
 
+function moved(moves: readonly PlannedMove[]) {
+  const redirects = new Map<string, Row>()
+  const dropped = new Set<string>()
+  const drop = (at: string, key: string, gone: (row: Row) => boolean) => {
+    for (const [path, row] of redirects)
+      if (path.startsWith(at) && gone(row)) redirects.delete(path)
+    dropped.add(at + key)
+  }
+  for (const { collection, locale, slug, paths } of moves) {
+    const at = `${collection}/${locale}/`
+    if (slug !== null) drop(at, `slug:${slug}`, (row) => row.fromSlug === slug)
+    for (const path of paths.livePaths) drop(at, `path:${path}`, (row) => row.fromPath === path)
+    for (const { entryId, fromSlug, fromPath } of paths.redirects) {
+      redirects.set(at + fromPath, { collection, locale, fromSlug, fromPath, entryId })
+    }
+  }
+  return { redirects, dropped }
+}
+
 export function movedPaths(moves: readonly PlannedMove[]) {
+  const { redirects, dropped } = moved(moves)
   return {
-    kept: moves.flatMap(({ collection, locale, paths }) =>
-      paths.redirects.map(
-        ({ fromPath, entryId }) => [`${collection}/${locale}/${fromPath}`, entryId] as const,
-      ),
-    ),
-    dropped: moves.flatMap(({ collection, locale, slug, paths }) => [
-      ...(slug === null ? [] : [`${collection}/${locale}/slug:${slug}`]),
-      ...paths.livePaths.map((path) => `${collection}/${locale}/path:${path}`),
-    ]),
+    kept: [...redirects].map(([path, { entryId }]) => [path, entryId] as const),
+    dropped: [...dropped],
   }
 }
 
@@ -44,23 +57,10 @@ export function writePlan(input: {
   readonly moves?: readonly PlannedMove[]
   readonly definition?: DefinitionWrite | null
 }): WritePlan {
-  const redirects = new Map<string, Row>()
-  const dropped = new Set<string>()
-  const drop = (at: string, key: string, gone: (row: Row) => boolean) => {
-    for (const [path, row] of redirects)
-      if (path.startsWith(at) && gone(row)) redirects.delete(path)
-    dropped.add(at + key)
+  const { redirects, dropped } = moved(input.moves ?? [])
+  for (const row of input.definition?.redirects ?? []) {
+    redirects.set(`${row.collection}/${row.locale}/${row.fromPath}`, row)
   }
-  const put = (row: Row) => redirects.set(`${row.collection}/${row.locale}/${row.fromPath}`, row)
-  for (const { collection, locale, slug, paths } of input.moves ?? []) {
-    const at = `${collection}/${locale}/`
-    if (slug !== null) drop(at, `slug:${slug}`, (row) => row.fromSlug === slug)
-    for (const path of paths.livePaths) drop(at, `path:${path}`, (row) => row.fromPath === path)
-    for (const { entryId, fromSlug, fromPath } of paths.redirects) {
-      put({ collection, locale, fromSlug, fromPath, entryId })
-    }
-  }
-  for (const row of input.definition?.redirects ?? []) put(row)
   return {
     was: input.was,
     site: input.site,
