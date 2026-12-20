@@ -427,9 +427,9 @@ export {
   type NavigationGroup,
   type NavigationSource,
 } from './navigation.ts'
+export { menuName } from './menus/name.ts'
 export {
   menuInput,
-  menuName,
   type MenuAnswer,
   type SiteMenu,
   type SiteMenuEntry,
