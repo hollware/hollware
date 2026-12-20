@@ -1,11 +1,28 @@
 import { isDeepStrictEqual } from 'node:util'
-import { defaultConfigEntry } from '../support/ast.ts'
+import { defaultConfigEntry, defaultConfigSource } from '../support/ast.ts'
+import { parseJsonc } from '../support/jsonc.ts'
 import { arrayAt, recordAt, stringAt } from '../support/values.ts'
 import type { TextFile, Violation } from './types.ts'
 
 const STARTUP_GROUP = { name: 'startup', tags: ['$initial'] }
 const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 }
 const CHUNK_NAMES = '[hash].js'
+const ONE_JSON_SCHEMA =
+  "{alias:{'@modelcontextprotocol/server/_shims':fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims'))}}"
+
+const SHIMS = { '@modelcontextprotocol/server/_shims': '@hollware/server/mcp-shims' }
+const STRING = String.raw`'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"`
+
+const outsideStrings = (source: string, pattern: string): string =>
+  source.replace(new RegExp(`(${STRING})|${pattern}`, 'g'), (_, literal?: string) => literal ?? '')
+
+const compact = (source: string | undefined): string | undefined =>
+  source === undefined
+    ? undefined
+    : outsideStrings(outsideStrings(source, String.raw`\s+`), String.raw`,(?=[}\])])`)
+
+const resolveOf = (config: TextFile): string | undefined =>
+  compact(defaultConfigSource(config.path, config.text, 'resolve'))
 
 const buildOf = (config: TextFile): unknown => {
   const build = defaultConfigEntry(config.path, config.text, 'build')
@@ -21,8 +38,9 @@ const groupsOf = (build: unknown): unknown[] | undefined =>
 export function checkWorkerBuild(input: {
   readonly playground: TextFile
   readonly starter: TextFile
+  readonly conformance: TextFile
 }): Violation[] {
-  const { playground, starter } = input
+  const { playground, starter, conformance } = input
   const violations: Violation[] = []
   const measured = buildOf(playground)
   const groups = groupsOf(measured)
@@ -50,11 +68,29 @@ export function checkWorkerBuild(input: {
       message: `Name the chunks of the Worker \`chunkFileNames: '${CHUNK_NAMES}'\` in \`build.rolldownOptions.output\`: every chunk imports the others by name, and the names rolldown gives by default list the modules of each, about 4 KiB more gzipped in all.`,
     })
   }
-  if (!isDeepStrictEqual(buildOf(starter), measured)) {
+  if (resolveOf(playground) !== ONE_JSON_SCHEMA) {
+    violations.push({
+      rule: 'worker-build/one-json-schema',
+      file: playground.path,
+      message: `Give the Worker \`resolve: { alias: { '@modelcontextprotocol/server/_shims': fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims')) } }\`, and no other resolve: the MCP SDK inlines its own copy of @cfworker/json-schema there, and @hollware/server/mcp-shims validates with the one Hollware already loads, about 6 KiB less gzipped.`,
+    })
+  }
+  if (
+    !isDeepStrictEqual(buildOf(starter), measured) ||
+    resolveOf(starter) !== resolveOf(playground)
+  ) {
     violations.push({
       rule: 'worker-build/as-measured',
       file: starter.path,
-      message: `Give the starter the \`build\` of ${playground.path}: budgets.json measures the playground, and a project deploys what the starter builds.`,
+      message: `Give the starter the \`build\` and the \`resolve\` of ${playground.path}: budgets.json measures the playground, and a project deploys what the starter builds.`,
+    })
+  }
+  const wrangler = parseJsonc(conformance.text)
+  if (!isDeepStrictEqual(wrangler.ok ? recordAt(wrangler.value, 'alias') : undefined, SHIMS)) {
+    violations.push({
+      rule: 'worker-build/conformance-as-deployed',
+      file: conformance.path,
+      message: `Give the conformance Worker \`"alias": ${JSON.stringify(SHIMS)}\`, and no other alias: the suite runs against the MCP SDK as a project deploys it, with the JSON Schema validator of @hollware/server/mcp-shims.`,
     })
   }
   return violations

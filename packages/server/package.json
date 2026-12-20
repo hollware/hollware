@@ -19,6 +19,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./mcp-shims": "./src/mcp-shims.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -26,6 +27,10 @@
       ".": {
         "types": "./dist/index.d.mts",
         "default": "./dist/index.mjs"
+      },
+      "./mcp-shims": {
+        "types": "./dist/mcp-shims.d.mts",
+        "default": "./dist/mcp-shims.mjs"
       },
       "./package.json": "./package.json"
     },
@@ -40,6 +45,7 @@
     "types:check": "wrangler types --check"
   },
   "dependencies": {
+    "@cfworker/json-schema": "catalog:",
     "@cloudflare/workers-oauth-provider": "catalog:",
     "@hollware/core": "workspace:*",
     "@levischuck/tiny-cbor": "catalog:",
@@ -48,7 +54,6 @@
     "hono": "catalog:"
   },
   "devDependencies": {
-    "@cfworker/json-schema": "catalog:",
     "@cloudflare/vitest-plugin": "catalog:",
     "@hollware/agents": "workspace:*",
     "@modelcontextprotocol/client": "catalog:",

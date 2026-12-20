@@ -108,13 +108,13 @@ describe('package manifests', () => {
     it('reports a package that resolves to dist inside the workspace', () => {
       expect(
         check({
-          manifests: replace('packages/server', { exports: PUBLISHED_EXPORTS }),
+          manifests: replace('packages/admin', { exports: PUBLISHED_EXPORTS }),
           files,
         }),
       ).toEqual([
         {
           rule: 'manifest/exports',
-          file: 'packages/server/package.json',
+          file: 'packages/admin/package.json',
           message:
             '"exports" must be {".":"./src/index.ts","./package.json":"./package.json"}: inside the workspace a package resolves to its source, found {".":{"types":"./dist/index.d.mts","default":"./dist/index.mjs"},"./package.json":"./package.json"}',
         },
@@ -130,10 +130,10 @@ describe('package manifests', () => {
         access: 'public',
         provenance: true,
       }
-      expect(check({ manifests: replace('packages/server', { publishConfig }), files })).toEqual([
+      expect(check({ manifests: replace('packages/admin', { publishConfig }), files })).toEqual([
         {
           rule: 'manifest/published-exports',
-          file: 'packages/server/package.json',
+          file: 'packages/admin/package.json',
           message:
             '"publishConfig.exports" must be {".":{"types":"./dist/index.d.mts","default":"./dist/index.mjs"},"./package.json":"./package.json"} with "types" first, found {".":{"default":"./dist/index.mjs","types":"./dist/index.d.mts"},"./package.json":"./package.json"}',
         },
@@ -147,10 +147,10 @@ describe('package manifests', () => {
         provenance: true,
         registry: 'https://evil.example/',
       }
-      expect(check({ manifests: replace('packages/server', { publishConfig }), files })).toEqual([
+      expect(check({ manifests: replace('packages/admin', { publishConfig }), files })).toEqual([
         {
           rule: 'manifest/publish-config',
-          file: 'packages/server/package.json',
+          file: 'packages/admin/package.json',
           message:
             '"publishConfig" must hold {"access":"public","provenance":true} and nothing else besides "exports" and "bin", found {"exports":{".":{"types":"./dist/index.d.mts","default":"./dist/index.mjs"},"./package.json":"./package.json"},"access":"public","provenance":true,"registry":"https://evil.example/"}',
         },
