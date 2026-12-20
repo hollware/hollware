@@ -269,7 +269,7 @@ async function prepare(
             definition.was,
             definition.site,
             context.store.lookup(site, input.id),
-            new Set(generation.items.map((item) => item.entry.id)),
+            generation.items,
             { changeset: input.id },
           )
         ).find(({ verdict }) => !verdict.ok)
