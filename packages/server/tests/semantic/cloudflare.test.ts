@@ -132,7 +132,7 @@ describe('the Vectorize index', () => {
     expect(vectorize.queries.map((query) => query.options)).toEqual([
       { topK: 50, returnMetadata: 'all', filter: { site: 'blog' } },
       {
-        topK: 50,
+        topK: 3,
         returnMetadata: 'all',
         filter: {
           site: 'blog',
@@ -409,6 +409,39 @@ describe('the Vectorize index', () => {
       ...full.map((_, at) => ({ $nin: full.slice(0, at + 1) })),
     ])
     expect([none, once.length]).toEqual([[], 1])
+  })
+
+  it('asks again for each of twenty entries whose pieces fill every answer, and finds the last', async () => {
+    const entries = Array.from(
+      { length: 20 },
+      (_, at) => `ent_01JAB3XQ8ZK4M6N2P5R7S9T${String(at).padStart(3, '0')}`,
+    )
+    const { index, filters } = filtering(
+      entries.flatMap((entry, which) =>
+        Array.from({ length: 50 }, (_, at) => pieceOf(entry, at, 0.99 - which / 100 - at / 10_000)),
+      ),
+    )
+
+    const found = await index.query([1], { topK: 20, site: METADATA.site })
+
+    expect([found.length, found.at(-1)?.id, filters.length]).toEqual([20, `${entries[19]}:0`, 20])
+  })
+
+  it('asks no more after an answer that leaves out none of the entries it was told to', async () => {
+    const asked: object[] = []
+    const index = vectorizeIndex({
+      ...fakeVectorize([]),
+      query: async (_values, options) => {
+        asked.push(options)
+        return {
+          matches: Array.from({ length: 50 }, (_, at) => pieceOf(ENTRY_A, at, 0.99 - at / 1000)),
+        }
+      },
+    })
+
+    const found = await index.query([1], { topK: 20, site: METADATA.site })
+
+    expect([found.map(({ id }) => id), asked.length]).toEqual([[`${ENTRY_A}:0`], 2])
   })
 
   it.for([
