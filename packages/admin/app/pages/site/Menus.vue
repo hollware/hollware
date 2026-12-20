@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DefinitionFrame from '../../components/DefinitionFrame.vue'
 import Page from '../../components/Page.vue'
 import { useQuery } from '@pinia/colada'
 import { refDebounced } from '@vueuse/core'
@@ -33,37 +34,25 @@ import { api } from '../../lib/session.ts'
 type Problem = NonNullable<Output<'set_menu'>['problems']>[number]
 
 const m = useMessages()
-const {
-  busy,
-  chosen,
-  pick: pickChangeset,
-  write: saveDefinition,
-  site,
-  name,
-  names,
-  changesets,
-  query: menuQuery,
-  read,
-  stale,
-  locked,
-  alertFor,
-  siteAlert,
-  changesetsAlert,
-  open: openMenu,
-} = useDefinitionPage({
+const page = useDefinitionPage({
   param: 'menu',
   kind: 'menus',
   scope: 'menus:manage',
   read: (shown, changeset) => readMenu(api, shown, changeset),
 })
+const {
+  busy,
+  chosen,
+  write: saveDefinition,
+  site,
+  name,
+  query: menuQuery,
+  read,
+  stale,
+  locked,
+  alertFor,
+} = page
 const menu = computed(() => read.value?.menu ?? null)
-const newName = ref('')
-
-function createMenu() {
-  if (!validMenuName(newName.value)) return
-  openMenu(newName.value)
-  newName.value = ''
-}
 const locales = computed(() => site.value?.locales ?? [])
 const defaultLocale = computed(() => site.value?.defaultLocale ?? '')
 
@@ -221,212 +210,169 @@ function remove() {
 
 <template>
   <Page :title="m.settings.sections.menus" :description="m.menus.help" :frozen="busy">
-    <UAlert v-if="siteAlert" v-bind="siteAlert" variant="subtle" />
-    <p v-else-if="site === null" class="text-muted">{{ m.common.loading }}</p>
-    <div v-if="site !== null" class="max-w-3xl space-y-6">
-      <div class="flex flex-wrap items-end gap-3">
-        <UFormField v-if="names.length > 0" :label="m.menus.menu">
-          <USelect
-            :model-value="name ?? undefined"
-            :items="names"
-            class="w-48 font-mono"
-            @update:model-value="(value) => openMenu(String(value))"
-          />
-        </UFormField>
-        <form class="flex items-end gap-2" @submit.prevent="createMenu">
-          <UFormField :label="m.menus.newName">
-            <UInput
-              v-model="newName"
-              class="w-48 font-mono"
-              :placeholder="m.menus.namePlaceholder"
-            />
-          </UFormField>
-          <UButton
-            type="submit"
-            :label="m.menus.create"
-            icon="i-lucide-plus"
-            variant="soft"
-            :disabled="!validMenuName(newName)"
-          />
-        </form>
-        <UFormField :label="m.definition.changeset">
-          <USelect
-            :model-value="chosen"
-            :items="changesets"
-            class="w-64"
-            @update:model-value="(value) => pickChangeset(String(value))"
-          />
-        </UFormField>
-      </div>
-      <UAlert v-if="changesetsAlert" v-bind="changesetsAlert" variant="subtle" />
-
-      <p v-if="name === null" class="text-sm text-muted">{{ m.menus.noMenus }}</p>
-      <section v-else class="space-y-4" :aria-label="m.menus.editing(name)">
-        <h2 class="font-mono text-lg font-semibold">{{ m.menus.editing(name) }}</h2>
-        <UAlert v-if="alert" v-bind="alert" variant="subtle" />
-        <p v-if="read === null" v-show="!alert" class="text-muted">{{ m.common.loading }}</p>
-        <fieldset v-else :disabled="stale" class="min-w-0 space-y-4">
-          <p v-if="rows.length === 0" class="text-sm text-muted">{{ m.menus.noItems }}</p>
-          <ol v-else class="space-y-2" :aria-label="m.menus.items">
-            <li
-              v-for="(row, index) in rows"
-              :key="row.key"
-              class="space-y-2 rounded-lg border border-default p-3"
-              :style="{ marginInlineStart: `${row.depth * 1.5}rem` }"
-              :aria-label="m.menus.item(index + 1, rowLabel(row))"
-            >
-              <div class="flex flex-wrap items-center gap-1">
-                <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ rowLabel(row) }}</span>
-                <UButton
-                  icon="i-lucide-arrow-up"
-                  variant="ghost"
-                  size="xs"
-                  :aria-label="m.menus.up"
-                  :disabled="moveRowUp(rows, index) === null"
-                  @click="change(moveRowUp(rows, index))"
-                />
-                <UButton
-                  icon="i-lucide-arrow-down"
-                  variant="ghost"
-                  size="xs"
-                  :aria-label="m.menus.down"
-                  :disabled="moveRowDown(rows, index) === null"
-                  @click="change(moveRowDown(rows, index))"
-                />
-                <UButton
-                  icon="i-lucide-indent-decrease"
-                  variant="ghost"
-                  size="xs"
-                  :aria-label="m.menus.outdent"
-                  :disabled="outdentRow(rows, index) === null"
-                  @click="change(outdentRow(rows, index))"
-                />
-                <UButton
-                  icon="i-lucide-indent-increase"
-                  variant="ghost"
-                  size="xs"
-                  :aria-label="m.menus.indent"
-                  :disabled="indentRow(rows, index) === null"
-                  @click="change(indentRow(rows, index))"
-                />
-                <UButton
-                  icon="i-lucide-trash-2"
-                  color="error"
-                  variant="ghost"
-                  size="xs"
-                  :aria-label="m.menus.remove"
-                  @click="change(removeRow(rows, index))"
-                />
-              </div>
-              <div class="grid gap-2 sm:grid-cols-2">
-                <UFormField
-                  v-for="locale in locales"
-                  :key="locale"
-                  :label="m.menus.label(locale)"
-                  :error="
-                    locale === defaultLocale && labelMissing(row, defaultLocale)
-                      ? m.menus.labelMissing(locale)
-                      : undefined
-                  "
-                  :help="linkKind(row.link) === 'entry' ? m.menus.titleFallback : undefined"
-                >
-                  <UInput
-                    :model-value="row.label[locale] ?? ''"
-                    class="w-full"
-                    @update:model-value="(text) => setLabel(index, locale, String(text))"
-                  />
-                </UFormField>
-              </div>
-              <div class="flex flex-wrap items-end gap-2">
-                <UFormField :label="m.menus.link">
-                  <USelect
-                    :model-value="linkKind(row.link)"
-                    :items="kinds"
-                    :disabled="stale"
-                    class="w-44"
-                    @update:model-value="(kind) => setKind(index, kind as LinkKind)"
-                  />
-                </UFormField>
-                <template v-if="row.link !== null && 'entry' in row.link">
-                  <span class="text-sm">{{
-                    m.menus.linksTo(entryNames.get(row.link.entry) ?? row.link.entry)
-                  }}</span>
-                  <UButton
-                    :label="m.menus.changeEntry"
-                    icon="i-lucide-search"
-                    variant="ghost"
-                    size="sm"
-                    @click="findFor(index)"
-                  />
-                </template>
-                <UFormField
-                  v-else-if="row.link !== null && 'path' in row.link"
-                  :label="m.menus.path"
-                  class="min-w-48 flex-1"
-                >
-                  <UInput
-                    :model-value="row.link.path"
-                    class="w-full font-mono"
-                    :placeholder="m.menus.pathPlaceholder"
-                    @update:model-value="(path) => patch(index, { link: { path: String(path) } })"
-                  />
-                </UFormField>
-                <UFormField
-                  v-else-if="row.link !== null && 'url' in row.link"
-                  :label="m.menus.url"
-                  class="min-w-48 flex-1"
-                >
-                  <UInput
-                    :model-value="row.link.url"
-                    class="w-full font-mono"
-                    :placeholder="m.menus.urlPlaceholder"
-                    @update:model-value="(url) => patch(index, { link: { url: String(url) } })"
-                  />
-                </UFormField>
-              </div>
-            </li>
-          </ol>
-          <UButton :label="m.menus.add" icon="i-lucide-plus" variant="soft" @click="add" />
-
-          <UAlert
-            v-if="problems.length > 0"
-            color="error"
-            variant="subtle"
-            :title="m.menus.invalid"
-          >
-            <template #description>
-              <ul class="space-y-1">
-                <li v-for="problem in problems" :key="`${problem.path}:${problem.message}`">
-                  <span class="font-mono">{{ problem.path }}</span>
-                  {{ problem.message }}. {{ problem.fix }}
-                </li>
-              </ul>
-            </template>
-          </UAlert>
-
-          <div class="flex flex-wrap gap-3 border-t border-default pt-4">
+    <DefinitionFrame
+      :page="page"
+      :alert="alert"
+      :loaded="read !== null"
+      :label="m.menus.menu"
+      :none="m.menus.noMenus"
+      :text="m.menus"
+      :valid="validMenuName"
+    >
+      <p v-if="rows.length === 0" class="text-sm text-muted">{{ m.menus.noItems }}</p>
+      <ol v-else class="space-y-2" :aria-label="m.menus.items">
+        <li
+          v-for="(row, index) in rows"
+          :key="row.key"
+          class="space-y-2 rounded-lg border border-default p-3"
+          :style="{ marginInlineStart: `${row.depth * 1.5}rem` }"
+          :aria-label="m.menus.item(index + 1, rowLabel(row))"
+        >
+          <div class="flex flex-wrap items-center gap-1">
+            <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ rowLabel(row) }}</span>
             <UButton
-              :label="m.definition.save"
-              icon="i-lucide-save"
-              color="secondary"
-              :loading="busy"
-              :disabled="locked"
-              @click="save"
+              icon="i-lucide-arrow-up"
+              variant="ghost"
+              size="xs"
+              :aria-label="m.menus.up"
+              :disabled="moveRowUp(rows, index) === null"
+              @click="change(moveRowUp(rows, index))"
             />
             <UButton
-              v-if="menu !== null"
-              :label="m.definition.delete"
+              icon="i-lucide-arrow-down"
+              variant="ghost"
+              size="xs"
+              :aria-label="m.menus.down"
+              :disabled="moveRowDown(rows, index) === null"
+              @click="change(moveRowDown(rows, index))"
+            />
+            <UButton
+              icon="i-lucide-indent-decrease"
+              variant="ghost"
+              size="xs"
+              :aria-label="m.menus.outdent"
+              :disabled="outdentRow(rows, index) === null"
+              @click="change(outdentRow(rows, index))"
+            />
+            <UButton
+              icon="i-lucide-indent-increase"
+              variant="ghost"
+              size="xs"
+              :aria-label="m.menus.indent"
+              :disabled="indentRow(rows, index) === null"
+              @click="change(indentRow(rows, index))"
+            />
+            <UButton
               icon="i-lucide-trash-2"
               color="error"
-              variant="soft"
-              :loading="busy"
-              :disabled="locked"
-              @click="remove"
+              variant="ghost"
+              size="xs"
+              :aria-label="m.menus.remove"
+              @click="change(removeRow(rows, index))"
             />
           </div>
-        </fieldset>
-      </section>
-    </div>
+          <div class="grid gap-2 sm:grid-cols-2">
+            <UFormField
+              v-for="locale in locales"
+              :key="locale"
+              :label="m.menus.label(locale)"
+              :error="
+                locale === defaultLocale && labelMissing(row, defaultLocale)
+                  ? m.menus.labelMissing(locale)
+                  : undefined
+              "
+              :help="linkKind(row.link) === 'entry' ? m.menus.titleFallback : undefined"
+            >
+              <UInput
+                :model-value="row.label[locale] ?? ''"
+                class="w-full"
+                @update:model-value="(text) => setLabel(index, locale, String(text))"
+              />
+            </UFormField>
+          </div>
+          <div class="flex flex-wrap items-end gap-2">
+            <UFormField :label="m.menus.link">
+              <USelect
+                :model-value="linkKind(row.link)"
+                :items="kinds"
+                :disabled="stale"
+                class="w-44"
+                @update:model-value="(kind) => setKind(index, kind as LinkKind)"
+              />
+            </UFormField>
+            <template v-if="row.link !== null && 'entry' in row.link">
+              <span class="text-sm">{{
+                m.menus.linksTo(entryNames.get(row.link.entry) ?? row.link.entry)
+              }}</span>
+              <UButton
+                :label="m.menus.changeEntry"
+                icon="i-lucide-search"
+                variant="ghost"
+                size="sm"
+                @click="findFor(index)"
+              />
+            </template>
+            <UFormField
+              v-else-if="row.link !== null && 'path' in row.link"
+              :label="m.menus.path"
+              class="min-w-48 flex-1"
+            >
+              <UInput
+                :model-value="row.link.path"
+                class="w-full font-mono"
+                :placeholder="m.menus.pathPlaceholder"
+                @update:model-value="(path) => patch(index, { link: { path: String(path) } })"
+              />
+            </UFormField>
+            <UFormField
+              v-else-if="row.link !== null && 'url' in row.link"
+              :label="m.menus.url"
+              class="min-w-48 flex-1"
+            >
+              <UInput
+                :model-value="row.link.url"
+                class="w-full font-mono"
+                :placeholder="m.menus.urlPlaceholder"
+                @update:model-value="(url) => patch(index, { link: { url: String(url) } })"
+              />
+            </UFormField>
+          </div>
+        </li>
+      </ol>
+      <UButton :label="m.menus.add" icon="i-lucide-plus" variant="soft" @click="add" />
+
+      <UAlert v-if="problems.length > 0" color="error" variant="subtle" :title="m.menus.invalid">
+        <template #description>
+          <ul class="space-y-1">
+            <li v-for="problem in problems" :key="`${problem.path}:${problem.message}`">
+              <span class="font-mono">{{ problem.path }}</span>
+              {{ problem.message }}. {{ problem.fix }}
+            </li>
+          </ul>
+        </template>
+      </UAlert>
+
+      <div class="flex flex-wrap gap-3 border-t border-default pt-4">
+        <UButton
+          :label="m.definition.save"
+          icon="i-lucide-save"
+          color="secondary"
+          :loading="busy"
+          :disabled="locked"
+          @click="save"
+        />
+        <UButton
+          v-if="menu !== null"
+          :label="m.definition.delete"
+          icon="i-lucide-trash-2"
+          color="error"
+          variant="soft"
+          :loading="busy"
+          :disabled="locked"
+          @click="remove"
+        />
+      </div>
+    </DefinitionFrame>
 
     <UModal v-model:open="pickOpen" :title="m.menus.findEntry">
       <template #body>

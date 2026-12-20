@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LayoutPick from '../../components/LayoutPick.vue'
+import DefinitionFrame from '../../components/DefinitionFrame.vue'
 import Page from '../../components/Page.vue'
 import { useQuery } from '@pinia/colada'
 import { computed, ref, watch } from 'vue'
@@ -27,40 +28,28 @@ import { api } from '../../lib/session.ts'
 type Answer = Output<'set_recipe'> | Output<'delete_recipe'> | Output<'set_layout'>
 
 const m = useMessages()
+const page = useDefinitionPage({
+  param: 'recipe',
+  kind: 'recipes',
+  scope: 'layouts:manage',
+  read: (shown, changeset) => readRecipe(api, shown, changeset),
+})
 const {
   busy,
   chosen,
-  pick: pickChangeset,
   describe,
   write: saveDefinition,
   siteQuery,
   site,
   name,
   names,
-  changesets,
   query: recipeQuery,
   read,
-  stale,
   may,
   locked,
   alertFor,
-  siteAlert,
-  changesetsAlert,
-  open: openRecipe,
-} = useDefinitionPage({
-  param: 'recipe',
-  kind: 'recipes',
-  scope: 'layouts:manage',
-  read: (shown, changeset) => readRecipe(api, shown, changeset),
-})
+} = page
 const recipe = computed(() => read.value?.recipe ?? null)
-const newName = ref('')
-
-function createRecipe() {
-  if (!validRecipeName(newName.value)) return
-  openRecipe(newName.value)
-  newName.value = ''
-}
 
 const source = ref('[]')
 const problems = ref<{ path: string; message: string; fix: string }[]>([])
@@ -179,127 +168,85 @@ function writeLayout(
 
 <template>
   <Page :title="m.settings.sections.recipes" :description="m.recipes.help" :frozen="busy">
-    <UAlert v-if="siteAlert" v-bind="siteAlert" variant="subtle" />
-    <p v-else-if="site === null" class="text-muted">{{ m.common.loading }}</p>
-    <div v-if="site !== null" class="max-w-3xl space-y-6">
-      <div class="flex flex-wrap items-end gap-3">
-        <UFormField v-if="names.length > 0" :label="m.recipes.recipe">
-          <USelect
-            :model-value="name ?? undefined"
-            :items="names"
-            class="w-48 font-mono"
-            @update:model-value="(value) => openRecipe(String(value))"
-          />
-        </UFormField>
-        <form class="flex items-end gap-2" @submit.prevent="createRecipe">
-          <UFormField :label="m.recipes.newName">
-            <UInput
-              v-model="newName"
-              class="w-48 font-mono"
-              :placeholder="m.recipes.namePlaceholder"
-            />
-          </UFormField>
-          <UButton
-            type="submit"
-            :label="m.recipes.create"
-            icon="i-lucide-plus"
-            variant="soft"
-            :disabled="!validRecipeName(newName)"
-          />
-        </form>
-        <UFormField :label="m.definition.changeset">
-          <USelect
-            :model-value="chosen"
-            :items="changesets"
-            class="w-64"
-            @update:model-value="(value) => pickChangeset(String(value))"
-          />
-        </UFormField>
+    <DefinitionFrame
+      :page="page"
+      :alert="alert"
+      :loaded="read !== null"
+      :label="m.recipes.recipe"
+      :none="m.recipes.noRecipes"
+      :text="m.recipes"
+      :valid="validRecipeName"
+    >
+      <UFormField
+        :label="m.recipes.nodes"
+        :help="m.recipes.nodesHelp"
+        :error="parsed === null ? m.recipes.notJson : undefined"
+      >
+        <UTextarea v-model="source" class="w-full font-mono" :rows="16" />
+      </UFormField>
+      <UAlert v-if="problems.length > 0" color="error" variant="subtle" :title="m.recipes.invalid">
+        <template #description>
+          <ul class="space-y-1">
+            <li v-for="problem in problems" :key="`${problem.path}:${problem.message}`">
+              <span class="font-mono">{{ problem.path }}</span>
+              {{ problem.message }}. {{ problem.fix }}
+            </li>
+          </ul>
+        </template>
+      </UAlert>
+      <UAlert
+        v-if="usedBy.length > 0"
+        color="warning"
+        variant="subtle"
+        :title="m.recipes.blocked"
+        :description="usedBy.join(', ')"
+      />
+      <div class="flex flex-wrap gap-3">
+        <UButton
+          :label="m.definition.save"
+          icon="i-lucide-save"
+          color="secondary"
+          :loading="busy"
+          :disabled="locked || parsed === null"
+          @click="save"
+        />
+        <UButton
+          v-if="recipe !== null"
+          :label="m.definition.delete"
+          icon="i-lucide-trash-2"
+          color="error"
+          variant="soft"
+          :loading="busy"
+          :disabled="locked"
+          @click="remove"
+        />
       </div>
-      <UAlert v-if="changesetsAlert" v-bind="changesetsAlert" variant="subtle" />
-
-      <p v-if="name === null" class="text-sm text-muted">{{ m.recipes.noRecipes }}</p>
-      <section v-else class="space-y-4" :aria-label="m.recipes.editing(name)">
-        <h2 class="font-mono text-lg font-semibold">{{ m.recipes.editing(name) }}</h2>
-        <UAlert v-if="alert" v-bind="alert" variant="subtle" />
-        <p v-if="read === null" v-show="!alert" class="text-muted">{{ m.common.loading }}</p>
-        <fieldset v-else :disabled="stale" class="min-w-0 space-y-4">
-          <UFormField
-            :label="m.recipes.nodes"
-            :help="m.recipes.nodesHelp"
-            :error="parsed === null ? m.recipes.notJson : undefined"
-          >
-            <UTextarea v-model="source" class="w-full font-mono" :rows="16" />
-          </UFormField>
+      <template #after>
+        <section class="space-y-3 border-t border-default pt-4" :aria-label="m.recipes.layouts">
+          <h2 class="text-lg font-semibold">{{ m.recipes.layouts }}</h2>
+          <p class="text-sm text-muted">{{ m.recipes.layoutsHelp }}</p>
           <UAlert
-            v-if="problems.length > 0"
+            v-if="layoutsQuery.error.value !== null"
             color="error"
             variant="subtle"
-            :title="m.recipes.invalid"
-          >
-            <template #description>
-              <ul class="space-y-1">
-                <li v-for="problem in problems" :key="`${problem.path}:${problem.message}`">
-                  <span class="font-mono">{{ problem.path }}</span>
-                  {{ problem.message }}. {{ problem.fix }}
-                </li>
-              </ul>
-            </template>
-          </UAlert>
-          <UAlert
-            v-if="usedBy.length > 0"
-            color="warning"
-            variant="subtle"
-            :title="m.recipes.blocked"
-            :description="usedBy.join(', ')"
+            :title="m.recipes.layoutsNotRead"
+            :description="describe(layoutsQuery.error.value)"
+            :actions="[{ label: m.pane.tryAgain, onClick: () => void layoutsQuery.refetch() }]"
           />
-          <div class="flex flex-wrap gap-3">
-            <UButton
-              :label="m.definition.save"
-              icon="i-lucide-save"
-              color="secondary"
-              :loading="busy"
-              :disabled="locked || parsed === null"
-              @click="save"
-            />
-            <UButton
-              v-if="recipe !== null"
-              :label="m.definition.delete"
-              icon="i-lucide-trash-2"
-              color="error"
-              variant="soft"
-              :loading="busy"
-              :disabled="locked"
-              @click="remove"
-            />
-          </div>
-        </fieldset>
-      </section>
-
-      <section class="space-y-3 border-t border-default pt-4" :aria-label="m.recipes.layouts">
-        <h2 class="text-lg font-semibold">{{ m.recipes.layouts }}</h2>
-        <p class="text-sm text-muted">{{ m.recipes.layoutsHelp }}</p>
-        <UAlert
-          v-if="layoutsQuery.error.value !== null"
-          color="error"
-          variant="subtle"
-          :title="m.recipes.layoutsNotRead"
-          :description="describe(layoutsQuery.error.value)"
-          :actions="[{ label: m.pane.tryAgain, onClick: () => void layoutsQuery.refetch() }]"
-        />
-        <LayoutPick
-          v-for="collection in kept.shown.value"
-          :key="collection"
-          :collection="collection"
-          :layout="layoutOf(collection)"
-          :at="chosen"
-          :recipes="names"
-          :busy="busy || layoutsQuery.asyncStatus.value === 'loading'"
-          :locked="siteQuery.error.value !== null || !may()"
-          @save="(layout, choice) => writeLayout(collection, layout, choice)"
-          @typing="(on) => kept.typing(collection, on)"
-        />
-      </section>
-    </div>
+          <LayoutPick
+            v-for="collection in kept.shown.value"
+            :key="collection"
+            :collection="collection"
+            :layout="layoutOf(collection)"
+            :at="chosen"
+            :recipes="names"
+            :busy="busy || layoutsQuery.asyncStatus.value === 'loading'"
+            :locked="siteQuery.error.value !== null || !may()"
+            @save="(layout, choice) => writeLayout(collection, layout, choice)"
+            @typing="(on) => kept.typing(collection, on)"
+          />
+        </section>
+      </template>
+    </DefinitionFrame>
   </Page>
 </template>

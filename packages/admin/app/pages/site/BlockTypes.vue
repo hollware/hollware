@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DefinitionFrame from '../../components/DefinitionFrame.vue'
 import Page from '../../components/Page.vue'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, ref, watch } from 'vue'
@@ -26,39 +27,25 @@ type Answer = Output<'set_block_type'> | Output<'delete_block_type'>
 
 const m = useMessages()
 const toast = useToast()
-const {
-  busy,
-  chosen,
-  pick: pickChangeset,
-  failed,
-  write: saveDefinition,
-  site,
-  name,
-  names,
-  changesets,
-  query: blockQuery,
-  read,
-  stale,
-  may,
-  locked,
-  alertFor,
-  siteAlert,
-  changesetsAlert,
-  open: openBlockType,
-} = useDefinitionPage({
+const page = useDefinitionPage({
   param: 'block',
   kind: 'blocks',
   scope: 'layouts:manage',
   read: (shown, changeset) => readBlockType(api, shown, changeset),
 })
+const {
+  busy,
+  chosen,
+  failed,
+  write: saveDefinition,
+  name,
+  query: blockQuery,
+  read,
+  may,
+  locked,
+  alertFor,
+} = page
 const blockType = computed(() => read.value?.blockType ?? null)
-const newName = ref('')
-
-function createBlockType() {
-  if (!validBlockTypeName(newName.value)) return
-  openBlockType(newName.value)
-  newName.value = ''
-}
 
 const source = ref('')
 const MIGRATION = '{ "rename": {}, "defaults": {}, "drop": [] }'
@@ -177,158 +164,121 @@ async function migrate() {
 
 <template>
   <Page :title="m.settings.sections.blocks" :description="m.blockTypes.help" :frozen="busy">
-    <UAlert v-if="siteAlert" v-bind="siteAlert" variant="subtle" />
-    <p v-else-if="site === null" class="text-muted">{{ m.common.loading }}</p>
-    <div v-if="site !== null" class="max-w-3xl space-y-6">
-      <div class="flex flex-wrap items-end gap-3">
-        <UFormField v-if="names.length > 0" :label="m.blockTypes.blockType">
-          <USelect
-            :model-value="name ?? undefined"
-            :items="names"
-            class="w-48 font-mono"
-            @update:model-value="(value) => openBlockType(String(value))"
-          />
-        </UFormField>
-        <form class="flex items-end gap-2" @submit.prevent="createBlockType">
-          <UFormField :label="m.blockTypes.newName">
-            <UInput
-              v-model="newName"
-              class="w-48 font-mono"
-              :placeholder="m.blockTypes.namePlaceholder"
-            />
-          </UFormField>
-          <UButton
-            type="submit"
-            :label="m.blockTypes.create"
-            icon="i-lucide-plus"
-            variant="soft"
-            :disabled="!validBlockTypeName(newName)"
-          />
-        </form>
-        <UFormField :label="m.definition.changeset">
-          <USelect
-            :model-value="chosen"
-            :items="changesets"
-            class="w-64"
-            @update:model-value="(value) => pickChangeset(String(value))"
-          />
-        </UFormField>
-      </div>
-      <UAlert v-if="changesetsAlert" v-bind="changesetsAlert" variant="subtle" />
-
-      <p v-if="name === null" class="text-sm text-muted">{{ m.blockTypes.noBlockTypes }}</p>
-      <section v-else class="space-y-4" :aria-label="m.blockTypes.editing(name)">
-        <h2 class="font-mono text-lg font-semibold">{{ m.blockTypes.editing(name) }}</h2>
-        <UAlert v-if="alert" v-bind="alert" variant="subtle" />
-        <p v-if="read === null" v-show="!alert" class="text-muted">{{ m.common.loading }}</p>
-        <fieldset v-else :disabled="stale" class="min-w-0 space-y-4">
-          <UFormField
-            :label="m.blockTypes.definition"
-            :help="m.blockTypes.definitionHelp"
-            :error="parsed === null ? m.blockTypes.notJson : undefined"
-          >
-            <UTextarea v-model="source" class="w-full font-mono" :rows="16" />
-          </UFormField>
-          <UAlert
-            v-if="problems.length > 0"
-            color="error"
-            variant="subtle"
-            :title="m.blockTypes.invalid"
-          >
-            <template #description>
-              <ul class="space-y-1">
-                <li v-for="problem in problems" :key="`${problem.path}:${problem.message}`">
-                  <span class="font-mono">{{ problem.path }}</span>
-                  {{ problem.message }}. {{ problem.fix }}
-                </li>
-              </ul>
-            </template>
-          </UAlert>
-          <UAlert
-            v-if="blocked !== null"
-            color="warning"
-            variant="subtle"
-            :title="m.blockTypes.blocked"
-          >
-            <template #description>
-              <ul class="space-y-1 font-mono">
-                <li v-for="use in [...blocked.entries, ...blocked.incompatible]" :key="use.entry">
-                  {{ use.collection }} · {{ use.entry }}
-                </li>
-              </ul>
-            </template>
-          </UAlert>
-          <div class="flex flex-wrap gap-3">
-            <UButton
-              :label="m.definition.save"
-              icon="i-lucide-save"
-              color="secondary"
-              :loading="busy"
-              :disabled="locked || parsed === null"
-              @click="save"
-            />
-            <UButton
-              v-if="blockType !== null"
-              :label="m.definition.delete"
-              icon="i-lucide-trash-2"
-              color="error"
-              variant="soft"
-              :loading="busy"
-              :disabled="locked"
-              @click="remove"
-            />
-          </div>
-        </fieldset>
-      </section>
-
-      <section
-        v-if="affected !== null"
-        class="space-y-3 border-t border-default pt-4"
-        :aria-label="m.blockTypes.affected"
+    <DefinitionFrame
+      :page="page"
+      :alert="alert"
+      :loaded="read !== null"
+      :label="m.blockTypes.blockType"
+      :none="m.blockTypes.noBlockTypes"
+      :text="m.blockTypes"
+      :valid="validBlockTypeName"
+    >
+      <UFormField
+        :label="m.blockTypes.definition"
+        :help="m.blockTypes.definitionHelp"
+        :error="parsed === null ? m.blockTypes.notJson : undefined"
       >
-        <h2 class="text-lg font-semibold">{{ m.blockTypes.affected }}</h2>
-        <p class="text-sm text-muted">{{ m.blockTypes.affectedHelp }}</p>
-        <ul class="space-y-1 font-mono text-sm">
-          <li v-for="use in affected.entries" :key="use.entry">
-            {{ use.collection }} · {{ use.entry }}
-          </li>
-        </ul>
-        <UAlert
-          v-if="affected.incompatible.length > 0"
-          color="warning"
-          variant="subtle"
-          :title="m.blockTypes.incompatible"
-          :description="affected.incompatible.map((use) => use.entry).join(', ')"
-        />
-        <UFormField
-          :label="m.blockTypes.migration"
-          :help="m.blockTypes.migrationHelp"
-          :error="migration === null ? m.blockTypes.notJson : undefined"
-        >
-          <UTextarea v-model="migrationSource" class="w-full font-mono" :rows="5" />
-        </UFormField>
-        <UAlert
-          v-if="conflicts.length > 0"
-          color="warning"
-          variant="subtle"
-          :title="m.blockTypes.conflicts"
-          :description="conflicts.join('; ')"
+        <UTextarea v-model="source" class="w-full font-mono" :rows="16" />
+      </UFormField>
+      <UAlert
+        v-if="problems.length > 0"
+        color="error"
+        variant="subtle"
+        :title="m.blockTypes.invalid"
+      >
+        <template #description>
+          <ul class="space-y-1">
+            <li v-for="problem in problems" :key="`${problem.path}:${problem.message}`">
+              <span class="font-mono">{{ problem.path }}</span>
+              {{ problem.message }}. {{ problem.fix }}
+            </li>
+          </ul>
+        </template>
+      </UAlert>
+      <UAlert
+        v-if="blocked !== null"
+        color="warning"
+        variant="subtle"
+        :title="m.blockTypes.blocked"
+      >
+        <template #description>
+          <ul class="space-y-1 font-mono">
+            <li v-for="use in [...blocked.entries, ...blocked.incompatible]" :key="use.entry">
+              {{ use.collection }} · {{ use.entry }}
+            </li>
+          </ul>
+        </template>
+      </UAlert>
+      <div class="flex flex-wrap gap-3">
+        <UButton
+          :label="m.definition.save"
+          icon="i-lucide-save"
+          color="secondary"
+          :loading="busy"
+          :disabled="locked || parsed === null"
+          @click="save"
         />
         <UButton
-          :label="m.blockTypes.migrate"
-          icon="i-lucide-replace"
+          v-if="blockType !== null"
+          :label="m.definition.delete"
+          icon="i-lucide-trash-2"
+          color="error"
           variant="soft"
           :loading="busy"
-          :disabled="
-            locked ||
-            !may('entries:write') ||
-            migration === null ||
-            ready.length === 0 ||
-            chosen === NEW_CHANGESET
-          "
-          @click="migrate"
+          :disabled="locked"
+          @click="remove"
         />
-      </section>
-    </div>
+      </div>
+      <template #after>
+        <section
+          v-if="affected !== null"
+          class="space-y-3 border-t border-default pt-4"
+          :aria-label="m.blockTypes.affected"
+        >
+          <h2 class="text-lg font-semibold">{{ m.blockTypes.affected }}</h2>
+          <p class="text-sm text-muted">{{ m.blockTypes.affectedHelp }}</p>
+          <ul class="space-y-1 font-mono text-sm">
+            <li v-for="use in affected.entries" :key="use.entry">
+              {{ use.collection }} · {{ use.entry }}
+            </li>
+          </ul>
+          <UAlert
+            v-if="affected.incompatible.length > 0"
+            color="warning"
+            variant="subtle"
+            :title="m.blockTypes.incompatible"
+            :description="affected.incompatible.map((use) => use.entry).join(', ')"
+          />
+          <UFormField
+            :label="m.blockTypes.migration"
+            :help="m.blockTypes.migrationHelp"
+            :error="migration === null ? m.blockTypes.notJson : undefined"
+          >
+            <UTextarea v-model="migrationSource" class="w-full font-mono" :rows="5" />
+          </UFormField>
+          <UAlert
+            v-if="conflicts.length > 0"
+            color="warning"
+            variant="subtle"
+            :title="m.blockTypes.conflicts"
+            :description="conflicts.join('; ')"
+          />
+          <UButton
+            :label="m.blockTypes.migrate"
+            icon="i-lucide-replace"
+            variant="soft"
+            :loading="busy"
+            :disabled="
+              locked ||
+              !may('entries:write') ||
+              migration === null ||
+              ready.length === 0 ||
+              chosen === NEW_CHANGESET
+            "
+            @click="migrate"
+          />
+        </section>
+      </template>
+    </DefinitionFrame>
   </Page>
 </template>

@@ -431,8 +431,7 @@ describe('the writes of a definition page', () => {
       {
         color: 'warning',
         title: en.definition.stale,
-        description:
-          'What you typed is not in this ChangeSet: loading it again drops it and shows what the ChangeSet holds.',
+        description: 'Loading it again drops what you typed.',
         actions: [{ label: 'Load it again', onClick: expect.any(Function) }],
       },
       {

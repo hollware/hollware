@@ -1656,9 +1656,8 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       }),
     )
     await owner.goto('/admin/settings/site/menus?menu=aside')
-    const unlisted = owner.getByText('The open ChangeSets were not read')
+    const unlisted = owner.getByText('The list is busy.', { exact: false })
     await expect(unlisted).toBeVisible()
-    await expect(owner.getByText('The list is busy.', { exact: false })).toBeVisible()
     await owner.unroute('**/v1/ops/list_changesets')
     await owner.getByRole('main').getByRole('button', { name: 'Try again' }).click()
     await expect(unlisted).toHaveCount(0)
@@ -1739,7 +1738,7 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       if (path === 'recipes') {
         await expect(owner.getByText('The layouts of the ChangeSet were not read')).toHaveCount(0)
       }
-      const typed = editor.getByText('What you typed is not in this ChangeSet', { exact: false })
+      const typed = editor.getByText('Loading it again drops what you typed.')
       await expect(typed).toBeVisible()
       await expect(field(editor)).toBeDisabled()
       await editor.getByRole('button', { name: 'Load it again' }).click()
@@ -1974,8 +1973,12 @@ test('a form the owner types in keeps their words when an agent changes the same
     await owner.route('**/v1/ops/get_changeset', (route) =>
       saved ? route.abort() : route.fallback(),
     )
-    await ours.getByRole('button', { name: 'Save the layout' }).click()
-    await expect(owner.getByText('The layouts of the ChangeSet were not read')).toBeVisible()
+    await expect(async () => {
+      if (!saved) await ours.getByRole('button', { name: 'Save the layout' }).click()
+      await expect(owner.getByText('The layouts of the ChangeSet were not read')).toBeVisible({
+        timeout: 2_000,
+      })
+    }).toPass({ timeout: 30_000 })
     owner.off('request', saving)
     await expect(ours.getByRole('button', { name: 'Save the layout' })).toBeDisabled()
     await expect(ours.getByRole('textbox')).toBeDisabled()

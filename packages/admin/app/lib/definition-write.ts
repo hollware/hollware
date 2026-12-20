@@ -4,7 +4,6 @@ import { useQuery } from '@pinia/colada'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessages } from '../i18n/index.ts'
-import { describe } from './api.ts'
 import { definitionWriter } from './definition-writer.ts'
 import { arrived, type Draft } from './draft.ts'
 import { me } from './me.ts'
@@ -97,17 +96,9 @@ export function useDefinitionPage<Answer>(options: {
         value: one.id,
       })),
     ]),
-    changesetsAlert: computed(() => {
-      const error = openQuery.error.value
-      return error === null
-        ? null
-        : {
-            color: 'error' as const,
-            title: m.value.definition.changesetsNotRead,
-            description: describe(error),
-            actions: [{ label: m.value.pane.tryAgain, onClick: () => void openQuery.refetch() }],
-          }
-    }),
+    changesetsAlert: computed(() =>
+      alertOf(openQuery.error.value, false, m.value, () => void openQuery.refetch()),
+    ),
     query,
     read: computed(() => query.data.value?.read ?? null),
     stale,

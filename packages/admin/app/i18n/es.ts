@@ -1256,10 +1256,8 @@ export const es: Messages = {
     conflict: (revision: number) =>
       `Está en la revisión ${String(revision)} desde que lo leíste: cárgalo de nuevo y luego cámbialo.`,
     reload: 'Cargar de nuevo',
-    dropsTyped:
-      'Lo que escribiste no está en este ChangeSet: cargarlo de nuevo lo descarta y muestra lo que tiene el ChangeSet.',
+    dropsTyped: 'Cargarlo de nuevo descarta lo que escribiste.',
     changeset: 'ChangeSet',
-    changesetsNotRead: 'No se leyeron los ChangeSets abiertos',
     save: 'Guardar en el ChangeSet',
     delete: 'Eliminar en el ChangeSet',
     newChangeset: 'Un ChangeSet nuevo',

@@ -1230,10 +1230,8 @@ export const en = {
     conflict: (revision: number) =>
       `It is at revision ${String(revision)} since you read it: load it again, then change it.`,
     reload: 'Load it again',
-    dropsTyped:
-      'What you typed is not in this ChangeSet: loading it again drops it and shows what the ChangeSet holds.',
+    dropsTyped: 'Loading it again drops what you typed.',
     changeset: 'ChangeSet',
-    changesetsNotRead: 'The open ChangeSets were not read',
     save: 'Save to ChangeSet',
     delete: 'Delete in the ChangeSet',
     newChangeset: 'A new ChangeSet',
