@@ -203,6 +203,33 @@ describe('a published entry another published entry links to or names', () => {
     expect((await live('help', 'pagos'))?.status).toBe('draft')
   })
 
+  it('names in the verdict of each page that keeps it the rules that page is checked by', async () => {
+    const { world, pagos } = await linked('referrers-hash')
+    const checked = async (collection: string, slug: string) =>
+      (
+        await world.writer.validate({
+          collection,
+          locale: 'es',
+          slug,
+          markdown: '---\ntitle: Otra\n---\n\nSin enlaces.\n',
+        })
+      ).verdict.contractsHash
+
+    const refused = await world.writer.unpublish({ id: pagos.id })
+
+    const help = await checked('help', 'otra')
+    const memos = await checked('memos', 'otra')
+    expect(help).not.toBe(memos)
+    expect(
+      refused.referrers
+        ?.map(({ entry, verdict }) => [entry.slug, verdict.contractsHash])
+        .toSorted(([a], [b]) => String(a).localeCompare(String(b))),
+    ).toEqual([
+      ['indice', help],
+      ['memo', memos],
+    ])
+  })
+
   it('is not unpublished while a link of error severity would break, past pages of warnings it reads by twenty', async () => {
     const pages: number[] = []
     const { world, pagos } = await linked('referrers-paged', [], pages)

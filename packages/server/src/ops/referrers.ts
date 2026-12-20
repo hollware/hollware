@@ -1,5 +1,6 @@
 import { sha256Hex } from './digest.ts'
 import {
+  contractsHash,
   referencedSlugs,
   referenceTarget,
   type EntryLookup,
@@ -348,21 +349,31 @@ async function referrersOf(context: OperationContext, found: Found, view: View =
   const summary = (await import('./review-target.ts')).underReviewGrant(context)
     ? publishedSummary
     : entrySummary
-  return views.map((view) => {
-    const violations = found.get(view.entry.id) ?? []
-    const errors = violations.filter(({ severity }) => severity === 'error')
-    const warnings = violations.filter(({ severity }) => severity !== 'error')
-    return {
-      entry: summary(view),
-      verdict: verdictView({
-        ok: errors.length === 0,
-        phase: 'publish',
-        errors,
-        warnings,
-        contractsHash: '',
-      }),
-    }
-  })
+  const hashes = new Map<string, Promise<string>>()
+  const hashOf = (name: string) => {
+    const collection = context.site.collections.get(name)
+    if (collection === undefined) return ''
+    const held = hashes.get(name) ?? contractsHash(collection, 'publish')
+    hashes.set(name, held)
+    return held
+  }
+  return Promise.all(
+    views.map(async (view) => {
+      const violations = found.get(view.entry.id) ?? []
+      const errors = violations.filter(({ severity }) => severity === 'error')
+      const warnings = violations.filter(({ severity }) => severity !== 'error')
+      return {
+        entry: summary(view),
+        verdict: verdictView({
+          ok: errors.length === 0,
+          phase: 'publish',
+          errors,
+          warnings,
+          contractsHash: await hashOf(view.entry.collection),
+        }),
+      }
+    }),
+  )
 }
 
 export async function brokenReferrers(
