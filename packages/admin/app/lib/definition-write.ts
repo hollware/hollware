@@ -110,7 +110,7 @@ export function useDefinitionPage<Answer>(options: {
       computed(() =>
         alertOf(query.error.value, stale.value, m.value, retry, {
           typed: form.typed(),
-          onClick: () => void form.reload(() => arrived(query)),
+          onClick: () => void writes.reload(form, () => arrived(query)),
         }),
       ),
     siteAlert: computed(() =>

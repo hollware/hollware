@@ -46,23 +46,22 @@ export function definitionWriter({ api, text, chosen, pick, notify, busy }: Writ
     notify({ title: text().notSaved, description: describe(error), color: 'error' })
   }
 
+  async function reload<Read>(form: Draft<Read>, reads: () => Promise<boolean>) {
+    if (busy.value) return
+    busy.value = true
+    try {
+      await form.reload(reads)
+    } finally {
+      busy.value = false
+    }
+  }
+
   function refused<Read>(
     description: string,
     form: Draft<Read> | null,
     reads: () => Promise<boolean>,
   ) {
-    const again =
-      form === null
-        ? null
-        : form.again(async () => {
-            if (busy.value) return
-            busy.value = true
-            try {
-              await form.reload(reads)
-            } finally {
-              busy.value = false
-            }
-          })
+    const again = form === null ? null : form.again(() => reload(form, reads))
     notify({
       title: text().notSaved,
       description,
@@ -108,5 +107,5 @@ export function definitionWriter({ api, text, chosen, pick, notify, busy }: Writ
     }
   }
 
-  return { describe, failed, write }
+  return { describe, failed, reload, write }
 }

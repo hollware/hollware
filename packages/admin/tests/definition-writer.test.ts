@@ -457,4 +457,36 @@ describe('the writes of a definition page', () => {
       permitted(['schema:admin'], ['layouts:manage'], CHANGESET),
     ]).toEqual([false, true, true, true, false, true, false, false])
   })
+  it('load a form again one read at a time, the page frozen until it ends', async () => {
+    const busy = ref(false)
+    const writer = definitionWriter({
+      api: world({}).api,
+      text: () => en.definition,
+      chosen: () => CHANGESET,
+      pick: async () => {},
+      notify: () => {},
+      busy,
+    })
+    const form = createDraft({
+      read: () => 1,
+      part: (read) => read,
+      fill: () => {},
+      values: () => 1,
+    })
+    form.settle()
+    const gate = Promise.withResolvers<boolean>()
+    let reads = 0
+    const read = () => {
+      reads += 1
+      return gate.promise
+    }
+
+    const first = writer.reload(form, read)
+    const during = busy.value
+    await writer.reload(form, read)
+    gate.resolve(true)
+    await first
+
+    expect([during, reads, busy.value]).toEqual([true, 1, false])
+  })
 })

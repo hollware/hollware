@@ -1603,6 +1603,7 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
   const opened = await agent.call('create_changeset', { title: 'Three definitions' })
   const id = String(Reflect.get(Object(opened.output['changeset']), 'id'))
   let mode: 'stale' | 'failed' | 'fresh' = 'stale'
+  let hold: Promise<void> | null = null
   try {
     const written = [
       await agent.call('set_menu', {
@@ -1633,6 +1634,7 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       'recorded',
     ])
     await owner.route('**/v1/ops/get_changeset', async (route) => {
+      if (hold !== null) await hold
       if (mode === 'failed') {
         return route.fulfill({
           status: 409,
@@ -1741,8 +1743,15 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       const typed = editor.getByText('Loading it again drops what you typed.')
       await expect(typed).toBeVisible()
       await expect(field(editor)).toBeDisabled()
+      const frozen = owner.getByRole('main').locator('[inert]')
+      const gate = Promise.withResolvers<void>()
+      hold = gate.promise
       await editor.getByRole('button', { name: 'Load it again' }).click()
+      await expect(frozen).toHaveCount(1)
+      hold = null
+      gate.resolve()
       await held(editor)
+      await expect(frozen).toHaveCount(0)
       await expect(typed).toHaveCount(0)
       await expect(stale).toBeVisible()
       await expect(field(editor)).toBeDisabled()
