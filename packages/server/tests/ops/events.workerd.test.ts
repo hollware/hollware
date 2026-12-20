@@ -515,7 +515,7 @@ describe('the sweep of the cron trigger', () => {
     const net = network({ 'https://hooks.example.com/in': 503 })
     let checks = 0
     const holds = async () => {
-      if (++checks === 3) {
+      if (++checks === 4) {
         await recordAttempt(db, {
           site: world.tenant.key,
           eventId: id,
@@ -531,7 +531,7 @@ describe('the sweep of the cron trigger', () => {
 
     const result = await deliverEvent({ ...deps(world, net.fetch), holds }, id)
 
-    expect({ result, checks, sent: net.sent.length }).toEqual({ result: null, checks: 4, sent: 2 })
+    expect({ result, checks, sent: net.sent.length }).toEqual({ result: null, checks: 5, sent: 2 })
   })
 
   it('prepares no send of a copy of a dispatch given up on, and leaves its deliveries as they were', async () => {
@@ -574,6 +574,77 @@ describe('the sweep of the cron trigger', () => {
     expect(before.results).toEqual([
       { subscriber: 'webhook:hook', attempts: 1, last_error: 'the hook answered 503' },
     ])
+  })
+
+  it('defers, without an attempt, an event whose site version it cannot read before a send', async () => {
+    const world = await newWorld(env.DB, 'version-away')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const id = event?.id ?? ''
+    const net = network()
+    const deferred: unknown[] = []
+    let checks = 0
+    const holds = async () => {
+      if (++checks === 1) throw new Error('the store is away')
+      return true
+    }
+
+    const result = await deliverEvent(
+      { ...deps(world, net.fetch), holds, deferred: (error) => void deferred.push(String(error)) },
+      id,
+    )
+    const attempts = await world.db
+      .prepare('SELECT subscriber FROM deliveries WHERE event_id = ?1')
+      .bind(id)
+      .all()
+
+    expect({ result, sent: net.sent, attempts: attempts.results, deferred }).toEqual({
+      result: 'moved',
+      sent: [],
+      attempts: [],
+      deferred: ['Error: the store is away'],
+    })
+  })
+
+  it('records no failure of a subscriber that fails to prepare once a dead letter gave the dispatch up', async () => {
+    const world = await newWorld(env.DB, 'given-up-before-late')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const id = event?.id ?? ''
+    const db = connect(world.db)
+    const base = deps(world, network().fetch)
+    const site = {
+      ...base.site,
+      events: {
+        ...base.site.events,
+        webhooks: [
+          ...base.site.events.webhooks,
+          { name: 'late', url: 'https://late.example.com/in', secret: 'LATE_SECRET' },
+        ],
+      },
+    }
+    const payload = JSON.parse(event?.payload ?? '{}')
+    const fetch = async () => {
+      await abandonEvent(
+        db,
+        world.tenant.key,
+        { id, generation: 0 },
+        START,
+        wantedBy({ ...base, site }, payload),
+      )
+      return new Response(null, { status: 200 })
+    }
+
+    const result = await deliverEvent({ ...base, site, fetch }, id)
+    const attempts = await world.db
+      .prepare('SELECT subscriber, last_error FROM deliveries WHERE event_id = ?1')
+      .bind(id)
+      .all()
+
+    expect({ result, attempts: attempts.results }).toEqual({
+      result: null,
+      attempts: [{ subscriber: 'webhook:hook', last_error: null }],
+    })
   })
 
   it('embeds nothing once the site moved before the vectors of a publication', async () => {

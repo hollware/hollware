@@ -326,7 +326,16 @@ describe('an agent subscribed by service binding', () => {
 
       const result = await deliverEvent(bound, event)
 
-      expect({ result, calls: calls + net.sent.length }).toEqual({ result: 'moved', calls: 0 })
+      const attempts = await world.db
+        .prepare('SELECT subscriber FROM deliveries WHERE event_id = ?1')
+        .bind(event)
+        .all()
+
+      expect({ result, calls: calls + net.sent.length, attempts: attempts.results }).toEqual({
+        result: 'moved',
+        calls: 0,
+        attempts: [],
+      })
       expect((await grantsOf(world)).map((grant) => grant.revoked_at !== null)).toEqual([true])
     },
   )

@@ -206,12 +206,17 @@ export async function deliverEvent(
       : null
   const current = async (also?: string, version?: number) =>
     open(await findEvent(deps.db, deps.site.key, eventId, version), also)
+  const away = (error: unknown) => {
+    deps.deferred?.(error)
+    return new Stopped(true)
+  }
   const ready = async () => {
-    if (!(await holds(deps))) throw new Stopped(true)
-    const open = await current(undefined, deps.version).catch((error: unknown) => {
-      deps.deferred?.(error)
+    if (!(await holds(deps).catch((error: unknown) => Promise.reject(away(error))))) {
       throw new Stopped(true)
-    })
+    }
+    const open = await current(undefined, deps.version).catch((error: unknown) =>
+      Promise.reject(away(error)),
+    )
     if (deps.listed?.() === false) throw new Stopped(true)
     if (open === null) throw new Stopped(false)
   }
@@ -227,8 +232,15 @@ export async function deliverEvent(
     try {
       await subscriber.send(payload, event.payload, ready)
     } catch (cause) {
-      if (cause instanceof Stopped) {
-        if (cause.moved) return 'moved'
+      const stop =
+        cause instanceof Stopped
+          ? cause
+          : await ready().then(
+              () => cause,
+              (now: unknown) => now,
+            )
+      if (stop instanceof Stopped) {
+        if (stop.moved) return 'moved'
         break
       }
       error = cause instanceof Error ? cause.message : String(cause)
