@@ -114,18 +114,6 @@ async function validateFrontmatter(
 }
 
 /**
- * Runs the contracts of a collection on one revision.
- *
- * The `schema` contract goes first. The collection's own contracts, which read the frontmatter,
- * run only when it passed, and get what the schema returned; the built-in ones that do not need
- * it run anyway, so that one verdict lists as much as it can; the context of those has no
- * frontmatter (`undefined`) when the schema refused it. A contract that throws does not break
- * the run: it becomes an error of that contract.
- *
- * The violations come in a fixed order: the built-in contracts in their own order, then the
- * collection's in the order of its config, and the findings of each one by line and then by path.
- */
-/**
  * The hash of the rules a verdict of the collection in the phase is checked against: its schema and
  * the contracts that run, with their parameters. A verdict of `runContracts` carries it as
  * `contractsHash`, so that a verdict made without running them says which rules it judged by.
@@ -140,6 +128,18 @@ export function contractsHash(collection: ResolvedCollection, phase: Phase): Pro
   )
 }
 
+/**
+ * Runs the contracts of a collection on one revision.
+ *
+ * The `schema` contract goes first. The collection's own contracts, which read the frontmatter,
+ * run only when it passed, and get what the schema returned; the built-in ones that do not need
+ * it run anyway, so that one verdict lists as much as it can; the context of those has no
+ * frontmatter (`undefined`) when the schema refused it. A contract that throws does not break
+ * the run: it becomes an error of that contract.
+ *
+ * The violations come in a fixed order: the built-in contracts in their own order, then the
+ * collection's in the order of its config, and the findings of each one by line and then by path.
+ */
 export async function runContracts(input: RunContractsInput): Promise<Verdict> {
   const { site, collection, phase, markdown } = input
   const contracts = contractsFor(collection, phase)
