@@ -64,18 +64,17 @@ describe('the validator the MCP SDK gets from @hollware/server/mcp-shims', () =>
       data: undefined,
       errorMessage: '#: String is too short (1 < 3).',
     }
+    const ignored = { valid: true, data: 'a', errorMessage: undefined }
     for (const [dialect, expected] of [
       [undefined, tooShort],
       ['https://json-schema.org/draft/2020-12/schema#', tooShort],
-      ['http://json-schema.org/draft/2019-09/schema', tooShort],
-      [
-        'http://json-schema.org/draft-07/schema#',
-        { valid: true, data: 'a', errorMessage: undefined },
-      ],
-      [
-        'https://json-schema.org/draft-06/schema',
-        { valid: true, data: 'a', errorMessage: undefined },
-      ],
+      ['http://json-schema.org/draft/2020-12/schema', tooShort],
+      ['https://json-schema.org/draft/2019-09/schema', tooShort],
+      ['http://json-schema.org/draft/2019-09/schema#', tooShort],
+      ['https://json-schema.org/draft-07/schema', ignored],
+      ['http://json-schema.org/draft-07/schema#', ignored],
+      ['https://json-schema.org/draft-06/schema', ignored],
+      ['http://json-schema.org/draft-06/schema#', ignored],
     ] as const) {
       const schema = dialect === undefined ? sibling : { $schema: dialect, ...sibling }
       const { ours, sdk } = answers(undefined, schema, 'a')
@@ -97,6 +96,12 @@ describe('the validator the MCP SDK gets from @hollware/server/mcp-shims', () =>
         'JSON Schema declares an unsupported dialect ("$schema": "http://json-schema.org/draft-04/schema#"). The default validator supports JSON Schema 2020-12, 2019-09, draft-07, and draft-06; pass an explicit { draft } to CfWorkerJsonSchemaValidator to validate other dialects.',
     })
     expect(refused.ours).toEqual(refused.sdk)
+    const long = `https://example.com/${'d'.repeat(179)}XYZ`
+    const cut = answers(undefined, { ...schema, $schema: long }, 'a')
+    expect(cut.ours).toEqual({
+      threw: `JSON Schema declares an unsupported dialect ("$schema": "https://example.com/${'d'.repeat(179)}X"). The default validator supports JSON Schema 2020-12, 2019-09, draft-07, and draft-06; pass an explicit { draft } to CfWorkerJsonSchemaValidator to validate other dialects.`,
+    })
+    expect(cut.ours).toEqual(cut.sdk)
     for (const [draft, expected] of [
       ['4', { valid: true, data: 'a', errorMessage: undefined }],
       [
@@ -108,6 +113,11 @@ describe('the validator the MCP SDK gets from @hollware/server/mcp-shims', () =>
       expect(forced.ours).toEqual(expected)
       expect(forced.ours).toEqual(forced.sdk)
     }
+  })
+
+  it('is a validator of its own, not the one of the SDK that inlines a second JSON Schema', () => {
+    expect(DefaultJsonSchemaValidator).not.toBe(CfWorkerJsonSchemaValidator)
+    expect(Object.getPrototypeOf(DefaultJsonSchemaValidator)).toBe(Function.prototype)
   })
 
   it('has no standard input or output to give', () => {
