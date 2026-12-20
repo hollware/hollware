@@ -181,8 +181,8 @@ export async function deliverEvent(
   eventId: string,
   generation = 0,
 ): Promise<DeliveryResult | 'moved' | null> {
-  const current = async (also?: string) => {
-    const event = await findEvent(deps.db, deps.site.key, eventId)
+  const current = async (also?: string, version?: number) => {
+    const event = await findEvent(deps.db, deps.site.key, eventId, version)
     return event?.generation === generation && (OPEN.has(event.state) || event.state === also)
       ? event
       : null
@@ -196,7 +196,7 @@ export async function deliverEvent(
   for (const subscriber of wanted) {
     if (done.has(subscriber.name)) continue
     if (!(await holds(deps))) return 'moved'
-    if ((await current()) === null) break
+    if ((await current(undefined, deps.version)) === null) break
     let error: string | null = null
     try {
       await subscriber.send(payload, event.payload)

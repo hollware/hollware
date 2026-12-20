@@ -20,11 +20,16 @@ export interface EventRef {
   readonly generation: number
 }
 
-export async function findEvent(db: Db, site: string, id: string): Promise<StoredEvent | null> {
+export async function findEvent(
+  db: Db,
+  site: string,
+  id: string,
+  version?: number,
+): Promise<StoredEvent | null> {
   const [row] = await db
     .select()
     .from(outbox)
-    .where(and(eq(outbox.siteId, site), eq(outbox.id, id)))
+    .where(and(eq(outbox.siteId, site), eq(outbox.id, id), holding(site, version)))
     .limit(1)
   return row ?? null
 }
