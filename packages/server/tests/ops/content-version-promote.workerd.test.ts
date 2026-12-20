@@ -1658,6 +1658,152 @@ describe('a ChangeSet that promotes a content version', () => {
     expect([retired.outcome, activated.outcome]).toEqual(['unpublished', 'activated'])
   })
 
+  const nested = async (world: World) => {
+    const structure = await handlers.get_structure({}, world.context())
+    await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: true,
+        definition: {
+          ...structure.definition,
+          collections: Object.fromEntries(
+            Object.entries(structure.definition.collections).map(([name, collection]) => [
+              name,
+              name.startsWith('docs') ? { ...collection, nesting: { maxDepth: 2 } } : collection,
+            ]),
+          ),
+        },
+      },
+      world.context(),
+    )
+    await world.registry.refresh(env.DB, { force: true })
+  }
+
+  const redirected = async (world: World, collection: string, path: string) =>
+    (
+      await world.rows(
+        'SELECT entry_id AS entry FROM redirects WHERE collection = ?1 AND from_path = ?2',
+        collection,
+        path,
+      )
+    ).map((row) => row['entry'])
+
+  it('sends a path a promotion leaves to the page a deletion in the same ChangeSet sends its version to', async () => {
+    const world = await setUp()
+    const { id } = await promotion(world)
+    const deleted = await world.writer().deleteContentVersion({
+      collection: 'docs',
+      contentVersion: '1.x',
+      redirectTo: '/docs/2.x/intro/',
+      changeset: id,
+    })
+
+    const activated = await goLive(world, id)
+
+    expect([
+      deleted.outcome,
+      activated.outcome,
+      await redirected(world, 'docs@2', 'only-old'),
+    ]).toEqual(['recorded', 'activated', [world.copied['intro']]])
+  })
+
+  it('keeps the redirect a page of the new default leaves where it moves in the ChangeSet that promotes it', async () => {
+    const world = await setUp()
+    const other = await note(world, 'docs@2', 'only-old', page('only-old, another page in 2.x'))
+    const { id } = await promotion(world)
+    const moved = await world.writer().moveEntry({
+      id: other.id,
+      version: other.version,
+      slug: 'elsewhere',
+      changeset: id,
+    })
+
+    const activated = await goLive(world, id)
+
+    expect([
+      moved.outcome,
+      activated.outcome,
+      await redirected(world, 'docs@2', 'only-old'),
+    ]).toEqual(['moved', 'activated', [other.id]])
+  })
+
+  it('opens no version in a ChangeSet whose rename takes the redirect a link of it follows', async () => {
+    const world = await setUp()
+    await nested(world)
+    await versionedNotes(world, 'private')
+    await world.publish('docs', 'a')
+    await world.publish('docs', 'b')
+    const child = await world.writer().createDraft({
+      collection: 'docs',
+      locale: 'en',
+      slug: 'old',
+      markdown: page('old'),
+      parent: 'a',
+    })
+    const shown = await world
+      .writer()
+      .publish({ id: child.entry?.id ?? '', version: child.entry?.version ?? 0 })
+    const linked = await note(
+      world,
+      'notes@2',
+      'enlazada',
+      '---\ntitle: Enlazada\n---\n\nSee [old](/docs/a/old/).\n',
+    )
+    const away = await world.writer().moveEntry({
+      id: child.entry?.id ?? '',
+      version: shown.entry?.version ?? 0,
+      slug: 'away',
+      parent: null,
+    })
+    const id = (await world.writer().createChangeset({ title: 'Notes 2.x' })).changeset.id
+    await world.writer().updateContentVersion({
+      collection: 'notes',
+      contentVersion: '2.x',
+      visibility: 'public',
+      changeset: id,
+    })
+    await world.publish('docs', 'spare')
+    const fresh = await world.writer().getEntry({ collection: 'docs', locale: 'en', slug: 'spare' })
+    const taken = await world.writer().moveEntry({
+      id: fresh.entry?.id ?? '',
+      version: fresh.entry?.version ?? 0,
+      slug: 'old',
+      parent: 'b',
+      changeset: id,
+    })
+    const off = await world.writer().unpublish({ id: fresh.entry?.id ?? '', changeset: id })
+
+    const activated = await goLive(world, id)
+
+    expect([away.outcome, taken.outcome, off.outcome, activated]).toMatchObject([
+      'moved',
+      'moved',
+      'unpublished',
+      { outcome: 'blocked', failedEntry: linked.id },
+    ])
+  })
+
+  it('deletes no version while a page published since its redirects were planned has none', async () => {
+    let race: (() => Promise<unknown>) | null = null
+    const world = await setUp((store) => ({
+      ...store,
+      redirectPlan: async (...args) => {
+        const planned = await store.redirectPlan(...args)
+        const run = race
+        race = null
+        await run?.()
+        return planned
+      },
+    }))
+    race = () => note(world, 'docs@2', 'late', page('late in 2.x'))
+
+    const deleted = await world
+      .writer()
+      .deleteContentVersion({ collection: 'docs', contentVersion: '2.x', redirectTo: '1.x' })
+
+    expect([deleted.outcome, await redirected(world, 'docs@2', 'late')]).toEqual(['conflict', []])
+  })
+
   it.each([
     [
       'promotes a version and takes a page off',

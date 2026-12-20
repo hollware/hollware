@@ -2,7 +2,8 @@ import { HollwareError, uniqueSlugViolation, uniqueTranslationViolation } from '
 import { refusalVerdict, verdictView } from './answers.ts'
 import { requireCollection, requireLocale } from './collections.ts'
 import { requireOpen } from './changeset-open.ts'
-import { formatFor, judge, processFor, translationGroupOf } from './draft.ts'
+import { judge, translationGroupOf } from './draft.ts'
+import { formatFor, processFor } from './markdown-for.ts'
 import type { OperationHandler } from './types.ts'
 
 export const validate: OperationHandler<'validate'> = async (input, context) => {

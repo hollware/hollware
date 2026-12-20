@@ -1,3 +1,4 @@
+import { COMARK_VERSION, PIPELINE_VERSION } from '@hollware/core'
 import type { ContentStore } from '../ports.ts'
 import type { D1Like } from './d1.ts'
 import { LISTED, listsOf } from './lists.ts'
@@ -19,10 +20,17 @@ export async function unlinked(
 ): ReturnType<ContentStore['unlinked']> {
   const { results } = await db
     .prepare(
-      `SELECT e.id,e.published_rev AS revision,${PARSE} AS pipeline,(SELECT json_group_array(n.value) FROM json_tree(r.document,'$.nodes') n WHERE n.key='href' AND n.type='text' AND n.path LIKE '%[1]' AND json_extract(r.document,substr(n.path,1,length(n.path) - 3)||'[0]')='a') AS hrefs FROM entries e JOIN revisions r ON r.site_id=e.site_id AND r.id=e.published_rev WHERE e.site_id=?1 AND e.deleted_at IS NULL AND e.changeset_id IS NULL AND e.collection IN (${LISTED}(?2)) AND NOT EXISTS (SELECT 1 FROM published_links l WHERE l.site_id=e.site_id AND l.entry_id=e.id AND l.revision_id=e.published_rev AND l.routes=?3 AND l.target IS NULL AND l.href=${PARSE}) LIMIT ?4`,
+      `SELECT e.id,e.collection,e.published_rev AS revision,${PARSE} AS pipeline,CASE WHEN ${PARSE}<>?5 THEN r.markdown END AS markdown,(SELECT json_group_array(n.value) FROM json_tree(r.document,'$.nodes') n WHERE n.key='href' AND n.type='text' AND n.path LIKE '%[1]' AND json_extract(r.document,substr(n.path,1,length(n.path) - 3)||'[0]')='a') AS hrefs FROM entries e JOIN revisions r ON r.site_id=e.site_id AND r.id=e.published_rev WHERE e.site_id=?1 AND e.deleted_at IS NULL AND e.changeset_id IS NULL AND e.collection IN (${LISTED}(?2)) AND NOT EXISTS (SELECT 1 FROM published_links l WHERE l.site_id=e.site_id AND l.entry_id=e.id AND l.revision_id=e.published_rev AND l.routes=?3 AND l.target IS NULL AND l.href=${PARSE}) LIMIT ?4`,
     )
-    .bind(site, JSON.stringify(collections), routes, limit)
-    .all<{ id: string; revision: string; pipeline: string; hrefs: string }>()
+    .bind(site, JSON.stringify(collections), routes, limit, `${PIPELINE_VERSION} ${COMARK_VERSION}`)
+    .all<{
+      id: string
+      collection: string
+      revision: string
+      pipeline: string
+      markdown: string | null
+      hrefs: string
+    }>()
   return parsed(results)
 }
 

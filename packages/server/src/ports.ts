@@ -1515,9 +1515,12 @@ export interface ContentStore {
   ): Promise<
     readonly {
       readonly id: string
+      readonly collection: string
       readonly revision: string
       readonly pipeline: string
       readonly hrefs: readonly string[]
+      /** Its Markdown, while the pipeline that parsed it is not the one that runs. */
+      readonly markdown: string | null
     }[]
   >
   /** Holds the links of these revisions, by the entry each names under the routes `routes`, while each is its entry's published revision at the pipeline version read, in place of what those revisions held under those routes. */
@@ -1609,7 +1612,12 @@ export interface ContentStore {
   redirectOf(
     site: string,
     ref: EntryRef & { readonly slugPath: string },
-  ): Promise<{ readonly entryId: string; readonly exact: boolean } | null>
+  ): Promise<{
+    readonly entryId: string
+    readonly exact: boolean
+    readonly fromSlug: string
+    readonly fromPath: string
+  } | null>
   /**
    * The published entries of `collections` in the locale with the page key of the entry, or of the
    * published entries of `collections` at that path or slug: the same page in other versions.

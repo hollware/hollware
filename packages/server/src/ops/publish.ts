@@ -18,7 +18,8 @@ import {
   type Checked,
 } from './changeset.ts'
 import { collectionOfEntry } from './collections.ts'
-import { judge, processFor, sortKeyOf } from './draft.ts'
+import { judge, sortKeyOf } from './draft.ts'
+import { processFor } from './markdown-for.ts'
 import { definitionChanged, judgedBasis, withLiveDefinition } from './layout-basis.ts'
 import { unexpectedAnswer } from './errors.ts'
 import { TREE_ATTEMPTS, treeOf } from './tree.ts'

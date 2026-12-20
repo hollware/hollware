@@ -1,7 +1,8 @@
 import { unifiedDiff, uniqueTranslationViolation } from '@hollware/core'
 import type { ChangesetEntryView } from '../ports.ts'
 import { entrySummary, refusalVerdict, type VerdictOutput, verdictView } from './answers.ts'
-import { judge, processFor } from './draft.ts'
+import { judge } from './draft.ts'
+import { processFor } from './markdown-for.ts'
 import type { OperationContext } from './types.ts'
 
 type Change = 'created' | 'edited' | 'moved' | 'unpublished'

@@ -447,9 +447,13 @@ export async function redirectOf(
   db: Db,
   site: string,
   ref: EntryRef & { readonly slugPath: string },
-): Promise<{ readonly entryId: string; readonly exact: boolean } | null> {
+): ReturnType<ContentStore['redirectOf']> {
   const [row] = await db
-    .select({ entryId: redirects.entryId, fromPath: redirects.fromPath })
+    .select({
+      entryId: redirects.entryId,
+      fromPath: redirects.fromPath,
+      fromSlug: redirects.fromSlug,
+    })
     .from(redirects)
     .where(
       and(
@@ -465,7 +469,7 @@ export async function redirectOf(
       desc(redirects.id),
     )
     .limit(1)
-  return row === undefined ? null : { entryId: row.entryId, exact: row.fromPath === ref.slugPath }
+  return row === undefined ? null : { ...row, exact: row.fromPath === ref.slugPath }
 }
 
 export async function deepestDepth(db: Db, site: string, collection: string): Promise<number> {

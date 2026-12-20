@@ -71,13 +71,14 @@ export function plannedReading<Context extends Reading>(
       redirectOf: async (site, ref) => {
         const at = `${ref.collection}/${ref.locale}/`
         const exact = plan.redirects.get(at + ref.slugPath)
-        if (exact !== undefined) return { entryId: moved(exact.entryId), exact: true }
+        if (exact !== undefined) return { ...exact, entryId: moved(exact.entryId), exact: true }
         const held = await store.redirectOf(site, ref)
         const kept =
           held === null ||
-          plan.dropped.has(at + (held.exact ? `path:${ref.slugPath}` : `slug:${ref.slug}`))
+          plan.dropped.has(`${at}path:${held.fromPath}`) ||
+          plan.dropped.has(`${at}slug:${held.fromSlug}`)
             ? null
-            : { entryId: moved(held.entryId), exact: held.exact }
+            : { ...held, entryId: moved(held.entryId) }
         if (kept?.exact === true) return kept
         const loose = [...plan.redirects.values()].findLast(
           (row) =>
@@ -85,7 +86,9 @@ export function plannedReading<Context extends Reading>(
             row.locale === ref.locale &&
             row.fromSlug === ref.slug,
         )
-        return loose === undefined ? kept : { entryId: moved(loose.entryId), exact: false }
+        return loose === undefined
+          ? kept
+          : { ...loose, entryId: moved(loose.entryId), exact: false }
       },
     },
   }

@@ -89,11 +89,11 @@ function spanishOnly(key: string, books: ReturnType<typeof defineCollection>) {
 const fails: {
   lookups: boolean
   race: (() => Promise<unknown>) | null
-  linked: (() => Promise<unknown>) | null
+  unlinked: (() => Promise<unknown>) | null
 } = {
   lookups: false,
   race: null,
-  linked: null,
+  unlinked: null,
 }
 
 const reading =
@@ -105,9 +105,13 @@ const reading =
       const found = await store.linksTo(...args)
       read.push(...found.map(({ id }) => id))
       pages.push(found.length)
-      const linked = fails.linked
-      fails.linked = null
-      await linked?.()
+      return found
+    },
+    unlinked: async (...args) => {
+      const found = await store.unlinked(...args)
+      const unlinked = found.length === 0 ? fails.unlinked : null
+      if (unlinked !== null) fails.unlinked = null
+      await unlinked?.()
       return found
     },
     referencingIn: async (...args) => {
@@ -1182,26 +1186,46 @@ describe('a published entry another published entry links to or names', () => {
     ]).toEqual([[], 1, 1, [], [indice.id], []])
   })
 
-  it('reads the links again when the pipeline parses a linking page again while it reads them', async () => {
-    const { world, pagos, indice } = await linked('referrers-reparsed-race')
+  it('reads the links of a page again when the links it held go after it read them', async () => {
+    const { world, pagos, indice } = await linked('referrers-held-race')
     const site = world.tenant.site.key
-    const [held] = (await world.context().store.unlinked(site, ['help'], 'none', 20)).filter(
+    const [held] = (await world.context().store.unlinked(site, ['help'], 'other', 20)).filter(
       ({ id }) => id === indice.id,
     )
-    fails.linked = () =>
-      routed(env.DB, site)
-        .prepare(
-          `UPDATE revisions SET document = json_set(document, '$.nodes', json('[]')), pipeline_version = 'next' WHERE site_id = ?1 AND id = ?2`,
-        )
-        .bind(site, held?.revision ?? '')
-        .run()
+    if (held === undefined) throw new Error('indice holds no links yet')
+    fails.unlinked = () =>
+      recordLinks(
+        routed(env.DB, site),
+        site,
+        'other',
+        [{ ...held, links: [] }],
+        '2099-01-01T00:00:00.000Z',
+      )
 
     const off = await world.writer.unpublish({ id: pagos.id })
-    fails.linked = null
+    fails.unlinked = null
 
-    expect([off.outcome, off.referrers?.map(({ entry }) => entry.slug)]).toEqual([
-      'needs_acknowledgement',
-      ['memo'],
+    expect([off.outcome, off.referrers?.map(({ entry }) => entry.slug).toSorted()]).toEqual([
+      'blocked',
+      ['indice', 'memo'],
+    ])
+  })
+
+  it('counts the links of a page that an older pipeline parsed, by the pipeline that runs too', async () => {
+    const { world, pagos, indice } = await linked('referrers-stale-parse')
+    const site = world.tenant.site.key
+    await routed(env.DB, site)
+      .prepare(
+        `UPDATE revisions SET document = json_set(document, '$.nodes', json('[]')), pipeline_version = 'older' WHERE site_id = ?1 AND id = (SELECT published_rev FROM entries WHERE site_id = ?1 AND id = ?2)`,
+      )
+      .bind(site, indice.id)
+      .run()
+
+    const off = await world.writer.unpublish({ id: pagos.id })
+
+    expect([off.outcome, off.referrers?.map(({ entry }) => entry.slug).toSorted()]).toEqual([
+      'blocked',
+      ['indice', 'memo'],
     ])
   })
 

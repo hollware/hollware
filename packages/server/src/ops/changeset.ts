@@ -15,7 +15,8 @@ import {
   type EntrySummary,
 } from './answers.ts'
 import { collectionOfEntry } from './collections.ts'
-import { judge, processFor, sortKeyOf } from './draft.ts'
+import { judge, sortKeyOf } from './draft.ts'
+import { processFor } from './markdown-for.ts'
 import { eventFor } from './event.ts'
 import { productionBasis } from './layout-basis.ts'
 import { menusLinking } from './menu-read.ts'

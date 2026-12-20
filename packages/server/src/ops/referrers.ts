@@ -12,6 +12,7 @@ import type { ContentStore, View } from '../ports.ts'
 import { entrySummary, publishedSummary, verdictView } from './answers.ts'
 import { fallbacksOf } from './collections.ts'
 import { readable, servedIn } from './layout-breaks.ts'
+import { processFor } from './markdown-for.ts'
 import { asReader } from './readers.ts'
 import { linkTarget, reached } from './reached.ts'
 import { routesOf } from './resolve.ts'
@@ -73,14 +74,22 @@ async function heldLinks(context: Reading, collections: readonly string[]) {
   for (;;) {
     const read = await context.store.unlinked(context.site.key, collections, routes, PAGE)
     if (read.length === 0) return routes
+    const parsed = await Promise.all(
+      read.map(async ({ collection, markdown, hrefs }) => {
+        const at = context.site.collections.get(collection)
+        if (markdown === null || at === undefined) return hrefs
+        const again = await processFor(context.site, at, markdown)
+        return again.ok ? [...hrefs, ...hrefsIn(again.value.document.nodes)] : hrefs
+      }),
+    )
     await context.store.recordLinks(
       context.site.key,
       routes,
-      read.map(({ id, revision, pipeline, hrefs }) => ({
+      read.map(({ id, revision, pipeline }, index) => ({
         id,
         revision,
         pipeline,
-        links: hrefs.flatMap((href) => {
+        links: [...new Set(parsed[index])].flatMap((href) => {
           const to = linkTarget(context.site, href)
           return to === undefined
             ? []

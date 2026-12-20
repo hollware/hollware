@@ -225,6 +225,8 @@ export async function redirectPlan(
       from entries as o where o.site_id = ${site} and o.collection = ${from} and ${live('o')}
         and not exists (select 1 from entries as s where s.site_id = o.site_id and s.collection = ${to}
           and s.locale = o.locale and ${after('s', changeset, 'slug_path')} = o.slug_path and ${liveAfter('s', changeset)})
+        and not exists (select 1 from entries as s where s.site_id = o.site_id and s.collection = ${to}
+          and s.locale = o.locale and s.slug_path = o.slug_path and ${live('s')} and ${liveAfter('s', changeset)})
         and not exists (select 1 from redirects as r join entries as e on e.site_id = r.site_id and e.id = r.entry_id
           where r.site_id = o.site_id and r.collection = ${to} and r.locale = o.locale
             and r.from_path = o.slug_path and ${liveAfter('e', changeset)})
@@ -245,7 +247,14 @@ export async function redirectPlan(
       retargets.push({ from: row.source, to: entryId })
     }
   }
-  return { redirects, retargets }
+  const landed = new Map(retargets.map(({ from, to }) => [from, to]))
+  return {
+    redirects: redirects.map((row) => ({
+      ...row,
+      entryId: landed.get(row.entryId) ?? row.entryId,
+    })),
+    retargets,
+  }
 }
 
 function plannedStatements(db: Db, site: string, write: DefinitionWrite, now: string) {
@@ -272,6 +281,20 @@ function plannedStatements(db: Db, site: string, write: DefinitionWrite, now: st
           sql`exists (select 1 from entries as s where s.site_id = redirects.site_id and s.collection = ${to}
           and s.locale = redirects.locale and s.slug_path = redirects.from_path and ${live('s')})`,
         ),
+      ),
+    ),
+    ...write.deletions.map(({ from }) =>
+      guardOf(
+        db,
+        site,
+        sql`exists (select 1 from entries as o where o.site_id = ${site} and o.collection = ${from} and ${live('o')}
+          and not (${sql.join(
+            planned.map(
+              (list) =>
+                sql`exists (select 1 from json_each(${list}) as p where ${p(5)} = o.id and ${p(0)} = ${from})`,
+            ),
+            sql` or `,
+          )}))`,
       ),
     ),
     ...planned.map((list) =>
