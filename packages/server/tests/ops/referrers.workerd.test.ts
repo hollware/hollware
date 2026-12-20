@@ -704,6 +704,22 @@ describe('a published entry another published entry links to or names', () => {
     await page('a')
     const ax = await page('x', 'a')
     await page('lector', undefined, '---\ntitle: Lector\n---\n\n[X](/ayuda/a/x/).\n')
+    const memo = await world.writer.createDraft({
+      collection: 'memos',
+      locale: 'es',
+      slug: 'codificado',
+      markdown: '---\ntitle: Codificado\n---\n\n[X](/ayuda/a%2Fx/).\n',
+    })
+    const first = await world.writer.publish({
+      id: memo.entry?.id ?? '',
+      version: memo.entry?.version ?? 0,
+    })
+    await world.writer.publish({
+      id: memo.entry?.id ?? '',
+      version: memo.entry?.version ?? 0,
+      acknowledgeWarnings:
+        first.verdict?.warnings.map(({ contract, path }) => ({ contract, path })) ?? [],
+    })
     const renamed = [
       await move(ax, 'z'),
       await move({ id: pagos.id, version: pagos.version }, 'cobros'),
@@ -722,7 +738,7 @@ describe('a published entry another published entry links to or names', () => {
     expect([
       renamed,
       tarifas,
-      [z.outcome, z.referrers?.map(({ entry }) => entry.slug)],
+      [z.outcome, z.referrers?.map(({ entry }) => entry.slug).toSorted()],
       elsewhere.outcome,
       sibling.outcome,
       [cobros.outcome, cobros.referrers?.map(({ entry }) => entry.slug).toSorted()],
@@ -730,7 +746,7 @@ describe('a published entry another published entry links to or names', () => {
     ]).toEqual([
       ['moved', 'moved'],
       'moved',
-      ['blocked', ['lector']],
+      ['blocked', ['codificado', 'lector']],
       'unpublished',
       'unpublished',
       ['blocked', ['indice', 'memo']],
@@ -748,13 +764,27 @@ describe('a published entry another published entry links to or names', () => {
       )
       .bind(world.tenant.site.key, pagos.id, '2026-12-19T00:00:00.000Z')
       .run()
+    const alias = await world.writer.createDraft({
+      collection: 'memos',
+      locale: 'es',
+      slug: 'alias',
+      markdown: `---\ntitle: Alias\n---\n\n[Pagos](/ayuda/${'a'.repeat(190)}-10999/).\n`,
+    })
+    const entry = { id: alias.entry?.id ?? '', version: alias.entry?.version ?? 0 }
+    const first = await world.writer.publish(entry)
+    const aliased = await world.writer.publish({
+      ...entry,
+      acknowledgeWarnings:
+        first.verdict?.warnings.map(({ contract, path }) => ({ contract, path })) ?? [],
+    })
 
     const off = await world.writer.unpublish({ id: pagos.id })
 
-    expect([off.outcome, off.referrers?.map(({ entry }) => entry.slug).toSorted()]).toEqual([
-      'blocked',
-      ['indice', 'memo'],
-    ])
+    expect([
+      aliased.outcome,
+      off.outcome,
+      off.referrers?.map(({ entry }) => entry.slug).toSorted(),
+    ]).toEqual(['published', 'blocked', ['alias', 'indice', 'memo']])
   })
 
   it('takes nothing off while the store cannot say whether a page it names stays published', async () => {
@@ -848,6 +878,41 @@ describe('a published entry another published entry links to or names', () => {
       off.outcome,
       off.referrers?.map(({ entry }) => entry.slug),
     ]).toEqual(['published', 'blocked', ['libro'], 'blocked', ['libro']])
+  })
+
+  it('is kept on the site by a link to a locale whose readers fall back to it, and taken off past one that falls back to another', async () => {
+    const { world } = await linked('referrers-fallbacks')
+    const fallen = agent({
+      ...world.context(),
+      site: { ...world.tenant.site, localeFallbacks: new Map([['en', ['es']]]) },
+    })
+    const publish = async (collection: string, locale: string, slug: string, body: string) => {
+      const created = await world.writer.createDraft({
+        collection,
+        locale,
+        slug,
+        markdown: `---\ntitle: ${slug}\n---\n\n${body}\n`,
+      })
+      const entry = { id: created.entry?.id ?? '', version: created.entry?.version ?? 0 }
+      const first = await world.writer.publish(entry)
+      const warned = first.verdict?.warnings.map(({ contract, path }) => ({ contract, path }))
+      return first.outcome === 'needs_acknowledgement'
+        ? world.writer.publish({ ...entry, acknowledgeWarnings: warned ?? [] })
+        : first
+    }
+    await publish('memos', 'es', 'puente', '[Pagos](/en/help/pagos/).')
+    const english = await publish('help', 'en', 'pagos', 'With a card.')
+    await publish('help', 'es', 'enlace', '[Payments](/en/help/pagos/).')
+    const pagos = await world.writer.getEntry({ collection: 'help', locale: 'es', slug: 'pagos' })
+
+    const withSpanish = await fallen.unpublish({ id: english.entry?.id ?? '' })
+    const spanish = await fallen.unpublish({ id: pagos.entry?.id ?? '' })
+
+    expect([
+      withSpanish.outcome,
+      spanish.outcome,
+      spanish.referrers?.map(({ entry }) => entry.slug).toSorted(),
+    ]).toEqual(['unpublished', 'blocked', ['enlace', 'indice', 'memo', 'puente']])
   })
 
   it('asks to acknowledge a reference of warning severity, though its page no longer fits its schema', async () => {

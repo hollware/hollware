@@ -110,6 +110,8 @@ export interface ProcessMarkdownOptions {
   readonly routes: Readonly<Record<string, Readonly<Record<string, string>>>>
   /** The levels of the nested collections, by collection: their routes take that many slugs. */
   readonly depths?: Readonly<Record<string, number>>
+  /** The other routes of a collection's pages, by collection and then by locale: a link by one of them is internal too. */
+  readonly alternates?: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>
 }
 
 /**

@@ -7,16 +7,26 @@ import { claimsOf } from '../db/operations.ts'
 import { siteEventFor } from '../ops/event.ts'
 import type { CopyJob, StructureActor } from '../ports.ts'
 import { JOB_ATTEMPTS, JOB_BACKOFF_MS } from '../site/jobs.ts'
+import { openedBroken } from '../ops/referrers.ts'
 import { lostPage } from '../ops/route-owner.ts'
 import { compiledOf, under } from '../site/reach.ts'
+import { sqlStorageD1 } from '../site/sql.ts'
 import { mirror } from '../structure/store.ts'
 
 export const COPY_BATCH = 50
 
 const READY = 'ready'
-const ENDS = new Set([READY, 'cancelled', 'failed', 'unbound', 'unreachable', 'invalid'])
+const ENDS = new Set([
+  READY,
+  'cancelled',
+  'failed',
+  'unbound',
+  'unreachable',
+  'invalid',
+  'unresolved',
+])
 
-type End = 'cancelled' | 'failed' | 'unbound' | 'unreachable' | 'invalid'
+type End = 'cancelled' | 'failed' | 'unbound' | 'unreachable' | 'invalid' | 'unresolved'
 
 interface Job {
   readonly id: string
@@ -495,6 +505,14 @@ const ENDED = {
       'message', 'The copy would publish an entry whose layout names a recipe the new version cannot lay out: the version it was preparing is deleted.',
       'fix', 'Name a recipe the new version lays out in each published entry of the version you copy, or pass mode drafts, and create the version again with another key.')`,
   },
+  unresolved: {
+    state: 'failed',
+    failure:
+      'The copy would show readers a page whose reference or link reaches no page they can open.',
+    receipt: `state = 'failed', outcome = 'conflict', result = json_object('code', 'conflict',
+      'message', 'The copy would show readers a page whose reference or link of error severity reaches no page they can open: the version it was preparing is deleted.',
+      'fix', 'Publish what those pages name, or mend them in the version you copy, and create the version again with another key.')`,
+  },
   unreachable: {
     state: 'failed',
     failure: 'The copy would publish a page where another route of the site answers.',
@@ -685,10 +703,35 @@ export async function copyStep(
     await close(storage, d1, job, at)
     return
   }
+  const unresolved =
+    !job.cancelRequested &&
+    job.phase !== 'entries' &&
+    job.phase !== 'redirects' &&
+    (await opensBroken(storage, job))
   storage.transactionSync(() => {
     if (job.cancelRequested) abandon(storage.sql, job, at, 'cancelled')
+    else if (unresolved) abandon(storage.sql, job, at, 'unresolved')
     else step(storage.sql, job, at)
   })
+}
+
+async function opensBroken(storage: DurableObjectStorage, job: Job): Promise<boolean> {
+  const [held] = storage.sql
+    .exec<{ definition: string; readied: string }>(
+      'SELECT definition, json_set(definition, ?2, ?3) AS readied FROM sites WHERE id = ?1',
+      job.site,
+      stateAt(job.target),
+      READY,
+    )
+    .toArray()
+  const was = held === undefined ? null : compiledOf(job.site, held.definition)
+  const site = held === undefined ? null : compiledOf(job.site, held.readied)
+  if (was === null || site === null) return false
+  const { createSiteStore } = await import('../db/store.ts')
+  return openedBroken(
+    { site, view: 'published', store: createSiteStore(sqlStorageD1(storage)) },
+    was,
+  )
 }
 
 function endingOf(job: Job): Ending | null {

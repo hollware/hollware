@@ -50,6 +50,7 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     recordLinks: async (site, routes, read) =>
       (await links()).recordLinks(db, site, routes, read, clock.now().toISOString()),
     linksTo: async (site, query) => (await links()).linksTo(db, site, query),
+    linksIn: async (site, query) => (await links()).linksIn(db, site, query),
     referencingIn: (site, fields, slugs, after, limit) =>
       reads.referencingIn(database, site, fields, slugs, after, limit),
     relatedOf: (site, entryId) => reads.relatedOf(database, site, entryId),

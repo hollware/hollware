@@ -252,8 +252,17 @@ async function stableMoving(
   const now = assessCandidate(key, next).site
   if (was === null || now === null) return { seq: null }
   const { stableOf, stableReferrers } = await import('./referrers.ts')
+  const { readable, servedIn } = await import('./layout-breaks.ts')
   const families = new Set([...was.families.keys(), ...now.families.keys()])
-  if (![...families].some((family) => stableOf(was, family) !== stableOf(now, family))) {
+  if (
+    ![...families].some((family) => stableOf(was, family) !== stableOf(now, family)) &&
+    ![...now.collections.values()].some(
+      (collection) =>
+        readable(collection) &&
+        was.collections.has(collection.name) &&
+        servedIn(was, collection.name) === null,
+    )
+  ) {
     return { seq: null }
   }
   const { activationSeq } = await context.store.productionBase(key)
@@ -266,8 +275,8 @@ async function stableMoving(
     problems: [
       {
         path: `sites.${key}.contentVersions`,
-        message: `would leave ${collection}/${locale}/${slug} without a page it references, which the new default version does not publish`,
-        fix: 'Publish that page in the new default version first, or change the reference.',
+        message: `would leave ${collection}/${locale}/${slug} with a reference or a link to a page readers cannot open`,
+        fix: 'Publish that page first, or change the reference or the link.',
       },
     ],
   }

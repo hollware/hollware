@@ -65,7 +65,7 @@ export async function linksTo(
 ): ReturnType<ContentStore['linksTo']> {
   const { results } = await db
     .prepare(
-      `WITH t (target) AS (SELECT value FROM json_each(?3) UNION SELECT d.collection||'/'||d.locale||'/'||d.from_slug FROM redirects d WHERE d.site_id=?1 AND d.entry_id IN (${LISTED}(?4))) SELECT l.entry_id AS id,e.collection,e.locale,json_group_array(l.href) AS hrefs FROM t CROSS JOIN published_links l CROSS JOIN entries e WHERE l.site_id=?1 AND l.target=t.target AND l.routes=?2 AND +l.entry_id>?5 AND e.id=l.entry_id AND e.site_id=l.site_id AND e.published_rev=l.revision_id GROUP BY l.entry_id ORDER BY l.entry_id LIMIT ?6`,
+      `WITH t (target) AS (SELECT value FROM json_each(?3) UNION SELECT d.collection||'/'||d.locale||'/'||v.value FROM redirects d, json_each(json_array(d.from_slug,d.from_path)) v WHERE d.site_id=?1 AND d.entry_id IN (${LISTED}(?4))) SELECT l.entry_id AS id,e.collection,e.locale,json_group_array(l.href) AS hrefs FROM t CROSS JOIN published_links l CROSS JOIN entries e WHERE l.site_id=?1 AND l.target=t.target AND l.routes=?2 AND +l.entry_id>?5 AND e.id=l.entry_id AND e.site_id=l.site_id AND e.published_rev=l.revision_id GROUP BY l.entry_id ORDER BY l.entry_id LIMIT ?6`,
     )
     .bind(
       site,
@@ -75,6 +75,20 @@ export async function linksTo(
       query.after,
       query.limit,
     )
+    .all<{ id: string; collection: string; locale: string; hrefs: string }>()
+  return parsed(results)
+}
+
+export async function linksIn(
+  db: D1Like,
+  site: string,
+  query: Parameters<ContentStore['linksIn']>[1],
+): ReturnType<ContentStore['linksIn']> {
+  const { results } = await db
+    .prepare(
+      `SELECT e.id,e.collection,e.locale,json_group_array(l.href) AS hrefs FROM entries e JOIN published_links l ON l.site_id=e.site_id AND l.entry_id=e.id AND l.revision_id=e.published_rev WHERE e.site_id=?1 AND e.deleted_at IS NULL AND e.collection IN (${LISTED}(?2)) AND l.routes=?3 AND l.target IS NOT NULL AND e.id>?4 GROUP BY e.id ORDER BY e.id LIMIT ?5`,
+    )
+    .bind(site, JSON.stringify(query.collections), query.routes, query.after, query.limit)
     .all<{ id: string; collection: string; locale: string; hrefs: string }>()
   return parsed(results)
 }

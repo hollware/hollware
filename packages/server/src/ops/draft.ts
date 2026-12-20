@@ -42,6 +42,9 @@ function optionsFor(site: ResolvedSite, collection: ResolvedCollection): Process
         other.nesting === null ? [] : [[name, other.nesting.maxDepth]],
       ),
     ),
+    alternates: Object.fromEntries(
+      [...site.collections].map(([name, other]) => [name, other.alternateRoutes]),
+    ),
   }
 }
 

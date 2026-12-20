@@ -351,6 +351,7 @@ export interface MoveWrite {
   readonly tree: TreeScope | null
   /** The references of error severity to the slug it leaves, which none of the published entries of these locales may hold when it is written. */
   readonly naming?: {
+    readonly basis: DefinitionBasis
     readonly fields: readonly ReferenceField[]
     readonly keys: readonly string[]
     readonly locales: readonly string[]
@@ -1534,6 +1535,20 @@ export interface ContentStore {
     }[]
   >
   /**
+   * The published entries of the collections, after the id `after` and in the order of their ids,
+   * with the collection, the locale and the href of each link held under `routes` that names a
+   * page of the site.
+   */
+  linksIn(
+    site: string,
+    query: {
+      readonly routes: string
+      readonly collections: readonly string[]
+      readonly after: string
+      readonly limit: number
+    },
+  ): ReturnType<ContentStore['linksTo']>
+  /**
    * The published entries after the id `after`, by id, with their collection, locale and published frontmatter, whose
    * published frontmatter names in a field given for their collection one of the keys,
    * `target/locale/slug`, the locale the field's or else the entry's.
@@ -1818,7 +1833,8 @@ export interface ContentStore {
    * batch: the paths of its descendants follow `subtree`, its siblings take `positions`, its old
    * slug stays as a redirect when `redirect` says so, and each event goes out for an entry that is
    * published. When the parent or the descendants changed since they were read, or the tree would
-   * break, nothing is written: `tree_changed`.
+   * break, nothing is written: `tree_changed`; when the definition its slug was judged by changed,
+   * `definition_changed`.
    */
   moveEntry(
     site: string,
@@ -1826,7 +1842,7 @@ export interface ContentStore {
   ): Promise<
     | { readonly outcome: 'moved'; readonly view: EntryView }
     | WriteRefusal
-    | { readonly outcome: 'tree_changed' }
+    | { readonly outcome: 'tree_changed' | 'definition_changed' }
   >
   /** The redirects of the site to the entries `view` reads, newest first, a page after `cursor`. */
   listRedirects(

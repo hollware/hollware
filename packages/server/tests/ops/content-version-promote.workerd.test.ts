@@ -1011,11 +1011,11 @@ describe('a ChangeSet that promotes a content version', () => {
   )
 
   it.each([
-    ['private', 'public', ['linking', 'naming'], 'blocked'],
-    ['public', 'private', [], 'activated'],
+    ['private', 'public', ['linking', 'naming'], 'blocked', 'published'],
+    ['public', 'private', [], 'activated', 'draft'],
   ] as const)(
     'reads what the pages of a version link to or name by the site a ChangeSet that makes it %s %s leaves',
-    async (from, to, referrers, outcome) => {
+    async (from, to, referrers, outcome, status) => {
       const world = await setUp()
       const { fresh } = await versionedNotes(world, from)
       const id = (await world.writer().createChangeset({ title: 'Notes 2.x' })).changeset.id
@@ -1025,7 +1025,7 @@ describe('a ChangeSet that promotes a content version', () => {
         visibility: to,
         changeset: id,
       })
-      await world.writer().unpublish({ id: fresh, changeset: id })
+      const staged = await world.writer().unpublish({ id: fresh, changeset: id })
       const read = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
       const generation = await approved(world, id)
 
@@ -1033,12 +1033,192 @@ describe('a ChangeSet that promotes a content version', () => {
         await inCandidate(world.context(world.person), id),
       ).activateChangeset({ id, generation })
 
+      const [left] = await world.rows('SELECT status FROM entries WHERE id = ?1', fresh)
+
       expect([
+        staged.outcome,
         (read.referrers ?? []).map(({ entry }) => entry.slug).toSorted(),
         activated.outcome,
-      ]).toEqual([referrers, outcome])
+        left?.['status'],
+      ]).toEqual(['unpublished', referrers, outcome, status])
     },
   )
+
+  it('shows a version only while what its pages link to or name stays published, changed at once or in a ChangeSet', async () => {
+    const world = await setUp()
+    const { fresh } = await versionedNotes(world, 'private')
+    const off = await world.writer().unpublish({ id: fresh })
+    const notes = { collection: 'notes', contentVersion: '2.x' } as const
+
+    const shown = await world.writer().updateContentVersion({ ...notes, visibility: 'public' })
+    const naming = await world
+      .writer()
+      .getEntry({ collection: 'notes@2', locale: 'en', slug: 'naming' })
+    const saved = await world.writer().updateDraft({
+      id: naming.entry?.id ?? '',
+      version: naming.entry?.version ?? 0,
+      markdown: '---\ntitle: Naming\n---\n\nSees nothing.\n',
+    })
+    await world.writer().publish({ id: naming.entry?.id ?? '', version: saved.entry?.version ?? 0 })
+    const again = await world.writer().updateContentVersion({ ...notes, visibility: 'public' })
+    const id = (await world.writer().createChangeset({ title: 'Notes 2.x' })).changeset.id
+    await world.writer().updateContentVersion({ ...notes, visibility: 'unlisted', changeset: id })
+    const generation = await approved(world, id)
+    const activated = await agent(
+      await inCandidate(world.context(world.person), id),
+    ).activateChangeset({ id, generation })
+
+    expect([
+      off.outcome,
+      shown.outcome,
+      [...(shown.problems ?? []), ...(again.problems ?? [])].map(({ message }) => message),
+      activated.outcome,
+    ]).toEqual([
+      'unpublished',
+      'invalid',
+      [
+        'would leave notes@2/en/naming with a reference or a link to a page readers cannot open',
+        'would leave notes@2/en/linking with a reference or a link to a page readers cannot open',
+      ],
+      'blocked',
+    ])
+  })
+
+  it('deletes a copy that would show a page whose link or reference reaches what readers cannot open', async () => {
+    const world = await setUp()
+    const { fresh } = await versionedNotes(world, 'private')
+    await world.writer().unpublish({ id: fresh })
+    if (CREATE === undefined) throw new Error('no create_content_version')
+
+    const started = await invoke(
+      handlers,
+      CREATE,
+      CREATE.input.parse({
+        collection: 'notes',
+        key: '3.x',
+        from: '2.x',
+        mode: 'published',
+        visibility: 'public',
+      }),
+      world.context(undefined, true),
+    )
+    const stub = env.SITES.get(env.SITES.idFromName(world.key))
+    while (
+      (await runInDurableObject(stub, (_: SiteStore, state) =>
+        jobStep(state.storage, env.DB, NOW),
+      )) !== null
+    );
+    const jobs = await world.rows(
+      "SELECT state, failure FROM jobs WHERE kind = 'content_version_copy' AND target = 'notes@3'",
+    )
+
+    expect([started, jobs]).toMatchObject([
+      { outcome: 'preparing' },
+      [
+        {
+          state: 'failed',
+          failure:
+            'The copy would show readers a page whose reference or link reaches no page they can open.',
+        },
+      ],
+    ])
+  })
+
+  it('takes a page off in a ChangeSet that promotes a version where the same path reaches another page', async () => {
+    const world = await setUp()
+    await linking(world, '/docs/intro/')
+    const { id } = await promotion(world)
+    const retired = await world.writer().unpublish({ id: world.intro, changeset: id })
+    const read = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
+    const generation = await approved(world, id)
+
+    const activated = await agent(
+      await inCandidate(world.context(world.person), id),
+    ).activateChangeset({ id, generation })
+
+    expect([retired.outcome, read.referrers, activated.outcome]).toEqual([
+      'unpublished',
+      [],
+      'activated',
+    ])
+  })
+
+  it('judges a link of a page a ChangeSet changes by the other paths of a version too', async () => {
+    const world = await setUp()
+    await linking(world, '/docs/1.x/only-old/')
+    const id = (await world.writer().createChangeset({ title: 'Edit and retire' })).changeset.id
+    await world.writer().unpublish({ id: world.onlyOld, changeset: id })
+    const note = await world
+      .writer()
+      .getEntry({ collection: 'notes', locale: 'en', slug: 'linked', changeset: id })
+
+    await world.writer().updateDraft({
+      id: note.entry?.id ?? '',
+      version: note.entry?.version ?? 0,
+      markdown: '---\ntitle: Linked again\n---\n\nRead [the old page](/docs/1.x/only-old/).\n',
+      changeset: id,
+    })
+
+    const read = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
+
+    expect(read.items?.map(({ entry, checks }) => [entry.slug, checks])).toEqual([
+      ['linked', { errors: 1, warnings: 0 }],
+      ['only-old', null],
+    ])
+  })
+
+  it('judges a rename again by the definition that a change made while it was written', async () => {
+    const race: { run: (() => Promise<unknown>) | null } = { run: null }
+    const world = await setUp((store) => ({
+      ...store,
+      moveEntry: async (...args) => {
+        const run = race.run
+        race.run = null
+        await run?.()
+        return store.moveEntry(...args)
+      },
+    }))
+    const structure = await handlers.get_structure({}, world.context())
+    const notes = structure.definition.collections['notes']
+    if (notes === undefined) throw new Error('no notes')
+    const plain = await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: true,
+        definition: {
+          ...structure.definition,
+          collections: { ...structure.definition.collections, notes: { ...notes, rules: [] } },
+        },
+      },
+      world.context(),
+    )
+    await world.registry.refresh(env.DB, { force: true })
+    const note = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'naming',
+      markdown: '---\ntitle: Naming\nsee: only-old\n---\n\nSee it.\n',
+    })
+    await world.writer().publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    race.run = async () => {
+      const now = await handlers.get_structure({}, world.context())
+      return handlers.update_site(
+        { version: now.version, confirm: true, definition: structure.definition },
+        world.context(),
+      )
+    }
+
+    const renamed = await world
+      .writer()
+      .moveEntry({ id: world.onlyOld, version: 2, slug: 'only-renamed' })
+
+    expect([
+      plain.outcome,
+      renamed.outcome,
+      renamed.referrers?.map(({ entry }) => entry.slug),
+      race.run,
+    ]).toEqual(['updated', 'blocked', ['naming'], null])
+  })
 
   it('unpublishes and moves the default past published pages of a deleted version that need what goes, reading none', async () => {
     const read: string[] = []

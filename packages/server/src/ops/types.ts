@@ -103,3 +103,7 @@ export type Handlers = { readonly [Name in OperationName]: OperationHandler<Name
 export function defineHandlers(handlers: Handlers): Handlers {
   return handlers
 }
+
+export type Reading = Pick<OperationContext, 'site' | 'view' | 'reader'> & {
+  readonly store: Omit<ContentStore, 'requestReview' | 'within'>
+}

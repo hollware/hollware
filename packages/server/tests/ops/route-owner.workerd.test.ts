@@ -815,11 +815,8 @@ describe('the store of a site', () => {
     meanwhile = async () => {
       await change(home('/docs/new/'))
     }
-    const moved = agent(context()).moveEntry({ id: old, version: 2, slug: 'new' })
-    await expect(moved).rejects.toMatchObject({
-      code: 'conflict',
-      message: expect.stringContaining('/docs/new/'),
-    })
+    const moved = await agent(context()).moveEntry({ id: old, version: 2, slug: 'new' })
+    expect(moved).toEqual({ outcome: 'taken' })
     const { id } = await create('docs', 'intro')
     const first = await open()
     const edited = await agent(context()).updateDraft({

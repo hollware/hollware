@@ -11,7 +11,7 @@ import type * as z from 'zod'
 import { fallbacksOf, hidden } from './collections.ts'
 import { entryPath } from './event.ts'
 import type { EntryView } from '../ports.ts'
-import type { OperationContext } from './types.ts'
+import type { OperationContext, Reading } from './types.ts'
 
 const compiled = new WeakMap<ResolvedSite, readonly CompiledRoute[]>()
 
@@ -32,7 +32,7 @@ export function routesOf(site: ResolvedSite): readonly CompiledRoute[] {
   return routes
 }
 
-async function singletonOf(context: OperationContext, collection: string, locale: string) {
+async function singletonOf(context: Reading, collection: string, locale: string) {
   const page = await context.store.listEntries(context.site.key, {
     collection,
     locale,
@@ -46,7 +46,7 @@ const visible = <V extends Pick<EntryView, 'entry'>>(view: V | null | undefined)
   view !== null && view !== undefined && view.entry.status === 'published' ? view : null
 
 export async function landing(
-  context: OperationContext,
+  context: Reading,
   matched: NonNullable<ReturnType<typeof matchRoute>>,
   gone: boolean,
 ) {
@@ -76,20 +76,40 @@ export function linkTarget(site: ResolvedSite, href: string) {
     : undefined
 }
 
-export async function reached(context: OperationContext, href: string) {
+export async function reached(context: Reading, href: string) {
   const matched = linkTarget(context.site, href)
   const collection = matched && context.site.collections.get(matched.collection)
   if (matched === undefined || collection === undefined) return null
   const gone = collection.edition?.state === 'deleted'
   if (!gone && hidden(collection.edition)) return null
+  const fallen = async () => {
+    const locales = gone ? [] : fallbacksOf(context, matched.locale, undefined)
+    const one =
+      locales.length === 0
+        ? null
+        : await (
+            await import('./fallbacks.ts')
+          ).firstOf(locales, async (locale) =>
+            visible(
+              matched.slug === ''
+                ? await singletonOf(context, matched.collection, locale)
+                : await context.store.findEntry(
+                    context.site.key,
+                    { collection: matched.collection, locale, slug: matched.slug },
+                    context.view,
+                  ),
+            ),
+          )
+    return one && { id: one.entry.id, exact: false, matched }
+  }
   if (matched.slug === '') {
     const one = visible(await singletonOf(context, matched.collection, matched.locale))
-    return one && { id: one.entry.id, exact: false, matched }
+    return one === null ? fallen() : { id: one.entry.id, exact: false, matched }
   }
   const { target, exact } = await landing(context, matched, gone)
   const owner = target === null ? undefined : context.site.collections.get(target.entry.collection)
   return target === null || owner === undefined || hidden(owner.edition)
-    ? null
+    ? fallen()
     : { id: target.entry.id, exact, matched }
 }
 

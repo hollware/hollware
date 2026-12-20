@@ -280,13 +280,24 @@ describe('the read API outside a preview', () => {
     const { worker, seeded } = await world()
 
     const first = await worker.send(`/v1/blog/en/${PUBLISHED}`, { token: seeded.token })
+    const tag = first.headers.get('etag') ?? ''
     const again = await worker.send(`/v1/blog/en/${PUBLISHED}`, {
       token: seeded.token,
-      headers: { 'if-none-match': first.headers.get('etag') ?? '' },
+      headers: { 'if-none-match': tag },
+    })
+    const other = await worker.send('/v1/blog/es/cache-en-el-borde', {
+      token: seeded.token,
+      headers: { 'if-none-match': tag },
     })
 
     expect(first.headers.get('cache-control')).toBe('private, no-cache')
-    expect([first.status, again.status]).toEqual([200, 304])
+    expect([
+      first.status,
+      again.status,
+      other.status,
+      /^W\/"[0-9a-f]{32}"$/.test(tag),
+      other.headers.get('etag') === tag,
+    ]).toEqual([200, 304, 200, true, false])
   })
 })
 
