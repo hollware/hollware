@@ -85,20 +85,29 @@ describe('the validator the MCP SDK gets from @hollware/server/mcp-shims', () =>
   })
 
   it('refuses a dialect it does not know, unless a draft is given', () => {
-    const schema = { $schema: 'http://json-schema.org/draft-04/schema#', type: 'string' }
+    const schema = {
+      $schema: 'http://json-schema.org/draft-04/schema#',
+      definitions: { s: { type: 'string' } },
+      $ref: '#/definitions/s',
+      minLength: 3,
+    }
     const refused = answers(undefined, schema, 'a')
     expect(refused.ours).toEqual({
       threw:
         'JSON Schema declares an unsupported dialect ("$schema": "http://json-schema.org/draft-04/schema#"). The default validator supports JSON Schema 2020-12, 2019-09, draft-07, and draft-06; pass an explicit { draft } to CfWorkerJsonSchemaValidator to validate other dialects.',
     })
     expect(refused.ours).toEqual(refused.sdk)
-    const forced = answers({ draft: '4' }, schema, 1)
-    expect(forced.ours).toEqual({
-      valid: false,
-      data: undefined,
-      errorMessage: '#: Instance type "number" is invalid. Expected "string".',
-    })
-    expect(forced.ours).toEqual(forced.sdk)
+    for (const [draft, expected] of [
+      ['4', { valid: true, data: 'a', errorMessage: undefined }],
+      [
+        '2020-12',
+        { valid: false, data: undefined, errorMessage: '#: String is too short (1 < 3).' },
+      ],
+    ] as const) {
+      const forced = answers({ draft }, schema, 'a')
+      expect(forced.ours).toEqual(expected)
+      expect(forced.ours).toEqual(forced.sdk)
+    }
   })
 
   it('has no standard input or output to give', () => {

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { defaultConfigEntry, defaultConfigSource } from '../support/ast.ts'
+import { parseJsonc } from '../support/jsonc.ts'
 import { arrayAt, recordAt, stringAt } from '../support/values.ts'
 import type { TextFile, Violation } from './types.ts'
 
@@ -9,8 +10,16 @@ const CHUNK_NAMES = '[hash].js'
 const ONE_JSON_SCHEMA =
   "{alias:{'@modelcontextprotocol/server/_shims':fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims'))}}"
 
+const SHIMS = { '@modelcontextprotocol/server/_shims': '@hollware/server/mcp-shims' }
+const STRING = String.raw`'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"`
+
+const outsideStrings = (source: string, pattern: string): string =>
+  source.replace(new RegExp(`(${STRING})|${pattern}`, 'g'), (_, literal?: string) => literal ?? '')
+
 const compact = (source: string | undefined): string | undefined =>
-  source?.replace(/\s+/g, '').replace(/,([}\])])/g, '$1')
+  source === undefined
+    ? undefined
+    : outsideStrings(outsideStrings(source, String.raw`\s+`), String.raw`,(?=[}\])])`)
 
 const resolveOf = (config: TextFile): string | undefined =>
   compact(defaultConfigSource(config.path, config.text, 'resolve'))
@@ -29,8 +38,9 @@ const groupsOf = (build: unknown): unknown[] | undefined =>
 export function checkWorkerBuild(input: {
   readonly playground: TextFile
   readonly starter: TextFile
+  readonly conformance: TextFile
 }): Violation[] {
-  const { playground, starter } = input
+  const { playground, starter, conformance } = input
   const violations: Violation[] = []
   const measured = buildOf(playground)
   const groups = groupsOf(measured)
@@ -73,6 +83,14 @@ export function checkWorkerBuild(input: {
       rule: 'worker-build/as-measured',
       file: starter.path,
       message: `Give the starter the \`build\` and the \`resolve\` of ${playground.path}: budgets.json measures the playground, and a project deploys what the starter builds.`,
+    })
+  }
+  const wrangler = parseJsonc(conformance.text)
+  if (!isDeepStrictEqual(wrangler.ok ? recordAt(wrangler.value, 'alias') : undefined, SHIMS)) {
+    violations.push({
+      rule: 'worker-build/conformance-as-deployed',
+      file: conformance.path,
+      message: `Give the conformance Worker \`"alias": ${JSON.stringify(SHIMS)}\`, and no other alias: the suite runs against the MCP SDK as a project deploys it, with the JSON Schema validator of @hollware/server/mcp-shims.`,
     })
   }
   return violations
