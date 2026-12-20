@@ -156,6 +156,8 @@ export function definitionWrite(
       changes,
       promotions: promotionsOf(was, now),
       deletions: [],
+      redirects: [],
+      retargets: [],
       event: siteEventFor({
         site: key,
         at,
@@ -348,11 +350,25 @@ export async function mirrored(
   await structure.changed()
 }
 
+export async function withRedirects(
+  context: OperationContext,
+  write: DefinitionWrite,
+  changeset: string | null,
+): Promise<DefinitionWrite | null> {
+  if (write.promotions.length === 0 && write.deletions.length === 0) return write
+  const planned = await context.store.redirectPlan(context.site.key, {
+    promotions: write.promotions,
+    deletions: write.deletions,
+    changeset,
+  })
+  return planned === null ? null : { ...write, ...planned }
+}
+
 export async function withDeletions(
   context: OperationContext,
   made: MadeWrite,
+  changeset: string,
 ): Promise<DefinitionWrite | null> {
-  if (made.deleted.length === 0) return made.write
   const { deletionTarget } = await import('./content-version-delete.ts')
   const deletions: EditionDeletion[] = []
   for (const { from, redirectTo } of made.deleted) {
@@ -360,5 +376,5 @@ export async function withDeletions(
     if (to === null) return null
     deletions.push({ from, to })
   }
-  return { ...made.write, deletions }
+  return withRedirects(context, { ...made.write, deletions }, changeset)
 }

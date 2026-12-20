@@ -1093,9 +1093,28 @@ export interface DefinitionWrite {
   readonly promotions: readonly { readonly from: string; readonly to: string }[]
   /** The versions it deletes, each path of whose published pages redirects where it says. */
   readonly deletions: readonly EditionDeletion[]
+  /** The redirects its promotions and deletions write, as `redirectPlan` answered them. */
+  readonly redirects: readonly PlannedRedirect[]
+  /** The redirects to a page of a deleted version that it points at the page that answers it. */
+  readonly retargets: readonly Retarget[]
   readonly event: OutboxEvent
   /** Whether each revision it writes must be above every one its path had: a rollback's are. */
   readonly fresh?: boolean
+}
+
+/** A redirect a write puts at a path, over the one that was there: `source` is the page it was. */
+export interface PlannedRedirect {
+  readonly collection: string
+  readonly locale: string
+  readonly fromSlug: string
+  readonly fromPath: string
+  readonly entryId: string
+  readonly source: string
+}
+
+export interface Retarget {
+  readonly from: string
+  readonly to: string
 }
 
 export interface EditionDeletion {
@@ -2000,6 +2019,18 @@ export interface ContentStore {
   changesetDefinition(site: string, changeset: string | null): Promise<HeldDefinition>
   /** The highest revision the value at `path` had live, in a release or in any ChangeSet; 0 for none. */
   definitionCeiling(site: string, path: readonly string[]): Promise<number>
+  /**
+   * The redirects that promotions and deletions write, by the pages the site publishes once the
+   * ChangeSet `changeset` (or none) is live: `null` when a page of a deleted version has nowhere to go.
+   */
+  redirectPlan(
+    site: string,
+    query: {
+      readonly promotions: DefinitionWrite['promotions']
+      readonly deletions: readonly EditionDeletion[]
+      readonly changeset: string | null
+    },
+  ): Promise<Pick<DefinitionWrite, 'redirects' | 'retargets'> | null>
   /** Writes a change of the definition outside a ChangeSet: `conflict` once it moved, or broke a guard. */
   writeDefinition(site: string, write: DefinitionWrite): Promise<'written' | 'conflict'>
   /** Published pages of `from` that `to` publishes neither with their pageKey nor at their path. */

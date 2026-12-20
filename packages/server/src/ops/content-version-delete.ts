@@ -18,7 +18,7 @@ import {
 } from './content-versions.ts'
 import { internalError } from './errors.ts'
 import { preparingHeld } from './preparing.ts'
-import { applied, definitionWrite, mirrored } from './promotion.ts'
+import { applied, definitionWrite, mirrored, withRedirects } from './promotion.ts'
 import { asReader } from './readers.ts'
 import { restoredEntries } from './releases.ts'
 import { resolvePath } from './resolve.ts'
@@ -186,8 +186,8 @@ export const deleteContentVersion: OperationHandler<'delete_content_version'> = 
   }
   await preparingHeld(context, stored, JSON.parse(made.write.definition))
   const deletions = made.deleted.map(({ from }) => ({ from, to: target.to }))
-  const write = { ...made.write, deletions }
-  if ((await context.store.writeDefinition(site, write)) === 'conflict') {
+  const write = await withRedirects(context, { ...made.write, deletions }, null)
+  if (write === null || (await context.store.writeDefinition(site, write)) === 'conflict') {
     return conflict(held.version, (await context.store.changesetDefinition(site, null)).version)
   }
   await mirrored(context, made.before, write)

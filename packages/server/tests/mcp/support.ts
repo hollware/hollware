@@ -83,6 +83,7 @@ export const STORE: ContentStore = {
   recordLinks: unused,
   linksTo: unused,
   linksIn: unused,
+  redirectPlan: unused,
   referencingIn: unused,
   relatedOf: unused,
   listTranslations: unused,

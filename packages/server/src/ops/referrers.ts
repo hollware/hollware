@@ -7,13 +7,14 @@ import {
   type ResolvedSite,
   type Violation,
 } from '@hollware/core'
-import type { ChangesetEntryView, ContentStore, View } from '../ports.ts'
+import type { ContentStore, View } from '../ports.ts'
 import { entrySummary, publishedSummary, verdictView } from './answers.ts'
 import { fallbacksOf } from './collections.ts'
 import { readable, servedIn } from './layout-breaks.ts'
 import { asReader } from './readers.ts'
 import { linkTarget, reached, routesOf } from './resolve.ts'
 import type { OperationContext, Reading } from './types.ts'
+import { plannedReading, writePlan, type WritePlan } from './write-plan.ts'
 
 type ReferenceField = Parameters<ContentStore['referencingIn']>[1][number]
 
@@ -110,64 +111,6 @@ function without(context: Reading, ids: ReadonlySet<string>): Reading {
   }
 }
 
-function planned(
-  context: Reading,
-  was: ResolvedSite,
-  items: readonly ChangesetEntryView[],
-): Reading {
-  const store = context.store
-  const promoted = new Map(
-    [...context.site.families.keys()].flatMap((family) => {
-      const from = stableOf(was, family)
-      const to = stableOf(context.site, family)
-      return from === undefined || to === undefined || from === to ? [] : [[to, from] as const]
-    }),
-  )
-  const live = async (site: string, collection: string, locale: string, slugPath: string) => {
-    const found = await store.findEntry(
-      site,
-      { collection, locale, slug: slugPath.split('/').at(-1) ?? '' },
-      'published',
-    )
-    return found?.entry.slugPath === slugPath ? found.entry.id : null
-  }
-  return {
-    ...context,
-    store: {
-      ...store,
-      redirectOf: async (site, ref) => {
-        for (const { entry, movedFrom, unpublish } of items) {
-          if (
-            movedFrom === null ||
-            unpublish ||
-            entry.collection !== ref.collection ||
-            entry.locale !== ref.locale
-          )
-            continue
-          if (movedFrom.slugPath === ref.slugPath) return { entryId: entry.id, exact: true }
-          if (ref.slugPath.startsWith(`${movedFrom.slugPath}/`)) {
-            const child = await live(site, ref.collection, ref.locale, ref.slugPath)
-            if (child !== null) return { entryId: child, exact: true }
-          }
-        }
-        const held = await store.redirectOf(site, ref)
-        const from = promoted.get(ref.collection)
-        if (held !== null || from === undefined) return held
-        const old = await live(site, from, ref.locale, ref.slugPath)
-        if (old === null) return null
-        const [twin] = await store.alternatesOf(site, {
-          collections: [ref.collection],
-          locale: ref.locale,
-          page: { entryId: old },
-        })
-        const to =
-          twin === undefined ? null : await live(site, twin.collection, ref.locale, twin.slugPath)
-        return { entryId: to ?? old, exact: true }
-      },
-    },
-  }
-}
-
 function hrefsIn(node: unknown, found: string[] = []): string[] {
   if (!Array.isArray(node)) return found
   const [tag, props]: unknown[] = node
@@ -191,20 +134,19 @@ function linksOf(collections: Iterable<ResolvedCollection>) {
 
 async function linkBreaks(
   context: OperationContext,
-  linked: OperationContext,
+  plan: WritePlan,
   gone: readonly Retiring[],
   lookup: EntryLookup,
   skipped: ReadonlySet<string>,
   found: Found,
-  view: View,
-  items: readonly ChangesetEntryView[],
 ) {
   const linking = linksOf(context.site.collections.values())
   if (gone.length === 0 || linking.size === 0) return
-  const published = asReader({ ...linked, view: 'published' })
+  const { view } = plan
+  const published = asReader({ ...context, site: plan.was, view: 'published' })
   const routes = await heldLinks(published, [...linking.keys()])
   const ids = new Set(gone.map(({ id }) => id))
-  const after = without(planned(readerIn(context, view), linked.site, items), ids)
+  const after = without(plannedReading(readerIn(context, view), plan), ids)
   const keys = gone.flatMap(({ collection, locale, slug }) =>
     [
       locale,
@@ -378,9 +320,9 @@ async function fieldBreaks(
   )
 }
 
-async function referrersOf(context: OperationContext, found: Found) {
+async function referrersOf(context: OperationContext, found: Found, view: View = 'published') {
   if (found.size === 0) return []
-  const views = await context.store.findSummaries(context.site.key, [...found.keys()], 'published')
+  const views = await context.store.findSummaries(context.site.key, [...found.keys()], view)
   const summary = (await import('./review-target.ts')).underReviewGrant(context)
     ? publishedSummary
     : entrySummary
@@ -406,24 +348,28 @@ export async function brokenReferrers(
   retiring: readonly Retiring[],
   lookup: EntryLookup,
   untouched: ReadonlySet<string> = new Set(),
-  linked: OperationContext = context,
-  view: View = 'published',
-  items: readonly ChangesetEntryView[] = [],
+  plan: WritePlan = unwritten(context.site, context.site),
 ) {
   const gone = retiring.filter((entry) => entry.unpublished)
   const skipped = new Set([...gone.map(({ id }) => id), ...untouched])
   const found: Found = new Map()
-  await linkBreaks(context, linked, gone, lookup, skipped, found, view, items)
+  await linkBreaks(context, plan, gone, lookup, skipped, found)
   if (retiring.length > 0) await fieldBreaks(context, retiring, lookup, skipped, every, found)
   return referrersOf(context, found)
 }
 
-export function changesetReferrers(
-  context: OperationContext,
-  changeset: string,
-  items: readonly ChangesetEntryView[],
-  linked: OperationContext,
-) {
+export function unwritten(was: ResolvedSite, site: ResolvedSite): WritePlan {
+  return writePlan({ was, site, view: 'published' })
+}
+
+export function openedIn(was: ResolvedSite, now: ResolvedSite): ResolvedCollection[] {
+  return [...now.collections.values()].filter(
+    (collection) => readable(collection) && servedIn(was, collection.name) === null,
+  )
+}
+
+export function changesetReferrers(context: OperationContext, changeset: string, plan: WritePlan) {
+  const { items } = plan
   const retiring = items.flatMap((item): Retiring[] => {
     const { id, collection, locale, slug } = item.entry
     if (item.born) return []
@@ -440,9 +386,7 @@ export function changesetReferrers(
     retiring,
     context.store.lookup(context.site.key, changeset),
     new Set(items.map((item) => item.entry.id)),
-    linked,
-    { changeset },
-    items,
+    plan,
   )
 }
 
@@ -473,12 +417,10 @@ export function stableOf(site: ResolvedSite, family: string): string | undefined
 
 export async function stableReferrers(
   context: OperationContext,
-  was: ResolvedSite,
-  now: ResolvedSite,
+  plan: WritePlan,
   lookup: EntryLookup,
-  items: readonly ChangesetEntryView[] = [],
-  view: View = 'published',
 ) {
+  const { was, site: now, items } = plan
   const untouched = new Set(items.map(({ entry }) => entry.id))
   const site = context.site.key
   const retiring: Retiring[] = []
@@ -515,27 +457,16 @@ export async function stableReferrers(
   const at = { ...context, site: now }
   const found: Found = new Map()
   if (retiring.length > 0) await fieldBreaks(at, retiring, lookup, untouched, moves, found)
-  await openedBreaks(at, was, lookup, items, found, view)
-  return referrersOf(at, found)
+  await openedBreaks(at, plan, lookup, found)
+  return referrersOf(at, found, plan.view)
 }
 
-async function openedBreaks(
-  context: Reading,
-  was: ResolvedSite,
-  lookup: EntryLookup,
-  items: readonly ChangesetEntryView[],
-  found: Found,
-  view: View,
-) {
-  const opened = [...context.site.collections.values()].filter(
-    (collection) =>
-      readable(collection) &&
-      was.collections.has(collection.name) &&
-      servedIn(was, collection.name) === null,
-  )
+async function openedBreaks(context: Reading, plan: WritePlan, lookup: EntryLookup, found: Found) {
+  const { items, view } = plan
+  const opened = openedIn(plan.was, context.site)
   const untouched = new Set(items.map(({ entry }) => entry.id))
   const kept = (locale: string) => context.site.locales.includes(locale)
-  const reader = planned(readerIn(context, view), was, items)
+  const reader = plannedReading(readerIn(context, view), plan)
   const open = (collection: string, locale: string) =>
     servedIn(reader.site, collection) !== null && reader.site.locales.includes(locale)
   for (const collection of opened) {
@@ -607,7 +538,12 @@ async function openedBreaks(
 
 export async function openedBroken(context: Reading, was: ResolvedSite) {
   const found: Found = new Map()
-  await openedBreaks(context, was, context.store.lookup(context.site.key), [], found, 'published')
+  await openedBreaks(
+    context,
+    unwritten(was, context.site),
+    context.store.lookup(context.site.key),
+    found,
+  )
   return [...found.values()].some((violations) =>
     violations.some(({ severity }) => severity === 'error'),
   )

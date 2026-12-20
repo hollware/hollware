@@ -5,6 +5,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Principal } from '../../src/auth/types.ts'
 import { inCandidate } from '../../src/ops/candidate.ts'
+import { changesetPlan } from '../../src/ops/changeset-plan.ts'
+import { generationOf } from '../../src/ops/changesets.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import { previewGrantsOf } from '../../src/preview/grants.ts'
@@ -1440,6 +1442,294 @@ describe('a ChangeSet that promotes a content version', () => {
       'unpublished',
       'blocked',
     ])
+  })
+
+  const goLive = async (world: World, id: string) => {
+    const generation = await approved(world, id)
+    return agent(await inCandidate(world.context(world.person), id)).activateChangeset({
+      id,
+      generation,
+    })
+  }
+
+  const note = async (world: World, collection: string, slug: string, markdown: string) => {
+    const created = await world.writer().createDraft({ collection, locale: 'en', slug, markdown })
+    const published = await world
+      .writer()
+      .publish({ id: created.entry?.id ?? '', version: created.entry?.version ?? 0 })
+    if (published.outcome !== 'published') throw new Error(JSON.stringify(published))
+    return { id: created.entry?.id ?? '', version: published.entry?.version ?? 0 }
+  }
+
+  it('opens no version in a ChangeSet that adds a page to it whose link readers cannot follow', async () => {
+    const world = await setUp()
+    await versionedNotes(world, 'private')
+    await world.writer().updateContentVersion({
+      collection: 'docs',
+      contentVersion: '2.x',
+      visibility: 'private',
+    })
+    const id = (await world.writer().createChangeset({ title: 'Notes 2.x' })).changeset.id
+    await world.writer().updateContentVersion({
+      collection: 'notes',
+      contentVersion: '2.x',
+      visibility: 'public',
+      changeset: id,
+    })
+    const added = await world.writer().createDraft({
+      collection: 'notes@2',
+      locale: 'en',
+      slug: 'nueva',
+      markdown: '---\ntitle: Nueva\n---\n\nSee [intro](/docs/2.x/intro/).\n',
+      changeset: id,
+    })
+
+    const activated = await goLive(world, id)
+
+    expect([added.outcome, activated.outcome, activated.failedEntry]).toEqual([
+      'saved',
+      'blocked',
+      added.entry?.id,
+    ])
+  })
+
+  it('keeps a ChangeSet from going live that takes a page off past a promotion that writes no redirect', async () => {
+    const world = await setUp()
+    await linking(world, '/docs/setup/')
+    const { id } = await promotion(world)
+    const [setup] = await world.rows(
+      "SELECT id FROM entries WHERE collection = 'docs' AND slug = 'setup'",
+    )
+    await world.writer().updateContentVersion({
+      collection: 'docs',
+      contentVersion: '1.x',
+      visibility: 'unlisted',
+      changeset: id,
+    })
+    const retired = await world.writer().unpublish({ id: String(setup?.['id']), changeset: id })
+
+    const activated = await goLive(world, id)
+
+    expect([retired.outcome, activated.outcome]).toEqual(['unpublished', 'blocked'])
+  })
+
+  it('opens no version in a ChangeSet whose new page moves away from the path a link reaches', async () => {
+    const world = await setUp()
+    await versionedNotes(world, 'private')
+    const viejo = await note(
+      world,
+      'notes@2',
+      'viejo',
+      '---\ntitle: Viejo\n---\n\nSee [old](/docs/only-old/).\n',
+    )
+    const renamed = await world.writer().moveEntry({ id: world.onlyOld, version: 2, slug: 'old' })
+    const off = await world.writer().unpublish({ id: world.onlyOld })
+    const id = (await world.writer().createChangeset({ title: 'Notes 2.x' })).changeset.id
+    await world.writer().updateContentVersion({
+      collection: 'notes',
+      contentVersion: '2.x',
+      visibility: 'public',
+      changeset: id,
+    })
+    const born = await world.writer().createDraft({
+      collection: 'docs',
+      locale: 'en',
+      slug: 'only-old',
+      markdown: page('only-old again'),
+      changeset: id,
+    })
+    const moved = await world.writer().moveEntry({
+      id: born.entry?.id ?? '',
+      version: born.entry?.version ?? 0,
+      slug: 'newer',
+      changeset: id,
+    })
+
+    const activated = await goLive(world, id)
+
+    expect([renamed.outcome, off.outcome, moved.outcome, activated]).toMatchObject([
+      'moved',
+      'unpublished',
+      'moved',
+      { outcome: 'blocked', failedEntry: viejo.id },
+    ])
+  })
+
+  it('shows a version again only while what its pages link to or name stays published', async () => {
+    const world = await setUp()
+    const { fresh } = await versionedNotes(world, 'private')
+    const saved = await handlers.get_structure({}, world.context())
+    const { 'notes@2': _gone, ...collections } = saved.definition.collections
+    const notes = saved.definition.contentVersions?.['notes']
+    if (notes === undefined) throw new Error('no notes versions')
+    const { 'notes@2': _version, ...versions } = notes.versions
+    const removed = await handlers.update_site(
+      {
+        version: saved.version,
+        confirm: true,
+        definition: {
+          ...saved.definition,
+          collections,
+          contentVersions: { ...saved.definition.contentVersions, notes: { ...notes, versions } },
+        },
+      },
+      world.context(),
+    )
+    await world.registry.refresh(env.DB, { force: true })
+    const off = await world.writer().unpublish({ id: fresh })
+    const current = await handlers.get_structure({}, world.context())
+    const second = notes.versions['notes@2']
+    if (second === undefined) throw new Error('no notes@2')
+
+    const back = await handlers.update_site(
+      {
+        version: current.version,
+        confirm: true,
+        definition: {
+          ...saved.definition,
+          contentVersions: {
+            ...saved.definition.contentVersions,
+            notes: {
+              ...notes,
+              versions: { ...notes.versions, 'notes@2': { ...second, visibility: 'public' } },
+            },
+          },
+        },
+      },
+      world.context(),
+    )
+
+    expect([removed.outcome, off.outcome, back.outcome]).toEqual([
+      'updated',
+      'unpublished',
+      'invalid',
+    ])
+  })
+
+  it('opens a version in a ChangeSet that deletes the version its pages link to, by the redirect it writes', async () => {
+    const world = await setUp()
+    await versionedNotes(world, 'private')
+    await note(
+      world,
+      'notes@2',
+      'profundo',
+      '---\ntitle: Profundo\n---\n\nSee [intro](/docs/2.x/intro/).\n',
+    )
+    const id = (await world.writer().createChangeset({ title: 'Notes 2.x' })).changeset.id
+    await world.writer().updateContentVersion({
+      collection: 'notes',
+      contentVersion: '2.x',
+      visibility: 'public',
+      changeset: id,
+    })
+    const deleted = await world.writer().deleteContentVersion({
+      collection: 'docs',
+      contentVersion: '2.x',
+      redirectTo: '/docs/intro/',
+      changeset: id,
+    })
+
+    const activated = await goLive(world, id)
+
+    expect([deleted.outcome, activated.outcome]).toEqual(['recorded', 'activated'])
+  })
+
+  it('takes a page off in a promotion that puts a redirect over a dead one at its path', async () => {
+    const world = await setUp()
+    await linking(world, '/docs/setup/')
+    const dead = await note(world, 'docs@2', 'setup', page('setup in 2.x'))
+    await world.writer().moveEntry({ id: dead.id, version: dead.version, slug: 'other' })
+    await world.writer().unpublish({ id: dead.id })
+    const { id } = await promotion(world)
+    const [setup] = await world.rows(
+      "SELECT id FROM entries WHERE collection = 'docs' AND slug = 'setup'",
+    )
+    const retired = await world.writer().unpublish({ id: String(setup?.['id']), changeset: id })
+
+    const activated = await goLive(world, id)
+
+    expect([retired.outcome, activated.outcome]).toEqual(['unpublished', 'activated'])
+  })
+
+  it.each([
+    [
+      'promotes a version and takes a page off',
+      async (world: World) => {
+        await linking(world, '/docs/setup/')
+        const { id } = await promotion(world)
+        const [setup] = await world.rows(
+          "SELECT id FROM entries WHERE collection = 'docs' AND slug = 'setup'",
+        )
+        await world.writer().unpublish({ id: String(setup?.['id']), changeset: id })
+        return id
+      },
+    ],
+    [
+      'deletes a version',
+      async (world: World) => {
+        const id = (await world.writer().createChangeset({ title: 'Delete 2.x' })).changeset.id
+        await world.writer().deleteContentVersion({
+          collection: 'docs',
+          contentVersion: '2.x',
+          redirectTo: '/docs/intro/',
+          changeset: id,
+        })
+        return id
+      },
+    ],
+    [
+      'renames a page with a child',
+      async (world: World) => {
+        const id = (await world.writer().createChangeset({ title: 'Rename' })).changeset.id
+        const intro = await world
+          .writer()
+          .getEntry({ collection: 'docs', locale: 'en', slug: 'intro' })
+        await world.writer().moveEntry({
+          id: world.intro,
+          version: intro.entry?.version ?? 0,
+          slug: 'start',
+          changeset: id,
+        })
+        return id
+      },
+    ],
+  ])('writes the redirects its checks read, in a ChangeSet that %s', async (_, stage) => {
+    const world = await setUp()
+    const id = await stage(world)
+    const context = await inCandidate(world.context(world.person), id)
+    const generation = await generationOf(context, id)
+    if (generation === null) throw new Error('no generation')
+    const plan = await changesetPlan(context, id, generation, NOW.toISOString())
+    const before = await world.rows(
+      'SELECT collection, locale, from_path AS path, entry_id AS entry FROM redirects ORDER BY 1, 2, 3',
+    )
+
+    const activated = await goLive(world, id)
+
+    const after = await world.rows(
+      'SELECT collection, locale, from_path AS path, entry_id AS entry FROM redirects ORDER BY 1, 2, 3',
+    )
+    const key = (row: Record<string, unknown>) =>
+      `${String(row['collection'])}/${String(row['locale'])}/${String(row['path'])}`
+    const was = new Map(before.map((row) => [key(row), row['entry']]))
+    const written = after
+      .filter((row) => was.get(key(row)) !== row['entry'])
+      .map((row) => `${key(row)} ${String(row['entry'])}`)
+    const assumed = [...(plan?.redirects ?? new Map())].map(
+      ([path, { entryId }]) => [path, plan?.retargets.get(entryId) ?? entryId] as const,
+    )
+    const retargeted = before
+      .filter((row) => plan?.retargets.has(String(row['entry'])) === true)
+      .map((row) => [key(row), plan?.retargets.get(String(row['entry']))] as const)
+    const planned = [...new Map([...retargeted, ...assumed])]
+      .filter(([path, entry]) => was.get(path) !== entry)
+      .map(([path, entry]) => `${path} ${String(entry)}`)
+
+    expect(activated.outcome).toBe('activated')
+    expect(assumed.length).toBeGreaterThan(0)
+    expect(written.toSorted((x, y) => x.localeCompare(y))).toEqual(
+      planned.toSorted((x, y) => x.localeCompare(y)),
+    )
   })
 
   it('deletes a copy that would show a page whose link or reference reaches what readers cannot open', async () => {

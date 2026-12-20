@@ -476,6 +476,7 @@ export const UNTOUCHED: ContentStore = {
   recordLinks: () => touched('recordLinks'),
   linksTo: () => touched('linksTo'),
   linksIn: () => touched('linksIn'),
+  redirectPlan: () => touched('redirectPlan'),
   referencingIn: () => touched('referencingIn'),
   relatedOf: () => touched('relatedOf'),
   listTranslations: () => touched('listTranslations'),
