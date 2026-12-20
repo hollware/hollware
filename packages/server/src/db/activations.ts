@@ -3,7 +3,7 @@ import type { BatchItem } from 'drizzle-orm/batch'
 import type { ActivationAnswer, ActivationItem, ActivationWrite, Clock } from '../ports.ts'
 import { revisionBlocks } from './blocks-schema.ts'
 import type { Db } from './d1.ts'
-import { definitionStatements, pathsOfPromoted } from './definitions.ts'
+import { definitionStatements } from './definitions.ts'
 import { isGuardFailure, isUniqueViolation } from './errors.ts'
 import { oneOf } from './lists.ts'
 import { cancelPendingReview } from './reviews.ts'
@@ -223,7 +223,6 @@ export async function activateChangeset(
   write: ActivationWrite,
 ): Promise<ActivationAnswer> {
   const now = clock.now().toISOString()
-  const outgoing = await pathsOfPromoted(db, site, write.definition?.promotions ?? [])
   const open = and(
     eq(changesets.id, write.changeset),
     eq(changesets.siteId, site),
@@ -252,9 +251,7 @@ export async function activateChangeset(
     ...takeOver(db, site, write.items, now),
     freeGroups(db, site, write.items),
     ...write.items.flatMap((item) => itemStatements(db, site, write, item, now)),
-    ...(write.definition === null
-      ? []
-      : definitionStatements(db, site, write.definition, now, outgoing)),
+    ...(write.definition === null ? [] : definitionStatements(db, site, write.definition, now)),
     db
       .insert(releases)
       .select(

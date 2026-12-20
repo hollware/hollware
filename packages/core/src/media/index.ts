@@ -1,4 +1,5 @@
 import type { ResolvedMedia } from '../config/types.ts'
+import { sha256Hex as digestHex } from '../contracts/hash.ts'
 
 export const IMAGE_FORMATS = [
   'image/jpeg',
@@ -262,12 +263,7 @@ export const sizesOf = (width: number) => `(min-width: ${width}px) ${width}px, 1
  * before keep the id they got from the bytes alone.
  */
 export async function assetIdOf(site: string, sha256Hex: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(`${site}:${sha256Hex}`),
-  )
-  const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-  return `ast_${hex.slice(0, 26)}`
+  return `ast_${(await digestHex(`${site}:${sha256Hex}`)).slice(0, 26)}`
 }
 
 export const ASSET_SCHEME = 'asset:'

@@ -11,7 +11,7 @@ import {
   type SectionPin,
 } from '@hollware/core'
 import type { StoredSection } from '../ports.ts'
-import { processFor } from './draft.ts'
+import { processFor } from './markdown-for.ts'
 import type { OperationContext } from './types.ts'
 
 interface Ambiguity {

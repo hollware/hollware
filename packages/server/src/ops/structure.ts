@@ -251,23 +251,29 @@ async function stableMoving(
   const was = assessCandidate(key, current).site
   const now = assessCandidate(key, next).site
   if (was === null || now === null) return { seq: null }
-  const { stableOf, stableReferrers } = await import('./referrers.ts')
+  const { openedIn, stableOf, stableReferrers, unwritten } = await import('./referrers.ts')
   const families = new Set([...was.families.keys(), ...now.families.keys()])
-  if (![...families].some((family) => stableOf(was, family) !== stableOf(now, family))) {
+  const held = async (name: string) =>
+    was.collections.has(name) ||
+    (await context.store.listEntries(key, { collection: name, view: 'published', limit: 1 }))
+      .entries.length > 0
+  let opens = false
+  for (const { name } of openedIn(was, now)) opens ||= await held(name)
+  if (![...families].some((family) => stableOf(was, family) !== stableOf(now, family)) && !opens) {
     return { seq: null }
   }
   const { activationSeq } = await context.store.productionBase(key)
-  const [lost] = (await stableReferrers(context, was, now, context.store.lookup(key))).filter(
-    ({ verdict }) => !verdict.ok,
-  )
+  const [lost] = (
+    await stableReferrers(context, unwritten(was, now), context.store.lookup(key))
+  ).filter(({ verdict }) => !verdict.ok)
   if (lost === undefined) return { seq: activationSeq }
   const { collection, locale, slug } = lost.entry
   return {
     problems: [
       {
         path: `sites.${key}.contentVersions`,
-        message: `would leave ${collection}/${locale}/${slug} without a page it references, which the new default version does not publish`,
-        fix: 'Publish that page in the new default version first, or change the reference.',
+        message: `would leave ${collection}/${locale}/${slug} with a reference or a link to a page readers cannot open`,
+        fix: 'Publish that page first, or change the reference or the link.',
       },
     ],
   }

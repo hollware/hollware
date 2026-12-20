@@ -1,3 +1,4 @@
+import { hex } from '../identity/secrets.ts'
 import {
   newId,
   type AuditAction,
@@ -91,7 +92,7 @@ export async function hashAddress(master: string, site: string, address: string)
     await addressKey(master, site),
     new TextEncoder().encode(address),
   )
-  return [...new Uint8Array(mac)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  return hex(mac)
 }
 
 export type AuditLogEntry =

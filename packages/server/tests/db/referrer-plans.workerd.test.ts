@@ -1,12 +1,15 @@
 import { expect, it } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
-import { referencingIn, referrers } from '../../src/db/reads.ts'
+import { linksTo, recordLinks } from '../../src/db/links.ts'
+import { referencingIn } from '../../src/db/reads.ts'
 import { contentDb } from '../support/store.ts'
 
 const content = contentDb()
 
-async function plansOf(run: (db: ReturnType<typeof connect>) => Promise<unknown>) {
+async function plansOf(
+  run: (db: ReturnType<typeof connect>, raw: typeof content) => Promise<unknown>,
+) {
   const asked: { sql: string; params: unknown[] }[] = []
   const recorded = new Proxy(content, {
     get: (target, name) => {
@@ -27,7 +30,7 @@ async function plansOf(run: (db: ReturnType<typeof connect>) => Promise<unknown>
       }
     },
   })
-  await run(connect(recorded))
+  await run(connect(recorded), recorded)
   const plans: string[] = []
   for (const { sql, params } of asked) {
     const { results } = await content
@@ -39,26 +42,56 @@ async function plansOf(run: (db: ReturnType<typeof connect>) => Promise<unknown>
   return plans
 }
 
-it.each([
-  [
-    'the text',
-    (db: ReturnType<typeof connect>) => referrers(db, 'plans', ['notes'], ['ana'], 'ent_a', 20),
-  ],
-  [
-    'a reference field',
-    (db: ReturnType<typeof connect>) =>
-      referencingIn(db, 'plans', [['notes', 'see', 'docs', null]], ['docs/en/ana'], 'ent_a', 20),
-  ],
-])(
-  'pages the published entries that name a page by %s in the order of their ids, sorting none',
-  async (_, run) => {
-    const plans = await plansOf(run)
+it('pages the published entries that name a page in a reference field in the order of their ids, sorting none', async () => {
+  const plans = await plansOf((db) =>
+    referencingIn(db, 'plans', [['notes', 'see', 'docs', null]], ['docs/en/ana'], 'ent_a', 20),
+  )
 
-    expect([
-      plans.filter(
-        (detail) => detail.startsWith('SEARCH entries ') || detail.startsWith('SCAN entries'),
-      ),
-      plans.filter((detail) => detail.includes('TEMP B-TREE')),
-    ]).toEqual([['SEARCH entries USING INDEX sqlite_autoindex_entries_1 (id>?)'], []])
-  },
-)
+  expect([
+    plans.filter(
+      (detail) => detail.startsWith('SEARCH entries ') || detail.startsWith('SCAN entries'),
+    ),
+    plans.filter((detail) => detail.includes('TEMP B-TREE')),
+  ]).toEqual([['SEARCH entries USING INDEX sqlite_autoindex_entries_1 (id>?)'], []])
+})
+
+it('reads the links that reach a page by the index of their targets, and each linking entry by its id', async () => {
+  const plans = await plansOf((_, raw) =>
+    linksTo(raw, 'plans', {
+      routes: 'r',
+      keys: ['docs/en/ana'],
+      to: ['ent_a'],
+      after: '',
+      limit: 20,
+    }),
+  )
+
+  expect(plans.filter((detail) => / (l|e) /.test(detail))).toEqual([
+    'SEARCH l USING INDEX published_links_target (site_id=? AND target=?)',
+    'SEARCH e USING INDEX entries_id_site (id=? AND site_id=?)',
+  ])
+})
+
+it('replaces the links of each entry it fills and forgets its old ones of other routes by the index of its entries, scanning no other link', async () => {
+  const plans = await plansOf((_, raw) =>
+    recordLinks(
+      raw,
+      'plans',
+      'r',
+      [
+        {
+          id: 'ent_a',
+          revision: 'rev_a',
+          pipeline: 'p',
+          links: [{ target: 'docs/en/ana', href: '/docs/ana/' }],
+        },
+      ],
+      '2026-12-19T00:00:00.000Z',
+    ),
+  )
+
+  expect(plans.filter((detail) => /published_links/.test(detail))).toEqual([
+    'SEARCH published_links USING INDEX published_links_entry (site_id=? AND entry_id=?)',
+    'SEARCH published_links USING COVERING INDEX published_links_entry (site_id=? AND entry_id=?)',
+  ])
+})

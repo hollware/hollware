@@ -229,6 +229,97 @@ describe('delete_content_version', () => {
     ])
   })
 
+  it('keeps a page of another version from going while a link to the deleted one reaches it through its redirect', async () => {
+    const world = await setUp()
+    const structure = await handlers.get_structure({}, world.context())
+    const docs = structure.definition.collections['docs']
+    if (docs === undefined) throw new Error('no docs')
+    const linked = await handlers.update_site(
+      {
+        version: structure.version,
+        confirm: true,
+        definition: {
+          ...structure.definition,
+          collections: {
+            ...structure.definition.collections,
+            guides: {
+              ...docs,
+              schema: { type: 'object', properties: { title: { type: 'string' } } },
+              routes: { en: '/guides/:slug/' },
+              rules: [{ rule: 'internal-links-resolve', severity: 'error', params: {} }],
+            },
+          },
+        },
+      },
+      world.context(),
+    )
+    await world.registry.refresh(env.DB, { force: true })
+    const created = await world.writer().createDraft({
+      collection: 'guides',
+      locale: 'en',
+      slug: 'guide',
+      markdown:
+        '---\ntitle: Guide\n---\n\n[Intro](/docs/2.x/intro/) and [install](/docs/2.x/install/).\n',
+    })
+    const published = await world.writer().publish({
+      id: created.entry?.id ?? '',
+      version: created.entry?.version ?? 0,
+    })
+    const deleted = await world
+      .writer()
+      .deleteContentVersion({ collection: 'docs', contentVersion: '2.x', redirectTo: '1.x' })
+    const kept = Object.fromEntries(
+      (
+        await world.rows(
+          "SELECT slug, id FROM entries WHERE site_id = ?1 AND collection = 'docs'",
+          world.key,
+        )
+      ).map((row) => [String(row['slug']), String(row['id'])]),
+    )
+
+    const intro = await world.writer().unpublish({ id: kept['intro'] ?? '' })
+    const setup = await world.writer().unpublish({ id: kept['setup'] ?? '' })
+
+    expect([
+      linked.outcome,
+      published.outcome,
+      deleted.outcome,
+      [
+        intro.outcome,
+        intro.referrers?.map(({ entry, verdict }) => [
+          entry.slug,
+          verdict.errors.map(({ code, params }) => [
+            code,
+            params?.['href'],
+            params?.['entry'],
+            params?.['status'],
+          ]),
+        ]),
+      ],
+      [
+        setup.outcome,
+        setup.referrers?.map(({ entry, verdict }) => [
+          entry.slug,
+          verdict.errors.map(({ params }) => params?.['href']),
+        ]),
+      ],
+    ]).toEqual([
+      'updated',
+      'published',
+      'updated',
+      [
+        'blocked',
+        [
+          [
+            'guide',
+            [['internal-links-resolve.unpublished', '/docs/2.x/intro/', 'docs/en/intro', 'draft']],
+          ],
+        ],
+      ],
+      ['blocked', [['guide', ['/docs/2.x/install/']]]],
+    ])
+  })
+
   it('takes the deleted version out of search, which refuses its key', async () => {
     const world = await setUp()
     const found = () =>

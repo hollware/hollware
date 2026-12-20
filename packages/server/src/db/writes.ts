@@ -24,7 +24,7 @@ import type {
 } from '../ports.ts'
 import type { Db } from './d1.ts'
 import { GUARD_FAILED, isGuardFailure, isUniqueViolation } from './errors.ts'
-import { descendantRange, findEntryById, findRevision } from './reads.ts'
+import { descendantRange, findEntryById, findRevision, referenced } from './reads.ts'
 import { approvePendingReview, cancelPendingReview, findReview } from './reviews.ts'
 import { dropSchedule, dropUnpublish } from './schedules.ts'
 import { entryFields, toEntry } from './rows.ts'
@@ -1172,7 +1172,7 @@ export async function moveEntry(
 ): Promise<
   | { readonly outcome: 'moved'; readonly view: EntryView }
   | WriteRefusal
-  | { readonly outcome: 'tree_changed' }
+  | { readonly outcome: 'tree_changed' | 'definition_changed' }
 > {
   const now = clock.now().toISOString()
   const before = await findEntryById(db, site, write.entryId, 'head')
@@ -1204,11 +1204,20 @@ export async function moveEntry(
   const statements: BatchItem<'sqlite'>[] = [
     ...moveStatements(db, site, entry, write, now),
     ...treeGuards(db, site, [write.tree]),
+    ...(write.naming === undefined
+      ? []
+      : [
+          guardOf(db, site, referenced(db, site, write.naming)),
+          ...basisGuards(db, site, [write.naming.basis]),
+        ]),
   ]
   const [first, ...rest] = statements
   if (first === undefined) throw new Error('A move has no statements')
   const done = await guarded(attempt(db.batch([first, ...rest]), holderOfSlug))
   if ('guardFailed' in done) {
+    if (await definitionMoved(db, site, [write.naming?.basis])) {
+      return { outcome: 'definition_changed' }
+    }
     const why = await whyNothingChanged(db, site, write.entryId)
     if (why.outcome === 'not_found' || why.currentVersion !== write.expectedVersion) return why
     return { outcome: 'tree_changed' }

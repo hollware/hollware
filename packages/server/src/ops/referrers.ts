@@ -1,4 +1,8 @@
+import { sha256Hex } from './digest.ts'
 import {
+  COMARK_VERSION,
+  contractsHash,
+  PIPELINE_VERSION,
   referencedSlugs,
   referenceTarget,
   type EntryLookup,
@@ -6,13 +10,18 @@ import {
   type ResolvedSite,
   type Violation,
 } from '@hollware/core'
-import type { ChangesetEntryView, ContentStore, EntrySummaryView } from '../ports.ts'
+import type { ContentStore, View } from '../ports.ts'
+import { entrySummary, publishedSummary, verdictView } from './answers.ts'
+import { fallbacksOf } from './collections.ts'
+import { readable, servedIn } from './layout-breaks.ts'
+import { processFor } from './markdown-for.ts'
+import { asReader } from './readers.ts'
+import { linkTarget, reached } from './reached.ts'
+import { routesOf } from './resolve.ts'
+import type { OperationContext, Reading } from './types.ts'
+import { plannedReading, writePlan, type WritePlan } from './write-plan.ts'
 
 type ReferenceField = Parameters<ContentStore['referencingIn']>[1][number]
-import { entrySummary, publishedSummary, verdictView } from './answers.ts'
-import { judge, processStored } from './draft.ts'
-import { readable } from './layout-breaks.ts'
-import type { OperationContext } from './types.ts'
 
 export interface Retiring {
   readonly id: string
@@ -20,224 +29,284 @@ export interface Retiring {
   readonly locale: string
   readonly slug: string
   readonly unpublished: boolean
-  readonly aliases?: readonly string[]
 }
 
 const PAGE = 20
 
-const LINKS = new Set(['internal-links-resolve.missing', 'internal-links-resolve.unpublished'])
+const keyOf = (page: { collection: string; locale: string; slug: string }) =>
+  `${page.collection}/${page.locale}/${page.slug}`
 
-type Contract = ResolvedCollection['contracts'][number]
+const OFF = ', which readers cannot open after this change.'
 
-type Counts = (collection: ResolvedCollection, contract: Contract) => boolean
+const FIX = 'Change it first.'
+
+type Counts = (
+  collection: ResolvedCollection,
+  contract: ResolvedCollection['contracts'][number],
+) => boolean
 
 const every: Counts = () => true
 
-function breaks(
-  violation: Violation,
-  collection: ResolvedCollection,
-  retiring: readonly Retiring[],
-  locale: string,
-  counts: Counts,
-): boolean {
-  const { code = '', params = {} } = violation
-  if (LINKS.has(code)) {
-    return retiring.some(
-      (entry) =>
-        entry.unpublished &&
-        [
-          `${entry.collection}/${entry.locale}/${entry.slug}`,
-          `${entry.collection}/${entry.locale}/`,
-          ...(entry.aliases ?? []),
-        ].some((key) => params['entry'] === key),
-    )
-  }
-  const contract = collection.contracts.find(({ id }) => id === violation.contract)
-  if (contract !== undefined && !counts(collection, contract)) return false
-  const target = contract === undefined ? null : referenceTarget(contract)
-  const named = target ?? params['collection']
-  const at = contract?.rule?.params['locale'] ?? locale
-  return retiring.some(
-    (entry) => named === entry.collection && at === entry.locale && params['slug'] === entry.slug,
-  )
+type Found = Map<string, Violation[]>
+
+type Linked = Awaited<ReturnType<ContentStore['linksIn']>>[number]
+
+export type Referrer = Awaited<ReturnType<typeof referrersOf>>[number]
+
+function add(found: Found, id: string, violations: readonly Violation[]): void {
+  if (violations.length > 0) found.set(id, [...(found.get(id) ?? []), ...violations])
 }
 
-export type Referrer = NonNullable<Awaited<ReturnType<typeof judgeReferrer>>>
-
-function names(
-  collection: ResolvedCollection,
-  frontmatter: Readonly<Record<string, unknown>>,
-  retiring: readonly Retiring[],
-  locale: string,
-): boolean {
-  return collection.contracts.some((contract) => {
-    const target = referenceTarget(contract)
-    const params = contract.rule?.params ?? {}
-    const field = params['field']
-    if (target === null || typeof field !== 'string') return false
-    const at = params['locale'] ?? locale
-    const slugs = referencedSlugs(frontmatter[field])
-    return retiring.some(
-      (entry) => entry.collection === target && entry.locale === at && slugs.includes(entry.slug),
-    )
-  })
-}
-
-async function judgeReferrer(
-  context: OperationContext,
-  view: EntrySummaryView,
-  text: string,
-  retiring: readonly Retiring[],
-  lookup: EntryLookup,
-  aimed: boolean,
-  counts: Counts,
-) {
-  const collection = context.site.collections.get(view.entry.collection)
-  if (collection === undefined) return null
-  const processed = await processStored(context.site, collection, text)
-  if (!processed.ok) return null
-  const named = names(collection, processed.value.frontmatter, retiring, view.entry.locale)
-  if (aimed && !named) return null
-  const verdict = await judge(
-    context,
-    collection,
-    {
-      locale: view.entry.locale,
-      slug: view.entry.slug,
-      entryId: view.entry.id,
-      slugPath: view.entry.slugPath,
-    },
-    processed.value,
-    'publish',
-    { changeset: null, entries: lookup },
-  )
-  const errors = verdict.errors.filter(
-    (violation) =>
-      (named && violation.contract === 'schema') ||
-      breaks(violation, collection, retiring, view.entry.locale, counts),
-  )
-  const warnings = verdict.warnings.filter((violation) =>
-    breaks(violation, collection, retiring, view.entry.locale, counts),
-  )
-  if (errors.length === 0 && warnings.length === 0) return null
-  const summary = (await import('./review-target.ts')).underReviewGrant(context)
-    ? publishedSummary
-    : entrySummary
-  return {
-    entry: summary(view),
-    verdict: verdictView({ ...verdict, ok: errors.length === 0, errors, warnings }),
-  }
-}
-
-async function judgeReferrers(
-  context: OperationContext,
-  candidates: readonly { readonly id: string; readonly markdown: string }[],
-  retiring: readonly Retiring[],
-  lookup: EntryLookup,
-  aimed: boolean,
-  counts: Counts,
-) {
-  if (candidates.length === 0) return []
-  const markdown = new Map(candidates.map(({ id, markdown }) => [id, markdown]))
-  const views = await context.store.findSummaries(
-    context.site.key,
-    [...markdown.keys()],
-    'published',
-  )
-  const found = await Promise.all(
-    views.map((view) => {
-      const text = markdown.get(view.entry.id)
-      return text === undefined
-        ? Promise.resolve(null)
-        : judgeReferrer(context, view, text, retiring, lookup, aimed, counts)
-    }),
-  )
-  return found.filter((referrer) => referrer !== null)
-}
-
-export async function brokenReferrers(
-  context: OperationContext,
-  retiring: readonly Retiring[],
-  lookup: EntryLookup,
-  untouched: ReadonlySet<string> = new Set(),
-) {
-  if (retiring.length === 0) return []
-  const skipped = new Set([...retiring.map((entry) => entry.id), ...untouched])
-  const linking = [...context.site.collections.values()]
-    .filter(
-      (collection) =>
-        readable(collection) &&
-        collection.contracts.some(({ rule }) => rule?.name === 'internal-links-resolve'),
-    )
-    .map(({ name }) => name)
-  const gone = retiring.filter((entry) => entry.unpublished)
-  const moved =
-    gone.length && linking.length
-      ? await context.store.redirectsTo(
-          context.site.key,
-          gone.map((entry) => entry.id),
-        )
-      : []
-  const aliases = moved.map((alias) => `${alias.collection}/${alias.locale}/${alias.fromSlug}`)
-  const aliased = retiring.map((entry) => ({ ...entry, aliases }))
-  const needles = [
-    ...new Set([
-      ...moved.map((alias) => alias.fromSlug),
-      ...gone.flatMap((entry) => {
-        const collection = context.site.collections.get(entry.collection)
-        const route = collection?.singleton ? collection.routes[entry.locale] : undefined
-        return route === undefined ? [entry.slug] : [entry.slug, route.replace(/(.)\/$/, '$1')]
-      }),
-    ]),
-  ]
-  return [
-    ...(await scan(
-      context,
-      (after) =>
-        needles.length && linking.length
-          ? context.store.referrers(context.site.key, linking, needles, after, PAGE)
-          : [],
-      aliased,
-      lookup,
-      skipped,
-      false,
-      every,
-    )),
-    ...(await aimedReferrers(context, retiring, lookup, skipped, every)),
-  ]
-}
-
-async function scan(
-  context: OperationContext,
-  read: (after: string) => ReturnType<OperationContext['store']['referrers']> | [],
-  retiring: readonly Retiring[],
-  lookup: EntryLookup,
-  skipped: Set<string>,
-  aimed: boolean,
-  counts: Counts,
-) {
-  const found: Referrer[] = []
+async function paged<Row extends { readonly id: string }>(
+  read: (after: string) => Promise<readonly Row[]>,
+  each: (row: Row) => Promise<void>,
+): Promise<void> {
   let after = ''
   for (;;) {
     const page = await read(after)
-    const candidates = page.filter(({ id }) => !skipped.has(id))
-    for (const { id } of candidates) skipped.add(id)
-    found.push(...(await judgeReferrers(context, candidates, retiring, lookup, aimed, counts)))
+    for (const row of page) await each(row)
     const last = page.at(-1)
-    if (last === undefined || page.length < PAGE) return found
+    if (last === undefined || page.length < PAGE) return
     after = last.id
   }
 }
 
-async function aimedReferrers(
+export function linkKey(site: ResolvedSite, parser = `${PIPELINE_VERSION} ${COMARK_VERSION}`) {
+  return sha256Hex(JSON.stringify([routesOf(site), parser]))
+}
+
+async function heldLinks(context: Reading, collections: readonly string[]) {
+  const routes = await linkKey(context.site)
+  for (;;) {
+    const read = await context.store.unlinked(context.site.key, collections, routes, PAGE)
+    if (read.length === 0) return routes
+    const parsed = await Promise.all(
+      read.map(async ({ collection, markdown, hrefs }) => {
+        const at = context.site.collections.get(collection)
+        if (markdown === null || at === undefined) return hrefs
+        const again = await processFor(context.site, at, markdown)
+        return again.ok ? [...hrefs, ...hrefsIn(again.value.document.nodes)] : hrefs
+      }),
+    )
+    await context.store.recordLinks(
+      context.site.key,
+      routes,
+      read.map(({ id, revision, pipeline }, index) => ({
+        id,
+        revision,
+        pipeline,
+        links: [...new Set(parsed[index])].flatMap((href) => {
+          const to = linkTarget(context.site, href)
+          return to === undefined
+            ? []
+            : [{ target: keyOf(to.slug.includes('/') ? { ...to, slug: to.slugPath } : to), href }]
+        }),
+      })),
+    )
+  }
+}
+
+async function settled(
+  context: Reading,
+  collections: readonly string[],
+  found: Found,
+  pass: (routes: string, into: Found) => Promise<void>,
+) {
+  for (;;) {
+    const routes = await heldLinks(context, collections)
+    const into: Found = new Map()
+    await pass(routes, into)
+    if ((await context.store.unlinked(context.site.key, collections, routes, 1)).length > 0)
+      continue
+    for (const [id, violations] of into) add(found, id, violations)
+    return
+  }
+}
+
+function readerIn<Context extends Reading>(context: Context, view: View): Context {
+  return { ...asReader({ ...context, view: 'published' }), view }
+}
+
+function without(context: Reading, ids: ReadonlySet<string>): Reading {
+  const store = context.store
+  const shown = <Found extends { readonly entry: { readonly id: string } }>(found: Found | null) =>
+    found !== null && ids.has(found.entry.id) ? null : found
+  return {
+    ...context,
+    store: {
+      ...store,
+      findEntry: async (...args) => shown(await store.findEntry(...args)),
+      findEntryById: async (...args) => shown(await store.findEntryById(...args)),
+      listEntries: async (...args) => {
+        const page = await store.listEntries(...args)
+        return { ...page, entries: page.entries.filter(({ entry }) => !ids.has(entry.id)) }
+      },
+    },
+  }
+}
+
+function hrefsIn(node: unknown, found: string[] = []): string[] {
+  if (!Array.isArray(node)) return found
+  const [tag, props]: unknown[] = node
+  const href: unknown =
+    typeof props === 'object' && props !== null ? Reflect.get(props, 'href') : null
+  if (tag === 'a' && typeof href === 'string') found.push(href)
+  for (const child of node) hrefsIn(child, found)
+  return found
+}
+
+function linksOf(collections: Iterable<ResolvedCollection>) {
+  return new Map(
+    [...collections].filter(readable).flatMap((collection) => {
+      const contracts = collection.contracts.filter(
+        ({ rule }) => rule?.name === 'internal-links-resolve',
+      )
+      return contracts.length === 0 ? [] : [[collection.name, contracts] as const]
+    }),
+  )
+}
+
+async function linkBreaks(
   context: OperationContext,
+  plan: WritePlan,
   retiring: readonly Retiring[],
   lookup: EntryLookup,
-  skipped: Set<string>,
-  counts: Counts,
+  skipped: ReadonlySet<string>,
+  found: Found,
 ) {
-  const targets = new Set(retiring.map((entry) => entry.collection))
-  const fields = [...context.site.collections.values()]
+  const linking = linksOf(context.site.collections.values())
+  const gone = retiring.filter((entry) => entry.unpublished)
+  if ((gone.length === 0 && plan.dropped.size === 0) || linking.size === 0) return
+  const { view } = plan
+  const published = asReader({ ...context, site: plan.was, view: 'published' })
+  const ids = new Set(gone.map(({ id }) => id))
+  const after = without(plannedReading(readerIn(context, view), plan), ids)
+  const keys = retiring.flatMap(({ collection, locale, slug }) =>
+    [
+      locale,
+      ...published.site.locales.filter((one) =>
+        fallbacksOf(published, one, undefined).includes(locale),
+      ),
+    ].flatMap((at) => {
+      const key = `${collection}/${at}/`
+      return published.site.collections.get(collection)?.singleton
+        ? [key + slug, key]
+        : [key + slug]
+    }),
+  )
+  await settled(published, [...linking.keys()], found, (routes, into) =>
+    paged(
+      (after) =>
+        context.store.linksTo(context.site.key, {
+          routes,
+          keys,
+          to: [...ids],
+          dropped: [...plan.dropped],
+          after,
+          limit: PAGE,
+        }),
+      async ({ id, collection, locale, hrefs }) => {
+        const contracts = linking.get(collection)
+        if (contracts === undefined || skipped.has(id) || !context.site.locales.includes(locale))
+          return
+        for (const href of new Set(hrefs)) {
+          const at = await reached(published, href)
+          if (at === null || (!ids.has(at.id) && plan.dropped.size === 0)) continue
+          if ((await reached(after, href)) !== null) continue
+          const lasting =
+            published.site.collections.get(at.matched.collection)?.edition?.state !== 'deleted'
+          const reaching = lasting
+            ? at.matched
+            : (gone.find(({ id }) => id === at.id) ?? at.matched)
+          const { collection: named, locale: where, slug } = reaching
+          const [facts = null, ...others] = await lookup.lookupMany(
+            [where, ...fallbacksOf(published, where, undefined)].map((locale) => ({
+              collection: named,
+              locale,
+              slug,
+            })),
+          )
+          if (
+            typeof view === 'string' &&
+            lasting &&
+            ((facts?.status === 'published' &&
+              (!at.exact || facts.slugPath === at.matched.slugPath)) ||
+              others.some((other) => other?.status === 'published'))
+          )
+            continue
+          const entry = keyOf(reaching)
+          add(
+            into,
+            id,
+            contracts.map((contract) => ({
+              contract: contract.id,
+              severity: contract.severity,
+              path: '/body',
+              message: `The link ${JSON.stringify(href)} reaches ${entry}${OFF}`,
+              fix: FIX,
+              code: `internal-links-resolve.${facts === null ? 'missing' : 'unpublished'}`,
+              params: { href, entry, status: facts?.status ?? '' },
+            })),
+          )
+        }
+      },
+    ),
+  )
+}
+
+async function namedBreaks(
+  collection: ResolvedCollection,
+  locale: string,
+  frontmatter: Readonly<Record<string, unknown>>,
+  retiring: readonly Retiring[] | null,
+  lookup: EntryLookup,
+  counts: Counts,
+  open: (collection: string, locale: string) => boolean = () => true,
+): Promise<Violation[]> {
+  const violations: Violation[] = []
+  for (const contract of collection.contracts) {
+    const target = referenceTarget(contract)
+    const params = contract.rule?.params ?? {}
+    const field = params['field']
+    if (target === null || typeof field !== 'string' || !counts(collection, contract)) continue
+    const named = params['locale']
+    const at = typeof named === 'string' ? named : locale
+    const value = frontmatter[field]
+    const naming = referencedSlugs(value).flatMap((slug, index) =>
+      retiring === null ||
+      retiring.some(
+        (entry) => entry.collection === target && entry.locale === at && entry.slug === slug,
+      )
+        ? [{ slug, index }]
+        : [],
+    )
+    if (naming.length === 0) continue
+    const facts = await lookup.lookupMany(
+      naming.map(({ slug }) => ({ collection: target, locale: at, slug })),
+    )
+    const shown = typeof params['collection'] === 'string' ? params['collection'] : target
+    naming.forEach(({ slug, index }, position) => {
+      const entry = facts[position] ?? null
+      if (entry?.status === 'published' && open(target, at)) return
+      violations.push({
+        contract: contract.id,
+        severity: contract.severity,
+        path: `/frontmatter/${field}${typeof value === 'string' ? '' : `/${index}`}`,
+        message: `${JSON.stringify(field)} names ${at}/${slug} of ${JSON.stringify(shown)}${OFF}`,
+        fix: FIX,
+        code: entry === null ? 'reference.missing' : 'reference.unpublished',
+        params:
+          entry === null
+            ? { field, slug, collection: shown, locale: at }
+            : { field, slug, collection: shown },
+      })
+    })
+  }
+  return violations
+}
+
+function fieldsTo(site: ResolvedSite, targets: ReadonlySet<string>, counts: Counts) {
+  return [...site.collections.values()]
     .filter(readable)
     .flatMap((collection) =>
       collection.contracts
@@ -252,24 +321,106 @@ async function aimedReferrers(
           contract.rule?.params['locale'],
         ]),
     )
-  const keys = retiring.map((entry) => `${entry.collection}/${entry.locale}/${entry.slug}`)
-  return scan(
-    context,
-    (after) =>
-      fields.length ? context.store.referencingIn(context.site.key, fields, keys, after, PAGE) : [],
-    retiring,
-    lookup,
-    skipped,
-    true,
+}
+
+export function namingOf(context: OperationContext, entry: Omit<Retiring, 'unpublished'>) {
+  return {
+    fields: fieldsTo(
+      context.site,
+      new Set([entry.collection]),
+      (_, contract) => contract.severity === 'error',
+    ),
+    keys: [keyOf(entry)],
+    locales: context.site.locales,
+  }
+}
+
+async function fieldBreaks(
+  context: OperationContext,
+  retiring: readonly Retiring[],
+  lookup: EntryLookup,
+  skipped: ReadonlySet<string>,
+  counts: Counts,
+  found: Found,
+) {
+  const fields = fieldsTo(
+    context.site,
+    new Set(retiring.map(({ collection }) => collection)),
     counts,
+  )
+  if (fields.length === 0) return
+  const keys = retiring.map(keyOf)
+  await paged(
+    (after) => context.store.referencingIn(context.site.key, fields, keys, after, PAGE),
+    async ({ id, collection, locale, frontmatter }) => {
+      const at = context.site.collections.get(collection)
+      if (at === undefined || skipped.has(id) || !context.site.locales.includes(locale)) return
+      const read: Record<string, unknown> = JSON.parse(frontmatter)
+      add(found, id, await namedBreaks(at, locale, read, retiring, lookup, counts))
+    },
   )
 }
 
-export function changesetReferrers(
+async function referrersOf(context: OperationContext, found: Found, view: View = 'published') {
+  if (found.size === 0) return []
+  const views = await context.store.findSummaries(context.site.key, [...found.keys()], view)
+  const summary = (await import('./review-target.ts')).underReviewGrant(context)
+    ? publishedSummary
+    : entrySummary
+  const hashes = new Map<string, Promise<string>>()
+  const hashOf = (name: string) => {
+    const collection = context.site.collections.get(name)
+    if (collection === undefined) return ''
+    const held = hashes.get(name) ?? contractsHash(collection, 'publish')
+    hashes.set(name, held)
+    return held
+  }
+  return Promise.all(
+    views.map(async (view) => {
+      const violations = found.get(view.entry.id) ?? []
+      const errors = violations.filter(({ severity }) => severity === 'error')
+      const warnings = violations.filter(({ severity }) => severity !== 'error')
+      return {
+        entry: summary(view),
+        verdict: verdictView({
+          ok: errors.length === 0,
+          phase: 'publish',
+          errors,
+          warnings,
+          contractsHash: await hashOf(view.entry.collection),
+        }),
+      }
+    }),
+  )
+}
+
+export async function brokenReferrers(
   context: OperationContext,
-  changeset: string,
-  items: readonly ChangesetEntryView[],
+  retiring: readonly Retiring[],
+  lookup: EntryLookup,
+  untouched: ReadonlySet<string> = new Set(),
+  plan: WritePlan = unwritten(context.site, context.site),
 ) {
+  const gone = retiring.filter((entry) => entry.unpublished)
+  const skipped = new Set([...gone.map(({ id }) => id), ...untouched])
+  const found: Found = new Map()
+  await linkBreaks(context, plan, retiring, lookup, skipped, found)
+  if (retiring.length > 0) await fieldBreaks(context, retiring, lookup, skipped, every, found)
+  return referrersOf(context, found)
+}
+
+export function unwritten(was: ResolvedSite, site: ResolvedSite): WritePlan {
+  return writePlan({ was, site, view: 'published' })
+}
+
+export function openedIn(was: ResolvedSite, now: ResolvedSite): ResolvedCollection[] {
+  return [...now.collections.values()].filter(
+    (collection) => readable(collection) && servedIn(was, collection.name) === null,
+  )
+}
+
+export function changesetReferrers(context: OperationContext, changeset: string, plan: WritePlan) {
+  const { items } = plan
   const retiring = items.flatMap((item): Retiring[] => {
     const { id, collection, locale, slug } = item.entry
     if (item.born) return []
@@ -286,6 +437,7 @@ export function changesetReferrers(
     retiring,
     context.store.lookup(context.site.key, changeset),
     new Set(items.map((item) => item.entry.id)),
+    plan,
   )
 }
 
@@ -316,11 +468,11 @@ export function stableOf(site: ResolvedSite, family: string): string | undefined
 
 export async function stableReferrers(
   context: OperationContext,
-  was: ResolvedSite,
-  now: ResolvedSite,
+  plan: WritePlan,
   lookup: EntryLookup,
-  untouched: ReadonlySet<string> = new Set(),
 ) {
+  const { was, site: now, items } = plan
+  const untouched = new Set(items.map(({ entry }) => entry.id))
   const site = context.site.key
   const retiring: Retiring[] = []
   for (const family of new Set([...was.families.keys(), ...now.families.keys()])) {
@@ -351,8 +503,101 @@ export async function stableReferrers(
       cursor = page.nextCursor
     } while (cursor !== null)
   }
-  if (retiring.length === 0) return []
   const moves: Counts = (collection, contract) =>
     was.collections.get(collection.name)?.edition?.family !== contract.rule?.params['collection']
-  return aimedReferrers({ ...context, site: now }, retiring, lookup, new Set(untouched), moves)
+  const at = { ...context, site: now }
+  const found: Found = new Map()
+  if (retiring.length > 0) await fieldBreaks(at, retiring, lookup, untouched, moves, found)
+  await openedBreaks(at, plan, lookup, found)
+  return referrersOf(at, found, plan.view)
+}
+
+async function openedBreaks(context: Reading, plan: WritePlan, lookup: EntryLookup, found: Found) {
+  const { items, view } = plan
+  const opened = openedIn(plan.was, context.site)
+  const untouched = new Set(items.map(({ entry }) => entry.id))
+  const kept = (locale: string) => context.site.locales.includes(locale)
+  const reader = plannedReading(readerIn(context, view), plan)
+  const open = (collection: string, locale: string) =>
+    servedIn(reader.site, collection) !== null && reader.site.locales.includes(locale)
+  for (const collection of opened) {
+    let cursor: string | null = null
+    do {
+      const page: Awaited<ReturnType<typeof context.store.listEntries>> =
+        await context.store.listEntries(context.site.key, {
+          collection: collection.name,
+          view,
+          limit: 100,
+          ...(cursor === null ? {} : { cursor }),
+        })
+      for (const { entry, revision } of page.entries) {
+        if (!kept(entry.locale)) continue
+        add(
+          found,
+          entry.id,
+          await namedBreaks(
+            collection,
+            entry.locale,
+            revision.frontmatter,
+            null,
+            lookup,
+            every,
+            open,
+          ),
+        )
+      }
+      cursor = page.nextCursor
+    } while (cursor !== null)
+  }
+  const linking = linksOf(opened)
+  if (linking.size === 0) return
+  const collections = [...linking.keys()]
+  const check = async ({ id, collection, locale, hrefs }: Linked, into: Found) => {
+    if (!kept(locale)) return
+    for (const href of new Set(hrefs)) {
+      const to = linkTarget(context.site, href)
+      if (to === undefined || (await reached(reader, href)) !== null) continue
+      const entry = keyOf(to)
+      add(
+        into,
+        id,
+        (linking.get(collection) ?? []).map((contract) => ({
+          contract: contract.id,
+          severity: contract.severity,
+          path: '/body',
+          message: `The link ${JSON.stringify(href)} reaches ${entry}${OFF}`,
+          fix: FIX,
+          code: 'internal-links-resolve.missing',
+          params: { href, entry, status: '' },
+        })),
+      )
+    }
+  }
+  await settled(context, collections, found, (routes, into) =>
+    paged(
+      (after) =>
+        context.store.linksIn(context.site.key, { routes, collections, after, limit: PAGE }),
+      async (row) => (untouched.has(row.id) ? undefined : check(row, into)),
+    ),
+  )
+  for (const { entry } of items) {
+    if (!linking.has(entry.collection)) continue
+    const staged = await context.store.findEntryById(context.site.key, entry.id, view)
+    if (staged !== null) {
+      await check({ ...entry, hrefs: hrefsIn(staged.revision.document.nodes) }, found)
+    }
+  }
+}
+
+export async function openedBroken(context: Reading, was: ResolvedSite) {
+  const found: Found = new Map()
+  await openedBreaks(
+    context,
+    unwritten(was, context.site),
+    context.store.lookup(context.site.key),
+    found,
+  )
+  return [...found.values()].some((violations) =>
+    violations.some(({ severity }) => severity === 'error'),
+  )
 }

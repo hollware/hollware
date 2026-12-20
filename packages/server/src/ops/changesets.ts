@@ -1,4 +1,4 @@
-import { changesetReferrers } from './referrers.ts'
+import { plannedReferrers } from './changeset-plan.ts'
 import {
   generationHash,
   HollwareError,
@@ -153,7 +153,11 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
       input.item === undefined && next < items.length
         ? pageCursor(generation.changeset.generation, hash, next)
         : null,
-    ...(first ? { referrers: await changesetReferrers(context, input.id, items) } : {}),
+    ...(first
+      ? {
+          referrers: await plannedReferrers(context, input.id, generation),
+        }
+      : {}),
   }
 }
 

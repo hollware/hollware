@@ -1,3 +1,4 @@
+import { hashSecret } from '../identity/secrets.ts'
 import { siteOf } from './grants.ts'
 
 export const REUSE_GRACE_SECONDS = 60
@@ -8,11 +9,6 @@ interface RefreshToken {
   readonly token: string
   readonly userId: string
   readonly grantId: string
-}
-
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 export async function refreshTokenOf(request: Request): Promise<RefreshToken | null> {
@@ -46,7 +42,7 @@ export async function spentRefresh(
     },
   )
   if (grant === null) return null
-  const id = await sha256(refresh.token)
+  const id = await hashSecret(refresh.token)
   if (grant['refreshTokenId'] === id) return 'current'
   if (grant['previousRefreshTokenId'] !== id) return null
   const rotated = Number(await kv.get(rotatedKey(refresh.grantId, id)))
@@ -57,7 +53,7 @@ export async function spentRefresh(
 }
 
 export async function recordRotation(kv: KVNamespace, refresh: RefreshToken, now: number) {
-  await kv.put(rotatedKey(refresh.grantId, await sha256(refresh.token)), String(now), {
+  await kv.put(rotatedKey(refresh.grantId, await hashSecret(refresh.token)), String(now), {
     expirationTtl: REUSE_GRACE_SECONDS * 2,
   })
 }

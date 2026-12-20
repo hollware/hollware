@@ -1,3 +1,5 @@
+import { hex } from '../identity/secrets.ts'
+
 const PREFIX = 'v2.'
 const BEFORE_PLACES = 'v1.'
 
@@ -80,5 +82,5 @@ export async function openSealed(
 
 export function newWebhookSecret(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
-  return `whsec_${Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')}`
+  return `whsec_${hex(bytes)}`
 }

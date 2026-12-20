@@ -1,5 +1,5 @@
 import type { ResolvedCollection, ResolvedSite } from '@hollware/core'
-import type { OperationContext } from './types.ts'
+import type { Reading } from './types.ts'
 
 const trimmed = new WeakMap<ResolvedSite, ResolvedSite>()
 
@@ -29,7 +29,7 @@ export const isForReaders = (site: ResolvedSite): boolean => whole.has(site)
 
 export const wholeSite = (site: ResolvedSite): ResolvedSite => whole.get(site) ?? site
 
-export function asReader(context: OperationContext): OperationContext {
+export function asReader<Context extends Reading>(context: Context): Context {
   return {
     ...context,
     reader: true,

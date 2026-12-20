@@ -357,6 +357,8 @@ describe('a write of the definition outside a ChangeSet', () => {
         changes: [{ path: ['menus', 'main'], before: null, after: JSON.stringify(LIVE) }],
         promotions: [],
         deletions: [],
+        redirects: [],
+        retargets: [],
         event: siteEventFor({
           site: world.key,
           at: NOW.toISOString(),

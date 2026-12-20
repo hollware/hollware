@@ -143,6 +143,7 @@ export {
   CATALOG,
   catalogRule,
   contracts,
+  contractsHash,
   describeBuiltInContracts,
   describeCatalog,
   isBuiltInContract,

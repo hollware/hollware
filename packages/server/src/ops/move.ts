@@ -1,4 +1,4 @@
-import { slugReferrers } from './referrers.ts'
+import { namingOf, slugReferrers } from './referrers.ts'
 import { HollwareError, type Scope } from '@hollware/core'
 import type { EntryParent, StoredRedirect } from '../ports.ts'
 import { conflictAt, entrySummary } from './answers.ts'
@@ -6,6 +6,7 @@ import { liveIn } from './changesets.ts'
 import { notOpen } from './changeset-open.ts'
 import { plannedRedirect, redirectView } from './redirects.ts'
 import { collectionOfEntry } from './collections.ts'
+import { judgedBasis, withLiveDefinition } from './layout-basis.ts'
 import { refuseVersionSlug } from './versions.ts'
 import { plannedPaths } from './move-plan.ts'
 import { takenFrom } from './route-owner.ts'
@@ -32,9 +33,11 @@ function ordered(ids: readonly string[], moving: string, index: number): string[
 
 export const moveEntry: OperationHandler<'move_entry'> = async (input, context) => {
   if (input.changeset !== undefined) return moveIn(input, context, input.changeset)
+  let judged = context
   for (let attempt = 1; attempt <= TREE_ATTEMPTS; attempt += 1) {
-    const answer = await moveOnce(input, context)
-    if (answer !== 'retry') return answer
+    const answer = await moveOnce(input, judged)
+    if (answer === 'stale') judged = await withLiveDefinition(judged)
+    else if (answer !== 'retry') return answer
   }
   const found = await context.store.findEntryById(context.site.key, input.id, 'head')
   if (found === null) return { outcome: 'not_found' }
@@ -47,7 +50,7 @@ export const moveEntry: OperationHandler<'move_entry'> = async (input, context) 
 async function moveOnce(
   input: Parameters<OperationHandler<'move_entry'>>[0],
   context: OperationContext,
-): Promise<MoveOutput | 'retry'> {
+): Promise<MoveOutput | 'retry' | 'stale'> {
   const site = context.site.key
   const found = await context.store.findEntryById(site, input.id, 'head')
   if (found === null) return { outcome: 'not_found' }
@@ -105,7 +108,8 @@ async function moveOnce(
       'Move it in a ChangeSet and ask for a review, or ask someone who may publish.',
     )
   }
-  if (entry.status === 'published' && slug !== entry.slug) {
+  const leaves = entry.status === 'published' && slug !== entry.slug
+  if (leaves) {
     const referrers = await slugReferrers(context, entry)
     if (referrers.length > 0) return { outcome: 'blocked', entry: entrySummary(found), referrers }
   }
@@ -170,6 +174,9 @@ async function moveOnce(
     descendants: descendantsSnapshot(descendants),
     livePaths: planned.livePaths,
     tree: treeOf(context.site, entry.collection, entry.locale),
+    ...(leaves
+      ? { naming: { ...namingOf(context, entry), basis: await judgedBasis(context) } }
+      : {}),
   })
   switch (written.outcome) {
     case 'moved': {
@@ -197,6 +204,8 @@ async function moveOnce(
     }
     case 'tree_changed':
       return 'retry'
+    case 'definition_changed':
+      return 'stale'
     case 'taken':
       return { outcome: 'taken' }
     case 'conflict':

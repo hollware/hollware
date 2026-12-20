@@ -7,7 +7,8 @@ import {
 } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import { blocksAgain } from './blocks.ts'
-import { isTyped, processFor } from '../ops/draft.ts'
+import { isTyped } from '../ops/draft.ts'
+import { processFor } from '../ops/markdown-for.ts'
 
 export const REPARSE_BATCH = 20
 

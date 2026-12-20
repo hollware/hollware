@@ -3,19 +3,13 @@ import {
   assetReferencesOf,
   collectionSchemaVersion,
   fieldHashes,
-  formatMarkdown,
   missingAssetViolation,
-  type FormattedMarkdown,
-  processMarkdown,
   type EntryLookup,
   parentViolation,
   runContracts,
   type Phase,
   type ProcessedMarkdown,
-  type ProcessMarkdownOptions,
-  type ProcessResult,
   type ResolvedCollection,
-  type ResolvedSite,
   type Verdict,
   type Violation,
   uniqueTranslationViolation,
@@ -31,46 +25,6 @@ import type {
 } from '../ports.ts'
 import { takenViolation } from './route-owner.ts'
 import type { OperationContext } from './types.ts'
-
-function optionsFor(site: ResolvedSite, collection: ResolvedCollection): ProcessMarkdownOptions {
-  return {
-    components: [...collection.components.keys()],
-    maxMarkdownBytes: collection.maxMarkdownBytes,
-    routes: Object.fromEntries([...site.collections].map(([name, other]) => [name, other.routes])),
-    depths: Object.fromEntries(
-      [...site.collections].flatMap(([name, other]) =>
-        other.nesting === null ? [] : [[name, other.nesting.maxDepth]],
-      ),
-    ),
-  }
-}
-
-export function processFor(
-  site: ResolvedSite,
-  collection: ResolvedCollection,
-  markdown: string,
-): Promise<ProcessResult> {
-  return processMarkdown(markdown, optionsFor(site, collection))
-}
-
-export function processStored(
-  site: ResolvedSite,
-  collection: ResolvedCollection,
-  markdown: string,
-): Promise<ProcessResult> {
-  return processMarkdown(markdown, {
-    ...optionsFor(site, collection),
-    maxMarkdownBytes: Number.POSITIVE_INFINITY,
-  })
-}
-
-export function formatFor(
-  site: ResolvedSite,
-  collection: ResolvedCollection,
-  markdown: string,
-): Promise<FormattedMarkdown> {
-  return formatMarkdown(markdown, optionsFor(site, collection))
-}
 
 export interface Target {
   readonly locale: string

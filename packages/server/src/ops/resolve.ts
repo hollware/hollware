@@ -10,8 +10,8 @@ import {
 import type * as z from 'zod'
 import { fallbacksOf, hidden } from './collections.ts'
 import { entryPath } from './event.ts'
-import type { EntryView } from '../ports.ts'
-import type { OperationContext } from './types.ts'
+import type { EntryView, StoredEntry } from '../ports.ts'
+import type { OperationContext, Reading } from './types.ts'
 
 const compiled = new WeakMap<ResolvedSite, readonly CompiledRoute[]>()
 
@@ -32,7 +32,7 @@ export function routesOf(site: ResolvedSite): readonly CompiledRoute[] {
   return routes
 }
 
-async function singletonOf(context: OperationContext, collection: string, locale: string) {
+export async function singletonOf(context: Reading, collection: string, locale: string) {
   const page = await context.store.listEntries(context.site.key, {
     collection,
     locale,
@@ -40,6 +40,41 @@ async function singletonOf(context: OperationContext, collection: string, locale
     limit: 1,
   })
   return page.entries[0]
+}
+
+export const visible = <V extends Pick<EntryView, 'entry'>>(view: V | null | undefined) =>
+  view !== null && view !== undefined && view.entry.status === 'published' ? view : null
+
+export async function landing(
+  context: Reading,
+  matched: NonNullable<ReturnType<typeof matchRoute>>,
+  gone: boolean,
+) {
+  const ref = { collection: matched.collection, locale: matched.locale, slug: matched.slug }
+  const live = gone
+    ? null
+    : visible(await context.store.findEntry(context.site.key, ref, context.view))
+  const here = live !== null && live.entry.slugPath === matched.slugPath
+  const moved = here
+    ? null
+    : await context.store.redirectOf(context.site.key, { ...ref, slugPath: matched.slugPath })
+  const target =
+    here || (moved !== null && !moved.exact && live !== null)
+      ? live
+      : moved === null
+        ? live
+        : visible(await context.store.findEntryById(context.site.key, moved.entryId, context.view))
+  return { live, here, exact: moved?.exact === true, target }
+}
+
+export function servedPath(
+  site: ResolvedSite,
+  entry: Pick<StoredEntry, 'collection' | 'locale' | 'slugPath'>,
+) {
+  const owner = site.collections.get(entry.collection)
+  return owner === undefined || hidden(owner.edition)
+    ? null
+    : entryPath(owner, entry.locale, entry.slugPath)
 }
 
 export async function resolvePath(
@@ -53,8 +88,6 @@ export async function resolvePath(
   const edition = collection.edition
   const gone = edition?.state === 'deleted'
   if (!gone && hidden(edition)) return { outcome: 'not_found' }
-  const visible = <V extends Pick<EntryView, 'entry'>>(view: V | null | undefined) =>
-    view !== null && view !== undefined && view.entry.status === 'published' ? view : null
   const fallbacks = gone ? [] : fallbacksOf(context, matched.locale, input.fallback)
   if (matched.slug === '') {
     const own = visible(await singletonOf(context, matched.collection, matched.locale))
@@ -77,25 +110,9 @@ export async function resolvePath(
           ...(own === null ? { fallbackFor: matched.locale } : {}),
         }
   }
-  const ref = { collection: matched.collection, locale: matched.locale, slug: matched.slug }
-  const live = gone
-    ? null
-    : visible(await context.store.findEntry(context.site.key, ref, context.view))
-  const here = live !== null && live.entry.slugPath === matched.slugPath
-  const moved = here
-    ? null
-    : await context.store.redirectOf(context.site.key, { ...ref, slugPath: matched.slugPath })
-  const target =
-    here || (moved !== null && !moved.exact && live !== null)
-      ? live
-      : moved === null
-        ? live
-        : visible(await context.store.findEntryById(context.site.key, moved.entryId, context.view))
+  const { live, here, target } = await landing(context, matched, gone)
   const owner = target === null ? undefined : context.site.collections.get(target.entry.collection)
-  const path =
-    target === null || owner === undefined || hidden(owner.edition)
-      ? null
-      : entryPath(owner, target.entry.locale, target.entry.slugPath)
+  const path = target === null ? null : servedPath(context.site, target.entry)
   if (target === null || owner === undefined || path === null) {
     if (fallbacks.length > 0) {
       const fallen = await (

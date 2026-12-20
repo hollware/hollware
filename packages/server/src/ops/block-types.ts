@@ -11,7 +11,7 @@ import {
 import type { BlockUse, HeldDefinition } from '../ports.ts'
 import { refusalVerdict, verdictView } from './answers.ts'
 import { candidateOf, compileCandidate } from './candidate.ts'
-import { processFor } from './draft.ts'
+import { processFor } from './markdown-for.ts'
 import { applied, nextRevision, valueAt } from './promotion.ts'
 import {
   conflict,

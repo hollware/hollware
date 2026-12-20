@@ -302,6 +302,7 @@ describe('the module', () => {
       'catalogRule',
       'childrenViolation',
       'contracts',
+      'contractsHash',
       'describeBuiltInContracts',
       'describeCatalog',
       'describeContract',

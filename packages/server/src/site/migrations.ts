@@ -310,4 +310,11 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'CREATE INDEX `outbox_pending` ON `outbox` (`state`,`created_at`)',
   ],
   REVIEW_EVENTS_OF_REVISION,
+  [
+    'CREATE TABLE published_links ( id text PRIMARY KEY NOT NULL, site_id text NOT NULL, entry_id text NOT NULL, revision_id text NOT NULL, routes text NOT NULL, target text, href text, created_at text NOT NULL, updated_at text NOT NULL, FOREIGN KEY (site_id) REFERENCES sites(id) )',
+    'CREATE UNIQUE INDEX published_links_id_site ON published_links (id,site_id)',
+    'CREATE INDEX published_links_target ON published_links (site_id,target)',
+    'CREATE INDEX published_links_entry ON published_links (site_id,entry_id,revision_id,routes)',
+    'CREATE TRIGGER published_links_publication AFTER UPDATE OF published_rev ON entries BEGIN DELETE FROM published_links WHERE site_id = NEW.site_id AND entry_id = NEW.id AND revision_id IS NOT NEW.published_rev; END',
+  ],
 ]

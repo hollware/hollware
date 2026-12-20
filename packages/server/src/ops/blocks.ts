@@ -12,7 +12,7 @@ import {
   type ResolvedSite,
 } from '@hollware/core'
 import type { StoredBlock } from '../ports.ts'
-import { processFor } from './draft.ts'
+import { processFor } from './markdown-for.ts'
 import type { OperationContext } from './types.ts'
 
 export interface BlockSource {

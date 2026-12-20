@@ -1,3 +1,4 @@
+import { hex } from './digest.ts'
 import {
   canonicalJson,
   compileSites,
@@ -16,6 +17,7 @@ import type {
 import { actorOf } from './actor.ts'
 import { siteEventFor } from './event.ts'
 import type { OperationContext } from './types.ts'
+import { movedPaths, type PlannedMove } from './write-plan.ts'
 
 type Path = readonly string[]
 
@@ -155,6 +157,8 @@ export function definitionWrite(
       changes,
       promotions: promotionsOf(was, now),
       deletions: [],
+      redirects: [],
+      retargets: [],
       event: siteEventFor({
         site: key,
         at,
@@ -306,11 +310,7 @@ const encoder = new TextEncoder()
 async function weighed(value: unknown) {
   if (value === null) return { bytes: null, hash: null }
   const bytes = encoder.encode(canonicalJson(value))
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-  return {
-    bytes: bytes.length,
-    hash: Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join(''),
-  }
+  return { bytes: bytes.length, hash: hex(await crypto.subtle.digest('SHA-256', bytes)) }
 }
 
 async function weighedChange({ summary, value, was }: ReturnType<typeof changesAt>[number]) {
@@ -351,11 +351,28 @@ export async function mirrored(
   await structure.changed()
 }
 
+export async function withRedirects(
+  context: OperationContext,
+  write: DefinitionWrite,
+  changeset: string | null,
+  moves: readonly PlannedMove[] = [],
+): Promise<DefinitionWrite | null> {
+  if (write.promotions.length === 0 && write.deletions.length === 0) return write
+  const planned = await context.store.redirectPlan(context.site.key, {
+    promotions: write.promotions,
+    deletions: write.deletions,
+    changeset,
+    ...movedPaths(moves),
+  })
+  return planned === null ? null : { ...write, ...planned }
+}
+
 export async function withDeletions(
   context: OperationContext,
   made: MadeWrite,
+  changeset: string,
+  moves: readonly PlannedMove[],
 ): Promise<DefinitionWrite | null> {
-  if (made.deleted.length === 0) return made.write
   const { deletionTarget } = await import('./content-version-delete.ts')
   const deletions: EditionDeletion[] = []
   for (const { from, redirectTo } of made.deleted) {
@@ -363,5 +380,5 @@ export async function withDeletions(
     if (to === null) return null
     deletions.push({ from, to })
   }
-  return { ...made.write, deletions }
+  return withRedirects(context, { ...made.write, deletions }, changeset, moves)
 }

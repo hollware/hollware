@@ -17,13 +17,14 @@ import { approvalOf, generationOf } from './changesets.ts'
 import { collectionOfEntry } from './collections.ts'
 import { sortKeyOf } from './draft.ts'
 import { eventFor } from './event.ts'
-import { plannedPaths } from './move-plan.ts'
+import { moveOf, movesIn } from './changeset-plan.ts'
 import { brokenMenuLinks } from './menus.ts'
 import { brokenBlocksOf, brokenLayoutsOf, inGeneration } from './changeset-review.ts'
 import { definitionChanged, productionChanged, unlessMoved } from './layout-basis.ts'
 import type { LayoutWarnings } from './layout-breaks.ts'
 import { preparingHeld } from './preparing.ts'
 import { definitionWrite, mirrored, withDeletions } from './promotion.ts'
+import { writePlan } from './write-plan.ts'
 import { descendantsSnapshot, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
@@ -124,20 +125,7 @@ async function itemOf(
   const before = production.entry
   let move: ActivationItem['move'] = null
   if (view.movedFrom !== null) {
-    const descendants = await context.store.descendantsOf(context.site.key, {
-      collection: before.collection,
-      locale: before.locale,
-      slugPath: before.slugPath,
-    })
-    const planned = plannedPaths({
-      site: context.site,
-      collection,
-      entry: before,
-      slug: entry.slug,
-      slugPath: entry.slugPath,
-      descendants,
-      at,
-    })
+    const { descendants, planned } = await moveOf(context, view, before, at)
     move = {
       from: { slug: before.slug, slugPath: before.slugPath },
       write: {
@@ -240,38 +228,8 @@ async function prepare(
       }
     }
   }
-  const broken = (await changesetReferrers(context, input.id, generation.items)).find(
-    ({ verdict }) => !verdict.ok,
-  )
-  if (broken !== undefined) {
-    return {
-      answer: {
-        outcome: 'blocked',
-        changeset,
-        failedEntry: broken.entry.id,
-        verdict: broken.verdict,
-      },
-    }
-  }
   const definition = definitionWrite(site, generation.definition, at)
   if (definition === 'broken') return { answer: { outcome: 'conflict', changeset } }
-  const lost =
-    definition === 'none'
-      ? undefined
-      : (
-          await stableReferrers(
-            context,
-            definition.was,
-            definition.site,
-            context.store.lookup(site, input.id),
-            new Set(generation.items.map((item) => item.entry.id)),
-          )
-        ).find(({ verdict }) => !verdict.ok)
-  if (lost !== undefined) {
-    return {
-      answer: { outcome: 'blocked', changeset, failedEntry: lost.entry.id, verdict: lost.verdict },
-    }
-  }
   const outgoing = definition === 'none' ? context.site : definition.was
   const place = places(context)
   const ordered = generation.items.toSorted(
@@ -310,9 +268,31 @@ async function prepare(
       JSON.parse(definition.write.definition),
     )
   }
-  const written = definition === 'none' ? null : await withDeletions(context, definition)
+  const written =
+    definition === 'none'
+      ? null
+      : await withDeletions(context, definition, input.id, movesIn(items))
   if (definition !== 'none' && written === null) {
     return { answer: { outcome: 'conflict', changeset } }
+  }
+  const plan = writePlan({
+    was: outgoing,
+    site: context.site,
+    view: { changeset: input.id },
+    items: generation.items,
+    moves: movesIn(items),
+    definition: written,
+  })
+  const lost = [
+    ...(await changesetReferrers(context, input.id, plan)),
+    ...(definition === 'none'
+      ? []
+      : await stableReferrers(context, plan, context.store.lookup(site, input.id))),
+  ].find(({ verdict }) => !verdict.ok)
+  if (lost !== undefined) {
+    return {
+      answer: { outcome: 'blocked', changeset, failedEntry: lost.entry.id, verdict: lost.verdict },
+    }
   }
   return {
     changeset,

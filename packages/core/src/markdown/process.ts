@@ -132,7 +132,7 @@ function finish(read: ReadMarkdown, options: ProcessMarkdownOptions): ProcessRes
   )
   const analysis = analyzeDocument(document, {
     components: new Set(options.components),
-    routes: compileRoutes(options.routes, options.depths),
+    routes: compileRoutes(options.routes, options.depths, options.alternates),
     lineOffset: read.lineOffset,
   })
   if (analysis.problem !== undefined) {

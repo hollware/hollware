@@ -349,6 +349,13 @@ export interface MoveWrite {
   /** The paths the entry and its descendants take: redirects from them are dropped. */
   readonly livePaths: readonly string[]
   readonly tree: TreeScope | null
+  /** The references of error severity to the slug it leaves, which none of the published entries of these locales may hold when it is written. */
+  readonly naming?: {
+    readonly basis: DefinitionBasis
+    readonly fields: readonly ReferenceField[]
+    readonly keys: readonly string[]
+    readonly locales: readonly string[]
+  }
 }
 
 /** An entry of a subtree, as a move rewrites its path. */
@@ -1086,9 +1093,30 @@ export interface DefinitionWrite {
   readonly promotions: readonly { readonly from: string; readonly to: string }[]
   /** The versions it deletes, each path of whose published pages redirects where it says. */
   readonly deletions: readonly EditionDeletion[]
+  /** The redirects its promotions and deletions write, as `redirectPlan` answered them. */
+  readonly redirects: readonly PlannedRedirect[]
+  /** The redirects to a page of a deleted version that it points at the page that answers it. */
+  readonly retargets: readonly Retarget[]
+  /** The production its redirects were planned on: written once anything else changed it, a conflict. */
+  readonly seq?: number
   readonly event: OutboxEvent
   /** Whether each revision it writes must be above every one its path had: a rollback's are. */
   readonly fresh?: boolean
+}
+
+/** A redirect a write puts at a path, over the one that was there: `source` is the page it was. */
+export interface PlannedRedirect {
+  readonly collection: string
+  readonly locale: string
+  readonly fromSlug: string
+  readonly fromPath: string
+  readonly entryId: string
+  readonly source: string
+}
+
+export interface Retarget {
+  readonly from: string
+  readonly to: string
 }
 
 export interface EditionDeletion {
@@ -1476,28 +1504,78 @@ export interface ContentStore {
     ids: readonly string[],
     view: View,
   ): Promise<readonly EntrySummaryView[]>
-  /** The redirects to these entries: the collection, locale and slug each leaves. */
-  redirectsTo(
-    site: string,
-    ids: readonly string[],
-  ): Promise<
-    readonly {
-      readonly collection: string
-      readonly locale: string
-      readonly fromSlug: string
-      readonly entryId: string
-    }[]
-  >
-  /** The published entries of these collections after the id `after`, by id, whose published Markdown holds any of these texts, with that Markdown. */
-  referrers(
+  /**
+   * Up to `limit` published entries of these collections whose links the store holds for no
+   * routes `routes` of their published revision: the id, that revision and the href of each link
+   * of its body.
+   */
+  unlinked(
     site: string,
     collections: readonly string[],
-    needles: readonly string[],
-    after: string,
+    routes: string,
     limit: number,
-  ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
+  ): Promise<
+    readonly {
+      readonly id: string
+      readonly collection: string
+      readonly revision: string
+      readonly pipeline: string
+      readonly hrefs: readonly string[]
+      /** Its Markdown, while the pipeline that parsed it is not the one that runs. */
+      readonly markdown: string | null
+    }[]
+  >
+  /** Holds the links of these revisions, by the entry each names under the routes `routes`, while each is its entry's published revision at the pipeline version read, in place of what those revisions held under those routes. */
+  recordLinks(
+    site: string,
+    routes: string,
+    read: readonly {
+      readonly id: string
+      readonly revision: string
+      readonly pipeline: string
+      readonly links: readonly { readonly target: string; readonly href: string }[]
+    }[],
+  ): Promise<void>
   /**
-   * The published entries after the id `after`, by id, with their published Markdown, whose
+   * The published entries after the id `after`, by id, with their collection,
+   * locale and the href of each link held under `routes` that names one of the keys, `collection/locale/slug`, or a slug
+   * a redirect to one of the entries `to` leaves, or one of the redirects `dropped` names as `collection/locale/slug:…`
+   * or `collection/locale/path:…`.
+   */
+  linksTo(
+    site: string,
+    query: {
+      readonly routes: string
+      readonly keys: readonly string[]
+      readonly to: readonly string[]
+      readonly dropped?: readonly string[]
+      readonly after: string
+      readonly limit: number
+    },
+  ): Promise<
+    readonly {
+      readonly id: string
+      readonly collection: string
+      readonly locale: string
+      readonly hrefs: readonly string[]
+    }[]
+  >
+  /**
+   * The published entries of the collections, after the id `after` and in the order of their ids,
+   * with the collection, the locale and the href of each link held under `routes` that names a
+   * page of the site.
+   */
+  linksIn(
+    site: string,
+    query: {
+      readonly routes: string
+      readonly collections: readonly string[]
+      readonly after: string
+      readonly limit: number
+    },
+  ): ReturnType<ContentStore['linksTo']>
+  /**
+   * The published entries after the id `after`, by id, with their collection, locale and published frontmatter, whose
    * published frontmatter names in a field given for their collection one of the keys,
    * `target/locale/slug`, the locale the field's or else the entry's.
    */
@@ -1507,7 +1585,14 @@ export interface ContentStore {
     keys: readonly string[],
     after: string,
     limit: number,
-  ): Promise<readonly { readonly id: string; readonly markdown: string }[]>
+  ): Promise<
+    readonly {
+      readonly id: string
+      readonly collection: string
+      readonly locale: string
+      readonly frontmatter: string
+    }[]
+  >
   /** The children of an entry, or the roots, that the view has, by their position. */
   childrenOf(site: string, ref: SiblingsRef, view: View): Promise<readonly EntrySummaryView[]>
   /** Every entry below the one at `slugPath`, the trash included, by their paths. */
@@ -1531,7 +1616,12 @@ export interface ContentStore {
   redirectOf(
     site: string,
     ref: EntryRef & { readonly slugPath: string },
-  ): Promise<{ readonly entryId: string; readonly exact: boolean } | null>
+  ): Promise<{
+    readonly entryId: string
+    readonly exact: boolean
+    readonly fromSlug: string
+    readonly fromPath: string
+  } | null>
   /**
    * The published entries of `collections` in the locale with the page key of the entry, or of the
    * published entries of `collections` at that path or slug: the same page in other versions.
@@ -1774,7 +1864,8 @@ export interface ContentStore {
    * batch: the paths of its descendants follow `subtree`, its siblings take `positions`, its old
    * slug stays as a redirect when `redirect` says so, and each event goes out for an entry that is
    * published. When the parent or the descendants changed since they were read, or the tree would
-   * break, nothing is written: `tree_changed`.
+   * break, nothing is written: `tree_changed`; when the definition its slug was judged by changed,
+   * `definition_changed`.
    */
   moveEntry(
     site: string,
@@ -1782,7 +1873,7 @@ export interface ContentStore {
   ): Promise<
     | { readonly outcome: 'moved'; readonly view: EntryView }
     | WriteRefusal
-    | { readonly outcome: 'tree_changed' }
+    | { readonly outcome: 'tree_changed' | 'definition_changed' }
   >
   /** The redirects of the site to the entries `view` reads, newest first, a page after `cursor`. */
   listRedirects(
@@ -1940,6 +2031,22 @@ export interface ContentStore {
   changesetDefinition(site: string, changeset: string | null): Promise<HeldDefinition>
   /** The highest revision the value at `path` had live, in a release or in any ChangeSet; 0 for none. */
   definitionCeiling(site: string, path: readonly string[]): Promise<number>
+  /**
+   * The redirects that promotions and deletions write, by the pages the site publishes once the
+   * ChangeSet `changeset` (or none) is live: `null` when a page of a deleted version has nowhere to go.
+   */
+  redirectPlan(
+    site: string,
+    query: {
+      readonly promotions: DefinitionWrite['promotions']
+      readonly deletions: readonly EditionDeletion[]
+      readonly changeset: string | null
+      /** The redirects the moves of the ChangeSet leave, each as `[collection/locale/path, entry]`. */
+      readonly kept: readonly (readonly [string, string])[]
+      /** The redirects the moves of the ChangeSet remove, as `collection/locale/slug:…` or `…/path:…`. */
+      readonly dropped: readonly string[]
+    },
+  ): Promise<Pick<DefinitionWrite, 'redirects' | 'retargets' | 'seq'> | null>
   /** Writes a change of the definition outside a ChangeSet: `conflict` once it moved, or broke a guard. */
   writeDefinition(site: string, write: DefinitionWrite): Promise<'written' | 'conflict'>
   /** Published pages of `from` that `to` publishes neither with their pageKey nor at their path. */
