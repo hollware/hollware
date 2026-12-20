@@ -395,6 +395,8 @@ describe("the admin's own routes", () => {
     const failed = `evt_${unique}FAIL01`
     const delivered = `evt_${unique}DONE01`
     const foreign = `evt_${unique}ELSE01`
+    const succeeded = `evt_${unique}SENT01`
+    const obsolete = `evt_${unique}GONE01`
     const entry = JSON.stringify({
       id: failed,
       site: SITE_KEY,
@@ -417,24 +419,40 @@ describe("the admin's own routes", () => {
       kind: string,
       payload: string,
       abandoned: string | null,
+      state: string | null = null,
     ) =>
       routed(env.DB, site)
         .prepare(
-          "INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, abandoned_at, state, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, iif(?7 IS NULL, 'delivered', 'abandoned'), ?6, ?6)",
-        )
-        .bind(id, site, kind, kind === 'site.changed' ? null : 'ent_1', payload, NOW, abandoned)
-    const delivery = (id: string, site: string, deliveredAt: string | null) =>
-      routed(env.DB, site)
-        .prepare(
-          "INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, delivered_at, last_error, created_at, updated_at) VALUES (?1, ?2, ?3, 'webhook:site', 6, ?4, ?5, ?6, ?6)",
+          "INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, abandoned_at, state, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, coalesce(?8, iif(?7 IS NULL, 'delivered', 'abandoned')), ?6, ?6)",
         )
         .bind(
-          `dlv_${id.slice(4)}`,
+          id,
+          site,
+          kind,
+          kind === 'site.changed' ? null : 'ent_1',
+          payload,
+          NOW,
+          abandoned,
+          state,
+        )
+    const delivery = (
+      id: string,
+      site: string,
+      deliveredAt: string | null,
+      subscriber = 'webhook:site',
+    ) =>
+      routed(env.DB, site)
+        .prepare(
+          'INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, delivered_at, last_error, created_at, updated_at) VALUES (?1, ?2, ?3, ?7, 6, ?4, ?5, ?6, ?6)',
+        )
+        .bind(
+          `dlv_${id.slice(4)}${subscriber.length}`,
           site,
           id,
           deliveredAt,
           deliveredAt === null ? 'the webhook site answered 500' : null,
           NOW,
+          subscriber,
         )
     await worker.ready()
     await routed(env.DB, SITE_KEY).batch([
@@ -442,6 +460,13 @@ describe("the admin's own routes", () => {
       event(delivered, SITE_KEY, 'site.changed', '{}', null),
       delivery(failed, SITE_KEY, null),
       delivery(delivered, SITE_KEY, NOW),
+      event(succeeded, SITE_KEY, 'site.changed', '{}', null, 'queued'),
+      delivery(succeeded, SITE_KEY, NOW),
+      event(obsolete, SITE_KEY, 'site.changed', '{}', null, 'delivered'),
+      delivery(obsolete, SITE_KEY, null),
+      delivery(obsolete, SITE_KEY, null, 'agent:reviewer'),
+      delivery(delivered, SITE_KEY, NOW, 'agent:reviewer'),
+      delivery(failed, SITE_KEY, null, 'agent:reviewer'),
     ])
     await routed(env.DB, OTHER_SITE_KEY).batch([
       event(foreign, OTHER_SITE_KEY, 'site.changed', '{}', NOW),
@@ -451,19 +476,36 @@ describe("the admin's own routes", () => {
     const listed = await (
       await call(worker, owner, '/v1/admin/deliveries')
     ).json<{ deliveries: { event: string }[] }>()
+    const agents = await (
+      await call(worker, owner, '/v1/admin/agents/deliveries')
+    ).json<{ deliveries: { event: string }[] }>()
     const answers = [
       await call(worker, owner, `/v1/admin/events/${failed}/retry`, {}),
       await call(worker, owner, `/v1/admin/events/${delivered}/retry`, {}),
       await call(worker, owner, `/v1/admin/events/${foreign}/retry`, {}),
+      await call(worker, owner, `/v1/admin/events/${succeeded}/retry`, {}),
+      await call(worker, owner, `/v1/admin/events/${obsolete}/retry`, {}),
     ]
     const row = await routed(env.DB, SITE_KEY)
       .prepare('SELECT sent_at, abandoned_at FROM outbox WHERE id = ?1')
       .bind(failed)
       .first()
 
+    const ours = [failed, delivered, foreign, succeeded, obsolete]
     expect(
-      listed.deliveries.filter((one) => [failed, delivered, foreign].includes(one.event)),
-    ).toEqual([
+      agents.deliveries.filter((one) => ours.includes(one.event)).map((one) => one.event),
+    ).toEqual([failed, delivered])
+    expect(listed.deliveries.filter((one) => ours.includes(one.event))).toEqual([
+      {
+        event: failed,
+        kind: 'entry.published',
+        entry: { collection: 'blog', locale: 'en', slug: 'hello' },
+        subscriber: 'agent:reviewer',
+        attempts: 6,
+        lastError: 'the webhook site answered 500',
+        triedAt: NOW,
+        abandonedAt: NOW,
+      },
       {
         event: failed,
         kind: 'entry.published',
@@ -475,19 +517,21 @@ describe("the admin's own routes", () => {
         abandonedAt: NOW,
       },
     ])
-    expect(answers.map((answer) => answer.status)).toEqual([200, 404, 404])
+    expect(answers.map((answer) => answer.status)).toEqual([200, 404, 404, 404, 404])
     expect(await answers[0]?.json()).toEqual({ outcome: 'queued' })
     expect(sent).toEqual([{ site: SITE_KEY, id: failed, generation: 1 }])
     expect(row).toEqual({ sent_at: NOW, abandoned_at: null })
     const audit = await env.DB.prepare(
-      "SELECT target_id, outcome FROM audit_log WHERE action = 'event.retry' AND target_id IN (?1, ?2, ?3) ORDER BY rowid",
+      "SELECT target_id, outcome FROM audit_log WHERE action = 'event.retry' AND target_id IN (?1, ?2, ?3, ?4, ?5) ORDER BY rowid",
     )
-      .bind(failed, delivered, foreign)
+      .bind(...ours)
       .all()
     expect(audit.results).toEqual([
       { target_id: failed, outcome: 'ok' },
       { target_id: delivered, outcome: 'failed' },
       { target_id: foreign, outcome: 'failed' },
+      { target_id: succeeded, outcome: 'failed' },
+      { target_id: obsolete, outcome: 'failed' },
     ])
   })
 

@@ -125,15 +125,21 @@ const upload = (seeded: SeededSite, expires: string, claimed: string | null) =>
     claimed,
   )
 
-const event = (seeded: SeededSite, created: string, sent: string | null) =>
+const event = (
+  seeded: SeededSite,
+  created: string,
+  sent: string | null,
+  state = sent === null ? 'pending' : 'queued',
+) =>
   run(
     `INSERT INTO outbox (id, site_id, kind, entry_id, payload, sent_at, state, created_at, updated_at)
-      VALUES (?1, ?2, 'entry.published', ?3, '{}', ?4, iif(?4 IS NULL, 'pending', 'queued'), ?5, ?5)`,
+      VALUES (?1, ?2, 'entry.published', ?3, '{}', ?4, ?6, ?5, ?5)`,
     newId('evt'),
     seeded.site,
     published(seeded).id,
     sent,
     created,
+    state,
   )
 
 const job = (seeded: SeededSite, at: string, state: string) =>
@@ -353,6 +359,11 @@ const CASES: readonly {
   {
     name: 'an event unsent since a millisecond later',
     change: (seeded) => event(seeded, '2026-12-10T12:00:00.001Z', null),
+    due: {},
+  },
+  {
+    name: 'an event abandoned before it was sent',
+    change: (seeded) => event(seeded, '2026-12-10T11:00:00.000Z', null, 'abandoned'),
     due: {},
   },
   {

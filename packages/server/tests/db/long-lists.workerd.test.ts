@@ -376,8 +376,9 @@ describe('lists longer than the parameters a statement takes', () => {
     )
     const unsent = (await unsentEvents(db, site, SOON, 1_000)).map(({ id }) => id)
     away = false
-    await enqueue({ queue, db, site, events: refs(ids.slice(100)), clock })
+    const marked = await enqueue({ queue, db, site, events: refs(ids.slice(100)), clock })
 
+    expect(marked).toBe(150)
     expect([...unsent].sort()).toEqual(ids.slice(100).sort())
     expect(batches).toEqual(
       [ids.slice(0, 100), ids.slice(100, 200), ids.slice(200)].map((some) =>

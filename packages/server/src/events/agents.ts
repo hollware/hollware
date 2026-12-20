@@ -4,21 +4,16 @@ import {
   generateAgentGrant,
   hashPersonalToken,
   newId,
-  parseHollwareEvent,
   SIGNATURE_HEADER,
   signWebhook,
   TIMESTAMP_HEADER,
   type AgentGrant,
   type ResolvedAgent,
 } from '@hollware/core'
-import { and, eq, isNull, like } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import type { Db } from '../db/d1.ts'
-import { findEvent } from '../db/events.ts'
-import { markAgentRun } from '../db/reviews.ts'
 import { agentGrants, members, users } from '../db/schema.ts'
-import { deliveries } from '../db/site-schema.ts'
 import type { EventPayload } from '../ops/event.ts'
-import type { Clock } from '../ports.ts'
 import type { DeliveryDeps } from './deliver.ts'
 
 const MINUTE_MS = 60_000
@@ -143,13 +138,6 @@ export async function deliverToAgent(
     )
   }
   const review = payload.kind === 'review.requested' ? payload.review.id : null
-  if (review !== null) {
-    await markAgentRun(deps.db, deps.clock, deps.site.key, {
-      reviewId: review,
-      agent: agent.name,
-      status: 'queued',
-    })
-  }
   const minted = await mintGrant(deps, agent, review, deps.publicUrl)
   try {
     await send(deps, agent, payload, minted.grant)
@@ -157,31 +145,4 @@ export async function deliverToAgent(
     await revokeGrant(deps, minted.id)
     throw error
   }
-}
-
-export async function failAgentRuns(
-  db: Db,
-  clock: Clock,
-  site: string,
-  eventId: string,
-): Promise<readonly string[]> {
-  const event = await findEvent(db, site, eventId)
-  const payload = event === null ? null : parseHollwareEvent(event.payload)
-  if (payload === null || payload.kind !== 'review.requested') return []
-  const undelivered = await db
-    .select({ subscriber: deliveries.subscriber })
-    .from(deliveries)
-    .where(
-      and(
-        eq(deliveries.siteId, site),
-        eq(deliveries.eventId, eventId),
-        like(deliveries.subscriber, 'agent:%'),
-        isNull(deliveries.deliveredAt),
-      ),
-    )
-  const agents = undelivered.map((row) => row.subscriber.slice('agent:'.length))
-  for (const agent of agents) {
-    await markAgentRun(db, clock, site, { reviewId: payload.review.id, agent, status: 'failed' })
-  }
-  return agents
 }

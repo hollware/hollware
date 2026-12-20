@@ -738,7 +738,7 @@ describe('what a reader of the site is told', () => {
         const event = parseHollwareEvent(payload)
         if (event === null) throw new Error(payload)
         if (older) Reflect.deleteProperty(event, 'listed')
-        await indexNow?.send(event, payload)
+        if (indexNow?.wants?.(event) === true) await indexNow.send(event, payload)
       }
       return sent.flatMap(
         (body) => z.object({ urlList: z.array(z.string()) }).parse(JSON.parse(body)).urlList,

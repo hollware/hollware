@@ -3,10 +3,17 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
-import { deliverEvent, INDEXNOW_ENDPOINT, type DeliveryDeps } from '../../src/events/deliver.ts'
+import { abandonEvent, recordAttempt } from '../../src/db/events.ts'
+import {
+  deliverEvent,
+  INDEXNOW_ENDPOINT,
+  wantedBy,
+  type DeliveryDeps,
+} from '../../src/events/deliver.ts'
 import { consumeEvents, enqueue, sweepOutbox, type EventMessage } from '../../src/events/run.ts'
+import { fakeSemantic } from '../semantic/fakes.ts'
 import { agent, blogFrontmatter, warmUpComark } from './support.ts'
-import { newWorld, type World } from './world.ts'
+import { newWorld, START, type World } from './world.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -322,7 +329,7 @@ describe('the dead-letter queue of the events', () => {
       ],
       served,
       () => {},
-      async (site, event) => void gaveUp.push(`${site.key} ${event}`),
+      async (site, event) => void gaveUp.push(`${site.key} ${event.id}`),
       true,
     )
     const first = await abandonedAt()
@@ -331,7 +338,7 @@ describe('the dead-letter queue of the events', () => {
       [message({ site: world.tenant.key, id })],
       served,
       () => {},
-      async (site, event) => void gaveUp.push(`${site.key} ${event}`),
+      async (site, event) => void gaveUp.push(`${site.key} ${event.id}`),
       true,
     )
 
@@ -355,7 +362,6 @@ describe('the sweep of the cron trigger', () => {
       queue: { sendBatch: async (messages) => void sentBatches.push([...messages]) },
       deps: deps(queued, network().fetch),
       events: refs((await outboxOf(queued)).map((row) => row.id)),
-      current: async () => true,
     })
 
     const direct = await newWorld(env.DB, 'sweep-direct')
@@ -365,7 +371,6 @@ describe('the sweep of the cron trigger', () => {
       queue: undefined,
       deps: deps(direct, net.fetch),
       events: refs((await outboxOf(direct)).map((row) => row.id)),
-      current: async () => true,
     })
 
     const [queuedEvent] = await outboxOf(queued)
@@ -390,7 +395,6 @@ describe('the sweep of the cron trigger', () => {
         queue: { sendBatch: async (messages) => void queued.push(...messages) },
         deps: deps(world, network().fetch),
         events: refs(ids),
-        current: async () => true,
       })
 
     await enqueue({
@@ -409,6 +413,119 @@ describe('the sweep of the cron trigger', () => {
     expect(queued).toHaveLength(3)
   })
 
+  it('completes by dead letter a change of the site its webhook took, which neither IndexNow nor the vectors want', async () => {
+    const world = await newWorld(env.DB, 'dead-site-changed')
+    const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0SC'
+    const payload = { id, kind: 'site.changed', site: world.tenant.key, at: START, cacheTags: [] }
+    await world.db
+      .prepare(
+        "INSERT INTO outbox (id, site_id, kind, payload, state, sent_at, created_at, updated_at) VALUES (?1, ?2, 'site.changed', ?3, 'queued', ?4, ?4, ?4)",
+      )
+      .bind(id, world.tenant.key, JSON.stringify(payload), START)
+      .run()
+    const db = connect(world.db)
+    await recordAttempt(db, {
+      site: world.tenant.key,
+      eventId: id,
+      generation: 0,
+      subscriber: 'webhook:hook',
+      now: START,
+      error: null,
+    })
+    const indexed = { ...deps(world, network().fetch), semantic: fakeSemantic().semantic }
+
+    const settled = await abandonEvent(
+      db,
+      world.tenant.key,
+      { id, generation: 0 },
+      START,
+      wantedBy(indexed, JSON.parse(JSON.stringify(payload))),
+    )
+
+    expect(settled).toBe('delivered')
+  })
+
+  it.for([
+    [['webhook:hook', 'vectors'], 'abandoned'],
+    [['webhook:hook', 'indexnow'], 'abandoned'],
+    [['webhook:hook', 'indexnow', 'vectors'], 'delivered'],
+  ] as const)(
+    'settles by dead letter a publication that reached %j as %s',
+    async ([reached, verdict]) => {
+      const world = await newWorld(env.DB, `dead-published-${reached.length}-${reached.at(-1)}`)
+      await published(world)
+      const [event] = await outboxOf(world)
+      const id = event?.id ?? ''
+      const db = connect(world.db)
+      for (const subscriber of reached) {
+        await recordAttempt(db, {
+          site: world.tenant.key,
+          eventId: id,
+          generation: 0,
+          subscriber,
+          now: START,
+          error: null,
+        })
+      }
+      const indexed = { ...deps(world, network().fetch), semantic: fakeSemantic().semantic }
+      const wanted = wantedBy(indexed, JSON.parse(event?.payload ?? '{}'))
+
+      const settled = await abandonEvent(db, world.tenant.key, { id, generation: 0 }, START, wanted)
+
+      expect({ wanted: wanted.subscribers, settled }).toEqual({
+        wanted: ['webhook:hook', 'indexnow', 'vectors'],
+        settled: verdict,
+      })
+    },
+  )
+
+  it('sends nothing once a dead letter gave the dispatch up while it read the version of the site', async () => {
+    const world = await newWorld(env.DB, 'given-up-at-holds')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const id = event?.id ?? ''
+    const net = network()
+    const base = deps(world, net.fetch)
+    let given = false
+    const holds = async () => {
+      if (!given) {
+        given = true
+        await abandonEvent(
+          connect(world.db),
+          world.tenant.key,
+          { id, generation: 0 },
+          START,
+          wantedBy(base, JSON.parse(event?.payload ?? '{}')),
+        )
+      }
+      return true
+    }
+
+    const result = await deliverEvent({ ...base, holds }, id)
+
+    expect({ result, sent: net.sent }).toEqual({ result: null, sent: [] })
+  })
+
+  it('stops sweeping at the event the site moved under, and tries none after it', async () => {
+    const world = await newWorld(env.DB, 'sweep-stops')
+    const id = await published(world)
+    await world.agent.unpublish({ id })
+    const [first, second] = await outboxOf(world)
+    const net = network()
+    const answers = [true, true, false]
+
+    const swept = await sweepOutbox({
+      queue: undefined,
+      deps: { ...deps(world, net.fetch), holds: async () => answers.shift() ?? true },
+      events: refs([first?.id ?? '', second?.id ?? '']),
+    })
+
+    expect({ swept, sent: net.sent.map((sent) => sent.url) }).toEqual({
+      swept: { swept: 0 },
+      sent: ['https://hooks.example.com/in', INDEXNOW_ENDPOINT],
+    })
+  })
+
   it('counts as swept only the unsent events it delivered, before the site moved and to every subscriber', async () => {
     const world = await newWorld(env.DB, 'sweep-moved')
     await published(world)
@@ -417,9 +534,8 @@ describe('the sweep of the cron trigger', () => {
     const sweep = (answers: boolean[]) =>
       sweepOutbox({
         queue: undefined,
-        deps: deps(world, net.fetch),
+        deps: { ...deps(world, net.fetch), holds: async () => answers.shift() ?? false },
         events: refs([event?.id ?? '', 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW']),
-        current: async () => answers.shift() ?? false,
       })
 
     const failing = network({ 'https://hooks.example.com/in': 503 })
@@ -427,20 +543,19 @@ describe('the sweep of the cron trigger', () => {
       queue: undefined,
       deps: deps(world, failing.fetch),
       events: refs([event?.id ?? '']),
-      current: async () => true,
     })
-    const swept = [await sweep([]), await sweep([true])]
+    const swept = [await sweep([]), await sweep([true]), await sweep([true, true])]
     const again = (ids: string[]) =>
       sweepOutbox({
         queue: undefined,
         deps: deps(world, net.fetch),
         events: refs(ids),
-        current: async () => true,
       })
     const gone = await again(['evt_01JAB3XQ8ZK4M6N2P5R7S9T0VW'])
     const sent = await again([event?.id ?? ''])
 
     expect([refused, ...swept, gone, sent]).toEqual([
+      { swept: 0 },
       { swept: 0 },
       { swept: 0 },
       { swept: 1 },

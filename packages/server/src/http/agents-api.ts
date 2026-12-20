@@ -132,6 +132,7 @@ export async function agentDeliveries(db: D1Like, site: string): Promise<Respons
           d.updated_at AS triedAt, o.abandoned_at AS abandonedAt
         FROM deliveries AS d JOIN outbox AS o ON o.id = d.event_id AND o.site_id = d.site_id
         WHERE d.site_id = ?1 AND d.subscriber LIKE 'agent:%'
+          AND (d.delivered_at IS NOT NULL OR o.state <> 'delivered')
         ORDER BY d.updated_at DESC, d.id DESC
         LIMIT ?2`,
     )

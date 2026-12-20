@@ -1,18 +1,29 @@
 import { chunk } from '../db/chunks.ts'
 import type { Db } from '../db/d1.ts'
-import { abandonEvent, completeEvent, markSent, type EventRef } from '../db/events.ts'
+import { abandonEvent, completeEvent, findEvent, markSent, type EventRef } from '../db/events.ts'
 import type { Clock } from '../ports.ts'
-import { deliverEvent, type DeliveryDeps } from './deliver.ts'
+import { deliverEvent, holds, wantedBy, type DeliveryDeps } from './deliver.ts'
 
 export type { EventRef }
 
 const QUEUE_BATCH = 100
 
-async function finish(deps: DeliveryDeps, event: EventRef) {
+type Finished = 'delivered' | 'gone' | 'retry' | 'moved'
+
+async function finish(deps: DeliveryDeps, event: EventRef): Promise<Finished> {
   const result = await deliverEvent(deps, event.id, event.generation)
-  if (result === null) return 0
-  if (result.failed.length > 0) return null
-  return completeEvent(deps.db, deps.site.key, event, deps.clock.now().toISOString())
+  if (result === null) return 'gone'
+  if (result === 'moved') return 'moved'
+  if (result.failed.length > 0) return 'retry'
+  const completed = await completeEvent(
+    deps.db,
+    deps.site.key,
+    event,
+    deps.clock.now().toISOString(),
+    deps.version,
+  )
+  if (completed === 'recovered') await deps.recovered?.(event)
+  return completed !== null ? 'delivered' : (await holds(deps)) ? 'gone' : 'moved'
 }
 
 /** A message of the events Queue: the site, the id of an outbox row and the dispatch it is. */
@@ -76,7 +87,6 @@ export async function sweepOutbox(input: {
   readonly queue: EventQueue | undefined
   readonly deps: DeliveryDeps
   readonly events: readonly EventRef[]
-  readonly current: () => Promise<boolean>
 }): Promise<{ readonly swept: number }> {
   const { deps, queue, events } = input
   if (queue !== undefined) {
@@ -86,8 +96,9 @@ export async function sweepOutbox(input: {
   }
   let swept = 0
   for (const event of events) {
-    if (!(await input.current())) break
-    swept += (await finish(deps, event)) ?? 0
+    const finished = await finish(deps, event)
+    if (finished === 'moved') break
+    if (finished === 'delivered') swept += 1
   }
   return { swept }
 }
@@ -99,13 +110,14 @@ export interface EventDelivery {
 }
 
 export function isEventMessage(body: unknown): body is EventMessage {
+  if (typeof body !== 'object' || body === null) return false
+  const { site, id, generation = 0, abandon = false }: Partial<Record<string, unknown>> = body
   return (
-    typeof body === 'object' &&
-    body !== null &&
-    'site' in body &&
-    'id' in body &&
-    typeof body.site === 'string' &&
-    typeof body.id === 'string'
+    typeof site === 'string' &&
+    typeof id === 'string' &&
+    Number.isSafeInteger(generation) &&
+    Number(generation) >= 0 &&
+    typeof abandon === 'boolean'
   )
 }
 
@@ -115,38 +127,48 @@ export async function consumeEvents(
   messages: readonly EventDelivery[],
   standing: Standing,
   failed: (event: EventMessage, error: unknown) => void,
-  gaveUp: (site: DeliveryDeps['site'], event: string) => Promise<void>,
+  gaveUp: (site: DeliveryDeps['site'], event: EventRef) => Promise<void>,
   dead = false,
 ): Promise<EventDelivery[]> {
   const later: EventDelivery[] = []
-  const abandon = async (deps: DeliveryDeps, event: EventMessage) => {
-    const { id, generation = 0 } = event
-    if (
-      await abandonEvent(deps.db, event.site, { id, generation }, deps.clock.now().toISOString())
-    ) {
-      await gaveUp(deps.site, event.id)
-    }
-    return true
+  const settle = async (deps: DeliveryDeps, event: EventRef) => {
+    const stored = await findEvent(deps.db, deps.site.key, event.id)
+    if (!(await holds(deps))) return 'moved'
+    const settled =
+      stored &&
+      (await abandonEvent(
+        deps.db,
+        deps.site.key,
+        event,
+        deps.clock.now().toISOString(),
+        wantedBy(deps, JSON.parse(stored.payload)),
+        deps.version,
+      ))
+    if (settled === 'abandoned') await gaveUp(deps.site, event)
+    if (settled === 'recovered') await deps.recovered?.(event)
+    return settled || (await holds(deps)) ? 'gone' : 'moved'
   }
-  const deliver = (deps: DeliveryDeps, event: EventMessage) =>
-    finish(deps, { id: event.id, generation: event.generation ?? 0 }).then(
-      (completed) => completed !== null,
-      (error: unknown) => {
-        failed(event, error)
-        return false
-      },
-    )
   for (const message of messages) {
     const { body } = message
     const deps = isEventMessage(body) ? await standing(body.site) : null
-    if (deps === 'wait') later.push(message)
-    else if (
-      deps === null ||
-      !isEventMessage(body) ||
-      (await (dead || body.abandon === true ? abandon : deliver)(deps, body))
-    )
+    if (deps === 'wait') {
+      later.push(message)
+      continue
+    }
+    if (deps === null || !isEventMessage(body)) {
       message.ack()
-    else message.retry()
+      continue
+    }
+    const event = { id: body.id, generation: body.generation ?? 0 }
+    const verdict = await (dead || body.abandon === true ? settle : finish)(deps, event).catch(
+      (error: unknown) => {
+        failed(body, error)
+        return 'retry'
+      },
+    )
+    if (verdict === 'moved') later.push(message)
+    else if (verdict === 'retry') message.retry()
+    else message.ack()
   }
   return later
 }

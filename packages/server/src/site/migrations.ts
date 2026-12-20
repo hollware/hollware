@@ -260,6 +260,26 @@ const GROUPS_OF_REVISIONS = [
   `UPDATE OR IGNORE \`entries\` SET \`translation_group\` = ${GROUP_OF('head_rev')} WHERE \`changeset_id\` IS NULL AND \`translation_group\` IS NULL AND ${GROUP_OF('head_rev')} IS NOT NULL`,
 ]
 
+const REVIEW_EVENTS_OF_REVISION = SITE_BASELINE.filter((statement) =>
+  statement.includes('entries.translation_group'),
+)
+  .flatMap((statement) => [
+    `DROP TRIGGER ${statement.split(' ')[2]}`,
+    statement.replace(
+      'entries.translation_group',
+      'coalesce((SELECT translation_group FROM revisions WHERE id = NEW.revision_id AND site_id = NEW.site_id), $&)',
+    ),
+  ])
+  .concat(
+    ['INSERT', 'UPDATE OF delivered_at'].map(
+      (on) =>
+        `CREATE TRIGGER deliveries_agent_${on.slice(0, 6).toLowerCase()} AFTER ${on} ON deliveries WHEN NEW.delivered_at IS NOT NULL AND NEW.subscriber LIKE 'agent:%' BEGIN UPDATE review_agent_runs SET status = 'queued', updated_at = NEW.updated_at WHERE status = 'failed' AND agent = substr(NEW.subscriber, 7) AND review_id = (SELECT json_extract(payload, '$.review.id') FROM outbox WHERE id = NEW.event_id AND kind = 'review.requested'); END`,
+    ),
+  )
+  .concat(
+    "UPDATE review_agent_runs SET status = 'queued' WHERE status = 'failed' AND (review_id, 'agent:' || agent) IN (SELECT json_extract(o.payload, '$.review.id'), d.subscriber FROM deliveries AS d JOIN outbox AS o ON o.id = d.event_id WHERE o.kind = 'review.requested' AND d.delivered_at IS NOT NULL)",
+  )
+
 export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
   [
     'ALTER TABLE `changeset_versions` ADD `ceiling` integer DEFAULT 0 NOT NULL',
@@ -289,4 +309,5 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'DROP INDEX `outbox_unsent`',
     'CREATE INDEX `outbox_pending` ON `outbox` (`state`,`created_at`)',
   ],
+  REVIEW_EVENTS_OF_REVISION,
 ]
