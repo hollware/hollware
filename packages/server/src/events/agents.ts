@@ -84,6 +84,7 @@ async function send(
   agent: ResolvedAgent,
   payload: EventPayload,
   grant: AgentGrant,
+  ready: () => Promise<void>,
 ): Promise<void> {
   const { delivery } = agent
   if (delivery.kind === 'binding') {
@@ -93,6 +94,7 @@ async function send(
     if (typeof handle !== 'function') {
       throw new Error(`the binding ${delivery.binding} of the agent ${agent.name} has no handle`)
     }
+    await ready()
     await Reflect.apply(handle, target, [payload, grant])
     return
   }
@@ -109,18 +111,18 @@ async function send(
   }
   const body = JSON.stringify({ agent: agent.name, event: payload, grant })
   const timestamp = Math.floor(deps.clock.now().getTime() / 1000)
-  const response = await deps.fetch(
-    new Request(delivery.url, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        [EVENT_ID_HEADER]: payload.id,
-        [TIMESTAMP_HEADER]: String(timestamp),
-        [SIGNATURE_HEADER]: await signWebhook(secret, timestamp, body),
-      },
-      body,
-    }),
-  )
+  const request = new Request(delivery.url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      [EVENT_ID_HEADER]: payload.id,
+      [TIMESTAMP_HEADER]: String(timestamp),
+      [SIGNATURE_HEADER]: await signWebhook(secret, timestamp, body),
+    },
+    body,
+  })
+  await ready()
+  const response = await deps.fetch(request)
   if (!response.ok) throw new Error(`the agent ${agent.name} answered ${response.status}`)
 }
 
@@ -128,6 +130,7 @@ export async function deliverToAgent(
   deps: DeliveryDeps,
   agent: ResolvedAgent,
   payload: EventPayload,
+  ready: () => Promise<void>,
 ): Promise<void> {
   if (deps.publicUrl === undefined || deps.publicUrl === '') {
     throw new Error('HOLLWARE_PUBLIC_URL is not set, so no agent can be told where to act')
@@ -140,9 +143,9 @@ export async function deliverToAgent(
   const review = payload.kind === 'review.requested' ? payload.review.id : null
   const minted = await mintGrant(deps, agent, review, deps.publicUrl)
   try {
-    await send(deps, agent, payload, minted.grant)
+    await send(deps, agent, payload, minted.grant, ready)
   } catch (error) {
-    await revokeGrant(deps, minted.id)
+    await revokeGrant(deps, minted.id).catch(() => undefined)
     throw error
   }
 }

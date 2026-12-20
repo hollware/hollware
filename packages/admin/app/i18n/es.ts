@@ -1629,8 +1629,9 @@ export const es: Messages = {
     requireAgentsHelp:
       'Una revisión solo se aprueba cuando todos los agentes marcados como necesarios la comentaron. Un dueño puede aprobarla igual.',
     deliveries: 'Entregas recientes',
-    deliveriesNote: 'Los últimos 50 eventos enviados a agentes, entregados o no.',
-    noDeliveries: 'Todavía no se envió nada a un agente.',
+    deliveriesNote:
+      'Las últimas 50 entregas a agentes: cada una que llegó a su agente y cada una que sigue fallando en un evento aún no entregado.',
+    noDeliveries: 'No hay entregas a agentes que mostrar.',
     delivered: (attempts: number) =>
       attempts === 1 ? 'entregado al primer intento' : `entregado tras ${attempts} intentos`,
     notLoaded: 'No se cargaron los agentes',
