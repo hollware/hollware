@@ -11,11 +11,16 @@ const CONFIG = {
   scope: 'content:read content:write content:publish schema:admin',
 }
 
-function world(tokenAnswers: (Response | Error)[] = [], configs: Response[] = []) {
+function world(
+  tokenAnswers: (Response | Error)[] = [],
+  configs: Response[] = [],
+  pause: () => Promise<void> = async () => {},
+) {
   const storage = new Map<string, string>()
   const posts: URLSearchParams[] = []
   const visited: string[] = []
   const signOuts: RequestInit[] = []
+  const waits: number[] = []
   let now = 1_000_000
   const open = () =>
     createAuth({
@@ -43,6 +48,10 @@ function world(tokenAnswers: (Response | Error)[] = [], configs: Response[] = []
         removeItem: (key) => void storage.delete(key),
       },
       now: () => now,
+      wait: async (ms) => {
+        waits.push(ms)
+        await pause()
+      },
     })
   return {
     auth: open(),
@@ -51,6 +60,7 @@ function world(tokenAnswers: (Response | Error)[] = [], configs: Response[] = []
     posts,
     visited,
     signOuts,
+    waits,
     later: (ms: number) => {
       now += ms
     },
@@ -178,6 +188,84 @@ describe('the sign-in of the admin', () => {
     expect(await w.auth.token()).toBeNull()
   })
 
+  it('waits as long as the server asks, at most thirty seconds, before it tries to renew the sign-in once more', async () => {
+    const busy = (after: string) =>
+      Response.json(
+        { error: 'temporarily_unavailable' },
+        { status: 503, headers: { 'retry-after': after } },
+      )
+    const released: (() => void)[] = []
+    const w = world(
+      [tokens('access-1'), busy('5'), tokens('access-2', 'refresh-2'), busy('45')],
+      [],
+      () => new Promise<void>((resolve) => void released.push(resolve)),
+    )
+    await signedIn(w)
+    w.later(3600_000)
+
+    const renewing = w.auth.token()
+    await vi.waitFor(() => expect(w.waits).toEqual([5000]))
+    const before = w.posts.length
+    released.shift()?.()
+    const renewed = await renewing
+    w.later(3600_000)
+    const again = w.auth.token()
+    await vi.waitFor(() => expect(w.waits).toEqual([5000, 30000]))
+
+    expect([before, renewed, w.posts.length]).toEqual([2, 'access-2', 4])
+    released.shift()?.()
+    await again.catch(() => null)
+  })
+
+  it.each([
+    ['503 then 500', 503, 500],
+    ['502 then 504', 502, 504],
+  ])(
+    'keeps the sign-in for the next call when the server fails to renew it twice, %s',
+    async (_, first, second) => {
+      const w = world([
+        tokens('access-1'),
+        new Response(null, { status: first }),
+        new Response(null, { status: second }),
+        tokens('access-2', 'refresh-2'),
+      ])
+      await signedIn(w)
+      const visited = [...w.visited]
+      w.later(3600_000)
+
+      const failed = await w.auth.token().catch((error: unknown) => error)
+      const next = await w.auth.token()
+
+      expect(failed).toEqual(
+        new SignInError('The sign-in could not be renewed. Try again shortly.'),
+      )
+      expect([next, w.waits, w.posts.at(-1)?.get('refresh_token')]).toEqual([
+        'access-2',
+        [1000],
+        'refresh-1',
+      ])
+      expect(w.visited).toEqual(visited)
+    },
+  )
+
+  it('sends the one-time code of a sign-in once, though the server cannot answer it just now', async () => {
+    const w = world([new Response(null, { status: 503, headers: { 'retry-after': '5' } })])
+    await w.auth.signIn('/admin/reviews')
+    const sent = new URL(w.visited.at(-1) ?? '', CONFIG.issuer)
+
+    const failed = await w.auth
+      .complete(
+        new URL(`${CONFIG.redirectUri}?code=code-1&state=${sent.searchParams.get('state') ?? ''}`),
+      )
+      .catch((error: unknown) => error)
+
+    expect([failed, w.posts.length, w.waits]).toEqual([
+      new SignInError('The sign-in was refused. Sign in again.'),
+      1,
+      [],
+    ])
+  })
+
   it('renews the token once for the calls that ask for it together', async () => {
     const w = world([tokens('access-1'), tokens('access-2', 'refresh-2')])
     await signedIn(w)
@@ -240,7 +328,7 @@ describe('the sign-in of the admin', () => {
   it('signs out for good when the renewal under way fails, with the token it had', async () => {
     const w = world([
       tokens('access-1'),
-      new Response(null, { status: 503 }),
+      new Response(null, { status: 400 }),
       new Response(null),
       new Response(null),
     ])

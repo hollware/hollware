@@ -12,6 +12,7 @@ import {
 } from 'vue-router'
 import App from './App.vue'
 import { adminBase } from './lib/base.ts'
+import { signedInOnly } from './lib/guard.ts'
 import { afterEveryWrite, auth } from './lib/session.ts'
 import { filesGone, isStaleFile, loadAgainOnce, sessionStore } from './lib/stale.ts'
 import './app.css'
@@ -59,12 +60,7 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach(async (to) => {
-  if (to.meta['open'] === true) return true
-  if ((await auth.token()) !== null) return true
-  await auth.signIn(`${BASE}${to.fullPath}`)
-  return false
-})
+router.beforeEach(signedInOnly(auth, BASE))
 
 let going: RouteLocationNormalized | null = null
 router.beforeEach((to) => {

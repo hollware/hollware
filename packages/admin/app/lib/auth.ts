@@ -27,6 +27,7 @@ export interface AuthDeps {
   readonly navigate: (url: string) => void
   readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
   readonly now: () => number
+  readonly wait: (ms: number) => Promise<void>
   readonly text: () => Messages['auth']
 }
 
@@ -77,11 +78,13 @@ export function createAuth(deps: AuthDeps) {
     return tokens.access
   }
 
-  const exchange = async (body: Record<string, string>) => {
+  const exchange = async (
+    body: Record<string, string>,
+    again = true,
+  ): Promise<{ access_token: string; refresh_token?: string; expires_in?: number } | null> => {
     const settings = await loadConfig()
     const response = await deps.fetch('/oauth/token', {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         ...body,
         client_id: settings.clientId,
@@ -89,6 +92,12 @@ export function createAuth(deps: AuthDeps) {
       }),
     })
     if (response.status === 429) throw new SignInError(text().tooMany)
+    const renewing = body['grant_type'] === 'refresh_token' && response.status >= 500
+    if (renewing && again) {
+      await deps.wait(Math.min(Number(response.headers.get('retry-after')) || 1, 30) * 1000)
+      return exchange(body, false)
+    }
+    if (renewing) throw new SignInError(text().unavailable)
     if (!response.ok) return null
     return (await response.json()) as {
       access_token: string
@@ -203,7 +212,6 @@ export function createAuth(deps: AuthDeps) {
             const settings = await loadConfig()
             await deps.fetch('/oauth/token', {
               method: 'POST',
-              headers: { 'content-type': 'application/x-www-form-urlencoded' },
               body: new URLSearchParams({
                 token: held,
                 token_type_hint: 'refresh_token',

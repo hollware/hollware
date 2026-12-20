@@ -15,6 +15,7 @@ export const auth = createAuth({
   },
   storage: window.sessionStorage,
   now: () => Date.now(),
+  wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   text: () => useMessages().value.auth,
 })
 

@@ -579,7 +579,7 @@ describe('an access token', () => {
   const failingKv = (method: 'get' | 'put', key: string, passed: number, times: number) => {
     let seen = 0
     let failed = 0
-    const state = { armed: false }
+    const state = { armed: false, tried: 0 }
     const kv = new Proxy(env.OAUTH_KV, {
       get: (target, name) => {
         const value: unknown = Reflect.get(target, name)
@@ -589,6 +589,7 @@ describe('an access token', () => {
             return value.apply(target, args)
           }
           seen += 1
+          state.tried = seen
           if (seen <= passed || failed >= times) return value.apply(target, args)
           failed += 1
           return method === 'put' ? Promise.reject(new Error('429')) : Promise.resolve(null)
@@ -660,8 +661,8 @@ describe('an access token', () => {
     },
   )
 
-  it('renews, and logs the rotation it could not mark, when the mark cannot be written three times', async () => {
-    const { kv, state } = failingKv('put', 'hollware:rotated:', 0, 3)
+  it('keeps the refresh token, renewing nothing, when the mark cannot be written twice, and renews at the retry', async () => {
+    const { kv, state } = failingKv('put', 'hollware:rotated:', 0, 2)
     const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
     const { clientId, tokens } = await tokenFor(worker, 'editor')
     const [, grantId] = tokens.refresh_token.split(':')
@@ -669,8 +670,102 @@ describe('an access token', () => {
     const logs = captureLogs()
 
     const first = await refreshWith(worker, clientId, tokens.refresh_token)
+    const tried = state.tried
+    const retried = await refreshWith(worker, clientId, tokens.refresh_token)
+    const successor = await retried.clone().json<{ refresh_token: string }>()
+    const later = await refreshWith(worker, clientId, successor.refresh_token)
 
-    expect(first.status).toBe(200)
+    expect([first.status, first.headers.get('retry-after'), tried]).toEqual([503, '5', 2])
+    expect(await first.json()).toMatchObject({ error: 'temporarily_unavailable' })
+    expect([retried.status, later.status]).toEqual([200, 200])
+    expect(
+      logs
+        .entries()
+        .filter((entry) => /"kind":"(renewal|rotation|refresh)_/.test(JSON.stringify(entry))),
+    ).toEqual([{ kind: 'renewal_refused', requestId: expect.any(String), grantId }])
+  })
+
+  it('renews a token another renewal rotated while this one could not mark it', async () => {
+    let marks = 0
+    let token = ''
+    let worker: ReturnType<typeof boot> | undefined
+    let clientId = ''
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== 'put') return value.bind(target)
+        return async (...args: Parameters<KVNamespace['put']>) => {
+          if (token === '' || !args[0].startsWith('hollware:rotated:')) return target.put(...args)
+          marks += 1
+          if (marks !== 1 && marks !== 3) return target.put(...args)
+          if (marks === 1 && worker !== undefined) {
+            await refreshWith(worker, clientId, token)
+          }
+          throw new Error('429')
+        }
+      },
+    })
+    worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
+    const granted = await tokenFor(worker, 'editor')
+    clientId = granted.clientId
+    token = granted.tokens.refresh_token
+
+    const late = await refreshWith(worker, clientId, token)
+    const { refresh_token } = await late.clone().json<{ refresh_token: string }>()
+    const next = await refreshWith(worker, clientId, refresh_token)
+
+    expect([late.status, marks, next.status]).toEqual([200, 4, 200])
+  })
+
+  it('keeps the refresh token when KV cannot read it again after it could not mark it, and renews at the retry', async () => {
+    let armed = false
+    let marks = 0
+    let reads = 0
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        return (...args: unknown[]) => {
+          const key = String(args[0])
+          if (armed && name === 'put' && key.startsWith('hollware:rotated:') && ++marks <= 2) {
+            return Promise.reject(new Error('429'))
+          }
+          if (armed && name === 'get' && key.startsWith('grant:') && ++reads === 3) {
+            return Promise.reject(new Error('KV is unavailable'))
+          }
+          return Reflect.apply(value, target, args)
+        }
+      },
+    })
+    const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
+    const { clientId, tokens } = await tokenFor(worker, 'editor')
+    armed = true
+
+    const first = await refreshWith(worker, clientId, tokens.refresh_token)
+    const read = reads
+    const retried = await refreshWith(worker, clientId, tokens.refresh_token)
+
+    expect([first.status, read, retried.status]).toEqual([503, 3, 200])
+  })
+
+  it('renews a token it read before KV showed it, and logs the rotation it could not mark after', async () => {
+    const { kv, state } = failingKv('get', 'grant:', 1, 1)
+    const writes = failingKv('put', 'hollware:rotated:', 0, 1)
+    const both = new Proxy(kv, {
+      get: (target, name) =>
+        name === 'put' ? writes.kv.put.bind(writes.kv) : Reflect.get(target, name),
+    })
+    const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: both } })
+    const { clientId, tokens } = await tokenFor(worker, 'editor')
+    const [, grantId] = tokens.refresh_token.split(':')
+    state.armed = true
+    writes.state.armed = true
+    const logs = captureLogs()
+
+    const first = await refreshWith(worker, clientId, tokens.refresh_token)
+
+    expect([first.status, writes.state.tried]).toEqual([200, 1])
     expect(logs.entries()).toContainEqual({
       kind: 'rotation_unrecorded',
       requestId: expect.any(String),
