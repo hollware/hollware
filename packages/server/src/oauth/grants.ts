@@ -153,17 +153,20 @@ async function step(
         ORDER BY created_at, name LIMIT ?1`,
     )
     .bind(CLEANUP_DRAINS, settled, SWEPT)
-    .all<{ id: string; name: string; cursor: string | null; pass: number }>()
+    .all<{
+      id: string
+      site_id: string
+      name: string
+      cursor: string | null
+      pass: number
+      created_at: string
+    }>()
   for (const drain of drains) {
     if (spent + 3 > CLEANUP_OPERATIONS) return
     let { cursor, pass } = drain
     let done = false
     let back = false
     const legacy = pass !== 0 && pass !== SWEPT
-    if (legacy) {
-      cursor = null
-      pass = SWEPT
-    }
     for (let room; !legacy && (room = CLEANUP_OPERATIONS - spent - 2) > 0;) {
       held()
       if (cursor === null && pass === 0) {
@@ -195,15 +198,24 @@ async function step(
       break
     }
     const { meta } = await (
-      done
+      legacy
         ? db
-            .prepare(`DELETE FROM grant_drains WHERE id = ?1 AND ${leased(2)}`)
-            .bind(drain.id, lease)
-        : db
             .prepare(
-              `UPDATE grant_drains SET cursor = ?2, pass = ?3, updated_at = ?4 WHERE id = ?1 AND ${leased(5)}`,
+              `INSERT INTO grant_drains (id, site_id, name, pass, created_at, updated_at)
+                SELECT ${FRESH_ID}, ?1, ?2, ?3, ?4, ?5 WHERE ${leased(6)}
+                ON CONFLICT (name) DO UPDATE SET cursor = NULL, pass = excluded.pass,
+                  updated_at = excluded.updated_at`,
             )
-            .bind(drain.id, cursor, back ? 0 : pass, clock(), lease)
+            .bind(drain.site_id, drain.name, SWEPT, drain.created_at, clock(), lease)
+        : done
+          ? db
+              .prepare(`DELETE FROM grant_drains WHERE id = ?1 AND ${leased(2)}`)
+              .bind(drain.id, lease)
+          : db
+              .prepare(
+                `UPDATE grant_drains SET cursor = ?2, pass = ?3, updated_at = ?4 WHERE id = ?1 AND ${leased(5)}`,
+              )
+              .bind(drain.id, cursor, back ? 0 : pass, clock(), lease)
     ).run()
     if (meta.changes === 0) return
   }
