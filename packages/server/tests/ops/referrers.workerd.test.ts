@@ -942,46 +942,49 @@ describe('a published entry another published entry links to or names', () => {
     ]).toEqual([1, [], [false], [], [indice.id], [true]])
   })
 
-  it('reads again the links of a revision the pipeline parses again, and holds none a fill read before', async () => {
+  it('reads again the links of a revision the pipeline parses again, and keeps none a late fill read before', async () => {
     const { world, indice } = await linked('referrers-reparsed')
     const { store } = world.context()
     const site = world.tenant.site.key
     const unread = async () =>
       (await store.unlinked(site, ['help'], 'r', 20)).filter(({ id }) => id === indice.id)
-    const read = await unread()
-    const fill = () =>
+    const fill = (rows: Awaited<ReturnType<typeof unread>>, target: string) =>
       store.recordLinks(
         site,
         'r',
-        read.map((row) => ({
-          ...row,
-          links: [{ target: 'help/es/pagos', href: '/ayuda/pagos/' }],
-        })),
+        rows.map((row) => ({ ...row, links: [{ target, href: '/ayuda/pagos/' }] })),
       )
-    await fill()
+    const reparse = (set: string) =>
+      routed(env.DB, site)
+        .prepare(
+          `UPDATE revisions SET document = json_set(document, '$.v', 1), ${set} WHERE site_id = ?1 AND id = ?2`,
+        )
+        .bind(site, read[0]?.revision ?? '')
+        .run()
+    const linking = async (target: string) =>
+      (
+        await store.linksTo(site, { routes: 'r', keys: [target], to: [], after: '', limit: 20 })
+      ).map(({ id }) => id)
+    const read = await unread()
+    await fill(read, 'help/es/otra')
     const held = await unread()
-    await routed(env.DB, site)
-      .prepare(
-        "UPDATE revisions SET document = json_set(document, '$.v', 1), pipeline_version = 'next' WHERE site_id = ?1 AND id = ?2",
-      )
-      .bind(site, read[0]?.revision ?? '')
-      .run()
+    await reparse("comark_version = 'next'")
+    const recomarked = await unread()
+    await fill(recomarked, 'help/es/otra')
+    await reparse("pipeline_version = 'next'")
     const reparsed = await unread()
+    await fill(reparsed, 'help/es/pagos')
 
-    await fill()
+    await fill(read, 'help/es/otra')
 
     expect([
       held,
-      reparsed.map(({ pipeline }) => pipeline),
-      (await unread()).length,
-      await store.linksTo(site, {
-        routes: 'r',
-        keys: ['help/es/pagos'],
-        to: [],
-        after: '',
-        limit: 20,
-      }),
-    ]).toEqual([[], ['next'], 1, []])
+      recomarked.length,
+      reparsed.length,
+      await unread(),
+      await linking('help/es/pagos'),
+      await linking('help/es/otra'),
+    ]).toEqual([[], 1, 1, [], [indice.id], []])
   })
 
   it('unpublishes a renamed page past a link to its old path, once a page of a ChangeSet takes that path', async () => {

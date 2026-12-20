@@ -2,6 +2,10 @@ import type { ContentStore } from '../ports.ts'
 import type { D1Like } from './d1.ts'
 import { LISTED, listsOf } from './lists.ts'
 
+const PARSE = `r.pipeline_version||' '||r.comark_version`
+
+const CURRENT = `EXISTS (SELECT 1 FROM entries e JOIN revisions r ON r.site_id=e.site_id AND r.id=e.published_rev WHERE e.site_id=?1 AND e.id=j.value->>0 AND r.id=j.value->>1 AND ${PARSE}=j.value->>4)`
+
 function parsed<Row extends { hrefs: string }>(rows: Row[]) {
   return rows.map((row) => ({ ...row, hrefs: JSON.parse(row.hrefs) as string[] }))
 }
@@ -15,7 +19,7 @@ export async function unlinked(
 ): ReturnType<ContentStore['unlinked']> {
   const { results } = await db
     .prepare(
-      `SELECT e.id,e.published_rev AS revision,r.pipeline_version AS pipeline,(SELECT json_group_array(n.value) FROM json_tree(r.document,'$.nodes') n WHERE n.key='href' AND n.type='text' AND n.path LIKE '%[1]' AND json_extract(r.document,substr(n.path,1,length(n.path) - 3)||'[0]')='a') AS hrefs FROM entries e JOIN revisions r ON r.site_id=e.site_id AND r.id=e.published_rev WHERE e.site_id=?1 AND e.deleted_at IS NULL AND e.changeset_id IS NULL AND e.collection IN (${LISTED}(?2)) AND NOT EXISTS (SELECT 1 FROM published_links l WHERE l.site_id=e.site_id AND l.entry_id=e.id AND l.revision_id=e.published_rev AND l.routes=?3 AND l.target IS NULL AND l.href=r.pipeline_version) LIMIT ?4`,
+      `SELECT e.id,e.published_rev AS revision,${PARSE} AS pipeline,(SELECT json_group_array(n.value) FROM json_tree(r.document,'$.nodes') n WHERE n.key='href' AND n.type='text' AND n.path LIKE '%[1]' AND json_extract(r.document,substr(n.path,1,length(n.path) - 3)||'[0]')='a') AS hrefs FROM entries e JOIN revisions r ON r.site_id=e.site_id AND r.id=e.published_rev WHERE e.site_id=?1 AND e.deleted_at IS NULL AND e.changeset_id IS NULL AND e.collection IN (${LISTED}(?2)) AND NOT EXISTS (SELECT 1 FROM published_links l WHERE l.site_id=e.site_id AND l.entry_id=e.id AND l.revision_id=e.published_rev AND l.routes=?3 AND l.target IS NULL AND l.href=${PARSE}) LIMIT ?4`,
     )
     .bind(site, JSON.stringify(collections), routes, limit)
     .all<{ id: string; revision: string; pipeline: string; hrefs: string }>()
@@ -40,14 +44,14 @@ export async function recordLinks(
     ...rows.map((list) =>
       db
         .prepare(
-          `DELETE FROM published_links WHERE site_id=?1 AND routes=?2 AND EXISTS (SELECT 1 FROM json_each(?3) j WHERE j.value->>0=entry_id AND j.value->>1=revision_id)`,
+          `DELETE FROM published_links WHERE site_id=?1 AND routes=?2 AND entry_id IN (SELECT j.value->>0 FROM json_each(?3) j WHERE ${CURRENT})`,
         )
         .bind(site, routes, list),
     ),
     ...rows.map((list) =>
       db
         .prepare(
-          `INSERT INTO published_links (id,site_id,entry_id,revision_id,routes,target,href,created_at,updated_at) SELECT 'pln_'||lower(hex(randomblob(13))),?1,j.value->>0,j.value->>1,?2,j.value->>2,j.value->>3,?3,?3 FROM json_each(?4) j WHERE EXISTS (SELECT 1 FROM entries e JOIN revisions r ON r.site_id=e.site_id AND r.id=e.published_rev WHERE e.site_id=?1 AND e.id=j.value->>0 AND r.id=j.value->>1 AND r.pipeline_version=j.value->>4)`,
+          `INSERT INTO published_links (id,site_id,entry_id,revision_id,routes,target,href,created_at,updated_at) SELECT 'pln_'||lower(hex(randomblob(13))),?1,j.value->>0,j.value->>1,?2,j.value->>2,j.value->>3,?3,?3 FROM json_each(?4) j WHERE ${CURRENT}`,
         )
         .bind(site, routes, now, list),
     ),

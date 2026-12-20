@@ -26,6 +26,9 @@ export interface Retiring {
 
 const PAGE = 20
 
+const keyOf = (page: { collection: string; locale: string; slug: string }) =>
+  `${page.collection}/${page.locale}/${page.slug}`
+
 const OFF = ', which this change takes away.'
 
 const FIX = 'Change it first.'
@@ -73,9 +76,7 @@ async function heldLinks(context: OperationContext, collections: readonly string
         pipeline,
         links: hrefs.flatMap((href) => {
           const to = linkTarget(context.site, href)
-          return to === undefined
-            ? []
-            : [{ target: `${to.collection}/${to.locale}/${to.slug}`, href }]
+          return to === undefined ? [] : [{ target: keyOf(to), href }]
         }),
       })),
     )
@@ -84,6 +85,7 @@ async function heldLinks(context: OperationContext, collections: readonly string
 
 async function linkBreaks(
   context: OperationContext,
+  linked: OperationContext,
   gone: readonly Retiring[],
   lookup: EntryLookup,
   skipped: ReadonlySet<string>,
@@ -98,12 +100,12 @@ async function linkBreaks(
     }),
   )
   if (gone.length === 0 || linking.size === 0) return
-  const published = asReader({ ...context, view: 'published' })
+  const published = asReader({ ...linked, view: 'published' })
   const routes = await heldLinks(published, [...linking.keys()])
   const ids = new Set(gone.map(({ id }) => id))
   const keys = gone.flatMap(({ collection, locale, slug }) => {
     const key = `${collection}/${locale}/`
-    return context.site.collections.get(collection)?.singleton ? [key + slug, key] : [key + slug]
+    return published.site.collections.get(collection)?.singleton ? [key + slug, key] : [key + slug]
   })
   await paged(
     (after) =>
@@ -129,7 +131,7 @@ async function linkBreaks(
           (!at.exact || facts.slugPath === at.matched.slugPath)
         )
           continue
-        const entry = `${named}/${where}/${slug}`
+        const entry = keyOf(at.matched)
         add(
           found,
           id,
@@ -222,7 +224,7 @@ export function namingOf(context: OperationContext, entry: Omit<Retiring, 'unpub
       new Set([entry.collection]),
       (_, contract) => contract.severity === 'error',
     ),
-    keys: [`${entry.collection}/${entry.locale}/${entry.slug}`],
+    keys: [keyOf(entry)],
     locales: context.site.locales,
   }
 }
@@ -241,7 +243,7 @@ async function fieldBreaks(
     counts,
   )
   if (fields.length === 0) return
-  const keys = retiring.map((entry) => `${entry.collection}/${entry.locale}/${entry.slug}`)
+  const keys = retiring.map(keyOf)
   await paged(
     (after) => context.store.referencingIn(context.site.key, fields, keys, after, PAGE),
     async ({ id, collection, locale, frontmatter }) => {
@@ -286,7 +288,7 @@ export async function brokenReferrers(
   const gone = retiring.filter((entry) => entry.unpublished)
   const skipped = new Set([...gone.map(({ id }) => id), ...untouched])
   const found: Found = new Map()
-  await linkBreaks(linked, gone, lookup, skipped, found)
+  await linkBreaks(context, linked, gone, lookup, skipped, found)
   if (retiring.length > 0) await fieldBreaks(context, retiring, lookup, skipped, every, found)
   return referrersOf(context, found)
 }

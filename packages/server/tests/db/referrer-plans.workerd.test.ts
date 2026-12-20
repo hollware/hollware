@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
-import { linksTo } from '../../src/db/links.ts'
+import { linksTo, recordLinks } from '../../src/db/links.ts'
 import { referencingIn } from '../../src/db/reads.ts'
 import { contentDb } from '../support/store.ts'
 
@@ -69,5 +69,28 @@ it('reads the links that reach a page by the index of their targets, and each li
   expect(plans.filter((detail) => / (l|e) /.test(detail))).toEqual([
     'SEARCH l USING INDEX published_links_target (site_id=? AND target=?)',
     'SEARCH e USING INDEX entries_id_site (id=? AND site_id=?)',
+  ])
+})
+
+it('replaces the links of each entry it fills by the index of its entries, scanning no other link', async () => {
+  const plans = await plansOf((_, raw) =>
+    recordLinks(
+      raw,
+      'plans',
+      'r',
+      [
+        {
+          id: 'ent_a',
+          revision: 'rev_a',
+          pipeline: 'p',
+          links: [{ target: 'docs/en/ana', href: '/docs/ana/' }],
+        },
+      ],
+      '2026-12-19T00:00:00.000Z',
+    ),
+  )
+
+  expect(plans.filter((detail) => /published_links/.test(detail))).toEqual([
+    'SEARCH published_links USING COVERING INDEX published_links_entry (site_id=? AND entry_id=?)',
   ])
 })
