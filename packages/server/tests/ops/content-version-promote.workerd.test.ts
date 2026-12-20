@@ -285,6 +285,64 @@ async function approved(world: World, id: string) {
   return seen.generation
 }
 
+async function versionedNotes(world: World, visibility: 'private' | 'unlisted' | 'public') {
+  const structure = await handlers.get_structure({}, world.context())
+  const docs = structure.definition.contentVersions?.['docs']
+  const plain = structure.definition.collections['notes']
+  if (docs === undefined || plain === undefined) throw new Error('no docs versions or notes')
+  const notes = {
+    ...plain,
+    routes: { en: '/notes/:contentVersion/:slug/' },
+    rules: [
+      ...(plain.rules ?? []),
+      { rule: 'internal-links-resolve', severity: 'error' as const, params: {} },
+    ],
+  }
+  const first = docs.versions['docs']
+  const second = docs.versions['docs@2']
+  if (first === undefined || second === undefined) throw new Error('no versions to copy')
+  const versioned = await handlers.update_site(
+    {
+      version: structure.version,
+      confirm: true,
+      definition: {
+        ...structure.definition,
+        collections: { ...structure.definition.collections, notes, 'notes@2': notes },
+        contentVersions: {
+          ...structure.definition.contentVersions,
+          notes: {
+            ...docs,
+            aliases: { stable: first.key },
+            versions: {
+              notes: { ...first, state: 'ready' },
+              'notes@2': { ...second, state: 'ready', visibility },
+            },
+          },
+        },
+      },
+    },
+    world.context(),
+  )
+  await world.registry.refresh(env.DB, { force: true })
+  const outcomes = new Set<string>()
+  for (const [slug, markdown] of [
+    ['linking', '---\ntitle: Linking\n---\n\nSee [fresh](/docs/fresh/).\n'],
+    ['naming', '---\ntitle: Naming\nsee: fresh\n---\n\nSee fresh.\n'],
+  ] as const) {
+    const note = await world
+      .writer()
+      .createDraft({ collection: 'notes@2', locale: 'en', slug, markdown })
+    const published = await world
+      .writer()
+      .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
+    outcomes.add(published.outcome)
+  }
+  const [fresh] = await world.rows(
+    "SELECT id FROM entries WHERE collection = 'docs' AND slug = 'fresh'",
+  )
+  return { versioned, outcomes, fresh: String(fresh?.['id']) }
+}
+
 function defaultOf(world: World) {
   const site = world.registry.sites.get(world.key)
   return {
@@ -939,62 +997,9 @@ describe('a ChangeSet that promotes a content version', () => {
     'unpublishes a public page past what the pages of a %s version link to or name, or not',
     async (visibility, outcome, referrers) => {
       const world = await setUp()
-      const structure = await handlers.get_structure({}, world.context())
-      const docs = structure.definition.contentVersions?.['docs']
-      const plain = structure.definition.collections['notes']
-      if (docs === undefined || plain === undefined) throw new Error('no docs versions or notes')
-      const notes = {
-        ...plain,
-        routes: { en: '/notes/:contentVersion/:slug/' },
-        rules: [
-          ...(plain.rules ?? []),
-          { rule: 'internal-links-resolve', severity: 'error' as const, params: {} },
-        ],
-      }
-      const first = docs.versions['docs']
-      const second = docs.versions['docs@2']
-      if (first === undefined || second === undefined) throw new Error('no versions to copy')
-      const versioned = await handlers.update_site(
-        {
-          version: structure.version,
-          confirm: true,
-          definition: {
-            ...structure.definition,
-            collections: { ...structure.definition.collections, notes, 'notes@2': notes },
-            contentVersions: {
-              ...structure.definition.contentVersions,
-              notes: {
-                ...docs,
-                aliases: { stable: first.key },
-                versions: {
-                  notes: { ...first, state: 'ready' },
-                  'notes@2': { ...second, state: 'ready', visibility },
-                },
-              },
-            },
-          },
-        },
-        world.context(),
-      )
-      await world.registry.refresh(env.DB, { force: true })
-      const outcomes = new Set<string>()
-      for (const [slug, markdown] of [
-        ['linking', '---\ntitle: Linking\n---\n\nSee [fresh](/docs/fresh/).\n'],
-        ['naming', '---\ntitle: Naming\nsee: fresh\n---\n\nSee fresh.\n'],
-      ] as const) {
-        const note = await world
-          .writer()
-          .createDraft({ collection: 'notes@2', locale: 'en', slug, markdown })
-        const published = await world
-          .writer()
-          .publish({ id: note.entry?.id ?? '', version: note.entry?.version ?? 0 })
-        outcomes.add(published.outcome)
-      }
-      const [fresh] = await world.rows(
-        "SELECT id FROM entries WHERE collection = 'docs' AND slug = 'fresh'",
-      )
+      const { versioned, outcomes, fresh } = await versionedNotes(world, visibility)
 
-      const off = await world.writer().unpublish({ id: String(fresh?.['id']) })
+      const off = await world.writer().unpublish({ id: fresh })
 
       expect([
         versioned.outcome,
@@ -1002,6 +1007,36 @@ describe('a ChangeSet that promotes a content version', () => {
         off.outcome,
         (off.referrers ?? []).map(({ entry }) => entry.slug).toSorted(),
       ]).toEqual(['updated', ['published'], outcome, referrers])
+    },
+  )
+
+  it.each([
+    ['private', 'public', ['linking', 'naming'], 'blocked'],
+    ['public', 'private', [], 'activated'],
+  ] as const)(
+    'reads what the pages of a version link to or name by the site a ChangeSet that makes it %s %s leaves',
+    async (from, to, referrers, outcome) => {
+      const world = await setUp()
+      const { fresh } = await versionedNotes(world, from)
+      const id = (await world.writer().createChangeset({ title: 'Notes 2.x' })).changeset.id
+      await world.writer().updateContentVersion({
+        collection: 'notes',
+        contentVersion: '2.x',
+        visibility: to,
+        changeset: id,
+      })
+      await world.writer().unpublish({ id: fresh, changeset: id })
+      const read = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
+      const generation = await approved(world, id)
+
+      const activated = await agent(
+        await inCandidate(world.context(world.person), id),
+      ).activateChangeset({ id, generation })
+
+      expect([
+        (read.referrers ?? []).map(({ entry }) => entry.slug).toSorted(),
+        activated.outcome,
+      ]).toEqual([referrers, outcome])
     },
   )
 
