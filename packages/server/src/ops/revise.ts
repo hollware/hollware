@@ -1,3 +1,4 @@
+import { HollwareError } from '@hollware/core'
 import type { BlockPin, HashedSection, OutlinedBlock, SectionPin } from '@hollware/core'
 import type { Actor, EntryView } from '../ports.ts'
 import { conflictAt, entrySummary, refusalVerdict, verdictView, violationOf } from './answers.ts'
@@ -57,9 +58,12 @@ export async function revise(context: OperationContext, input: Revision): Promis
   const kept = async () =>
     input.translatedFrom === undefined ||
     sameSource(
-      await source(revision.translationGroup, entry.id).catch(() =>
-        source(revision.translationGroup),
-      ),
+      await source(revision.translationGroup, entry.id).catch((error: unknown) => {
+        if (error instanceof HollwareError && error.code === 'invalid_input') {
+          return source(revision.translationGroup)
+        }
+        throw error
+      }),
       revision.translatedFrom,
     )
   if (input.markdown === revision.markdown && (await kept())) return unchanged
