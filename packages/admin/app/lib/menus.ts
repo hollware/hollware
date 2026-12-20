@@ -238,17 +238,14 @@ export function alertOf(
       actions: [{ label: text.pane.tryAgain, onClick: retry }],
     }
   }
-  if (!stale) return null
-  return {
-    color: 'warning' as const,
-    title: text.definition.stale,
-    ...(reload === undefined
-      ? {}
-      : {
-          ...(reload.typed ? { description: text.definition.dropsTyped } : {}),
-          actions: [{ label: text.definition.reload, onClick: reload.onClick }],
-        }),
-  }
+  return stale
+    ? {
+        color: 'warning' as const,
+        title: text.definition.stale,
+        description: reload?.typed ? text.definition.dropsTyped : undefined,
+        actions: reload && [{ label: text.definition.reload, onClick: reload.onClick }],
+      }
+    : null
 }
 
 export async function saveToChangeset<Answer>(

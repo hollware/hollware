@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import LayoutPick from '../../components/LayoutPick.vue'
 import DefinitionFrame from '../../components/DefinitionFrame.vue'
-import Page from '../../components/Page.vue'
 import { useQuery } from '@pinia/colada'
 import { computed, ref, watch } from 'vue'
 import { useMessages } from '../../i18n/index.ts'
@@ -45,7 +44,7 @@ const {
   names,
   query: recipeQuery,
   read,
-  may,
+  closed,
   locked,
   alertFor,
 } = page
@@ -167,86 +166,85 @@ function writeLayout(
 </script>
 
 <template>
-  <Page :title="m.settings.sections.recipes" :description="m.recipes.help" :frozen="busy">
-    <DefinitionFrame
-      :page="page"
-      :alert="alert"
-      :loaded="read !== null"
-      :label="m.recipes.recipe"
-      :none="m.recipes.noRecipes"
-      :text="m.recipes"
-      :valid="validRecipeName"
+  <DefinitionFrame
+    :page="page"
+    :title="m.settings.sections.recipes"
+    :alert="alert"
+    :loaded="read !== null"
+    :label="m.recipes.recipe"
+    :none="m.recipes.noRecipes"
+    :text="m.recipes"
+    :valid="validRecipeName"
+  >
+    <UFormField
+      :label="m.recipes.nodes"
+      :help="m.recipes.nodesHelp"
+      :error="parsed === null ? m.recipes.notJson : undefined"
     >
-      <UFormField
-        :label="m.recipes.nodes"
-        :help="m.recipes.nodesHelp"
-        :error="parsed === null ? m.recipes.notJson : undefined"
-      >
-        <UTextarea v-model="source" class="w-full font-mono" :rows="16" />
-      </UFormField>
-      <UAlert v-if="problems.length > 0" color="error" variant="subtle" :title="m.recipes.invalid">
-        <template #description>
-          <ul class="space-y-1">
-            <li v-for="problem in problems" :key="`${problem.path}:${problem.message}`">
-              <span class="font-mono">{{ problem.path }}</span>
-              {{ problem.message }}. {{ problem.fix }}
-            </li>
-          </ul>
-        </template>
-      </UAlert>
-      <UAlert
-        v-if="usedBy.length > 0"
-        color="warning"
-        variant="subtle"
-        :title="m.recipes.blocked"
-        :description="usedBy.join(', ')"
-      />
-      <div class="flex flex-wrap gap-3">
-        <UButton
-          :label="m.definition.save"
-          icon="i-lucide-save"
-          color="secondary"
-          :loading="busy"
-          :disabled="locked || parsed === null"
-          @click="save"
-        />
-        <UButton
-          v-if="recipe !== null"
-          :label="m.definition.delete"
-          icon="i-lucide-trash-2"
-          color="error"
-          variant="soft"
-          :loading="busy"
-          :disabled="locked"
-          @click="remove"
-        />
-      </div>
-      <template #after>
-        <section class="space-y-3 border-t border-default pt-4" :aria-label="m.recipes.layouts">
-          <h2 class="text-lg font-semibold">{{ m.recipes.layouts }}</h2>
-          <p class="text-sm text-muted">{{ m.recipes.layoutsHelp }}</p>
-          <UAlert
-            v-if="layoutsQuery.error.value !== null"
-            color="error"
-            variant="subtle"
-            :title="m.recipes.layoutsNotRead"
-            :description="describe(layoutsQuery.error.value)"
-            :actions="[{ label: m.pane.tryAgain, onClick: () => void layoutsQuery.refetch() }]"
-          />
-          <LayoutPick
-            v-for="collection in kept.shown.value"
-            :key="collection"
-            :collection="collection"
-            :layout="layoutOf(collection)"
-            :at="chosen"
-            :recipes="names"
-            :busy="busy || layoutsQuery.asyncStatus.value === 'loading'"
-            :locked="siteQuery.error.value !== null || !may()"
-            @save="(layout, choice) => writeLayout(collection, layout, choice)"
-            @typing="(on) => kept.typing(collection, on)"
-          />
-        </section>
+      <UTextarea v-model="source" class="w-full font-mono" :rows="16" />
+    </UFormField>
+    <UAlert v-if="problems.length > 0" color="error" variant="subtle" :title="m.recipes.invalid">
+      <template #description>
+        <ul class="space-y-1">
+          <li v-for="problem in problems" :key="`${problem.path}:${problem.message}`">
+            <span class="font-mono">{{ problem.path }}</span>
+            {{ problem.message }}. {{ problem.fix }}
+          </li>
+        </ul>
       </template>
-    </DefinitionFrame>
-  </Page>
+    </UAlert>
+    <UAlert
+      v-if="usedBy.length > 0"
+      color="warning"
+      variant="subtle"
+      :title="m.recipes.blocked"
+      :description="usedBy.join(', ')"
+    />
+    <div class="flex flex-wrap gap-3">
+      <UButton
+        :label="m.definition.save"
+        icon="i-lucide-save"
+        color="secondary"
+        :loading="busy"
+        :disabled="locked || parsed === null"
+        @click="save"
+      />
+      <UButton
+        v-if="recipe !== null"
+        :label="m.definition.delete"
+        icon="i-lucide-trash-2"
+        color="error"
+        variant="soft"
+        :loading="busy"
+        :disabled="locked"
+        @click="remove"
+      />
+    </div>
+    <template #after>
+      <section class="space-y-3 border-t border-default pt-4" :aria-label="m.recipes.layouts">
+        <h2 class="text-lg font-semibold">{{ m.recipes.layouts }}</h2>
+        <p class="text-sm text-muted">{{ m.recipes.layoutsHelp }}</p>
+        <UAlert
+          v-if="layoutsQuery.error.value !== null"
+          color="error"
+          variant="subtle"
+          :title="m.recipes.layoutsNotRead"
+          :description="describe(layoutsQuery.error.value)"
+          :actions="[{ label: m.pane.tryAgain, onClick: () => void layoutsQuery.refetch() }]"
+        />
+        <LayoutPick
+          v-for="collection in kept.shown.value"
+          :key="collection"
+          :collection="collection"
+          :layout="layoutOf(collection)"
+          :at="chosen"
+          :recipes="names"
+          :busy="busy || layoutsQuery.asyncStatus.value === 'loading'"
+          :locked="closed"
+          @save="(layout, choice) => writeLayout(collection, layout, choice)"
+          @typing="(on) => kept.typing(collection, on)"
+        />
+      </section>
+    </template>
+  </DefinitionFrame>
 </template>

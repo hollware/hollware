@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import DefinitionFrame from '../../components/DefinitionFrame.vue'
-import Page from '../../components/Page.vue'
 import { useQuery } from '@pinia/colada'
 import { refDebounced } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
@@ -209,197 +208,197 @@ function remove() {
 </script>
 
 <template>
-  <Page :title="m.settings.sections.menus" :description="m.menus.help" :frozen="busy">
-    <DefinitionFrame
-      :page="page"
-      :alert="alert"
-      :loaded="read !== null"
-      :label="m.menus.menu"
-      :none="m.menus.noMenus"
-      :text="m.menus"
-      :valid="validMenuName"
-    >
-      <p v-if="rows.length === 0" class="text-sm text-muted">{{ m.menus.noItems }}</p>
-      <ol v-else class="space-y-2" :aria-label="m.menus.items">
-        <li
-          v-for="(row, index) in rows"
-          :key="row.key"
-          class="space-y-2 rounded-lg border border-default p-3"
-          :style="{ marginInlineStart: `${row.depth * 1.5}rem` }"
-          :aria-label="m.menus.item(index + 1, rowLabel(row))"
-        >
-          <div class="flex flex-wrap items-center gap-1">
-            <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ rowLabel(row) }}</span>
-            <UButton
-              icon="i-lucide-arrow-up"
-              variant="ghost"
-              size="xs"
-              :aria-label="m.menus.up"
-              :disabled="moveRowUp(rows, index) === null"
-              @click="change(moveRowUp(rows, index))"
-            />
-            <UButton
-              icon="i-lucide-arrow-down"
-              variant="ghost"
-              size="xs"
-              :aria-label="m.menus.down"
-              :disabled="moveRowDown(rows, index) === null"
-              @click="change(moveRowDown(rows, index))"
-            />
-            <UButton
-              icon="i-lucide-indent-decrease"
-              variant="ghost"
-              size="xs"
-              :aria-label="m.menus.outdent"
-              :disabled="outdentRow(rows, index) === null"
-              @click="change(outdentRow(rows, index))"
-            />
-            <UButton
-              icon="i-lucide-indent-increase"
-              variant="ghost"
-              size="xs"
-              :aria-label="m.menus.indent"
-              :disabled="indentRow(rows, index) === null"
-              @click="change(indentRow(rows, index))"
-            />
-            <UButton
-              icon="i-lucide-trash-2"
-              color="error"
-              variant="ghost"
-              size="xs"
-              :aria-label="m.menus.remove"
-              @click="change(removeRow(rows, index))"
-            />
-          </div>
-          <div class="grid gap-2 sm:grid-cols-2">
-            <UFormField
-              v-for="locale in locales"
-              :key="locale"
-              :label="m.menus.label(locale)"
-              :error="
-                locale === defaultLocale && labelMissing(row, defaultLocale)
-                  ? m.menus.labelMissing(locale)
-                  : undefined
-              "
-              :help="linkKind(row.link) === 'entry' ? m.menus.titleFallback : undefined"
-            >
-              <UInput
-                :model-value="row.label[locale] ?? ''"
-                class="w-full"
-                @update:model-value="(text) => setLabel(index, locale, String(text))"
-              />
-            </UFormField>
-          </div>
-          <div class="flex flex-wrap items-end gap-2">
-            <UFormField :label="m.menus.link">
-              <USelect
-                :model-value="linkKind(row.link)"
-                :items="kinds"
-                :disabled="stale"
-                class="w-44"
-                @update:model-value="(kind) => setKind(index, kind as LinkKind)"
-              />
-            </UFormField>
-            <template v-if="row.link !== null && 'entry' in row.link">
-              <span class="text-sm">{{
-                m.menus.linksTo(entryNames.get(row.link.entry) ?? row.link.entry)
-              }}</span>
-              <UButton
-                :label="m.menus.changeEntry"
-                icon="i-lucide-search"
-                variant="ghost"
-                size="sm"
-                @click="findFor(index)"
-              />
-            </template>
-            <UFormField
-              v-else-if="row.link !== null && 'path' in row.link"
-              :label="m.menus.path"
-              class="min-w-48 flex-1"
-            >
-              <UInput
-                :model-value="row.link.path"
-                class="w-full font-mono"
-                :placeholder="m.menus.pathPlaceholder"
-                @update:model-value="(path) => patch(index, { link: { path: String(path) } })"
-              />
-            </UFormField>
-            <UFormField
-              v-else-if="row.link !== null && 'url' in row.link"
-              :label="m.menus.url"
-              class="min-w-48 flex-1"
-            >
-              <UInput
-                :model-value="row.link.url"
-                class="w-full font-mono"
-                :placeholder="m.menus.urlPlaceholder"
-                @update:model-value="(url) => patch(index, { link: { url: String(url) } })"
-              />
-            </UFormField>
-          </div>
-        </li>
-      </ol>
-      <UButton :label="m.menus.add" icon="i-lucide-plus" variant="soft" @click="add" />
-
-      <UAlert v-if="problems.length > 0" color="error" variant="subtle" :title="m.menus.invalid">
-        <template #description>
-          <ul class="space-y-1">
-            <li v-for="problem in problems" :key="`${problem.path}:${problem.message}`">
-              <span class="font-mono">{{ problem.path }}</span>
-              {{ problem.message }}. {{ problem.fix }}
-            </li>
-          </ul>
-        </template>
-      </UAlert>
-
-      <div class="flex flex-wrap gap-3 border-t border-default pt-4">
-        <UButton
-          :label="m.definition.save"
-          icon="i-lucide-save"
-          color="secondary"
-          :loading="busy"
-          :disabled="locked"
-          @click="save"
-        />
-        <UButton
-          v-if="menu !== null"
-          :label="m.definition.delete"
-          icon="i-lucide-trash-2"
-          color="error"
-          variant="soft"
-          :loading="busy"
-          :disabled="locked"
-          @click="remove"
-        />
-      </div>
-    </DefinitionFrame>
-
-    <UModal v-model:open="pickOpen" :title="m.menus.findEntry">
-      <template #body>
-        <div class="space-y-3">
-          <UFormField :label="m.menus.words" :help="m.menus.wordsHelp">
-            <UInput v-model="words" class="w-full" autofocus />
-          </UFormField>
-          <p v-if="found !== null && found.length === 0" class="text-sm text-muted">
-            {{ m.menus.nothingFound }}
-          </p>
-          <ul v-else-if="found !== null" class="space-y-1">
-            <li v-for="result in found" :key="result.entry.id">
-              <UButton
-                :label="
-                  m.menus.pick(
-                    String(result.entry.frontmatter['title'] ?? result.entry.slugPath),
-                    `${result.entry.collection}/${result.entry.locale}/${result.entry.slugPath}`,
-                  )
-                "
-                variant="ghost"
-                class="w-full"
-                @click="pick(result.entry)"
-              />
-            </li>
-          </ul>
+  <DefinitionFrame
+    :page="page"
+    :title="m.settings.sections.menus"
+    :alert="alert"
+    :loaded="read !== null"
+    :label="m.menus.menu"
+    :none="m.menus.noMenus"
+    :text="m.menus"
+    :valid="validMenuName"
+  >
+    <p v-if="rows.length === 0" class="text-sm text-muted">{{ m.menus.noItems }}</p>
+    <ol v-else class="space-y-2" :aria-label="m.menus.items">
+      <li
+        v-for="(row, index) in rows"
+        :key="row.key"
+        class="space-y-2 rounded-lg border border-default p-3"
+        :style="{ marginInlineStart: `${row.depth * 1.5}rem` }"
+        :aria-label="m.menus.item(index + 1, rowLabel(row))"
+      >
+        <div class="flex flex-wrap items-center gap-1">
+          <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ rowLabel(row) }}</span>
+          <UButton
+            icon="i-lucide-arrow-up"
+            variant="ghost"
+            size="xs"
+            :aria-label="m.menus.up"
+            :disabled="moveRowUp(rows, index) === null"
+            @click="change(moveRowUp(rows, index))"
+          />
+          <UButton
+            icon="i-lucide-arrow-down"
+            variant="ghost"
+            size="xs"
+            :aria-label="m.menus.down"
+            :disabled="moveRowDown(rows, index) === null"
+            @click="change(moveRowDown(rows, index))"
+          />
+          <UButton
+            icon="i-lucide-indent-decrease"
+            variant="ghost"
+            size="xs"
+            :aria-label="m.menus.outdent"
+            :disabled="outdentRow(rows, index) === null"
+            @click="change(outdentRow(rows, index))"
+          />
+          <UButton
+            icon="i-lucide-indent-increase"
+            variant="ghost"
+            size="xs"
+            :aria-label="m.menus.indent"
+            :disabled="indentRow(rows, index) === null"
+            @click="change(indentRow(rows, index))"
+          />
+          <UButton
+            icon="i-lucide-trash-2"
+            color="error"
+            variant="ghost"
+            size="xs"
+            :aria-label="m.menus.remove"
+            @click="change(removeRow(rows, index))"
+          />
         </div>
+        <div class="grid gap-2 sm:grid-cols-2">
+          <UFormField
+            v-for="locale in locales"
+            :key="locale"
+            :label="m.menus.label(locale)"
+            :error="
+              locale === defaultLocale && labelMissing(row, defaultLocale)
+                ? m.menus.labelMissing(locale)
+                : undefined
+            "
+            :help="linkKind(row.link) === 'entry' ? m.menus.titleFallback : undefined"
+          >
+            <UInput
+              :model-value="row.label[locale] ?? ''"
+              class="w-full"
+              @update:model-value="(text) => setLabel(index, locale, String(text))"
+            />
+          </UFormField>
+        </div>
+        <div class="flex flex-wrap items-end gap-2">
+          <UFormField :label="m.menus.link">
+            <USelect
+              :model-value="linkKind(row.link)"
+              :items="kinds"
+              :disabled="stale"
+              class="w-44"
+              @update:model-value="(kind) => setKind(index, kind as LinkKind)"
+            />
+          </UFormField>
+          <template v-if="row.link !== null && 'entry' in row.link">
+            <span class="text-sm">{{
+              m.menus.linksTo(entryNames.get(row.link.entry) ?? row.link.entry)
+            }}</span>
+            <UButton
+              :label="m.menus.changeEntry"
+              icon="i-lucide-search"
+              variant="ghost"
+              size="sm"
+              @click="findFor(index)"
+            />
+          </template>
+          <UFormField
+            v-else-if="row.link !== null && 'path' in row.link"
+            :label="m.menus.path"
+            class="min-w-48 flex-1"
+          >
+            <UInput
+              :model-value="row.link.path"
+              class="w-full font-mono"
+              :placeholder="m.menus.pathPlaceholder"
+              @update:model-value="(path) => patch(index, { link: { path: String(path) } })"
+            />
+          </UFormField>
+          <UFormField
+            v-else-if="row.link !== null && 'url' in row.link"
+            :label="m.menus.url"
+            class="min-w-48 flex-1"
+          >
+            <UInput
+              :model-value="row.link.url"
+              class="w-full font-mono"
+              :placeholder="m.menus.urlPlaceholder"
+              @update:model-value="(url) => patch(index, { link: { url: String(url) } })"
+            />
+          </UFormField>
+        </div>
+      </li>
+    </ol>
+    <UButton :label="m.menus.add" icon="i-lucide-plus" variant="soft" @click="add" />
+
+    <UAlert v-if="problems.length > 0" color="error" variant="subtle" :title="m.menus.invalid">
+      <template #description>
+        <ul class="space-y-1">
+          <li v-for="problem in problems" :key="`${problem.path}:${problem.message}`">
+            <span class="font-mono">{{ problem.path }}</span>
+            {{ problem.message }}. {{ problem.fix }}
+          </li>
+        </ul>
       </template>
-    </UModal>
-  </Page>
+    </UAlert>
+
+    <div class="flex flex-wrap gap-3 border-t border-default pt-4">
+      <UButton
+        :label="m.definition.save"
+        icon="i-lucide-save"
+        color="secondary"
+        :loading="busy"
+        :disabled="locked"
+        @click="save"
+      />
+      <UButton
+        v-if="menu !== null"
+        :label="m.definition.delete"
+        icon="i-lucide-trash-2"
+        color="error"
+        variant="soft"
+        :loading="busy"
+        :disabled="locked"
+        @click="remove"
+      />
+    </div>
+    <template #after>
+      <UModal v-model:open="pickOpen" :title="m.menus.findEntry">
+        <template #body>
+          <div class="space-y-3">
+            <UFormField :label="m.menus.words" :help="m.menus.wordsHelp">
+              <UInput v-model="words" class="w-full" autofocus />
+            </UFormField>
+            <p v-if="found !== null && found.length === 0" class="text-sm text-muted">
+              {{ m.menus.nothingFound }}
+            </p>
+            <ul v-else-if="found !== null" class="space-y-1">
+              <li v-for="result in found" :key="result.entry.id">
+                <UButton
+                  :label="
+                    m.menus.pick(
+                      String(result.entry.frontmatter['title'] ?? result.entry.slugPath),
+                      `${result.entry.collection}/${result.entry.locale}/${result.entry.slugPath}`,
+                    )
+                  "
+                  variant="ghost"
+                  class="w-full"
+                  @click="pick(result.entry)"
+                />
+              </li>
+            </ul>
+          </div>
+        </template>
+      </UModal>
+    </template>
+  </DefinitionFrame>
 </template>

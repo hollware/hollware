@@ -83,6 +83,7 @@ export function useDefinitionPage<Answer>(options: {
   const may = (...scopes: readonly Scope[]) =>
     permitted(me.value?.scopes ?? [], [options.scope, ...scopes], chosen.value)
   const stale = computed(() => query.data.value?.stale === true)
+  const closed = computed(() => siteQuery.error.value !== null || !may())
   return {
     ...writes,
     siteQuery,
@@ -103,9 +104,8 @@ export function useDefinitionPage<Answer>(options: {
     read: computed(() => query.data.value?.read ?? null),
     stale,
     may,
-    locked: computed(
-      () => !writable(chosen.value, query) || siteQuery.error.value !== null || !may(),
-    ),
+    closed,
+    locked: computed(() => closed.value || !writable(chosen.value, query)),
     alertFor: (form: Draft<unknown>, retry = () => void query.refetch()) =>
       computed(() =>
         alertOf(query.error.value, stale.value, m.value, retry, {
