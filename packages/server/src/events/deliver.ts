@@ -44,6 +44,7 @@ export interface DeliveryDeps {
   readonly binding?: (name: string) => unknown
   readonly holds?: () => Promise<boolean>
   readonly listed?: () => boolean
+  readonly deferred?: (error: unknown) => void
   readonly version?: number
   readonly recovered?: (event: {
     readonly id: string
@@ -207,7 +208,11 @@ export async function deliverEvent(
     open(await findEvent(deps.db, deps.site.key, eventId, version), also)
   const ready = async () => {
     if (!(await holds(deps))) throw new Stopped(true)
-    if ((await current(undefined, deps.version)) === null) throw new Stopped(false)
+    const open = await current(undefined, deps.version).catch((error: unknown) => {
+      deps.deferred?.(error)
+      throw new Stopped(true)
+    })
+    if (open === null) throw new Stopped(false)
   }
   const event = await current('abandoned')
   if (event === null) return null

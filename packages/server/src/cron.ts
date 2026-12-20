@@ -119,6 +119,8 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
     binding: (name) => Reflect.get(env, name),
     holds,
     listed: () => sites.get(site.key) === site,
+    deferred: (error) =>
+      writeLog({ kind: 'events_deferred', site: site.key, message: String(error) }),
     version: definitionVersionOf(site) ?? 0,
     recovered: (event) => told(env, site, event.id, 'event.deliver'),
   })

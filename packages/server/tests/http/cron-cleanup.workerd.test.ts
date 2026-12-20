@@ -1970,6 +1970,48 @@ describe('the consumer of the events Queue', () => {
     })
   })
 
+  it('defers an event whose dispatch it cannot read before a subscriber', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const logs = captureLogs()
+    const { id, site } = await failedOnce('unread-dispatch')
+    let reads = 0
+    const SITES = stalled(site, async (query) => {
+      if (query.startsWith('select') && query.includes('from "outbox"') && ++reads === 2) {
+        throw new Error('the store is away')
+      }
+    })
+    let calls = 0
+
+    const outcome = await consumed(worker, [{ site, id, generation: 0 }], { SITES }, async () => {
+      calls++
+    })
+    const attempts = await routed(env.DB, site)
+      .prepare('SELECT attempts, last_error FROM deliveries WHERE event_id = ?1')
+      .bind(id)
+      .all()
+
+    expect({
+      outcome,
+      calls,
+      attempts: attempts.results,
+      deferred: logs
+        .entries()
+        .filter((line) => Reflect.get(Object(line), 'kind') === 'events_deferred')
+        .map((line) => Reflect.get(Object(line), 'site')),
+    }).toEqual({
+      outcome: {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { site, id, generation: 0 }, delaySeconds: 60 }],
+      },
+      calls: 0,
+      attempts: [{ attempts: 5, last_error: 'HTTP 503' }],
+      deferred: [site],
+    })
+  })
+
   it('defers an event whose site version it cannot read before a subscriber', async () => {
     const worker = boot()
     Reflect.set(worker.env, 'HOOK', 'whsec_hook')

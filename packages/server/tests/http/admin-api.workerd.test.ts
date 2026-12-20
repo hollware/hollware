@@ -397,6 +397,7 @@ describe("the admin's own routes", () => {
     const foreign = `evt_${unique}ELSE01`
     const succeeded = `evt_${unique}SENT01`
     const obsolete = `evt_${unique}GONE01`
+    const active = `evt_${unique}OPEN01`
     const entry = JSON.stringify({
       id: failed,
       site: SITE_KEY,
@@ -467,6 +468,8 @@ describe("the admin's own routes", () => {
       delivery(obsolete, SITE_KEY, null, 'agent:reviewer'),
       delivery(delivered, SITE_KEY, NOW, 'agent:reviewer'),
       delivery(failed, SITE_KEY, null, 'agent:reviewer'),
+      event(active, SITE_KEY, 'site.changed', '{}', null, 'queued'),
+      delivery(active, SITE_KEY, null, 'agent:reviewer'),
     ])
     await routed(env.DB, OTHER_SITE_KEY).batch([
       event(foreign, OTHER_SITE_KEY, 'site.changed', '{}', NOW),
@@ -491,11 +494,21 @@ describe("the admin's own routes", () => {
       .bind(failed)
       .first()
 
-    const ours = [failed, delivered, foreign, succeeded, obsolete]
+    const ours = [failed, delivered, foreign, succeeded, obsolete, active]
     expect(
       agents.deliveries.filter((one) => ours.includes(one.event)).map((one) => one.event),
-    ).toEqual([failed, delivered])
+    ).toEqual([active, failed, delivered])
     expect(listed.deliveries.filter((one) => ours.includes(one.event))).toEqual([
+      {
+        event: active,
+        kind: 'site.changed',
+        entry: null,
+        subscriber: 'agent:reviewer',
+        attempts: 6,
+        lastError: 'the webhook site answered 500',
+        triedAt: NOW,
+        abandonedAt: null,
+      },
       {
         event: failed,
         kind: 'entry.published',
@@ -524,7 +537,7 @@ describe("the admin's own routes", () => {
     const audit = await env.DB.prepare(
       "SELECT target_id, outcome FROM audit_log WHERE action = 'event.retry' AND target_id IN (?1, ?2, ?3, ?4, ?5) ORDER BY rowid",
     )
-      .bind(...ours)
+      .bind(...ours.slice(0, 5))
       .all()
     expect(audit.results).toEqual([
       { target_id: failed, outcome: 'ok' },
