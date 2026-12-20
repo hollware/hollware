@@ -198,24 +198,26 @@ async function step(
       break
     }
     const { meta } = await (
-      legacy
+      done
         ? db
+            .prepare(`DELETE FROM grant_drains WHERE id = ?1 AND ${leased(2)}`)
+            .bind(drain.id, lease)
+        : db
             .prepare(
-              `INSERT INTO grant_drains (id, site_id, name, pass, created_at, updated_at)
-                SELECT ${FRESH_ID}, ?1, ?2, ?3, ?4, ?5 WHERE ${leased(6)}
-                ON CONFLICT (name) DO UPDATE SET cursor = NULL, pass = excluded.pass,
+              `INSERT INTO grant_drains (id, site_id, name, cursor, pass, created_at, updated_at)
+                SELECT ${FRESH_ID}, ?1, ?2, ?3, ?4, ?5, ?6 WHERE ${leased(7)}
+                ON CONFLICT (name) DO UPDATE SET cursor = excluded.cursor, pass = excluded.pass,
                   updated_at = excluded.updated_at`,
             )
-            .bind(drain.site_id, drain.name, SWEPT, drain.created_at, clock(), lease)
-        : done
-          ? db
-              .prepare(`DELETE FROM grant_drains WHERE id = ?1 AND ${leased(2)}`)
-              .bind(drain.id, lease)
-          : db
-              .prepare(
-                `UPDATE grant_drains SET cursor = ?2, pass = ?3, updated_at = ?4 WHERE id = ?1 AND ${leased(5)}`,
-              )
-              .bind(drain.id, cursor, back ? 0 : pass, clock(), lease)
+            .bind(
+              drain.site_id,
+              drain.name,
+              legacy ? null : cursor,
+              legacy ? SWEPT : back ? 0 : pass,
+              drain.created_at,
+              clock(),
+              lease,
+            )
     ).run()
     if (meta.changes === 0) return
   }

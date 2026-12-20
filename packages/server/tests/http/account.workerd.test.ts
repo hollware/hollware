@@ -1300,6 +1300,68 @@ describe('a former member', () => {
     expect((await env.OAUTH_KV.list({ prefix: 'token:usr_legacy:' })).keys).toEqual([])
   })
 
+  const overlapped = (taken: boolean) =>
+    new Proxy(env.DB, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== 'prepare') return value.bind(target)
+        return (query: string) => {
+          const prepared = target.prepare(query)
+          if (!query.startsWith('SELECT * FROM grant_drains')) return prepared
+          return new Proxy(prepared, {
+            get: (statement, key) => {
+              if (key !== 'bind') return Reflect.get(statement, key)
+              return (...values: unknown[]) => {
+                const bound = statement.bind(...values)
+                return {
+                  all: async () => {
+                    const read = await bound.all()
+                    await env.DB.prepare("DELETE FROM grant_drains WHERE id = 'anm_overlap'").run()
+                    if (taken) {
+                      await env.DB.prepare(
+                        "UPDATE _hollware_meta SET value = '2026-10-13T12:11:00.000Z another' WHERE key = 'grant_cleanups'",
+                      ).run()
+                    }
+                    return read
+                  },
+                }
+              }
+            },
+          })
+        }
+      },
+    })
+
+  it('ends an app a renewal writes back after a run of 2.3.1 let it go while this one swept it first', async () => {
+    await fresh()
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)',
+    )
+      .bind(SITE_KEY, NOW)
+      .run()
+    await env.DB.prepare(
+      `INSERT INTO grant_drains (id, site_id, name, pass, created_at, updated_at)
+        VALUES ('anm_overlap', ?1, 'grant:usr_overlap:!app', 0, ?2, ?2)`,
+    )
+      .bind(SITE_KEY, NOW)
+      .run()
+    await env.OAUTH_KV.put('grant:usr_overlap:!app', '{}')
+
+    await stepGrantCleanups(overlapped(false), env.OAUTH_KV, NOW)
+    await env.OAUTH_KV.put('grant:usr_overlap:!app', '{}')
+    await env.OAUTH_KV.put('token:usr_overlap:!app:renewed', '{}')
+    for (const at of [LATER, minutes(6)]) await stepGrantCleanups(env.DB, env.OAUTH_KV, at)
+    const left = [
+      ...(await env.OAUTH_KV.list({ prefix: 'grant:usr_overlap:' })).keys,
+      ...(await env.OAUTH_KV.list({ prefix: 'token:usr_overlap:' })).keys,
+    ].map(({ name }) => name)
+    await env.DB.prepare("DELETE FROM grant_drains WHERE name = 'grant:usr_overlap:!app'").run()
+    for (const name of left) await env.OAUTH_KV.delete(name)
+
+    expect(left).toEqual([])
+  })
+
   it.each([
     ['keeps', false, [{ cursor: null, pass: 2, created_at: minutes(-60), updated_at: NOW }]],
     ['leaves to the run that took its hold', true, []],
@@ -1318,39 +1380,7 @@ describe('a former member', () => {
       )
         .bind(SITE_KEY, minutes(-60))
         .run()
-      const db = new Proxy(env.DB, {
-        get: (target, name) => {
-          const value: unknown = Reflect.get(target, name)
-          if (typeof value !== 'function') return value
-          if (name !== 'prepare') return value.bind(target)
-          return (query: string) => {
-            const prepared = target.prepare(query)
-            if (!query.startsWith('SELECT * FROM grant_drains')) return prepared
-            return new Proxy(prepared, {
-              get: (statement, key) => {
-                if (key !== 'bind') return Reflect.get(statement, key)
-                return (...values: unknown[]) => {
-                  const bound = statement.bind(...values)
-                  return {
-                    all: async () => {
-                      const read = await bound.all()
-                      await env.DB.prepare(
-                        "DELETE FROM grant_drains WHERE id = 'anm_overlap'",
-                      ).run()
-                      if (taken) {
-                        await env.DB.prepare(
-                          "UPDATE _hollware_meta SET value = '2026-10-13T12:11:00.000Z another' WHERE key = 'grant_cleanups'",
-                        ).run()
-                      }
-                      return read
-                    },
-                  }
-                }
-              },
-            })
-          }
-        },
-      })
+      const db = overlapped(taken)
 
       await stepGrantCleanups(db, env.OAUTH_KV, NOW)
       const { results } = await env.DB.prepare(
@@ -1407,7 +1437,9 @@ describe('a former member', () => {
         if (name !== 'prepare') return value.bind(target)
         return (query: string) =>
           target.prepare(
-            query.startsWith('UPDATE grant_drains') ? 'SELECT * FROM no_such_table' : query,
+            query.startsWith('INSERT INTO grant_drains (id, site_id, name, cursor')
+              ? 'SELECT * FROM no_such_table'
+              : query,
           )
       },
     })
@@ -1702,7 +1734,8 @@ describe('a former member', () => {
           if (typeof value !== 'function') return value
           if (name !== 'prepare') return value.bind(target)
           return (query: string) => {
-            if (query.startsWith('UPDATE grant_drains')) void meanwhile('record')
+            if (query.startsWith('INSERT INTO grant_drains (id, site_id, name, cursor'))
+              void meanwhile('record')
             return target.prepare(query)
           }
         },
