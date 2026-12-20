@@ -84,6 +84,8 @@ export const IMPORT_USAGE = [
   '                       names it',
   '  --from <source>      What the directory is: markdown (the default), or the content/ of a',
   '                       Nuxt Content site; notion reads a public Notion page and its subpages',
+  '                       nuxt-content and notion are removed in Hollware 3: an agent migrates',
+  '                       that content over MCP',
   '  --collection <name>  nuxt-content, notion: the collection its pages go to',
   '  --locale <code>      nuxt-content, notion: the locale of every page (default en)',
   '  --locale-dirs        nuxt-content: the first folder of each page is its locale',
@@ -207,6 +209,7 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
     )
   }
   const endpoint = mcpEndpoint(values.url)
+  if (from === 'nuxt-content') deprecated(io, from)
   const root = resolve(io.cwd, directory)
   if (!isDirectory(root)) throw new CliError(`${directory} is not a directory.`)
   const publicDir =
@@ -283,6 +286,12 @@ interface NotionFlags {
   dryRun: boolean
 }
 
+function deprecated(io: Io, from: 'notion' | 'nuxt-content'): void {
+  io.err(
+    `hollware import --from ${from} is deprecated and removed in Hollware 3: an agent migrates that content over MCP.`,
+  )
+}
+
 async function importNotion(
   io: Io,
   positionals: readonly string[],
@@ -324,6 +333,7 @@ async function importNotion(
     )
   }
   const endpoint = mcpEndpoint(flags.url)
+  deprecated(io, 'notion')
   const slugMap = flags.slugMap === undefined ? {} : readSlugMap(io, flags.slugMap)
   const { callouts, toggles, collection, sections, skipRoot } = flags
   const token = await readToken(io, flags.tokenFile)

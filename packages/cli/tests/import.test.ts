@@ -1199,7 +1199,9 @@ describe('hollware import --from', () => {
       'docs',
     ])
 
-    expect(err).toEqual([])
+    expect(err).toEqual([
+      'hollware import --from nuxt-content is deprecated and removed in Hollware 3: an agent migrates that content over MCP.',
+    ])
     expect(code).toBe(0)
     expect(out[0]).toBe(`Found 2 entries in ${dir} (docs: 2).`)
     expect([...stub.entries.keys()]).toEqual(['docs/en/guide-install', 'docs/en/index'])
@@ -1226,7 +1228,7 @@ describe('hollware import --from', () => {
       join(dir, 'public'),
     ])
 
-    expect(err).toEqual([])
+    expect(err.slice(1)).toEqual([])
     expect(code).toBe(0)
     expect(out).toContain('Images: 2 uploaded, 0 already there.')
     const byName = new Map([...stub.assets.values()].map((asset) => [asset.filename, asset]))

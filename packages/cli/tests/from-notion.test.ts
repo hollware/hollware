@@ -600,7 +600,9 @@ describe('hollware import --from notion', () => {
     ])
     const second = await runNotion(cwd, stub.url)
 
-    expect(first.err).toEqual([])
+    expect(first.err).toEqual([
+      'hollware import --from notion is deprecated and removed in Hollware 3: an agent migrates that content over MCP.',
+    ])
     expect(first.code).toBe(0)
     expect(first.out.slice(0, 4)).toEqual([
       'Read 8 Notion pages: 4 with notes (in report.json), 4 images.',

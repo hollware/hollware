@@ -1,9 +1,9 @@
 ---
 '@hollware/server': patch
-'hollware': patch
+'hollware': minor
 ---
 
-`hollware import` refuses, before it writes anything, two files it would write that claim in one collection and locale the translation group another entry publishes, as a dry run does, instead of saving the first and failing on the second. A file it does not write claims nothing: one whose `_export.json` record of this site shows it unchanged, or whose entry is gone from the site since the export.
+`hollware import --from notion` and `--from nuxt-content` say on stderr that they are deprecated: Hollware 3 removes them, and an agent migrates that content over MCP. They still import as before.
 
 A translation that names only the locale of its source records the source that still goes live once the write is saved: a source scheduled with the translation itself is no longer chosen outside a ChangeSet either. A revision named on purpose is taken when it is of that source, or of the one before the write.
 
