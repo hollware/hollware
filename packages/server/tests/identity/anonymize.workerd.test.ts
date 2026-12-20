@@ -632,20 +632,41 @@ describe('the anonymization of a former member', () => {
         .bind(fay.userId)
         .first<{ id: string; cursor: string | null; pass: number }>()
 
+    let pages = 0
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, key) => {
+        const value: unknown = Reflect.get(target, key)
+        if (typeof value !== 'function') return value
+        if (key !== 'list') return value.bind(target)
+        return async (options: KVNamespaceListOptions) => {
+          pages += 1
+          if (pages === 1) return target.list(options)
+          return {
+            keys: [],
+            list_complete: false,
+            cursor: 'past-the-first-page',
+            cacheStatus: null,
+          }
+        }
+      },
+    })
+
     const second = anonymizePerson({ ...env, DB }, { site, userId: fay.userId, now: NOW })
     await anonymizePerson(env, { site, userId: fay.userId, now: NOW })
-    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    await stepGrantCleanups(env.DB, kv, NOW)
+    await stepGrantCleanups(env.DB, kv, NOW)
     const first = await where()
     open()
     await second
     const again = await where()
 
-    expect([first?.pass, again?.pass, again?.cursor, again?.id === first?.id]).toEqual([
-      1,
-      0,
-      null,
-      false,
-    ])
+    expect([
+      first?.cursor,
+      first?.pass,
+      again?.cursor,
+      again?.pass,
+      again?.id === first?.id,
+    ]).toEqual(['past-the-first-page', 1, null, 0, false])
   })
 
   it('forgets a person whose preview link nobody opened, and the entry they had open', async () => {
