@@ -374,7 +374,7 @@ it('queues again at version 44 each failed agent that a review event reached, an
   ])
 })
 
-it('finds at version 44 the agents a review event reached in a list read once, by no scan of runs', () => {
+it('finds at version 44 each failed run by its index in a list of the agents review events reached, with no scan of runs and no subquery per run', () => {
   const site = migratedSite()
   const backfill = (SITE_MIGRATIONS[44 - 39] ?? []).filter((statement) =>
     statement.startsWith('UPDATE review_agent_runs'),
