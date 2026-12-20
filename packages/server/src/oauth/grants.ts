@@ -12,7 +12,7 @@ const CLEANUP_PAGE = 50
 
 const CLEANUP_OPERATIONS = 200
 
-const CLEANUP_DRAINS = 5
+const CLEANUP_DRAINS = 3
 
 export function openSince(held: unknown, since: string | null): boolean {
   if (since === null) return true
@@ -88,17 +88,87 @@ export function siteOf(metadata: unknown): string | null {
   return typeof site === 'string' ? site : null
 }
 
-export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: string) {
+const FRESH_ID = "'anm_' || upper(hex(randomblob(13)))"
+
+const SETTLE_MS = 5 * 60 * 1000
+
+const LEASE_MS = 5 * 60 * 1000
+
+const WORK_MS = 4 * 60 * 1000
+
+const SWEPT = 2
+
+const OUTLIVED = new Error('The run outlived its hold on the grant cleanups')
+
+const leased = (at: number) =>
+  `EXISTS (SELECT 1 FROM _hollware_meta WHERE key = 'grant_cleanups' AND value = ?${String(at)})`
+
+export async function stepGrantCleanups(
+  db: D1Database,
+  kv: KVNamespace,
+  now: string,
+  clock: () => string = () => now,
+): Promise<void> {
+  const lease = `${new Date(Date.parse(now) + LEASE_MS).toISOString()} ${crypto.randomUUID()}`
+  const { meta } = await db
+    .prepare(
+      `INSERT INTO _hollware_meta (key, value) VALUES ('grant_cleanups', ?1)
+        ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value < ?2`,
+    )
+    .bind(lease, now)
+    .run()
+  if (meta.changes === 0) return
+  const until = Date.parse(now) + WORK_MS
+  const held = () => {
+    if (Date.parse(clock()) >= until) throw OUTLIVED
+  }
+  try {
+    await step(db, kv, { now, clock, lease, held })
+  } catch (error) {
+    if (error !== OUTLIVED) throw error
+  } finally {
+    await db
+      .prepare("DELETE FROM _hollware_meta WHERE key = 'grant_cleanups' AND value = ?1")
+      .bind(lease)
+      .run()
+  }
+}
+
+async function step(
+  db: D1Database,
+  kv: KVNamespace,
+  run: {
+    readonly now: string
+    readonly clock: () => string
+    readonly lease: string
+    readonly held: () => void
+  },
+): Promise<void> {
+  const { now, clock, lease, held } = run
   let spent = 0
+  const settled = new Date(Date.parse(now) - SETTLE_MS).toISOString()
   const { results: drains } = await db
-    .prepare('SELECT * FROM grant_drains ORDER BY created_at, name LIMIT ?1')
-    .bind(CLEANUP_DRAINS)
-    .all<{ id: string; name: string; cursor: string | null; pass: number }>()
+    .prepare(
+      `SELECT * FROM grant_drains WHERE pass <> ?3 OR cursor IS NOT NULL OR updated_at <= ?2
+        ORDER BY created_at, name LIMIT ?1`,
+    )
+    .bind(CLEANUP_DRAINS, settled, SWEPT)
+    .all<{
+      id: string
+      site_id: string
+      name: string
+      cursor: string | null
+      pass: number
+      created_at: string
+    }>()
   for (const drain of drains) {
     if (spent + 3 > CLEANUP_OPERATIONS) return
     let { cursor, pass } = drain
     let done = false
-    for (let room; (room = CLEANUP_OPERATIONS - spent - 2) > 0;) {
+    let back = false
+    const legacy = pass !== 0 && pass !== SWEPT
+    for (let room; !legacy && (room = CLEANUP_OPERATIONS - spent - 2) > 0;) {
+      held()
       if (cursor === null && pass === 0) {
         await kv.delete(drain.name)
         spent++
@@ -108,32 +178,48 @@ export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: st
         limit: room,
         cursor,
       })
-      for (const token of tokens.keys) await kv.delete(token.name)
-      spent += 1 + tokens.keys.length
-      if (!tokens.list_complete) cursor = tokens.cursor
-      else {
-        if (pass) {
-          spent++
-          if ((await kv.get(drain.name)) === null) {
-            done = true
-            break
-          }
-        }
-        pass ^= 1
-        cursor = null
+      for (const token of tokens.keys) {
+        held()
+        await kv.delete(token.name)
       }
+      spent += 1 + tokens.keys.length
+      if (!tokens.list_complete) {
+        cursor = tokens.cursor
+        continue
+      }
+      cursor = null
+      if (pass === 0) {
+        pass = SWEPT
+        break
+      }
+      spent++
+      back = (await kv.get(drain.name)) !== null
+      done = !back
+      break
     }
-    await (
+    const { meta } = await (
       done
         ? db
-            .prepare('DELETE FROM grant_drains WHERE id = ?1 AND cursor IS ?2 AND pass = ?3')
-            .bind(drain.id, drain.cursor, drain.pass)
+            .prepare(`DELETE FROM grant_drains WHERE id = ?1 AND ${leased(2)}`)
+            .bind(drain.id, lease)
         : db
             .prepare(
-              'UPDATE grant_drains SET cursor = ?4, pass = ?5, updated_at = ?6 WHERE id = ?1 AND cursor IS ?2 AND pass = ?3',
+              `INSERT INTO grant_drains (id, site_id, name, cursor, pass, created_at, updated_at)
+                SELECT ${FRESH_ID}, ?1, ?2, ?3, ?4, ?5, ?6 WHERE ${leased(7)}
+                ON CONFLICT (name) DO UPDATE SET cursor = excluded.cursor, pass = excluded.pass,
+                  updated_at = excluded.updated_at`,
             )
-            .bind(drain.id, drain.cursor, drain.pass, cursor, pass, now)
+            .bind(
+              drain.site_id,
+              drain.name,
+              legacy ? null : cursor,
+              legacy ? SWEPT : back ? 0 : pass,
+              drain.created_at,
+              clock(),
+              lease,
+            )
     ).run()
+    if (meta.changes === 0) return
   }
   if (drains.length === CLEANUP_DRAINS || spent + CLEANUP_PAGE + 1 > CLEANUP_OPERATIONS) return
   const cleanup = await db
@@ -153,36 +239,36 @@ export async function stepGrantCleanups(db: D1Database, kv: KVNamespace, now: st
     cursor: cleanup.cursor,
   })
   const found: string[] = []
+  let unread = false
   for (const { name } of listed.keys) {
     const grant = await kv.get<{ metadata?: unknown }>(name, 'json')
-    if (grant === null) return
-    if (cleanup.everywhere || siteOf(grant.metadata) === cleanup.site_id) found.push(name)
+    if (grant === null) unread = true
+    else if (cleanup.everywhere || siteOf(grant.metadata) === cleanup.site_id) found.push(name)
   }
-  const read = [cleanup.id, cleanup.cursor, cleanup.pass]
+  const cursor = unread ? cleanup.cursor : listed.list_complete ? null : listed.cursor
+  const pass = !unread && listed.list_complete ? cleanup.pass + 1 : cleanup.pass
   await db.batch([
     db
       .prepare(
-        `INSERT OR IGNORE INTO grant_drains (id, site_id, name, pass, created_at, updated_at)
-          SELECT 'anm_' || upper(hex(randomblob(13))), ?2, value, 0, ?4, ?4 FROM json_each(?3)
-          WHERE EXISTS (SELECT 1 FROM grant_cleanups WHERE id = ?1)`,
+        `INSERT INTO grant_drains (id, site_id, name, pass, created_at, updated_at)
+          SELECT ${FRESH_ID}, ?2, value, 0, ?4, ?4 FROM json_each(?3)
+          WHERE EXISTS (SELECT 1 FROM grant_cleanups WHERE id = ?1) AND ${leased(5)}
+          ON CONFLICT (name) DO UPDATE SET cursor = NULL, pass = 0, updated_at = excluded.updated_at`,
       )
-      .bind(cleanup.id, cleanup.site_id, JSON.stringify(found), now),
-    listed.list_complete && cleanup.pass
+      .bind(cleanup.id, cleanup.site_id, JSON.stringify(found), now, lease),
+    pass === 2
       ? db
           .prepare(
-            `DELETE FROM grant_cleanups WHERE user_id = ?2 AND (?3 = 1 OR id = ?1)
-              AND EXISTS (SELECT 1 FROM grant_cleanups WHERE id = ?1)`,
+            `DELETE FROM grant_cleanups WHERE ${leased(4)}
+              AND EXISTS (SELECT 1 FROM grant_cleanups WHERE id = ?1)
+              AND (id = ?1 OR (user_id = ?2 AND ?3 = 1))`,
           )
-          .bind(cleanup.id, cleanup.user_id, cleanup.everywhere)
+          .bind(cleanup.id, cleanup.user_id, cleanup.everywhere, lease)
       : db
           .prepare(
-            'UPDATE grant_cleanups SET cursor = ?4, pass = ?5, updated_at = ?6 WHERE id = ?1 AND cursor IS ?2 AND pass = ?3',
+            `UPDATE grant_cleanups SET cursor = ?2, pass = ?3, updated_at = ?4
+              WHERE id = ?1 AND ${leased(5)}`,
           )
-          .bind(
-            ...read,
-            listed.list_complete ? null : listed.cursor,
-            listed.list_complete ? 1 : cleanup.pass,
-            now,
-          ),
+          .bind(cleanup.id, cursor, pass, now, lease),
   ])
 }

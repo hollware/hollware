@@ -2186,6 +2186,7 @@ export const en = {
     refused: 'The sign-in was refused. Sign in again.',
     tooMany:
       'Too many sign-ins from this address in the last minute. Wait a minute, then sign in again.',
+    unavailable: 'The sign-in could not be renewed. Try again shortly.',
   },
   api: {
     answered: (status: number) => `The server answered ${status}.`,

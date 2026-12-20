@@ -150,7 +150,7 @@ export function installIdentity(app: Hono<GatewayEnv>, options: IdentityOptions)
           action: 'account.prove_address',
           outcome: 'ok',
           target: { type: 'user', id: person },
-          detail: { provider: claims.provider, ...ways },
+          detail: { provider: claims.provider, ...ways, delegations: 'ended' },
         }),
     })
     if (userId === null) {

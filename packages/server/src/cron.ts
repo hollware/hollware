@@ -353,11 +353,11 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
       }
       ctx.waitUntil(
         (async () => {
-          await stepGrantCleanups(env.DB, env.OAUTH_KV, clock.now().toISOString()).catch(
-            (error: unknown) => {
-              writeLog({ kind: 'cron_failed', site: null, step: 'grants', message: String(error) })
-            },
-          )
+          await stepGrantCleanups(env.DB, env.OAUTH_KV, clock.now().toISOString(), () =>
+            clock.now().toISOString(),
+          ).catch((error: unknown) => {
+            writeLog({ kind: 'cron_failed', site: null, step: 'grants', message: String(error) })
+          })
           await dropExpired(connect(env.DB), clock.now()).catch((error: unknown) => {
             writeLog({ kind: 'cron_failed', site: null, message: String(error) })
           })

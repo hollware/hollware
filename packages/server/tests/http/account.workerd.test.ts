@@ -220,6 +220,81 @@ async function auditOf(userId: string, action: string) {
   return results.map((row) => [row.outcome, row.error_code, row.target_id])
 }
 
+const pending = async () =>
+  (await env.DB.prepare(
+    `SELECT (SELECT count(*) FROM grant_cleanups)
+      + (SELECT count(*) FROM grant_drains WHERE pass <> 2 OR cursor IS NOT NULL) AS n`,
+  ).first<number>('n')) ?? -1
+
+const drain = async (most = 40) => {
+  for (let step = 0; step < most && (await pending()) > 0; step++) {
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+  }
+}
+
+const minutes = (after: number) => new Date(Date.parse(NOW) + after * 60_000).toISOString()
+
+const LATER = minutes(5)
+
+const fresh = async () => {
+  await drain()
+  await env.DB.prepare('DELETE FROM grant_drains').run()
+}
+
+const counting = () => {
+  const spent = { kv: 0, db: 0 }
+  const unwrapped = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
+  const statement = (prepared: D1PreparedStatement): D1PreparedStatement => {
+    const counted = new Proxy(prepared, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        return (...args: unknown[]) => {
+          if (name === 'bind') return statement(Reflect.apply(value, target, args))
+          if (['first', 'run', 'all', 'raw'].includes(String(name))) spent.db += 1
+          return Reflect.apply(value, target, args)
+        }
+      },
+    })
+    unwrapped.set(counted, prepared)
+    return counted
+  }
+  const db = new Proxy(env.DB, {
+    get: (target, name) => {
+      const value: unknown = Reflect.get(target, name)
+      if (typeof value !== 'function') return value
+      if (name === 'batch') {
+        return (statements: D1PreparedStatement[]) => {
+          spent.db += statements.length
+          return target.batch(statements.map((one) => unwrapped.get(one) ?? one))
+        }
+      }
+      if (name !== 'prepare') return value.bind(target)
+      return (query: string) => statement(target.prepare(query))
+    },
+  })
+  const kv = new Proxy(env.OAUTH_KV, {
+    get: (target, name) => {
+      const value: unknown = Reflect.get(target, name)
+      if (typeof value !== 'function') return value
+      return (...args: unknown[]) => {
+        if (['get', 'list', 'put', 'delete'].includes(String(name))) spent.kv += 1
+        return Reflect.apply(value, target, args)
+      }
+    },
+  })
+  const steps = async (most: number) => {
+    const counted: number[][] = []
+    while ((await pending()) > 0 && counted.length < most) {
+      spent.kv = 0
+      spent.db = 0
+      await stepGrantCleanups(db, kv, NOW)
+      counted.push([spent.kv, spent.db])
+    }
+    return counted
+  }
+  return { spent, db, kv, steps }
+}
 describe("a person's passkeys", () => {
   it('lists them by label and dates, never their key or credential id', async () => {
     const worker = boot()
@@ -666,16 +741,6 @@ describe("a person's name and the labels of their passkeys", () => {
 })
 
 describe('a former member', () => {
-  const pending = async () =>
-    (await env.DB.prepare(
-      'SELECT (SELECT count(*) FROM grant_cleanups) + (SELECT count(*) FROM grant_drains) AS n',
-    ).first<number>('n')) ?? -1
-  const drain = async () => {
-    for (let step = 0; step < 40 && (await pending()) > 0; step++) {
-      await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
-    }
-  }
-
   it('is anonymized by an owner once removed, listed until then, and the apps they had end', async () => {
     const worker = boot({ config: WITH_REGISTRATION })
     const owner = await person(worker)
@@ -767,60 +832,6 @@ describe('a former member', () => {
     return { ...leaving, connect, stays, leaves, left, tokens }
   }
 
-  const counting = () => {
-    const spent = { kv: 0, db: 0 }
-    const unwrapped = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
-    const statement = (prepared: D1PreparedStatement): D1PreparedStatement => {
-      const counted = new Proxy(prepared, {
-        get: (target, name) => {
-          const value: unknown = Reflect.get(target, name)
-          if (typeof value !== 'function') return value
-          return (...args: unknown[]) => {
-            if (name === 'bind') return statement(Reflect.apply(value, target, args))
-            if (['first', 'run', 'all', 'raw'].includes(String(name))) spent.db += 1
-            return Reflect.apply(value, target, args)
-          }
-        },
-      })
-      unwrapped.set(counted, prepared)
-      return counted
-    }
-    const db = new Proxy(env.DB, {
-      get: (target, name) => {
-        const value: unknown = Reflect.get(target, name)
-        if (typeof value !== 'function') return value
-        if (name === 'batch') {
-          return (statements: D1PreparedStatement[]) => {
-            spent.db += statements.length
-            return target.batch(statements.map((one) => unwrapped.get(one) ?? one))
-          }
-        }
-        if (name !== 'prepare') return value.bind(target)
-        return (query: string) => statement(target.prepare(query))
-      },
-    })
-    const kv = new Proxy(env.OAUTH_KV, {
-      get: (target, name) => {
-        const value: unknown = Reflect.get(target, name)
-        if (typeof value !== 'function') return value
-        return (...args: unknown[]) => {
-          if (['get', 'list', 'put', 'delete'].includes(String(name))) spent.kv += 1
-          return Reflect.apply(value, target, args)
-        }
-      },
-    })
-    const steps = async (most: number) => {
-      const counted: number[][] = []
-      while ((await pending()) > 0 && counted.length < most) {
-        spent.kv = 0
-        spent.db = 0
-        await stepGrantCleanups(db, kv, NOW)
-        counted.push([spent.kv, spent.db])
-      }
-      return counted
-    }
-    return { spent, db, kv, steps }
-  }
   const listing = (list: (options: KVNamespaceListOptions) => Promise<unknown>) =>
     new Proxy(env.OAUTH_KV, {
       get: (target, name) => {
@@ -845,7 +856,7 @@ describe('a former member', () => {
   it.each([
     ['anonymized', 1000, 0, 42, ['elsewhere']],
     ['gone', 0, 0, 2, []],
-    ['gone', 0, 119, 28, []],
+    ['gone', 0, 119, 43, []],
   ])(
     'answers %s, and the cron keeps of their apps those of the sites they are still in, after %i others and %i more of the site, in %i steps of 200 KV operations and 9 D1 queries at most',
     async (outcome, others, more, steps, kept) => {
@@ -898,14 +909,14 @@ describe('a former member', () => {
     const counted = await counter.steps(40)
 
     expect([counted.length, counted[1], await leaving.left(), await leaving.tokens()]).toEqual([
-      23,
-      [118, 6],
+      35,
+      [104, 6],
       [],
       0,
     ])
   })
 
-  it('reads one cleanup a step in 4 D1 queries when its person has no apps left', async () => {
+  it('reads one cleanup a step in 6 D1 queries when its person has no apps left', async () => {
     await drain()
     const worker = boot()
     const owner = await person(worker)
@@ -922,7 +933,7 @@ describe('a former member', () => {
 
     await stepGrantCleanups(counter.db, counter.kv, NOW)
 
-    expect([counter.spent.kv, counter.spent.db, await pending()]).toEqual([1, 4, 3])
+    expect([counter.spent.kv, counter.spent.db, await pending()]).toEqual([1, 6, 3])
     await drain()
   })
 
@@ -950,14 +961,14 @@ describe('a former member', () => {
     }
 
     expect(seen).toEqual([
-      [2, 4, [SITE_KEY], 300, 2],
-      [200, 2, [], 102, 2],
-      [106, 5, [], 0, 0],
+      [2, 6, [SITE_KEY], 300, 2],
+      [200, 4, [], 102, 2],
+      [104, 7, [], 0, 0],
     ])
   })
 
-  it('reads the tokens of an app again at the next step, without ending the app twice, when its first read filled the step', async () => {
-    await drain()
+  it('reads the tokens of an app again once it settled, without ending the app twice, when its first read filled the step', async () => {
+    await fresh()
     const counter = counting()
     const worker = boot()
     const owner = await person(worker)
@@ -966,16 +977,21 @@ describe('a former member', () => {
     await leaving.leaves()
     const seen: unknown[][] = []
 
-    for (let step = 0; step < 3; step++) {
+    for (const at of [NOW, NOW, NOW, LATER]) {
       counter.spent.kv = 0
-      await stepGrantCleanups(counter.db, counter.kv, NOW)
+      await stepGrantCleanups(counter.db, counter.kv, at)
       seen.push([counter.spent.kv, await leaving.tokens(), await pending()])
     }
+    const drains = await env.DB.prepare('SELECT count(*) AS n FROM grant_drains').first('n')
 
-    expect(seen).toEqual([
-      [2, 197, 2],
-      [199, 0, 2],
-      [3, 0, 0],
+    expect([seen, drains]).toEqual([
+      [
+        [2, 197, 2],
+        [199, 0, 1],
+        [1, 0, 0],
+        [2, 0, 0],
+      ],
+      0,
     ])
   })
 
@@ -984,7 +1000,7 @@ describe('a former member', () => {
     const worker = boot()
     const owner = await person(worker)
     const leaving = await leaver(worker, owner)
-    await leaving.connect(`${SITE_KEY}-1`, SITE_KEY, 195)
+    await leaving.connect(`${SITE_KEY}-1`, SITE_KEY, 196)
     await leaving.connect(`${SITE_KEY}-2`, SITE_KEY)
     await leaving.leaves()
     await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
@@ -993,8 +1009,8 @@ describe('a former member', () => {
     await stepGrantCleanups(counter.db, counter.kv, NOW)
 
     expect([counter.spent.kv, counter.spent.db, await leaving.left(), await pending()]).toEqual([
-      199,
-      2,
+      198,
+      4,
       [`${SITE_KEY}-2`],
       2,
     ])
@@ -1007,7 +1023,7 @@ describe('a former member', () => {
     const owner = await person(worker)
     const first = await leaver(worker, owner)
     const second = await leaver(worker, owner)
-    await first.connect(SITE_KEY, SITE_KEY, 146)
+    await first.connect(SITE_KEY, SITE_KEY, 148)
     await first.leaves()
     await Promise.all(
       Array.from({ length: 50 }, (_, at) => second.connect(String(at).padStart(4, '0'), SITE_KEY)),
@@ -1028,7 +1044,7 @@ describe('a former member', () => {
   })
 
   it('takes the tokens of an app up at the next minute where KV paged them, past empty pages, and reads them all again once', async () => {
-    await drain()
+    await fresh()
     const worker = boot()
     const owner = await person(worker)
     const leaving = await leaver(worker, owner)
@@ -1037,12 +1053,24 @@ describe('a former member', () => {
     const kv = emptyPages(500)
     const seen: number[] = []
 
+    const settling: number[] = []
+
     for (let step = 0; step < 7; step++) {
       await stepGrantCleanups(env.DB, kv, NOW)
       seen.push(await leaving.tokens())
     }
+    const swept = [seen, await leaving.left(), await pending()]
+    for (let step = 0; step < 5; step++) {
+      await stepGrantCleanups(env.DB, kv, LATER)
+      settling.push(
+        (await env.DB.prepare('SELECT count(*) AS n FROM grant_drains WHERE name = ?1')
+          .bind(`grant:${leaving.userId}:${SITE_KEY}`)
+          .first<number>('n')) ?? -1,
+      )
+    }
 
-    expect([seen, await leaving.left(), await pending()]).toEqual([[1, 1, 1, 0, 0, 0, 0], [], 0])
+    expect(swept).toEqual([[1, 1, 1, 0, 0, 0, 0], [], 0])
+    expect(settling).toEqual([1, 1, 0, 0, 0])
   })
 
   it('follows the tokens of an app past a page KV answers empty but not complete', async () => {
@@ -1061,7 +1089,7 @@ describe('a former member', () => {
   })
 
   it('deletes a token that shows up behind the cursor before it lets the app go', async () => {
-    await drain()
+    await fresh()
     const worker = boot()
     const owner = await person(worker)
     const leaving = await leaver(worker, owner)
@@ -1070,10 +1098,13 @@ describe('a former member', () => {
     await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
     await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
     await env.OAUTH_KV.put(`token:${leaving.userId}:${SITE_KEY}:0000`, '{}')
-
     await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    const settling = [await leaving.tokens(), await pending()]
 
-    expect([await leaving.tokens(), await pending()]).toEqual([0, 0])
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, LATER)
+
+    const drains = await env.DB.prepare('SELECT count(*) AS n FROM grant_drains').first('n')
+    expect([settling, await leaving.tokens(), drains]).toEqual([[1, 0], 0, 0])
   })
 
   it('disconnects the apps it recorded before the person came back, and looks for no more', async () => {
@@ -1102,40 +1133,6 @@ describe('a former member', () => {
     ])
   })
 
-  it.each([
-    ['done', 300],
-    ['out of operations', 400],
-  ])(
-    'keeps where another run left an app when it is %s with what it read before',
-    async (_, count) => {
-      await drain()
-      const worker = boot()
-      const owner = await person(worker)
-      const leaving = await leaver(worker, owner)
-      await leaving.connect(SITE_KEY, SITE_KEY, count)
-      await leaving.leaves()
-      await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
-      const where = () =>
-        env.DB.prepare('SELECT cursor, pass FROM grant_drains WHERE name = ?1')
-          .bind(`grant:${leaving.userId}:${SITE_KEY}`)
-          .first()
-      let other: unknown = null
-      const kv = listing(async (options) => {
-        if (other === null && options.prefix?.startsWith('token:')) {
-          await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
-          other = await where()
-        }
-        return env.OAUTH_KV.list(options)
-      })
-
-      await stepGrantCleanups(env.DB, kv, NOW)
-      const after = await where()
-      await drain()
-
-      expect([after, await leaving.tokens(), await pending()]).toEqual([other, 0, 0])
-    },
-  )
-
   it('ends an app that shows up behind where the search for apps got to', async () => {
     await drain()
     const worker = boot()
@@ -1156,26 +1153,338 @@ describe('a former member', () => {
     expect([await leaving.left(), await leaving.tokens(), await pending()]).toEqual([[], 0, 0])
   })
 
-  it('ends again an app that a renewal wrote back after it was ended', async () => {
-    await drain()
+  const comesBack = (userId: string) =>
+    env.DB.prepare(
+      "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, 'editor', ?4, ?4)",
+    )
+      .bind(`mbr_back_${userId}`, SITE_KEY, userId, NOW)
+      .run()
+  const drains = async () =>
+    (await env.DB.prepare('SELECT count(*) AS n FROM grant_drains').first<number>('n')) ?? -1
+  const swept = async (leaving: Awaited<ReturnType<typeof leaver>>) => {
+    await leaving.stays()
+    await leaving.connect(SITE_KEY, SITE_KEY, 1)
+    await leaving.leaves()
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    await comesBack(leaving.userId)
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+  }
+  const reading = (
+    method: 'get' | 'list',
+    meanwhile: (args: unknown[]) => Promise<void>,
+  ): KVNamespace => {
+    let waiting = true
+    return new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== method) return value.bind(target)
+        return async (...args: unknown[]) => {
+          const read: unknown = await Reflect.apply(value, target, args)
+          if (waiting) {
+            waiting = false
+            await meanwhile(args)
+          }
+          return read
+        }
+      },
+    })
+  }
+
+  it('ends again an app a renewal wrote back within five minutes of its sweep, though the person came back and nothing looks for apps', async () => {
+    await fresh()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await swept(leaving)
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, minutes(4.99))
+    await leaving.connect(SITE_KEY, SITE_KEY, 2)
+    const renewed = [await leaving.left(), await pending()]
+
+    for (const at of [LATER, LATER, minutes(10)]) {
+      await stepGrantCleanups(env.DB, env.OAUTH_KV, at)
+    }
+
+    expect(renewed).toEqual([[SITE_KEY], 0])
+    expect([await leaving.left(), await leaving.tokens(), await drains()]).toEqual([[], 0, 0])
+  })
+
+  it('ends at its next step an app a renewal wrote back while a run let it go, when the search for apps finds it', async () => {
+    await fresh()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await swept(leaving)
+    const kv = reading('get', async () => {
+      await leaving.connect(SITE_KEY, SITE_KEY, 1)
+      await env.DB.prepare(
+        "INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, pass, created_at, updated_at) VALUES ('anm_again', ?1, ?2, 0, 1, ?3, ?3)",
+      )
+        .bind(SITE_KEY, leaving.userId, NOW)
+        .run()
+      await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    })
+
+    await stepGrantCleanups(env.DB, kv, LATER)
+    const after = [await leaving.left(), await pending()]
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, LATER)
+    const next = [await leaving.left(), await leaving.tokens()]
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, minutes(10))
+
+    expect([after, next]).toEqual([
+      [[SITE_KEY], 1],
+      [[], 0],
+    ])
+    expect(await drains()).toBe(0)
+  })
+
+  it('checks that an app is still gone before it lets go of a drain an earlier worker left swept once', async () => {
+    await fresh()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await leaving.connect(SITE_KEY, SITE_KEY, 1)
+    await env.DB.prepare(
+      "INSERT INTO grant_drains (id, site_id, name, pass, created_at, updated_at) VALUES ('anm_earlier', ?1, ?2, 2, ?3, ?3)",
+    )
+      .bind(SITE_KEY, `grant:${leaving.userId}:${SITE_KEY}`, NOW)
+      .run()
+
+    for (const at of [LATER, LATER, minutes(10)]) {
+      await stepGrantCleanups(env.DB, env.OAUTH_KV, at)
+    }
+
+    expect([await leaving.left(), await leaving.tokens(), await drains()]).toEqual([[], 0, 0])
+  })
+
+  it('lets the five minutes of an app swept by 2.3.1 begin again, wherever its run left the second sweep', async () => {
+    await fresh()
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)',
+    )
+      .bind(SITE_KEY, NOW)
+      .run()
+    for (const { app, cursor } of [
+      { app: 'usr_legacy:!swept', cursor: null },
+      { app: 'usr_legacy:!sweeping', cursor: 'second-sweep' },
+    ]) {
+      await env.OAUTH_KV.put(`token:${app}:one`, '{}')
+      await env.DB.prepare(
+        `INSERT INTO grant_drains (id, site_id, name, cursor, pass, created_at, updated_at)
+          VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)`,
+      )
+        .bind(`anm_${app.slice(-5)}`, SITE_KEY, `grant:${app}`, cursor, minutes(-60))
+        .run()
+    }
+    const legacy = () =>
+      env.DB.prepare(
+        "SELECT name, cursor, pass, updated_at FROM grant_drains WHERE name LIKE 'grant:usr_legacy:%' ORDER BY name",
+      ).all()
+    const { kv, spent } = counting()
+
+    await stepGrantCleanups(env.DB, kv, NOW)
+    const restarted = (await legacy()).results
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, minutes(4))
+    const settling = (await legacy()).results
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, LATER)
+
+    expect([spent.kv, restarted, settling, (await legacy()).results]).toEqual([
+      0,
+      [
+        { name: 'grant:usr_legacy:!sweeping', cursor: null, pass: 2, updated_at: NOW },
+        { name: 'grant:usr_legacy:!swept', cursor: null, pass: 2, updated_at: NOW },
+      ],
+      restarted,
+      [],
+    ])
+    expect((await env.OAUTH_KV.list({ prefix: 'token:usr_legacy:' })).keys).toEqual([])
+  })
+
+  const overlapped = (taken: boolean) =>
+    new Proxy(env.DB, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== 'prepare') return value.bind(target)
+        return (query: string) => {
+          const prepared = target.prepare(query)
+          if (!query.startsWith('SELECT * FROM grant_drains')) return prepared
+          return new Proxy(prepared, {
+            get: (statement, key) => {
+              if (key !== 'bind') return Reflect.get(statement, key)
+              return (...values: unknown[]) => {
+                const bound = statement.bind(...values)
+                return {
+                  all: async () => {
+                    const read = await bound.all()
+                    await env.DB.prepare("DELETE FROM grant_drains WHERE id = 'anm_overlap'").run()
+                    if (taken) {
+                      await env.DB.prepare(
+                        "UPDATE _hollware_meta SET value = '2026-10-13T12:11:00.000Z another' WHERE key = 'grant_cleanups'",
+                      ).run()
+                    }
+                    return read
+                  },
+                }
+              }
+            },
+          })
+        }
+      },
+    })
+
+  it('ends an app a renewal writes back after a run of 2.3.1 let it go while this one swept it first', async () => {
+    await fresh()
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)',
+    )
+      .bind(SITE_KEY, NOW)
+      .run()
+    await env.DB.prepare(
+      `INSERT INTO grant_drains (id, site_id, name, pass, created_at, updated_at)
+        VALUES ('anm_overlap', ?1, 'grant:usr_overlap:!app', 0, ?2, ?2)`,
+    )
+      .bind(SITE_KEY, NOW)
+      .run()
+    await env.OAUTH_KV.put('grant:usr_overlap:!app', '{}')
+
+    await stepGrantCleanups(overlapped(false), env.OAUTH_KV, NOW)
+    await env.OAUTH_KV.put('grant:usr_overlap:!app', '{}')
+    await env.OAUTH_KV.put('token:usr_overlap:!app:renewed', '{}')
+    for (const at of [LATER, minutes(6)]) await stepGrantCleanups(env.DB, env.OAUTH_KV, at)
+    const left = [
+      ...(await env.OAUTH_KV.list({ prefix: 'grant:usr_overlap:' })).keys,
+      ...(await env.OAUTH_KV.list({ prefix: 'token:usr_overlap:' })).keys,
+    ].map(({ name }) => name)
+    await env.DB.prepare("DELETE FROM grant_drains WHERE name = 'grant:usr_overlap:!app'").run()
+    for (const name of left) await env.OAUTH_KV.delete(name)
+
+    expect(left).toEqual([])
+  })
+
+  it.each([
+    ['keeps', false, [{ cursor: null, pass: 2, created_at: minutes(-60), updated_at: NOW }]],
+    ['leaves to the run that took its hold', true, []],
+  ])(
+    '%s an app swept by 2.3.1 that a run of 2.3.1 lets go while this one takes it over',
+    async (_, taken, expected) => {
+      await fresh()
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)',
+      )
+        .bind(SITE_KEY, NOW)
+        .run()
+      await env.DB.prepare(
+        `INSERT INTO grant_drains (id, site_id, name, cursor, pass, created_at, updated_at)
+        VALUES ('anm_overlap', ?1, 'grant:usr_overlap:!app', 'second-sweep', 1, ?2, ?2)`,
+      )
+        .bind(SITE_KEY, minutes(-60))
+        .run()
+      const db = overlapped(taken)
+
+      await stepGrantCleanups(db, env.OAUTH_KV, NOW)
+      const { results } = await env.DB.prepare(
+        "SELECT cursor, pass, created_at, updated_at FROM grant_drains WHERE name = 'grant:usr_overlap:!app'",
+      ).all()
+      await env.DB.prepare("DELETE FROM grant_drains WHERE name = 'grant:usr_overlap:!app'").run()
+      await env.DB.prepare("DELETE FROM _hollware_meta WHERE key = 'grant_cleanups'").run()
+
+      expect(results).toEqual(expected)
+    },
+  )
+
+  it('counts the five minutes an app settles from when its sweep ended, not from when the run began', async () => {
+    await fresh()
     const worker = boot()
     const owner = await person(worker)
     const leaving = await leaver(worker, owner)
     await leaving.connect(SITE_KEY, SITE_KEY, 1)
     await leaving.leaves()
     await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
-    let renewing = true
-    const kv = listing(async (options) => {
-      if (renewing && options.prefix?.startsWith('token:')) {
-        renewing = false
-        await leaving.connect(SITE_KEY, SITE_KEY, 2)
-      }
-      return env.OAUTH_KV.list(options)
+    let at = NOW
+    const slow = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== 'delete') return value.bind(target)
+        return async (key: string) => {
+          await target.delete(key)
+          at = minutes(0.75)
+        }
+      },
     })
 
-    for (let step = 0; step < 3; step++) await stepGrantCleanups(env.DB, kv, NOW)
+    await stepGrantCleanups(env.DB, slow, NOW, () => at)
 
-    expect([await leaving.left(), await leaving.tokens(), await pending()]).toEqual([[], 0, 0])
+    expect(
+      await env.DB.prepare('SELECT pass, updated_at FROM grant_drains WHERE name = ?1')
+        .bind(`grant:${leaving.userId}:${SITE_KEY}`)
+        .first(),
+    ).toEqual({ pass: 2, updated_at: minutes(0.75) })
+  })
+
+  it('ends an app written back twice, when the run that found it back the first time failed to record it', async () => {
+    await fresh()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await swept(leaving)
+    await leaving.connect(SITE_KEY, SITE_KEY, 1)
+    const unrecorded = new Proxy(env.DB, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== 'prepare') return value.bind(target)
+        return (query: string) =>
+          target.prepare(
+            query.startsWith('INSERT INTO grant_drains (id, site_id, name, cursor')
+              ? 'SELECT * FROM no_such_table'
+              : query,
+          )
+      },
+    })
+
+    const failed = await stepGrantCleanups(unrecorded, env.OAUTH_KV, LATER).then(
+      () => 'recorded',
+      () => 'failed',
+    )
+    for (const at of [minutes(6), minutes(6)]) {
+      await stepGrantCleanups(env.DB, env.OAUTH_KV, at)
+    }
+    const ended = await leaving.left()
+    await leaving.connect(SITE_KEY, SITE_KEY, 1)
+    for (const at of [minutes(11), minutes(11), minutes(16)]) {
+      await stepGrantCleanups(env.DB, env.OAUTH_KV, at)
+    }
+
+    expect([failed, ended]).toEqual(['failed', []])
+    expect([await leaving.left(), await leaving.tokens(), await drains()]).toEqual([[], 0, 0])
+  })
+
+  it('ends an app written back while its tokens were swept again over more than one run', async () => {
+    await fresh()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await swept(leaving)
+    await Promise.all(
+      Array.from({ length: 300 }, (_, at) =>
+        env.OAUTH_KV.put(
+          `token:${leaving.userId}:${SITE_KEY}:${String(at).padStart(4, '0')}`,
+          '{}',
+        ),
+      ),
+    )
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, LATER)
+    const midway = await leaving.tokens()
+    await leaving.connect(SITE_KEY, SITE_KEY)
+
+    for (const at of [LATER, LATER, minutes(10)]) {
+      await stepGrantCleanups(env.DB, env.OAUTH_KV, at)
+    }
+
+    expect(midway).toBe(102)
+    expect([await leaving.left(), await leaving.tokens(), await drains()]).toEqual([[], 0, 0])
   })
 
   it('keeps the search of an anonymization that replaced the one it read, and its place', async () => {
@@ -1191,7 +1500,7 @@ describe('a former member', () => {
         replacing = false
         await leaving.connect(SITE_KEY, SITE_KEY, 1)
         await env.DB.prepare(
-          "UPDATE grant_cleanups SET id = 'anm_again', cursor = NULL, pass = 0 WHERE user_id = ?1",
+          "UPDATE grant_cleanups SET id = 'anm_replaced', cursor = NULL, pass = 0 WHERE user_id = ?1",
         )
           .bind(leaving.userId)
           .run()
@@ -1203,48 +1512,18 @@ describe('a former member', () => {
     const kept = await env.DB.prepare('SELECT id, cursor, pass FROM grant_cleanups').all()
     await drain()
 
-    expect(kept.results).toEqual([{ id: 'anm_again', cursor: null, pass: 0 }])
+    expect(kept.results).toEqual([{ id: 'anm_replaced', cursor: null, pass: 0 }])
     expect([await leaving.left(), await leaving.tokens(), await pending()]).toEqual([[], 0, 0])
   })
 
-  it('keeps where a faster run left the search for apps', async () => {
+  it('records the apps of a page past one KV lists but cannot read yet, and reads that page again', async () => {
     await drain()
     const worker = boot()
     const owner = await person(worker)
     const leaving = await leaver(worker, owner)
     await leaving.stays()
-    await Promise.all(
-      Array.from({ length: 120 }, (_, at) =>
-        leaving.connect(String(at).padStart(4, '0'), 'elsewhere'),
-      ),
-    )
-    await leaving.leaves()
-    const where = () => env.DB.prepare('SELECT cursor, pass FROM grant_cleanups').first()
-    let other: unknown = null
-    const kv = listing(async (options) => {
-      if (other === null) {
-        other = 'running'
-        await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
-        await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
-        other = await where()
-      }
-      return env.OAUTH_KV.list(options)
-    })
-
-    await stepGrantCleanups(env.DB, kv, NOW)
-
-    expect(other).toEqual({ cursor: expect.any(String), pass: 0 })
-    expect(await where()).toEqual(other)
-    await drain()
-  })
-
-  it('stops its step at an app KV lists but cannot read yet, and takes it at the next minute', async () => {
-    await drain()
-    const worker = boot()
-    const owner = await person(worker)
-    const leaving = await leaver(worker, owner)
-    await leaving.stays()
-    await leaving.connect(SITE_KEY, SITE_KEY, 1)
+    await leaving.connect(`${SITE_KEY}-1`, SITE_KEY, 1)
+    await leaving.connect(`${SITE_KEY}-2`, SITE_KEY, 1)
     await leaving.leaves()
     let unread = true
     const kv = new Proxy(env.OAUTH_KV, {
@@ -1261,13 +1540,228 @@ describe('a former member', () => {
     })
 
     await stepGrantCleanups(env.DB, kv, NOW)
-    const first = [await leaving.left(), await pending()]
     await stepGrantCleanups(env.DB, kv, NOW)
-    await stepGrantCleanups(env.DB, kv, NOW)
+    const first = await leaving.left()
+    await drain()
 
-    expect(first).toEqual([[SITE_KEY], 1])
-    expect([await leaving.left(), await leaving.tokens(), await pending()]).toEqual([[], 0, 0])
+    expect([first, await leaving.left(), await leaving.tokens()]).toEqual([
+      [`${SITE_KEY}-1`],
+      [],
+      0,
+    ])
   })
+
+  it.each([
+    ['the last page', '', 50],
+    ['a page before others', '~next', 1],
+  ])(
+    'searches %s again when KV lists an app on it that it cannot read yet',
+    async (_, other, page) => {
+      await drain()
+      const user = 'usr_unread_last'
+      await env.DB.prepare(
+        "INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, pass, created_at, updated_at) VALUES ('anm_unread_last', ?1, ?2, 1, 1, '2000-01-01T00:00:00.000Z', '2000-01-01T00:00:00.000Z')",
+      )
+        .bind(SITE_KEY, user)
+        .run()
+      const late = `grant:${user}:!late`
+      for (const name of [late, ...(other === '' ? [] : [`grant:${user}:${other}`])]) {
+        await env.OAUTH_KV.put(
+          name,
+          JSON.stringify({ clientId: 'app', metadata: { site: SITE_KEY } }),
+        )
+      }
+      const unread = new Proxy(env.OAUTH_KV, {
+        get: (target, name) => {
+          const value: unknown = Reflect.get(target, name)
+          if (typeof value !== 'function') return value
+          if (name === 'list') {
+            return (options: KVNamespaceListOptions) => target.list({ ...options, limit: page })
+          }
+          if (name !== 'get') return value.bind(target)
+          return (key: unknown, type: unknown) =>
+            key === late ? Promise.resolve(null) : Reflect.apply(value, target, [key, type])
+        },
+      })
+
+      await stepGrantCleanups(env.DB, unread, NOW)
+      await drain()
+
+      expect((await env.OAUTH_KV.list({ prefix: `grant:${user}:` })).keys).toEqual([])
+    },
+  )
+
+  it('takes no step while another run holds the cleanups', async () => {
+    await drain()
+    const worker = boot()
+    const owner = await person(worker)
+    const leaving = await leaver(worker, owner)
+    await leaving.connect(SITE_KEY, SITE_KEY, 1)
+    await leaving.leaves()
+    const other = counting()
+    let asked = false
+    const holding = new Proxy(env.DB, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== 'batch') return value.bind(target)
+        return async (statements: D1PreparedStatement[]) => {
+          if (!asked) {
+            asked = true
+            await stepGrantCleanups(other.db, other.kv, NOW)
+          }
+          return target.batch(statements)
+        }
+      },
+    })
+
+    await stepGrantCleanups(holding, env.OAUTH_KV, NOW)
+
+    expect([asked, other.spent]).toEqual([true, { kv: 0, db: 1 }])
+    await drain()
+  })
+
+  it('changes nothing when it outlives its hold and another run took over', async () => {
+    await drain()
+    const user = 'usr_outlived'
+    await env.DB.prepare(
+      "INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at) VALUES ('anm_outlived', ?1, ?2, 1, '2000-01-01T00:00:00.000Z', '2000-01-01T00:00:00.000Z')",
+    )
+      .bind(SITE_KEY, user)
+      .run()
+    await Promise.all(
+      Array.from({ length: 61 }, (_, at) =>
+        env.OAUTH_KV.put(
+          `grant:${user}:!${String(at).padStart(4, '0')}`,
+          JSON.stringify({ clientId: 'app', metadata: { site: SITE_KEY } }),
+        ),
+      ),
+    )
+    const job = () =>
+      env.DB.prepare("SELECT cursor, pass FROM grant_cleanups WHERE id = 'anm_outlived'").first()
+    let taken: unknown = undefined
+    const outlived = new Proxy(env.DB, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== 'batch') return value.bind(target)
+        return async (statements: D1PreparedStatement[]) => {
+          if (taken === undefined) {
+            for (let step = 0; step < 60 && (await job())?.['pass'] === 0; step++) {
+              await stepGrantCleanups(env.DB, env.OAUTH_KV, minutes(6))
+            }
+            taken = await job()
+            await env.DB.prepare(
+              "INSERT INTO _hollware_meta (key, value) VALUES ('grant_cleanups', '2026-10-13T12:11:00.000Z another')",
+            ).run()
+          }
+          return target.batch(statements)
+        }
+      },
+    })
+
+    await stepGrantCleanups(outlived, env.OAUTH_KV, NOW)
+    const held = await env.DB.prepare(
+      "SELECT value FROM _hollware_meta WHERE key = 'grant_cleanups'",
+    ).first('value')
+    await env.DB.prepare("DELETE FROM _hollware_meta WHERE key = 'grant_cleanups'").run()
+
+    expect([taken, await job(), held]).toEqual([
+      { cursor: null, pass: 1 },
+      { cursor: null, pass: 1 },
+      '2026-10-13T12:11:00.000Z another',
+    ])
+    await drain()
+  })
+
+  it.each([
+    [
+      'outlives its hold while it lists the tokens of an app',
+      'list',
+      'late',
+      ['token:usr_held:!first:one'],
+      0,
+    ],
+    ['outlives its hold while it records an app', 'record', 'late', [], 2],
+    ['loses its hold to another run', 'list', 'taken', [], 0],
+  ] as const)(
+    'touches no app past the one it was sweeping when it %s',
+    async (_, at, what, swept, pass) => {
+      await fresh()
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)',
+      )
+        .bind(SITE_KEY, NOW)
+        .run()
+      const apps = ['usr_held:!first', 'usr_held:!second']
+      for (const app of apps) {
+        await env.OAUTH_KV.put(`grant:${app}`, '{}')
+        await env.OAUTH_KV.put(`token:${app}:one`, '{}')
+        await env.DB.prepare(
+          `INSERT INTO grant_drains (id, site_id, name, pass, created_at, updated_at)
+            VALUES (?1, ?2, ?3, 0, ?4, ?4)`,
+        )
+          .bind(`anm_${app.slice(-5)}`, SITE_KEY, `grant:${app}`, NOW)
+          .run()
+      }
+      const clock = { at: NOW }
+      let done = false
+      const meanwhile = async (event: string) => {
+        if (done || event !== at) return
+        done = true
+        if (what === 'late') clock.at = minutes(4)
+        else {
+          await env.DB.prepare(
+            "UPDATE _hollware_meta SET value = '2026-10-13T12:11:00.000Z another' WHERE key = 'grant_cleanups'",
+          ).run()
+        }
+      }
+      const kv = new Proxy(env.OAUTH_KV, {
+        get: (target, name) => {
+          const value: unknown = Reflect.get(target, name)
+          if (typeof value !== 'function') return value
+          if (name !== 'list') return value.bind(target)
+          return async (options: KVNamespaceListOptions) => {
+            const page = await target.list(options)
+            await meanwhile('list')
+            return page
+          }
+        },
+      })
+      const db = new Proxy(env.DB, {
+        get: (target, name) => {
+          const value: unknown = Reflect.get(target, name)
+          if (typeof value !== 'function') return value
+          if (name !== 'prepare') return value.bind(target)
+          return (query: string) => {
+            if (query.startsWith('INSERT INTO grant_drains (id, site_id, name, cursor'))
+              void meanwhile('record')
+            return target.prepare(query)
+          }
+        },
+      })
+
+      await stepGrantCleanups(db, kv, NOW, () => clock.at)
+      const left = [
+        ...(await env.OAUTH_KV.list({ prefix: 'grant:usr_held:' })).keys,
+        ...(await env.OAUTH_KV.list({ prefix: 'token:usr_held:' })).keys,
+      ].map(({ name }) => name)
+      const drains = await env.DB.prepare(
+        "SELECT name, cursor, pass FROM grant_drains WHERE name LIKE 'grant:usr_held:%' ORDER BY name",
+      ).all()
+      await env.DB.prepare("DELETE FROM _hollware_meta WHERE key = 'grant_cleanups'").run()
+      await env.DB.prepare("DELETE FROM grant_drains WHERE name LIKE 'grant:usr_held:%'").run()
+      for (const name of left) await env.OAUTH_KV.delete(name)
+
+      expect([left.sort(), drains.results]).toEqual([
+        ['grant:usr_held:!second', ...swept, 'token:usr_held:!second:one'],
+        [
+          { name: 'grant:usr_held:!first', cursor: null, pass },
+          { name: 'grant:usr_held:!second', cursor: null, pass: 0 },
+        ],
+      ])
+    },
+  )
 
   it('keeps the app of someone who came back and left again without being anonymized', async () => {
     await drain()
@@ -1294,11 +1788,12 @@ describe('a former member', () => {
   })
 
   it.each([
-    ['comes back', 0],
-    ['is anonymized again after coming back', 1],
+    ['comes back', 0, 0],
+    ['is anonymized again after coming back', 1, 1],
+    ['comes back and leaves again, not anonymized', 2, 0],
   ])(
     'leaves the apps alone when the person %s while the cron reads their page',
-    async (_, again) => {
+    async (_, again, jobs) => {
       await drain()
       const worker = boot()
       const owner = await person(worker)
@@ -1313,13 +1808,18 @@ describe('a former member', () => {
           .bind(`mbr_back_${leaving.userId}`, SITE_KEY, leaving.userId, NOW)
           .run()
         if (again === 1) await leaving.leaves()
+        if (again === 2) {
+          await env.DB.prepare('DELETE FROM members WHERE site_id = ?1 AND user_id = ?2')
+            .bind(SITE_KEY, leaving.userId)
+            .run()
+        }
         return env.OAUTH_KV.list(options)
       })
 
       await stepGrantCleanups(env.DB, kv, NOW)
 
       expect(await leaving.left()).toEqual([SITE_KEY])
-      expect(await pending()).toBe(again)
+      expect(await pending()).toBe(jobs)
     },
   )
 

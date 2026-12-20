@@ -2463,6 +2463,7 @@ export const es: Messages = {
     refused: 'Se rechazó el inicio de sesión. Inicia sesión de nuevo.',
     tooMany:
       'Demasiados inicios de sesión desde esta dirección en el último minuto. Espera un minuto e inicia sesión de nuevo.',
+    unavailable: 'No se pudo renovar la sesión. Inténtalo de nuevo en breve.',
   },
   api: {
     answered: (status: number) => `El servidor respondió ${status}.`,

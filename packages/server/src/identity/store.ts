@@ -343,7 +343,6 @@ export async function proveAddress(
   const { userId, email, identity } = input
   const unproved = and(eq(users.id, userId), eq(users.email, email), isNull(users.emailVerifiedAt))
   const still = sql`exists (select 1 from ${users} where ${unproved})`
-  let ended = 0
   for (;;) {
     if (await heldByAnother(db, userId, identity)) {
       throw new Error('The account of the provider belongs to another person')
@@ -359,19 +358,17 @@ export async function proveAddress(
     }
     if (open.length > 0) {
       const ids = open.map(({ id }) => id)
-      const revoked = await db
+      await db
         .update(agentGrants)
         .set({ revokedAt: now, updatedAt: now })
         .where(and(oneOf(agentGrants.id, ids), isNull(agentGrants.revokedAt)))
-        .returning({ id: agentGrants.id })
-      ended += revoked.length
     }
     const [waiting] = await db.select({ id: users.id }).from(users).where(unproved)
     if (waiting === undefined) return
     const at = closing.clock.now().toISOString()
     const closed = await closeSignIns(db, { userId, identity, unproved, at })
     if (closed !== null) {
-      await closing.closed(userId, { ...closed, tokens: closed.tokens + ended })
+      await closing.closed(userId, closed)
       return closing.endApps(userId, at)
     }
   }

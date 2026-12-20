@@ -539,11 +539,13 @@ describe('the steps of the cron trigger', () => {
         await env.OAUTH_KV.put(`grant:${leaving(at)}:app`, '{}')
       }
       let queries = 0
+      const firsts: string[] = []
       const DB = new Proxy(env.DB, {
         get: (db, name) => {
           const value: unknown = Reflect.get(db, name)
           if (typeof value !== 'function') return value
           return (...args: unknown[]) => {
+            if (queries === 0) firsts.push(name === 'prepare' ? String(args[0]) : String(name))
             if (name === 'prepare' || name === 'batch') queries += 1
             if (queries > 9) throw new Error('Too many API requests by single worker invocation')
             return Reflect.apply(value, db, args)
@@ -563,6 +565,10 @@ describe('the steps of the cron trigger', () => {
       const twice = await run(second)
 
       expect([once, twice]).toEqual([[`grant:${leaving(1)}:app`], [`grant:${leaving(2)}:app`]])
+      expect(firsts.map((query) => query.split(' (')[0])).toEqual([
+        'INSERT INTO _hollware_meta',
+        'INSERT INTO _hollware_meta',
+      ])
     },
   )
 

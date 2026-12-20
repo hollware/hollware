@@ -15,6 +15,7 @@ import {
   refreshTokenOf,
   reusedAnswer,
   spentRefresh,
+  unrecordedAnswer,
 } from '../oauth/refresh-reuse.ts'
 import type { RequestPrincipal } from '../auth/types.ts'
 import type { Clock, StoredFile } from '../ports.ts'
@@ -320,8 +321,15 @@ export function createGateway(options: GatewayOptions): Gateway {
         () => true,
         () => false,
       )
-    const recorded =
-      reused === 'current' ? (await record()) || (await record()) : reused === 'retried'
+    if (
+      reused === 'current' &&
+      !(await record()) &&
+      !(await record()) &&
+      (await spentRefresh(c.env.OAUTH_KV, refresh, now).catch(() => null)) !== 'retried'
+    ) {
+      log({ kind: 'renewal_refused', requestId: c.get('requestId'), grantId: refresh.grantId })
+      return unrecordedAnswer()
+    }
     if (reused !== null && reused !== 'current' && reused !== 'retried') {
       await oauth(c.env.HOLLWARE_PUBLIC_URL)
         .authorizationServer.getOAuthApi(c.env)
@@ -339,7 +347,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       return reusedAnswer()
     }
     const response = await authorizationServer(c)
-    if (response.ok && !recorded && !(await record())) {
+    if (response.ok && reused === null && !(await record())) {
       log({ kind: 'rotation_unrecorded', requestId: c.get('requestId'), grantId: refresh.grantId })
     }
     return response

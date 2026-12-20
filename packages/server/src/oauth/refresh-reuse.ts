@@ -64,6 +64,17 @@ const revoked = (error_description: string) =>
     { status: 400, headers: { 'cache-control': 'no-store' } },
   )
 
+export function unrecordedAnswer(): Response {
+  return Response.json(
+    {
+      error: 'temporarily_unavailable',
+      error_description:
+        'The renewal could not be recorded, so this refresh token was kept. Try it again in a few seconds.',
+    },
+    { status: 503, headers: { 'cache-control': 'no-store', 'retry-after': '5' } },
+  )
+}
+
 export function reusedAnswer(): Response {
   return revoked(
     'This refresh token was already used, so its grant was revoked. Connect the app again.',
