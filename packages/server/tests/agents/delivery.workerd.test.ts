@@ -340,6 +340,45 @@ describe('an agent subscribed by service binding', () => {
     },
   )
 
+  it('defers, with no attempt, an agent call the site moved under though its grant cannot be revoked', async () => {
+    const world = await newWorld(env.DB, 'agent-unrevoked')
+    const member = await seedAgentMember(world.db, world.tenant.key, 'reviewer')
+    const site = siteWith(world, [reviewer(member, { kind: 'binding', binding: 'AGENTS' })])
+    const { event } = await askReview(world, site, 'unrevoked')
+    const people = connect(env.DB)
+    const away = new Proxy(people, {
+      get: (target, name) =>
+        name === 'update'
+          ? () => {
+              throw new Error('the people are away')
+            }
+          : Reflect.get(target, name),
+    })
+    const answers = [false]
+    let calls = 0
+    const bound = deps(world, site, {
+      people: away,
+      binding: () => ({
+        handle: async () => {
+          calls++
+        },
+      }),
+      holds: async () => answers.shift() ?? true,
+    })
+
+    const result = await deliverEvent(bound, event)
+    const attempts = await world.db
+      .prepare('SELECT subscriber FROM deliveries WHERE event_id = ?1')
+      .bind(event)
+      .all()
+
+    expect({ result, calls, attempts: attempts.results }).toEqual({
+      result: 'moved',
+      calls: 0,
+      attempts: [],
+    })
+  })
+
   it('marks failed on the review the queued agent the given up event missed, and keeps a comment', async () => {
     const world = await newWorld(env.DB, 'agent-abandoned')
     const member = await seedAgentMember(world.db, world.tenant.key, 'reviewer')
