@@ -10,7 +10,7 @@ import {
 import type * as z from 'zod'
 import { fallbacksOf, hidden } from './collections.ts'
 import { entryPath } from './event.ts'
-import type { EntryView } from '../ports.ts'
+import type { EntryView, StoredEntry } from '../ports.ts'
 import type { OperationContext, Reading } from './types.ts'
 
 const compiled = new WeakMap<ResolvedSite, readonly CompiledRoute[]>()
@@ -67,6 +67,16 @@ export async function landing(
   return { live, here, exact: moved?.exact === true, target }
 }
 
+export function servedPath(
+  site: ResolvedSite,
+  entry: Pick<StoredEntry, 'collection' | 'locale' | 'slugPath'>,
+) {
+  const owner = site.collections.get(entry.collection)
+  return owner === undefined || hidden(owner.edition)
+    ? null
+    : entryPath(owner, entry.locale, entry.slugPath)
+}
+
 export function linkTarget(site: ResolvedSite, href: string) {
   let at = 0
   while (at < href.length && href.charCodeAt(at) <= 0x20) at++
@@ -107,8 +117,7 @@ export async function reached(context: Reading, href: string) {
     return one === null ? fallen() : { id: one.entry.id, exact: false, matched }
   }
   const { target, exact } = await landing(context, matched, gone)
-  const owner = target === null ? undefined : context.site.collections.get(target.entry.collection)
-  return target === null || owner === undefined || hidden(owner.edition)
+  return target === null || servedPath(context.site, target.entry) === null
     ? fallen()
     : { id: target.entry.id, exact, matched }
 }
@@ -148,10 +157,7 @@ export async function resolvePath(
   }
   const { live, here, target } = await landing(context, matched, gone)
   const owner = target === null ? undefined : context.site.collections.get(target.entry.collection)
-  const path =
-    target === null || owner === undefined || hidden(owner.edition)
-      ? null
-      : entryPath(owner, target.entry.locale, target.entry.slugPath)
+  const path = target === null ? null : servedPath(context.site, target.entry)
   if (target === null || owner === undefined || path === null) {
     if (fallbacks.length > 0) {
       const fallen = await (

@@ -5,6 +5,7 @@ import { alternatesOf, linkedPages } from '../../src/db/alternates.ts'
 import { blockUses } from '../../src/db/blocks.ts'
 import { connect, type Db } from '../../src/db/d1.ts'
 import { unsentEvents } from '../../src/db/events.ts'
+import { linksTo } from '../../src/db/links.ts'
 import { menuTargets } from '../../src/db/menus.ts'
 import { People } from '../../src/db/people.ts'
 import { findSummaries, searchEntries, summariesBySlug } from '../../src/db/reads.ts'
@@ -344,6 +345,65 @@ describe('lists longer than the parameters a statement takes', () => {
     expect(sizes.length).toBe(8)
     expect(sizes.filter((size) => size > 2_097_152)).toEqual([])
     expect(rows.map((row) => row.id).sort()).toEqual([live.id, translation.id].sort())
+  })
+
+  it('reads the links to the last of keys and of pages larger than the 2 MiB that SQLite takes in one value', async () => {
+    const { live, site } = await seeded()
+    const sql = siteSql(site)
+    await sql
+      .prepare(
+        "INSERT INTO published_links (id, site_id, entry_id, revision_id, routes, target, href, created_at, updated_at) VALUES ('pln_last', ?1, ?2, ?3, 'r', 'blog/en/last', '/blog/last/', ?4, ?4)",
+      )
+      .bind(site, live.id, live.revisionId, NOW)
+      .run()
+    await sql.batch([
+      sql
+        .prepare(
+          "INSERT INTO published_links (id, site_id, entry_id, revision_id, routes, target, href, created_at, updated_at) VALUES ('pln_old', ?1, ?2, ?3, 'r', 'blog/en/old', '/blog/old/', ?4, ?4)",
+        )
+        .bind(site, live.id, live.revisionId, NOW),
+      sql
+        .prepare(
+          "INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id, created_at, updated_at) VALUES ('rdr_old', ?1, 'blog', 'en', 'old', 'old', ?2, ?3, ?3)",
+        )
+        .bind(site, live.id, NOW),
+    ])
+    const long = Array.from({ length: 70 }, (_, at) => `blog/en/${at}${'ñ'.repeat(50_000)}`)
+    const bound: unknown[] = []
+    const watched = {
+      prepare: (query: string) =>
+        new Proxy(sql.prepare(query), {
+          get: (held, method) => {
+            const value: unknown = Reflect.get(held, method)
+            if (method !== 'bind') return typeof value === 'function' ? value.bind(held) : value
+            return (...params: unknown[]) => {
+              bound.push(...params)
+              return held.bind(...params)
+            }
+          },
+        }),
+      batch: sql.batch.bind(sql),
+    }
+
+    const found = await linksTo(watched, site, {
+      routes: 'r',
+      keys: [...long, 'blog/en/last'],
+      to: [...long, live.id],
+      after: '',
+      limit: 20,
+    })
+
+    expect(found).toEqual([
+      {
+        id: live.id,
+        collection: 'blog',
+        locale: live.locale,
+        hrefs: ['/blog/last/', '/blog/old/'],
+      },
+    ])
+    expect(
+      bound.filter((value) => new TextEncoder().encode(String(value)).length > 2_097_152),
+    ).toEqual([])
   })
 
   it('marks every event it hands to the Queue, a hundred a batch', async () => {

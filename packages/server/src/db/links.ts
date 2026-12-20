@@ -40,7 +40,15 @@ export async function recordLinks(
       ),
     ),
   )
+  const stale = new Date(Date.parse(now) - 86_400_000).toISOString()
   await db.batch([
+    ...rows.map((list) =>
+      db
+        .prepare(
+          `DELETE FROM published_links WHERE site_id=?1 AND routes<>?2 AND created_at<?3 AND entry_id IN (SELECT j.value->>0 FROM json_each(?4) j)`,
+        )
+        .bind(site, routes, stale, list),
+    ),
     ...rows.map((list) =>
       db
         .prepare(
@@ -63,20 +71,28 @@ export async function linksTo(
   site: string,
   query: Parameters<ContentStore['linksTo']>[1],
 ): ReturnType<ContentStore['linksTo']> {
-  const { results } = await db
-    .prepare(
-      `WITH t (target) AS (SELECT value FROM json_each(?3) UNION SELECT d.collection||'/'||d.locale||'/'||v.value FROM redirects d, json_each(json_array(d.from_slug,d.from_path)) v WHERE d.site_id=?1 AND d.entry_id IN (${LISTED}(?4))) SELECT l.entry_id AS id,e.collection,e.locale,json_group_array(l.href) AS hrefs FROM t CROSS JOIN published_links l CROSS JOIN entries e WHERE l.site_id=?1 AND l.target=t.target AND l.routes=?2 AND +l.entry_id>?5 AND e.id=l.entry_id AND e.site_id=l.site_id AND e.published_rev=l.revision_id GROUP BY l.entry_id ORDER BY l.entry_id LIMIT ?6`,
-    )
-    .bind(
-      site,
-      query.routes,
-      JSON.stringify(query.keys),
-      JSON.stringify(query.to),
-      query.after,
-      query.limit,
-    )
-    .all<{ id: string; collection: string; locale: string; hrefs: string }>()
-  return parsed(results)
+  const [keys = '[]', ...more] = listsOf(query.keys)
+  const [to = '[]', ...rest] = listsOf(query.to)
+  const pairs = [[keys, to], ...more.map((one) => [one, '[]']), ...rest.map((one) => ['[]', one])]
+  const found = new Map<
+    string,
+    { id: string; collection: string; locale: string; hrefs: string[] }
+  >()
+  for (const [named, reached] of pairs) {
+    const { results } = await db
+      .prepare(
+        `WITH t (target) AS (SELECT value FROM json_each(?3) UNION SELECT d.collection||'/'||d.locale||'/'||v.value FROM redirects d, json_each(json_array(d.from_slug,d.from_path)) v WHERE d.site_id=?1 AND d.entry_id IN (${LISTED}(?4))) SELECT l.entry_id AS id,e.collection,e.locale,json_group_array(l.href) AS hrefs FROM t CROSS JOIN published_links l CROSS JOIN entries e WHERE l.site_id=?1 AND l.target=t.target AND l.routes=?2 AND +l.entry_id>?5 AND e.id=l.entry_id AND e.site_id=l.site_id AND e.published_rev=l.revision_id GROUP BY l.entry_id ORDER BY l.entry_id LIMIT ?6`,
+      )
+      .bind(site, query.routes, named, reached, query.after, query.limit)
+      .all<{ id: string; collection: string; locale: string; hrefs: string }>()
+    for (const row of parsed(results)) {
+      const held = found.get(row.id)
+      found.set(row.id, held === undefined ? row : { ...held, hrefs: held.hrefs.concat(row.hrefs) })
+    }
+  }
+  return [...found.values()]
+    .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .slice(0, query.limit)
 }
 
 export async function linksIn(

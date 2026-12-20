@@ -9,6 +9,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
+import { recordLinks } from '../../src/db/links.ts'
 import type { ContentStore } from '../../src/ports.ts'
 import { routed } from '../support/store.ts'
 import { newHelp } from './help.ts'
@@ -85,9 +86,14 @@ function spanishOnly(key: string, books: ReturnType<typeof defineCollection>) {
   return site
 }
 
-const fails: { lookups: boolean; race: (() => Promise<unknown>) | null } = {
+const fails: {
+  lookups: boolean
+  race: (() => Promise<unknown>) | null
+  linked: (() => Promise<unknown>) | null
+} = {
   lookups: false,
   race: null,
+  linked: null,
 }
 
 const reading =
@@ -99,6 +105,9 @@ const reading =
       const found = await store.linksTo(...args)
       read.push(...found.map(({ id }) => id))
       pages.push(found.length)
+      const linked = fails.linked
+      fails.linked = null
+      await linked?.()
       return found
     },
     referencingIn: async (...args) => {
@@ -794,6 +803,60 @@ describe('a published entry another published entry links to or names', () => {
     ]).toEqual(['moved', 'published', ['unpublished', []], ['blocked', ['indice', 'memo']]])
   })
 
+  it('is unpublished though a redirect a link follows reaches it, in a locale the site no longer routes', async () => {
+    const { world } = await linked('referrers-pathless')
+    const anne = await world.writer.createDraft({
+      collection: 'authors',
+      locale: 'en',
+      slug: 'anne',
+      markdown: '---\ntitle: Anne\n---\n\nWrites.\n',
+    })
+    const shown = await world.writer.publish({
+      id: anne.entry?.id ?? '',
+      version: anne.entry?.version ?? 0,
+    })
+    await routed(env.DB, world.tenant.site.key)
+      .prepare(
+        `INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id, created_at, updated_at)
+          VALUES ('rdr_PATHLESS', ?1, 'authors', 'es', 'vieja', 'vieja', ?2, ?3, ?3)`,
+      )
+      .bind(world.tenant.site.key, anne.entry?.id ?? '', '2026-12-19T00:00:00.000Z')
+      .run()
+    const cita = await world.writer.createDraft({
+      collection: 'quotes',
+      locale: 'es',
+      slug: 'cita',
+      markdown: '---\ntitle: Cita\nauthor: ana\n---\n\nDe [la vieja](/autores/vieja/).\n',
+    })
+    const entry = { id: cita.entry?.id ?? '', version: cita.entry?.version ?? 0 }
+    const first = await world.writer.publish(entry)
+    const quoted = await world.writer.publish({
+      ...entry,
+      acknowledgeWarnings:
+        first.verdict?.warnings.map(({ contract, path }) => ({ contract, path })) ?? [],
+    })
+    const spanish = agent({
+      ...world.context(),
+      site: spanishOnly(
+        world.tenant.site.key,
+        defineCollection({
+          schema: z.looseObject({ title: z.string().min(1), author: z.string() }),
+          routes: { es: '/libros/:slug/' },
+          contracts: [authorOf],
+        }),
+      ),
+    })
+
+    const off = await spanish.unpublish({ id: anne.entry?.id ?? '' })
+
+    expect([shown.outcome, quoted.outcome, off.outcome, off.referrers ?? []]).toEqual([
+      'published',
+      'published',
+      'unpublished',
+      [],
+    ])
+  })
+
   it('is not unpublished while a link breaks, though eleven thousand long slugs redirect to it', async () => {
     const { world, pagos } = await linked('referrers-many-redirects')
     await routed(env.DB, world.tenant.site.key)
@@ -1090,6 +1153,69 @@ describe('a published entry another published entry links to or names', () => {
       await linking('help/es/pagos'),
       await linking('help/es/otra'),
     ]).toEqual([[], 1, 1, [], [indice.id], []])
+  })
+
+  it('reads the links again when the pipeline parses a linking page again while it reads them', async () => {
+    const { world, pagos, indice } = await linked('referrers-reparsed-race')
+    const site = world.tenant.site.key
+    const [held] = (await world.context().store.unlinked(site, ['help'], 'none', 20)).filter(
+      ({ id }) => id === indice.id,
+    )
+    fails.linked = () =>
+      routed(env.DB, site)
+        .prepare(
+          `UPDATE revisions SET document = json_set(document, '$.nodes', json('[]')), pipeline_version = 'next' WHERE site_id = ?1 AND id = ?2`,
+        )
+        .bind(site, held?.revision ?? '')
+        .run()
+
+    const off = await world.writer.unpublish({ id: pagos.id })
+    fails.linked = null
+
+    expect([off.outcome, off.referrers?.map(({ entry }) => entry.slug)]).toEqual([
+      'needs_acknowledgement',
+      ['memo'],
+    ])
+  })
+
+  it('forgets the links it read for other routes a day after it read them, as it reads a page again', async () => {
+    const { world, indice } = await linked('referrers-pruned')
+    const site = world.tenant.site.key
+    const db = routed(env.DB, site)
+    const rows = (await world.context().store.unlinked(site, ['help'], 'r', 20)).filter(
+      ({ id }) => id === indice.id,
+    )
+    const fill = (routes: string, now: string) =>
+      recordLinks(
+        db,
+        site,
+        routes,
+        rows.map((row) => ({
+          ...row,
+          links: [{ target: 'help/es/pagos', href: '/ayuda/pagos/' }],
+        })),
+        now,
+      )
+    const held = async () =>
+      (
+        await db
+          .prepare(
+            'SELECT DISTINCT routes FROM published_links WHERE site_id = ?1 AND entry_id = ?2 ORDER BY routes',
+          )
+          .bind(site, indice.id)
+          .all<{ routes: string }>()
+      ).results.map(({ routes }) => routes)
+    await fill('r', '2026-12-19T00:00:00.000Z')
+    await fill('s', '2026-12-19T12:00:00.000Z')
+    const both = await held()
+
+    await fill('t', '2026-12-20T06:00:00.000Z')
+
+    expect([both, await held()]).toEqual([
+      expect.arrayContaining(['r', 's']),
+      expect.not.arrayContaining(['r']),
+    ])
+    expect(await held()).toEqual(expect.arrayContaining(['s', 't']))
   })
 
   it('unpublishes a renamed page past a link to its old path, once a page of a ChangeSet takes that path', async () => {

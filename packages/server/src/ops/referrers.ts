@@ -89,6 +89,23 @@ async function heldLinks(context: Reading, collections: readonly string[]) {
   }
 }
 
+async function settled(
+  context: Reading,
+  collections: readonly string[],
+  found: Found,
+  pass: (routes: string, into: Found) => Promise<void>,
+) {
+  for (;;) {
+    const routes = await heldLinks(context, collections)
+    const into: Found = new Map()
+    await pass(routes, into)
+    if ((await context.store.unlinked(context.site.key, collections, routes, 1)).length > 0)
+      continue
+    for (const [id, violations] of into) add(found, id, violations)
+    return
+  }
+}
+
 function readerIn<Context extends Reading>(context: Context, view: View): Context {
   return { ...asReader({ ...context, view: 'published' }), view }
 }
@@ -144,7 +161,6 @@ async function linkBreaks(
   if (gone.length === 0 || linking.size === 0) return
   const { view } = plan
   const published = asReader({ ...context, site: plan.was, view: 'published' })
-  const routes = await heldLinks(published, [...linking.keys()])
   const ids = new Set(gone.map(({ id }) => id))
   const after = without(plannedReading(readerIn(context, view), plan), ids)
   const keys = gone.flatMap(({ collection, locale, slug }) =>
@@ -160,56 +176,58 @@ async function linkBreaks(
         : [key + slug]
     }),
   )
-  await paged(
-    (after) =>
-      context.store.linksTo(context.site.key, {
-        routes,
-        keys,
-        to: [...ids],
-        after,
-        limit: PAGE,
-      }),
-    async ({ id, collection, locale, hrefs }) => {
-      const contracts = linking.get(collection)
-      if (contracts === undefined || skipped.has(id) || !context.site.locales.includes(locale))
-        return
-      for (const href of new Set(hrefs)) {
-        const at = await reached(published, href)
-        if (at === null || !ids.has(at.id)) continue
-        if ((await reached(after, href)) !== null) continue
-        const { collection: named, locale: where, slug } = at.matched
-        const lasting = published.site.collections.get(named)?.edition?.state !== 'deleted'
-        const [facts = null, ...others] = await lookup.lookupMany(
-          [where, ...fallbacksOf(published, where, undefined)].map((locale) => ({
-            collection: named,
-            locale,
-            slug,
-          })),
-        )
-        if (
-          typeof view === 'string' &&
-          lasting &&
-          ((facts?.status === 'published' &&
-            (!at.exact || facts.slugPath === at.matched.slugPath)) ||
-            others.some((other) => other?.status === 'published'))
-        )
-          continue
-        const entry = keyOf(at.matched)
-        add(
-          found,
-          id,
-          contracts.map((contract) => ({
-            contract: contract.id,
-            severity: contract.severity,
-            path: '/body',
-            message: `The link ${JSON.stringify(href)} reaches ${entry}${OFF}`,
-            fix: FIX,
-            code: `internal-links-resolve.${facts === null ? 'missing' : 'unpublished'}`,
-            params: { href, entry, status: facts?.status ?? '' },
-          })),
-        )
-      }
-    },
+  await settled(published, [...linking.keys()], found, (routes, into) =>
+    paged(
+      (after) =>
+        context.store.linksTo(context.site.key, {
+          routes,
+          keys,
+          to: [...ids],
+          after,
+          limit: PAGE,
+        }),
+      async ({ id, collection, locale, hrefs }) => {
+        const contracts = linking.get(collection)
+        if (contracts === undefined || skipped.has(id) || !context.site.locales.includes(locale))
+          return
+        for (const href of new Set(hrefs)) {
+          const at = await reached(published, href)
+          if (at === null || !ids.has(at.id)) continue
+          if ((await reached(after, href)) !== null) continue
+          const { collection: named, locale: where, slug } = at.matched
+          const lasting = published.site.collections.get(named)?.edition?.state !== 'deleted'
+          const [facts = null, ...others] = await lookup.lookupMany(
+            [where, ...fallbacksOf(published, where, undefined)].map((locale) => ({
+              collection: named,
+              locale,
+              slug,
+            })),
+          )
+          if (
+            typeof view === 'string' &&
+            lasting &&
+            ((facts?.status === 'published' &&
+              (!at.exact || facts.slugPath === at.matched.slugPath)) ||
+              others.some((other) => other?.status === 'published'))
+          )
+            continue
+          const entry = keyOf(at.matched)
+          add(
+            into,
+            id,
+            contracts.map((contract) => ({
+              contract: contract.id,
+              severity: contract.severity,
+              path: '/body',
+              message: `The link ${JSON.stringify(href)} reaches ${entry}${OFF}`,
+              fix: FIX,
+              code: `internal-links-resolve.${facts === null ? 'missing' : 'unpublished'}`,
+              params: { href, entry, status: facts?.status ?? '' },
+            })),
+          )
+        }
+      },
+    ),
   )
 }
 
@@ -501,15 +519,14 @@ async function openedBreaks(context: Reading, plan: WritePlan, lookup: EntryLook
   const linking = linksOf(opened)
   if (linking.size === 0) return
   const collections = [...linking.keys()]
-  const routes = await heldLinks(context, collections)
-  const check = async ({ id, collection, locale, hrefs }: Linked) => {
+  const check = async ({ id, collection, locale, hrefs }: Linked, into: Found) => {
     if (!kept(locale)) return
     for (const href of new Set(hrefs)) {
       const to = linkTarget(context.site, href)
       if (to === undefined || (await reached(reader, href)) !== null) continue
       const entry = keyOf(to)
       add(
-        found,
+        into,
         id,
         (linking.get(collection) ?? []).map((contract) => ({
           contract: contract.id,
@@ -523,15 +540,18 @@ async function openedBreaks(context: Reading, plan: WritePlan, lookup: EntryLook
       )
     }
   }
-  await paged(
-    (after) => context.store.linksIn(context.site.key, { routes, collections, after, limit: PAGE }),
-    async (row) => (untouched.has(row.id) ? undefined : check(row)),
+  await settled(context, collections, found, (routes, into) =>
+    paged(
+      (after) =>
+        context.store.linksIn(context.site.key, { routes, collections, after, limit: PAGE }),
+      async (row) => (untouched.has(row.id) ? undefined : check(row, into)),
+    ),
   )
   for (const { entry } of items) {
     if (!linking.has(entry.collection)) continue
     const staged = await context.store.findEntryById(context.site.key, entry.id, view)
     if (staged !== null) {
-      await check({ ...entry, hrefs: hrefsIn(staged.revision.document.nodes) })
+      await check({ ...entry, hrefs: hrefsIn(staged.revision.document.nodes) }, found)
     }
   }
 }

@@ -72,7 +72,7 @@ it('reads the links that reach a page by the index of their targets, and each li
   ])
 })
 
-it('replaces the links of each entry it fills by the index of its entries, scanning no other link', async () => {
+it('replaces the links of each entry it fills and forgets its old ones of other routes by the index of its entries, scanning no other link', async () => {
   const plans = await plansOf((_, raw) =>
     recordLinks(
       raw,
@@ -91,6 +91,7 @@ it('replaces the links of each entry it fills by the index of its entries, scann
   )
 
   expect(plans.filter((detail) => /published_links/.test(detail))).toEqual([
+    'SEARCH published_links USING INDEX published_links_entry (site_id=? AND entry_id=?)',
     'SEARCH published_links USING COVERING INDEX published_links_entry (site_id=? AND entry_id=?)',
   ])
 })
