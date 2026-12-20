@@ -17,6 +17,7 @@ import type {
 import { actorOf } from './actor.ts'
 import { siteEventFor } from './event.ts'
 import type { OperationContext } from './types.ts'
+import { movedPaths, type PlannedMove } from './write-plan.ts'
 
 type Path = readonly string[]
 
@@ -354,12 +355,14 @@ export async function withRedirects(
   context: OperationContext,
   write: DefinitionWrite,
   changeset: string | null,
+  moves: readonly PlannedMove[] = [],
 ): Promise<DefinitionWrite | null> {
   if (write.promotions.length === 0 && write.deletions.length === 0) return write
   const planned = await context.store.redirectPlan(context.site.key, {
     promotions: write.promotions,
     deletions: write.deletions,
     changeset,
+    ...movedPaths(moves),
   })
   return planned === null ? null : { ...write, ...planned }
 }
@@ -368,6 +371,7 @@ export async function withDeletions(
   context: OperationContext,
   made: MadeWrite,
   changeset: string,
+  moves: readonly PlannedMove[],
 ): Promise<DefinitionWrite | null> {
   const { deletionTarget } = await import('./content-version-delete.ts')
   const deletions: EditionDeletion[] = []
@@ -376,5 +380,5 @@ export async function withDeletions(
     if (to === null) return null
     deletions.push({ from, to })
   }
-  return withRedirects(context, { ...made.write, deletions }, changeset)
+  return withRedirects(context, { ...made.write, deletions }, changeset, moves)
 }

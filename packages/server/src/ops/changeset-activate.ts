@@ -268,7 +268,10 @@ async function prepare(
       JSON.parse(definition.write.definition),
     )
   }
-  const written = definition === 'none' ? null : await withDeletions(context, definition, input.id)
+  const written =
+    definition === 'none'
+      ? null
+      : await withDeletions(context, definition, input.id, movesIn(items))
   if (definition !== 'none' && written === null) {
     return { answer: { outcome: 'conflict', changeset } }
   }

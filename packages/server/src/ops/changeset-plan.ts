@@ -57,8 +57,6 @@ export async function changesetPlan(
 ): Promise<WritePlan | null> {
   const made = definitionWrite(context.site.key, generation.definition, at)
   if (made === 'broken') return null
-  const definition = made === 'none' ? null : await withDeletions(context, made, changeset)
-  if (made !== 'none' && definition === null) return null
   const moves: PlannedMove[] = []
   for (const view of generation.items) {
     if (view.born || view.movedFrom === null) continue
@@ -72,6 +70,8 @@ export async function changesetPlan(
       paths: planned,
     })
   }
+  const definition = made === 'none' ? null : await withDeletions(context, made, changeset, moves)
+  if (made !== 'none' && definition === null) return null
   return writePlan({
     was: made === 'none' ? context.site : made.was,
     site: context.site,

@@ -22,6 +22,20 @@ export interface WritePlan {
   readonly retargets: ReadonlyMap<string, string>
 }
 
+export function movedPaths(moves: readonly PlannedMove[]) {
+  return {
+    kept: moves.flatMap(({ collection, locale, paths }) =>
+      paths.redirects.map(
+        ({ fromPath, entryId }) => [`${collection}/${locale}/${fromPath}`, entryId] as const,
+      ),
+    ),
+    dropped: moves.flatMap(({ collection, locale, slug, paths }) => [
+      ...(slug === null ? [] : [`${collection}/${locale}/slug:${slug}`]),
+      ...paths.livePaths.map((path) => `${collection}/${locale}/path:${path}`),
+    ]),
+  }
+}
+
 export function writePlan(input: {
   readonly was: ResolvedSite
   readonly site: ResolvedSite

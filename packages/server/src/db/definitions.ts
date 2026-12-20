@@ -215,6 +215,10 @@ export async function redirectPlan(
   query: Parameters<ContentStore['redirectPlan']>[1],
 ): ReturnType<ContentStore['redirectPlan']> {
   const { changeset } = query
+  const [at] = await db.all<{ seq: number }>(
+    sql`select activation_seq as seq from sites where id = ${site}`,
+  )
+  if (at === undefined) return null
   const redirects: PlannedRedirect[] = []
   const retargets: Retarget[] = []
   for (const { from, to } of query.promotions) {
@@ -225,11 +229,13 @@ export async function redirectPlan(
       from entries as o where o.site_id = ${site} and o.collection = ${from} and ${live('o')}
         and not exists (select 1 from entries as s where s.site_id = o.site_id and s.collection = ${to}
           and s.locale = o.locale and ${after('s', changeset, 'slug_path')} = o.slug_path and ${liveAfter('s', changeset)})
-        and not exists (select 1 from entries as s where s.site_id = o.site_id and s.collection = ${to}
-          and s.locale = o.locale and s.slug_path = o.slug_path and ${live('s')} and ${liveAfter('s', changeset)})
+        and not exists (select 1 from json_each(${JSON.stringify(query.kept)}) as k join entries as m on m.site_id = o.site_id and m.id = k.value ->> 1
+          where k.value ->> 0 = ${to} || '/' || o.locale || '/' || o.slug_path and ${liveAfter('m', changeset)})
         and not exists (select 1 from redirects as r join entries as e on e.site_id = r.site_id and e.id = r.entry_id
           where r.site_id = o.site_id and r.collection = ${to} and r.locale = o.locale
-            and r.from_path = o.slug_path and ${liveAfter('e', changeset)})
+            and r.from_path = o.slug_path and ${liveAfter('e', changeset)}
+            and not exists (select 1 from json_each(${JSON.stringify(query.dropped)}) as d
+              where d.value in (r.collection || '/' || r.locale || '/slug:' || r.from_slug, r.collection || '/' || r.locale || '/path:' || r.from_path)))
       order by o.id`)
     redirects.push(
       ...rows.map((row) => ({ ...row, collection: to, entryId: row.entryId ?? row.source })),
@@ -254,6 +260,7 @@ export async function redirectPlan(
       entryId: landed.get(row.entryId) ?? row.entryId,
     })),
     retargets,
+    seq: at.seq,
   }
 }
 
@@ -281,20 +288,6 @@ function plannedStatements(db: Db, site: string, write: DefinitionWrite, now: st
           sql`exists (select 1 from entries as s where s.site_id = redirects.site_id and s.collection = ${to}
           and s.locale = redirects.locale and s.slug_path = redirects.from_path and ${live('s')})`,
         ),
-      ),
-    ),
-    ...write.deletions.map(({ from }) =>
-      guardOf(
-        db,
-        site,
-        sql`exists (select 1 from entries as o where o.site_id = ${site} and o.collection = ${from} and ${live('o')}
-          and not (${sql.join(
-            planned.map(
-              (list) =>
-                sql`exists (select 1 from json_each(${list}) as p where ${p(5)} = o.id and ${p(0)} = ${from})`,
-            ),
-            sql` or `,
-          )}))`,
       ),
     ),
     ...planned.map((list) =>
@@ -363,7 +356,12 @@ export async function writeDefinition(
   site: string,
   write: DefinitionWrite,
 ): Promise<'written' | 'conflict'> {
-  const [first, ...rest] = definitionStatements(db, site, write, clock.now().toISOString())
+  const [first, ...rest] = [
+    ...(write.seq === undefined
+      ? []
+      : [guardOf(db, site, sql`${sites.activationSeq} <> ${write.seq}`)]),
+    ...definitionStatements(db, site, write, clock.now().toISOString()),
+  ]
   if (first === undefined) return 'written'
   try {
     await db.batch([first, ...rest])

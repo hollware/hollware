@@ -89,9 +89,17 @@ export async function linksTo(
   for (const [named, reached] of pairs) {
     const { results } = await db
       .prepare(
-        `WITH t (target) AS (SELECT value FROM json_each(?3) UNION SELECT d.collection||'/'||d.locale||'/'||v.value FROM redirects d, json_each(json_array(d.from_slug,d.from_path)) v WHERE d.site_id=?1 AND d.entry_id IN (${LISTED}(?4))) SELECT l.entry_id AS id,e.collection,e.locale,json_group_array(l.href) AS hrefs FROM t CROSS JOIN published_links l CROSS JOIN entries e WHERE l.site_id=?1 AND l.target=t.target AND l.routes=?2 AND +l.entry_id>?5 AND e.id=l.entry_id AND e.site_id=l.site_id AND e.published_rev=l.revision_id GROUP BY l.entry_id ORDER BY l.entry_id LIMIT ?6`,
+        `WITH t (target) AS (SELECT value FROM json_each(?3) UNION SELECT d.collection||'/'||d.locale||'/'||v.value FROM redirects d, json_each(json_array(d.from_slug,d.from_path)) v WHERE d.site_id=?1 AND (d.entry_id IN (${LISTED}(?4)) OR EXISTS (SELECT 1 FROM json_each(?7) x WHERE x.value IN (d.collection||'/'||d.locale||'/slug:'||d.from_slug,d.collection||'/'||d.locale||'/path:'||d.from_path)))) SELECT l.entry_id AS id,e.collection,e.locale,json_group_array(l.href) AS hrefs FROM t CROSS JOIN published_links l CROSS JOIN entries e WHERE l.site_id=?1 AND l.target=t.target AND l.routes=?2 AND +l.entry_id>?5 AND e.id=l.entry_id AND e.site_id=l.site_id AND e.published_rev=l.revision_id GROUP BY l.entry_id ORDER BY l.entry_id LIMIT ?6`,
       )
-      .bind(site, query.routes, named, reached, query.after, query.limit)
+      .bind(
+        site,
+        query.routes,
+        named,
+        reached,
+        query.after,
+        query.limit,
+        JSON.stringify(query.dropped ?? []),
+      )
       .all<{ id: string; collection: string; locale: string; hrefs: string }>()
     for (const row of parsed(results)) {
       const held = found.get(row.id)

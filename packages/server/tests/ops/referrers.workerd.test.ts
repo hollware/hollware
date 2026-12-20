@@ -10,6 +10,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
 import { recordLinks } from '../../src/db/links.ts'
+import { linkKey } from '../../src/ops/referrers.ts'
 import type { ContentStore } from '../../src/ports.ts'
 import { routed } from '../support/store.ts'
 import { newHelp } from './help.ts'
@@ -1220,6 +1221,36 @@ describe('a published entry another published entry links to or names', () => {
       )
       .bind(site, indice.id)
       .run()
+
+    const off = await world.writer.unpublish({ id: pagos.id })
+
+    expect([off.outcome, off.referrers?.map(({ entry }) => entry.slug).toSorted()]).toEqual([
+      'blocked',
+      ['indice', 'memo'],
+    ])
+  })
+
+  it('reads the links of a page again under a pipeline other than the one that held them', async () => {
+    const { world, pagos, indice } = await linked('referrers-other-pipeline')
+    const site = world.tenant.site.key
+    const db = routed(env.DB, site)
+    await db
+      .prepare(
+        `UPDATE revisions SET document = json_set(document, '$.nodes', json('[]')), pipeline_version = 'older' WHERE site_id = ?1 AND id = (SELECT published_rev FROM entries WHERE site_id = ?1 AND id = ?2)`,
+      )
+      .bind(site, indice.id)
+      .run()
+    const older = await linkKey(world.context().site, 'older 0')
+    const rows = (await world.context().store.unlinked(site, ['help'], older, 20)).filter(
+      ({ id }) => id === indice.id,
+    )
+    await recordLinks(
+      db,
+      site,
+      older,
+      rows.map((row) => ({ ...row, links: [] })),
+      '2026-12-19T00:00:00.000Z',
+    )
 
     const off = await world.writer.unpublish({ id: pagos.id })
 

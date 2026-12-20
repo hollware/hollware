@@ -1,6 +1,8 @@
 import { sha256Hex } from './digest.ts'
 import {
+  COMARK_VERSION,
   contractsHash,
+  PIPELINE_VERSION,
   referencedSlugs,
   referenceTarget,
   type EntryLookup,
@@ -69,8 +71,12 @@ async function paged<Row extends { readonly id: string }>(
   }
 }
 
+export function linkKey(site: ResolvedSite, parser = `${PIPELINE_VERSION} ${COMARK_VERSION}`) {
+  return sha256Hex(JSON.stringify([routesOf(site), parser]))
+}
+
 async function heldLinks(context: Reading, collections: readonly string[]) {
-  const routes = await sha256Hex(JSON.stringify(routesOf(context.site)))
+  const routes = await linkKey(context.site)
   for (;;) {
     const read = await context.store.unlinked(context.site.key, collections, routes, PAGE)
     if (read.length === 0) return routes
@@ -169,7 +175,7 @@ async function linkBreaks(
   found: Found,
 ) {
   const linking = linksOf(context.site.collections.values())
-  if (gone.length === 0 || linking.size === 0) return
+  if ((gone.length === 0 && plan.dropped.size === 0) || linking.size === 0) return
   const { view } = plan
   const published = asReader({ ...context, site: plan.was, view: 'published' })
   const ids = new Set(gone.map(({ id }) => id))
@@ -194,6 +200,7 @@ async function linkBreaks(
           routes,
           keys,
           to: [...ids],
+          dropped: [...plan.dropped],
           after,
           limit: PAGE,
         }),
@@ -203,7 +210,7 @@ async function linkBreaks(
           return
         for (const href of new Set(hrefs)) {
           const at = await reached(published, href)
-          if (at === null || !ids.has(at.id)) continue
+          if (at === null || (!ids.has(at.id) && plan.dropped.size === 0)) continue
           if ((await reached(after, href)) !== null) continue
           const lasting =
             published.site.collections.get(at.matched.collection)?.edition?.state !== 'deleted'

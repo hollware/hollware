@@ -1097,6 +1097,8 @@ export interface DefinitionWrite {
   readonly redirects: readonly PlannedRedirect[]
   /** The redirects to a page of a deleted version that it points at the page that answers it. */
   readonly retargets: readonly Retarget[]
+  /** The production its redirects were planned on: written once anything else changed it, a conflict. */
+  readonly seq?: number
   readonly event: OutboxEvent
   /** Whether each revision it writes must be above every one its path had: a rollback's are. */
   readonly fresh?: boolean
@@ -1537,7 +1539,8 @@ export interface ContentStore {
   /**
    * The published entries after the id `after`, by id, with their collection,
    * locale and the href of each link held under `routes` that names one of the keys, `collection/locale/slug`, or a slug
-   * a redirect to one of the entries `to` leaves.
+   * a redirect to one of the entries `to` leaves, or one of the redirects `dropped` names as `collection/locale/slug:…`
+   * or `collection/locale/path:…`.
    */
   linksTo(
     site: string,
@@ -1545,6 +1548,7 @@ export interface ContentStore {
       readonly routes: string
       readonly keys: readonly string[]
       readonly to: readonly string[]
+      readonly dropped?: readonly string[]
       readonly after: string
       readonly limit: number
     },
@@ -2037,8 +2041,12 @@ export interface ContentStore {
       readonly promotions: DefinitionWrite['promotions']
       readonly deletions: readonly EditionDeletion[]
       readonly changeset: string | null
+      /** The redirects the moves of the ChangeSet leave, each as `[collection/locale/path, entry]`. */
+      readonly kept: readonly (readonly [string, string])[]
+      /** The redirects the moves of the ChangeSet remove, as `collection/locale/slug:…` or `…/path:…`. */
+      readonly dropped: readonly string[]
     },
-  ): Promise<Pick<DefinitionWrite, 'redirects' | 'retargets'> | null>
+  ): Promise<Pick<DefinitionWrite, 'redirects' | 'retargets' | 'seq'> | null>
   /** Writes a change of the definition outside a ChangeSet: `conflict` once it moved, or broke a guard. */
   writeDefinition(site: string, write: DefinitionWrite): Promise<'written' | 'conflict'>
   /** Published pages of `from` that `to` publishes neither with their pageKey nor at their path. */
