@@ -270,6 +270,7 @@ async function prepare(
             definition.site,
             context.store.lookup(site, input.id),
             new Set(generation.items.map((item) => item.entry.id)),
+            { changeset: input.id },
           )
         ).find(({ verdict }) => !verdict.ok)
   if (lost !== undefined) {

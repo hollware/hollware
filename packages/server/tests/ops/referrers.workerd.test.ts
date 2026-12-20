@@ -703,25 +703,33 @@ describe('a published entry another published entry links to or names', () => {
       (await world.writer.moveEntry({ id: entry.id, version: entry.version, slug })).outcome
     await page('a')
     const ax = await page('x', 'a')
+    await page('n', 'a')
+    const deep = await page('y', 'n')
     await page('lector', undefined, '---\ntitle: Lector\n---\n\n[X](/ayuda/a/x/).\n')
-    const memo = await world.writer.createDraft({
-      collection: 'memos',
-      locale: 'es',
-      slug: 'codificado',
-      markdown: '---\ntitle: Codificado\n---\n\n[X](/ayuda/a%2Fx/).\n',
-    })
-    const first = await world.writer.publish({
-      id: memo.entry?.id ?? '',
-      version: memo.entry?.version ?? 0,
-    })
-    await world.writer.publish({
-      id: memo.entry?.id ?? '',
-      version: memo.entry?.version ?? 0,
-      acknowledgeWarnings:
-        first.verdict?.warnings.map(({ contract, path }) => ({ contract, path })) ?? [],
-    })
+    for (const [slug, href] of [
+      ['codificado', '/ayuda/a%2Fx/'],
+      ['hondo', '/ayuda/a/n%2Fy/'],
+    ] as const) {
+      const memo = await world.writer.createDraft({
+        collection: 'memos',
+        locale: 'es',
+        slug,
+        markdown: `---\ntitle: ${slug}\n---\n\n[X](${href}).\n`,
+      })
+      const first = await world.writer.publish({
+        id: memo.entry?.id ?? '',
+        version: memo.entry?.version ?? 0,
+      })
+      await world.writer.publish({
+        id: memo.entry?.id ?? '',
+        version: memo.entry?.version ?? 0,
+        acknowledgeWarnings:
+          first.verdict?.warnings.map(({ contract, path }) => ({ contract, path })) ?? [],
+      })
+    }
     const renamed = [
       await move(ax, 'z'),
+      await move(deep, 'w'),
       await move({ id: pagos.id, version: pagos.version }, 'cobros'),
     ]
     await page('b')
@@ -731,6 +739,7 @@ describe('a published entry another published entry links to or names', () => {
     const tarifas = await move(child, 'tarifas')
 
     const z = await world.writer.unpublish({ id: ax.id })
+    const w = await world.writer.unpublish({ id: deep.id })
     const elsewhere = await world.writer.unpublish({ id: bx.id })
     const sibling = await world.writer.unpublish({ id: child.id })
     const cobros = await world.writer.unpublish({ id: pagos.id })
@@ -739,19 +748,50 @@ describe('a published entry another published entry links to or names', () => {
       renamed,
       tarifas,
       [z.outcome, z.referrers?.map(({ entry }) => entry.slug).toSorted()],
+      [w.outcome, w.referrers?.map(({ entry }) => entry.slug)],
       elsewhere.outcome,
       sibling.outcome,
       [cobros.outcome, cobros.referrers?.map(({ entry }) => entry.slug).toSorted()],
       (await live('help', 'cobros'))?.status,
     ]).toEqual([
-      ['moved', 'moved'],
+      ['moved', 'moved', 'moved'],
       'moved',
       ['blocked', ['codificado', 'lector']],
+      ['needs_acknowledgement', ['hondo']],
       'unpublished',
       'unpublished',
       ['blocked', ['indice', 'memo']],
       'published',
     ])
+  })
+
+  it('unpublishes a page that took the path a renamed page left, past links the redirect of that path keeps', async () => {
+    const { world, pagos } = await linked('referrers-redirect-kept')
+    const moved = await world.writer.moveEntry({
+      id: pagos.id,
+      version: pagos.version,
+      slug: 'cobros',
+    })
+    const created = await world.writer.createDraft({
+      collection: 'help',
+      locale: 'es',
+      slug: 'pagos',
+      markdown: '---\ntitle: Pagos nuevos\n---\n\nOtra página.\n',
+    })
+    const taken = await world.writer.publish({
+      id: created.entry?.id ?? '',
+      version: created.entry?.version ?? 0,
+    })
+
+    const off = await world.writer.unpublish({ id: created.entry?.id ?? '' })
+    const cobros = await world.writer.unpublish({ id: pagos.id })
+
+    expect([
+      moved.outcome,
+      taken.outcome,
+      [off.outcome, off.referrers ?? []],
+      [cobros.outcome, cobros.referrers?.map(({ entry }) => entry.slug).toSorted()],
+    ]).toEqual(['moved', 'published', ['unpublished', []], ['blocked', ['indice', 'memo']]])
   })
 
   it('is not unpublished while a link breaks, though eleven thousand long slugs redirect to it', async () => {
