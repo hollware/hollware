@@ -1461,7 +1461,7 @@ describe('a ChangeSet that promotes a content version', () => {
     return { id: created.entry?.id ?? '', version: published.entry?.version ?? 0 }
   }
 
-  it('opens no version in a ChangeSet that adds a page to it whose link readers cannot follow', async () => {
+  it('opens no version in a ChangeSet that adds a page to it whose link readers cannot follow, and get_changeset names it', async () => {
     const world = await setUp()
     await versionedNotes(world, 'private')
     await world.writer().updateContentVersion({
@@ -1483,11 +1483,18 @@ describe('a ChangeSet that promotes a content version', () => {
       markdown: '---\ntitle: Nueva\n---\n\nSee [intro](/docs/2.x/intro/).\n',
       changeset: id,
     })
+    const read = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
 
     const activated = await goLive(world, id)
 
-    expect([added.outcome, activated.outcome, activated.failedEntry]).toEqual([
+    expect([
+      added.outcome,
+      hrefs(read.referrers),
+      activated.outcome,
+      activated.failedEntry,
+    ]).toEqual([
       'saved',
+      [['nueva', ['internal-links-resolve.missing /docs/2.x/intro/']]],
       'blocked',
       added.entry?.id,
     ])
@@ -1732,49 +1739,62 @@ describe('a ChangeSet that promotes a content version', () => {
     )
   })
 
-  it('deletes a copy that would show a page whose link or reference reaches what readers cannot open', async () => {
-    const world = await setUp()
-    const { fresh } = await versionedNotes(world, 'private')
-    await world.writer().unpublish({ id: fresh })
-    if (CREATE === undefined) throw new Error('no create_content_version')
+  it.each([
+    ['link', 'naming'],
+    ['reference', 'linking'],
+  ])(
+    'deletes a copy that would show a page whose %s reaches what readers cannot open',
+    async (_, other) => {
+      const world = await setUp()
+      const { fresh } = await versionedNotes(world, 'private')
+      const [quiet] = await world.rows(
+        "SELECT id FROM entries WHERE collection = 'notes@2' AND slug = ?1",
+        other,
+      )
+      const hushed = await world.writer().unpublish({ id: String(quiet?.['id']) })
+      await world.writer().unpublish({ id: fresh })
+      if (CREATE === undefined) throw new Error('no create_content_version')
 
-    const started = await invoke(
-      handlers,
-      CREATE,
-      CREATE.input.parse({
-        collection: 'notes',
-        key: '3.x',
-        from: '2.x',
-        mode: 'published',
-        visibility: 'public',
-      }),
-      world.context(undefined, true),
-    )
-    const stub = env.SITES.get(env.SITES.idFromName(world.key))
-    while (
-      (await runInDurableObject(stub, (_: SiteStore, state) =>
-        jobStep(state.storage, env.DB, NOW),
-      )) !== null
-    );
-    const jobs = await world.rows(
-      "SELECT state, failure FROM jobs WHERE kind = 'content_version_copy' AND target = 'notes@3'",
-    )
-    const structure = await handlers.get_structure({}, world.context())
+      const started = await invoke(
+        handlers,
+        CREATE,
+        CREATE.input.parse({
+          collection: 'notes',
+          key: '3.x',
+          from: '2.x',
+          mode: 'published',
+          visibility: 'public',
+        }),
+        world.context(undefined, true),
+      )
+      const stub = env.SITES.get(env.SITES.idFromName(world.key))
+      while (
+        (await runInDurableObject(stub, (_: SiteStore, state) =>
+          jobStep(state.storage, env.DB, NOW),
+        )) !== null
+      );
+      const jobs = await world.rows(
+        "SELECT j.state, j.failure, o.state AS receipt FROM jobs AS j JOIN operations AS o ON o.id = j.operation_id WHERE j.kind = 'content_version_copy' AND j.target = 'notes@3'",
+      )
+      const structure = await handlers.get_structure({}, world.context())
 
-    expect(structure.definition.contentVersions?.['notes']?.versions['notes@3']?.state).toBe(
-      'deleted',
-    )
-    expect([started, jobs]).toMatchObject([
-      { outcome: 'preparing' },
-      [
-        {
-          state: 'failed',
-          failure:
-            'The copy would show readers a page whose reference or link reaches no page they can open.',
-        },
-      ],
-    ])
-  })
+      expect([
+        hushed.outcome,
+        structure.definition.contentVersions?.['notes']?.versions['notes@3']?.state,
+      ]).toEqual(['unpublished', 'deleted'])
+      expect([started, jobs]).toMatchObject([
+        { outcome: 'preparing' },
+        [
+          {
+            state: 'failed',
+            failure:
+              'The copy would show readers a page whose reference or link reaches no page they can open.',
+            receipt: 'failed',
+          },
+        ],
+      ])
+    },
+  )
 
   it.each(['intro', 'fresh', 'setup'])(
     'takes %s off in a ChangeSet that promotes a version where the same path reaches another page',

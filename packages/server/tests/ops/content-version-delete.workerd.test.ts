@@ -288,7 +288,12 @@ describe('delete_content_version', () => {
         intro.outcome,
         intro.referrers?.map(({ entry, verdict }) => [
           entry.slug,
-          verdict.errors.map(({ params }) => params?.['href']),
+          verdict.errors.map(({ code, params }) => [
+            code,
+            params?.['href'],
+            params?.['entry'],
+            params?.['status'],
+          ]),
         ]),
       ],
       [
@@ -302,7 +307,15 @@ describe('delete_content_version', () => {
       'updated',
       'published',
       'updated',
-      ['blocked', [['guide', ['/docs/2.x/intro/']]]],
+      [
+        'blocked',
+        [
+          [
+            'guide',
+            [['internal-links-resolve.unpublished', '/docs/2.x/intro/', 'docs/en/intro', 'draft']],
+          ],
+        ],
+      ],
       ['blocked', [['guide', ['/docs/2.x/install/']]]],
     ])
   })

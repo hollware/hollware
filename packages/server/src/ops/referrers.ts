@@ -194,8 +194,12 @@ async function linkBreaks(
           const at = await reached(published, href)
           if (at === null || !ids.has(at.id)) continue
           if ((await reached(after, href)) !== null) continue
-          const { collection: named, locale: where, slug } = at.matched
-          const lasting = published.site.collections.get(named)?.edition?.state !== 'deleted'
+          const lasting =
+            published.site.collections.get(at.matched.collection)?.edition?.state !== 'deleted'
+          const reaching = lasting
+            ? at.matched
+            : (gone.find(({ id }) => id === at.id) ?? at.matched)
+          const { collection: named, locale: where, slug } = reaching
           const [facts = null, ...others] = await lookup.lookupMany(
             [where, ...fallbacksOf(published, where, undefined)].map((locale) => ({
               collection: named,
@@ -211,7 +215,7 @@ async function linkBreaks(
               others.some((other) => other?.status === 'published'))
           )
             continue
-          const entry = keyOf(at.matched)
+          const entry = keyOf(reaching)
           add(
             into,
             id,
