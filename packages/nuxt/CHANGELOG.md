@@ -1,5 +1,13 @@
 # @hollware/nuxt
 
+## 2.4.0
+
+### Patch Changes
+
+- Updated dependencies [[`278e2f9`](https://github.com/hollware/hollware/commit/278e2f93706cbe6348e45aefaaf2de8034cf50dd), [`25b8611`](https://github.com/hollware/hollware/commit/25b861127c9f9b8dcf88d8e9bc0c7f3fcd0a1d30), [`3291368`](https://github.com/hollware/hollware/commit/3291368ca9823ff22f11c062c39ce6a35235c8e6), [`25b8611`](https://github.com/hollware/hollware/commit/25b861127c9f9b8dcf88d8e9bc0c7f3fcd0a1d30), [`25b8611`](https://github.com/hollware/hollware/commit/25b861127c9f9b8dcf88d8e9bc0c7f3fcd0a1d30)]:
+  - @hollware/core@2.4.0
+  - @hollware/client@2.4.0
+
 ## 2.3.1
 
 ### Patch Changes
