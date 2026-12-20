@@ -414,7 +414,11 @@ function configObject(argument: ESTree.Expression): ESTree.ObjectExpression | un
   return node.body.type === 'BlockStatement' ? undefined : objectOf(node.body)
 }
 
-export function defaultConfigEntry(path: string, text: string, name: string): LiteralResult {
+function defaultConfigValue(
+  path: string,
+  text: string,
+  name: string,
+): ESTree.Expression | null | undefined {
   for (const statement of parseSync(path, text).program.body) {
     if (statement.type !== 'ExportDefaultDeclaration') continue
     const call = statement.declaration
@@ -423,9 +427,19 @@ export function defaultConfigEntry(path: string, text: string, name: string): Li
     if (argument === undefined || argument.type === 'SpreadElement') continue
     for (const property of (configObject(argument)?.properties ?? []).toReversed()) {
       const entry = entryOf(property)
-      if (entry === undefined) return NOT_LITERAL
-      if (entry.key === name) return literalValue(entry.value)
+      if (entry === undefined) return null
+      if (entry.key === name) return entry.value
     }
   }
-  return NOT_LITERAL
+  return undefined
+}
+
+export function defaultConfigEntry(path: string, text: string, name: string): LiteralResult {
+  const value = defaultConfigValue(path, text, name)
+  return value === null || value === undefined ? NOT_LITERAL : literalValue(value)
+}
+
+export function defaultConfigSource(path: string, text: string, name: string): string | undefined {
+  const value = defaultConfigValue(path, text, name)
+  return value === null || value === undefined ? undefined : text.slice(value.start, value.end)
 }

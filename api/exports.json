@@ -947,6 +947,10 @@
       "WriteRefusal": "type",
       "createHollware": "value",
       "name": "value"
+    },
+    "./mcp-shims": {
+      "DefaultJsonSchemaValidator": "value",
+      "process": "value"
     }
   },
   "@hollware/vue": {

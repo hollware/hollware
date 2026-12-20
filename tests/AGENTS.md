@@ -1,8 +1,8 @@
 # Tests
 
-In `tests/`: the guards of what the repository claims, the tests of its CI scripts and fixtures. A package's tests sit by its code.
+In `tests/`: the guards of the repository's claims, the tests of its CI scripts and fixtures. A package's tests sit by its code.
 
-- `tests/guards/` holds the guards: pure functions, `check...(input): Violation[]`, of the repository's facts as arguments, with no exception list.
+- `tests/guards/` holds the guards: pure functions, `check...(input): Violation[]`, of repository facts as arguments, with no exceptions.
 - `tests/conventions/` tests one guard of a repository fact per file, `tests/meta/` one of the docs, tests and guards: on the repository and, in `describe('self-test: ...')`, on bad fixtures, asserting the exact violation.
 - `tests/support/` holds what guards stand on: the file list, readers of JSONC, Markdown, YAML, syntax trees and Vite+ tasks, fixtures.
 - `tests/ci/` runs the workflows' shell scripts (`tests/ci/AGENTS.md`).
@@ -37,7 +37,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/wrangler-flags.test.ts`: every `wrangler.jsonc`: both `no_nodejs_compat` flags, no Node.js opt-in, no metrics outside `templates/`; a Hollware Worker (D1 `DB`): `global_fetch_strictly_public`, `SiteStore` in `new_sqlite_classes`; per env `OAUTH_KV`, `SITES` (its `SiteStore`), `secrets.required` `HOLLWARE_SECRET` if deployed, a cron, a consumer whose `<queue>-dlq` is consumed, but `WORKERS_WITHOUT_EVENTS`.
 - `tests/conventions/worker-projects.test.ts`: every Wrangler config sits in a workspace package defining `build` and a `types:check` that names a config inside it.
 - `tests/conventions/dev-port.test.ts`: the playground and the starter serve `vp dev` on a fixed port with `strictPort`, which their `HOLLWARE_PUBLIC_URL` names.
-- `tests/conventions/worker-build.test.ts`: the starter builds as the playground, chunks merged and hash-named.
+- `tests/conventions/worker-build.test.ts`: the starter builds as the playground: chunks merged, hash-named; one JSON Schema.
 - `tests/conventions/conformance-baselines.test.ts`: each revision's baseline names single checks with class and reason, none must-pass, at its recorded size; the profile keeps its claims.
 - `tests/conventions/workflow-pinning.test.ts`: every action is a commit SHA with its `# vX.Y.Z`.
 - `tests/conventions/workflow-permissions.test.ts`: `permissions: {}`, `id-token: write` only in `publish` and Scorecard, other writes per `WRITE_SCOPES`, no kept credentials, Scorecard rules.

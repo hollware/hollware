@@ -37,6 +37,7 @@ const BIN_NAMES: Readonly<Record<string, string>> = {
 const SUBPATHS: Readonly<Record<string, readonly string[]>> = {
   client: ['webhooks'],
   core: ['webhooks'],
+  server: ['mcp-shims'],
 }
 
 function sourceExports(name: string): Record<string, unknown> {

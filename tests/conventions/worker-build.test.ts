@@ -6,8 +6,17 @@ import { readText } from '../support/repo.ts'
 
 const read = (path: string) => file(path, readText(path))
 
-const config = (path: string, build: string) =>
-  file(path, `export default defineConfig({\n  build: {\n${build}\n  },\n})\n`)
+const RESOLVE = `  resolve: {
+    alias: {
+      '@modelcontextprotocol/server/_shims': fileURLToPath(
+        import.meta.resolve('@hollware/server/mcp-shims'),
+      ),
+    },
+  },
+`
+
+const config = (path: string, build: string, resolve = RESOLVE) =>
+  file(path, `export default defineConfig({\n${resolve}  build: {\n${build}\n  },\n})\n`)
 
 const STARTUP = `    minify: true,
     rolldownOptions: {
@@ -169,6 +178,31 @@ describe('worker build', () => {
       ).toEqual([
         expect.objectContaining({ rule: 'worker-build/as-measured', file: 's/vite.config.ts' }),
       ])
+    })
+
+    it('reports a Worker that bundles the copy of JSON Schema the MCP SDK inlines', () => {
+      for (const resolve of [
+        '',
+        RESOLVE.replace('@hollware/server/mcp-shims', '@modelcontextprotocol/server/_shims'),
+        RESOLVE.replace("'@modelcontextprotocol/server/_shims'", "'@modelcontextprotocol/server'"),
+        RESOLVE.replace('    },\n  },', "    },\n    conditions: ['node'],\n  },"),
+      ]) {
+        expect(
+          checkWorkerBuild({
+            playground: config('p/vite.config.ts', STARTUP, resolve),
+            starter: config('s/vite.config.ts', STARTUP, resolve),
+          }).map(({ rule, file }) => [rule, file]),
+        ).toEqual([['worker-build/one-json-schema', 'p/vite.config.ts']])
+      }
+    })
+
+    it('reports a starter that resolves the MCP SDK otherwise', () => {
+      expect(
+        checkWorkerBuild({
+          playground: config('p/vite.config.ts', STARTUP),
+          starter: config('s/vite.config.ts', STARTUP, ''),
+        }).map(({ rule, file }) => [rule, file]),
+      ).toEqual([['worker-build/as-measured', 's/vite.config.ts']])
     })
 
     it('reads a checkout with CRLF line endings as one with LF', () => {

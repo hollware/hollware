@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { adminAssets } from '@hollware/admin'
 import { defineConfig } from 'vite-plus'
@@ -5,6 +6,13 @@ import { defineConfig } from 'vite-plus'
 export default defineConfig({
   plugins: [cloudflare()],
   publicDir: adminAssets(),
+  resolve: {
+    alias: {
+      '@modelcontextprotocol/server/_shims': fileURLToPath(
+        import.meta.resolve('@hollware/server/mcp-shims'),
+      ),
+    },
+  },
   server: { port: 5199, strictPort: true },
   build: {
     minify: true,
