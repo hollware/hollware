@@ -174,14 +174,14 @@ it('ends a hundred delegations in two sites within the requests a free Worker ha
   })
   const ended: [string, number][] = []
 
-  await prove(
+  const closed = await prove(
     async (site, ids) => void ended.push([site, new Set(ids).size]),
     undefined,
     undefined,
     counting,
   )
 
-  expect(await active()).toEqual([])
+  expect([closed, await active()]).toEqual([{ passkeys: 0, sessions: 0, tokens: 0 }, []])
   expect(Object.fromEntries(ended)).toEqual({ proved: 60, 'proved-too': 40 })
   expect(queries).toBeLessThan(20)
 })

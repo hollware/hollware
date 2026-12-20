@@ -96,6 +96,8 @@ const LEASE_MS = 5 * 60 * 1000
 
 const WORK_MS = 4 * 60 * 1000
 
+const SWEPT = 2
+
 const OUTLIVED = new Error('The run outlived its hold on the grant cleanups')
 
 const leased = (at: number) =>
@@ -147,17 +149,22 @@ async function step(
   const settled = new Date(Date.parse(now) - SETTLE_MS).toISOString()
   const { results: drains } = await db
     .prepare(
-      `SELECT * FROM grant_drains WHERE pass = 0 OR cursor IS NOT NULL OR updated_at <= ?2
+      `SELECT * FROM grant_drains WHERE pass <> ?3 OR cursor IS NOT NULL OR updated_at <= ?2
         ORDER BY created_at, name LIMIT ?1`,
     )
-    .bind(CLEANUP_DRAINS, settled)
+    .bind(CLEANUP_DRAINS, settled, SWEPT)
     .all<{ id: string; name: string; cursor: string | null; pass: number }>()
   for (const drain of drains) {
     if (spent + 3 > CLEANUP_OPERATIONS) return
     let { cursor, pass } = drain
     let done = false
     let back = false
-    for (let room; (room = CLEANUP_OPERATIONS - spent - 2) > 0;) {
+    const legacy = pass !== 0 && pass !== SWEPT
+    if (legacy) {
+      cursor = null
+      pass = SWEPT
+    }
+    for (let room; !legacy && (room = CLEANUP_OPERATIONS - spent - 2) > 0;) {
       held()
       if (cursor === null && pass === 0) {
         await kv.delete(drain.name)
@@ -179,7 +186,7 @@ async function step(
       }
       cursor = null
       if (pass === 0) {
-        pass = 1
+        pass = SWEPT
         break
       }
       spent++

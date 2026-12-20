@@ -223,7 +223,7 @@ async function auditOf(userId: string, action: string) {
 const pending = async () =>
   (await env.DB.prepare(
     `SELECT (SELECT count(*) FROM grant_cleanups)
-      + (SELECT count(*) FROM grant_drains WHERE pass = 0 OR cursor IS NOT NULL) AS n`,
+      + (SELECT count(*) FROM grant_drains WHERE pass <> 2 OR cursor IS NOT NULL) AS n`,
   ).first<number>('n')) ?? -1
 
 const drain = async (most = 40) => {
@@ -1245,7 +1245,7 @@ describe('a former member', () => {
     const leaving = await leaver(worker, owner)
     await leaving.connect(SITE_KEY, SITE_KEY, 1)
     await env.DB.prepare(
-      "INSERT INTO grant_drains (id, site_id, name, pass, created_at, updated_at) VALUES ('anm_earlier', ?1, ?2, 1, ?3, ?3)",
+      "INSERT INTO grant_drains (id, site_id, name, pass, created_at, updated_at) VALUES ('anm_earlier', ?1, ?2, 2, ?3, ?3)",
     )
       .bind(SITE_KEY, `grant:${leaving.userId}:${SITE_KEY}`, NOW)
       .run()
@@ -1255,6 +1255,49 @@ describe('a former member', () => {
     }
 
     expect([await leaving.left(), await leaving.tokens(), await drains()]).toEqual([[], 0, 0])
+  })
+
+  it('lets the five minutes of an app swept by 2.3.1 begin again, wherever its run left the second sweep', async () => {
+    await fresh()
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)',
+    )
+      .bind(SITE_KEY, NOW)
+      .run()
+    for (const { app, cursor } of [
+      { app: 'usr_legacy:!swept', cursor: null },
+      { app: 'usr_legacy:!sweeping', cursor: 'second-sweep' },
+    ]) {
+      await env.OAUTH_KV.put(`token:${app}:one`, '{}')
+      await env.DB.prepare(
+        `INSERT INTO grant_drains (id, site_id, name, cursor, pass, created_at, updated_at)
+          VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)`,
+      )
+        .bind(`anm_${app.slice(-5)}`, SITE_KEY, `grant:${app}`, cursor, minutes(-60))
+        .run()
+    }
+    const legacy = () =>
+      env.DB.prepare(
+        "SELECT name, cursor, pass, updated_at FROM grant_drains WHERE name LIKE 'grant:usr_legacy:%' ORDER BY name",
+      ).all()
+    const { kv, spent } = counting()
+
+    await stepGrantCleanups(env.DB, kv, NOW)
+    const restarted = (await legacy()).results
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, minutes(4))
+    const settling = (await legacy()).results
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, LATER)
+
+    expect([spent.kv, restarted, settling, (await legacy()).results]).toEqual([
+      0,
+      [
+        { name: 'grant:usr_legacy:!sweeping', cursor: null, pass: 2, updated_at: NOW },
+        { name: 'grant:usr_legacy:!swept', cursor: null, pass: 2, updated_at: NOW },
+      ],
+      restarted,
+      [],
+    ])
+    expect((await env.OAUTH_KV.list({ prefix: 'token:usr_legacy:' })).keys).toEqual([])
   })
 
   it('counts the five minutes an app settles from when its sweep ended, not from when the run began', async () => {
@@ -1284,7 +1327,7 @@ describe('a former member', () => {
       await env.DB.prepare('SELECT pass, updated_at FROM grant_drains WHERE name = ?1')
         .bind(`grant:${leaving.userId}:${SITE_KEY}`)
         .first(),
-    ).toEqual({ pass: 1, updated_at: minutes(0.75) })
+    ).toEqual({ pass: 2, updated_at: minutes(0.75) })
   })
 
   it('ends an app written back twice, when the run that found it back the first time failed to record it', async () => {
@@ -1544,7 +1587,7 @@ describe('a former member', () => {
       ['token:usr_held:!first:one'],
       0,
     ],
-    ['outlives its hold while it records an app', 'record', 'late', [], 1],
+    ['outlives its hold while it records an app', 'record', 'late', [], 2],
     ['loses its hold to another run', 'list', 'taken', [], 0],
   ] as const)(
     'touches no app past the one it was sweeping when it %s',

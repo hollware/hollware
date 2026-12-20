@@ -277,39 +277,3 @@ it('drops the content of D1 once every site keeps it in its SiteStore, and keeps
   expect(db.prepare('SELECT count(*) AS n FROM tokens').get()).toEqual({ n: 2 })
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
 })
-
-it('has a second sweep of the tokens of an app, that a run of 2.3.1 began at once, begin again from the start once it settled', () => {
-  const db = migratedWithContent()
-  db.exec("UPDATE sites SET store = 'site'")
-  runLast(db)
-  const files = readdirSync(MIGRATIONS).filter((file) => file.endsWith('.sql'))
-  const run = (file: string) => {
-    for (const statement of statementsOf(file)) db.exec(statement)
-  }
-  for (const file of files.filter((one) => one > LAST_WITH_CONTENT && one < '0073').sort()) {
-    run(file)
-  }
-  for (const [name, pass, cursor] of [
-    ['grant:usr_a:swept-once', 1, 'second-sweep'],
-    ['grant:usr_a:settling', 1, null],
-    ['grant:usr_a:first-sweep', 0, 'first-sweep'],
-  ] as const) {
-    db.prepare(
-      `INSERT INTO grant_drains (id, site_id, name, pass, cursor, created_at, updated_at)
-        VALUES (?1, 'demo', ?1, ?2, ?3, '${T}', '${T}')`,
-    ).run(name, pass, cursor)
-  }
-  const before = new Date().toISOString()
-
-  run('0073_grant_drains_second_sweep.sql')
-
-  const rows = db
-    .prepare('SELECT name, pass, cursor, updated_at FROM grant_drains ORDER BY name')
-    .all()
-  expect(rows.map(({ name, pass, cursor }) => ({ name, pass, cursor }))).toEqual([
-    { name: 'grant:usr_a:first-sweep', pass: 0, cursor: 'first-sweep' },
-    { name: 'grant:usr_a:settling', pass: 1, cursor: null },
-    { name: 'grant:usr_a:swept-once', pass: 1, cursor: null },
-  ])
-  expect(rows.map(({ updated_at: at }) => String(at) >= before)).toEqual([false, false, true])
-})
