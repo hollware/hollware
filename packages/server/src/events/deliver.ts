@@ -8,7 +8,13 @@ import {
   type ResolvedSite,
 } from '@hollware/core'
 import type { Db } from '../db/d1.ts'
-import { deliveredTo, findEvent, recordAttempt } from '../db/events.ts'
+import {
+  deliveredTo,
+  dispatchOf,
+  findEvent,
+  recordAttempt,
+  type StoredEvent,
+} from '../db/events.ts'
 import type { Clock } from '../ports.ts'
 import type { EventPayload } from '../ops/event.ts'
 import { routesOf } from '../ops/resolve.ts'
@@ -21,7 +27,7 @@ export const INDEXNOW_ENDPOINT = 'https://api.indexnow.org/indexnow'
 interface Subscriber {
   readonly name: string
   readonly wants?: (payload: EventPayload) => boolean
-  send(payload: EventPayload, body: string): Promise<void>
+  send(payload: EventPayload, body: string, ready: () => Promise<void>): Promise<void>
 }
 
 export interface DeliveryDeps {
@@ -37,6 +43,7 @@ export interface DeliveryDeps {
   readonly publicUrl?: string
   readonly binding?: (name: string) => unknown
   readonly holds?: () => Promise<boolean>
+  readonly listed?: () => boolean
   readonly version?: number
   readonly recovered?: (event: {
     readonly id: string
@@ -83,7 +90,7 @@ export function subscribersOf(deps: DeliveryDeps): Subscriber[] {
   const { site } = deps
   const subscribers: Subscriber[] = site.events.webhooks.map((webhook) => ({
     name: `webhook:${webhook.name}`,
-    async send(payload, body) {
+    async send(payload, body, ready) {
       const secret =
         webhook.secret === null ? await deps.ownSecret?.(webhook.name) : deps.secret(webhook.secret)
       if (secret === undefined) {
@@ -104,6 +111,7 @@ export function subscribersOf(deps: DeliveryDeps): Subscriber[] {
         },
         body,
       })
+      await ready()
       await ensureOk(await deps.fetch(request), `the webhook ${webhook.name}`)
     },
   }))
@@ -111,8 +119,8 @@ export function subscribersOf(deps: DeliveryDeps): Subscriber[] {
     subscribers.push({
       name: `agent:${agent.name}`,
       wants: (payload) => agent.events.includes(payload.kind),
-      async send(payload) {
-        await deliverToAgent(deps, agent, payload)
+      async send(payload, _body, ready) {
+        await deliverToAgent(deps, agent, payload, ready)
       },
     })
   }
@@ -126,13 +134,14 @@ export function subscribersOf(deps: DeliveryDeps): Subscriber[] {
     subscribers.push({
       name: 'indexnow',
       wants: (payload) => announces(payload) !== false,
-      async send(payload) {
+      async send(payload, _body, ready) {
         const key = indexNow.key
         const request = new Request(INDEXNOW_ENDPOINT, {
           method: 'POST',
           headers: { 'content-type': 'application/json; charset=utf-8' },
           body: JSON.stringify({ host, key, urlList: [announces(payload)] }),
         })
+        await ready()
         await ensureOk(await deps.fetch(request), 'IndexNow')
       },
     })
@@ -142,8 +151,9 @@ export function subscribersOf(deps: DeliveryDeps): Subscriber[] {
     subscribers.push({
       name: 'vectors',
       wants: (payload) => payload.kind !== 'site.changed',
-      async send(payload) {
+      async send(payload, _body, ready) {
         if (payload.kind === 'site.changed') return
+        await ready()
         await syncEntryVectors(deps.db, semantic, {
           site: site.key,
           entryId: payload.entry.id,
@@ -172,6 +182,14 @@ export interface DeliveryResult {
 
 const OPEN = new Set(['pending', 'queued'])
 
+class Stopped extends Error {
+  readonly moved: boolean
+  constructor(moved: boolean) {
+    super(moved ? 'moved' : 'closed')
+    this.moved = moved
+  }
+}
+
 export async function holds(deps: DeliveryDeps): Promise<boolean> {
   return (await deps.holds?.()) ?? true
 }
@@ -181,11 +199,15 @@ export async function deliverEvent(
   eventId: string,
   generation = 0,
 ): Promise<DeliveryResult | 'moved' | null> {
-  const current = async (also?: string, version?: number) => {
-    const event = await findEvent(deps.db, deps.site.key, eventId, version)
-    return event?.generation === generation && (OPEN.has(event.state) || event.state === also)
+  const open = (event: StoredEvent | null, also?: string) =>
+    event?.generation === generation && (OPEN.has(event.state) || event.state === also)
       ? event
       : null
+  const current = async (also?: string, version?: number) =>
+    open(await findEvent(deps.db, deps.site.key, eventId, version), also)
+  const ready = async () => {
+    if (!(await holds(deps))) throw new Stopped(true)
+    if ((await current(undefined, deps.version)) === null) throw new Stopped(false)
   }
   const event = await current('abandoned')
   if (event === null) return null
@@ -195,12 +217,14 @@ export async function deliverEvent(
   const done = await deliveredTo(deps.db, deps.site.key, eventId)
   for (const subscriber of wanted) {
     if (done.has(subscriber.name)) continue
-    if (!(await holds(deps))) return 'moved'
-    if ((await current(undefined, deps.version)) === null) break
     let error: string | null = null
     try {
-      await subscriber.send(payload, event.payload)
+      await subscriber.send(payload, event.payload, ready)
     } catch (cause) {
+      if (cause instanceof Stopped) {
+        if (cause.moved) return 'moved'
+        break
+      }
       error = cause instanceof Error ? cause.message : String(cause)
     }
     await recordAttempt(deps.db, {
@@ -213,10 +237,11 @@ export async function deliverEvent(
     })
     if (error === null) delivered.push(subscriber.name)
   }
-  const after = await current('abandoned')
-  if (after === null) return null
-  const since = await deliveredTo(deps.db, deps.site.key, eventId)
   if (!(await holds(deps))) return 'moved'
-  const failed = wanted.map(({ name }) => name).filter((name) => !since.has(name))
+  const last = await dispatchOf(deps.db, deps.site.key, eventId, deps.version)
+  if (deps.listed?.() === false) return 'moved'
+  const after = open(last.event, 'abandoned')
+  if (after === null) return (await holds(deps)) ? null : 'moved'
+  const failed = wanted.map(({ name }) => name).filter((name) => !last.reached.has(name))
   return failed.length > 0 && after.state === 'abandoned' ? null : { delivered, failed }
 }

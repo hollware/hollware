@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
-import { abandonEvent, recordAttempt } from '../../src/db/events.ts'
+import { abandonEvent, completeEvent, recordAttempt } from '../../src/db/events.ts'
 import {
   deliverEvent,
   INDEXNOW_ENDPOINT,
@@ -504,6 +504,83 @@ describe('the sweep of the cron trigger', () => {
     const result = await deliverEvent({ ...base, holds }, id)
 
     expect({ result, sent: net.sent }).toEqual({ result: null, sent: [] })
+  })
+
+  it('asks no retry of an event another copy completed as it last checked the site', async () => {
+    const world = await newWorld(env.DB, 'completed-by-copy')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const id = event?.id ?? ''
+    const db = connect(world.db)
+    const net = network({ 'https://hooks.example.com/in': 503 })
+    let checks = 0
+    const holds = async () => {
+      if (++checks === 3) {
+        await recordAttempt(db, {
+          site: world.tenant.key,
+          eventId: id,
+          generation: 0,
+          subscriber: 'webhook:hook',
+          now: START,
+          error: null,
+        })
+        await completeEvent(db, world.tenant.key, { id, generation: 0 }, START)
+      }
+      return true
+    }
+
+    const result = await deliverEvent({ ...deps(world, net.fetch), holds }, id)
+
+    expect({ result, checks, sent: net.sent.length }).toEqual({ result: null, checks: 4, sent: 2 })
+  })
+
+  it('embeds nothing once the site moved before the vectors of a publication', async () => {
+    const world = await newWorld(env.DB, 'moved-before-vectors')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const id = event?.id ?? ''
+    const db = connect(world.db)
+    for (const subscriber of ['webhook:hook', 'indexnow']) {
+      await recordAttempt(db, {
+        site: world.tenant.key,
+        eventId: id,
+        generation: 0,
+        subscriber,
+        now: START,
+        error: null,
+      })
+    }
+    const semantic = fakeSemantic()
+
+    const result = await deliverEvent(
+      { ...deps(world, network().fetch), semantic: semantic.semantic, holds: async () => false },
+      id,
+    )
+
+    expect({ result, vectors: semantic.index.vectors.size }).toEqual({
+      result: 'moved',
+      vectors: 0,
+    })
+  })
+
+  it('sends no webhook when the site moves while its request is signed', async () => {
+    const world = await newWorld(env.DB, 'moved-at-signing')
+    await published(world)
+    const [event] = await outboxOf(world)
+    const net = network()
+    let moved = false
+    const signing = {
+      ...deps(world, net.fetch),
+      secret: (name: string) => {
+        moved = true
+        return name === 'HOOK_SECRET' ? SECRET : undefined
+      },
+      holds: async () => !moved,
+    }
+
+    const result = await deliverEvent(signing, event?.id ?? '')
+
+    expect({ result, sent: net.sent }).toEqual({ result: 'moved', sent: [] })
   })
 
   it('stops sweeping at the event the site moved under, and tries none after it', async () => {

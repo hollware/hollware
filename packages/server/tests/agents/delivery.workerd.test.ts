@@ -290,6 +290,47 @@ describe('an agent subscribed by service binding', () => {
     expect((await grantsOf(world)).map((grant) => grant.revoked_at !== null)).toEqual([true, false])
   })
 
+  it.for(['binding', 'webhook'] as const)(
+    'calls no agent by %s and revokes its grant when the site moves while the call is prepared',
+    async (kind) => {
+      const world = await newWorld(env.DB, `agent-moved-${kind}`)
+      const member = await seedAgentMember(world.db, world.tenant.key, 'reviewer')
+      const site = siteWith(world, [
+        reviewer(
+          member,
+          kind === 'binding'
+            ? { kind: 'binding', binding: 'AGENTS' }
+            : { kind: 'webhook', url: HOOK, secret: 'AGENT_SECRET' },
+        ),
+      ])
+      const { event } = await askReview(world, site, `moved-${kind}`)
+      const net = network()
+      let moved = false
+      let calls = 0
+      const bound = deps(world, site, {
+        fetch: net.fetch,
+        secret: (name) => {
+          moved = true
+          return name === 'AGENT_SECRET' ? SECRET : undefined
+        },
+        binding: () => {
+          moved = true
+          return {
+            handle: async () => {
+              calls++
+            },
+          }
+        },
+        holds: async () => !moved,
+      })
+
+      const result = await deliverEvent(bound, event)
+
+      expect({ result, calls: calls + net.sent.length }).toEqual({ result: 'moved', calls: 0 })
+      expect((await grantsOf(world)).map((grant) => grant.revoked_at !== null)).toEqual([true])
+    },
+  )
+
   it('marks failed on the review the queued agent the given up event missed, and keeps a comment', async () => {
     const world = await newWorld(env.DB, 'agent-abandoned')
     const member = await seedAgentMember(world.db, world.tenant.key, 'reviewer')

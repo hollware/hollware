@@ -1927,7 +1927,7 @@ describe('the consumer of the events Queue', () => {
     const { id, site } = await failedOnce('counted-moved')
     let reads = 0
     const SITES = stalled(site, async (query) => {
-      if (query.startsWith('select') && query.includes('from "deliveries"') && ++reads === 2) {
+      if (query.startsWith('select') && query.includes('from "outbox"') && ++reads === 3) {
         await trash(worker, site)
       }
     })

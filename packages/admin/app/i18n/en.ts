@@ -1595,8 +1595,9 @@ export const en = {
     requireAgentsHelp:
       'A review is approved only once every agent marked required has commented. An owner may approve anyway.',
     deliveries: 'Recent deliveries',
-    deliveriesNote: 'The last 50 events sent to agents, delivered or not.',
-    noDeliveries: 'Nothing has been sent to an agent yet.',
+    deliveriesNote:
+      'The last 50 deliveries to agents: each one that reached its agent, and each one still failing on an event not yet delivered.',
+    noDeliveries: 'No delivery to an agent to show.',
     delivered: (attempts: number) =>
       attempts === 1 ? 'delivered at the first try' : `delivered after ${attempts} tries`,
     notLoaded: 'The agents did not load',

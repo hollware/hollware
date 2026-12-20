@@ -118,6 +118,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
     publicUrl: env.HOLLWARE_PUBLIC_URL,
     binding: (name) => Reflect.get(env, name),
     holds,
+    listed: () => sites.get(site.key) === site,
     version: definitionVersionOf(site) ?? 0,
     recovered: (event) => told(env, site, event.id, 'event.deliver'),
   })

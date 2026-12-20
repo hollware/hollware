@@ -20,18 +20,38 @@ export interface EventRef {
   readonly generation: number
 }
 
+const eventOf = (db: Db, site: string, id: string, version?: number) =>
+  db
+    .select()
+    .from(outbox)
+    .where(and(eq(outbox.siteId, site), eq(outbox.id, id), holding(site, version)))
+    .limit(1)
+
+const reachedOf = (db: Db, site: string, eventId: string) =>
+  db
+    .select({ subscriber: deliveries.subscriber })
+    .from(deliveries)
+    .where(
+      and(
+        eq(deliveries.siteId, site),
+        eq(deliveries.eventId, eventId),
+        isNotNull(deliveries.deliveredAt),
+      ),
+    )
+
 export async function findEvent(
   db: Db,
   site: string,
   id: string,
   version?: number,
 ): Promise<StoredEvent | null> {
-  const [row] = await db
-    .select()
-    .from(outbox)
-    .where(and(eq(outbox.siteId, site), eq(outbox.id, id), holding(site, version)))
-    .limit(1)
+  const [row] = await eventOf(db, site, id, version)
   return row ?? null
+}
+
+export async function dispatchOf(db: Db, site: string, id: string, version?: number) {
+  const [[row], reached] = await db.batch([eventOf(db, site, id, version), reachedOf(db, site, id)])
+  return { event: row ?? null, reached: new Set(reached.map((one) => one.subscriber)) }
 }
 
 export function unsentEvents(db: Db, site: string, before: string, limit = 100) {
@@ -253,17 +273,7 @@ export async function failedDeliveries(
 }
 
 export async function deliveredTo(db: Db, site: string, eventId: string): Promise<Set<string>> {
-  const rows = await db
-    .select({ subscriber: deliveries.subscriber })
-    .from(deliveries)
-    .where(
-      and(
-        eq(deliveries.siteId, site),
-        eq(deliveries.eventId, eventId),
-        isNotNull(deliveries.deliveredAt),
-      ),
-    )
-  return new Set(rows.map((row) => row.subscriber))
+  return new Set((await reachedOf(db, site, eventId)).map((row) => row.subscriber))
 }
 
 export async function recordAttempt(

@@ -373,3 +373,30 @@ it('queues again at version 44 each failed agent that a review event reached, an
     { review_id: 'rev_b', agent: 'reached', status: 'failed' },
   ])
 })
+
+it('finds at version 44 the agents a review event reached in a list read once, by no scan of runs', () => {
+  const site = migratedSite()
+  const backfill = (SITE_MIGRATIONS[44 - 39] ?? []).filter((statement) =>
+    statement.startsWith('UPDATE review_agent_runs'),
+  )
+
+  expect(
+    backfill.map((statement) =>
+      site
+        .prepare(`EXPLAIN QUERY PLAN ${statement}`)
+        .all()
+        .map((row) => row['detail']),
+    ),
+  ).toEqual([
+    [
+      'SEARCH review_agent_runs USING INDEX review_agent_runs_review_agent (review_id=?)',
+      'LIST SUBQUERY 2',
+      'SCAN o',
+      'SEARCH d USING INDEX deliveries_event_subscriber (event_id=?)',
+      'LIST SUBQUERY 1',
+      'SCAN o',
+      'SEARCH d USING INDEX deliveries_event_subscriber (event_id=?)',
+      'CREATE BLOOM FILTER',
+    ],
+  ])
+})
