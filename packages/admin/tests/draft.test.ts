@@ -164,8 +164,39 @@ describe('a form over something others change too', () => {
     expect(asked).toEqual(['here'])
   })
 
+  it('ignores a failed reload that belongs to the previous form', async () => {
+    const { draft, state, arrives } = form({ revision: 1, title: 'One' })
+    const pending = Promise.withResolvers<boolean>()
+    const reading = draft.reload(() => pending.promise)
+    await arrives({ revision: 2, title: 'Two' }, 'other')
+    draft.drop()
+    pending.resolve(false)
+    await reading
+    expect(state()).toEqual(['Two', 2])
+  })
+
+  it('judges both current reads after the slower one settles', async () => {
+    const status = ref('error')
+    const query = {
+      status,
+      asyncStatus: ref('idle'),
+      refetch: async () => ({ status: 'error' }),
+      refresh: async () => ({ status: 'success' }),
+    }
+    const slow = {
+      ...query,
+      refetch: async () => {
+        await nextTick()
+        status.value = 'success'
+        return { status: 'success' }
+      },
+    }
+    expect(await arrived(query, slow)).toBe(true)
+  })
+
   it('arrived once every read did', async () => {
     const read = (status: string) => ({
+      status: ref(status),
       refetch: async () => ({ status }),
       refresh: async () => ({ status }),
       asyncStatus: ref('idle'),
@@ -178,8 +209,10 @@ describe('a form over something others change too', () => {
   it('arrived only once the read that took the place of its own did, not with what was there before', async () => {
     const asyncStatus = ref('idle')
     const asked: string[] = []
-    const reads = [{ status: 'error' }]
+    const reads = [{ status: 'success' }, { status: 'error' }]
+    const status = ref('success')
     const query = {
+      status,
       refetch: async () => {
         asked.push('refetch')
         asyncStatus.value = 'loading'
@@ -187,13 +220,14 @@ describe('a form over something others change too', () => {
       },
       refresh: async () => {
         asked.push('refresh')
-        asyncStatus.value = 'idle'
-        return reads.shift() ?? { status: 'success' }
+        if (reads.length === 1) asyncStatus.value = 'idle'
+        status.value = reads.shift()?.status ?? 'success'
+        return { status: status.value }
       },
       asyncStatus,
     }
 
-    expect([await arrived(query), asked]).toEqual([false, ['refetch', 'refresh']])
+    expect([await arrived(query), asked]).toEqual([false, ['refetch', 'refresh', 'refresh']])
   })
 
   it('tells, as it changes, whether it holds what was typed over what it shows', async () => {

@@ -77,6 +77,10 @@ export function deleteBlockType(
   return api.call('delete_block_type', { changeset, name, revision: blockType?.revision ?? 0 })
 }
 
+export function blockedUses({ entries, incompatible }: BlockAffected) {
+  return [...new Map([...entries, ...incompatible].map((use) => [use.entry, use])).values()]
+}
+
 export function migratable(affected: BlockAffected): { id: string; revision: string }[] {
   return affected.entries.flatMap((use) =>
     use.revision === null || use.draft || use.pending.length > 0

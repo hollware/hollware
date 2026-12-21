@@ -488,6 +488,48 @@ describe('the consumer of the events Queue', () => {
     ])
   })
 
+  it('acks the message of an event whose site D1 no longer lists, and leaves the event pending for when it is back', async () => {
+    const worker = boot()
+    await worker.ready()
+    const made = `queue-unlisted-${crypto.randomUUID().slice(0, 8)}`
+    await env.DB.prepare(
+      'INSERT INTO sites (id, definition, version, created_at, updated_at) SELECT ?1, definition, 1, ?2, ?2 FROM sites WHERE id = ?3',
+    )
+      .bind(made, NOW, SITE_KEY)
+      .run()
+    const id = `evt_${crypto.randomUUID().replaceAll('-', '').slice(0, 26).toUpperCase()}`
+    await routed(env.DB, made)
+      .prepare(
+        "INSERT INTO outbox (id, site_id, kind, entry_id, payload, state, sent_at, created_at, updated_at) VALUES (?1, ?2, 'site.changed', NULL, ?4, 'queued', ?3, ?3, ?3)",
+      )
+      .bind(id, made, NOW, JSON.stringify({ id, kind: 'site.changed', site: made, at: NOW }))
+      .run()
+    const queue = 'hollware-events'
+    await env.DB.prepare('DELETE FROM sites WHERE id = ?1').bind(made).run()
+    const verdicts: string[] = []
+
+    await worker.worker.queue(
+      {
+        queue,
+        messages: [
+          {
+            body: { site: made, id },
+            ack: () => verdicts.push('ack'),
+            retry: () => verdicts.push('retry'),
+          },
+        ],
+      },
+      worker.env,
+      worker.ctx,
+    )
+
+    const row = await routed(env.DB, made)
+      .prepare('SELECT state, sent_at AS sentAt FROM outbox WHERE id = ?1')
+      .bind(id)
+      .first()
+    expect([verdicts, row]).toEqual([['ack'], { state: 'pending', sentAt: null }])
+  })
+
   it.for([
     ['hollware-events', 'delivers', { sent: 1, abandoned: null, verdicts: ['ack'] }],
     ['hollware-events-dlq', 'gives up on', { sent: 0, abandoned: NOW, verdicts: ['ack'] }],
@@ -1048,7 +1090,7 @@ describe('the consumer of the events Queue', () => {
         const value: unknown = Reflect.get(db, name)
         if (name !== 'prepare') return typeof value === 'function' ? value.bind(db) : value
         return (sql: string) => {
-          if (sql === 'SELECT id, version FROM sites') listings += 1
+          if (sql === 'SELECT id, version, created_at AS createdAt FROM sites') listings += 1
           return db.prepare(sql)
         }
       },

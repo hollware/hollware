@@ -16,7 +16,7 @@ import type {
 } from '../ports.ts'
 import type { Db } from './d1.ts'
 import { isGuardFailure } from './errors.ts'
-import { listsOf } from './lists.ts'
+import { listsOf, oneOf } from './lists.ts'
 import { changesets, outbox, redirects, sites } from './site-schema.ts'
 import { valuesOf } from './statements.ts'
 import { changesetVersions, definitionChanges } from './versions-schema.ts'
@@ -221,29 +221,45 @@ export async function redirectPlan(
   if (at === undefined) return null
   const redirects: PlannedRedirect[] = []
   const retargets: Retarget[] = []
+  const kept = listsOf(query.kept.map((pair) => JSON.stringify(pair)))
+  const survives =
+    query.dropped.length === 0
+      ? sql``
+      : sql`and not ${oneOf(sql`r.collection || '/' || r.locale || '/slug:' || r.from_slug`, query.dropped)} and not ${oneOf(sql`r.collection || '/' || r.locale || '/path:' || r.from_path`, query.dropped)}`
   for (const { from, to } of query.promotions) {
     const rows = await db.all<PlanRow>(sql`
-      select o.id as "source", o.locale as locale, o.slug as "fromSlug", o.slug_path as "fromPath",
+      with paths as (
+        select e.id,e.site_id,e.locale,e.page_key,e.slug,e.slug_path from entries e
+        where e.site_id=${site} and e.collection=${from} and ${live('e')}
+        union all
+        select e.id,r.site_id,r.locale,e.page_key,r.from_slug,r.from_path from redirects r
+        join entries e on e.site_id=r.site_id and e.id=r.entry_id
+        where r.site_id=${site} and r.collection=${from} and ${live('e')}
+          and not exists (select 1 from entries a where a.site_id=r.site_id and a.collection=r.collection and a.locale=r.locale and a.slug_path=r.from_path and ${live('a')})
+      )
+      select o.id as "source", o.locale as locale, o.slug as "fromSlug" , o.slug_path as "fromPath",
         coalesce((select n.id from entries as n where n.site_id = o.site_id and n.collection = ${to}
           and n.locale = o.locale and n.page_key = o.page_key and ${liveAfter('n', changeset)} order by n.id limit 1), o.id) as "entryId"
-      from entries as o where o.site_id = ${site} and o.collection = ${from} and ${live('o')}
-        and not exists (select 1 from entries as s where s.site_id = o.site_id and s.collection = ${to}
-          and s.locale = o.locale and ${after('s', changeset, 'slug_path')} = o.slug_path and ${liveAfter('s', changeset)})
+      from paths as o where o.locale || '/' || o.slug_path not in (
+        select s.locale || '/' || ${after('s', changeset, 'slug_path')} from entries s
+        where s.site_id=${site} and s.collection=${to} and ${liveAfter('s', changeset)})
         ${
           query.kept.length === 0
             ? sql``
-            : sql`and ${to} || '/' || o.locale || '/' || o.slug_path not in (select k.value ->> 0 from json_each(${JSON.stringify(query.kept)}) as k
-          cross join entries as m where m.site_id = ${site} and m.id = k.value ->> 1 and ${liveAfter('m', changeset)})`
+            : sql.join(
+                kept.map(
+                  (
+                    list,
+                  ) => sql`and ${to} || '/' || o.locale || '/' || o.slug_path not in (select k.value ->> 0 from json_each(${list}) as k
+          cross join entries as m where m.site_id = ${site} and m.id = k.value ->> 1 and ${liveAfter('m', changeset)})`,
+                ),
+                sql` `,
+              )
         }
         and not exists (select 1 from redirects as r join entries as e on e.site_id = r.site_id and e.id = r.entry_id
           where r.site_id = o.site_id and r.collection = ${to} and r.locale = o.locale
             and r.from_path = o.slug_path and ${liveAfter('e', changeset)}
-            ${
-              query.dropped.length === 0
-                ? sql``
-                : sql`and r.collection || '/' || r.locale || '/slug:' || r.from_slug not in (select value from json_each(${JSON.stringify(query.dropped)}))
-            and r.collection || '/' || r.locale || '/path:' || r.from_path not in (select value from json_each(${JSON.stringify(query.dropped)}))`
-            })
+            ${survives})
       order by o.id`)
     redirects.push(
       ...rows.map((row) => ({ ...row, collection: to, entryId: row.entryId ?? row.source })),
@@ -285,7 +301,7 @@ function plannedStatements(db: Db, site: string, write: DefinitionWrite, now: st
       ]),
     ),
   )
-  const moved = listsOf(write.retargets.map(({ from, to }) => JSON.stringify([from, to])))
+  const moved = listsOf(write.retargets.map(({ from, to }) => JSON.stringify([from, to, site])))
   const p = (index: number) => sql.raw(`p."value" ->> ${index}`)
   return [
     ...write.promotions.map(({ to }) =>
@@ -309,15 +325,11 @@ function plannedStatements(db: Db, site: string, write: DefinitionWrite, now: st
       db
         .update(redirects)
         .set({
-          entryId: sql`(select ${p(1)} from json_each(${list}) as p where ${p(0)} = redirects.entry_id)`,
+          entryId: p(1),
           updatedAt: now,
         })
-        .where(
-          and(
-            eq(redirects.siteId, site),
-            sql`redirects.entry_id in (select ${p(0)} from json_each(${list}) as p)`,
-          ),
-        ),
+        .from(sql`json_each(${list}) as p`)
+        .where(and(eq(redirects.siteId, p(2)), eq(redirects.entryId, p(0)))),
     ),
     ...planned.map((list) =>
       db

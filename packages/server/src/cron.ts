@@ -416,6 +416,13 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         },
         (site, event) => told(env, site, event.id, 'event.abandon'),
         dead,
+        async ({ site, id, generation = 0 }) => {
+          await env.SITES.get(env.SITES.idFromName(site)).deferEvent(
+            site,
+            { id, generation },
+            clock.now().toISOString(),
+          )
+        },
       )
       await sendLater(env.EVENTS, later, dead)
     },

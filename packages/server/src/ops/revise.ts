@@ -43,6 +43,7 @@ export async function revise(context: OperationContext, input: Revision): Promis
     markdown: revision.markdown,
     verdict: verdictView(revision.verdict),
   } as const
+  const named = {}
   const source = (translationGroup: string | null, staging?: string) =>
     sourceFor(
       context,
@@ -55,6 +56,7 @@ export async function revise(context: OperationContext, input: Revision): Promis
       },
       input.translatedFrom,
       revision.translatedFrom,
+      named,
     )
   const kept = async () =>
     input.translatedFrom === undefined ||
@@ -69,7 +71,8 @@ export async function revise(context: OperationContext, input: Revision): Promis
     )
   if (input.markdown === revision.markdown && (await kept())) return unchanged
   const { markdown, processed } = await formatFor(context.site, collection, input.markdown)
-  if (markdown === revision.markdown && (await kept())) return unchanged
+  if (markdown !== input.markdown && markdown === revision.markdown && (await kept()))
+    return unchanged
   if (!processed.ok) {
     return { outcome: 'refused', verdict: refusalVerdict('write', processed.violations) }
   }

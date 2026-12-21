@@ -10,7 +10,7 @@ import {
   type ResolvedSite,
   type Violation,
 } from '@hollware/core'
-import type { ContentStore, View } from '../ports.ts'
+import type { ContentStore, StoredEntry, View } from '../ports.ts'
 import { entrySummary, publishedSummary, verdictView } from './answers.ts'
 import { fallbacksOf } from './collections.ts'
 import { readable, servedIn } from './layout-breaks.ts'
@@ -19,7 +19,7 @@ import { asReader } from './readers.ts'
 import { linkTarget, reached } from './reached.ts'
 import { routesOf } from './resolve.ts'
 import type { OperationContext, Reading } from './types.ts'
-import { plannedReading, writePlan, type WritePlan } from './write-plan.ts'
+import { plannedReading, writePlan, type PlannedMove, type WritePlan } from './write-plan.ts'
 
 type ReferenceField = Parameters<ContentStore['referencingIn']>[1][number]
 
@@ -77,9 +77,12 @@ export function linkKey(site: ResolvedSite, parser = `${PIPELINE_VERSION} ${COMA
 
 async function heldLinks(context: Reading, collections: readonly string[]) {
   const routes = await linkKey(context.site)
+  let after = ''
   for (;;) {
-    const read = await context.store.unlinked(context.site.key, collections, routes, PAGE)
-    if (read.length === 0) return routes
+    const read = await context.store.unlinked(context.site.key, collections, routes, PAGE, after)
+    const last = read.at(-1)
+    if (!last) return routes
+    after = last.id
     const parsed = await Promise.all(
       read.map(async ({ collection, markdown, hrefs }) => {
         const at = context.site.collections.get(collection)
@@ -177,6 +180,21 @@ async function linkBreaks(
   const linking = linksOf(context.site.collections.values())
   const gone = retiring.filter((entry) => entry.unpublished)
   if ((gone.length === 0 && plan.dropped.size === 0) || linking.size === 0) return
+  if (plan.direct && context.site.localeFallbacks.size === 0) {
+    const { collection, locale } = plan.direct.entry
+    if (
+      (
+        await context.store.listRedirects(context.site.key, {
+          collection,
+          locale,
+          view: 'published',
+          cursor: null,
+          limit: 1,
+        })
+      ).length === 0
+    )
+      return
+  }
   const { view } = plan
   const published = asReader({ ...context, site: plan.was, view: 'published' })
   const ids = new Set(gone.map(({ id }) => id))
@@ -227,6 +245,7 @@ async function linkBreaks(
             })),
           )
           if (
+            plan.dropped.size === 0 &&
             typeof view === 'string' &&
             lasting &&
             ((facts?.status === 'published' &&
@@ -443,19 +462,37 @@ export function changesetReferrers(context: OperationContext, changeset: string,
 
 export async function slugReferrers(
   context: OperationContext,
-  entry: Omit<Retiring, 'unpublished'>,
+  entry: StoredEntry,
+  slug: string,
+  slugPath: string,
+  paths: PlannedMove['paths'],
 ) {
+  const renamed = slug !== entry.slug
+  const plan = writePlan({
+    was: context.site,
+    site: context.site,
+    view: 'published',
+    moves: [
+      { collection: entry.collection, locale: entry.locale, slug: renamed ? slug : null, paths },
+    ],
+  })
   const lookup = context.store.lookup(context.site.key)
   const gone = (ref: { collection: string; locale: string; slug: string }) =>
     ref.collection === entry.collection && ref.locale === entry.locale && ref.slug === entry.slug
-  const found = await brokenReferrers(context, [{ ...entry, unpublished: false }], {
-    lookupMany: async (refs) =>
-      (await lookup.lookupMany(refs)).map((facts, index) => {
-        const ref = refs[index]
-        return ref !== undefined && gone(ref) ? null : facts
-      }),
-    translations: (collection, group) => lookup.translations(collection, group),
-  })
+  const found = await brokenReferrers(
+    context,
+    renamed && entry.status === 'published' ? [{ ...entry, unpublished: false }] : [],
+    {
+      lookupMany: async (refs) =>
+        (await lookup.lookupMany(refs)).map((facts, index) => {
+          const ref = refs[index]
+          return ref !== undefined && gone(ref) ? null : facts
+        }),
+      translations: (collection, group) => lookup.translations(collection, group),
+    },
+    new Set(),
+    { ...plan, direct: { entry, slug, slugPath } },
+  )
   return found.filter(({ verdict }) => !verdict.ok)
 }
 

@@ -499,7 +499,8 @@ describe('the steps of the cron trigger', () => {
         if (name === 'prepare') {
           return (query: string) => {
             repaired ||= query.includes('site_changes')
-            if (repaired && query === 'SELECT id, version FROM sites') throw new Error('D1 is away')
+            if (repaired && query === 'SELECT id, version, created_at AS createdAt FROM sites')
+              throw new Error('D1 is away')
             return db.prepare(query)
           }
         }

@@ -40,6 +40,21 @@ describe('the guard of every page but the callback', () => {
     expect([await g.guard(TO), g.told(), g.signIns]).toEqual([false, [], ['/admin/reviews?page=2']])
   })
 
+  it('reports unavailable settings on the first visit', async () => {
+    const trouble = new SignInError('Settings unavailable')
+    const guard = signedInOnly(
+      {
+        token: async () => null,
+        signIn: async () => {
+          throw trouble
+        },
+      },
+      '/admin',
+    )
+    expect(await guard(TO)).toBe(false)
+    expect(signInTrouble.value).toEqual(trouble)
+  })
+
   it('lets a signed-in person and the callback through', async () => {
     const g = guardOf(async () => 'access-1')
     const out = guardOf(async () => null)

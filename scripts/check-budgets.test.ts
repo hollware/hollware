@@ -99,6 +99,10 @@ describe('budgets.json', () => {
     expect(budgets.lazySources.files).toEqual([
       'packages/server/src/ops/index.ts',
       'packages/server/src/ops/redirects.ts',
+      'packages/server/src/ops/search.ts',
+      'packages/server/src/db/events.ts',
+      'packages/server/src/semantic/cloudflare.ts',
+      'packages/server/src/media/cloudflare.ts',
       'packages/server/src/ops/publish.ts',
       'packages/server/src/rpc/ops-calls.ts',
       'packages/server/src/cron.ts',

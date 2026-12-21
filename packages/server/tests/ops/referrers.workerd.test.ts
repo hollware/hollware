@@ -1015,6 +1015,45 @@ describe('a published entry another published entry links to or names', () => {
     ]).toEqual(['published', 'blocked', ['libro'], 'blocked', ['libro']])
   })
 
+  it('rechecks a rename when another writer publishes a fallback link before the batch', async () => {
+    const { world, pagos } = await linked('referrers-late-link')
+    const context = world.context()
+    const site = { ...context.site, localeFallbacks: new Map([['en', ['es']]]) }
+    const writer = agent({ ...context, site })
+    const english = await writer.createDraft({
+      collection: 'help',
+      locale: 'en',
+      slug: 'pagos',
+      markdown: '---\ntitle: Payments\n---\n\nEnglish.\n',
+    })
+    const target = { id: english.entry?.id ?? '', version: english.entry?.version ?? 0 }
+    await writer.publish(target)
+    const created = await writer.createDraft({
+      collection: 'help',
+      locale: 'es',
+      slug: 'late',
+      markdown: '---\ntitle: Late\n---\n\n[Pagos](/en/help/pagos/).\n',
+    })
+    const moving = agent({
+      ...context,
+      site,
+      store: {
+        ...context.store,
+        moveEntry: async (...args) => {
+          const published = await writer.publish({
+            id: created.entry?.id ?? '',
+            version: created.entry?.version ?? 0,
+          })
+          expect(published.outcome).toBe('published')
+          expect((await writer.unpublish({ id: target.id })).outcome).toBe('unpublished')
+          return context.store.moveEntry(...args)
+        },
+      },
+    })
+    const renamed = await moving.moveEntry({ id: pagos.id, version: pagos.version, slug: 'cobros' })
+    expect(renamed).toMatchObject({ outcome: 'blocked', referrers: [{ entry: { slug: 'late' } }] })
+  })
+
   it('is kept on the site by a link to a locale whose readers fall back to it, and taken off past one that falls back to another', async () => {
     const { world } = await linked('referrers-fallbacks')
     const fallen = agent({
@@ -1041,6 +1080,12 @@ describe('a published entry another published entry links to or names', () => {
     const pagos = await world.writer.getEntry({ collection: 'help', locale: 'es', slug: 'pagos' })
 
     const withSpanish = await fallen.unpublish({ id: english.entry?.id ?? '' })
+    const renamed = await fallen.moveEntry({
+      id: pagos.entry?.id ?? '',
+      version: pagos.entry?.version ?? 0,
+      slug: 'cobros',
+    })
+    expect(renamed.referrers?.map(({ entry }) => entry.slug).toSorted()).toEqual(['enlace'])
     const spanish = await fallen.unpublish({ id: pagos.entry?.id ?? '' })
 
     expect([

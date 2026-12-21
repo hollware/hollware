@@ -129,6 +129,7 @@ export async function consumeEvents(
   failed: (event: EventMessage, error: unknown) => void,
   gaveUp: (site: DeliveryDeps['site'], event: EventRef) => Promise<void>,
   dead = false,
+  unlisted?: (event: EventMessage) => Promise<void>,
 ): Promise<EventDelivery[]> {
   const later: EventDelivery[] = []
   const settle = async (deps: DeliveryDeps, event: EventRef) => {
@@ -156,6 +157,15 @@ export async function consumeEvents(
       continue
     }
     if (deps === null || !isEventMessage(body)) {
+      if (isEventMessage(body) && unlisted) {
+        try {
+          await unlisted(body)
+        } catch (error) {
+          failed(body, error)
+          message.retry()
+          continue
+        }
+      }
       message.ack()
       continue
     }

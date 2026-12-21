@@ -1202,20 +1202,16 @@ export async function moveEntry(
     if (taken !== null) return taken
   }
   const statements: BatchItem<'sqlite'>[] = [
+    ...basisGuards(db, site, [write.basis]),
     ...moveStatements(db, site, entry, write, now),
     ...treeGuards(db, site, [write.tree]),
-    ...(write.naming === undefined
-      ? []
-      : [
-          guardOf(db, site, referenced(db, site, write.naming)),
-          ...basisGuards(db, site, [write.naming.basis]),
-        ]),
+    ...(write.naming === undefined ? [] : [guardOf(db, site, referenced(db, site, write.naming))]),
   ]
   const [first, ...rest] = statements
   if (first === undefined) throw new Error('A move has no statements')
   const done = await guarded(attempt(db.batch([first, ...rest]), holderOfSlug))
   if ('guardFailed' in done) {
-    if (await definitionMoved(db, site, [write.naming?.basis])) {
+    if (await definitionMoved(db, site, [write.basis])) {
       return { outcome: 'definition_changed' }
     }
     const why = await whyNothingChanged(db, site, write.entryId)

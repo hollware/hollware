@@ -17,12 +17,20 @@ export async function unlinked(
   collections: readonly string[],
   routes: string,
   limit: number,
+  after = '',
 ): ReturnType<ContentStore['unlinked']> {
   const { results } = await db
     .prepare(
-      `SELECT e.id,e.collection,e.published_rev AS revision,${PARSE} AS pipeline,CASE WHEN ${PARSE}<>?5 THEN r.markdown END AS markdown,(SELECT json_group_array(n.value) FROM json_tree(r.document,'$.nodes') n WHERE n.key='href' AND n.type='text' AND n.path LIKE '%[1]' AND json_extract(r.document,substr(n.path,1,length(n.path) - 3)||'[0]')='a') AS hrefs FROM entries e JOIN revisions r ON r.site_id=e.site_id AND r.id=e.published_rev WHERE e.site_id=?1 AND e.deleted_at IS NULL AND e.changeset_id IS NULL AND e.collection IN (${LISTED}(?2)) AND NOT EXISTS (SELECT 1 FROM published_links l WHERE l.site_id=e.site_id AND l.entry_id=e.id AND l.revision_id=e.published_rev AND l.routes=?3 AND l.target IS NULL AND l.href=${PARSE}) LIMIT ?4`,
+      `SELECT e.id,e.collection,e.published_rev AS revision,${PARSE} AS pipeline,CASE WHEN ${PARSE}<>?5 THEN r.markdown END AS markdown,(SELECT json_group_array(n.value) FROM json_tree(r.document,'$.nodes') n WHERE n.key='href' AND n.type='text' AND n.path LIKE '%[1]' AND json_extract(r.document,substr(n.path,1,length(n.path) - 3)||'[0]')='a') AS hrefs FROM entries e JOIN revisions r ON r.site_id=e.site_id AND r.id=e.published_rev WHERE +e.site_id=?1 AND e.id>?6 AND e.deleted_at IS NULL AND e.changeset_id IS NULL AND e.collection IN (${LISTED}(?2)) AND NOT EXISTS (SELECT 1 FROM published_links l WHERE l.site_id=e.site_id AND l.entry_id=e.id AND l.revision_id=e.published_rev AND l.routes=?3 AND l.target IS NULL AND l.href=${PARSE}) ORDER BY e.id LIMIT ?4`,
     )
-    .bind(site, JSON.stringify(collections), routes, limit, `${PIPELINE_VERSION} ${COMARK_VERSION}`)
+    .bind(
+      site,
+      JSON.stringify(collections),
+      routes,
+      limit,
+      `${PIPELINE_VERSION} ${COMARK_VERSION}`,
+      after,
+    )
     .all<{
       id: string
       collection: string
@@ -81,25 +89,23 @@ export async function linksTo(
 ): ReturnType<ContentStore['linksTo']> {
   const [keys = '[]', ...more] = listsOf(query.keys)
   const [to = '[]', ...rest] = listsOf(query.to)
-  const pairs = [[keys, to], ...more.map((one) => [one, '[]']), ...rest.map((one) => ['[]', one])]
+  const [dropped = '[]', ...extra] = listsOf(query.dropped ?? [])
+  const pairs = [
+    [keys, to, dropped],
+    ...more.map((one) => [one, '[]', '[]']),
+    ...rest.map((one) => ['[]', one, '[]']),
+    ...extra.map((one) => ['[]', '[]', one]),
+  ]
   const found = new Map<
     string,
     { id: string; collection: string; locale: string; hrefs: string[] }
   >()
-  for (const [named, reached] of pairs) {
+  for (const [named, reached, removed] of pairs) {
     const { results } = await db
       .prepare(
         `WITH t (target) AS (SELECT value FROM json_each(?3) UNION SELECT d.collection||'/'||d.locale||'/'||v.value FROM redirects d, json_each(json_array(d.from_slug,d.from_path)) v WHERE d.site_id=?1 AND d.entry_id IN (${LISTED}(?4)) UNION SELECT d.collection||'/'||d.locale||'/'||v.value FROM redirects d, json_each(json_array(d.from_slug,d.from_path)) v WHERE ?7<>'[]' AND d.site_id=?1 AND (d.collection||'/'||d.locale||'/slug:'||d.from_slug IN (SELECT value FROM json_each(?7)) OR d.collection||'/'||d.locale||'/path:'||d.from_path IN (SELECT value FROM json_each(?7)))) SELECT l.entry_id AS id,e.collection,e.locale,json_group_array(l.href) AS hrefs FROM t CROSS JOIN published_links l CROSS JOIN entries e WHERE l.site_id=?1 AND l.target=t.target AND l.routes=?2 AND +l.entry_id>?5 AND e.id=l.entry_id AND e.site_id=l.site_id AND e.published_rev=l.revision_id GROUP BY l.entry_id ORDER BY l.entry_id LIMIT ?6`,
       )
-      .bind(
-        site,
-        query.routes,
-        named,
-        reached,
-        query.after,
-        query.limit,
-        JSON.stringify(query.dropped ?? []),
-      )
+      .bind(site, query.routes, named, reached, query.after, query.limit, removed)
       .all<{ id: string; collection: string; locale: string; hrefs: string }>()
     for (const row of parsed(results)) {
       const held = found.get(row.id)

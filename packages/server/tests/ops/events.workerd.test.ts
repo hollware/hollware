@@ -11,6 +11,7 @@ import {
   type DeliveryDeps,
 } from '../../src/events/deliver.ts'
 import { consumeEvents, enqueue, sweepOutbox, type EventMessage } from '../../src/events/run.ts'
+import { d1Over } from '../../src/site/sql.ts'
 import { fakeSemantic } from '../semantic/fakes.ts'
 import { agent, blogFrontmatter, warmUpComark } from './support.ts'
 import { newWorld, START, type World } from './world.ts'
@@ -51,6 +52,20 @@ function deps(world: World, fetch: DeliveryDeps['fetch']): DeliveryDeps {
     fetch,
     secret: (name) => ({ HOOK_SECRET: SECRET })[name],
   }
+}
+
+function observed(world: World, before: (queries: string[]) => Promise<unknown>) {
+  const site = world.tenant.key
+  const stub = env.SITES.get(env.SITES.idFromName(site))
+  return connect(
+    d1Over(async (statements) => {
+      await before(statements.map(({ query }) => query))
+      return stub.run(
+        site,
+        statements.map(({ query, params }) => ({ query, params })),
+      )
+    }),
+  )
 }
 
 async function outboxOf(world: World) {
@@ -506,33 +521,50 @@ describe('the sweep of the cron trigger', () => {
     expect({ result, sent: net.sent }).toEqual({ result: null, sent: [] })
   })
 
-  it('asks no retry of an event another copy completed as it last checked the site', async () => {
-    const world = await newWorld(env.DB, 'completed-by-copy')
-    await published(world)
-    const [event] = await outboxOf(world)
-    const id = event?.id ?? ''
-    const db = connect(world.db)
-    const net = network({ 'https://hooks.example.com/in': 503 })
-    let checks = 0
-    const holds = async () => {
-      if (++checks === 3) {
-        await recordAttempt(db, {
-          site: world.tenant.key,
-          eventId: id,
-          generation: 0,
-          subscriber: 'webhook:hook',
-          now: START,
-          error: null,
-        })
-        await completeEvent(db, world.tenant.key, { id, generation: 0 }, START)
+  it.each([true, false])(
+    'asks no retry of an event another copy completed when the site still holds: %s',
+    async (listed) => {
+      const world = await newWorld(env.DB, 'completed-by-copy')
+      await published(world)
+      const [event] = await outboxOf(world)
+      const id = event?.id ?? ''
+      const db = connect(world.db)
+      const net = network({ 'https://hooks.example.com/in': 503 })
+      let checks = 0
+      const holds = async () => {
+        if (++checks === 3) {
+          await recordAttempt(db, {
+            site: world.tenant.key,
+            eventId: id,
+            generation: 0,
+            subscriber: 'webhook:hook',
+            now: START,
+            error: null,
+          })
+          await completeEvent(db, world.tenant.key, { id, generation: 0 }, START)
+          return listed
+        }
+        return true
       }
-      return true
-    }
 
-    const result = await deliverEvent({ ...deps(world, net.fetch), holds }, id)
+      const reads: string[][] = []
+      const watched = observed(world, async (queries) => {
+        reads.push(queries)
+      })
+      const result = await deliverEvent({ ...deps(world, net.fetch), db: watched, holds }, id)
+      if (listed)
+        expect(reads.at(-1)).toEqual([
+          expect.stringMatching(/^select .* from "outbox" /i),
+          expect.stringMatching(/^select .* from "deliveries" /i),
+        ])
 
-    expect({ result, checks, sent: net.sent.length }).toEqual({ result: null, checks: 4, sent: 2 })
-  })
+      expect({ result, checks, sent: net.sent.length }).toEqual({
+        result: null,
+        checks: listed ? 4 : 3,
+        sent: 2,
+      })
+    },
+  )
 
   it('prepares no send of a copy of a dispatch given up on, and leaves its deliveries as they were', async () => {
     const world = await newWorld(env.DB, 'given-up-copy')
@@ -653,10 +685,25 @@ describe('the sweep of the cron trigger', () => {
     const [event] = await outboxOf(world)
     const id = event?.id ?? ''
     const net = network({ 'https://hooks.example.com/in': 503 })
-    const answers = [true]
-
+    const version =
+      (await world.db
+        .prepare('SELECT version FROM sites WHERE id = ?1')
+        .bind(world.tenant.key)
+        .first<number>('version')) ?? 0
+    let moved = false
     const result = await deliverEvent(
-      { ...deps(world, net.fetch), holds: async () => answers.shift() ?? false },
+      {
+        ...deps(world, async (request) => {
+          await world.db
+            .prepare('UPDATE sites SET version=version+1 WHERE id=?1')
+            .bind(world.tenant.key)
+            .run()
+          moved = true
+          return net.fetch(request)
+        }),
+        version,
+        holds: async () => !moved,
+      },
       id,
     )
     const attempts = await world.db
@@ -669,6 +716,13 @@ describe('the sweep of the cron trigger', () => {
       sent: 1,
       attempts: [{ subscriber: 'webhook:hook', last_error: 'the webhook hook answered 503' }],
     })
+    await deliverEvent({ ...deps(world, network().fetch), version: version + 1 }, id)
+    expect(
+      await world.db
+        .prepare("SELECT attempts FROM deliveries WHERE event_id=?1 AND subscriber='webhook:hook'")
+        .bind(id)
+        .first('attempts'),
+    ).toBe(2)
   })
 
   it('records no failure to prepare once a dead letter gives the dispatch up just before', async () => {
@@ -686,30 +740,19 @@ describe('the sweep of the cron trigger', () => {
       },
     }
     const payload = JSON.parse(event?.payload ?? '{}')
-    let armed = false
-    let given: Promise<unknown> = Promise.resolve()
-    const clock = {
-      now: () => {
-        if (armed) {
-          armed = false
-          given = abandonEvent(
-            db,
-            world.tenant.key,
-            { id, generation: 0 },
-            START,
-            wantedBy({ ...base, site }, payload),
-          )
-        }
-        return new Date(START)
-      },
-    }
-    const secret = (name: string) => {
-      armed = name === 'LATE_SECRET'
-      return undefined
-    }
-
-    const result = await deliverEvent({ ...base, site, clock, secret }, id)
-    await given
+    let abandoned = 0
+    const watched = observed(world, async (queries) => {
+      if (queries.some((query) => query.startsWith('INSERT INTO deliveries')) && ++abandoned === 1)
+        await abandonEvent(
+          db,
+          world.tenant.key,
+          { id, generation: 0 },
+          START,
+          wantedBy({ ...base, site }, payload),
+        )
+    })
+    const result = await deliverEvent({ ...base, site, db: watched }, id)
+    expect(abandoned).toBe(1)
     const attempts = await world.db
       .prepare('SELECT subscriber FROM deliveries WHERE event_id = ?1')
       .bind(id)
@@ -745,27 +788,20 @@ describe('the sweep of the cron trigger', () => {
         .prepare('SELECT version FROM sites WHERE id = ?1')
         .bind(world.tenant.key)
         .first<number>('version')) ?? 0
-    let armed = false
-    let moved: Promise<unknown> = Promise.resolve()
-    const clock = {
-      now: () => {
-        if (armed) {
-          armed = false
-          moved = world.db
-            .prepare('UPDATE sites SET version = version + 1 WHERE id = ?1')
-            .bind(world.tenant.key)
-            .run()
-        }
-        return new Date(START)
-      },
-    }
-    const secret = (name: string) => {
-      armed = name === 'LATE_SECRET'
-      return undefined
-    }
-
-    await deliverEvent({ ...base, site, clock, secret, version }, id)
-    await moved
+    const watched = observed(world, async (queries) => {
+      if (queries.some((query) => query.startsWith('INSERT INTO deliveries')))
+        await world.db
+          .prepare('UPDATE sites SET version=version+1 WHERE id=?1')
+          .bind(world.tenant.key)
+          .run()
+    })
+    await deliverEvent({ ...base, site, version, db: watched }, id)
+    expect(
+      await world.db
+        .prepare('SELECT version FROM sites WHERE id=?1')
+        .bind(world.tenant.key)
+        .first('version'),
+    ).toBe(version + 1)
     const attempts = await world.db
       .prepare('SELECT subscriber FROM deliveries WHERE event_id = ?1')
       .bind(id)

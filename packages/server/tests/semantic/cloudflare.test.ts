@@ -115,6 +115,18 @@ describe('the Workers AI embedder', () => {
 })
 
 describe('the Vectorize index', () => {
+  it('looks past a full page of unusable summary metadata', async () => {
+    const { index } = filtering([
+      { id: 'bad', score: 1, metadata: { ...METADATA, excerpt: null } },
+      { id: 'good', score: 0.9, metadata: { ...METADATA, entry: 'ent_2' } },
+    ])
+    expect(
+      (await index.query([1], { site: 'blog', topK: 1, summariesOnly: true })).map(
+        (match) => match.id,
+      ),
+    ).toEqual(['good'])
+  })
+
   it('narrows a query to the site, and to what is asked', async () => {
     const vectorize = fakeVectorize([])
     const index = vectorizeIndex(vectorize)

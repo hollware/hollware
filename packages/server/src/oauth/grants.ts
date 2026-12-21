@@ -113,7 +113,7 @@ export async function stepGrantCleanups(
   const { meta } = await db
     .prepare(
       `INSERT INTO _hollware_meta (key, value) VALUES ('grant_cleanups', ?1)
-        ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value < ?2`,
+        ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE substr(value, 1, length(?2)) <= ?2`,
     )
     .bind(lease, now)
     .run()
@@ -172,6 +172,7 @@ async function step(
       if (cursor === null && pass === 0) {
         await kv.delete(drain.name)
         spent++
+        held()
       }
       const tokens: KVNamespaceListResult<unknown> = await kv.list({
         prefix: `token${drain.name.slice(5)}:`,
@@ -193,10 +194,12 @@ async function step(
         break
       }
       spent++
+      held()
       back = (await kv.get(drain.name)) !== null
       done = !back
       break
     }
+    held()
     const { meta } = await (
       done
         ? db
@@ -233,6 +236,7 @@ async function step(
       pass: number
     }>()
   if (cleanup === null) return
+  held()
   const listed = await kv.list({
     prefix: `grant:${cleanup.user_id}:`,
     limit: CLEANUP_PAGE,
@@ -241,10 +245,12 @@ async function step(
   const found: string[] = []
   let unread = false
   for (const { name } of listed.keys) {
+    held()
     const grant = await kv.get<{ metadata?: unknown }>(name, 'json')
     if (grant === null) unread = true
     else if (cleanup.everywhere || siteOf(grant.metadata) === cleanup.site_id) found.push(name)
   }
+  held()
   const cursor = unread ? cleanup.cursor : listed.list_complete ? null : listed.cursor
   const pass = !unread && listed.list_complete ? cleanup.pass + 1 : cleanup.pass
   await db.batch([

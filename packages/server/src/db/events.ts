@@ -117,6 +117,13 @@ export async function markSent(db: Db, site: string, events: readonly EventRef[]
   return moved.reduce((count, rows) => count + rows.length, 0)
 }
 
+export function pendEvent(db: Db, site: string, event: EventRef, now: string) {
+  return db
+    .update(outbox)
+    .set({ state: 'pending', sentAt: null, updatedAt: now })
+    .where(and(at(site, event), eq(outbox.state, 'queued')))
+}
+
 function done(
   db: Db,
   site: string,

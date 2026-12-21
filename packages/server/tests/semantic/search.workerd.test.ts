@@ -64,6 +64,16 @@ const slugsOf = (answer: { results: readonly { entry: { slug: string } }[] }) =>
   answer.results.map((result) => result.entry.slug)
 
 describe('search by meaning', () => {
+  it('counts the pieces of a page once toward the limit', async () => {
+    const { reader, semantic } = await indexed('semantic-distinct', ['notes', 'moon'])
+    const answer = await reader(semantic).search({
+      query: 'jazz notes',
+      mode: 'semantic',
+      limit: 2,
+    })
+    expect(slugsOf(answer)).toEqual(['notes', 'moon'])
+  })
+
   it('finds what full text cannot, with the start of the closest piece', async () => {
     const { reader, semantic } = await indexed('semantic-find', ['moon', 'jazz'])
     const site = reader(semantic)

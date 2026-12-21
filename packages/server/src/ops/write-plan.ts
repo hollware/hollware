@@ -1,5 +1,11 @@
 import type { ResolvedSite } from '@hollware/core'
-import type { ChangesetEntryView, DefinitionWrite, PlannedRedirect, View } from '../ports.ts'
+import type {
+  ChangesetEntryView,
+  DefinitionWrite,
+  PlannedRedirect,
+  StoredEntry,
+  View,
+} from '../ports.ts'
 import type { PlannedPaths } from './move-plan.ts'
 import type { Reading } from './types.ts'
 
@@ -13,6 +19,7 @@ export interface PlannedMove {
 }
 
 export interface WritePlan {
+  readonly direct?: { entry: StoredEntry; slug: string; slugPath: string }
   readonly was: ResolvedSite
   readonly site: ResolvedSite
   readonly view: View
@@ -35,6 +42,7 @@ function moved(moves: readonly PlannedMove[]) {
     if (slug !== null) drop(at, `slug:${slug}`, (row) => row.fromSlug === slug)
     for (const path of paths.livePaths) drop(at, `path:${path}`, (row) => row.fromPath === path)
     for (const { entryId, fromSlug, fromPath } of paths.redirects) {
+      dropped.add(at + 'path:' + fromPath)
       redirects.set(at + fromPath, { collection, locale, fromSlug, fromPath, entryId })
     }
   }
@@ -82,6 +90,22 @@ export function plannedReading<Context extends Reading>(
     ...context,
     store: {
       ...store,
+      findEntry: async (site, ref, view) => {
+        const move = plan.direct
+        if (move && ref.collection === move.entry.collection && ref.locale === move.entry.locale) {
+          if (ref.slug === move.slug) {
+            const live = await store.findEntryById(site, move.entry.id, view)
+            return (
+              live && {
+                ...live,
+                entry: { ...live.entry, slug: move.slug, slugPath: move.slugPath },
+              }
+            )
+          }
+          if (ref.slug === move.entry.slug) return null
+        }
+        return store.findEntry(site, ref, view)
+      },
       redirectOf: async (site, ref) => {
         const at = `${ref.collection}/${ref.locale}/`
         const exact = plan.redirects.get(at + ref.slugPath)

@@ -9,12 +9,11 @@ export function signedInOnly(auth: Pick<Auth, 'token' | 'signIn'>, base: string)
     if (to.meta['open'] === true) return true
     try {
       if ((await auth.token()) !== null) return true
+      await auth.signIn(`${base}${to.fullPath}`)
     } catch (error) {
       if (!(error instanceof SignInError)) throw error
       signInTrouble.value = error
-      return false
     }
-    await auth.signIn(`${base}${to.fullPath}`)
     return false
   }
 }

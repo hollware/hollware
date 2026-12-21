@@ -1621,6 +1621,35 @@ describe('a former member', () => {
     await drain()
   })
 
+  it('takes a cleanup over at the instant its five minutes end', async () => {
+    await fresh()
+    await env.DB.prepare("INSERT INTO _hollware_meta (key,value) VALUES ('grant_cleanups',?1)")
+      .bind(LATER + ' previous')
+      .run()
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, LATER)
+    const held = await env.DB.prepare(
+      "SELECT value FROM _hollware_meta WHERE key='grant_cleanups'",
+    ).first()
+    await env.DB.prepare("DELETE FROM _hollware_meta WHERE key='grant_cleanups'").run()
+    expect(held).toBeNull()
+  })
+
+  it('leaves a legacy sweep alone once the cleanup deadline has passed', async () => {
+    await fresh()
+    await env.DB.prepare('INSERT OR IGNORE INTO sites (id,created_at,updated_at) VALUES (?1,?2,?2)')
+      .bind(SITE_KEY, NOW)
+      .run()
+    await env.DB.prepare(
+      "INSERT INTO grant_drains (id,site_id,name,pass,created_at,updated_at) VALUES ('anm_legacy',?1,'grant:usr_legacy:!app',1,?2,?2)",
+    )
+      .bind(SITE_KEY, NOW)
+      .run()
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW, () => LATER)
+    const row = await env.DB.prepare("SELECT pass FROM grant_drains WHERE id='anm_legacy'").first()
+    await env.DB.prepare("DELETE FROM grant_drains WHERE id='anm_legacy'").run()
+    expect(row).toEqual({ pass: 1 })
+  })
+
   it('changes nothing when it outlives its hold and another run took over', async () => {
     await drain()
     const user = 'usr_outlived'
@@ -1673,6 +1702,46 @@ describe('a former member', () => {
     ])
     await drain()
   })
+
+  it.each([0, 1, 2])(
+    'stops reading and saves no cursor when grant %i reaches four minutes',
+    async (last) => {
+      await fresh()
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)',
+      )
+        .bind(SITE_KEY, NOW)
+        .run()
+      await env.DB.prepare(
+        "INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at) VALUES ('anm_deadline', ?1, 'usr_deadline', 1, ?2, ?2)",
+      )
+        .bind(SITE_KEY, NOW)
+        .run()
+      const keys = ['grant:usr_deadline:a', 'grant:usr_deadline:b']
+      for (const key of keys) await env.OAUTH_KV.put(key, '{}')
+      let reads = 0
+      let listed = false
+      const kv = new Proxy(env.OAUTH_KV, {
+        get(target, name) {
+          const value: unknown = Reflect.get(target, name)
+          if (name === 'list') listed = true
+          if (name === 'get')
+            return async (key: string) => {
+              reads++
+              return target.get(key, 'json')
+            }
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+      await stepGrantCleanups(env.DB, kv, NOW, () => (reads >= last ? minutes(4) : NOW))
+      const job = await env.DB.prepare(
+        "SELECT pass,cursor FROM grant_cleanups WHERE id='anm_deadline'",
+      ).first()
+      for (const key of keys) await env.OAUTH_KV.delete(key)
+      await env.DB.prepare("DELETE FROM grant_cleanups WHERE id='anm_deadline'").run()
+      expect([listed, reads, job]).toEqual([last !== 0, last, { pass: 0, cursor: null }])
+    },
+  )
 
   it.each([
     [

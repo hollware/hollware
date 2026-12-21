@@ -143,6 +143,9 @@ test('the owner writes in the visual editor, and finds the Markdown an agent wri
   await saveNow(owner)
   await owner.getByRole('button', { name: 'View Markdown' }).click()
   const markdown = owner.locator('.cm-content').first()
+  await markdown.click()
+  await owner.keyboard.press('ControlOrMeta+End')
+  await markdown.evaluate((element) => element.scrollIntoView({ block: 'end' }))
   await expect(markdown).toContainText('## Written in the editor')
   await expect(markdown).toContainText('One **word**')
   await shot(owner, 'editor-markdown')
@@ -1889,7 +1892,11 @@ test('a form the owner types in keeps their words when an agent changes the same
       nodes: [{ depth: 0, kind: 'slot', bind: { body: true } }],
     })
     expect(recipe.output['outcome']).toBe('recorded')
+    await owner.route('**/v1/admin/me', (route) => route.abort())
     await owner.goto(`/admin/settings/site/recipes?recipe=plain&changeset=${id}`)
+    await expect(owner.getByText('Your account could not be read')).toBeVisible()
+    await owner.unroute('**/v1/admin/me')
+    await owner.getByRole('button', { name: 'Try again', exact: true }).click()
     const nodes = owner.getByRole('textbox', { name: 'Nodes' })
     await expect(nodes).toHaveValue(/"slot"/)
     const typed = '[{ "depth": 0, "kind": "spacer" }]'
@@ -1955,6 +1962,19 @@ test('a form the owner types in keeps their words when an agent changes the same
       expect((await agent.call('set_layout', set)).output['outcome']).toBe('recorded')
       return changeset
     }
+    const closed = await layouts('Closed elsewhere', 'title')
+    await owner.goto(`/admin/settings/site/recipes?changeset=${closed}`)
+    const reports = owner.getByRole('group', { name: 'The layout of reports' })
+    await expect(reports.getByRole('textbox')).toHaveValue('title')
+    const picker = owner.getByRole('combobox', { name: 'ChangeSet' })
+    await picker.click()
+    await owner.getByRole('option', { name: 'A new ChangeSet' }).click()
+    await expect(picker).toHaveText('A new ChangeSet')
+    await agent.call('abandon_changeset', { id: closed })
+    await picker.click()
+    await owner.getByRole('option', { name: 'Closed elsewhere' }).click()
+    await expect(owner.getByText('The layouts of the ChangeSet were not read')).toBeVisible()
+    await expect(reports.getByRole('button', { name: 'Save the layout' })).toBeDisabled()
     const behind = await layouts('A layout that waits', 'description')
     const ahead = await layouts('A layout that goes first', 'title')
     await owner.goto(`/admin/changesets?id=${ahead}`)
@@ -2589,6 +2609,7 @@ test('a language or an editor that does not load is told, and the page keeps wha
 
 test('the admin loads again once when neither of its languages is there, as after a new deployment', async () => {
   await owner.goto('/admin/')
+  await expect(owner.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
   await owner.evaluate(() => sessionStorage.removeItem('hollware.reloadedAt'))
   const refused: string[] = []
   const catalogs = /\/admin\/assets\/(en|es)-[\w-]+\.js$/

@@ -76,6 +76,7 @@ const layoutsQuery = useQuery(() => ({
   key: ['layouts', chosen.value],
   query: () => readLayouts(api, chosen.value),
   enabled: chosen.value !== NEW_CHANGESET,
+  staleTime: 0,
 }))
 const alert = alertFor(draft, () => {
   void recipeQuery.refetch()
@@ -86,7 +87,10 @@ function layoutOf(collection: string): CollectionLayout | null | undefined {
   const live =
     Object.entries(site.value.layouts ?? {}).find(([name]) => name === collection)?.[1] ?? null
   if (chosen.value === NEW_CHANGESET) return live
-  const held = layoutsQuery.error.value === null ? layoutsQuery.data.value : undefined
+  const held =
+    layoutsQuery.asyncStatus.value !== 'loading' && layoutsQuery.error.value === null
+      ? layoutsQuery.data.value
+      : undefined
   return held === undefined ? undefined : Object.hasOwn(held, collection) ? held[collection] : live
 }
 
@@ -154,6 +158,7 @@ function writeLayout(
   layout: Draft<CollectionLayout | null>,
   choice: LayoutChoice,
 ) {
+  if (layoutOf(collection) === undefined) return
   return write(
     layout,
     () => arrived(siteQuery, ...(chosen.value === NEW_CHANGESET ? [] : [layoutsQuery])),

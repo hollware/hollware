@@ -188,6 +188,75 @@ describe('the sign-in of the admin', () => {
     expect(await w.auth.token()).toBeNull()
   })
 
+  it.each([
+    ['0', 0],
+    ['Thu, 01 Jan 1970 01:17:00 GMT', 20000],
+    ['bad', 1000],
+  ] as const)('honors Retry-After %s on renewal', async (after, delay) => {
+    const w = world([
+      tokens('access-1'),
+      new Response(null, { status: 503, headers: { 'retry-after': after } }),
+      tokens('access-2'),
+    ])
+    await signedIn(w)
+    w.later(3600_000)
+    await w.auth.token()
+    expect(w.waits).toEqual([delay])
+  })
+
+  it.each(['switch', 'out'])(
+    'cancels a queued renewal on %s without waiting for the timer',
+    async (action) => {
+      const gate = Promise.withResolvers<void>()
+      const waiting = Promise.withResolvers<void>()
+      const w = world(
+        [tokens('access-1'), new Response(null, { status: 503 }), tokens('access-2')],
+        [],
+        async () => {
+          waiting.resolve()
+          await gate.promise
+        },
+      )
+      await signedIn(w)
+      w.later(3600_000)
+      let settled = false
+      const asked = w.auth.token().finally(() => {
+        settled = true
+      })
+      await waiting.promise
+      const leaving = action === 'out' ? w.auth.signOut() : w.auth.switchSite('docs', '/admin/')
+      try {
+        await vi.waitFor(() => expect([w.visited.length, settled]).toEqual([2, true]))
+      } finally {
+        gate.resolve()
+      }
+      await leaving
+      expect(await asked).toBeNull()
+      expect(w.posts.map((body) => body.get('grant_type'))).toEqual(
+        action === 'out'
+          ? ['authorization_code', 'refresh_token', null]
+          : ['authorization_code', 'refresh_token'],
+      )
+      if (action === 'switch') expect(await w.auth.token()).toBe('access-2')
+    },
+  )
+
+  it.each([new TypeError('offline'), new Response('invalid')])(
+    'can retry after the renewal response fails %s',
+    async (failure) => {
+      const w = world([
+        tokens('access-1'),
+        new Response(null, { status: 503 }),
+        failure,
+        tokens('access-2'),
+      ])
+      await signedIn(w)
+      w.later(3600_000)
+      await expect(w.auth.token()).rejects.toThrow(new SignInError(en.auth.unavailable))
+      expect(await w.auth.token()).toBe('access-2')
+    },
+  )
+
   it('waits as long as the server asks, at most thirty seconds, before it tries to renew the sign-in once more', async () => {
     const busy = (after: string) =>
       Response.json(
@@ -196,7 +265,13 @@ describe('the sign-in of the admin', () => {
       )
     const released: (() => void)[] = []
     const w = world(
-      [tokens('access-1'), busy('5'), tokens('access-2', 'refresh-2'), busy('45')],
+      [
+        tokens('access-1'),
+        busy('5'),
+        tokens('access-2', 'refresh-2'),
+        busy('45'),
+        tokens('access-3'),
+      ],
       [],
       () => new Promise<void>((resolve) => void released.push(resolve)),
     )
@@ -214,7 +289,9 @@ describe('the sign-in of the admin', () => {
 
     expect([before, renewed, w.posts.length]).toEqual([2, 'access-2', 4])
     released.shift()?.()
-    await again.catch(() => null)
+    expect(await again).toBe('access-3')
+    expect(w.posts.at(-1)?.get('grant_type')).toBe('refresh_token')
+    expect(w.posts.at(-1)?.get('refresh_token')).toBe('refresh-2')
   })
 
   it.each([

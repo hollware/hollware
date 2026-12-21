@@ -414,7 +414,22 @@ const initial = computed(() => (me.value?.user?.name ?? '?').trim().charAt(0).to
         :placeholder="m.search.placeholder"
       />
 
-      <RouterView />
+      <UDashboardPanel v-if="meQuery.error.value !== null && me === null">
+        <template #body>
+          <UAlert
+            color="error"
+            :title="m.account.failed"
+            :actions="[
+              {
+                label: m.pane.tryAgain,
+                loading: meQuery.asyncStatus.value === 'loading',
+                onClick: () => void meQuery.refetch(),
+              },
+            ]"
+          />
+        </template>
+      </UDashboardPanel>
+      <RouterView v-else />
       <ShortcutsHelp v-model:open="shortcutsOpen" />
     </UDashboardGroup>
   </UApp>

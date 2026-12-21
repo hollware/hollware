@@ -195,7 +195,7 @@ const reading =
     },
   })
 
-async function linking(world: World, href: string) {
+async function linking(world: World, href: string, warning = false) {
   const structure = await handlers.get_structure({}, world.context())
   const notes = structure.definition.collections['notes']
   if (notes === undefined) throw new Error('no notes')
@@ -211,7 +211,11 @@ async function linking(world: World, href: string) {
             ...notes,
             rules: [
               ...(notes.rules ?? []),
-              { rule: 'internal-links-resolve', severity: 'error', params: {} },
+              {
+                rule: 'internal-links-resolve',
+                severity: warning ? 'warning' : 'error',
+                params: {},
+              },
             ],
           },
         },
@@ -224,7 +228,7 @@ async function linking(world: World, href: string) {
     collection: 'notes',
     locale: 'en',
     slug: 'linked',
-    markdown: `---\ntitle: Linked\n---\n\nRead [the old page](${href}).\n`,
+    markdown: `---\ntitle: Linked\n${warning ? 'see: only-old\n' : ''}---\n\nRead [the old page](${href}).\n`,
   })
   const published = await world
     .writer()
@@ -1894,6 +1898,37 @@ describe('a ChangeSet that promotes a content version', () => {
     ]).toEqual(['moved', 'moved', 'activated', [world.onlyOld]])
   })
 
+  it('keeps the warning and the error of one note across both referrer passes', async () => {
+    const world = await setUp()
+    await linking(world, '/docs/1.x/fresh/', true)
+    const { id } = await promotion(world)
+    const fresh = await world.writer().getEntry({ collection: 'docs', locale: 'en', slug: 'fresh' })
+    await world.writer().unpublish({ id: fresh.entry?.id ?? '', changeset: id })
+    const preview = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
+    expect(preview.referrers).toMatchObject([
+      {
+        entry: { slug: 'linked' },
+        verdict: {
+          ok: false,
+          errors: [{ path: '/frontmatter/see' }],
+          warnings: [{ path: '/body' }],
+        },
+      },
+    ])
+  })
+
+  it('keeps a historical redirect of the outgoing default after promotion', async () => {
+    const world = await setUp()
+    const target = await world.publish('docs', 'historical')
+    await world.writer().moveEntry({ id: target, version: 2, slug: 'current' })
+    const { id } = await promotion(world)
+    const live = await goLive(world, id)
+    expect([live.outcome, await redirected(world, 'docs@2', 'historical')]).toEqual([
+      'activated',
+      [target],
+    ])
+  })
+
   const linkedTo = async (world: World, href: string) => {
     await linking(world, href)
     const [linked] = await world.rows(
@@ -1926,7 +1961,9 @@ describe('a ChangeSet that promotes a content version', () => {
       changeset: id,
     })
 
+    const preview = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
     const activated = await goLive(world, id)
+    expect(preview.referrers).toMatchObject([{ entry: { id: linked }, verdict: { ok: false } }])
 
     expect([away.outcome, taken.outcome, activated]).toMatchObject([
       'moved',
@@ -1935,34 +1972,57 @@ describe('a ChangeSet that promotes a content version', () => {
     ])
   })
 
-  it('activates no ChangeSet whose move of a page taken off writes over the redirect a link of a published page follows', async () => {
+  it('blocks a direct draft move that would remove a published redirect', async () => {
     const world = await setUp()
     const linked = await linkedTo(world, '/docs/fresh/')
     const fresh = await world.writer().getEntry({ collection: 'docs', locale: 'en', slug: 'fresh' })
-    const renamed = await world.writer().moveEntry({
-      id: fresh.entry?.id ?? '',
-      version: fresh.entry?.version ?? 0,
-      slug: 'cobros',
-    })
-    const again = await world.publish('docs', 'fresh')
-    const off = await world.writer().unpublish({ id: again })
-    const id = (await world.writer().createChangeset({ title: 'Again' })).changeset.id
-    const moved = await world.writer().moveEntry({
-      id: again,
-      version: await versionOf(world, again),
-      slug: 'nuevo',
-      changeset: id,
-    })
-
-    const activated = await goLive(world, id)
-
-    expect([renamed.outcome, off.outcome, moved.outcome, activated]).toMatchObject([
-      'moved',
-      'unpublished',
-      'moved',
-      { outcome: 'blocked', failedEntry: linked },
-    ])
+    await world
+      .writer()
+      .moveEntry({ id: fresh.entry?.id ?? '', version: fresh.entry?.version ?? 0, slug: 'away' })
+    const spare = await world
+      .writer()
+      .createDraft({ collection: 'docs', locale: 'en', slug: 'spare', markdown: page('spare') })
+    const moved = await world
+      .writer()
+      .moveEntry({ id: spare.entry?.id ?? '', version: spare.entry?.version ?? 0, slug: 'fresh' })
+    expect(moved).toMatchObject({ outcome: 'blocked', referrers: [{ entry: { id: linked } }] })
   })
+
+  it.each([{ slug: 'nuevo' }, { parent: 'folder' }])(
+    'blocks a ChangeSet move %j that overwrites a published redirect',
+    async (destination) => {
+      const world = await setUp()
+      await nested(world)
+      await world.publish('docs', 'folder')
+      const linked = await linkedTo(world, '/docs/fresh/')
+      const fresh = await world
+        .writer()
+        .getEntry({ collection: 'docs', locale: 'en', slug: 'fresh' })
+      const renamed = await world.writer().moveEntry({
+        id: fresh.entry?.id ?? '',
+        version: fresh.entry?.version ?? 0,
+        slug: 'cobros',
+      })
+      const again = await world.publish('docs', 'fresh')
+      const off = await world.writer().unpublish({ id: again })
+      const id = (await world.writer().createChangeset({ title: 'Again' })).changeset.id
+      const moved = await world.writer().moveEntry({
+        id: again,
+        version: await versionOf(world, again),
+        ...destination,
+        changeset: id,
+      })
+
+      const activated = await goLive(world, id)
+
+      expect([renamed.outcome, off.outcome, moved.outcome, activated]).toMatchObject([
+        'moved',
+        'unpublished',
+        'moved',
+        { outcome: 'blocked', failedEntry: linked },
+      ])
+    },
+  )
 
   it('deletes no version once the site published anything since its redirects were planned', async () => {
     let race: (() => Promise<unknown>) | null = null

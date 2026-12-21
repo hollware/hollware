@@ -261,7 +261,7 @@ export async function deliverEvent(
     })
     if (error === null) delivered.push(subscriber.name)
   }
-  if (!(await holds(deps))) return 'moved'
+  if (!(await holds(deps))) return (await current('abandoned')) === null ? null : 'moved'
   const last = await dispatchOf(deps.db, deps.site.key, eventId, deps.version)
   if (deps.listed?.() === false) return 'moved'
   const after = open(last.event, 'abandoned')

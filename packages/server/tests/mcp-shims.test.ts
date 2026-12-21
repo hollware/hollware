@@ -1,6 +1,7 @@
+import { Validator } from '@cfworker/json-schema'
 import type { JsonSchemaType, jsonSchemaValidator } from '@modelcontextprotocol/server'
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/server/validators/cf-worker'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { DefaultJsonSchemaValidator, process } from '../src/mcp-shims.ts'
 
 type Options = ConstructorParameters<typeof CfWorkerJsonSchemaValidator>[0]
@@ -81,6 +82,16 @@ describe('the validator the MCP SDK gets from @hollware/server/mcp-shims', () =>
       expect(ours).toEqual(expected)
       expect(ours).toEqual(sdk)
     }
+  })
+
+  it.each([
+    ['https://json-schema.org/draft/2019-09/schema', '2019-09'],
+    ['http://json-schema.org/draft/2019-09/schema#', '2019-09'],
+    ['https://json-schema.org/draft/2020-12/schema#', '2020-12'],
+  ])('passes %s to the shared validator', ($schema, draft) => {
+    using validate = vi.spyOn(Validator.prototype, 'validate')
+    new DefaultJsonSchemaValidator().getValidator({ $schema, type: 'string' })('ok')
+    expect(validate.mock.contexts).toMatchObject([{ draft }])
   })
 
   it('refuses a dialect it does not know, unless a draft is given', () => {

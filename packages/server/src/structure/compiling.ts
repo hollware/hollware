@@ -10,6 +10,16 @@ export function definitionVersionOf(site: ResolvedSite): number | undefined {
   return compiledAt.get(site)
 }
 
+const createdAt = new WeakMap<ResolvedSite, string>()
+
+export function compiledFromCreation(site: ResolvedSite, created: string): void {
+  createdAt.set(site, created)
+}
+
+export function creationOf(site: ResolvedSite): string | undefined {
+  return createdAt.get(site)
+}
+
 export function withoutStaleIndexNow(
   site: string,
   definition: unknown,

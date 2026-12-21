@@ -1,7 +1,8 @@
 import { HollwareError, type ErrorCode } from '@hollware/core'
 import { DurableObject } from 'cloudflare:workers'
 
-import type { D1Like } from '../db/d1.ts'
+import { connect, type D1Like } from '../db/d1.ts'
+import type { EventRef } from '../db/events.ts'
 import { archivedRefusal, unreachableRefusal } from '../db/errors.ts'
 import { createSiteStore, type SiteContent } from '../db/store.ts'
 import type { GrantUsage } from '../db/refusals.ts'
@@ -77,6 +78,12 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
       row.updated_at,
     )
     return site
+  }
+
+  async deferEvent(site: string, event: EventRef, now: string): Promise<void> {
+    if (this.ctx.id.name !== site) return
+    const { pendEvent } = await import('../db/events.ts')
+    await pendEvent(connect(this.#db), site, event, now)
   }
 
   async wake(site: string): Promise<void> {

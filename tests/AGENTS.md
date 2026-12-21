@@ -6,7 +6,7 @@ In `tests/`: the guards of the repository's claims, the tests of its CI scripts 
 - `tests/conventions/` tests one guard of a repository fact per file, `tests/meta/` one of the docs, tests and guards: on the repository and, in `describe('self-test: ...')`, on bad fixtures, asserting the exact violation.
 - `tests/support/` holds what guards stand on: the file list, readers of JSONC, Markdown, YAML, syntax trees and Vite+ tasks, fixtures.
 - `tests/ci/` runs the workflows' shell scripts (`tests/ci/AGENTS.md`).
-- `tests/acceptance/`: each stage's acceptance suite, named after its criteria (`tests/acceptance/AGENTS.md`).
+- `tests/acceptance/`: acceptance by stage (`tests/acceptance/AGENTS.md`).
 - `tests/conformance/`: the MCP conformance suite against `tests/conformance/worker`: runner, token proxy, probes, baselines, profile.
 - `tests/fixtures/` holds the tests' synthetic content (`tests/fixtures/README.md`).
 
@@ -74,7 +74,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/meta/agents-commands.test.ts`: the `vp run`, `pnpm --filter` and `node` commands `AGENTS.md` cites exist.
 - `tests/meta/markdown-links.test.ts`: relative links and anchors in every Markdown file lead somewhere.
 - `tests/meta/package-lists.test.ts`: Layout, README table and changeset README list the real packages.
-- `tests/meta/agents-size.test.ts`: every `AGENTS.md` stays within 12,000 characters.
+- `tests/meta/agents-size.test.ts`: 12,000 characters per file, 32 KiB per chain.
 - `tests/meta/test-projects.test.ts`: every test file is in a project of `vp test`, or under its own runner, a root task `check:local` runs.
 - `tests/meta/disabled-tests.test.ts`: no test is skipped, postponed, focused or conditioned, with no exception.
 - `tests/meta/test-bar.test.ts`: imports the TypeScript checker resolves, or a failure; no test whose own assertions (or else its hooks') only check that a value exists or was called; no expected value computed by code the test does not exercise, via aliases, `length`/`size`, builtin wrappers and support helpers, but `DERIVED_EXPECTED` (per test and callee); no mock of a module here, by path, constant, alias, `import()`. Not caught: other properties of a result, a helper's arguments.

@@ -79,7 +79,10 @@ export function createDraft<Read, Part>(options: DraftOptions<Read, Part>): Draf
     },
     drop,
     reload: async (read) => {
+      const generation = form
+      const place = at()
       const arrived = await read()
+      if (form !== generation || at() !== place) return false
       if (arrived) drop()
       else {
         const base = kept.value
@@ -103,22 +106,21 @@ export function useDraft<Read, Part>(options: DraftOptions<Read, Part>): Draft<R
   return draft
 }
 
-interface Read {
-  readonly status: string
-}
-
 export interface Refetched {
-  readonly refetch: () => Promise<Read>
-  readonly refresh: () => Promise<Read>
+  readonly refetch: () => Promise<unknown>
+  readonly refresh: () => Promise<unknown>
   readonly asyncStatus: Ref<string>
-}
-
-async function latest(query: Refetched): Promise<Read> {
-  let read = await query.refetch()
-  while (query.asyncStatus.value === 'loading') read = await query.refresh()
-  return read
+  readonly status: Ref<string>
 }
 
 export async function arrived(...queries: readonly Refetched[]) {
-  return (await Promise.all(queries.map(latest))).every(({ status }) => status === 'success')
+  await Promise.all(queries.map((query) => query.refetch()))
+  while (queries.some((query) => query.asyncStatus.value === 'loading')) {
+    await Promise.all(
+      queries
+        .filter((query) => query.asyncStatus.value === 'loading')
+        .map((query) => query.refresh()),
+    )
+  }
+  return queries.every((query) => query.status.value === 'success')
 }

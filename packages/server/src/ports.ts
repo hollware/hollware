@@ -349,9 +349,9 @@ export interface MoveWrite {
   /** The paths the entry and its descendants take: redirects from them are dropped. */
   readonly livePaths: readonly string[]
   readonly tree: TreeScope | null
+  readonly basis?: DefinitionBasis
   /** The references of error severity to the slug it leaves, which none of the published entries of these locales may hold when it is written. */
   readonly naming?: {
-    readonly basis: DefinitionBasis
     readonly fields: readonly ReferenceField[]
     readonly keys: readonly string[]
     readonly locales: readonly string[]
@@ -1514,6 +1514,7 @@ export interface ContentStore {
     collections: readonly string[],
     routes: string,
     limit: number,
+    after?: string,
   ): Promise<
     readonly {
       readonly id: string
@@ -2367,7 +2368,7 @@ export interface VectorIndex {
   get(
     ids: readonly string[],
   ): Promise<readonly { readonly id: string; readonly values: readonly number[] }[]>
-  /** The `topK` vectors nearest to `values` among those of the site, narrowed as asked. */
+  /** The nearest vector of each of the `topK` distinct entries closest to `values` among those of the site, narrowed as asked. */
   query(
     values: readonly number[],
     options: {

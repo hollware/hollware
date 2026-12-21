@@ -509,7 +509,7 @@ describe('compare_translation', () => {
   )
 
   it('reads a revision a write names once, and looks for the source once when the write makes the entry', async () => {
-    const { world, translation } = await pair('compare-reads-once')
+    const { world, source, translation } = await pair('compare-reads-once')
     const content = siteSql(world.tenant.key)
     const asked: string[] = []
     const counting: D1Like = {
@@ -558,12 +558,25 @@ describe('compare_translation', () => {
       }),
     )
 
+    expect(asked.filter((query) => query.includes('"revisions"."changeset_id" is null'))).toEqual(
+      [],
+    )
     expect([updated, revisionReads, created, counted('"entries"."translation_group"')]).toEqual([
       'invalid_input',
       1,
       'invalid_input',
       2,
     ])
+    await edit(world, source.id, 'Segundo', body('Dos'))
+    const middle = await world.store.findEntryById(world.tenant.key, source.id, 'head')
+    await edit(world, source.id, 'Tercero', body('Tres'))
+    const original = await world.store.findEntryById(world.tenant.key, translation.id, 'head')
+    const aligned = await writer.updateDraft({
+      ...at(translation),
+      markdown: original?.revision.markdown ?? '',
+      translatedFrom: { locale: 'es', revision: middle?.revision.id ?? '' },
+    })
+    expect([aligned.outcome, counted('"revisions"."changeset_id" is null')]).toEqual(['saved', 1])
   })
 
   it('fails, and says no unchanged, when the read of the source its write would keep fails', async () => {

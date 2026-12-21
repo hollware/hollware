@@ -279,6 +279,13 @@ it.each(['abandoned', 'activated'])(
   },
 )
 
+it('rejects a layout when the ChangeSet closed after its summary', async () => {
+  const { api } = world((body: unknown) =>
+    isLayout(body) ? { ...HELD, changeset: { status: 'abandoned', generation: 3 } } : HELD,
+  )
+  await expect(readLayouts(api, CHANGESET)).rejects.toThrow('changed as it was read')
+})
+
 it('reads no layout of a ChangeSet that changed between the two reads', async () => {
   const { api } = world((body: unknown) => (isLayout(body) ? { outcome: 'conflict' } : HELD))
 

@@ -356,7 +356,9 @@ describe('an agent subscribed by service binding', () => {
     })
     const answers = [false]
     let calls = 0
+    const failures: unknown[] = []
     const bound = deps(world, site, {
+      deferred: (error) => failures.push(error),
       people: away,
       binding: () => ({
         handle: async () => {
@@ -372,6 +374,10 @@ describe('an agent subscribed by service binding', () => {
       .bind(event)
       .all()
 
+    const grant = await env.DB.prepare('SELECT id FROM agent_grants WHERE site_id=?1')
+      .bind(world.tenant.key)
+      .first<string>('id')
+    expect(failures).toEqual([new Error(`Could not revoke agent grant ${grant}`)])
     expect({ result, calls, attempts: attempts.results }).toEqual({
       result: 'moved',
       calls: 0,

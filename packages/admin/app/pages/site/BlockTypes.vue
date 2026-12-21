@@ -7,6 +7,7 @@ import type { Output } from '../../lib/api.ts'
 import { useDefinitionPage } from '../../lib/definition-write.ts'
 import { arrived, useDraft, type Held } from '../../lib/draft.ts'
 import {
+  blockedUses,
   blockDefinition,
   blockTypeSource,
   deleteBlockType,
@@ -70,7 +71,8 @@ const alert = alertFor(draft)
 
 const parsed = computed(() => blockDefinition(source.value))
 const migration = computed(() => migrationOf(migrationSource.value))
-const attempt = (changeset: string) => JSON.stringify([name.value, changeset, source.value])
+const attempt = (changeset: string, block = name.value, definition = source.value) =>
+  JSON.stringify([block, changeset, definition])
 const blocked = computed(() =>
   refusal.value?.at === attempt(chosen.value) ? refusal.value.affected : null,
 )
@@ -92,6 +94,7 @@ function write(
   done: string,
   send: (changeset: string, shown: string, held: Held<StoredBlockType | null>) => Promise<Answer>,
 ) {
+  const sent = source.value
   const shown = name.value
   if (shown === null) return
   return saveDefinition({
@@ -107,7 +110,7 @@ function write(
     },
     seen: (answer, changeset) => {
       if (answer.outcome === 'blocked' && answer.affected !== undefined) {
-        refusal.value = { at: attempt(changeset), affected: answer.affected }
+        refusal.value = { at: attempt(changeset, shown, sent), affected: answer.affected }
       }
     },
     refusal: (answer) => {
@@ -191,8 +194,9 @@ async function migrate() {
     </UAlert>
     <UAlert v-if="blocked !== null" color="warning" variant="subtle" :title="m.blockTypes.blocked">
       <template #description>
+        <p v-if="blocked.more">{{ m.images.moreUses }}</p>
         <ul class="space-y-1 font-mono">
-          <li v-for="use in [...blocked.entries, ...blocked.incompatible]" :key="use.entry">
+          <li v-for="use in blockedUses(blocked)" :key="use.entry">
             {{ use.collection }} · {{ use.entry }}
           </li>
         </ul>

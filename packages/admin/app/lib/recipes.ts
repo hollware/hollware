@@ -141,7 +141,8 @@ export async function readLayouts(
         id: changeset,
         definition: { kind: 'layouts', name, generation, hash },
       })
-      if (one.outcome !== 'ok') throw new Error(`The ChangeSet ${changeset} changed as it was read`)
+      if (one.outcome !== 'ok' || one.changeset?.status !== 'open')
+        throw new Error(`The ChangeSet ${changeset} changed as it was read`)
       const proposed = layoutOf(one.definition?.value)
       if (!stale) return [name, proposed] as const
       const live = layoutOf(one.definition?.was)
